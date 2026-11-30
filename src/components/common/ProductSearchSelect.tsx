@@ -4,6 +4,7 @@ import { Search, X, Package, ChevronDown } from 'lucide-react';
 import { Product, Warehouse } from '../../types';
 import { usePreferences } from '../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../i18n/translator';
+import { resolveProductMediaUrl } from '../../services/mediaCache';
 
 function normalizeSearchText(raw: string): string {
   return String(raw || '')
@@ -55,7 +56,7 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
   inputRef: externalInputRef,
   disabled = false,
   clearOnSelect = false,
-  minSearchChars = 2,
+  minSearchChars = 1,
   minSearchMessage,
   className = '',
 }) => {
@@ -405,7 +406,12 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
           {needsMoreChars ? (
             <div className="p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
               <Search className="w-4 h-4 text-slate-400 dark:text-[#5F789E] mx-auto mb-1" />
-              {minSearchMessage || t(`اكتب ${minSearchChars === 2 ? 'حرفين' : minSearchChars + ' أحرف'} على الأقل للبحث...`, `Type at least ${minSearchChars} characters to search...`)}
+              {minSearchMessage || t(
+                minSearchChars === 1
+                  ? 'اكتب حرفاً واحداً على الأقل للبحث...'
+                  : `اكتب ${minSearchChars === 2 ? 'حرفين' : minSearchChars + ' أحرف'} على الأقل للبحث...`,
+                `Type at least ${minSearchChars} ${minSearchChars === 1 ? 'character' : 'characters'} to search...`
+              )}
             </div>
           ) : filteredProducts.length === 0 ? (
             <div className="p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
@@ -418,6 +424,7 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
               const price = priceMode === 'purchase' ? p.purchasePrice : p.sellingPrice;
               const isHighlighted = idx === highlightedIdx;
               const isSelected = p.id === selectedProductId;
+              const thumbUrl = resolveProductMediaUrl(p);
 
               return (
                 <button
@@ -437,6 +444,18 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
                       : 'hover:bg-slate-50 dark:hover:bg-[#1A3461]'
                   }`}
                 >
+                  {thumbUrl ? (
+                    <div className="w-8 h-8 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] overflow-hidden shrink-0 flex items-center justify-center">
+                      <img
+                        src={thumbUrl}
+                        alt={p.name}
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                      />
+                    </div>
+                  ) : null}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] truncate">{p.name}</span>

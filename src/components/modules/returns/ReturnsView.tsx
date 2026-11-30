@@ -19,6 +19,7 @@ import {
 } from '../../common/LinkedGroupCategoryFilter';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber, translateSystemEntityName } from '../../../i18n/translator';
+import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 
 export interface ReturnsViewProps {
   initialTypeFilter?: 'all' | 'sales_return' | 'purchase_return';
@@ -1096,7 +1097,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         title={t('إنشاء سند مرتجع مرتبط بفاتورة', 'Create Invoice-Linked Return Voucher')}
         maxWidth="4xl"
       >
-        <form onSubmit={handleSubmitReturn} className="space-y-2 text-xs">
+        <form onSubmit={handleSubmitReturn} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
           {error && (
             <div className="px-2.5 py-1.5 bg-red-50 text-red-700 rounded-md font-bold">{error}</div>
           )}
@@ -1151,9 +1152,9 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
               value={selectedInvoiceId}
               onChange={handleSelectInvoice}
               includeAllOption={false}
-              minSearchChars={2}
+              minSearchChars={1}
               placeholder={t('-- اختيار الفاتورة الأصلية --', '-- Select Original Invoice --')}
-              searchPlaceholder={t('اكتب حرفين على الأقل برقم الفاتورة أو الاسم...', 'Type at least 2 chars for invoice or party...')}
+              searchPlaceholder={t('اكتب حرفاً واحداً على الأقل برقم الفاتورة أو الاسم...', 'Type at least 1 char for invoice or party...')}
               options={availableInvoices.map((inv) => ({
                 value: inv.id,
                 label: `${inv.invoiceNumber} — ${inv.customerName || inv.supplierName}`,
@@ -1176,7 +1177,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 selectedGroupId={retGroupFilter}
                 selectedCategoryId={retCatFilter}
                 allowAll={false}
-                minSearchChars={2}
+                minSearchChars={1}
                 autoAdvanceOnSelect
                 onFilterChange={(nextGroupId, nextCategoryId) => {
                   setRetGroupFilter(nextGroupId);
@@ -1327,7 +1328,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         maxWidth="md"
       >
         {approvingReq && (
-          <form onSubmit={handleConfirmApproveReq} className="space-y-2 text-xs">
+          <form onSubmit={handleConfirmApproveReq} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
             {approveError && (
               <div className="px-2.5 py-1.5 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold">{approveError}</div>
             )}

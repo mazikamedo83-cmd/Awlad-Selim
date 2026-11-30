@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   Plus, Printer, Save, CheckCircle2, XCircle, PackagePlus, AlertTriangle,
-  Eye, Edit, AlertCircle, History, Clock, Send, UserCheck, Barcode
+  Eye, Edit, AlertCircle, History, Clock, Send, UserCheck, Barcode, Camera, Upload, X
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -24,6 +24,8 @@ import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { QuantityInput } from '../../common/QuantityInput';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { computeLineTotal, roundCurrency } from '../../../utils/quantity';
+import { compressImageFileToDataUrl } from '../../../utils/image';
+import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber, translateSystemEntityName } from '../../../i18n/translator';
 
@@ -222,6 +224,10 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
   const [newProdQty, setNewProdQty] = useState<number | ''>('');
   const [newProdPurchasePrice, setNewProdPurchasePrice] = useState<number | ''>('');
   const [newProdSellingPrice, setNewProdSellingPrice] = useState<number | ''>('');
+  const [newProdImage, setNewProdImage] = useState<string>('');
+  const [isUploadingNewProdImg, setIsUploadingNewProdImg] = useState(false);
+  const inlineImgGalleryRef = useRef<HTMLInputElement | null>(null);
+  const inlineImgCameraRef = useRef<HTMLInputElement | null>(null);
   const [duplicateCheckState, setDuplicateCheckState] = useState<{
     checking: boolean;
     exactMatch: Product | null;
@@ -259,6 +265,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     setNewProdQty('');
     setNewProdPurchasePrice('');
     setNewProdSellingPrice('');
+    setNewProdImage('');
     setDuplicateCheckState({ checking: false, exactMatch: null, matchedBy: null, similarMatches: [] });
   }, []);
 
@@ -720,6 +727,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
             baseUnit: matchedCatalogUnit?.name || cleanUnit,
             purchasePrice: buyPrice,
             sellingPrice: sellPrice,
+            image: newProdImage || undefined,
           },
         },
       ]);
@@ -738,6 +746,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     setNewProdQty('');
     setNewProdPurchasePrice('');
     setNewProdSellingPrice('');
+    setNewProdImage('');
     setDuplicateCheckState({ checking: false, exactMatch: null, matchedBy: null, similarMatches: [] });
     setShowInlineNewProduct(false);
     setError(null);
@@ -1357,8 +1366,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 }))}
                 includeAllOption={false}
                 placeholder={t('-- مورد نقدي / ابحث عن مورد --', '-- Walk-in / Search Supplier --')}
-                minSearchChars={2}
-                searchPlaceholder={t('اكتب حرفين على الأقل باسم المورد أو الهاتف...', 'Type at least 2 chars...')}
+                minSearchChars={1}
+                searchPlaceholder={t('اكتب حرفاً واحداً على الأقل باسم المورد أو الهاتف...', 'Type at least 1 char...')}
                 allowClear
                 minPanelWidth={260}
                 buttonClassName="rounded-md h-8"
@@ -1371,6 +1380,12 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
               <select
                 value={selectedWarehouseId}
                 onChange={(e) => setSelectedWarehouseId(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    purchaseGroupTriggerRef.current?.focus();
+                  }
+                }}
                 className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-800"
               >
                 <option value="">{t('-- اختيار المستودع --', '-- Select Warehouse --')}</option>
@@ -1389,6 +1404,12 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 type="date"
                 value={invoiceDate}
                 onChange={(e) => setInvoiceDate(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    purchaseGroupTriggerRef.current?.focus();
+                  }
+                }}
                 className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono text-xs font-bold"
               />
             </div>
@@ -1643,6 +1664,82 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       className="w-full h-8 border border-slate-300 bg-white rounded-md px-2 text-xs"
                     />
                   </div>
+                  <div className="col-span-2 sm:col-span-4 flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
+                    {newProdImage ? (
+                      <div className="relative w-12 h-12 rounded-md border border-slate-300 overflow-hidden bg-slate-50 shrink-0">
+                        <img src={newProdImage} alt={newProdName || 'Product'} className="w-full h-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewProdImage('');
+                            if (inlineImgGalleryRef.current) inlineImgGalleryRef.current.value = '';
+                            if (inlineImgCameraRef.current) inlineImgCameraRef.current.value = '';
+                          }}
+                          className="absolute top-0.5 end-0.5 p-0.5 rounded-full bg-red-600 text-white cursor-pointer"
+                          title={t('حذف الصورة', 'Remove photo')}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ) : null}
+                    <input
+                      ref={inlineImgGalleryRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          setIsUploadingNewProdImg(true);
+                          const dataUrl = await compressImageFileToDataUrl(file);
+                          setNewProdImage(dataUrl);
+                        } catch (err: any) {
+                          setError(err?.message || t('تعذر معالجة الصورة', 'Failed to process image'));
+                        } finally {
+                          setIsUploadingNewProdImg(false);
+                        }
+                      }}
+                    />
+                    <input
+                      ref={inlineImgCameraRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          setIsUploadingNewProdImg(true);
+                          const dataUrl = await compressImageFileToDataUrl(file);
+                          setNewProdImage(dataUrl);
+                        } catch (err: any) {
+                          setError(err?.message || t('تعذر معالجة الصورة', 'Failed to process image'));
+                        } finally {
+                          setIsUploadingNewProdImg(false);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={isUploadingNewProdImg}
+                      onClick={() => inlineImgGalleryRef.current?.click()}
+                      className="h-8 px-2.5 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{newProdImage ? t('تغيير صورة الصنف', 'Change Image') : t('إضافة صورة للصنف', 'Add Product Photo')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isUploadingNewProdImg}
+                      onClick={() => inlineImgCameraRef.current?.click()}
+                      className="h-8 px-2.5 rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{t('تصوير بالكاميرا', 'Camera')}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {duplicateCheckState.exactMatch && (
@@ -1716,7 +1813,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   groupTriggerRef={purchaseGroupTriggerRef}
                   categoryTriggerRef={purchaseCategoryTriggerRef}
                   allowAll={false}
-                  minSearchChars={2}
+                  minSearchChars={1}
                   autoAdvanceOnSelect
                   onCategoryAfterSelect={() => {
                     window.setTimeout(() => productSearchRef.current?.focus(), 20);
@@ -1752,8 +1849,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       warehouses={warehouses}
                       priceMode="purchase"
                       currency={settings.currency}
-                      minSearchChars={2}
-                      placeholder={t('اكتب حرفين على الأقل للبحث...', 'Type at least 2 chars to search...')}
+                      minSearchChars={1}
+                      placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
                       onSelect={(p) => handleProductPick(p.id)}
                     />
                   </div>
@@ -2005,6 +2102,13 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                     step="0.5"
                     value={discountTotal}
                     onChange={(e) => setDiscountTotal(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const nextEl = e.currentTarget.closest('.space-y-2\\.5')?.querySelector<HTMLElement>('[data-pur-footer="paid"], [data-pur-footer="notes"]');
+                        nextEl?.focus();
+                      }
+                    }}
                     className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 text-center font-mono font-bold"
                   />
                 </div>
@@ -2012,12 +2116,20 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('المدفوع للمورد:', 'Paid to Supplier:')}</label>
                     <input
+                      data-pur-footer="paid"
                       type="number"
                       min={0}
                       max={grandTotal}
                       step="0.5"
                       value={paidAmount}
                       onChange={(e) => setPaidAmount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const nextEl = e.currentTarget.closest('.space-y-2\\.5')?.querySelector<HTMLElement>('[data-pur-footer="notes"]');
+                          nextEl?.focus();
+                        }
+                      }}
                       className="w-full h-8 bg-white border border-blue-400 rounded-md px-2 text-center font-mono font-black text-blue-950"
                     />
                   </div>
@@ -2025,9 +2137,18 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('ملاحظات:', 'Notes:')}</label>
                     <input
+                      data-pur-footer="notes"
                       type="text"
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          if (items.length > 0 && !isSubmitting) {
+                            handleSubmitPurchase(false, false);
+                          }
+                        }
+                      }}
                       className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 text-xs"
                     />
                   </div>
@@ -2038,9 +2159,18 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('ملاحظات:', 'Notes:')}</label>
                   <input
+                    data-pur-footer="notes"
                     type="text"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (items.length > 0 && !isSubmitting) {
+                          handleSubmitPurchase(false, false);
+                        }
+                      }
+                    }}
                     className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 text-xs"
                   />
                 </div>
@@ -2531,7 +2661,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSubmitEdit} className="space-y-2 text-xs">
+            <form onSubmit={handleSubmitEdit} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-50 p-2 rounded-lg border border-slate-200">
                 <div>
                   <label className="block font-bold text-slate-700 mb-0.5">{t('المورد:', 'Supplier:')}</label>
@@ -2591,7 +2721,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   groupTriggerRef={editGroupTriggerRef}
                   categoryTriggerRef={editCategoryTriggerRef}
                   allowAll={false}
-                  minSearchChars={2}
+                  minSearchChars={1}
                   autoAdvanceOnSelect
                   onCategoryAfterSelect={() => {
                     window.setTimeout(() => editProductSearchRef.current?.focus(), 20);
@@ -2626,8 +2756,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       warehouses={warehouses}
                       priceMode="purchase"
                       currency={settings.currency}
-                      minSearchChars={2}
-                      placeholder={t('اكتب حرفين على الأقل للبحث...', 'Type at least 2 chars to search...')}
+                      minSearchChars={1}
+                      placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
                       onSelect={handleEditPickProduct}
                       onAfterSelect={() => {
                         window.setTimeout(() => {

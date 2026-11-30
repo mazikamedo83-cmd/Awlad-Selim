@@ -1,5 +1,5 @@
 import type { Product } from '../types';
-import { getConfiguredApiBaseUrl } from './api';
+import { getConfiguredApiBaseUrl, getStoredTokens, resolveAuthenticatedApiUrl } from './api';
 import { localDb } from './localDb';
 
 const MAX_CACHEABLE_BYTES = 2 * 1024 * 1024;
@@ -12,8 +12,8 @@ function hashString(input: string): string {
   return (hash >>> 0).toString(36);
 }
 
-function getProductImageSrc(product: Product): string {
-  return String((product as Product & { image?: string; imageUrl?: string }).image || (product as Product & { imageUrl?: string }).imageUrl || '');
+function getProductImageSrc(product?: Partial<Product> | null): string {
+  return String(product?.image || product?.imageUrl || '').trim();
 }
 
 function getMediaCacheKey(product: Product): string {
@@ -27,6 +27,20 @@ function resolveMediaFetchUrl(rawUrl: string): string {
   const base = getConfiguredApiBaseUrl().replace(/\/+$/, '');
   if (!base) return clean;
   return clean.startsWith('/') ? `${base}${clean}` : `${base}/${clean}`;
+}
+
+export function resolveProductMediaUrl(
+  product?: Partial<Product> | null,
+  cachedMap?: Record<string, string>
+): string {
+  if (!product) return '';
+  if (product.id && cachedMap?.[product.id]) {
+    return cachedMap[product.id];
+  }
+  const raw = getProductImageSrc(product);
+  if (!raw) return '';
+  if (/^(?:data:|blob:)/i.test(raw)) return raw;
+  return resolveAuthenticatedApiUrl(raw);
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -67,6 +81,8 @@ export async function warmProductMediaCache(
   if (!Array.isArray(products) || products.length === 0) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
+  const accessToken = getStoredTokens()?.accessToken;
+
   for (const prod of products) {
     const img = prod?.id ? getProductImageSrc(prod) : '';
     if (!prod?.id || !img) continue;
@@ -84,7 +100,12 @@ export async function warmProductMediaCache(
     if (!url) continue;
 
     try {
-      const res = await fetch(url, { mode: 'cors', cache: 'force-cache' });
+      const res = await fetch(url, {
+        mode: 'cors',
+        credentials: 'include',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        cache: 'force-cache',
+      });
       if (!res.ok) continue;
       const blob = await res.blob();
       if (!blob || blob.size === 0 || blob.size > MAX_CACHEABLE_BYTES) continue;

@@ -40,8 +40,32 @@ import {
   resolveActorIdentityPgTx,
   resolveActorIdentityJsonTx,
 } from '../identityManager.js';
+import { resolveProductImageInput } from '../../utils/productMedia.js';
 
 export { isRepOwnerOfInvoice };
+
+function assertCustomerCreditPolicy({ customerName = '', allowCredit = true, creditLimit = null, currentBalance = 0, additionalDebt = 0 }) {
+  const debtDelta = round2(additionalDebt);
+  if (debtDelta <= 0.009) return;
+  if (allowCredit === false) {
+    throw new AppError(
+      403,
+      `لا يُسمح بالبيع الآجل للعميل (${customerName || 'المحدد'})؛ البيع نقدي فقط.`,
+      'CUSTOMER_CREDIT_DISABLED'
+    );
+  }
+  const limitNum = creditLimit !== null && creditLimit !== undefined ? Number(creditLimit) : 0;
+  if (Number.isFinite(limitNum) && limitNum > 0) {
+    const projectedBalance = round2(Number(currentBalance || 0) + debtDelta);
+    if (projectedBalance > round2(limitNum) + 0.009) {
+      throw new AppError(
+        409,
+        `الرصيد الجديد للعميل (${projectedBalance.toFixed(2)}) يتجاوز حد الائتمان المسموح (${round2(limitNum).toFixed(2)}).`,
+        'CUSTOMER_CREDIT_LIMIT_EXCEEDED'
+      );
+    }
+  }
+}
 
 function hasTreasuryAuthority(actor) {
   if (!actor || actor.role === 'representative' || actor.role === 'customer') return false;
@@ -197,6 +221,13 @@ export async function applyConfirmedEffectsPgTx(client, invoice, actor, options 
       const cRes = await client.query(`SELECT * FROM customers WHERE id = $1 FOR UPDATE`, [invoice.customerId]);
       if (cRes.rows[0]) {
         const cust = cRes.rows[0];
+        assertCustomerCreditPolicy({
+          customerName: cust.name || invoice.customerName,
+          allowCredit: cust.allow_credit !== false,
+          creditLimit: cust.credit_limit,
+          currentBalance: Number(cust.current_balance || 0),
+          additionalDebt: customerBalanceDelta,
+        });
         const nextBalance = round2(Number(cust.current_balance || 0) + customerBalanceDelta);
         const priceHistory = { ...(cust.price_history || {}) };
         for (const item of invoice.items) {
@@ -433,6 +464,13 @@ export function applyConfirmedEffectsJsonTx(db, invoice, actor) {
     if (invoice.customerId) {
       const cust = db.customers.find((c) => c.id === invoice.customerId);
       if (cust) {
+        assertCustomerCreditPolicy({
+          customerName: cust.name || invoice.customerName,
+          allowCredit: cust.allowCredit !== false,
+          creditLimit: cust.creditLimit,
+          currentBalance: Number(cust.currentBalance || 0),
+          additionalDebt: customerBalanceDelta,
+        });
         cust.currentBalance = round2(Number(cust.currentBalance || 0) + customerBalanceDelta);
         const priceHistory = { ...(cust.priceHistory || {}) };
         for (const item of invoice.items) {
@@ -654,10 +692,11 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
     const sellingPrice = round2(np.sellingPrice ?? 0);
     const cleanClass1 = String(np.class1 || '').trim() || null;
     const cleanClass2 = String(np.class2 || '').trim() || null;
+    const resolvedInlineImage = resolveProductImageInput(newProdId, np, null) || null;
 
     await client.query(
-      `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, class1, class2, purchase_price, selling_price, min_stock_level, stock_per_warehouse, notes, status, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, '{}'::jsonb, $16, 'active', $17)`,
+      `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, class1, class2, purchase_price, selling_price, min_stock_level, stock_per_warehouse, image, notes, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, '{}'::jsonb, $16, $17, 'active', $18)`,
       [
         newProdId,
         finalCode,
@@ -674,6 +713,7 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
         purchasePrice,
         sellingPrice,
         round2(np.minStockLevel || 0),
+        resolvedInlineImage,
         String(np.notes || '').trim(),
         now,
       ]
@@ -695,6 +735,7 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
       units: [],
       purchasePrice,
       sellingPrice,
+      ...(resolvedInlineImage ? { image: resolvedInlineImage } : {}),
       stockPerWarehouse: {},
       status: 'active',
     };
@@ -790,6 +831,7 @@ function resolvePurchaseItemsWithInlineProductsJsonTx(db, rawItems = [], now) {
     const finalCode = candidate.code || `P-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
     const purchasePrice = round2(np.purchasePrice ?? (Number(item.unitPrice || 0) / Math.max(0.001, Number(item.unitFactor || 1))));
     const sellingPrice = round2(np.sellingPrice ?? 0);
+    const resolvedInlineImage = resolveProductImageInput(newProdId, np, undefined) || undefined;
 
     const newProd = {
       id: newProdId,
@@ -808,6 +850,7 @@ function resolvePurchaseItemsWithInlineProductsJsonTx(db, rawItems = [], now) {
       purchasePrice,
       sellingPrice,
       minStockLevel: round2(np.minStockLevel || 0),
+      ...(resolvedInlineImage ? { image: resolvedInlineImage } : {}),
       stockPerWarehouse: {},
       notes: String(np.notes || '').trim(),
       status: 'active',
@@ -2587,8 +2630,17 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
 
         const diff = round2(totals.grandTotal - inv.grandTotal);
         if (inv.customerId && diff !== 0) {
-          const cRes = await client.query(`SELECT current_balance FROM customers WHERE id = $1 FOR UPDATE`, [inv.customerId]);
+          const cRes = await client.query(`SELECT name, current_balance, credit_limit, allow_credit FROM customers WHERE id = $1 FOR UPDATE`, [inv.customerId]);
           if (cRes.rows[0]) {
+            if (diff > 0) {
+              assertCustomerCreditPolicy({
+                customerName: cRes.rows[0].name || inv.customerName,
+                allowCredit: cRes.rows[0].allow_credit !== false,
+                creditLimit: cRes.rows[0].credit_limit,
+                currentBalance: Number(cRes.rows[0].current_balance || 0),
+                additionalDebt: diff,
+              });
+            }
             await client.query(`UPDATE customers SET current_balance = $1, updated_at = $2 WHERE id = $3`, [
               round2(Number(cRes.rows[0].current_balance || 0) + diff),
               now,
@@ -2840,7 +2892,18 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
       const diff = round2(totals.grandTotal - inv.grandTotal);
       if (inv.customerId && diff !== 0) {
         const cust = db.customers.find((c) => c.id === inv.customerId);
-        if (cust) cust.currentBalance = round2(Number(cust.currentBalance || 0) + diff);
+        if (cust) {
+          if (diff > 0) {
+            assertCustomerCreditPolicy({
+              customerName: cust.name || inv.customerName,
+              allowCredit: cust.allowCredit !== false,
+              creditLimit: cust.creditLimit,
+              currentBalance: Number(cust.currentBalance || 0),
+              additionalDebt: diff,
+            });
+          }
+          cust.currentBalance = round2(Number(cust.currentBalance || 0) + diff);
+        }
       }
     }
 
@@ -3989,11 +4052,13 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
           }
         }
 
-        if (cur.type === 'sales' && cur.representativeId && cashToReverse !== 0) {
+        const subsequentPaymentsSum = round2((cur.payments || []).reduce((s, p) => s + Number(p.amount || 0), 0));
+        const repCashToReverse = round2(Math.max(0, cashToReverse - subsequentPaymentsSum));
+        if (cur.type === 'sales' && cur.representativeId && repCashToReverse > 0) {
           const repRes = await client.query(`SELECT current_balance FROM representatives WHERE id = $1 FOR UPDATE`, [cur.representativeId]);
           if (repRes.rows[0]) {
             await client.query(`UPDATE representatives SET current_balance = $1 WHERE id = $2`, [
-              round2(Number(repRes.rows[0].current_balance || 0) - cashToReverse),
+              round2(Number(repRes.rows[0].current_balance || 0) - repCashToReverse),
               cur.representativeId,
             ]);
           }
@@ -4169,9 +4234,11 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
           });
         }
       }
-      if (cur.type === 'sales' && cur.representativeId && cashToReverse !== 0) {
+      const subsequentPaymentsSumJson = round2((cur.payments || []).reduce((s, p) => s + Number(p.amount || 0), 0));
+      const repCashToReverseJson = round2(Math.max(0, cashToReverse - subsequentPaymentsSumJson));
+      if (cur.type === 'sales' && cur.representativeId && repCashToReverseJson > 0) {
         const rep = db.representatives.find((r) => r.id === cur.representativeId);
-        if (rep) rep.currentBalance = round2(Number(rep.currentBalance || 0) - cashToReverse);
+        if (rep) rep.currentBalance = round2(Number(rep.currentBalance || 0) - repCashToReverseJson);
       }
       if (appliedAdv > 0) {
         for (const oap of db.orderAdvancePayments || []) {

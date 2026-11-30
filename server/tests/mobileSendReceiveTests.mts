@@ -527,6 +527,80 @@ try {
     const nativeSrc = fs.readFileSync(path.join(projectRoot, 'src/services/native.ts'), 'utf8');
     assert.ok(nativeSrc.includes("platform === 'android' || platform === 'ios'"));
   });
+
+  await test('6. Regression: receive-preview excludes rep own invoices from updatedInvoicesCount & /send + /receive-confirm preserve state', async () => {
+    // Establish initial server-side lastReceiveAt via /api/sync/receive-confirm
+    const initRecv = await req(baseUrl, 'POST', '/api/sync/receive-confirm', {
+      token: repToken,
+      body: { summary: { catalogCount: 1 } },
+    });
+    assert.equal(initRecv.status, 200);
+    assert.ok(initRecv.json.syncState?.lastReceiveAt);
+
+    const stateBefore = await req(baseUrl, 'GET', '/api/sync/state', { token: repToken });
+    assert.equal(stateBefore.status, 200);
+    assert.ok(stateBefore.json.state.lastReceiveAt);
+
+    await new Promise((r) => setTimeout(r, 25));
+
+    // Rep creates own sales invoice via /api/sync/send -> should update lastSendCount without counting own invoice as foreign updatedInvoicesCount
+    const ownSaleRes = await req(baseUrl, 'POST', '/api/sync/send', {
+      token: repToken,
+      body: {
+        operations: [
+          {
+            operationId: `OP-REG-OWN-${Date.now()}`,
+            operationType: 'create_sales_invoice',
+            entityType: 'invoice',
+            payload: {
+              customerId: custId,
+              warehouseId: repVanWhId,
+              date: '2026-11-28',
+              paymentType: 'credit',
+              paidAmount: 0,
+              status: 'confirmed',
+              items: [{ productId: prodId, unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 100 }],
+            },
+          },
+        ],
+      },
+    });
+    assert.equal(ownSaleRes.status, 200);
+    assert.equal(ownSaleRes.json.allSucceeded, true);
+    assert.ok(ownSaleRes.json.syncState.lastReceiveAt, 'Updating lastSend* must preserve lastReceiveAt');
+
+    const prevAfterOwn = await req(baseUrl, 'GET', '/api/sync/receive-preview', { token: repToken });
+    assert.equal(prevAfterOwn.status, 200);
+    assert.equal(
+      Number(prevAfterOwn.json.summary?.updatedInvoicesCount || 0),
+      0,
+      'Rep own sales invoice must NOT increment updatedInvoicesCount'
+    );
+
+    // Admin creates a different invoice attributed to rep -> MUST increment rep's updatedInvoicesCount by 1
+    const adminInvRes = await req(baseUrl, 'POST', '/api/invoices/sales', {
+      token: adminToken,
+      body: {
+        customerId: custId,
+        warehouseId: mainWhId,
+        representativeId: repId,
+        date: '2026-11-28',
+        paymentType: 'credit',
+        paidAmount: 0,
+        status: 'confirmed',
+        items: [{ productId: prodId, unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 100 }],
+      },
+    });
+    assert.equal(adminInvRes.status, 201);
+
+    const prevAfterAdmin = await req(baseUrl, 'GET', '/api/sync/receive-preview', { token: repToken });
+    assert.equal(prevAfterAdmin.status, 200);
+    assert.equal(
+      Number(prevAfterAdmin.json.summary?.updatedInvoicesCount || 0),
+      1,
+      'Other user invoice updated after lastReceiveAt must increment updatedInvoicesCount'
+    );
+  });
 } finally {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   setInjectedPool(null);

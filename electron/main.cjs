@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url');
 const {
   prepareElectronDataDirectory,
   applyElectronRuntimeEnvironment,
+  determineFreshDatabaseState,
 } = require('./dataBootstrap.cjs');
 const {
   writeEncryptedOfflineFile: writeVaultEncryptedFile,
@@ -493,20 +494,6 @@ async function bootstrapApplication() {
   });
 
   const offlineClientDir = path.join(path.dirname(prepResult.targetDataDir), 'offline_client');
-  const isFreshDatabase =
-    !prepResult.databaseState?.exists ||
-    Number(prepResult.databaseState?.counts?.users || 0) === 0;
-
-  // On a clean database with zero users, purge any leftover client auth/session vault from prior installs
-  if (isFreshDatabase) {
-    for (const staleFolder of ['offline_auth_session', 'offline_auth_creds', 'account_vault']) {
-      try {
-        fs.rmSync(path.join(offlineClientDir, staleFolder), { recursive: true, force: true });
-      } catch {
-        // ignore cleanup failure
-      }
-    }
-  }
 
   desktopState.dataDir = prepResult.targetDataDir;
   desktopState.backupsDir = prepResult.backupsDir;
@@ -569,6 +556,43 @@ async function bootstrapApplication() {
     desktopState.port = serverInstance.port;
     desktopState.lanUrls = serverInstance.lanUrls || [];
     startUrl = serverInstance.localUrl;
+  }
+
+  let authStatus = null;
+  if (startUrl) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    try {
+      const statusRes = await fetch(`${startUrl.replace(/\/+$/, '')}/api/auth/status`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (statusRes.ok) {
+        authStatus = await statusRes.json().catch(() => null);
+      }
+    } catch {
+      authStatus = null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const isFreshDatabase = determineFreshDatabaseState({
+    appIsPackaged: app.isPackaged,
+    env: process.env,
+    databaseState: prepResult.databaseState,
+    authStatus,
+  });
+
+  // On a positively verified clean database with zero users, purge any leftover client auth/session vault from prior installs
+  if (isFreshDatabase) {
+    for (const staleFolder of ['offline_auth_session', 'offline_auth_creds', 'account_vault']) {
+      try {
+        fs.rmSync(path.join(offlineClientDir, staleFolder), { recursive: true, force: true });
+      } catch {
+        // ignore cleanup failure
+      }
+    }
   }
 
   registerIpcHandlers();

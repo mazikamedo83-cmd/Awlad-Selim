@@ -90,6 +90,9 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
     ownerTransactions: 0,
     stockCounts: 0,
     stockTransferRequests: 0,
+    purchaseReturnRequests: 0,
+    salesReturnRequests: 0,
+    repCustodyReturnRequests: 0,
     auditLogs: 0,
     settings: 0,
     errors: [],
@@ -176,6 +179,10 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
     const pairedDevices = Array.isArray(sourceData.pairedDevices) ? sourceData.pairedDevices : [];
     const orderAdvancePayments = Array.isArray(sourceData.orderAdvancePayments) ? sourceData.orderAdvancePayments : [];
     const syncConflicts = Array.isArray(sourceData.syncConflicts) ? sourceData.syncConflicts : [];
+    const purchaseReturnRequests = Array.isArray(sourceData.purchaseReturnRequests) ? sourceData.purchaseReturnRequests : [];
+    const salesReturnRequests = Array.isArray(sourceData.salesReturnRequests) ? sourceData.salesReturnRequests : [];
+    const repCustodyReturnRequests = Array.isArray(sourceData.repCustodyReturnRequests) ? sourceData.repCustodyReturnRequests : [];
+    const userSyncStates = sourceData.userSyncStates && typeof sourceData.userSyncStates === 'object' ? sourceData.userSyncStates : {};
     const auditLogs = Array.isArray(sourceData.auditLogs) ? sourceData.auditLogs : [];
 
     let embeddedPayments = 0;
@@ -192,7 +199,8 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
     entry.totalRecords =
       users.length + warehouses.length + categories.length + products.length + embeddedUnits +
       customers.length + suppliers.length + invoices.length + embeddedInvoiceItems + embeddedPayments +
-      invoiceReturns.length + cashboxes.length + financialTransactions.length + cheques.length +
+      invoiceReturns.length + purchaseReturnRequests.length + salesReturnRequests.length + repCustodyReturnRequests.length +
+      cashboxes.length + financialTransactions.length + cheques.length +
       installments.length + representatives.length + repTransfers.length + repItemTransfers.length +
       customerItemOrders.length + employees.length +
       expenseIncomes.length + stockMovements.length +
@@ -1445,6 +1453,276 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
           ]);
         }
 
+        const migratedInvoiceIds = new Set(invoices.map((i) => i.id));
+        const migratedRepIds = new Set(representatives.map((r) => r.id));
+
+        for (const prr of purchaseReturnRequests) {
+          if (!migratedInvoiceIds.has(prr.originalInvoiceId)) {
+            details.warnings.push(`تجاهل طلب مرتجع مشتريات (${prr.requestNumber || prr.id}) لعدم وجود الفاتورة الأصلية (${prr.originalInvoiceId}).`);
+            continue;
+          }
+          const prrWhId = warehouseIds.has(prr.warehouseId) ? prr.warehouseId : fallbackWarehouseId;
+          await client.query(`
+            INSERT INTO purchase_return_requests (
+              id, request_number, date, original_invoice_id, original_invoice_number, supplier_id, supplier_name,
+              warehouse_id, warehouse_name, representative_id, representative_name, requested_by_user_id, requested_by_name,
+              grand_total, refund_type, cashbox_id, reason, notes, status, reviewed_by_user_id, reviewed_by_name,
+              reviewed_at, rejection_reason, approved_return_id, approved_return_number, idempotency_key, created_at, updated_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)
+            ON CONFLICT (id) DO UPDATE SET
+              status = EXCLUDED.status,
+              reviewed_by_user_id = EXCLUDED.reviewed_by_user_id,
+              reviewed_by_name = EXCLUDED.reviewed_by_name,
+              reviewed_at = EXCLUDED.reviewed_at,
+              rejection_reason = EXCLUDED.rejection_reason,
+              approved_return_id = EXCLUDED.approved_return_id,
+              approved_return_number = EXCLUDED.approved_return_number,
+              updated_at = EXCLUDED.updated_at;
+          `, [
+            prr.id,
+            prr.requestNumber,
+            prr.date,
+            prr.originalInvoiceId,
+            prr.originalInvoiceNumber || '',
+            prr.supplierId || 'general',
+            prr.supplierName || '',
+            prrWhId,
+            prr.warehouseName || '',
+            prr.representativeId || null,
+            prr.representativeName || '',
+            prr.requestedByUserId || users[0]?.id || 'USR-SYSTEM',
+            prr.requestedByName || 'النظام',
+            Number(prr.grandTotal || 0),
+            prr.refundType || 'credit',
+            prr.cashboxId || null,
+            prr.reason || '',
+            prr.notes || '',
+            prr.status || 'pending',
+            prr.reviewedByUserId || null,
+            prr.reviewedByName || '',
+            prr.reviewedAt || null,
+            prr.rejectionReason || '',
+            prr.approvedReturnId || null,
+            prr.approvedReturnNumber || null,
+            prr.idempotencyKey || null,
+            prr.createdAt || new Date().toISOString(),
+            prr.updatedAt || prr.createdAt || new Date().toISOString(),
+          ]);
+          details.purchaseReturnRequests++;
+
+          if (Array.isArray(prr.items)) {
+            await client.query('DELETE FROM purchase_return_request_items WHERE request_id = $1', [prr.id]);
+            for (let idx = 0; idx < prr.items.length; idx++) {
+              const it = prr.items[idx];
+              if (!productMap.has(it.productId)) continue;
+              await client.query(`
+                INSERT INTO purchase_return_request_items (id, request_id, product_id, product_name, unit, unit_factor, quantity, unit_price, total)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                ON CONFLICT (id) DO NOTHING;
+              `, [
+                it.id || `${prr.id}-PRRI-${idx + 1}`,
+                prr.id,
+                it.productId,
+                it.productName || '',
+                it.unit || 'قطعة',
+                Number(it.unitFactor || 1),
+                Number(it.quantity || 0),
+                Number(it.unitPrice || 0),
+                Number(it.total || 0),
+              ]);
+            }
+          }
+        }
+
+        for (const srr of salesReturnRequests) {
+          if (!migratedInvoiceIds.has(srr.originalInvoiceId)) {
+            details.warnings.push(`تجاهل طلب مرتجع مبيعات (${srr.requestNumber || srr.id}) لعدم وجود الفاتورة الأصلية (${srr.originalInvoiceId}).`);
+            continue;
+          }
+          const srrWhId = warehouseIds.has(srr.warehouseId) ? srr.warehouseId : fallbackWarehouseId;
+          await client.query(`
+            INSERT INTO sales_return_requests (
+              id, request_number, date, original_invoice_id, original_invoice_number, customer_id, customer_name,
+              warehouse_id, warehouse_name, representative_id, representative_name, requested_by_user_id, requested_by_name,
+              grand_total, refund_type, cashbox_id, reason, notes, status, reviewed_by_user_id, reviewed_by_name,
+              reviewed_at, rejection_reason, approved_return_id, approved_return_number, idempotency_key, created_at, updated_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)
+            ON CONFLICT (id) DO UPDATE SET
+              status = EXCLUDED.status,
+              reviewed_by_user_id = EXCLUDED.reviewed_by_user_id,
+              reviewed_by_name = EXCLUDED.reviewed_by_name,
+              reviewed_at = EXCLUDED.reviewed_at,
+              rejection_reason = EXCLUDED.rejection_reason,
+              approved_return_id = EXCLUDED.approved_return_id,
+              approved_return_number = EXCLUDED.approved_return_number,
+              updated_at = EXCLUDED.updated_at;
+          `, [
+            srr.id,
+            srr.requestNumber,
+            srr.date,
+            srr.originalInvoiceId,
+            srr.originalInvoiceNumber || '',
+            srr.customerId || 'general',
+            srr.customerName || '',
+            srrWhId,
+            srr.warehouseName || '',
+            srr.representativeId || null,
+            srr.representativeName || '',
+            srr.requestedByUserId || users[0]?.id || 'USR-SYSTEM',
+            srr.requestedByName || 'النظام',
+            Number(srr.grandTotal || 0),
+            srr.refundType || 'cash',
+            srr.cashboxId || null,
+            srr.reason || '',
+            srr.notes || '',
+            srr.status || 'pending',
+            srr.reviewedByUserId || null,
+            srr.reviewedByName || '',
+            srr.reviewedAt || null,
+            srr.rejectionReason || '',
+            srr.approvedReturnId || null,
+            srr.approvedReturnNumber || null,
+            srr.idempotencyKey || null,
+            srr.createdAt || new Date().toISOString(),
+            srr.updatedAt || srr.createdAt || new Date().toISOString(),
+          ]);
+          details.salesReturnRequests++;
+
+          if (Array.isArray(srr.items)) {
+            await client.query('DELETE FROM sales_return_request_items WHERE request_id = $1', [srr.id]);
+            for (let idx = 0; idx < srr.items.length; idx++) {
+              const it = srr.items[idx];
+              if (!productMap.has(it.productId)) continue;
+              await client.query(`
+                INSERT INTO sales_return_request_items (id, request_id, product_id, product_name, unit, unit_factor, quantity, unit_price, total)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                ON CONFLICT (id) DO NOTHING;
+              `, [
+                it.id || `${srr.id}-SRRI-${idx + 1}`,
+                srr.id,
+                it.productId,
+                it.productName || '',
+                it.unit || 'قطعة',
+                Number(it.unitFactor || 1),
+                Number(it.quantity || 0),
+                Number(it.unitPrice || 0),
+                Number(it.total || 0),
+              ]);
+            }
+          }
+        }
+
+        for (const rcr of repCustodyReturnRequests) {
+          if (!migratedRepIds.has(rcr.representativeId)) {
+            details.warnings.push(`تجاهل طلب إرجاع عهدة (${rcr.requestNumber || rcr.id}) لعدم وجود المندوب (${rcr.representativeId}).`);
+            continue;
+          }
+          const vanWhId = warehouseIds.has(rcr.vanWarehouseId) ? rcr.vanWarehouseId : fallbackWarehouseId;
+          const targetWhId = warehouseIds.has(rcr.targetWarehouseId) ? rcr.targetWarehouseId : fallbackWarehouseId;
+          await client.query(`
+            INSERT INTO rep_custody_return_requests (
+              id, request_number, date, representative_id, representative_name, van_warehouse_id, van_warehouse_name,
+              target_warehouse_id, target_warehouse_name, requested_by_user_id, requested_by_name, notes, status, sent_at,
+              reviewed_by_user_id, reviewed_by_name, reviewed_at, approved_at, rejection_reason, review_notes,
+              idempotency_key, created_at, updated_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+            ON CONFLICT (id) DO UPDATE SET
+              status = EXCLUDED.status,
+              reviewed_by_user_id = EXCLUDED.reviewed_by_user_id,
+              reviewed_by_name = EXCLUDED.reviewed_by_name,
+              reviewed_at = EXCLUDED.reviewed_at,
+              approved_at = EXCLUDED.approved_at,
+              rejection_reason = EXCLUDED.rejection_reason,
+              review_notes = EXCLUDED.review_notes,
+              updated_at = EXCLUDED.updated_at;
+          `, [
+            rcr.id,
+            rcr.requestNumber,
+            rcr.date,
+            rcr.representativeId,
+            rcr.representativeName || '',
+            vanWhId,
+            rcr.vanWarehouseName || '',
+            targetWhId,
+            rcr.targetWarehouseName || '',
+            rcr.requestedByUserId || users[0]?.id || 'USR-SYSTEM',
+            rcr.requestedByName || 'النظام',
+            rcr.notes || '',
+            rcr.status || 'pending',
+            rcr.sentAt || rcr.createdAt || new Date().toISOString(),
+            rcr.reviewedByUserId || null,
+            rcr.reviewedByName || '',
+            rcr.reviewedAt || null,
+            rcr.approvedAt || null,
+            rcr.rejectionReason || '',
+            rcr.reviewNotes || '',
+            rcr.idempotencyKey || null,
+            rcr.createdAt || new Date().toISOString(),
+            rcr.updatedAt || rcr.createdAt || new Date().toISOString(),
+          ]);
+          details.repCustodyReturnRequests++;
+
+          if (Array.isArray(rcr.items)) {
+            await client.query('DELETE FROM rep_custody_return_request_items WHERE request_id = $1', [rcr.id]);
+            for (let idx = 0; idx < rcr.items.length; idx++) {
+              const it = rcr.items[idx];
+              if (!productMap.has(it.productId)) continue;
+              await client.query(`
+                INSERT INTO rep_custody_return_request_items (
+                  id, request_id, product_id, product_name, barcode, unit, unit_factor, requested_qty,
+                  actual_received_qty, approved_qty, rejected_qty, remaining_custody_qty, notes
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                ON CONFLICT (id) DO NOTHING;
+              `, [
+                it.id || `${rcr.id}-RI-${idx + 1}`,
+                rcr.id,
+                it.productId,
+                it.productName || '',
+                it.barcode || '',
+                it.unit || 'قطعة',
+                Number(it.unitFactor || 1),
+                Number(it.requestedQty || it.quantity || 0),
+                it.actualReceivedQty !== undefined && it.actualReceivedQty !== null ? Number(it.actualReceivedQty) : null,
+                it.approvedQty !== undefined && it.approvedQty !== null ? Number(it.approvedQty) : null,
+                it.rejectedQty !== undefined && it.rejectedQty !== null ? Number(it.rejectedQty) : null,
+                it.remainingCustodyQty !== undefined && it.remainingCustodyQty !== null ? Number(it.remainingCustodyQty) : null,
+                it.notes || '',
+              ]);
+            }
+          }
+        }
+
+        for (const [syncUserId, syncState] of Object.entries(userSyncStates)) {
+          if (!userById.has(syncUserId) || !syncState || typeof syncState !== 'object') continue;
+          await client.query(`
+            INSERT INTO user_sync_states (
+              user_id, last_send_at, last_send_status, last_send_count, last_send_summary,
+              last_receive_at, last_receive_status, last_receive_count, last_receive_summary, updated_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+            ON CONFLICT (user_id) DO UPDATE SET
+              last_send_at = EXCLUDED.last_send_at,
+              last_send_status = EXCLUDED.last_send_status,
+              last_send_count = EXCLUDED.last_send_count,
+              last_send_summary = EXCLUDED.last_send_summary,
+              last_receive_at = EXCLUDED.last_receive_at,
+              last_receive_status = EXCLUDED.last_receive_status,
+              last_receive_count = EXCLUDED.last_receive_count,
+              last_receive_summary = EXCLUDED.last_receive_summary,
+              updated_at = EXCLUDED.updated_at;
+          `, [
+            syncUserId,
+            syncState.lastSendAt || null,
+            syncState.lastSendStatus || 'never',
+            Number(syncState.lastSendCount || 0),
+            JSON.stringify(syncState.lastSendSummary || {}),
+            syncState.lastReceiveAt || null,
+            syncState.lastReceiveStatus || 'never',
+            Number(syncState.lastReceiveCount || 0),
+            JSON.stringify(syncState.lastReceiveSummary || {}),
+            syncState.updatedAt || new Date().toISOString(),
+          ]);
+        }
+
         // Advance sequences past max existing numbers to avoid future collisions
         const maxOrderSeq = extractMaxSuffix(customerItemOrders, 'requestNumber', /^COR-(\d+)$/i);
         const maxSalesSeq = extractMaxSuffix(invoices.filter((i) => i.type === 'sales'), 'invoiceNumber', /-(\d+)$/);
@@ -1459,6 +1737,9 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
         const maxOrderAdvSeq = extractMaxSuffix(orderAdvancePayments, 'paymentNumber', /^ADV-(\d+)$/i);
         const maxRepCustodyOpSeq = extractMaxSuffix(sourceData.repCustodyOperations || [], 'operationNumber', /-(\d+)$/i);
         const maxDispatchBatchSeq = extractMaxSuffix(sourceData.syncDispatchBatches || [], 'batchNumber', /-(\d+)$/i);
+        const maxPurchaseRetReqSeq = extractMaxSuffix(purchaseReturnRequests, 'requestNumber', /-(\d+)$/i);
+        const maxSalesRetReqSeq = extractMaxSuffix(salesReturnRequests, 'requestNumber', /-(\d+)$/i);
+        const maxRepCustodyRetReqSeq = extractMaxSuffix(repCustodyReturnRequests, 'requestNumber', /-(\d+)$/i);
         const seqUpdates = [
           ['seq_customer_order_no', maxOrderSeq],
           ['seq_sales_invoice_no', maxSalesSeq],
@@ -1473,6 +1754,9 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
           ['seq_order_advance_no', maxOrderAdvSeq],
           ['seq_rep_custody_op_no', maxRepCustodyOpSeq],
           ['seq_sync_dispatch_no', maxDispatchBatchSeq],
+          ['seq_purchase_return_req_no', maxPurchaseRetReqSeq],
+          ['seq_sales_return_req_no', maxSalesRetReqSeq],
+          ['seq_rep_custody_return_req_no', maxRepCustodyRetReqSeq],
         ];
         for (const [seqName, maxVal] of seqUpdates) {
           if (maxVal > 0) {
@@ -1550,6 +1834,9 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
       details.ownerTransactions = ownerTransactions.length;
       details.stockCounts = stockCounts.length;
       details.stockTransferRequests = stockTransferRequests.length;
+      details.purchaseReturnRequests = purchaseReturnRequests.length;
+      details.salesReturnRequests = salesReturnRequests.length;
+      details.repCustodyReturnRequests = repCustodyReturnRequests.length;
       details.auditLogs = auditLogs.length;
       details.settings = sourceData.settings ? 1 : 0;
       details.verification = { countsMatch: true, balancesMatch: true, sourceTotals: srcTotals };
@@ -1561,7 +1848,8 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
     entry.migratedRecords =
       details.users + details.warehouses + details.categories + details.products + details.productUnits +
       details.customers + details.suppliers + details.invoices + details.invoiceItems + details.payments +
-      details.returns + details.cashboxes + details.financialTransactions + details.cheques +
+      details.returns + details.purchaseReturnRequests + details.salesReturnRequests + details.repCustodyReturnRequests +
+      details.cashboxes + details.financialTransactions + details.cheques +
       details.installments + details.representatives + details.repTransfers + details.repItemTransfers +
       details.customerItemOrders + details.employees +
       details.expenseIncomes + details.stockMovements +
@@ -1622,17 +1910,20 @@ export async function rollbackMigration(migrationIdOrBackup, executedBy = 'مد�
     await withTransaction(async (client) => {
       // Truncate/clear operational PostgreSQL tables only if explicitly rolling back to pre-migration JSON snapshot
       const tables = [
-        'sync_dispatch_batches', 'sync_operation_logs', 'sync_conflicts', 'idempotency_keys',
+        'user_sync_states', 'sync_dispatch_batches', 'sync_operation_logs', 'sync_conflicts', 'idempotency_keys',
         'pairing_tokens', 'paired_devices',
         'owner_transactions', 'owner_accounts',
         'stock_count_items', 'stock_counts',
         'stock_transfer_request_items', 'stock_transfer_requests',
         'order_advance_payments', 'order_status_history', 'customer_item_order_items', 'customer_item_orders',
+        'purchase_return_request_items', 'purchase_return_requests',
+        'sales_return_request_items', 'sales_return_requests',
+        'rep_custody_return_request_items', 'rep_custody_return_requests',
         'invoice_return_items', 'invoice_returns', 'invoice_payments', 'invoice_items', 'invoices',
         'rep_custody_operations', 'rep_item_transfer_items', 'rep_item_transfers', 'rep_transfers',
         'stock_movements', 'financial_transactions', 'cheques', 'installments',
         'expenses_incomes',
-        'product_units', 'products', 'product_categories', 'product_groups', 'customers', 'suppliers',
+        'product_units', 'product_units_catalog', 'products', 'product_categories', 'product_groups', 'customers', 'suppliers',
         'representatives', 'warehouses', 'cashboxes', 'employees', 'identity_conflicts', 'identity_roles', 'identities', 'user_sessions', 'users', 'system_settings',
       ];
       for (const tbl of tables) {

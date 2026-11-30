@@ -44,6 +44,7 @@ import { computeLineTotal, round3 } from '../../../utils/quantity';
 import { CustomerStorefrontHome, CustomerCartItem } from './CustomerStorefrontHome';
 import { CustomerMoreScreen } from './CustomerMoreScreen';
 import { filterProductsByGroupCategory } from '../../common/LinkedGroupCategoryFilter';
+import { getCachedProductImageMap, resolveProductMediaUrl, warmProductMediaCache } from '../../../services/mediaCache';
 
 export type CustomerTabKey =
   | 'home'
@@ -160,6 +161,25 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   // Account & invoices sub-tab
   const [accountSubTab, setAccountSubTab] = useState<'invoices' | 'statement'>('invoices');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [cachedProductMedia, setCachedProductMedia] = useState<Record<string, string>>({});
+  const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let active = true;
+    getCachedProductImageMap(data.products).then((map) => {
+      if (active && Object.keys(map).length > 0) {
+        setCachedProductMedia((prev) => ({ ...prev, ...map }));
+      }
+    });
+    warmProductMediaCache(data.products, (productId, dataUrl) => {
+      if (active) {
+        setCachedProductMedia((prev) => ({ ...prev, [productId]: dataUrl }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [data.products]);
 
   const idempotencyKeyRef = useRef<string>(createClientIdempotencyKey());
   const rotateIdempotencyKey = () => {
@@ -711,8 +731,21 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`} />
         </button>
 
-        <div className="w-full py-3 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center">
-          <Package className="w-7 h-7 text-slate-300 dark:text-[#6E89B2]" />
+        <div className="w-full aspect-square max-h-28 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden">
+          {(() => {
+            const imgSrc = !failedImageIds[prod.id] ? resolveProductMediaUrl(prod, cachedProductMedia) : '';
+            return imgSrc ? (
+              <img
+                src={imgSrc}
+                alt={prod.name}
+                className="w-full h-full object-cover"
+                loading="lazy"
+                onError={() => setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))}
+              />
+            ) : (
+              <Package className="w-7 h-7 text-slate-300 dark:text-[#6E89B2]" />
+            );
+          })()}
         </div>
 
         <div className="space-y-1 flex-1 flex flex-col justify-between">

@@ -302,8 +302,38 @@ function applyElectronRuntimeEnvironment({
   return env;
 }
 
+/**
+ * Determines whether the local runtime truly points to an empty database with zero users.
+ * In PostgreSQL mode (or packaged Windows builds), a missing database.json MUST NOT be
+ * treated as a fresh database, and unconfirmed / unreachable DB state defaults to false so
+ * existing offline vaults, saved accounts, IndexedDB, and cookies are never wiped.
+ */
+function determineFreshDatabaseState({
+  appIsPackaged = false,
+  env = process.env,
+  databaseState = null,
+  authStatus = null,
+} = {}) {
+  const pgRequired =
+    Boolean(appIsPackaged) ||
+    String(env?.AWLAD_REQUIRE_POSTGRES || '').toLowerCase() === 'true' ||
+    Boolean(String(env?.PGHOST || '').trim()) ||
+    Boolean(String(env?.DATABASE_URL || '').trim());
+
+  if (authStatus && authStatus.ok === true) {
+    return Boolean(authStatus.needsAdminSetup) && Number(authStatus.usersCount || 0) === 0;
+  }
+
+  if (pgRequired) {
+    return false;
+  }
+
+  return !databaseState?.exists || Number(databaseState?.counts?.users || 0) === 0;
+}
+
 module.exports = {
   inspectDatabaseFile,
   prepareElectronDataDirectory,
   applyElectronRuntimeEnvironment,
+  determineFreshDatabaseState,
 };

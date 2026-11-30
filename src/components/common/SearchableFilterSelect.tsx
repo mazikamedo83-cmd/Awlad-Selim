@@ -85,7 +85,12 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
   const resolvedPlaceholder = placeholder ?? t('اختر...', 'Select...');
   const resolvedSearchPlaceholder = searchPlaceholder ?? t('بحث بالاسم أو الكود...', 'Search by name or code...');
   const resolvedEmptyText = emptyText ?? t('لا توجد نتائج مطابقة', 'No matching results');
-  const resolvedMinSearchText = minSearchMessage ?? t(`اكتب ${minSearchChars === 2 ? 'حرفين' : minSearchChars + ' أحرف'} على الأقل للبحث...`, `Type at least ${minSearchChars} characters to search...`);
+  const resolvedMinSearchText = minSearchMessage ?? t(
+    minSearchChars === 1
+      ? 'اكتب حرفاً واحداً على الأقل للبحث...'
+      : `اكتب ${minSearchChars === 2 ? 'حرفين' : minSearchChars + ' أحرف'} على الأقل للبحث...`,
+    `Type at least ${minSearchChars} ${minSearchChars === 1 ? 'character' : 'characters'} to search...`
+  );
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlightedIdx, setHighlightedIdx] = useState(0);

@@ -24,6 +24,7 @@ import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../commo
 import { CustomerLocationViewerModal } from '../../common/CustomerLocationViewerModal';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { isZeroZeroLocation } from '../../../utils/storefront';
+import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import type { NavItemKey } from '../../layout/Sidebar';
 
 interface StatementRow {
@@ -151,6 +152,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
     clearShopPhoto: boolean;
     notes: string;
     openingBalance: number | '';
+    creditLimit: number | '';
+    allowCredit: boolean;
     status: 'active' | 'blocked';
     allowedRepIds: string[];
   }>({
@@ -171,6 +174,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
     clearShopPhoto: false,
     notes: '',
     openingBalance: '',
+    creditLimit: '',
+    allowCredit: true,
     status: 'active',
     allowedRepIds: [],
   });
@@ -464,6 +469,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
       clearShopPhoto: false,
       notes: '',
       openingBalance: '',
+      creditLimit: '',
+      allowCredit: true,
       status: 'active',
       allowedRepIds: [],
     });
@@ -529,6 +536,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
       clearShopPhoto: false,
       notes: c.notes || '',
       openingBalance: c.openingBalance,
+      creditLimit: typeof c.creditLimit === 'number' && Number.isFinite(c.creditLimit) ? c.creditLimit : '',
+      allowCredit: c.allowCredit !== false,
       status: c.status,
       allowedRepIds: existingAllowed,
     });
@@ -708,6 +717,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
             ? { clearShopPhoto: true }
             : {}),
           notes: formData.notes.trim(),
+          creditLimit: formData.creditLimit === '' ? undefined : Math.max(0, Number(formData.creditLimit) || 0),
+          allowCredit: formData.allowCredit,
           status: formData.status,
           allowedRepIds: [],
           assignedRepId: undefined,
@@ -733,6 +744,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
           shopPhoto: formData.photo || undefined,
           notes: formData.notes.trim(),
           openingBalance: Number(formData.openingBalance) || 0,
+          creditLimit: formData.creditLimit === '' ? undefined : Math.max(0, Number(formData.creditLimit) || 0),
+          allowCredit: formData.allowCredit,
           status: formData.status,
           allowedRepIds: [],
           assignedRepId: undefined,
@@ -1105,6 +1118,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                       <span>{t('رصيد محلي مبدئي لحين المزامنة', 'Tentative local balance pending sync')}</span>
                     </span>
                   )}
+                  {selectedCustomer.allowCredit === false ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300">
+                      {t('البيع النقدي فقط (الآجل موقوف)', 'Cash Only (Credit Disabled)')}
+                    </span>
+                  ) : typeof selectedCustomer.creditLimit === 'number' ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-900 border border-indigo-200 font-mono">
+                      {t('الحد الائتماني:', 'Credit Limit:')} {formatLocaleNumber(selectedCustomer.creditLimit)} {t(settings.currency)}
+                    </span>
+                  ) : null}
                 </div>
 
                 {/* Direct Call (all phones) & Google Maps Buttons */}
@@ -2597,7 +2619,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
         subtitle={t('يرجى إدخال صورة المحل، اسم المحل، رقم الموبايل، وعنوان المحل بالتفصيل', 'Please enter shop photo, shop name, mobile number, and detailed shop address')}
         maxWidth="2xl"
       >
-        <form onSubmit={handleSaveCustomer} className="space-y-2 text-xs">
+        <form onSubmit={handleSaveCustomer} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
           {customerFormError && (
             <div className="bg-red-50 border border-red-200 text-red-800 px-2.5 py-1.5 rounded-md font-bold flex items-center gap-1.5">
               <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
@@ -3050,6 +3072,39 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
             </div>
           </div>
 
+          {/* Credit Policy & Limit */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200 items-center">
+            <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={formData.allowCredit}
+                onChange={(e) => setFormData({ ...formData, allowCredit: e.target.checked })}
+                className="w-4 h-4 accent-[#003589]"
+              />
+              <span>{t('السماح بالبيع الآجل لهذا العميل', 'Allow credit sales for this customer')}</span>
+            </label>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                {t('الحد الائتماني المسموح (اختياري)', 'Credit Limit (optional)')} ({t(settings.currency)}):
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                disabled={!formData.allowCredit}
+                value={formData.creditLimit}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    creditLimit: e.target.value === '' ? '' : Math.max(0, Number(e.target.value)),
+                  })
+                }
+                placeholder={t('بدون حد أقصى محدد', 'No fixed limit')}
+                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 py-1 font-mono font-bold disabled:bg-slate-100 disabled:text-slate-400"
+              />
+            </div>
+          </div>
+
           {!editingCustomer && hasPermission('canManageUsers') && (
             <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-2 space-y-2">
               <label className="flex items-center gap-2 font-black text-blue-950 cursor-pointer">
@@ -3124,7 +3179,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
           subtitle={t(`المديونية الحالية: ${formatLocaleNumber(paymentCustomer.currentBalance)} ${t(settings.currency)}`, `Current Debt: ${formatLocaleNumber(paymentCustomer.currentBalance)} ${t(settings.currency)}`)}
           maxWidth="md"
         >
-          <form onSubmit={handleRecordPayment} className="space-y-2 text-xs">
+          <form onSubmit={handleRecordPayment} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
             {paymentError && (
               <div className="px-2.5 py-1.5 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold">
                 {paymentError}

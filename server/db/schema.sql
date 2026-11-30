@@ -197,6 +197,8 @@ CREATE TABLE IF NOT EXISTS customers (
   map_location TEXT,
   opening_balance NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
   current_balance NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+  credit_limit NUMERIC(14, 2),
+  allow_credit BOOLEAN NOT NULL DEFAULT TRUE,
   price_history JSONB NOT NULL DEFAULT '{}'::jsonb,
   notes TEXT,
   status VARCHAR(16) NOT NULL DEFAULT 'active',

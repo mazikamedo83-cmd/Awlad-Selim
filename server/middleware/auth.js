@@ -273,20 +273,35 @@ export function verifyCookieCsrfRequest(req) {
   return true;
 }
 
+export function extractBearerOrCookieToken(req, { allowQueryToken = false } = {}) {
+  const authHeader = req.get('authorization') || '';
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (bearerToken) {
+    return { token: bearerToken, usingCookieAuth: false };
+  }
+  const cookies = parseCookieHeader(req.get('cookie'));
+  if (cookies.awlad_access_token) {
+    return { token: cookies.awlad_access_token, usingCookieAuth: true };
+  }
+  if (allowQueryToken && String(req.method || 'GET').toUpperCase() === 'GET') {
+    const qToken = String(req.query?.token || req.query?.access_token || '').trim();
+    if (qToken) {
+      return { token: qToken, usingCookieAuth: false };
+    }
+  }
+  return { token: '', usingCookieAuth: false };
+}
+
+export function requireAuthWithQueryToken(req, res, next) {
+  req._allowQueryTokenAuth = true;
+  return requireAuth(req, res, next);
+}
+
 export async function requireAuth(req, res, next) {
   try {
-    const authHeader = req.get('authorization') || '';
-    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    let token = bearerToken;
-    let usingCookieAuth = false;
-
-    if (!token) {
-      const cookies = parseCookieHeader(req.get('cookie'));
-      if (cookies.awlad_access_token) {
-        token = cookies.awlad_access_token;
-        usingCookieAuth = true;
-      }
-    }
+    const { token, usingCookieAuth } = extractBearerOrCookieToken(req, {
+      allowQueryToken: Boolean(req._allowQueryTokenAuth),
+    });
 
     if (!token) {
       return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'مطلوب تسجيل الدخول أولاً' });

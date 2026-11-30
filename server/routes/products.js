@@ -22,13 +22,29 @@ import {
 } from '../db/stores/catalogStore.js';
 import {
   requireAuth,
+  requireAuthWithQueryToken,
   requireStaff,
   requirePermission,
   asyncHandler,
 } from '../middleware/auth.js';
 import { sanitizeProductForRepresentative } from '../utils/errors.js';
+import { findStoredProductImageFile } from '../utils/productMedia.js';
 
 const router = Router();
+
+router.get(
+  '/:id/image',
+  requireAuthWithQueryToken,
+  asyncHandler(async (req, res) => {
+    const found = findStoredProductImageFile(req.params.id);
+    if (!found) {
+      return res.status(404).json({ ok: false, code: 'PRODUCT_IMAGE_NOT_FOUND', error: 'صورة الصنف غير موجودة' });
+    }
+    res.setHeader('Content-Type', found.mimeType);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    return res.sendFile(found.filePath);
+  })
+);
 
 router.use(requireAuth);
 
