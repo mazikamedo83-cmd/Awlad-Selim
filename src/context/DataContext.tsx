@@ -32,6 +32,7 @@ import {
   rejectRepCustodyReturnRequestApi,
   fetchSendReceiveActivityLogApi,
   fetchSyncSourceDocumentApi,
+  buildRealtimeStreamUrl,
 } from '../services/api';
 import {
   DEFAULT_STOREFRONT_CONFIG,
@@ -1516,6 +1517,8 @@ export function overlayPendingQueueOnState(
               : prod.minStockLevel,
           status: p.status ?? prod.status,
           notes: p.notes ?? prod.notes,
+          image: p.clearImage ? undefined : (p.image !== undefined ? p.image : prod.image),
+          imageUrl: p.clearImage ? undefined : (p.image !== undefined ? p.image : prod.imageUrl),
         });
       }
     } else if (op.operationType === 'update_supplier') {
@@ -2626,6 +2629,65 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // keep cached statement if offline
     }
   }, [isAuthenticated, currentUser?.role]);
+
+  // Real-time read-only SSE refresh across devices (<1s propagation)
+  // Refreshes server state cleanly without ever triggering automatic offline queue dispatches.
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      !currentUser?.id ||
+      !isServerReachable ||
+      typeof EventSource === 'undefined'
+    ) {
+      return;
+    }
+    const streamUrl = buildRealtimeStreamUrl();
+    if (!streamUrl) return;
+
+    let es: EventSource | null = null;
+    let debounceTimer: number | null = null;
+    let disposed = false;
+
+    const scheduleRefresh = () => {
+      if (disposed) return;
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        if (disposed) return;
+        loadRoleScopedDataRef.current?.().catch(() => {});
+        if (currentUser.role === 'customer') {
+          refreshCustomerStatement().catch(() => {});
+        }
+      }, 180);
+    };
+
+    try {
+      es = new EventSource(streamUrl, { withCredentials: true });
+      es.addEventListener('data_changed', scheduleRefresh);
+      es.onerror = () => {
+        // Native EventSource auto-reconnects when connection drops; if DB goes down SSE fails quietly.
+      };
+    } catch {
+      // Ignore EventSource construction failures in unsupported environments
+    }
+
+    return () => {
+      disposed = true;
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      if (es) {
+        try {
+          es.removeEventListener('data_changed', scheduleRefresh);
+          es.close();
+        } catch {
+          // ignore cleanup errors
+        }
+      }
+    };
+  }, [isAuthenticated, currentUser?.id, currentUser?.role, isServerReachable, refreshCustomerStatement]);
 
   const getCustomerStatement = useCallback(
     async (customerId: string): Promise<CustomerStatementResponse | null> => {

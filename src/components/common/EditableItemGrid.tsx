@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Plus, Trash2 } from 'lucide-react';
 import type { Product, Warehouse } from '../../types';
 import { usePreferences } from '../../context/PreferencesContext';
 import { QuantityInput } from './QuantityInput';
 import { computeLineTotal, formatQuantity, normalizeNumericText, roundCurrency } from '../../utils/quantity';
+import { resolveProductMediaUrl } from '../../services/mediaCache';
 
 export interface EditableGridRow {
   rowKey: string;
@@ -92,6 +93,7 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
   onNotify,
 }) => {
   const { t, locale, dir } = usePreferences();
+  const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -217,10 +219,34 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
     });
   };
 
-  const handleLastCellEnter = (idx: number, e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && idx === rows.length - 1 && onGridAdvanceOut) {
-      e.preventDefault();
-      e.stopPropagation();
+  const focusAdjacentGridControl = (currentEl: HTMLElement | null): boolean => {
+    const root = gridContainerRef.current;
+    if (!root || !currentEl) return false;
+    const controls = Array.from(
+      root.querySelectorAll<HTMLElement>('select:not(:disabled), input:not(:disabled):not([readonly])')
+    );
+    const curIdx = controls.indexOf(currentEl);
+    if (curIdx >= 0 && curIdx < controls.length - 1) {
+      const next = controls[curIdx + 1];
+      next.focus();
+      if (next instanceof HTMLInputElement && typeof next.select === 'function') {
+        next.select();
+      }
+      return true;
+    }
+    return false;
+  };
+
+  const handleCellEnter = (idx: number, isLastEditableCellInRow: boolean, e: React.KeyboardEvent) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (isLastEditableCellInRow && idx === rows.length - 1 && onGridAdvanceOut) {
+      onGridAdvanceOut();
+      return;
+    }
+    const moved = focusAdjacentGridControl(e.currentTarget as HTMLElement);
+    if (!moved && idx === rows.length - 1 && onGridAdvanceOut) {
       onGridAdvanceOut();
     }
   };
@@ -253,6 +279,7 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
 
   return (
     <div
+      ref={gridContainerRef}
       dir={dir}
       className="relative rounded-lg border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0E1C36] overflow-hidden"
     >
@@ -323,21 +350,43 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                   </td>
 
                   <td className={`${padCell} text-start`}>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-bold text-slate-900 dark:text-[#F3F7FC] leading-tight">
-                        {row.productName}
-                      </span>
-                      {row.secondaryBadge && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-[10px] font-bold">
-                          {row.secondaryBadge}
-                        </span>
-                      )}
-                    </div>
-                    {row.barcode && (
-                      <div className="text-[10px] font-mono text-slate-400 dark:text-[#849BBF]">
-                        {row.barcode}
-                      </div>
-                    )}
+                    {(() => {
+                      const prod = row.productId ? productsMap.get(row.productId) : undefined;
+                      const thumbUrl = resolveProductMediaUrl(prod);
+                      return (
+                        <div className="flex items-center gap-2">
+                          {thumbUrl ? (
+                            <div className="w-7 h-7 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] overflow-hidden shrink-0">
+                              <img
+                                src={thumbUrl}
+                                alt={row.productName}
+                                className="w-full h-full object-cover"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                }}
+                              />
+                            </div>
+                          ) : null}
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-slate-900 dark:text-[#F3F7FC] leading-tight">
+                                {row.productName}
+                              </span>
+                              {row.secondaryBadge && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-[10px] font-bold">
+                                  {row.secondaryBadge}
+                                </span>
+                              )}
+                            </div>
+                            {row.barcode && (
+                              <div className="text-[10px] font-mono text-slate-400 dark:text-[#849BBF]">
+                                {row.barcode}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </td>
 
                   <td className={`${padCell} text-center`}>
@@ -345,6 +394,7 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                       <select
                         value={row.unit}
                         onChange={(e) => handleUnitChange(idx, row, e.target.value)}
+                        onKeyDown={(e) => handleCellEnter(idx, false, e)}
                         aria-label={t('الوحدة', 'Unit')}
                         className={`w-full ${inputH} rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] px-1.5 font-bold text-slate-900 dark:text-[#DCE6F5] outline-hidden focus:border-[#003589]`}
                       >
@@ -388,9 +438,7 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                               total: computeLineTotal(clamped, row.unitPrice, row.discount || 0),
                             });
                           }}
-                          onKeyDown={(e) => {
-                            if (isQtyLast) handleLastCellEnter(idx, e);
-                          }}
+                          onKeyDown={(e) => handleCellEnter(idx, isQtyLast, e)}
                         />
                       </div>
                     ) : (
@@ -409,9 +457,7 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                           value={row.unitPrice}
                           onChange={(e) => handlePriceInputChange(idx, row, e.target.value)}
                           onFocus={(e) => e.currentTarget.select()}
-                          onKeyDown={(e) => {
-                            if (isPriceLast) handleLastCellEnter(idx, e);
-                          }}
+                          onKeyDown={(e) => handleCellEnter(idx, isPriceLast, e)}
                           aria-label={t('السعر', 'Unit Price')}
                           className={`w-20 ${inputH} rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] px-1.5 text-center font-mono font-bold text-slate-900 dark:text-[#F3F7FC] outline-hidden focus:border-[#003589]`}
                         />
@@ -432,9 +478,7 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                           value={row.discount || 0}
                           onChange={(e) => handleDiscountInputChange(idx, row, e.target.value)}
                           onFocus={(e) => e.currentTarget.select()}
-                          onKeyDown={(e) => {
-                            if (isDiscountLast) handleLastCellEnter(idx, e);
-                          }}
+                          onKeyDown={(e) => handleCellEnter(idx, isDiscountLast, e)}
                           aria-label={t('الخصم', 'Discount')}
                           className={`w-16 ${inputH} rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] px-1.5 text-center font-mono font-bold text-slate-900 dark:text-[#F3F7FC] outline-hidden focus:border-[#003589]`}
                         />

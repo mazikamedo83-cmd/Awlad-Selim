@@ -2,7 +2,8 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Boxes, Plus, ArrowLeftRight,
   Trash2, Edit, Download,
-  Tag, Ruler, Warehouse as WarehouseIcon, History, Package, Power, Layers
+  Tag, Ruler, Warehouse as WarehouseIcon, History, Package, Power, Layers,
+  Upload, Camera, X, Eye
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -10,6 +11,9 @@ import { useShortcuts } from '../../../context/ShortcutsContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { Product, ProductCategory, ProductGroup, UnitCatalogItem, Warehouse } from '../../../types';
+import { compressImageFileToDataUrl } from '../../../utils/image';
+import { getCachedProductImageMap, resolveProductMediaUrl, warmProductMediaCache } from '../../../services/mediaCache';
+import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import { Modal } from '../../common/Modal';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
@@ -134,6 +138,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
+  const [cachedProductMedia, setCachedProductMedia] = useState<Record<string, string>>({});
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; title: string } | null>(null);
+  const productGalleryInputRef = useRef<HTMLInputElement | null>(null);
+  const productCameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [transferGroupFilter, setTransferGroupFilter] = useState('');
@@ -179,6 +187,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     sellingPrice: number | '';
     minStockLevel: number | '';
     notes: string;
+    image?: string;
+    clearImage?: boolean;
     initialStockPerWarehouse: Record<string, number>;
   }>({
     code: '',
@@ -198,8 +208,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     sellingPrice: '',
     minStockLevel: '',
     notes: '',
+    image: '',
+    clearImage: false,
     initialStockPerWarehouse: {},
   });
+
+  useEffect(() => {
+    let active = true;
+    getCachedProductImageMap(products).then((map) => {
+      if (active && Object.keys(map).length > 0) {
+        setCachedProductMedia((prev) => ({ ...prev, ...map }));
+      }
+    });
+    warmProductMediaCache(products, (productId, dataUrl) => {
+      if (active) {
+        setCachedProductMedia((prev) => ({ ...prev, [productId]: dataUrl }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [products]);
 
   const modalScopedCategories = useMemo(
     () => getScopedCategoriesForGroup(categoryList, formData.groupId || 'all', false),
@@ -326,6 +355,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       sellingPrice: '',
       minStockLevel: '',
       notes: '',
+      image: '',
+      clearImage: false,
       initialStockPerWarehouse: {},
     });
     setProductModalError(null);
@@ -364,11 +395,24 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       sellingPrice: p.sellingPrice,
       minStockLevel: p.minStockLevel,
       notes: p.notes || '',
+      image: resolveProductMediaUrl(p, cachedProductMedia) || '',
+      clearImage: false,
       initialStockPerWarehouse: p.stockPerWarehouse,
     });
     setProductModalError(null);
     setEditingProduct(p);
     setIsAddModalOpen(true);
+  };
+
+  const handleSelectProductImageFile = async (file?: File | null) => {
+    if (!file) return;
+    setProductModalError(null);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 720, 0.78);
+      setFormData((prev) => ({ ...prev, image: dataUrl, clearImage: false }));
+    } catch (err: any) {
+      setProductModalError(err?.message ? t(err.message) : t('تعذر معالجة صورة الصنف', 'Could not process product image'));
+    }
   };
 
   const openAddRef = useRef(handleOpenAdd);
@@ -409,6 +453,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
 
     try {
       if (editingProduct) {
+        const nextImg = formData.image?.startsWith('data:') ? formData.image : undefined;
         await updateProduct(editingProduct.id, {
           name: formData.name.trim(),
           code: formData.code.trim(),
@@ -428,6 +473,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           sellingPrice: sellingPriceVal,
           minStockLevel: minStockVal,
           notes: formData.notes.trim(),
+          ...(formData.clearImage ? { image: '', clearImage: true } : nextImg ? { image: nextImg, clearImage: false } : {}),
         });
       } else {
         await addProduct({
@@ -451,6 +497,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           stockPerWarehouse: formData.initialStockPerWarehouse,
           status: 'active',
           notes: formData.notes.trim(),
+          image: formData.image && !formData.clearImage ? formData.image : undefined,
         });
       }
       setIsAddModalOpen(false);
@@ -2235,17 +2282,34 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             sortable: true,
             sortValue: (prod) => prod.code,
             exportValue: (prod) => `${prod.code} ${prod.barcode || ''}`.trim(),
-            render: (prod) => (
-              <div className="flex items-center gap-2.5 font-mono">
-                <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
-                  <Package className="w-4 h-4" />
+            render: (prod) => {
+              const imgSrc = resolveProductMediaUrl(prod, cachedProductMedia);
+              return (
+                <div className="flex items-center gap-2.5 font-mono">
+                  {imgSrc ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLightboxImage({ src: imgSrc, title: prod.name });
+                      }}
+                      className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 cursor-pointer hover:ring-2 hover:ring-[#003589]/40"
+                      title={t('معاينة الصورة', 'Preview Image')}
+                    >
+                      <img src={imgSrc} alt={prod.name} className="w-full h-full object-cover" loading="lazy" />
+                    </button>
+                  ) : (
+                    <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                      <Package className="w-4 h-4" />
+                    </div>
+                  )}
+                  <div>
+                    <div className="font-bold text-blue-950">{prod.code}</div>
+                    <div className="text-[10px] text-slate-400">{prod.barcode || '-'}</div>
+                  </div>
                 </div>
-                <div>
-                  <div className="font-bold text-blue-950">{prod.code}</div>
-                  <div className="text-[10px] text-slate-400">{prod.barcode || '-'}</div>
-                </div>
-              </div>
-            ),
+              );
+            },
           },
           {
             key: 'name',
@@ -2502,7 +2566,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         title={editingProduct ? t('تعديل بيانات المنتج الغذائي', 'Edit Food Product Details') : t('إضافة منتج غذائي جديد للمخزن', 'Add New Food Product to Inventory')}
         maxWidth="4xl"
       >
-        <form onSubmit={handleSaveProduct} className="space-y-3 text-xs">
+        <form
+          onSubmit={handleSaveProduct}
+          onKeyDown={(e) => handleFormEnterAdvance(e)}
+          className="space-y-3 text-xs"
+        >
           {productModalError && (
             <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-800 font-bold">
               {productModalError}
@@ -2796,6 +2864,75 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             </div>
           )}
 
+          {/* Product Photo Upload / Camera */}
+          <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-2">
+            <label className="block font-bold text-slate-700">{t('صورة المنتج (اختياري):', 'Product Image (Optional):')}</label>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {formData.image && !formData.clearImage ? (
+                <div className="relative w-16 h-16 rounded-lg overflow-hidden border border-slate-300 bg-white shrink-0">
+                  <img
+                    src={formData.image}
+                    alt={formData.name || t('معاينة الصنف', 'Product Preview')}
+                    className="w-full h-full object-cover cursor-pointer"
+                    onClick={() => setLightboxImage({ src: formData.image!, title: formData.name || t('معاينة الصنف', 'Product Preview') })}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setFormData((prev) => ({ ...prev, image: '', clearImage: true }))}
+                    className="absolute top-0.5 end-0.5 w-5 h-5 rounded bg-red-600 text-white flex items-center justify-center cursor-pointer"
+                    title={t('حذف الصورة', 'Remove Image')}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ) : (
+                <div className="w-16 h-16 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center text-slate-400 shrink-0">
+                  <Package className="w-6 h-6" />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={productGalleryInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleSelectProductImageFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <input
+                  ref={productCameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleSelectProductImageFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => productGalleryInputRef.current?.click()}
+                  className="h-8 px-2.5 rounded-md bg-white hover:bg-[#EEF3FA] border border-slate-300 text-[#011E58] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{t('رفع صورة', 'Upload Photo')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => productCameraInputRef.current?.click()}
+                  className="h-8 px-2.5 rounded-md bg-white hover:bg-[#EEF3FA] border border-slate-300 text-[#003589] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{t('تصوير بالكاميرا', 'Take Photo')}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div>
             <label className="block font-bold text-slate-700 mb-1">{t('ملاحظات الصنف وتواريخ الصلاحية:', 'Product Notes & Expiry Dates:')}</label>
             <textarea
@@ -2833,7 +2970,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         subtitle={t('نقل كميات بضائع من مستودع لآخر مع توثيق الحركة', 'Transfer product quantities from one warehouse to another with movement logging')}
         maxWidth="lg"
       >
-        <form onSubmit={handleExecuteTransfer} className="space-y-3 text-xs">
+        <form onSubmit={handleExecuteTransfer} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-3 text-xs">
           {transferModalError && (
             <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-800 font-bold">
               {transferModalError}
@@ -2847,7 +2984,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               selectedGroupId={transferGroupFilter}
               selectedCategoryId={transferCatFilter}
               allowAll={false}
-              minSearchChars={2}
+              minSearchChars={1}
               onFilterChange={(nextGroupId, nextCategoryId) => {
                 setTransferGroupFilter(nextGroupId);
                 setTransferCatFilter(nextCategoryId);
@@ -2871,8 +3008,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               warehouseId={fromWhId}
               warehouses={warehouses}
               currency={t(settings.currency)}
-              minSearchChars={2}
-              placeholder={t('ابحث بالاسم أو الكود أو الباركود (حرفين فأكثر)...', 'Search by name, code, or barcode (min 2 chars)...')}
+              minSearchChars={1}
+              placeholder={t('ابحث بالاسم أو الكود أو الباركود (حرف واحد فأكثر)...', 'Search by name, code, or barcode (min 1 char)...')}
             />
           </div>
 
@@ -2885,7 +3022,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 onChange={setFromWhId}
                 options={warehouses.map((w) => ({ value: w.id, label: t(w.name), subtitle: w.code }))}
                 includeAllOption={false}
-                minSearchChars={2}
+                minSearchChars={1}
                 placeholder={t('اختر المستودع المصدر...', 'Select source warehouse...')}
                 buttonClassName="rounded-md h-8"
               />
@@ -2898,7 +3035,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 onChange={setToWhId}
                 options={warehouses.map((w) => ({ value: w.id, label: t(w.name), subtitle: w.code }))}
                 includeAllOption={false}
-                minSearchChars={2}
+                minSearchChars={1}
                 placeholder={t('اختر المستودع الوجهة...', 'Select target warehouse...')}
                 buttonClassName="rounded-md h-8"
               />
@@ -2954,7 +3091,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         subtitle={t('تعديل الرصيد الفعلي بعد الجرد وتوثيق الفروقات', 'Update actual stock balance after counting and log variances')}
         maxWidth="md"
       >
-        <form onSubmit={handleExecuteAdjust} className="space-y-3 text-xs">
+        <form onSubmit={handleExecuteAdjust} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-3 text-xs">
           {adjustModalError && (
             <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-800 font-bold">
               {adjustModalError}
@@ -2968,7 +3105,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               selectedGroupId={adjustGroupFilter}
               selectedCategoryId={adjustCatFilter}
               allowAll={false}
-              minSearchChars={2}
+              minSearchChars={1}
               onFilterChange={(nextGroupId, nextCategoryId) => {
                 setAdjustGroupFilter(nextGroupId);
                 setAdjustCatFilter(nextCategoryId);
@@ -2996,7 +3133,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               warehouseId={adjustWhId}
               warehouses={warehouses}
               currency={t(settings.currency)}
-              minSearchChars={2}
+              minSearchChars={1}
             />
           </div>
 
@@ -3012,7 +3149,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               }}
               options={warehouses.map((w) => ({ value: w.id, label: t(w.name), subtitle: w.code }))}
               includeAllOption={false}
-              minSearchChars={2}
+              minSearchChars={1}
               placeholder={t('اختر المستودع...', 'Select warehouse...')}
               buttonClassName="rounded-md h-8"
             />
@@ -3068,7 +3205,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         subtitle={t('خصم الكميات التالفة من المستودع مع توثيق الأسباب', 'Deduct damaged quantities from warehouse and document reasons')}
         maxWidth="md"
       >
-        <form onSubmit={handleExecuteDamage} className="space-y-3 text-xs">
+        <form onSubmit={handleExecuteDamage} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-3 text-xs">
           {damageModalError && (
             <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-800 font-bold">
               {damageModalError}
@@ -3082,7 +3219,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               selectedGroupId={damageGroupFilter}
               selectedCategoryId={damageCatFilter}
               allowAll={false}
-              minSearchChars={2}
+              minSearchChars={1}
               onFilterChange={(nextGroupId, nextCategoryId) => {
                 setDamageGroupFilter(nextGroupId);
                 setDamageCatFilter(nextCategoryId);
@@ -3106,7 +3243,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               warehouseId={damageWhId}
               warehouses={warehouses}
               currency={t(settings.currency)}
-              minSearchChars={2}
+              minSearchChars={1}
             />
           </div>
 
@@ -3118,7 +3255,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               onChange={setDamageWhId}
               options={warehouses.map((w) => ({ value: w.id, label: t(w.name), subtitle: w.code }))}
               includeAllOption={false}
-              minSearchChars={2}
+              minSearchChars={1}
               placeholder={t('اختر المستودع...', 'Select warehouse...')}
               buttonClassName="rounded-md h-8"
             />
@@ -3188,9 +3325,26 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         {previewProduct && (
           <div className="space-y-3 text-xs">
             <div className="flex flex-col sm:flex-row gap-3 p-2.5 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C]">
-              <div className="w-16 h-16 rounded-lg bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] flex items-center justify-center text-slate-400 shrink-0">
-                <Package className="w-7 h-7" />
-              </div>
+              {(() => {
+                const imgSrc = resolveProductMediaUrl(previewProduct, cachedProductMedia);
+                return imgSrc ? (
+                  <button
+                    type="button"
+                    onClick={() => setLightboxImage({ src: imgSrc, title: previewProduct.name })}
+                    className="relative w-20 h-20 rounded-lg bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] overflow-hidden shrink-0 cursor-pointer group"
+                    title={t('تكبير الصورة', 'Zoom Image')}
+                  >
+                    <img src={imgSrc} alt={previewProduct.name} className="w-full h-full object-cover" />
+                    <span className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
+                      <Eye className="w-4 h-4" />
+                    </span>
+                  </button>
+                ) : (
+                  <div className="w-16 h-16 rounded-lg bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] flex items-center justify-center text-slate-400 shrink-0">
+                    <Package className="w-7 h-7" />
+                  </div>
+                );
+              })()}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 flex-1">
                 <div>
                   <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('المجموعة', 'Group')}</span>
@@ -3328,6 +3482,39 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           </div>
         )}
       </Modal>
+
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-2xl w-full bg-white dark:bg-[#0E1C36] rounded-xl border border-slate-200 dark:border-[#21375C] p-3 shadow-2xl space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-black text-xs text-slate-900 dark:text-[#F3F7FC] truncate">{lightboxImage.title}</h4>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                className="w-7 h-7 rounded-md bg-slate-100 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] flex items-center justify-center cursor-pointer"
+                aria-label={t('إغلاق', 'Close')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="rounded-lg bg-slate-50 dark:bg-[#081326] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center max-h-[75vh]">
+              <img
+                src={lightboxImage.src}
+                alt={lightboxImage.title}
+                className="max-h-[72vh] w-auto max-w-full object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -535,9 +535,9 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
                 onChange={setSourceWarehouseId}
                 options={warehouseOptions}
                 includeAllOption={false}
-                minSearchChars={2}
+                minSearchChars={1}
                 placeholder={t('اختيار المستودع المصدر...', 'Select source warehouse...')}
-                searchPlaceholder={t('اكتب حرفين على الأقل...', 'Type at least 2 chars...')}
+                searchPlaceholder={t('اكتب حرفاً على الأقل...', 'Type at least 1 char...')}
               />
             ) : (
               <SearchableFilterSelect
@@ -545,9 +545,9 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
                 onChange={setSourceRepId}
                 options={repOptions}
                 includeAllOption={false}
-                minSearchChars={2}
+                minSearchChars={1}
                 placeholder={t('اختيار المندوب المصدر...', 'Select source rep...')}
-                searchPlaceholder={t('اكتب حرفين على الأقل...', 'Type at least 2 chars...')}
+                searchPlaceholder={t('اكتب حرفاً على الأقل...', 'Type at least 1 char...')}
               />
             )}
           </div>
@@ -581,9 +581,9 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
                 onChange={setTargetWarehouseId}
                 options={warehouseOptions}
                 includeAllOption={false}
-                minSearchChars={2}
+                minSearchChars={1}
                 placeholder={t('اختيار المستودع الوجهة...', 'Select destination warehouse...')}
-                searchPlaceholder={t('اكتب حرفين على الأقل...', 'Type at least 2 chars...')}
+                searchPlaceholder={t('اكتب حرفاً واحداً على الأقل...', 'Type at least 1 char...')}
               />
             ) : (
               <SearchableFilterSelect
@@ -591,9 +591,9 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
                 onChange={setTargetRepId}
                 options={repOptions}
                 includeAllOption={false}
-                minSearchChars={2}
+                minSearchChars={1}
                 placeholder={t('اختيار المندوب المستلم...', 'Select destination rep...')}
-                searchPlaceholder={t('اكتب حرفين على الأقل...', 'Type at least 2 chars...')}
+                searchPlaceholder={t('اكتب حرفاً واحداً على الأقل...', 'Type at least 1 char...')}
               />
             )}
           </div>
@@ -620,7 +620,7 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
             groupTriggerRef={groupTriggerRef}
             categoryTriggerRef={categoryTriggerRef}
             allowAll={false}
-            minSearchChars={2}
+            minSearchChars={1}
             autoAdvanceOnSelect
             onCategoryAfterSelect={() => window.setTimeout(() => searchInputRef.current?.focus(), 20)}
             onFilterChange={(nextGroupId, nextCategoryId) => {
@@ -655,8 +655,8 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
                 warehouses={warehouses}
                 currency={t(settings.currency)}
                 inputRef={searchInputRef}
-                minSearchChars={2}
-                placeholder={t('اكتب حرفين على الأقل للبحث...', 'Type at least 2 chars to search...')}
+                minSearchChars={1}
+                placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
               />
             </div>
 

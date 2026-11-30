@@ -1,13 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Printer,
   RefreshCw,
+  Upload,
+  Camera,
+  X,
+  Package,
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDate, formatLocaleNumber } from '../../../i18n/translator';
+import { compressImageFileToDataUrl } from '../../../utils/image';
+import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import { exportHtmlToPdf } from '../../common/PdfExporter';
 import { SearchableTaxonomySelect } from '../../common/SearchableTaxonomySelect';
 import { normalizeArabicSearchText } from '../../common/SearchableFilterSelect';
@@ -55,9 +61,23 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
   const [barcode, setBarcode] = useState('');
   const [purchasePrice, setPurchasePrice] = useState<number | ''>('');
   const [sellingPrice, setSellingPrice] = useState<number | ''>('');
+  const [image, setImage] = useState('');
+  const galleryRef = useRef<HTMLInputElement | null>(null);
+  const cameraRef = useRef<HTMLInputElement | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  const handleSelectImage = async (file?: File | null) => {
+    if (!file) return;
+    setError(null);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 720, 0.78);
+      setImage(dataUrl);
+    } catch (err: any) {
+      setError(err?.message ? t(err.message) : t('تعذر معالجة صورة الصنف', 'Unable to process product photo'));
+    }
+  };
 
   const scopedCategories = useMemo(() => {
     const active = categories.filter((c) => c.status !== 'suspended');
@@ -110,6 +130,7 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
     setBarcode('');
     setPurchasePrice('');
     setSellingPrice('');
+    setImage('');
     setError(null);
   };
 
@@ -167,6 +188,7 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
         stockPerWarehouse: stockMap,
         status: 'active',
         notes: notes.trim(),
+        image: image || undefined,
       });
       resetForm();
       onSaved?.(saved.name);
@@ -196,7 +218,11 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
         <div className="w-[36px]" aria-hidden="true" />
       </header>
 
-      <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-2.5 space-y-2 text-xs pb-16">
+      <form
+        onSubmit={handleSubmit}
+        onKeyDown={(e) => handleFormEnterAdvance(e)}
+        className="flex-1 overflow-y-auto p-2.5 space-y-2 text-xs pb-16"
+      >
         {error && (
           <div className="p-2 rounded-lg bg-red-50 border border-red-300 text-red-800 font-bold">
             {error}
@@ -464,6 +490,66 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
               onChange={(e) => setNotes(e.target.value)}
               className="w-full h-8 border border-slate-300 rounded-md px-2 bg-white focus:outline-hidden focus:border-[#003589]"
             />
+          </div>
+
+          <div className="pt-1 border-t border-slate-100 space-y-1.5">
+            <label className="block font-bold text-slate-700">{t('صورة الصنف (اختياري)', 'Item Photo (Optional)')}</label>
+            <div className="flex items-center gap-2">
+              {image ? (
+                <div className="relative w-12 h-12 rounded-md border border-slate-300 overflow-hidden bg-white shrink-0">
+                  <img src={image} alt={name || t('صورة الصنف', 'Item Photo')} className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setImage('')}
+                    className="absolute top-0 end-0 w-4 h-4 bg-red-600 text-white flex items-center justify-center cursor-pointer"
+                    aria-label={t('إزالة الصورة', 'Remove photo')}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ) : (
+                <div className="w-12 h-12 rounded-md border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-slate-400 shrink-0">
+                  <Package className="w-5 h-5" />
+                </div>
+              )}
+              <input
+                ref={galleryRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/*"
+                className="hidden"
+                onChange={(e) => {
+                  handleSelectImage(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={cameraRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  handleSelectImage(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => galleryRef.current?.click()}
+                className="h-8 px-2.5 rounded-md border border-slate-300 bg-white text-[#011E58] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>{t('رفع صورة', 'Upload')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => cameraRef.current?.click()}
+                className="h-8 px-2.5 rounded-md border border-slate-300 bg-white text-[#003589] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>{t('الكاميرا', 'Camera')}</span>
+              </button>
+            </div>
           </div>
         </div>
 

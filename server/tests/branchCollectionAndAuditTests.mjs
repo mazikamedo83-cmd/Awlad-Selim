@@ -480,6 +480,83 @@ async function runSuite(label, isPg = false, pgPool = null) {
         assert.equal(stDb.rows[0].extra_settings.branches[0].branchNumber, 'BR-09');
       }
     });
+
+    await test(`${label} | 6. cancelInvoice preserves rep custody after branch collection & migrator persists return requests`, async () => {
+      // Rep creates invoice for 600 with 100 paid at creation (rep balance rises by +100)
+      const beforeRepBoot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+      const repBalBefore = Number(beforeRepBoot.representatives.find((r) => r.id === repId).currentBalance || 0);
+
+      const invRes = await req(baseUrl, 'POST', '/api/invoices/sales', {
+        token: repToken,
+        body: {
+          customerId: custOpeningId,
+          warehouseId: repVanWhId,
+          date: '2026-11-25',
+          paymentType: 'partial',
+          paidAmount: 100,
+          status: 'confirmed',
+          items: [{ productId: prodId, unit: 'عبوة', unitFactor: 1, quantity: 6, unitPrice: 100, discount: 0 }],
+        },
+      });
+      assert.equal(invRes.status, 201);
+      const partialInvId = invRes.json.invoice.id;
+
+      // Branch collects remaining 500 -> added to branch cashbox, NOT rep balance
+      const branchPayRes = await req(baseUrl, 'POST', `/api/customers/${custOpeningId}/payment`, {
+        token: adminToken,
+        body: {
+          invoiceId: partialInvId,
+          amount: 500,
+          cashboxId: cbBranch2Id,
+          paymentMethod: 'cash',
+          date: '2026-11-26',
+        },
+      });
+      assert.equal(branchPayRes.status, 200);
+
+      // Submit a pending sales return request on another invoice before testing migration
+      const srrRes = await req(baseUrl, 'POST', '/api/invoices/sales-return-requests', {
+        token: repToken,
+        body: {
+          originalInvoiceId: repInv2Id,
+          date: '2026-11-26',
+          refundType: 'credit',
+          reason: 'تلف تغليف',
+          items: [{ productId: prodId, unit: 'عبوة', unitFactor: 1, quantity: 1, unitPrice: 100 }],
+        },
+      });
+      assert.equal(srrRes.status, 201);
+
+      // Now cancel partialInvId -> rep.currentBalance must return EXACTLY to repBalBefore (only 100 reversed, NOT 600!)
+      const cancelRes = await req(baseUrl, 'POST', `/api/invoices/${partialInvId}/cancel`, {
+        token: adminToken,
+        body: { reason: 'اختبار عكس عهدة المندوب بدون السداد بالفرع' },
+      });
+      assert.equal(cancelRes.status, 200);
+
+      const afterCancelBoot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+      const repBalAfter = Number(afterCancelBoot.representatives.find((r) => r.id === repId).currentBalance || 0);
+      assert.equal(
+        repBalAfter,
+        repBalBefore,
+        `Rep custody balance after cancel must revert only initial invoice cash (expected ${repBalBefore}, got ${repBalAfter})`
+      );
+
+      if (!isPg) {
+        const jsonDb = readJsonDatabase();
+        const migPool = createPgMemPool();
+        const migRes = await runDataMigration(jsonDb, 'مدير عام الفرع', {
+          targetPool: migPool,
+          isTestRun: true,
+        });
+        assert.equal(migRes.success, true, migRes.error || 'Migration with return requests failed');
+        const srrRows = await migPool.query(`SELECT id, request_number, status FROM sales_return_requests`);
+        assert.equal(srrRows.rows.length, 1);
+        assert.equal(srrRows.rows[0].id, srrRes.json.request.id);
+        const srrSeq = await migPool.query(`SELECT nextval('seq_sales_return_req_no') AS next_val`);
+        assert.ok(Number(srrSeq.rows[0].next_val) >= 2, 'seq_sales_return_req_no must be advanced past migrated request number');
+      }
+    });
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

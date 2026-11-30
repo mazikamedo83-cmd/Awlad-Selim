@@ -6,7 +6,12 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
-const { prepareElectronDataDirectory, inspectDatabaseFile, applyElectronRuntimeEnvironment } = require('../../electron/dataBootstrap.cjs');
+const {
+  prepareElectronDataDirectory,
+  inspectDatabaseFile,
+  applyElectronRuntimeEnvironment,
+  determineFreshDatabaseState,
+} = require('../../electron/dataBootstrap.cjs');
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'awlad_electron_verify_'));
 const mockAppData = path.join(sandbox, 'AppData', 'Roaming');
@@ -484,11 +489,57 @@ assert.equal(
 );
 
 // Verify electron/main.cjs purges offline credentials & web storages on fresh customer install
+// AFTER confirming live server auth/status (never wiping packaged PostgreSQL vaults on restart)
 const electronMainSrc = fs.readFileSync(path.join(process.cwd(), 'electron/main.cjs'), 'utf8');
 assert.ok(electronMainSrc.includes('isFreshDatabase'));
+assert.ok(electronMainSrc.includes('determineFreshDatabaseState'));
+assert.ok(electronMainSrc.includes('/api/auth/status'));
 assert.ok(electronMainSrc.includes("'offline_auth_session', 'offline_auth_creds'"));
 assert.ok(electronMainSrc.includes("'localstorage', 'indexdb', 'cookies'"));
 console.log('  [PASS] 7. Windows Customer ZIP CLI creates verified Setup-only archive (no Portable/secrets) & fresh-install auth purge verified');
 
+// 8. Regression guard for determineFreshDatabaseState (packaged PG restart must NEVER trigger fresh-db wipe)
+assert.equal(
+  determineFreshDatabaseState({
+    appIsPackaged: true,
+    env: { AWLAD_REQUIRE_POSTGRES: 'true' },
+    databaseState: { exists: false, counts: null },
+    authStatus: { ok: true, needsAdminSetup: false, usersCount: 3 },
+  }),
+  false,
+  'Packaged PG build with existing users must NEVER wipe offline vaults/IndexedDB'
+);
+assert.equal(
+  determineFreshDatabaseState({
+    appIsPackaged: true,
+    env: { AWLAD_REQUIRE_POSTGRES: 'true' },
+    databaseState: { exists: false, counts: null },
+    authStatus: null,
+  }),
+  false,
+  'Packaged PG build with unreachable /api/auth/status must default to false (preserve existing local data)'
+);
+assert.equal(
+  determineFreshDatabaseState({
+    appIsPackaged: true,
+    env: { AWLAD_REQUIRE_POSTGRES: 'true' },
+    databaseState: { exists: false, counts: null },
+    authStatus: { ok: true, needsAdminSetup: true, usersCount: 0 },
+  }),
+  true,
+  'Packaged PG build with positively verified 0 users must return true'
+);
+assert.equal(
+  determineFreshDatabaseState({
+    appIsPackaged: false,
+    env: {},
+    databaseState: { exists: true, counts: { users: 1 } },
+    authStatus: null,
+  }),
+  false,
+  'JSON mode with existing users must return false'
+);
+console.log('  [PASS] 8. Packaged PostgreSQL fresh-database guard preserves offline vaults & IndexedDB on restart');
+
 fs.rmSync(sandbox, { recursive: true, force: true });
-console.log('ELECTRON VERIFICATION PASSED (7/7)');
+console.log('ELECTRON VERIFICATION PASSED (8/8)');

@@ -29,6 +29,7 @@ import {
 } from '../../../utils/storefront';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
+import { getCachedProductImageMap, resolveProductMediaUrl, warmProductMediaCache } from '../../../services/mediaCache';
 
 export interface CustomerCartItem {
   product: Product;
@@ -97,6 +98,25 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   const [quickQty, setQuickQty] = useState(1);
   const touchStartXRef = useRef<number | null>(null);
   const [bannerTick, setBannerTick] = useState(0);
+  const [cachedProductMedia, setCachedProductMedia] = useState<Record<string, string>>({});
+  const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let active = true;
+    getCachedProductImageMap(products).then((map) => {
+      if (active && Object.keys(map).length > 0) {
+        setCachedProductMedia((prev) => ({ ...prev, ...map }));
+      }
+    });
+    warmProductMediaCache(products, (productId, dataUrl) => {
+      if (active) {
+        setCachedProductMedia((prev) => ({ ...prev, [productId]: dataUrl }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [products]);
 
   const hiddenSet = useMemo(
     () => new Set((storefront.hiddenProductIds || []).map(String)),
@@ -307,16 +327,29 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
           <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`} />
         </button>
 
-        {/* Product Icon Placeholder */}
+        {/* Product Image / Fallback */}
         <button
           type="button"
           onClick={() => {
             setQuickQty(1);
             setQuickProduct(prod);
           }}
-          className="w-full py-3 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center cursor-pointer"
+          className="w-full aspect-square max-h-28 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden cursor-pointer"
         >
-          <Package className="w-7 h-7 text-slate-300 dark:text-[#6E89B2]" />
+          {(() => {
+            const imgSrc = !failedImageIds[prod.id] ? resolveProductMediaUrl(prod, cachedProductMedia) : '';
+            return imgSrc ? (
+              <img
+                src={imgSrc}
+                alt={prod.name}
+                className="w-full h-full object-cover"
+                loading="lazy"
+                onError={() => setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))}
+              />
+            ) : (
+              <Package className="w-7 h-7 text-slate-300 dark:text-[#6E89B2]" />
+            );
+          })()}
         </button>
 
         {/* Product Meta */}
@@ -654,8 +687,20 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
               </button>
             </div>
 
-            <div className="w-full py-5 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center">
-              <Package className="w-10 h-10 text-slate-300 dark:text-[#6E89B2]" />
+            <div className="w-full h-44 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden">
+              {(() => {
+                const imgSrc = !failedImageIds[quickProduct.id] ? resolveProductMediaUrl(quickProduct, cachedProductMedia) : '';
+                return imgSrc ? (
+                  <img
+                    src={imgSrc}
+                    alt={quickProduct.name}
+                    className="w-full h-full object-contain"
+                    onError={() => setFailedImageIds((prev) => ({ ...prev, [quickProduct.id]: true }))}
+                  />
+                ) : (
+                  <Package className="w-10 h-10 text-slate-300 dark:text-[#6E89B2]" />
+                );
+              })()}
             </div>
 
             {(() => {

@@ -489,7 +489,18 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
       });
     }
 
-    if (checkPerm(['canManagePurchases', 'canCreatePurchase'])) {
+    if (checkPerm('canManageCashboxes') || checkPerm('canManageAccounts')) {
+      tabs.push({
+        key: 'cashboxes',
+        label: t('النقدية', 'Cash'),
+        icon: Wallet,
+        active: !isMoreViewOpen && ['cashboxes', 'cashbox-transfer', 'expenses', 'customer-accounts', 'supplier-accounts', 'cheques'].includes(currentPage),
+        onClick: () => {
+          setIsMoreViewOpen(false);
+          onNavigate(checkPerm('canManageCashboxes') ? 'cashboxes' : 'customer-accounts');
+        },
+      });
+    } else if (checkPerm(['canManagePurchases', 'canCreatePurchase'])) {
       tabs.push({
         key: 'purchases',
         label: t('المشتريات', 'Purchases'),
@@ -498,17 +509,6 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         onClick: () => {
           setIsMoreViewOpen(false);
           onNavigate('purchase-invoices');
-        },
-      });
-    } else if (checkPerm('canManageCashboxes')) {
-      tabs.push({
-        key: 'cashboxes',
-        label: t('الخزينة', 'Cashbox'),
-        icon: Wallet,
-        active: !isMoreViewOpen && ['cashboxes', 'cashbox-transfer', 'expenses'].includes(currentPage),
-        onClick: () => {
-          setIsMoreViewOpen(false);
-          onNavigate('cashboxes');
         },
       });
     } else if (checkPerm('canViewReports')) {
@@ -883,8 +883,10 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                 setIsMoreViewOpen(false);
                 onNavigate('system-settings');
               }}
-              className={`min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md cursor-pointer ${
-                !isMoreViewOpen && currentPage === 'system-settings' ? 'bg-white dark:bg-[#1659C8] text-[var(--awlad-navy-900)] dark:text-white' : 'text-white hover:bg-white/15'
+              className={`min-h-[32px] min-w-[32px] px-1.5 flex items-center justify-center gap-1 rounded-lg border transition-colors cursor-pointer ${
+                !isMoreViewOpen && currentPage === 'system-settings'
+                  ? 'bg-white dark:bg-[#1659C8] text-[var(--awlad-navy-900)] dark:text-white border-white shadow-xs'
+                  : 'bg-white/10 text-white border-white/15 hover:bg-white/20'
               }`}
               title={t('الإعدادات', 'Settings')}
               aria-label={t('الإعدادات', 'Settings')}

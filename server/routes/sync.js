@@ -1096,9 +1096,9 @@ const DEFAULT_USER_SYNC_STATE = {
   lastReceiveSummary: {},
 };
 
-let ensuredUserSyncTable = false;
+const ensuredUserSyncPools = new WeakSet();
 async function ensurePgUserSyncTable(pool) {
-  if (ensuredUserSyncTable) return;
+  if (!pool || ensuredUserSyncPools.has(pool)) return;
   try {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS user_sync_states (
@@ -1114,7 +1114,7 @@ async function ensurePgUserSyncTable(pool) {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
-    ensuredUserSyncTable = true;
+    ensuredUserSyncPools.add(pool);
   } catch {
     // Table may already exist via schema.sql or user permissions
   }
@@ -1151,37 +1151,53 @@ async function updateUserSyncState(userId, patch) {
   if (await isPgMode()) {
     const pool = getPool();
     await ensurePgUserSyncTable(pool);
-    const prev = await getUserSyncState(userId);
-    const next = { ...prev, ...patch };
-    await pool.query(
-      `INSERT INTO user_sync_states (
-         user_id, last_send_at, last_send_status, last_send_count, last_send_summary,
-         last_receive_at, last_receive_status, last_receive_count, last_receive_summary, updated_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-       ON CONFLICT (user_id) DO UPDATE SET
-         last_send_at = EXCLUDED.last_send_at,
-         last_send_status = EXCLUDED.last_send_status,
-         last_send_count = EXCLUDED.last_send_count,
-         last_send_summary = EXCLUDED.last_send_summary,
-         last_receive_at = EXCLUDED.last_receive_at,
-         last_receive_status = EXCLUDED.last_receive_status,
-         last_receive_count = EXCLUDED.last_receive_count,
-         last_receive_summary = EXCLUDED.last_receive_summary,
-         updated_at = EXCLUDED.updated_at`,
-      [
-        userId,
-        next.lastSendAt || null,
-        next.lastSendStatus || 'never',
-        Number(next.lastSendCount || 0),
-        JSON.stringify(next.lastSendSummary || {}),
-        next.lastReceiveAt || null,
-        next.lastReceiveStatus || 'never',
-        Number(next.lastReceiveCount || 0),
-        JSON.stringify(next.lastReceiveSummary || {}),
-        now,
-      ]
-    );
-    return next;
+    return withTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO user_sync_states (user_id, updated_at)
+         VALUES ($1, $2)
+         ON CONFLICT (user_id) DO NOTHING`,
+        [userId, now]
+      );
+      const res = await client.query('SELECT * FROM user_sync_states WHERE user_id = $1 FOR UPDATE', [userId]);
+      const row = res.rows[0] || {};
+      const prev = {
+        lastSendAt: row.last_send_at ? isoTimestamp(row.last_send_at) : null,
+        lastSendStatus: row.last_send_status || 'never',
+        lastSendCount: Number(row.last_send_count || 0),
+        lastSendSummary: row.last_send_summary || {},
+        lastReceiveAt: row.last_receive_at ? isoTimestamp(row.last_receive_at) : null,
+        lastReceiveStatus: row.last_receive_status || 'never',
+        lastReceiveCount: Number(row.last_receive_count || 0),
+        lastReceiveSummary: row.last_receive_summary || {},
+      };
+      const next = { ...prev, ...patch };
+      await client.query(
+        `UPDATE user_sync_states SET
+           last_send_at = $1,
+           last_send_status = $2,
+           last_send_count = $3,
+           last_send_summary = $4,
+           last_receive_at = $5,
+           last_receive_status = $6,
+           last_receive_count = $7,
+           last_receive_summary = $8,
+           updated_at = $9
+         WHERE user_id = $10`,
+        [
+          next.lastSendAt || null,
+          next.lastSendStatus || 'never',
+          Number(next.lastSendCount || 0),
+          JSON.stringify(next.lastSendSummary || {}),
+          next.lastReceiveAt || null,
+          next.lastReceiveStatus || 'never',
+          Number(next.lastReceiveCount || 0),
+          JSON.stringify(next.lastReceiveSummary || {}),
+          now,
+          userId,
+        ]
+      );
+      return next;
+    }, pool);
   }
   return withJsonTransaction((db) => {
     db.userSyncStates = db.userSyncStates || {};
@@ -1478,11 +1494,14 @@ async function computeReceivePreviewData(auth) {
     }
     for (const inv of staffData.invoices || []) {
       const ts = new Date(inv.receivedAt || inv.confirmedAt || inv.updatedAt || inv.createdAt || 0).getTime();
+      const isOwnInv = inv.createdByUserId
+        ? inv.createdByUserId === user.id
+        : inv.createdBy === user.id || inv.createdBy === user.fullName;
       if (inv.type === 'purchase' && inv.createdByUserId === user.id && inv.status !== 'draft') {
         if (ts > cutoff) {
           updatedDocuments.push({ kind: 'purchase_approval', id: inv.id, number: inv.invoiceNumber, status: inv.status, date: inv.date });
         }
-      } else if (ts > cutoff && inv.createdBy !== user.id) {
+      } else if (ts > cutoff && !isOwnInv) {
         updatedInvoicesCount += 1;
       }
     }

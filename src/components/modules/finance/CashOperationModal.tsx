@@ -6,6 +6,7 @@ import { formatLocaleNumber } from '../../../i18n/translator';
 import { CashOperationType, FinancialTransaction } from '../../../types';
 import { Modal } from '../../common/Modal';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
+import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 
 interface CashOperationModalProps {
   isOpen: boolean;
@@ -201,7 +202,7 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
         subtitle={t('تسجيل وتوثيق فوري للعملية النقدية على الخزينة وسجل المراجعة', 'Instant recording and audit logging of cashbox transaction')}
         maxWidth="lg"
       >
-        <form onSubmit={handleSubmit} className="space-y-2.5 text-xs">
+        <form onSubmit={handleSubmit} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2.5 text-xs">
           {/* Operation Type Switcher */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 bg-slate-100 p-1 rounded-lg">
             {(Object.keys(OP_LABELS) as CashOperationType[]).map((key) => (

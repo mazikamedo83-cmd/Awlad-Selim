@@ -237,6 +237,9 @@ export interface Product {
   sellingPrice: number;
   minStockLevel: number;
   stockPerWarehouse: Record<string, number>; // warehouseId -> quantity in base unit
+  image?: string;
+  imageUrl?: string;
+  clearImage?: boolean;
   inStock?: boolean;
   availableQty?: number;
   status: 'active' | 'archived'; // active = نشط، archived = موقوف منطقياً
@@ -300,6 +303,8 @@ export interface Customer {
   notes?: string;
   openingBalance: number; // موجب = عليه دين للشركة، سالب = له رصيد دائن
   currentBalance: number;
+  creditLimit?: number;
+  allowCredit?: boolean;
   status: 'active' | 'blocked';
   // التاريخ الفعلي لأسعار الشراء السابقة لكل منتج: productId -> prices array [oldest to newest]
   priceHistory: Record<string, Array<number | CustomerPriceHistoryEntry>>;
@@ -342,6 +347,7 @@ export interface InlinePurchaseNewProduct {
   purchasePrice?: number;
   sellingPrice?: number;
   minStockLevel?: number;
+  image?: string;
 }
 
 export interface InvoiceItem {

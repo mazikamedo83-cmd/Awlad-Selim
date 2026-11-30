@@ -2364,7 +2364,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                 groupTriggerRef={itemReqGroupTriggerRef}
                 categoryTriggerRef={itemReqCategoryTriggerRef}
                 allowAll={false}
-                minSearchChars={2}
+                minSearchChars={1}
                 autoAdvanceOnSelect
                 onCategoryAfterSelect={() => window.setTimeout(() => repProdSearchRef.current?.focus(), 20)}
                 onFilterChange={(nextGroupId, nextCategoryId) => {
@@ -2416,8 +2416,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                     selectedProductId={tempProdId}
                     priceMode={isRepUser ? 'selling' : 'purchase'}
                     currency={settings.currency}
-                    minSearchChars={2}
-                    placeholder={t('ابحث باسم الصنف أو الكود (حرفين فأكثر)...', 'Search item by name or code (min 2 chars)...')}
+                    minSearchChars={1}
+                    placeholder={t('ابحث باسم الصنف أو الكود (حرف واحد فأكثر)...', 'Search item by name or code (min 1 char)...')}
                     onSelect={(prod) => handleSelectTempReqProduct(prod.id)}
                   />
                 </div>

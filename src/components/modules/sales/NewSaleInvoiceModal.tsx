@@ -561,6 +561,33 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
         return;
       }
 
+      const isCreditSale = paymentType === 'credit' || remainingAmount > 0.009;
+      if (invoiceStatusMode === 'confirmed' && selectedCustomer && isCreditSale) {
+        if (selectedCustomer.allowCredit === false) {
+          setError(
+            t(
+              `البيع الآجل موقوف للعميل (${selectedCustomer.name}) — يرجى التحصيل نقدياً بالكامل أو تعديل صلاحية الائتمان للعميل.`,
+              `Credit sales are disabled for (${selectedCustomer.name}) — please collect in cash or enable customer credit.`
+            )
+          );
+          return;
+        }
+        if (
+          typeof selectedCustomer.creditLimit === 'number' &&
+          Number.isFinite(selectedCustomer.creditLimit) &&
+          currentBalanceAfter !== null &&
+          currentBalanceAfter > selectedCustomer.creditLimit + 0.009
+        ) {
+          setError(
+            t(
+              `تجاوز الحد الائتماني للعميل (${selectedCustomer.name}): الرصيد بعد الفاتورة (${formatLocaleNumber(currentBalanceAfter)}) يتخطى الحد الأقصى (${formatLocaleNumber(selectedCustomer.creditLimit)}).`,
+              `Customer credit limit exceeded for (${selectedCustomer.name}): projected balance (${formatLocaleNumber(currentBalanceAfter)}) exceeds limit (${formatLocaleNumber(selectedCustomer.creditLimit)}).`
+            )
+          );
+          return;
+        }
+      }
+
       setError(null);
       setIsSubmitting(true);
 
@@ -753,10 +780,10 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
               }))}
               includeAllOption={false}
               placeholder={t('-- عميل نقدي / ابحث عن عميل --', '-- Cash Walk-in / Search Customer --')}
-              minSearchChars={2}
+              minSearchChars={1}
               searchPlaceholder={t(
-                'اكتب حرفين على الأقل باسم العميل أو الهاتف...',
-                'Type at least 2 chars by customer, shop, or phone...'
+                'اكتب حرفاً واحداً على الأقل باسم العميل أو الهاتف...',
+                'Type at least 1 char by customer, shop, or phone...'
               )}
               allowClear={!sourceOrder}
               minPanelWidth={260}
@@ -797,8 +824,8 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
               }))}
               includeAllOption={false}
               placeholder={t('-- اختيار المندوب (أو بيع مباشر) --', '-- Select Rep (or Direct Sale) --')}
-              minSearchChars={2}
-              searchPlaceholder={t('اكتب حرفين على الأقل باسم المندوب...', 'Type at least 2 chars by rep name...')}
+              minSearchChars={1}
+              searchPlaceholder={t('اكتب حرفاً واحداً على الأقل باسم المندوب...', 'Type at least 1 char by rep name...')}
               allowClear
               buttonClassName="rounded-md h-8"
             />
@@ -811,6 +838,12 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
               type="date"
               value={invoiceDate}
               onChange={(e) => setInvoiceDate(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  groupTriggerRef.current?.focus();
+                }
+              }}
               className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono text-xs font-bold"
             />
           </div>
@@ -826,7 +859,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
             groupTriggerRef={groupTriggerRef}
             categoryTriggerRef={categoryTriggerRef}
             allowAll={false}
-            minSearchChars={2}
+            minSearchChars={1}
             autoAdvanceOnSelect
             onCategoryAfterSelect={() => {
               window.setTimeout(() => productSearchRef.current?.focus(), 20);
@@ -878,8 +911,8 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                 selectedProductId={selectedProductId}
                 priceMode="selling"
                 currency={settings.currency}
-                minSearchChars={2}
-                placeholder={t('اكتب حرفين على الأقل باسم الصنف أو الكود أو الباركود...', 'Type at least 2 chars for item...')}
+                minSearchChars={1}
+                placeholder={t('اكتب حرفاً واحداً على الأقل باسم الصنف أو الكود أو الباركود...', 'Type at least 1 char for item...')}
                 onSelect={(prod) => handleProductSelect(prod.id)}
                 onAfterSelect={() => {
                   window.setTimeout(() => qtyInputRef.current?.focus(), 20);
@@ -1232,6 +1265,14 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                   step="0.5"
                   value={discountTotal}
                   onChange={(e) => setDiscountTotal(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const formRoot = e.currentTarget.closest('.space-y-2\\.5');
+                      const nextEl = formRoot?.querySelector<HTMLElement>('[data-sale-footer="paid"], [data-sale-footer="notes"]');
+                      nextEl?.focus();
+                    }
+                  }}
                   className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 text-center font-mono font-bold"
                 />
               </div>
@@ -1243,12 +1284,21 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                   {t('المبلغ المدفوع الآن', 'Amount Paid Now')} ({currencyLabel}):
                 </label>
                 <input
+                  data-sale-footer="paid"
                   type="number"
                   min={0}
                   max={maxCashAtInvoice}
                   step="0.5"
                   value={paidAmount}
                   onChange={(e) => setPaidAmount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const formRoot = e.currentTarget.closest('.space-y-2\\.5');
+                      const nextEl = formRoot?.querySelector<HTMLElement>('[data-sale-footer="notes"]');
+                      nextEl?.focus();
+                    }
+                  }}
                   className="w-full h-8 bg-white border border-blue-400 rounded-md px-2 text-center font-mono font-black text-blue-950"
                 />
               </div>
@@ -1259,9 +1309,18 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                 {t('ملاحظات:', 'Notes:')}
               </label>
               <input
+                data-sale-footer="notes"
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (items.length > 0 && !isSubmitting) {
+                      handleSubmitInvoice(false);
+                    }
+                  }
+                }}
                 className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 text-xs"
               />
             </div>
@@ -1303,7 +1362,29 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                   </span>
                 </div>
               )}
+              {selectedCustomer && typeof selectedCustomer.creditLimit === 'number' && (
+                <div className="flex justify-between text-[11px] text-indigo-800 font-bold">
+                  <span>{t('الحد الائتماني المسموح:', 'Credit Limit:')}</span>
+                  <span className="font-mono">
+                    {formatLocaleNumber(selectedCustomer.creditLimit)} {currencyLabel}
+                  </span>
+                </div>
+              )}
             </div>
+
+            {selectedCustomer &&
+              invoiceStatusMode === 'confirmed' &&
+              (paymentType === 'credit' || remainingAmount > 0.009) &&
+              (selectedCustomer.allowCredit === false ||
+                (typeof selectedCustomer.creditLimit === 'number' &&
+                  currentBalanceAfter !== null &&
+                  currentBalanceAfter > selectedCustomer.creditLimit + 0.009)) && (
+                <div className="p-1.5 rounded bg-rose-50 border border-rose-300 text-[11px] font-bold text-rose-800">
+                  {selectedCustomer.allowCredit === false
+                    ? t('البيع الآجل موقوف لهذا العميل — التحصيل نقدي بالكامل مطلوب.', 'Credit sales are disabled for this customer — full cash collection required.')
+                    : t('تنبيه: الرصيد المتوقع بعد الفاتورة يتجاوز الحد الائتماني المسموح للعميل.', 'Warning: Projected balance exceeds customer credit limit.')}
+                </div>
+              )}
 
             {appliedAdvance > 0 && (
               <div className="p-1.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-900">

@@ -701,6 +701,30 @@ export function hasConfiguredServerUrl(): boolean {
   return Boolean(getConfiguredApiBaseUrl());
 }
 
+export function resolveAuthenticatedApiUrl(rawPath: string): string {
+  const clean = String(rawPath || '').trim();
+  if (!clean) return '';
+  if (/^(?:data:|blob:)/i.test(clean)) return clean;
+
+  const base = getConfiguredApiBaseUrl().replace(/\/+$/, '');
+  let fullUrl = clean;
+  if (!/^https?:\/\//i.test(clean)) {
+    if (isNativeCapacitor() && !base) return '';
+    fullUrl = base ? (clean.startsWith('/') ? `${base}${clean}` : `${base}/${clean}`) : clean;
+  }
+
+  const token = getStoredTokens()?.accessToken;
+  if (token && !/[?&](?:token|access_token)=/i.test(fullUrl)) {
+    const sep = fullUrl.includes('?') ? '&' : '?';
+    fullUrl = `${fullUrl}${sep}token=${encodeURIComponent(token)}`;
+  }
+  return fullUrl;
+}
+
+export function buildRealtimeStreamUrl(): string {
+  return resolveAuthenticatedApiUrl('/api/realtime/stream');
+}
+
 export async function setConfiguredApiBaseUrlAsync(url: string): Promise<void> {
   const clean = normalizeServerUrl(url);
   if (!clean) {

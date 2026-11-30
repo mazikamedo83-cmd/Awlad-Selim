@@ -25,6 +25,7 @@ import { SearchableFilterSelect } from '../../common/SearchableFilterSelect';
 import { EditableItemGrid } from '../../common/EditableItemGrid';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { computeLineTotal } from '../../../utils/quantity';
+import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 
 export interface SalesInvoicesViewProps {
   initialStatusFilter?: 'all' | 'confirmed' | 'draft' | 'cancelled';
@@ -1529,7 +1530,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
               </div>
             </div>
 
-            <form onSubmit={handleSubmitPayment} className="space-y-2 text-xs">
+            <form onSubmit={handleSubmitPayment} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-0.5">{t('قيمة الدفعة الجديدة', 'New Payment Amount')} ({currencyLabel}):</label>
                 <input
@@ -1644,7 +1645,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSubmitEdit} className="space-y-2 text-xs">
+            <form onSubmit={handleSubmitEdit} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-bold text-slate-700 mb-0.5">{t('تاريخ الفاتورة:', 'Invoice Date:')}</label>
@@ -1803,7 +1804,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                 ? `This invoice was already executed and posted to inventory & accounts from the rep app (${reviewTarget.representativeName || reviewTarget.createdBy}). Confirming review only updates the review status without duplicating any entry.`
                 : `هذه الفاتورة نُفذت وقُيدت بالفعل في المخزون والحسابات من تطبيق المندوب (${reviewTarget.representativeName || reviewTarget.createdBy}). تأكيد المراجعة يحدّث حالة المراجعة فقط دون تكرار أي قيد.`}
             </p>
-            <form onSubmit={handleSubmitReview} className="space-y-2 text-xs">
+            <form onSubmit={handleSubmitReview} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-0.5">{t('ملاحظات المراجعة (اختياري):', 'Review Notes (Optional):')}</label>
                 <textarea
@@ -1850,7 +1851,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSubmitQuote} className="space-y-2 text-xs">
+            <form onSubmit={handleSubmitQuote} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
                   <SearchableFilterSelect
@@ -1868,8 +1869,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                       searchText: `${c.name} ${c.shopName || ''} ${c.phone || ''}`,
                     }))}
                     includeAllOption={false}
-                    minSearchChars={2}
-                    placeholder={t('-- عميل عام / أو ابحث بحرفين --', '-- Walk-in / Search 2+ chars --')}
+                    minSearchChars={1}
+                    placeholder={t('-- عميل عام / أو ابحث بحرف واحد --', '-- Walk-in / Search 1+ char --')}
                     searchPlaceholder={t('ابحث باسم العميل أو الهاتف...', 'Search customer or phone...')}
                     allowClear
                     buttonClassName="rounded-md h-8"
@@ -1909,7 +1910,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   groupTriggerRef={quoteGroupTriggerRef}
                   categoryTriggerRef={quoteCategoryTriggerRef}
                   allowAll={false}
-                  minSearchChars={2}
+                  minSearchChars={1}
                   autoAdvanceOnSelect
                   onCategoryAfterSelect={() => {
                     window.setTimeout(() => quoteProductSearchRef.current?.focus(), 20);
@@ -1938,7 +1939,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                       warehouses={warehouses}
                       warehouseId={quoteWarehouseId}
                       selectedProductId={quoteSelectedProductId}
-                      minSearchChars={2}
+                      minSearchChars={1}
                       onSelect={(p) => {
                         setQuoteSelectedProductId(p.id);
                         handleAddQuoteItem(p.id);
@@ -2099,7 +2100,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                 ✕
               </button>
             </div>
-            <form onSubmit={handleSubmitConvertQuote} className="space-y-2 text-xs">
+            <form onSubmit={handleSubmitConvertQuote} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-bold text-slate-700 mb-0.5">{t('مستودع الصرف:', 'Dispatch Warehouse:')}</label>

@@ -76,6 +76,7 @@ export function sanitizeProductForCustomer(product, allowPriceView = true) {
     color: product.color,
     class1: product.class1 || undefined,
     class2: product.class2 || undefined,
+    image: product.image || undefined,
     sellingPrice: allowPriceView ? Number(product.sellingPrice || 0) : 0,
     hidePrices: !allowPriceView,
     inStock: totalStock > 0,

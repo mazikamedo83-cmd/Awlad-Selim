@@ -412,6 +412,8 @@ export async function initializeSchema(customPool = null) {
       "ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
       "ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
       "ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS credit_limit NUMERIC(14, 2)",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS allow_credit BOOLEAN NOT NULL DEFAULT TRUE",
     ];
     function isIdempotentDdlError(err, stmt = '') {
       const code = String(err?.code || '');

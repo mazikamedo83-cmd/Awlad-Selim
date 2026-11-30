@@ -27,6 +27,10 @@ import {
 } from './mode.js';
 import { recordAuditLog, revokeAllUserSessions } from './authStore.js';
 import {
+  resolveProductImageInput,
+  deleteStoredProductImageFiles,
+} from '../../utils/productMedia.js';
+import {
   buildScopedIdemKey,
   findPgIdempotency,
   savePgIdempotency,
@@ -324,6 +328,11 @@ export async function createCustomer(payload, actor) {
   const resolvedGeo = resolveCustomerGeoInput(payload, {});
   const safeGeo = resolvedGeo.geoCoordinates;
   const governorate = payload.governorate ? String(payload.governorate).trim() : '';
+  const rawCreditLimit = payload.creditLimit !== undefined && payload.creditLimit !== null && payload.creditLimit !== ''
+    ? round2(Math.max(0, Number(payload.creditLimit)))
+    : null;
+  const creditLimitVal = rawCreditLimit !== null && Number.isFinite(rawCreditLimit) && rawCreditLimit > 0 ? rawCreditLimit : null;
+  const allowCreditVal = payload.allowCredit !== false;
 
   let repAlloc = normalizeAllowedRepIds(payload.assignedRepId, payload.allowedRepIds);
   if (actor?.role === 'representative') {
@@ -343,8 +352,8 @@ export async function createCustomer(payload, actor) {
         }
       }
       await client.query(
-        `INSERT INTO customers (id, code, user_id, assigned_rep_id, allowed_rep_ids, name, phone, normalized_phone, secondary_phone, phones, shop_name, shop_photo, photo, address, governorate, area, city, geo_coordinates, latitude, longitude, location_captured_at, opening_balance, current_balance, price_history, notes, status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
+        `INSERT INTO customers (id, code, user_id, assigned_rep_id, allowed_rep_ids, name, phone, normalized_phone, secondary_phone, phones, shop_name, shop_photo, photo, address, governorate, area, city, geo_coordinates, latitude, longitude, location_captured_at, opening_balance, current_balance, credit_limit, allow_credit, price_history, notes, status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)`,
         [
           id,
           code,
@@ -369,6 +378,8 @@ export async function createCustomer(payload, actor) {
           resolvedGeo.locationCapturedAt || null,
           openingBalance,
           currentBalance,
+          creditLimitVal,
+          allowCreditVal,
           JSON.stringify(payload.priceHistory || {}),
           payload.notes || '',
           payload.status || 'active',
@@ -454,6 +465,8 @@ export async function createCustomer(payload, actor) {
       favoriteProductIds: [],
       openingBalance,
       currentBalance,
+      ...(creditLimitVal !== null ? { creditLimit: creditLimitVal } : {}),
+      allowCredit: allowCreditVal,
       priceHistory: payload.priceHistory || {},
       notes: payload.notes || '',
       status: payload.status || 'active',
@@ -599,13 +612,23 @@ export async function updateCustomer(customerId, updates, actor) {
             : normalizeAllowedRepIds(cur.assignedRepId, cur.allowedRepIds));
 
       const { nextPhones, nextPrimary, nextSecondary, nextPhoto, nextGeo, nextLat, nextLng, nextCity, nextLocationCapturedAt } = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
+      const nextCreditLimit = isRepActor
+        ? (cur.creditLimit ?? null)
+        : updates.creditLimit !== undefined
+        ? (updates.creditLimit === null || updates.creditLimit === '' || Number(updates.creditLimit) <= 0 ? null : round2(Number(updates.creditLimit)))
+        : (cur.creditLimit ?? null);
+      const nextAllowCredit = isRepActor
+        ? (cur.allowCredit !== false)
+        : updates.allowCredit !== undefined
+        ? Boolean(updates.allowCredit)
+        : (cur.allowCredit !== false);
 
       await client.query(
         `UPDATE customers SET
           name = $1, phone = $2, normalized_phone = $3, secondary_phone = $4, phones = $5, shop_name = $6, shop_photo = $7, photo = $8,
           address = $9, governorate = $10, area = $11, city = $12, geo_coordinates = $13, latitude = $14, longitude = $15, location_captured_at = $16, notes = $17, status = $18, user_id = $19,
-          assigned_rep_id = $20, allowed_rep_ids = $21, version = COALESCE(version, 1) + 1, updated_at = $22
-         WHERE id = $23`,
+          assigned_rep_id = $20, allowed_rep_ids = $21, credit_limit = $22, allow_credit = $23, version = COALESCE(version, 1) + 1, updated_at = $24
+         WHERE id = $25`,
         [
           updates.name ?? cur.name,
           nextPrimary,
@@ -628,6 +651,8 @@ export async function updateCustomer(customerId, updates, actor) {
           nextUserId,
           repAlloc.assignedRepId || null,
           JSON.stringify(repAlloc.allowedRepIds),
+          nextCreditLimit,
+          nextAllowCredit,
           now,
           customerId,
         ]
@@ -677,6 +702,16 @@ export async function updateCustomer(customerId, updates, actor) {
           : normalizeAllowedRepIds(cur.assignedRepId, cur.allowedRepIds));
     const { nextPhones, nextPrimary, nextSecondary, nextPhoto, nextGeo, nextLat, nextLng, nextCity, nextLocationCapturedAt } = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
     const { clearShopPhoto: _ignoreClear, ...cleanUpdates } = updates;
+    const nextCreditLimit = isRepActor
+      ? cur.creditLimit
+      : updates.creditLimit !== undefined
+      ? (updates.creditLimit === null || updates.creditLimit === '' || Number(updates.creditLimit) <= 0 ? undefined : round2(Number(updates.creditLimit)))
+      : cur.creditLimit;
+    const nextAllowCredit = isRepActor
+      ? (cur.allowCredit !== false)
+      : updates.allowCredit !== undefined
+      ? Boolean(updates.allowCredit)
+      : (cur.allowCredit !== false);
     const merged = normalizeCustomerRecordShape({
       ...cur,
       ...cleanUpdates,
@@ -684,6 +719,8 @@ export async function updateCustomer(customerId, updates, actor) {
       userId: isRepActor ? cur.userId : (cleanUpdates.userId !== undefined ? cleanUpdates.userId : cur.userId),
       status: isRepActor ? cur.status : (cleanUpdates.status ?? cur.status),
       openingBalance: cur.openingBalance,
+      creditLimit: nextCreditLimit,
+      allowCredit: nextAllowCredit,
       phone: nextPrimary,
       secondaryPhone: nextSecondary,
       phones: nextPhones,
@@ -732,6 +769,8 @@ export async function updateCustomer(customerId, updates, actor) {
 const CUSTOMER_SELF_FORBIDDEN_FIELDS = [
   'openingBalance',
   'currentBalance',
+  'creditLimit',
+  'allowCredit',
   'status',
   'assignedRepId',
   'allowedRepIds',
@@ -2883,6 +2922,7 @@ export async function createProduct(payload, actor) {
       const resolvedUnit = await resolveProductUnitPgTx(client, payload, null);
       const cleanClass1 = String(payload.class1 || '').trim() || null;
       const cleanClass2 = String(payload.class2 || '').trim() || null;
+      const resolvedImage = resolveProductImageInput(id, payload, null) || null;
 
       await client.query(
         `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, size, color, class1, class2, purchase_price, selling_price, min_stock_level, stock_per_warehouse, image, notes, status, import_batch_id, imported_from_file, source_file_name, created_at)
@@ -2906,7 +2946,7 @@ export async function createProduct(payload, actor) {
           round2(payload.sellingPrice || 0),
           round2(payload.minStockLevel || 0),
           JSON.stringify(payload.stockPerWarehouse || {}),
-          null,
+          resolvedImage,
           payload.notes || '',
           payload.status || 'active',
           importBatchId,
@@ -2980,6 +3020,7 @@ export async function createProduct(payload, actor) {
     }
     const resolvedMeta = resolveProductGroupCategoryJsonTx(db, payload, null);
     const resolvedUnit = resolveProductUnitJsonTx(db, payload, null);
+    const resolvedImage = resolveProductImageInput(id, payload, undefined) || undefined;
     const prod = {
       id,
       code,
@@ -2999,6 +3040,7 @@ export async function createProduct(payload, actor) {
       purchasePrice: round2(payload.purchasePrice || 0),
       sellingPrice: round2(payload.sellingPrice || 0),
       minStockLevel: round2(payload.minStockLevel || 0),
+      ...(resolvedImage ? { image: resolvedImage } : {}),
       stockPerWarehouse: payload.stockPerWarehouse || {},
       notes: payload.notes || '',
       status: payload.status || 'active',
@@ -3073,6 +3115,7 @@ export async function updateProduct(productId, updates, actor) {
       const resolvedUnit = await resolveProductUnitPgTx(client, updates || {}, cur);
       const nextClass1 = updates.class1 !== undefined ? (String(updates.class1 || '').trim() || null) : (cur.class1 || null);
       const nextClass2 = updates.class2 !== undefined ? (String(updates.class2 || '').trim() || null) : (cur.class2 || null);
+      const nextImage = resolveProductImageInput(productId, updates || {}, cur.image || null);
 
       await client.query(
         `UPDATE products SET
@@ -3097,7 +3140,7 @@ export async function updateProduct(productId, updates, actor) {
           round2(updates.purchasePrice ?? cur.purchasePrice),
           round2(updates.sellingPrice ?? cur.sellingPrice),
           round2(updates.minStockLevel ?? cur.minStockLevel),
-          null,
+          nextImage ?? null,
           updates.notes ?? cur.notes ?? '',
           updates.status ?? cur.status,
           updates.importBatchId !== undefined ? updates.importBatchId : (cur.importBatchId || null),
@@ -3158,7 +3201,8 @@ export async function updateProduct(productId, updates, actor) {
 
     const resolvedMeta = resolveProductGroupCategoryJsonTx(db, updates || {}, cur);
     const resolvedUnit = resolveProductUnitJsonTx(db, updates || {}, cur);
-    const { image: _ignoredImg, ...safeUpdates } = updates || {};
+    const nextImage = resolveProductImageInput(productId, updates || {}, cur.image);
+    const { image: _ignoredImg, imageUrl: _ignoredImgUrl, clearImage: _ignoredClearImg, ...safeUpdates } = updates || {};
     const { image: _ignoredCurImg, ...safeCur } = cur;
     db.products[idx] = {
       ...safeCur,
@@ -3175,6 +3219,7 @@ export async function updateProduct(productId, updates, actor) {
       unitId: resolvedUnit.unitId || undefined,
       class1: updates.class1 !== undefined ? (String(updates.class1 || '').trim() || undefined) : cur.class1,
       class2: updates.class2 !== undefined ? (String(updates.class2 || '').trim() || undefined) : cur.class2,
+      ...(nextImage ? { image: nextImage } : {}),
       stockPerWarehouse: cur.stockPerWarehouse, // Protect stock map from direct override via product edit
       version: Number(cur.version || 1) + 1,
       updatedAt: now,
@@ -3205,6 +3250,7 @@ export async function deleteProduct(productId, actor) {
       await client.query('DELETE FROM products WHERE id = $1', [productId]);
       return pRes.rows[0].name;
     });
+    deleteStoredProductImageFiles(productId);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `حذف صنف (${name})`, module: 'المخزون', recordId: productId });
     return { ok: true };
   }
@@ -3225,6 +3271,7 @@ export async function deleteProduct(productId, actor) {
     db.stockMovements = (db.stockMovements || []).filter((m) => m.productId !== productId);
     return prod.name;
   });
+  deleteStoredProductImageFiles(productId);
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `حذف صنف (${name})`, module: 'المخزون', recordId: productId });
   return { ok: true };
 }
@@ -3376,7 +3423,24 @@ export async function getCustomerProductPriceHistory(customerId, productId = nul
   if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
 
   const historyMap = {};
+  const seenPriceKeysByProd = new Map();
   const cleanProdId = productId ? String(productId).trim() : null;
+
+  const pushDistinctCustomerEntry = (prodId, entry) => {
+    const priceNum = round2(Number(entry.price || 0));
+    const priceKey = priceNum.toFixed(2);
+    let seen = seenPriceKeysByProd.get(prodId);
+    if (!seen) {
+      seen = new Set();
+      seenPriceKeysByProd.set(prodId, seen);
+    }
+    if (seen.has(priceKey)) return;
+    const list = historyMap[prodId] || [];
+    if (list.length >= 3) return;
+    seen.add(priceKey);
+    list.unshift(entry);
+    historyMap[prodId] = list;
+  };
 
   if (await isPgMode()) {
     const pool = getPool();
@@ -3387,44 +3451,9 @@ export async function getCustomerProductPriceHistory(customerId, productId = nul
          FROM invoices i
          JOIN invoice_items it ON it.invoice_id = i.id
          WHERE i.customer_id = $1 AND i.type = 'sales' AND i.status = 'confirmed' AND it.product_id = $2
-         ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC
-         LIMIT 3`,
+         ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
         [customerId, cleanProdId]
       );
-    } else if (pgSupportsWindowFunctions !== false) {
-      try {
-        res = await pool.query(
-          `SELECT id, invoice_number, date, created_at, product_id, unit, unit_factor, quantity, unit_price
-           FROM (
-             SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price,
-                    ROW_NUMBER() OVER (
-                      PARTITION BY it.product_id
-                      ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC
-                    ) AS rn
-             FROM invoices i
-             JOIN invoice_items it ON it.invoice_id = i.id
-             WHERE i.customer_id = $1 AND i.type = 'sales' AND i.status = 'confirmed'
-           ) ranked
-           WHERE rn <= 3
-           ORDER BY date DESC, created_at DESC, id DESC`,
-          [customerId]
-        );
-        pgSupportsWindowFunctions = true;
-      } catch (err) {
-        if (/OVER|window/i.test(String(err?.message || ''))) {
-          pgSupportsWindowFunctions = false;
-          res = await pool.query(
-            `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
-             FROM invoices i
-             JOIN invoice_items it ON it.invoice_id = i.id
-             WHERE i.customer_id = $1 AND i.type = 'sales' AND i.status = 'confirmed'
-             ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
-            [customerId]
-          );
-        } else {
-          throw err;
-        }
-      }
     } else {
       res = await pool.query(
         `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
@@ -3436,9 +3465,7 @@ export async function getCustomerProductPriceHistory(customerId, productId = nul
       );
     }
     for (const row of res.rows) {
-      const list = historyMap[row.product_id] || [];
-      if (list.length >= 3) continue;
-      list.unshift({
+      pushDistinctCustomerEntry(row.product_id, {
         invoiceId: row.id,
         price: Number(row.unit_price || 0),
         quantity: Number(row.quantity || 0),
@@ -3447,7 +3474,6 @@ export async function getCustomerProductPriceHistory(customerId, productId = nul
         unit: row.unit || '',
         unitFactor: Number(row.unit_factor || 1),
       });
-      historyMap[row.product_id] = list;
     }
   } else {
     const db = readJsonDatabase();
@@ -3462,9 +3488,7 @@ export async function getCustomerProductPriceHistory(customerId, productId = nul
     for (const inv of custInvoices) {
       for (const it of inv.items || []) {
         if (cleanProdId && it.productId !== cleanProdId) continue;
-        const list = historyMap[it.productId] || [];
-        if (list.length >= 3) continue;
-        list.unshift({
+        pushDistinctCustomerEntry(it.productId, {
           invoiceId: inv.id,
           price: Number(it.unitPrice || 0),
           quantity: Number(it.quantity || 0),
@@ -3473,7 +3497,6 @@ export async function getCustomerProductPriceHistory(customerId, productId = nul
           unit: it.unit || '',
           unitFactor: Number(it.unitFactor || 1),
         });
-        historyMap[it.productId] = list;
       }
     }
   }
@@ -3509,25 +3532,29 @@ export async function getCustomerProductPriceHistory(customerId, productId = nul
         return true;
       });
       if (validLegacy.length === 0) continue;
-      historyMap[prodId] = validLegacy.slice(-3).map((entry) =>
-        typeof entry === 'object' && entry !== null
-          ? {
-              price: Number(entry.price || 0),
-              quantity: entry.quantity !== undefined ? Number(entry.quantity || 0) : 0,
-              date: String(entry.date || ''),
-              invoiceNumber: String(entry.invoiceNumber || 'مسجل مسبقاً'),
-              unit: String(entry.unit || ''),
-              unitFactor: entry.unitFactor !== undefined ? Number(entry.unitFactor || 1) : 1,
-            }
-          : {
-              price: Number(entry || 0),
-              quantity: 0,
-              date: String(customer.createdAt || '').split('T')[0],
-              invoiceNumber: 'سجل تاريخي',
-              unit: '',
-              unitFactor: 1,
-            }
-      );
+      // Walk newest-to-oldest to pick up to 3 distinct legacy prices
+      for (let i = validLegacy.length - 1; i >= 0; i--) {
+        const entry = validLegacy[i];
+        const normalized =
+          typeof entry === 'object' && entry !== null
+            ? {
+                price: Number(entry.price || 0),
+                quantity: entry.quantity !== undefined ? Number(entry.quantity || 0) : 0,
+                date: String(entry.date || ''),
+                invoiceNumber: String(entry.invoiceNumber || 'مسجل مسبقاً'),
+                unit: String(entry.unit || ''),
+                unitFactor: entry.unitFactor !== undefined ? Number(entry.unitFactor || 1) : 1,
+              }
+            : {
+                price: Number(entry || 0),
+                quantity: 0,
+                date: String(customer.createdAt || '').split('T')[0],
+                invoiceNumber: 'سجل تاريخي',
+                unit: '',
+                unitFactor: 1,
+              };
+        pushDistinctCustomerEntry(prodId, normalized);
+      }
     }
   }
 
@@ -3546,7 +3573,24 @@ export async function getSupplierProductPriceHistory(supplierId, productId = nul
   if (!supplier) throw new AppError(404, 'المورد غير موجود', 'SUPPLIER_NOT_FOUND');
 
   const historyMap = {};
+  const seenPriceKeysByProd = new Map();
   const cleanProdId = productId ? String(productId).trim() : null;
+
+  const pushDistinctSupplierEntry = (prodId, entry) => {
+    const priceNum = round2(Number(entry.price || 0));
+    const priceKey = priceNum.toFixed(2);
+    let seen = seenPriceKeysByProd.get(prodId);
+    if (!seen) {
+      seen = new Set();
+      seenPriceKeysByProd.set(prodId, seen);
+    }
+    if (seen.has(priceKey)) return;
+    const list = historyMap[prodId] || [];
+    if (list.length >= 3) return;
+    seen.add(priceKey);
+    list.push(entry);
+    historyMap[prodId] = list;
+  };
 
   if (await isPgMode()) {
     const pool = getPool();
@@ -3557,44 +3601,9 @@ export async function getSupplierProductPriceHistory(supplierId, productId = nul
          FROM invoices i
          JOIN invoice_items it ON it.invoice_id = i.id
          WHERE i.supplier_id = $1 AND i.type = 'purchase' AND i.status = 'confirmed' AND it.product_id = $2
-         ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC
-         LIMIT 3`,
+         ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
         [supplierId, cleanProdId]
       );
-    } else if (pgSupportsWindowFunctions !== false) {
-      try {
-        res = await pool.query(
-          `SELECT id, invoice_number, date, created_at, product_id, unit, unit_factor, quantity, unit_price
-           FROM (
-             SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price,
-                    ROW_NUMBER() OVER (
-                      PARTITION BY it.product_id
-                      ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC
-                    ) AS rn
-             FROM invoices i
-             JOIN invoice_items it ON it.invoice_id = i.id
-             WHERE i.supplier_id = $1 AND i.type = 'purchase' AND i.status = 'confirmed'
-           ) ranked
-           WHERE rn <= 3
-           ORDER BY date DESC, created_at DESC, id DESC`,
-          [supplierId]
-        );
-        pgSupportsWindowFunctions = true;
-      } catch (err) {
-        if (/OVER|window/i.test(String(err?.message || ''))) {
-          pgSupportsWindowFunctions = false;
-          res = await pool.query(
-            `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
-             FROM invoices i
-             JOIN invoice_items it ON it.invoice_id = i.id
-             WHERE i.supplier_id = $1 AND i.type = 'purchase' AND i.status = 'confirmed'
-             ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
-            [supplierId]
-          );
-        } else {
-          throw err;
-        }
-      }
     } else {
       res = await pool.query(
         `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
@@ -3607,9 +3616,7 @@ export async function getSupplierProductPriceHistory(supplierId, productId = nul
     }
 
     for (const row of res.rows) {
-      const list = historyMap[row.product_id] || [];
-      if (list.length >= 3) continue;
-      list.push({
+      pushDistinctSupplierEntry(row.product_id, {
         invoiceId: row.id,
         price: Number(row.unit_price || 0),
         quantity: Number(row.quantity || 0),
@@ -3618,7 +3625,6 @@ export async function getSupplierProductPriceHistory(supplierId, productId = nul
         unit: row.unit || '',
         unitFactor: Number(row.unit_factor || 1),
       });
-      historyMap[row.product_id] = list;
     }
   } else {
     const db = readJsonDatabase();
@@ -3633,9 +3639,7 @@ export async function getSupplierProductPriceHistory(supplierId, productId = nul
     for (const inv of suppInvoices) {
       for (const it of inv.items || []) {
         if (cleanProdId && it.productId !== cleanProdId) continue;
-        const list = historyMap[it.productId] || [];
-        if (list.length >= 3) continue;
-        list.push({
+        pushDistinctSupplierEntry(it.productId, {
           invoiceId: inv.id,
           price: Number(it.unitPrice || 0),
           quantity: Number(it.quantity || 0),
@@ -3644,7 +3648,6 @@ export async function getSupplierProductPriceHistory(supplierId, productId = nul
           unit: it.unit || '',
           unitFactor: Number(it.unitFactor || 1),
         });
-        historyMap[it.productId] = list;
       }
     }
   }

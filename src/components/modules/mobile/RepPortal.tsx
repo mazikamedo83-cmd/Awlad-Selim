@@ -6,7 +6,7 @@ import {
   CloudOff, CloudCheck, Camera, ShoppingBag, RotateCcw, ArrowDownCircle,
   ArrowUpCircle, UserPlus, Building2, Receipt, CreditCard, FileSpreadsheet,
   Wallet, Settings, LogOut, ChevronLeft, ChevronRight, Lock, Warehouse as WarehouseIcon,
-  Barcode, X, Eye, Calculator, ClipboardCheck, Send, Clock, Edit, Upload, ExternalLink, Store, PackagePlus,
+  Barcode, X, Eye, Calculator, ClipboardCheck, Send, Clock, Edit, Upload, ExternalLink, Store, PackagePlus, Package,
   ArrowRight, ArrowLeft, Printer, Info, Calendar, ChevronDown, ChevronUp, Sun, Moon, Monitor, Globe, BellRing, Volume2
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
@@ -45,6 +45,7 @@ import { getCurrentLocationSafe, isNativeCapacitor, parseLatLngCoords, reverseGe
 import { QuantityInput } from '../../common/QuantityInput';
 import { computeLineTotal, roundCurrency } from '../../../utils/quantity';
 import { compressImageFileToDataUrl } from '../../../utils/image';
+import { getCachedProductImageMap, resolveProductMediaUrl, warmProductMediaCache } from '../../../services/mediaCache';
 import { SendReceiveView } from '../sync/SendReceiveView';
 import { EditableItemGrid } from '../../common/EditableItemGrid';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
@@ -466,6 +467,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [newPurProdQty, setNewPurProdQty] = useState<number | ''>('');
   const [newPurProdBuyPrice, setNewPurProdBuyPrice] = useState<number | ''>('');
   const [newPurProdSellPrice, setNewPurProdSellPrice] = useState<number | ''>('');
+  const [newPurProdImage, setNewPurProdImage] = useState('');
+  const [cachedProductMedia, setCachedProductMedia] = useState<Record<string, string>>({});
+  const repPurImageGalleryRef = useRef<HTMLInputElement | null>(null);
+  const repPurImageCameraRef = useRef<HTMLInputElement | null>(null);
   const [supplierPriceHistoryMap, setSupplierPriceHistoryMap] = useState<Record<string, SupplierPriceHistoryEntry[]>>({});
   const [purDuplicateCheckState, setPurDuplicateCheckState] = useState<{
     checking: boolean;
@@ -790,6 +795,23 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [rptSubView, setRptSubView] = useState<'summary' | 'invoices' | 'items' | 'collections'>('summary');
   const [rptPage, setRptPage] = useState<number>(1);
   const [rptPageSize, setRptPageSize] = useState<number>(50);
+
+  useEffect(() => {
+    let active = true;
+    getCachedProductImageMap(data.products).then((map) => {
+      if (active && Object.keys(map).length > 0) {
+        setCachedProductMedia((prev) => ({ ...prev, ...map }));
+      }
+    });
+    warmProductMediaCache(data.products, (productId, dataUrl) => {
+      if (active) {
+        setCachedProductMedia((prev) => ({ ...prev, [productId]: dataUrl }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [data.products]);
 
   useEffect(() => {
     if (!invWarehouseId && vanWarehouse?.id) setInvWarehouseId(vanWarehouse.id);
@@ -1668,6 +1690,31 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         : Math.min(invGrandTotal, Math.max(0, Number(invPaidAmount || 0)));
 
     const forceDraft = shortageItems.length > 0 || mode !== 'confirmed';
+    const remAfter = Math.max(0, roundCurrency(invGrandTotal - paid));
+    const isCreditSale = invPaymentType === 'credit' || remAfter > 0.009;
+    if (!forceDraft && cust && isCreditSale) {
+      if (cust.allowCredit === false) {
+        setFeedback({
+          type: 'error',
+          text: t(
+            `البيع الآجل موقوف للعميل (${cust.name}) — يرجى التحصيل نقدياً بالكامل أو تعديل صلاحية الائتمان للعميل.`,
+            `Credit sales are disabled for (${cust.name}) — please collect in cash or enable customer credit.`
+          ),
+        });
+        return;
+      }
+      const projectedBalance = roundCurrency(Number(cust.currentBalance || 0) + remAfter);
+      if (typeof cust.creditLimit === 'number' && Number.isFinite(cust.creditLimit) && projectedBalance > cust.creditLimit + 0.009) {
+        setFeedback({
+          type: 'error',
+          text: t(
+            `تجاوز الحد الائتماني للعميل (${cust.name}): الرصيد بعد الفاتورة (${formatLocaleNumber(projectedBalance)}) يتجاوز الحد الأقصى (${formatLocaleNumber(cust.creditLimit)}).`,
+            `Customer credit limit exceeded for (${cust.name}): projected balance (${formatLocaleNumber(projectedBalance)}) exceeds limit (${formatLocaleNumber(cust.creditLimit)}).`
+          ),
+        });
+        return;
+      }
+    }
 
     const invItemNotesSummary = invItems
       .filter((it) => it.notes && it.notes.trim())
@@ -2100,6 +2147,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             baseUnit: matchedCatalogUnit?.name || cleanUnit,
             purchasePrice: buyPrice,
             sellingPrice: sellPrice,
+            image: newPurProdImage || undefined,
           },
         },
       ]);
@@ -2125,6 +2173,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setNewPurProdQty('');
     setNewPurProdBuyPrice('');
     setNewPurProdSellPrice('');
+    setNewPurProdImage('');
     setPurDuplicateCheckState({ checking: false, exactMatch: null, matchedBy: null, similarMatches: [] });
     setShowPurInlineNewProduct(false);
   };
@@ -5493,8 +5542,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   searchText: `${c.name} ${c.shopName || ''} ${c.phone || ''} ${c.code || ''}`,
                 }))}
                 includeAllOption={false}
-                minSearchChars={2}
-                placeholder={t('-- اختر العميل (اكتب حرفين) --', '-- Select Customer (2+ chars) --')}
+                minSearchChars={1}
+                placeholder={t('-- اختر العميل (اكتب حرفاً) --', '-- Select Customer (1+ char) --')}
                 searchPlaceholder={t('ابحث باسم العميل أو المحل أو الهاتف...', 'Search by customer, shop or phone...')}
                 allowClear
                 buttonClassName="h-8 rounded-md"
@@ -5560,7 +5609,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 groupTriggerRef={invGroupTriggerRef}
                 categoryTriggerRef={invCatTriggerRef}
                 allowAll={false}
-                minSearchChars={2}
+                minSearchChars={1}
                 autoAdvanceOnSelect
                 onCategoryAfterSelect={() => window.setTimeout(() => invProductSearchRef.current?.focus(), 20)}
                 onFilterChange={(nextGroupId, nextCategoryId) => {
@@ -5596,8 +5645,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   warehouses={data.warehouses}
                   priceMode="selling"
                   currency={data.settings.currency}
-                  minSearchChars={2}
-                  placeholder={t('اكتب حرفين على الأقل للبحث...', 'Type at least 2 chars to search...')}
+                  minSearchChars={1}
+                  placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
                 />
               </div>
             </div>
@@ -6009,8 +6058,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   searchText: `${s.name} ${s.phone || ''} ${s.companyName || ''}`,
                 }))}
                 includeAllOption={false}
-                minSearchChars={2}
-                placeholder={t('-- اختر المورد (اكتب حرفين) --', '-- Select Supplier (2+ chars) --')}
+                minSearchChars={1}
+                placeholder={t('-- اختر المورد (اكتب حرفاً) --', '-- Select Supplier (1+ char) --')}
                 searchPlaceholder={t('ابحث باسم المورد أو الهاتف...', 'Search by supplier name or phone...')}
                 allowClear
                 buttonClassName="h-8 rounded-md"
@@ -6301,6 +6350,75 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   </div>
                 </div>
 
+                {/* Inline New Product Photo Upload / Camera */}
+                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
+                  <span className="text-[10px] font-bold text-slate-600">{t('صورة الصنف (اختياري):', 'Item Photo (Optional):')}</span>
+                  {newPurProdImage ? (
+                    <div className="relative w-10 h-10 rounded border border-slate-300 overflow-hidden bg-white shrink-0">
+                      <img src={newPurProdImage} alt={newPurProdName || t('معاينة الصنف', 'Preview')} className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setNewPurProdImage('')}
+                        className="absolute top-0 end-0 w-4 h-4 bg-red-600 text-white flex items-center justify-center cursor-pointer"
+                        aria-label={t('إزالة الصورة', 'Remove Photo')}
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  ) : null}
+                  <input
+                    ref={repPurImageGalleryRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      try {
+                        const dataUrl = await compressImageFileToDataUrl(file, 720, 0.78);
+                        setNewPurProdImage(dataUrl);
+                      } catch (err: any) {
+                        setFeedback({ type: 'error', text: err?.message ? t(err.message) : t('تعذر معالجة الصورة', 'Image error') });
+                      }
+                    }}
+                  />
+                  <input
+                    ref={repPurImageCameraRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      try {
+                        const dataUrl = await compressImageFileToDataUrl(file, 720, 0.78);
+                        setNewPurProdImage(dataUrl);
+                      } catch (err: any) {
+                        setFeedback({ type: 'error', text: err?.message ? t(err.message) : t('تعذر معالجة الصورة', 'Image error') });
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => repPurImageGalleryRef.current?.click()}
+                    className="h-7 px-2 rounded border border-slate-300 bg-white text-[#011E58] font-bold flex items-center gap-1 cursor-pointer text-[10px]"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>{t('رفع صورة', 'Upload')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => repPurImageCameraRef.current?.click()}
+                    className="h-7 px-2 rounded border border-slate-300 bg-white text-[#003589] font-bold flex items-center gap-1 cursor-pointer text-[10px]"
+                  >
+                    <Camera className="w-3 h-3" />
+                    <span>{t('الكاميرا', 'Camera')}</span>
+                  </button>
+                </div>
+
                 {purDuplicateCheckState.exactMatch && (
                   <div className="p-1.5 rounded border border-amber-300 bg-amber-50 text-amber-950 space-y-1 text-[11px]">
                     <div className="flex items-center gap-1 font-bold">
@@ -6366,7 +6484,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     groupTriggerRef={purGroupTriggerRef}
                     categoryTriggerRef={purCatTriggerRef}
                     allowAll={false}
-                    minSearchChars={2}
+                    minSearchChars={1}
                     autoAdvanceOnSelect
                     onCategoryAfterSelect={() => window.setTimeout(() => purProductSearchRef.current?.focus(), 20)}
                     onFilterChange={(nextGroupId, nextCategoryId) => {
@@ -6402,8 +6520,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       warehouses={data.warehouses}
                       priceMode="purchase"
                       currency={data.settings.currency}
-                      minSearchChars={2}
-                      placeholder={t('اكتب حرفين على الأقل للبحث...', 'Type at least 2 chars to search...')}
+                      minSearchChars={1}
+                      placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
                     />
                   </div>
                 </div>
@@ -8345,7 +8463,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 searchText: `${c.name} ${c.shopName || ''} ${c.phone || ''} ${c.code || ''}`,
               }))}
               includeAllOption={false}
-              minSearchChars={2}
+              minSearchChars={1}
               placeholder={t('-- اختر العميل (أو عميل عام) --', '-- Select Customer (or Walk-in) --')}
               searchPlaceholder={t('ابحث باسم العميل أو المحل أو الهاتف...', 'Search by customer, shop or phone...')}
               allowClear
@@ -8362,7 +8480,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 groupTriggerRef={quoteGroupTriggerRef}
                 categoryTriggerRef={quoteCatTriggerRef}
                 allowAll={false}
-                minSearchChars={2}
+                minSearchChars={1}
                 autoAdvanceOnSelect
                 onCategoryAfterSelect={() => window.setTimeout(() => quoteProductSearchRef.current?.focus(), 20)}
                 onFilterChange={(nextGroupId, nextCategoryId) => {
@@ -8394,8 +8512,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 warehouses={data.warehouses}
                 priceMode="selling"
                 currency={data.settings.currency}
-                minSearchChars={2}
-                placeholder={t('اكتب حرفين على الأقل للبحث...', 'Type at least 2 chars to search...')}
+                minSearchChars={1}
+                placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
               />
               {quoteProductId && (
                 <div className="grid grid-cols-3 gap-1.5 items-end">
@@ -9269,7 +9387,25 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 rowKey={(p) => p.id}
                 emptyTitle={t('لا توجد بضاعة متوفرة حالياً داخل مستودع السيارة', 'No stock currently available in van warehouse')}
                 columns={[
-                  { key: 'name', header: t('الصنف', 'Item'), render: (p) => <span className="font-bold text-slate-900">{p.name}</span> },
+                  {
+                    key: 'name',
+                    header: t('الصنف', 'Item'),
+                    render: (p) => {
+                      const imgSrc = resolveProductMediaUrl(p, cachedProductMedia);
+                      return (
+                        <div className="flex items-center gap-2">
+                          {imgSrc ? (
+                            <img src={imgSrc} alt={p.name} className="w-7 h-7 rounded object-cover border border-slate-200 shrink-0" loading="lazy" />
+                          ) : (
+                            <div className="w-7 h-7 rounded bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                              <Package className="w-3.5 h-3.5" />
+                            </div>
+                          )}
+                          <span className="font-bold text-slate-900">{p.name}</span>
+                        </div>
+                      );
+                    },
+                  },
                   { key: 'category', header: t('التصنيف', 'Category'), render: (p) => <span className="text-slate-500">{t(p.category)}</span> },
                   {
                     key: 'stock',
@@ -9516,7 +9652,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       groupTriggerRef={reqGroupTriggerRef}
                       categoryTriggerRef={reqCatTriggerRef}
                       allowAll={false}
-                      minSearchChars={2}
+                      minSearchChars={1}
                       autoAdvanceOnSelect
                       onCategoryAfterSelect={() => window.setTimeout(() => reqProductSearchRef.current?.focus(), 20)}
                       onFilterChange={(nextGroupId, nextCategoryId) => {
@@ -9549,8 +9685,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         warehouses={data.warehouses}
                         priceMode="purchase"
                         currency={data.settings.currency}
-                        minSearchChars={2}
-                        placeholder={t('اكتب حرفين على الأقل للبحث...', 'Type at least 2 chars to search...')}
+                        minSearchChars={1}
+                        placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
                       />
                     </div>
                   </div>
@@ -9999,8 +10135,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 searchText: `${c.name} ${c.shopName || ''} ${c.phone || ''} ${c.code || ''}`,
               }))}
               includeAllOption={false}
-              minSearchChars={2}
-              placeholder={t('-- اختر العميل (اكتب حرفين) --', '-- Select Customer (2+ chars) --')}
+              minSearchChars={1}
+              placeholder={t('-- اختر العميل (اكتب حرفاً) --', '-- Select Customer (1+ char) --')}
               searchPlaceholder={t('ابحث باسم العميل أو المحل أو الهاتف...', 'Search by customer, shop or phone...')}
               allowClear
               buttonClassName="h-8 rounded-md"
@@ -10016,7 +10152,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 groupTriggerRef={ordGroupTriggerRef}
                 categoryTriggerRef={ordCatTriggerRef}
                 allowAll={false}
-                minSearchChars={2}
+                minSearchChars={1}
                 autoAdvanceOnSelect
                 onCategoryAfterSelect={() => window.setTimeout(() => ordProductSearchRef.current?.focus(), 20)}
                 onFilterChange={(nextGroupId, nextCategoryId) => {
@@ -10048,8 +10184,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 warehouses={data.warehouses}
                 priceMode="selling"
                 currency={data.settings.currency}
-                minSearchChars={2}
-                placeholder={t('اكتب حرفين على الأقل للبحث...', 'Type at least 2 chars to search...')}
+                minSearchChars={1}
+                placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
               />
 
               {selectedOrderProduct && (
