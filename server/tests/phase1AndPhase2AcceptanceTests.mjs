@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { newDb } from 'pg-mem';
 
 const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awlad_p1_p2_accept_'));
@@ -473,8 +474,8 @@ async function runPhase2AccountingSuite(modeLabel, usePgMem) {
 
 async function runPhase1UiAndKeyboardContractSuite() {
   console.log('\n=== Phase 1 UI Layout, Filters, Reports & Keyboard/Mouse Contract Tests ===');
-  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
-  const readSrc = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const readSrc = (rel) => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 
   await test('Phase1-UI-1. Single-row filter bar CSS uses nowrap without horizontal scroll on desktop', async () => {
     const css = readSrc('src/styles/design-system.css');
