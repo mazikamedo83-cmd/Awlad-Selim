@@ -14,7 +14,6 @@ import {
   Moon,
   Phone,
   Receipt,
-  RefreshCw,
   Server,
   ShieldCheck,
   Sun,
@@ -40,7 +39,6 @@ interface CustomerMoreScreenProps {
   onOpenSection: (section: 'orders' | 'invoices' | 'statement' | 'favorites') => void;
   onOpenNotifications: () => void;
   onOpenServerModal: () => void;
-  onOpenSyncCenter: () => void;
   onLogout: () => void;
 }
 
@@ -52,7 +50,6 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
   onOpenSection,
   onOpenNotifications,
   onOpenServerModal,
-  onOpenSyncCenter,
   onLogout,
 }) => {
   const { currentUser, customerProfile, updatePassword } = useAuth();
@@ -412,18 +409,6 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
             <span>{t('السيرفر وإعدادات الاتصال', 'Server & Connection')}</span>
           </span>
           <NavChevron className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF]" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenSyncCenter}
-          className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
-        >
-          <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-[#F3F7FC]">
-            <RefreshCw className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
-            <span>{t('مركز المزامنة والعمليات المعلقة', 'Sync Center')}</span>
-          </span>
-          <span className="text-slate-500 dark:text-[#97AECE] font-bold awlad-tabular">{formatLocaleNumber(data.pendingSyncCount + data.conflictsCount)}</span>
         </button>
 
         <button

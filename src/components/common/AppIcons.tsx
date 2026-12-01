@@ -571,4 +571,51 @@ export const PersonalAccountsIcon: React.FC<AppIconProps> = ({ className = 'w-10
   </svg>
 );
 
+/** أيقونة المزامنة السحابية (سحابة وبداخلها سهمان دائريان) */
+export const CloudSyncIcon: React.FC<AppIconProps & { syncing?: boolean }> = ({
+  className = 'w-5 h-5',
+  syncing = false,
+}) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <path
+      d="M7.5 18.5h9.25a4.25 4.25 0 0 0 .64-8.45A5.5 5.5 0 0 0 6.8 8.38 4 4 0 0 0 7.5 18.5Z"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <g className={syncing ? 'origin-[12px_13px] animate-spin' : ''}>
+      <path
+        d="M9.6 12.1a2.7 2.7 0 0 1 4.45-.88l.55.58"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M14.8 10.4v1.65h-1.65"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M14.4 14.1a2.7 2.7 0 0 1-4.45.88l-.55-.58"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M9.2 15.8v-1.65h1.65"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </g>
+  </svg>
+);
+
+
 

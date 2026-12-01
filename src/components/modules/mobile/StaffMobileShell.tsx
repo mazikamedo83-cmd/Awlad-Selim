@@ -42,6 +42,9 @@ import { MobileServerModal } from './MobileServerModal';
 import { MobileAddProductModal } from './MobileAddProductModal';
 import { SendReceiveView } from '../sync/SendReceiveView';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
+import { PullToRefreshContainer } from '../../common/PullToRefreshContainer';
+import { CloudSyncButton } from '../../common/CloudSyncButton';
+import { canUserAccessSync } from '../../../utils/syncPermissions';
 import {
   SalesInvoiceIcon,
   PurchaseInvoiceIcon,
@@ -135,6 +138,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
     return hasPermission(perm);
   };
 
+  const canSync = canUserAccessSync(currentUser);
   const canMobileAddProduct =
     checkPerm('canManageInventory') && (currentUser?.role === 'admin' || checkPerm('canAdd'));
 
@@ -334,6 +338,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         .map((sec) => {
           const secAllowed = checkPerm(sec.permission);
           const allowedItems = sec.items.filter((item) => {
+            if (item.key === 'refresh-sync' && !canSync) return false;
             if (item.allowAllStaff) return true;
             if (item.permission) return checkPerm(item.permission);
             return secAllowed;
@@ -341,7 +346,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
           return { ...sec, items: allowedItems };
         })
         .filter((sec) => sec.items.length > 0),
-    [sections, currentUser]
+    [sections, currentUser, canSync]
   );
 
   useEffect(() => {
@@ -394,7 +399,11 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
       'refresh-sync',
     ];
     if (item.targetTab && allowedTargets.includes(item.targetTab as NavItemKey)) {
-      onNavigate(item.targetTab as NavItemKey);
+      if (item.targetTab === 'refresh-sync' && !canSync) {
+        onNavigate('dashboard');
+      } else {
+        onNavigate(item.targetTab as NavItemKey);
+      }
     } else {
       onNavigate('dashboard');
     }
@@ -718,7 +727,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
       });
     }
 
-    if (checkPerm(['canManageReps', 'canManageTransfers', 'canManageSales', 'canManageAccounts', 'canApprove'])) {
+    if (canSync && checkPerm(['canManageReps', 'canManageTransfers', 'canManageSales', 'canManageAccounts', 'canApprove'])) {
       tiles.push({
         id: 'refresh-sync',
         label: t('إرسال واستلام', 'Send & Receive'),
@@ -849,18 +858,30 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
               <Server className="w-4 h-4" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsMoreViewOpen(false);
-                onNavigate('refresh-sync');
-              }}
-              className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md hover:bg-white/15 text-white cursor-pointer"
-              title={t('الإرسال والاستلام', 'Send & Receive')}
-              aria-label={t('الإرسال والاستلام', 'Send & Receive')}
-            >
-              <RefreshCw className={`w-4 h-4 ${data.networkStatus === 'synchronizing' ? 'animate-spin' : ''}`} />
-            </button>
+            {canSync && (
+              <CloudSyncButton
+                variant="header-dark"
+                onOpenSendReceive={() => {
+                  setIsMoreViewOpen(false);
+                  onNavigate('refresh-sync');
+                }}
+              />
+            )}
+
+            {canSync && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMoreViewOpen(false);
+                  onNavigate('refresh-sync');
+                }}
+                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md hover:bg-white/15 text-white cursor-pointer"
+                title={t('الإرسال والاستلام', 'Send & Receive')}
+                aria-label={t('الإرسال والاستلام', 'Send & Receive')}
+              >
+                <RefreshCw className={`w-4 h-4 ${data.networkStatus === 'synchronizing' ? 'animate-spin' : ''}`} />
+              </button>
+            )}
 
             <button
               type="button"
@@ -907,8 +928,12 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 min-w-0 min-h-0 overflow-y-auto p-1.5 sm:p-2 space-y-2 print:overflow-visible">
+      {/* Main Content with Pull-to-Refresh (View-Only Reload) */}
+      <PullToRefreshContainer
+        onRefresh={data.refreshScreenData}
+        isRefreshing={data.isRefreshing}
+        className="flex-1 min-w-0 min-h-0 overflow-y-auto p-1.5 sm:p-2 space-y-2 print:overflow-visible"
+      >
         {(data.isUsingOfflineCache || data.networkStatus === 'disconnected') && (
           <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900 flex items-center justify-between gap-2 no-print">
             <div className="flex items-center gap-2 min-w-0">
@@ -920,16 +945,26 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                   : ''}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setIsMoreViewOpen(false);
-                onNavigate('refresh-sync');
-              }}
-              className="min-h-[30px] px-2.5 rounded-md bg-amber-600 text-white text-[11px] font-bold shrink-0 cursor-pointer"
-            >
-              {t('الإرسال والاستلام', 'Send & Receive')}
-            </button>
+            {canSync ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMoreViewOpen(false);
+                  onNavigate('refresh-sync');
+                }}
+                className="min-h-[30px] px-2.5 rounded-md bg-amber-600 text-white text-[11px] font-bold shrink-0 cursor-pointer"
+              >
+                {t('الإرسال والاستلام', 'Send & Receive')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void data.refreshScreenData()}
+                className="min-h-[30px] px-2.5 rounded-md bg-amber-600 text-white text-[11px] font-bold shrink-0 cursor-pointer"
+              >
+                {t('إعادة المحاولة', 'Retry')}
+              </button>
+            )}
           </div>
         )}
 
@@ -947,7 +982,22 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         )}
 
         {!isMoreViewOpen && currentPage === 'refresh-sync' ? (
-          <SendReceiveView onBack={() => onNavigate('dashboard')} />
+          canSync ? (
+            <SendReceiveView onBack={() => onNavigate('dashboard')} />
+          ) : (
+            <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-red-200 dark:border-red-500/35 p-4 text-center space-y-2">
+              <p className="text-xs font-black text-red-700 dark:text-red-300">
+                {t('غير مصرح لك بالوصول إلى الإرسال والاستلام.', 'You are not authorized to access Send & Receive.')}
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('dashboard')}
+                className="h-8 px-4 rounded-md bg-[#003589] text-white text-xs font-bold cursor-pointer"
+              >
+                {t('العودة للرئيسية', 'Back to Home')}
+              </button>
+            </div>
+          )
         ) : isMoreViewOpen ? (
           <section aria-label={t('جميع الأقسام والعمليات', 'All Sections & Operations')} className="space-y-2 no-print">
             <div className="bg-white rounded-lg border border-slate-200 p-1.5">
@@ -1137,7 +1187,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
             {children}
           </>
         )}
-      </main>
+      </PullToRefreshContainer>
 
       {/* Compact 5-Tab Bottom Navigation Bar */}
       <nav

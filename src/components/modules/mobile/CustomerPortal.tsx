@@ -79,7 +79,6 @@ interface CustomerPortalProps {
   onCartCountChange?: (count: number) => void;
   onOpenNotifications?: () => void;
   onOpenServerModal?: () => void;
-  onOpenSyncCenter?: () => void;
   onLogout?: () => void;
 }
 
@@ -136,7 +135,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   onCartCountChange,
   onOpenNotifications,
   onOpenServerModal,
-  onOpenSyncCenter,
   onLogout,
 }) => {
   const { currentUser, customerProfile, mobileConfig, logout } = useAuth();
@@ -1591,7 +1589,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             onOpenNotifications?.();
           }}
           onOpenServerModal={() => onOpenServerModal?.()}
-          onOpenSyncCenter={() => onOpenSyncCenter?.()}
           onLogout={() => {
             if (onLogout) onLogout();
             else logout();
@@ -1836,7 +1833,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     <th className="px-2 py-1.5 text-center">{t('الأصناف', 'Items')}</th>
                     {allowPriceView && <th className="px-2 py-1.5 text-center">{t('الإجمالي', 'Total')}</th>}
                     <th className="px-2 py-1.5 text-center">{t('الحالة', 'Status')}</th>
-                    <th className="px-2 py-1.5 text-center">{t('المندوب / المزامنة', 'Rep / Sync')}</th>
+                    <th className="px-2 py-1.5 text-center">{t('التوصيل والحالة', 'Delivery & Status')}</th>
                     <th className="px-2 py-1.5 text-center">{t('إجراءات', 'Actions')}</th>
                   </tr>
                 </thead>

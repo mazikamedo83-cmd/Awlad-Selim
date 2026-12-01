@@ -2776,16 +2776,40 @@ export interface ServerSendSyncResponse {
 export interface SendReceiveHistoryEntry {
   id: string;
   userId: string;
-  type: 'send' | 'receive';
+  type: 'send' | 'receive' | 'cloud_sync';
   status: 'success' | 'failed' | 'partial';
   startedAt: string;
   finishedAt: string;
   durationMs: number;
   count: number;
+  sentCount?: number;
+  receivedCount?: number;
+  deduplicatedCount?: number;
+  pendingRemainingCount?: number;
+  pendingActionableCount?: number;
   failedCount?: number;
   conflictCount?: number;
+  offlineSaved?: boolean;
   error?: string;
   detailsSummary?: string;
+}
+
+export interface CloudSyncResult {
+  ok: boolean;
+  status: 'success' | 'partial' | 'failed' | 'offline';
+  alreadyInProgress?: boolean;
+  unauthorized?: boolean;
+  sentCount: number;
+  deduplicatedCount: number;
+  receivedRecordsCount: number;
+  pendingRemainingCount: number;
+  pendingActionableCount: number;
+  failedCount: number;
+  conflictCount: number;
+  durationMs: number;
+  timestamp: string;
+  message: string;
+  error?: string;
 }
 
 export interface ReceivePreviewResponse {

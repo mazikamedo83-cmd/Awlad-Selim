@@ -44,6 +44,9 @@ import { MobileNotificationsSheet } from './MobileNotificationsSheet';
 import { MobileServerModal } from './MobileServerModal';
 import { SendReceiveView } from '../sync/SendReceiveView';
 import { Modal } from '../../common/Modal';
+import { PullToRefreshContainer } from '../../common/PullToRefreshContainer';
+import { CloudSyncButton } from '../../common/CloudSyncButton';
+import { canUserAccessSync } from '../../../utils/syncPermissions';
 
 export const MobilePortal: React.FC = () => {
   const {
@@ -62,6 +65,7 @@ export const MobilePortal: React.FC = () => {
   const { themePreference, setThemePreference, language, setLanguage, isRtl, t } = usePreferences();
   const NavChevron = isRtl ? ChevronLeft : ChevronRight;
   const isRep = currentUser?.role === 'representative';
+  const canSync = canUserAccessSync(currentUser);
 
   const [customerTab, setCustomerTab] = useState<CustomerTabKey>('home');
   const [repTab, setRepTab] = useState<RepTabKey>('home');
@@ -213,7 +217,7 @@ export const MobilePortal: React.FC = () => {
         item.targetTab === 'customers' ||
         item.targetTab === 'new-invoice' ||
         item.targetTab === 'orders' ||
-        item.targetTab === 'refresh' ||
+        (item.targetTab === 'refresh' && canSync) ||
         item.targetTab === 'cash'
       ) {
         requestRepTabChange(item.targetTab as RepTabKey);
@@ -325,26 +329,35 @@ export const MobilePortal: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsSyncCenterOpen(true)}
-                className={`relative min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-white cursor-pointer ${
-                  data.conflictsCount > 0
-                    ? 'bg-red-700 hover:bg-red-800'
-                    : data.pendingSyncCount > 0
-                    ? 'bg-amber-600 hover:bg-amber-700'
-                    : 'bg-white/10 hover:bg-white/20'
-                }`}
-                title={t('الإرسال والاستلام', 'Send & Receive')}
-                aria-label={t('الإرسال والاستلام', 'Send & Receive')}
-              >
-                <CloudOff className="w-4 h-4" />
-                {syncBadgeCount > 0 && (
-                  <span className="absolute -top-1 -end-1 min-w-[16px] h-[16px] px-1 rounded bg-slate-900 dark:bg-[#1659C8] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
-                    {formatLocaleNumber(syncBadgeCount)}
-                  </span>
-                )}
-              </button>
+              {canSync && (
+                <CloudSyncButton
+                  variant="header-dark"
+                  onOpenSendReceive={isRep ? () => setIsSyncCenterOpen(true) : undefined}
+                />
+              )}
+
+              {isRep && canSync && (
+                <button
+                  type="button"
+                  onClick={() => setIsSyncCenterOpen(true)}
+                  className={`relative min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-white cursor-pointer ${
+                    data.conflictsCount > 0
+                      ? 'bg-red-700 hover:bg-red-800'
+                      : data.pendingSyncCount > 0
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-white/10 hover:bg-white/20'
+                  }`}
+                  title={t('الإرسال والاستلام', 'Send & Receive')}
+                  aria-label={t('الإرسال والاستلام', 'Send & Receive')}
+                >
+                  <CloudOff className="w-4 h-4" />
+                  {syncBadgeCount > 0 && (
+                    <span className="absolute -top-1 -end-1 min-w-[16px] h-[16px] px-1 rounded bg-slate-900 dark:bg-[#1659C8] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                      {formatLocaleNumber(syncBadgeCount)}
+                    </span>
+                  )}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -366,12 +379,12 @@ export const MobilePortal: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => (isRep ? setIsSyncCenterOpen(true) : data.refreshData())}
+                onClick={() => void data.refreshScreenData()}
                 className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-                title={isRep ? t('الإرسال والاستلام', 'Send & Receive') : t('تحديث البيانات', 'Refresh Data')}
-                aria-label={isRep ? t('الإرسال والاستلام', 'Send & Receive') : t('تحديث البيانات', 'Refresh Data')}
+                title={t('تحديث الشاشة الحالية', 'Refresh Current Screen')}
+                aria-label={t('تحديث الشاشة الحالية', 'Refresh Current Screen')}
               >
-                <RefreshCw className={`w-4 h-4 ${data.networkStatus === 'synchronizing' ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-4 h-4 ${data.isRefreshing ? 'animate-spin' : ''}`} />
               </button>
 
               <button
@@ -398,7 +411,11 @@ export const MobilePortal: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 min-w-0 min-h-0 overflow-y-auto p-1.5 sm:p-2 space-y-2">
+      <PullToRefreshContainer
+        onRefresh={data.refreshScreenData}
+        isRefreshing={data.isRefreshing}
+        className="flex-1 min-w-0 min-h-0 overflow-y-auto p-1.5 sm:p-2 space-y-2"
+      >
         {linkWarning && (
           <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900">
             {t(linkWarning)}
@@ -417,18 +434,22 @@ export const MobilePortal: React.FC = () => {
             </div>
             <button
               type="button"
-              disabled={data.isSyncing}
+              disabled={data.isRefreshing || data.isSyncing}
               onClick={() => {
                 refreshAuthContext().catch(() => {});
-                if (isRep) {
+                if (isRep && canSync) {
                   setIsSyncCenterOpen(true);
                 } else {
-                  data.refreshData();
+                  void data.refreshScreenData();
                 }
               }}
               className="px-2 py-1 rounded-md bg-red-600 text-white text-[11px] font-bold shrink-0 disabled:opacity-50 cursor-pointer"
             >
-              {data.isSyncing ? t('جاري الفحص...', 'Checking...') : isRep ? t('الإرسال والاستلام', 'Send & Receive') : t('إعادة المحاولة', 'Retry')}
+              {data.isRefreshing || data.isSyncing
+                ? t('جاري الفحص...', 'Checking...')
+                : isRep && canSync
+                ? t('الإرسال والاستلام', 'Send & Receive')
+                : t('إعادة المحاولة', 'Retry')}
             </button>
           </div>
         )}
@@ -449,21 +470,23 @@ export const MobilePortal: React.FC = () => {
               <div className="flex items-center gap-2">
                 <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
                 <span>
-                  {t('العمل دون اتصال — تُحفظ عملياتك محلياً ويمكنك إرسالها يدوياً من شاشة الإرسال والاستلام', 'Offline mode — operations are saved locally and can be sent manually from Send & Receive')}
-                  {data.lastServerSyncAt ? ` · ${t('آخر عملية:', 'Last sync:')} ${formatLocaleTime(data.lastServerSyncAt)}` : ''}
+                  {isRep && canSync
+                    ? t('العمل دون اتصال — تُحفظ عملياتك محلياً ويمكنك إرسالها يدوياً من شاشة الإرسال والاستلام', 'Offline mode — operations are saved locally and can be sent manually from Send & Receive')
+                    : t('الاتصال غير متاح حالياً — تُعرض البيانات المحفوظة محلياً', 'Currently offline — displaying saved local data')}
+                  {data.lastServerSyncAt ? ` · ${t('آخر تحديث:', 'Last update:')} ${formatLocaleTime(data.lastServerSyncAt)}` : ''}
                 </span>
               </div>
               <button
                 type="button"
-                onClick={() => (isRep ? setIsSyncCenterOpen(true) : data.refreshData())}
+                onClick={() => (isRep && canSync ? setIsSyncCenterOpen(true) : void data.refreshScreenData())}
                 className="px-2 py-1 rounded-md bg-amber-600 text-white text-[11px] font-bold shrink-0 cursor-pointer"
               >
-                {isRep ? t('الإرسال والاستلام', 'Send & Receive') : t('إعادة المحاولة', 'Retry')}
+                {isRep && canSync ? t('الإرسال والاستلام', 'Send & Receive') : t('إعادة المحاولة', 'Retry')}
               </button>
             </div>
           )}
 
-        {(data.pendingSyncCount > 0 || data.conflictsCount > 0) && (
+        {isRep && canSync && (data.pendingSyncCount > 0 || data.conflictsCount > 0) && (
           <div className="px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-bold text-blue-900 flex items-center justify-between gap-2">
             <span>
               {data.conflictsCount > 0
@@ -506,11 +529,10 @@ export const MobilePortal: React.FC = () => {
               data.markNotificationsRead();
             }}
             onOpenServerModal={() => setIsServerModalOpen(true)}
-            onOpenSyncCenter={() => setIsSyncCenterOpen(true)}
             onLogout={logout}
           />
         )}
-      </main>
+      </PullToRefreshContainer>
 
       {/* Compact 5-Tab Mobile Bottom Navigation Bar */}
       <nav
@@ -615,14 +637,16 @@ export const MobilePortal: React.FC = () => {
         }}
       />
 
-      <Modal
-        isOpen={isSyncCenterOpen}
-        onClose={() => setIsSyncCenterOpen(false)}
-        title={t('الإرسال والاستلام', 'Send & Receive')}
-        maxWidth="4xl"
-      >
-        <SendReceiveView onBack={() => setIsSyncCenterOpen(false)} />
-      </Modal>
+      {isRep && canSync && (
+        <Modal
+          isOpen={isSyncCenterOpen}
+          onClose={() => setIsSyncCenterOpen(false)}
+          title={t('الإرسال والاستلام', 'Send & Receive')}
+          maxWidth="4xl"
+        >
+          <SendReceiveView onBack={() => setIsSyncCenterOpen(false)} />
+        </Modal>
+      )}
 
       {isSettingsModalOpen && (
         <div
@@ -741,17 +765,19 @@ export const MobilePortal: React.FC = () => {
                       className="w-4 h-4 accent-[#003589] dark:accent-[#3B82F6] cursor-pointer"
                     />
                   </label>
-                  <label className="flex items-center justify-between gap-2 px-1.5 py-1 rounded bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] cursor-pointer">
-                    <span className="font-bold text-[11px] text-slate-700 dark:text-[#DCE6F5]">
-                      {t('تنبيهات الإرسال والاستلام والترحيل', 'Dispatch & Posting Alerts')}
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={notifPrefs.dispatchAlerts}
-                      onChange={() => toggleNotifPref('dispatchAlerts')}
-                      className="w-4 h-4 accent-[#003589] dark:accent-[#3B82F6] cursor-pointer"
-                    />
-                  </label>
+                  {isRep && canSync && (
+                    <label className="flex items-center justify-between gap-2 px-1.5 py-1 rounded bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] cursor-pointer">
+                      <span className="font-bold text-[11px] text-slate-700 dark:text-[#DCE6F5]">
+                        {t('تنبيهات الإرسال والاستلام والترحيل', 'Dispatch & Posting Alerts')}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={notifPrefs.dispatchAlerts}
+                        onChange={() => toggleNotifPref('dispatchAlerts')}
+                        className="w-4 h-4 accent-[#003589] dark:accent-[#3B82F6] cursor-pointer"
+                      />
+                    </label>
+                  )}
                   <label className="flex items-center justify-between gap-2 px-1.5 py-1 rounded bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] cursor-pointer">
                     <span className="font-bold text-[11px] text-slate-700 dark:text-[#DCE6F5]">
                       {t('تنبيهات الطلبات والموافقات الفورية', 'Order & Instant Approval Alerts')}
@@ -921,22 +947,24 @@ export const MobilePortal: React.FC = () => {
                 <NavChevron className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF]" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSettingsModalOpen(false);
-                  setIsSyncCenterOpen(true);
-                }}
-                className="w-full min-h-[34px] px-2.5 rounded-md bg-slate-50 dark:bg-[#132544] hover:bg-[#EEF3FA] dark:hover:bg-[#1A3461] border border-slate-200 dark:border-[#21375C] flex items-center justify-between font-bold text-slate-800 dark:text-[#F3F7FC] cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  <CloudOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>{t('شاشة الإرسال والاستلام اليدوي', 'Manual Send & Receive')}</span>
-                </span>
-                <span className="font-mono font-black text-slate-800 dark:text-[#F3F7FC] tabular-nums">
-                  {formatLocaleNumber(syncBadgeCount)}
-                </span>
-              </button>
+              {isRep && canSync && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSettingsModalOpen(false);
+                    setIsSyncCenterOpen(true);
+                  }}
+                  className="w-full min-h-[34px] px-2.5 rounded-md bg-slate-50 dark:bg-[#132544] hover:bg-[#EEF3FA] dark:hover:bg-[#1A3461] border border-slate-200 dark:border-[#21375C] flex items-center justify-between font-bold text-slate-800 dark:text-[#F3F7FC] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <CloudOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <span>{t('شاشة الإرسال والاستلام اليدوي', 'Manual Send & Receive')}</span>
+                  </span>
+                  <span className="font-mono font-black text-slate-800 dark:text-[#F3F7FC] tabular-nums">
+                    {formatLocaleNumber(syncBadgeCount)}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"
