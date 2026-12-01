@@ -425,7 +425,7 @@ export interface DataContextType extends DatabaseState {
     orderId: string,
     payload: {
       amount: number;
-      cashboxId: string;
+      cashboxId?: string;
       paymentMethod?: 'cash' | 'bank' | 'cheque';
       date?: string;
       notes?: string;
@@ -594,6 +594,10 @@ export function overlayPendingQueueOnState(
   const repTransfers = (base.repTransfers || []).map((t) => ({ ...t }));
   const repItemTransfers = (base.repItemTransfers || []).map((t) => ({ ...t }));
   const repCustodyOperations = [...(base.repCustodyOperations || [])];
+  const stockTransferRequests = (base.stockTransferRequests || []).map((t) => ({
+    ...t,
+    items: (t.items || []).map((it) => ({ ...it })),
+  }));
 
   for (const op of pending) {
     const p = op.payload || {};
@@ -1721,6 +1725,145 @@ export function overlayPendingQueueOnState(
           }
         }
       }
+    } else if (op.operationType === 'advance_order_stage') {
+      const targetOrderId = p.orderId || op.entityId;
+      const ord = orders.find((o) => o.id === targetOrderId || o.localId === targetOrderId);
+      if (ord) {
+        const appliedOps = ((ord as any).__appliedStageOps || []) as string[];
+        if (!appliedOps.includes(op.operationId)) {
+          const rawStage = String(p.status ?? p.stage ?? '').trim().toLowerCase();
+          const normalizedStage =
+            rawStage === 'not_collected' || rawStage === 'uncollected' || rawStage === 'لم يتم التحصيل'
+              ? 'delivered'
+              : rawStage === 'canceled' || rawStage === 'ملغي' || rawStage === 'إلغاء'
+              ? 'cancelled'
+              : rawStage === 'partially_collected' || rawStage === 'partial_collected' || rawStage === 'partial'
+              ? 'collected'
+              : (rawStage || ord.status);
+          ord.status = normalizedStage as CustomerItemOrderRequest['status'];
+          if (normalizedStage === 'delivered' && !ord.deliveredAt) {
+            ord.deliveredAt = op.createdAt;
+          }
+          if (p.deliveryRepId) {
+            ord.deliveryRepId = p.deliveryRepId;
+            const repMatch = representatives.find((r) => r.id === p.deliveryRepId);
+            if (repMatch) ord.deliveryRepName = repMatch.name;
+          }
+          const noteText = String(p.notes || p.deliveryNotes || '').trim();
+          if (noteText) ord.deliveryNotes = noteText;
+          const collected = Math.max(0, Number(p.collectedAmount || 0));
+          if (collected > 0) {
+            const linkedInv = ord.invoiceId
+              ? invoices.find((i) => i.id === ord.invoiceId || i.localId === ord.invoiceId)
+              : undefined;
+            if (linkedInv) {
+              const invTotal = Number(linkedInv.grandTotal || 0);
+              const invPrevPaid = Number(linkedInv.paidAmount || 0);
+              const invRemNow = Math.max(0, invTotal - invPrevPaid);
+              const invApplied = invTotal > 0 ? Math.min(collected, invRemNow) : collected;
+              linkedInv.paidAmount = invPrevPaid + invApplied;
+              linkedInv.remainingAmount = Math.max(0, invTotal - linkedInv.paidAmount);
+              linkedInv.paymentType = linkedInv.remainingAmount <= 0.01 ? 'cash' : 'partial';
+              ord.collectedAmount = linkedInv.paidAmount;
+              ord.remainingAmount = linkedInv.remainingAmount;
+              ord.invoicePaidAmount = linkedInv.paidAmount;
+              ord.invoiceRemainingAmount = linkedInv.remainingAmount;
+            } else {
+              const ordTotal = Number(ord.totalAmount ?? ord.totalEstimatedAmount ?? 0);
+              const prevAdv = Number(ord.advancePaidAmount || 0);
+              const remOrder = ordTotal > 0 ? Math.max(0, ordTotal - prevAdv) : 0;
+              const applied = ordTotal > 0 ? Math.min(collected, remOrder) : collected;
+              ord.advancePaidAmount = prevAdv + applied;
+              ord.collectedAmount = ord.advancePaidAmount;
+              ord.remainingAmount = ordTotal > 0 ? Math.max(0, ordTotal - ord.advancePaidAmount) : 0;
+              ord.invoicePaidAmount = ord.advancePaidAmount;
+              ord.invoiceRemainingAmount = ord.remainingAmount;
+            }
+            ord.paymentStatus =
+              Number(ord.invoiceRemainingAmount ?? ord.remainingAmount ?? 0) <= 0.01
+                ? 'paid'
+                : Number(ord.invoicePaidAmount ?? ord.advancePaidAmount ?? 0) > 0.01
+                ? 'partial'
+                : 'unpaid';
+            const cust = customers.find((c) => c.id === ord.customerId);
+            if (cust) cust.currentBalance = Number(cust.currentBalance || 0) - collected;
+            const cb =
+              (p.cashboxId ? cashboxes.find((c) => c.id === p.cashboxId) : undefined) ||
+              cashboxes.find((c) => c.isDefault) ||
+              cashboxes[0];
+            if (cb) cb.currentBalance = Number(cb.currentBalance || 0) + collected;
+          }
+          ord.updatedAt = op.createdAt;
+          ord.syncStatus = op.status;
+          (ord as any).__appliedStageOps = [...appliedOps, op.operationId];
+        }
+      }
+    } else if (op.operationType === 'stock_transfer_create') {
+      const targetId = op.localId || op.entityId || op.operationId;
+      if (!stockTransferRequests.some((r) => r.id === targetId)) {
+        const srcWh = base.warehouses?.find((w) => w.id === p.sourceWarehouseId);
+        const dstWh = base.warehouses?.find((w) => w.id === p.targetWarehouseId);
+        stockTransferRequests.unshift({
+          id: targetId,
+          transferNumber: `LOC-STR-${op.operationId.slice(-5)}`,
+          date: p.date || op.createdAt.slice(0, 10),
+          sourceWarehouseId: p.sourceWarehouseId || '',
+          sourceWarehouseName: srcWh?.name || p.sourceWarehouseName || '',
+          targetWarehouseId: p.targetWarehouseId || '',
+          targetWarehouseName: dstWh?.name || p.targetWarehouseName || '',
+          transferType: (p.transferType || 'warehouse_transfer') as StockTransferRequest['transferType'],
+          status: p.autoSubmit ? 'submitted' : 'draft',
+          reason: p.reason || '',
+          notes: p.notes || '',
+          createdBy: op.userId,
+          createdAt: op.createdAt,
+          updatedAt: op.createdAt,
+          items: (Array.isArray(p.items) ? p.items : []).map((it: any, idx: number) => {
+            const prod = products.find((pr) => pr.id === it.productId);
+            return {
+              id: it.id || `${targetId}-${idx}`,
+              productId: it.productId,
+              productCode: prod?.code || '',
+              productBarcode: prod?.barcode || '',
+              productName: prod?.name || it.productName || '',
+              unit: it.unit || prod?.baseUnit || 'قطعة',
+              unitFactor: Number(it.unitFactor || 1),
+              requestedQty: Number(it.requestedQty || 0),
+              availableQtySnapshot: Number(prod?.stockPerWarehouse?.[p.sourceWarehouseId] || 0),
+              notes: it.notes || '',
+            };
+          }),
+        });
+      }
+    } else if (op.operationType === 'stock_transfer_execute') {
+      const targetId = p.transferId || p.id || op.entityId;
+      const tr = stockTransferRequests.find((r) => r.id === targetId);
+      if (tr && tr.status !== 'executed') {
+        const appliedOps = ((tr as any).__appliedStockTransferOps || []) as string[];
+        if (!appliedOps.includes(op.operationId)) {
+          for (const it of tr.items || []) {
+            const prod = products.find((pr) => pr.id === it.productId);
+            const qtyBase = Number(it.requestedQty || 0) * Number(it.unitFactor || 1);
+            if (prod && qtyBase > 0) {
+              if (tr.sourceWarehouseId) {
+                const curSrc = Number(prod.stockPerWarehouse[tr.sourceWarehouseId] || 0);
+                prod.stockPerWarehouse[tr.sourceWarehouseId] = allowNegativeStock
+                  ? curSrc - qtyBase
+                  : Math.max(0, curSrc - qtyBase);
+              }
+              if (tr.targetWarehouseId) {
+                prod.stockPerWarehouse[tr.targetWarehouseId] =
+                  Number(prod.stockPerWarehouse[tr.targetWarehouseId] || 0) + qtyBase;
+              }
+            }
+            it.executedQty = Number(it.requestedQty || 0);
+          }
+          tr.status = 'executed';
+          tr.executedAt = op.createdAt;
+          tr.updatedAt = op.createdAt;
+          (tr as any).__appliedStockTransferOps = [...appliedOps, op.operationId];
+        }
+      }
     }
   }
 
@@ -1742,6 +1885,7 @@ export function overlayPendingQueueOnState(
     repTransfers,
     repItemTransfers,
     repCustodyOperations,
+    stockTransferRequests,
   };
 }
 
@@ -5575,7 +5719,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     orderId: string,
     payload: {
       amount: number;
-      cashboxId: string;
+      cashboxId?: string;
       paymentMethod?: 'cash' | 'bank' | 'cheque';
       date?: string;
       notes?: string;

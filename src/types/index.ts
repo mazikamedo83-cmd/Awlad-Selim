@@ -2013,6 +2013,7 @@ export type SyncOperationType =
   | 'update_product'
   | 'record_damaged_stock'
   | 'transfer_stock'
+  | 'stock_transfer_create'
   | 'stock_transfer_execute'
   | 'create_rep_transfer'
   | 'confirm_rep_transfer'
