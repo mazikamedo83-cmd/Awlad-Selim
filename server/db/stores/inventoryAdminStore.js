@@ -60,7 +60,9 @@ import {
 } from './mode.js';
 
 const EMPTY_PERMISSIONS = Object.fromEntries(Object.keys(FULL_ADMIN_PERMISSIONS).map((k) => [k, false]));
-import { recordAuditLog, listAuditLogs } from './authStore.js';
+import { recordAuditLog, listAuditLogs, revokeAllUserSessions } from './authStore.js';
+import { disconnectRealtimeClients } from '../../realtime/hub.js';
+import { exportProductMediaBundle, restoreProductMediaBundle } from '../../utils/productMedia.js';
 import {
   listCustomers,
   listProductGroups,
@@ -2518,15 +2520,17 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
         }
       }
 
-      if ((transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') && representativeId) {
+      if (representativeId) {
         const rRow = (await client.query('SELECT * FROM representatives WHERE id = $1 LIMIT 1', [representativeId])).rows[0];
         if (!rRow) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
-        representativeName = representativeName || rRow.name;
-        repTargetWhId = repTargetWhId || rRow.warehouse_id;
-        if (!repTargetWhId) {
-          const van = await ensureRepVanWarehousePgTx(client, representativeName, actor, representativeId);
-          repTargetWhId = van.warehouse.id;
-          repTargetWhName = van.warehouse.name;
+        representativeName = representativeName || rRow.name || '';
+        if (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') {
+          repTargetWhId = repTargetWhId || rRow.warehouse_id;
+          if (!repTargetWhId) {
+            const van = await ensureRepVanWarehousePgTx(client, representativeName, actor, representativeId);
+            repTargetWhId = van.warehouse.id;
+            repTargetWhName = van.warehouse.name;
+          }
         }
       }
 
@@ -2590,6 +2594,19 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       );
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
+        const reqQty = Number(it.requestedQty || 0);
+        if (!it.productId || !Number.isFinite(reqQty) || reqQty <= 0) {
+          throw new AppError(400, 'بيانات الصنف أو الكمية المطلوبة غير صالحة', 'INVALID_TRANSFER_ITEM');
+        }
+        const prodRow = (
+          await client.query('SELECT id, name, barcode, base_unit FROM products WHERE id = $1 LIMIT 1', [it.productId])
+        ).rows[0];
+        if (!prodRow) {
+          throw new AppError(404, `الصنف (${it.productId}) غير موجود`, 'PRODUCT_NOT_FOUND');
+        }
+        const resolvedProductName = String(it.productName || prodRow.name || it.productId).trim();
+        const resolvedBarcode = String(it.barcode ?? prodRow.barcode ?? '');
+        const resolvedUnit = String(it.unit || prodRow.base_unit || 'قطعة');
         await client.query(
           `INSERT INTO rep_item_transfer_items (id, transfer_id, product_id, product_name, barcode, unit, requested_qty, available_in_van_qty, shortage_qty, approved_qty, executed_qty)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
@@ -2597,10 +2614,10 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
             `${id}-RITI-${i + 1}`,
             id,
             it.productId,
-            it.productName,
-            it.barcode || '',
-            it.unit || 'قطعة',
-            Number(it.requestedQty || 0),
+            resolvedProductName,
+            resolvedBarcode,
+            resolvedUnit,
+            reqQty,
             Number(it.availableInVanQty || 0),
             Number(it.shortageQty || 0),
             it.approvedQty ?? null,
@@ -2712,15 +2729,17 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       }
     }
 
-    if ((transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') && representativeId) {
+    if (representativeId) {
       const rRow = (db.representatives || []).find((r) => r.id === representativeId);
       if (!rRow) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
-      representativeName = representativeName || rRow.name;
-      repTargetWhId = repTargetWhId || rRow.warehouseId;
-      if (!repTargetWhId) {
-        const van = ensureRepVanWarehouseJsonTx(db, representativeName, actor, representativeId);
-        repTargetWhId = van.warehouse.id;
-        repTargetWhName = van.warehouse.name;
+      representativeName = representativeName || rRow.name || '';
+      if (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') {
+        repTargetWhId = repTargetWhId || rRow.warehouseId;
+        if (!repTargetWhId) {
+          const van = ensureRepVanWarehouseJsonTx(db, representativeName, actor, representativeId);
+          repTargetWhId = van.warehouse.id;
+          repTargetWhName = van.warehouse.name;
+        }
       }
     }
 
@@ -2753,7 +2772,23 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
     }
 
     const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
-    const clonedItems = items.map((it) => ({ ...it }));
+    const clonedItems = items.map((it) => {
+      const reqQty = Number(it.requestedQty || 0);
+      if (!it.productId || !Number.isFinite(reqQty) || reqQty <= 0) {
+        throw new AppError(400, 'بيانات الصنف أو الكمية المطلوبة غير صالحة', 'INVALID_TRANSFER_ITEM');
+      }
+      const prodRow = (db.products || []).find((p) => p.id === it.productId);
+      if (!prodRow) {
+        throw new AppError(404, `الصنف (${it.productId}) غير موجود`, 'PRODUCT_NOT_FOUND');
+      }
+      return {
+        ...it,
+        productName: String(it.productName || prodRow.name || it.productId).trim(),
+        barcode: String(it.barcode ?? prodRow.barcode ?? ''),
+        unit: String(it.unit || prodRow.baseUnit || 'قطعة'),
+        requestedQty: reqQty,
+      };
+    });
     const reqObj = {
       ...payload,
       items: clonedItems,
@@ -4330,14 +4365,23 @@ export async function updateAdminUser(userId, updates, actor) {
       const next = await client.query('SELECT * FROM users WHERE id = $1', [userId]);
       const sanitized = sanitizeUser(mapPgUserRow(next.rows[0]));
       return {
-        ...sanitized,
-        identityId: sanitized.identityId || sharedUpdIdentityId,
-        ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
-        ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
+        user: {
+          ...sanitized,
+          identityId: sanitized.identityId || sharedUpdIdentityId,
+          ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
+          ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
+        },
+        roleChanged: effectiveRole !== cur.role,
+        deactivated: updates.isActive === false,
       };
     });
-    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث حساب مستخدم (${user.username})`, module: 'المستخدمون', recordId: userId });
-    return user;
+    if (user.deactivated) {
+      disconnectRealtimeClients({ userId, reason: 'user_deactivated' });
+    } else if (user.roleChanged) {
+      disconnectRealtimeClients({ userId, reason: 'role_changed' });
+    }
+    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث حساب مستخدم (${user.user.username})`, module: 'المستخدمون', recordId: userId });
+    return user.user;
   }
 
   const user = await withJsonTransaction(async (db) => {
@@ -4617,14 +4661,24 @@ export async function updateAdminUser(userId, updates, actor) {
 
     const sanitized = sanitizeUser(db.users[idx]);
     return {
-      ...sanitized,
-      identityId: sharedUpdJsonIdentityId,
-      ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
-      ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
+      user: {
+        ...sanitized,
+        identityId: sharedUpdJsonIdentityId,
+        ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
+        ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
+      },
+      deactivated: updates.isActive === false,
+      roleChanged: effectiveRole !== cur.role,
     };
   });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث حساب مستخدم (${user.username})`, module: 'المستخدمون', recordId: userId });
-  return user;
+  if (user.deactivated) {
+    await revokeAllUserSessions(userId);
+    disconnectRealtimeClients({ userId, reason: 'user_deactivated' });
+  } else if (user.roleChanged) {
+    disconnectRealtimeClients({ userId, reason: 'role_changed' });
+  }
+  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث حساب مستخدم (${user.user.username})`, module: 'المستخدمون', recordId: userId });
+  return user.user;
 }
 
 export async function deleteAdminUser(userId, actor) {
@@ -4643,11 +4697,13 @@ export async function deleteAdminUser(userId, actor) {
           throw new AppError(409, 'لا يمكن حذف آخر حساب مدير عام نشط في النظام', 'LAST_ADMIN');
         }
       }
+      await client.query(`UPDATE user_sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL`, [nowIso(), userId]);
       await client.query(`DELETE FROM identity_roles WHERE linked_record_type = 'user' AND linked_record_id = $1`, [userId]);
       await client.query('UPDATE employees SET user_id = NULL WHERE user_id = $1', [userId]);
       await client.query('DELETE FROM users WHERE id = $1', [userId]);
       return r.rows[0].username;
     });
+    disconnectRealtimeClients({ userId, reason: 'user_deleted' });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `حذف مستخدم (${uname})`, module: 'المستخدمون', recordId: userId });
     return { ok: true };
   }
@@ -4670,6 +4726,8 @@ export async function deleteAdminUser(userId, actor) {
     db.users = db.users.filter((u) => u.id !== userId);
     return target.username;
   });
+  await revokeAllUserSessions(userId);
+  disconnectRealtimeClients({ userId, reason: 'user_deleted' });
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `حذف مستخدم (${uname})`, module: 'المستخدمون', recordId: userId });
   return { ok: true };
 }
@@ -7429,6 +7487,7 @@ export async function exportFullBackup(actor) {
     const full = await getStaffBootstrapData(actor);
     const uRes = await pool.query('SELECT * FROM users ORDER BY created_at ASC');
     full.users = uRes.rows.map(mapPgUserRow);
+    full.productMedia = exportProductMediaBundle(full.products || []);
     full.exportedAt = nowIso();
     full.version = '3.0.0';
     return full;
@@ -7437,6 +7496,7 @@ export async function exportFullBackup(actor) {
   return {
     ...db,
     auditLogs: await listAuditLogs(2000),
+    productMedia: exportProductMediaBundle(db.products || []),
     exportedAt: nowIso(),
     version: '3.0.0',
   };
@@ -7461,20 +7521,24 @@ export async function restoreFullBackup(backupData, actor) {
     if (!res.success) {
       throw new AppError(500, `فشل استعادة النسخة الاحتياطية: ${res.error}`, 'RESTORE_FAILED');
     }
+    const mediaRestore = restoreProductMediaBundle(backupData.productMedia, backupData.products || []);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'استعادة نسخة احتياطية كاملة في PostgreSQL', module: 'النسخ الاحتياطي' });
-    return { ok: true, safetyBackup: safetyFile, log: res.log };
+    return { ok: true, safetyBackup: safetyFile, log: res.log, mediaRestore };
   }
 
+  let restoredProducts = [];
   await withJsonTransaction((working, commit) => {
     const normalized = normalizeDbState(backupData);
+    restoredProducts = Array.isArray(normalized.products) ? normalized.products : [];
     for (const key of Object.keys(working)) {
       delete working[key];
     }
     Object.assign(working, normalized);
     commit();
   });
+  const mediaRestore = restoreProductMediaBundle(backupData.productMedia, restoredProducts);
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'استعادة نسخة احتياطية كاملة', module: 'النسخ الاحتياطي' });
-  return { ok: true, safetyBackup: safetyFile };
+  return { ok: true, safetyBackup: safetyFile, mediaRestore };
 }
 
 // ==============================================================================

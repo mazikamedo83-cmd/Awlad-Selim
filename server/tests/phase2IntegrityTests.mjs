@@ -62,17 +62,64 @@ function createPgMemPool() {
   const pgAdapter = db.adapters.createPg();
   const MemPool = pgAdapter.Pool;
   const memPool = new MemPool();
+  let txQueue = Promise.resolve();
   return {
     async query(sql, params) {
       return memPool.query(sql, params);
     },
     async connect() {
       const client = await memPool.connect();
+      let txRelease = null;
+      let txBackup = null;
       return {
-        query(sql, params) {
+        async query(sql, params) {
+          const trimmed = String(sql || '').trim().toUpperCase();
+          if (trimmed === 'BEGIN') {
+            await new Promise((resolve) => {
+              const prev = txQueue;
+              let done = null;
+              txQueue = new Promise((r) => { done = r; });
+              prev.then(() => {
+                txRelease = done;
+                txBackup = db.backup();
+                resolve();
+              });
+            });
+            return { rows: [], rowCount: 0 };
+          }
+          if (trimmed === 'COMMIT') {
+            txBackup = null;
+            if (txRelease) {
+              const r = txRelease;
+              txRelease = null;
+              r();
+            }
+            return { rows: [], rowCount: 0 };
+          }
+          if (trimmed === 'ROLLBACK') {
+            if (txBackup) {
+              txBackup.restore();
+              txBackup = null;
+            }
+            if (txRelease) {
+              const r = txRelease;
+              txRelease = null;
+              r();
+            }
+            return { rows: [], rowCount: 0 };
+          }
           return client.query(sql, params);
         },
         release() {
+          if (txBackup) {
+            txBackup.restore();
+            txBackup = null;
+          }
+          if (txRelease) {
+            const r = txRelease;
+            txRelease = null;
+            r();
+          }
           client.release();
         },
       };
@@ -688,7 +735,7 @@ async function runModeSuite(modeLabel, usePg) {
       if (usePg && memPool) {
         // Insert linked employee & user inside existing DB, then verify re-checking / initializing preserves 1:1 link
         await memPool.query(
-          `INSERT INTO employees (id, name, phone, user_id, created_at) VALUES ('EMP-KEEP-1', 'موظف محفوظ', '01055566677', NULL, NOW())`
+          `INSERT INTO employees (id, code, full_name, job_title, phone, hire_date, user_id, created_at) VALUES ('EMP-KEEP-1', 'EMP-K-1', 'موظف محفوظ', 'مبيعات', '01055566677', '2026-01-01', NULL, NOW())`
         );
         await memPool.query(
           `INSERT INTO users (id, full_name, username, password_hash, role, employee_id, is_active, permissions, created_at)

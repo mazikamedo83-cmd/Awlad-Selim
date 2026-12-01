@@ -167,12 +167,17 @@ function saveProtectedDatabaseConfig({
   port = 3000,
   appVersion = '3.0.0',
   allowMobileLanHttp = true,
+  internalBootstrapToken = '',
   dpapiProtect = defaultWindowsDpapiProtect,
   dpapiUnprotect = defaultWindowsDpapiUnprotect,
 } = {}) {
   if (!pgPassword || !jwtSecret) {
     throw new Error('pgPassword and jwtSecret are required to seal the protected database vault.');
   }
+  const cleanInternalToken =
+    typeof internalBootstrapToken === 'string' && internalBootstrapToken.trim().length >= 32
+      ? internalBootstrapToken.trim()
+      : generateStrongSecret(32, true);
 
   fs.mkdirSync(paths.containerDir, { recursive: true });
   fs.mkdirSync(paths.configDir, { recursive: true });
@@ -187,6 +192,7 @@ function saveProtectedDatabaseConfig({
     pgUser,
     pgPassword,
     jwtSecret,
+    internalBootstrapToken: cleanInternalToken,
   };
 
   const plainBuf = Buffer.from(JSON.stringify(secretEnvelope), 'utf8');
@@ -243,12 +249,21 @@ function readProtectedDatabaseSecrets({
   return parsed;
 }
 
-function applyProtectedRuntimeToEnv({
+function isVaultReadable(filePath) {
+  if (!filePath) return false;
+  try {
+    if (!fs.existsSync(filePath)) return false;
+    fs.accessSync(filePath, fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readNonSecretRuntimeEnv({
   paths = resolveProgramDataPaths(),
   env = process.env,
-  dpapiUnprotect = defaultWindowsDpapiUnprotect,
 } = {}) {
-  // Parse non-secret runtime.env without overriding explicitly configured env vars
   if (paths.runtimeEnvPath && fs.existsSync(paths.runtimeEnvPath)) {
     try {
       const content = fs.readFileSync(paths.runtimeEnvPath, 'utf8');
@@ -259,7 +274,8 @@ function applyProtectedRuntimeToEnv({
         if (eq <= 0) continue;
         const key = line.slice(0, eq).trim();
         const val = line.slice(eq + 1).trim();
-        if (key && env[key] === undefined) {
+        // Never allow runtime.env to inject secrets even if manually edited
+        if (key && !/^(PGPASSWORD|DB_PASSWORD|JWT_SECRET|BOOTSTRAP_ADMIN_SECRET|AWLAD_INTERNAL_BOOTSTRAP_TOKEN)$/i.test(key) && env[key] === undefined) {
           env[key] = val;
         }
       }
@@ -267,27 +283,32 @@ function applyProtectedRuntimeToEnv({
       // Non-fatal if runtime.env cannot be read by current user
     }
   }
+  return env;
+}
+
+function applyProtectedRuntimeToEnv({
+  paths = resolveProgramDataPaths(),
+  env = process.env,
+  dpapiUnprotect = defaultWindowsDpapiUnprotect,
+} = {}) {
+  // Parse non-secret runtime.env without overriding explicitly configured env vars
+  readNonSecretRuntimeEnv({ paths, env });
 
   // Only attempt Windows DPAPI unlock if credentials vault is readable and caller did not override DATABASE_URL / PGPASSWORD
   const hasExplicitConn = Boolean((env.DATABASE_URL || env.PG_CONNECTION_STRING || '').trim());
   const hasExplicitPass = Boolean((env.PGPASSWORD || env.DB_PASSWORD || '').trim());
   if (!hasExplicitConn && (!hasExplicitPass || !env.JWT_SECRET)) {
-    if (paths.credentialsVaultPath && fs.existsSync(paths.credentialsVaultPath)) {
-      let readable = true;
-      try {
-        fs.accessSync(paths.credentialsVaultPath, fs.constants.R_OK);
-      } catch {
-        readable = false;
-      }
-      if (readable) {
-        const secrets = readProtectedDatabaseSecrets({ paths, dpapiUnprotect });
-        if (secrets) {
-          if (!env.PGHOST && secrets.pgHost) env.PGHOST = String(secrets.pgHost);
-          if (!env.PGPORT && secrets.pgPort) env.PGPORT = String(secrets.pgPort);
-          if (!env.PGDATABASE && secrets.pgDatabase) env.PGDATABASE = String(secrets.pgDatabase);
-          if (!env.PGUSER && secrets.pgUser) env.PGUSER = String(secrets.pgUser);
-          if (!hasExplicitPass && secrets.pgPassword) env.PGPASSWORD = String(secrets.pgPassword);
-          if (!env.JWT_SECRET && secrets.jwtSecret) env.JWT_SECRET = String(secrets.jwtSecret);
+    if (isVaultReadable(paths.credentialsVaultPath)) {
+      const secrets = readProtectedDatabaseSecrets({ paths, dpapiUnprotect });
+      if (secrets) {
+        if (!env.PGHOST && secrets.pgHost) env.PGHOST = String(secrets.pgHost);
+        if (!env.PGPORT && secrets.pgPort) env.PGPORT = String(secrets.pgPort);
+        if (!env.PGDATABASE && secrets.pgDatabase) env.PGDATABASE = String(secrets.pgDatabase);
+        if (!env.PGUSER && secrets.pgUser) env.PGUSER = String(secrets.pgUser);
+        if (!hasExplicitPass && secrets.pgPassword) env.PGPASSWORD = String(secrets.pgPassword);
+        if (!env.JWT_SECRET && secrets.jwtSecret) env.JWT_SECRET = String(secrets.jwtSecret);
+        if (!env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN && secrets.internalBootstrapToken) {
+          env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN = String(secrets.internalBootstrapToken);
         }
       }
     }
@@ -303,5 +324,7 @@ module.exports = {
   defaultWindowsDpapiUnprotect,
   saveProtectedDatabaseConfig,
   readProtectedDatabaseSecrets,
+  readNonSecretRuntimeEnv,
+  isVaultReadable,
   applyProtectedRuntimeToEnv,
 };

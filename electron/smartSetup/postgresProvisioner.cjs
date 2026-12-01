@@ -22,6 +22,19 @@ const PINNED_PG_DOWNLOAD = {
   minBytes: 100 * 1024 * 1024,
 };
 
+const TRUSTED_PG_RELEASES = new Map([
+  [PINNED_PG_DOWNLOAD.fileName.toLowerCase(), PINNED_PG_DOWNLOAD],
+]);
+
+function resolveTrustedSha256ForFilename(fileName) {
+  const rec = TRUSTED_PG_RELEASES.get(String(fileName || '').trim().toLowerCase());
+  return rec ? rec.sha256 : null;
+}
+
+function isValidPg16X64Filename(fileName) {
+  return /^postgresql-16\.\d+-\d+-windows-x64\.exe$/i.test(String(fileName || '').trim());
+}
+
 function runPowerShell(script, { timeoutMs = 60000 } = {}) {
   const res = spawnSync(
     'powershell.exe',
@@ -397,10 +410,23 @@ function verifyPeExecutableHeader(filePath, minBytes = 100 * 1024 * 1024) {
   }
   const fd = fs.openSync(filePath, 'r');
   try {
-    const header = Buffer.alloc(2);
-    fs.readSync(fd, header, 0, 2, 0);
-    if (header.toString('ascii') !== 'MZ') {
+    const dosHeader = Buffer.alloc(64);
+    const bytesRead = fs.readSync(fd, dosHeader, 0, 64, 0);
+    if (bytesRead < 64 || dosHeader.subarray(0, 2).toString('ascii') !== 'MZ') {
       return { ok: false, reason: 'ترويسة ملف التشغيل التنفيذي (MZ) غير صالحة.' };
+    }
+    const peOffset = dosHeader.readUInt32LE(0x3c);
+    if (peOffset < 64 || peOffset + 8 > stat.size) {
+      return { ok: false, reason: 'إزاحة ترويسة PE غير صالحة.' };
+    }
+    const peHeader = Buffer.alloc(6);
+    const peRead = fs.readSync(fd, peHeader, 0, 6, peOffset);
+    if (peRead < 6 || peHeader.subarray(0, 4).toString('ascii') !== 'PE\0\0') {
+      return { ok: false, reason: 'توقيع PE التنفيذي مفقود أو غير صالح.' };
+    }
+    const machine = peHeader.readUInt16LE(4);
+    if (machine !== 0x8664) {
+      return { ok: false, reason: `معمارية ملف التثبيت (0x${machine.toString(16)}) ليست Windows x64 (0x8664).` };
     }
   } finally {
     fs.closeSync(fd);
@@ -412,7 +438,7 @@ function verifyAuthenticodeSignature(filePath) {
   if (process.platform !== 'win32') return { ok: true, skipped: true };
   const escaped = filePath.replace(/'/g, "''");
   const res = runPowerShell(
-    `$sig = Get-AuthenticodeSignature -FilePath '${escaped}'; [PSCustomObject]@{Status=$sig.Status.ToString();Signer=$sig.SignerCertificate.Subject} | ConvertTo-Json -Compress`,
+    `$sig = Get-AuthenticodeSignature -FilePath '${escaped}'; $vi = (Get-Item -LiteralPath '${escaped}').VersionInfo; [PSCustomObject]@{Status=$sig.Status.ToString();Signer=$sig.SignerCertificate.Subject;ProductVersion=$vi.ProductVersion;FileDescription=$vi.FileDescription} | ConvertTo-Json -Compress`,
     { timeoutMs: 25000 }
   );
   if (!res.ok || !res.stdout) {
@@ -428,7 +454,14 @@ function verifyAuthenticodeSignature(filePath) {
         reason: `التوقيع الرقمي غير موثوق (Status=${parsed.Status}, Signer=${parsed.Signer || 'none'}).`,
       };
     }
-    return { ok: true, status: parsed.Status, signer: parsed.Signer };
+    const prodVer = String(parsed.ProductVersion || '').trim();
+    if (prodVer && !/^16(\.|$)/.test(prodVer)) {
+      return {
+        ok: false,
+        reason: `إصدار الحزمة (${prodVer}) لا يطابق PostgreSQL 16 المطلوب.`,
+      };
+    }
+    return { ok: true, status: parsed.Status, signer: parsed.Signer, productVersion: prodVer };
   } catch (err) {
     return { ok: false, reason: err.message };
   }
@@ -444,29 +477,46 @@ function computeFileSha256(filePath) {
   });
 }
 
-async function verifyDownloadedPgInstaller(filePath, expectedSha256 = null) {
-  const pe = verifyPeExecutableHeader(filePath, PINNED_PG_DOWNLOAD.minBytes);
+async function verifyDownloadedPgInstaller(filePath, expectedSha256 = null, options = {}) {
+  const minBytes = Number(options.minBytes ?? PINNED_PG_DOWNLOAD.minBytes);
+  const fileName = path.basename(filePath || '');
+  if (!isValidPg16X64Filename(fileName) && !/\.download\.tmp$/i.test(fileName)) {
+    return {
+      ok: false,
+      reason: `اسم ملف تثبيت PostgreSQL (${fileName}) لا يطابق حزمة PostgreSQL 16 x64 الرسمية.`,
+    };
+  }
+
+  const normalizedExpected = String(expectedSha256 || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(normalizedExpected)) {
+    return {
+      ok: false,
+      reason: 'بصمة SHA-256 المرجعية مفقودة أو غير صالحة — يُرفض قبول أي مثبت PostgreSQL بدون تحقق SHA-256 موثوق.',
+    };
+  }
+
+  const pe = verifyPeExecutableHeader(filePath, minBytes);
   if (!pe.ok) return pe;
 
   const actualSha = await computeFileSha256(filePath);
-  if (expectedSha256 && actualSha !== expectedSha256.toLowerCase()) {
+  if (actualSha !== normalizedExpected) {
     return {
       ok: false,
-      reason: `فشل التحقق من بصمة SHA-256 لملف PostgreSQL (Expected ${expectedSha256}, got ${actualSha}).`,
+      reason: `فشل التحقق من بصمة SHA-256 لملف PostgreSQL (Expected ${normalizedExpected}, got ${actualSha}).`,
     };
   }
 
   const sig = verifyAuthenticodeSignature(filePath);
   if (!sig.ok) return sig;
 
-  return { ok: true, sha256: actualSha, size: pe.size, signer: sig.signer };
+  return { ok: true, sha256: actualSha, size: pe.size, signer: sig.signer || 'sha256-verified' };
 }
 
 function findCachedPgInstaller(cacheDir) {
   if (!cacheDir || !fs.existsSync(cacheDir)) return null;
   const candidates = fs
     .readdirSync(cacheDir)
-    .filter((f) => /^postgresql-.*-windows-x64\.exe$/i.test(f))
+    .filter((f) => isValidPg16X64Filename(f) && resolveTrustedSha256ForFilename(f))
     .map((f) => path.join(cacheDir, f));
   return candidates[0] || null;
 }
@@ -581,7 +631,7 @@ async function downloadPostgreSQLIfNeeded({
   const existingCache = findCachedPgInstaller(paths.cacheDir);
   if (existingCache) {
     logger?.info(`فحص حزمة PostgreSQL المخزنة مسبقًا: ${path.basename(existingCache)}`);
-    const expectedHash = path.basename(existingCache) === PINNED_PG_DOWNLOAD.fileName ? PINNED_PG_DOWNLOAD.sha256 : null;
+    const expectedHash = resolveTrustedSha256ForFilename(path.basename(existingCache));
     const valid = await verifyDownloadedPgInstaller(existingCache, expectedHash);
     if (valid.ok) {
       logger?.success(`تم التحقق من سلامة حزمة PostgreSQL المخزنة (SHA-256 & التوقيع الرقمي موثوق).`);
@@ -605,14 +655,21 @@ async function downloadPostgreSQLIfNeeded({
     await downloadFileWithProgress(downloadUrl, tmpFile, { onProgress });
   } catch (err) {
     if (err.statusCode === 404) {
-      logger?.warn('الرابط المثبت قديم، جارٍ جلب أحدث إصدار رسمي من EnterpriseDB PostgreSQL 16...');
+      logger?.warn('الرابط المثبت قديم، جارٍ البحث عن حزمة PostgreSQL 16 موثقة ببصمة SHA-256 رسمية...');
       const dynamicUrl = await resolveLatestEdbPg16Url();
       if (!dynamicUrl || !dynamicUrl.startsWith('https://get.enterprisedb.com/postgresql/')) {
         throw new Error('تعذر العثور على رابط التحميل الرسمي لـ PostgreSQL 16 من EnterpriseDB.');
       }
+      const dynamicFile = path.basename(new URL(dynamicUrl).pathname);
+      const trustedDynamicSha = resolveTrustedSha256ForFilename(dynamicFile);
+      if (!trustedDynamicSha) {
+        throw new Error(
+          `الإصدار الديناميكي المكتشف (${dynamicFile}) لا يمتلك بصمة SHA-256 موثقة ومثبتة داخل التطبيق. يُرفض التنزيل بدون تحقق SHA-256.`
+        );
+      }
       downloadUrl = dynamicUrl;
-      expectedSha256 = null; // Verified strictly via HTTPS host + PE + EnterpriseDB Authenticode signature
-      targetFile = path.join(paths.cacheDir, path.basename(new URL(dynamicUrl).pathname));
+      expectedSha256 = trustedDynamicSha;
+      targetFile = path.join(paths.cacheDir, dynamicFile);
       tmpFile = `${targetFile}.download.tmp`;
       await downloadFileWithProgress(downloadUrl, tmpFile, { onProgress });
     } else {
@@ -656,6 +713,11 @@ async function installPostgreSQLSilently({ installerPath, detectResult, paths = 
 
   if (!installerPath || !fs.existsSync(installerPath)) {
     throw new Error('ملف تثبيت PostgreSQL غير موجود بعد مرحلة التحميل.');
+  }
+  const preInstallSha = resolveTrustedSha256ForFilename(path.basename(installerPath));
+  const preInstallCheck = await verifyDownloadedPgInstaller(installerPath, preInstallSha);
+  if (!preInstallCheck.ok) {
+    throw new Error(`تم رفض تنفيذ مثبت PostgreSQL قبل التشغيل لعدم اجتياز التحقق الأمني: ${preInstallCheck.reason}`);
   }
 
   const installPrefix = 'C:\\Program Files\\PostgreSQL\\16';
@@ -837,6 +899,7 @@ async function provisionDatabaseAndRole({
             pgUser: existing.pgUser,
             pgPassword: existing.pgPassword,
             jwtSecret: existing.jwtSecret || generateStrongSecret(48, true),
+            internalBootstrapToken: existing.internalBootstrapToken || generateStrongSecret(32, true),
             port: 3000,
             appVersion: '3.0.0',
             ...dpapiAdapter,
@@ -1080,6 +1143,8 @@ module.exports = {
   provisionDatabaseAndRole,
   runDatabaseMigrations,
   verifyDownloadedPgInstaller,
+  verifyPeExecutableHeader,
+  resolveTrustedSha256ForFilename,
   hardenPostgresqlListenAddress,
   waitForPostgresTcp,
 };

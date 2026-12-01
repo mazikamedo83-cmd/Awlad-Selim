@@ -1152,11 +1152,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     companyName?: string;
   }): Promise<{ success: boolean; error?: string }> => {
     try {
-      await apiRequest('/api/auth/bootstrap-admin', {
-        method: 'POST',
-        body: payload,
-        skipAuth: true,
-      });
+      if (typeof window !== 'undefined' && typeof window.awladDesktop?.bootstrapAdmin === 'function') {
+        const ipcRes = await window.awladDesktop.bootstrapAdmin(payload);
+        if (!ipcRes?.ok) {
+          return {
+            success: false,
+            error: ipcRes?.error ? tr(ipcRes.error) : tr('تعذر إنشاء حساب المدير', 'Failed to create administrator account'),
+          };
+        }
+      } else {
+        await apiRequest('/api/auth/bootstrap-admin', {
+          method: 'POST',
+          body: payload,
+          skipAuth: true,
+        });
+      }
       setNeedsAdminSetup(false);
       const loginRes = await login(payload.username, payload.password);
       if (!loginRes.success) {

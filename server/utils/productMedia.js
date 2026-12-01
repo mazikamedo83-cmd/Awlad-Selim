@@ -20,10 +20,29 @@ const EXT_TO_MIME = {
   webp: 'image/webp',
 };
 
-function sanitizeProductIdForFilename(productId) {
+function hasUnsafePathToken(value) {
+  const s = String(value || '');
+  return !s || s.includes('\0') || s.includes('/') || s.includes('\\') || s.includes('..');
+}
+
+function sanitizeLegacyProductIdForFilename(productId) {
   return String(productId || '')
     .trim()
     .replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+export function getProductMediaStorageStem(productId) {
+  const rawId = String(productId || '').trim();
+  if (!rawId || hasUnsafePathToken(rawId)) return '';
+  if (/^[a-zA-Z0-9_-]+$/.test(rawId)) {
+    return rawId;
+  }
+  const asciiHint = rawId
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24);
+  const hashSuffix = crypto.createHash('sha256').update(rawId, 'utf8').digest('hex').slice(0, 16);
+  return `${asciiHint || 'prod'}_${hashSuffix}`;
 }
 
 export function getProductMediaDir() {
@@ -39,33 +58,94 @@ function ensureProductMediaDir() {
   return dir;
 }
 
+function resolveContainedFilePath(dir, fileName) {
+  if (hasUnsafePathToken(fileName) || path.basename(fileName) !== fileName) {
+    throw new AppError(400, 'مسار ملف الصورة غير آمن.', 'UNSAFE_PRODUCT_IMAGE_PATH');
+  }
+  const resolvedDir = path.resolve(dir);
+  const resolvedFile = path.resolve(resolvedDir, fileName);
+  if (!resolvedFile.startsWith(resolvedDir + path.sep)) {
+    throw new AppError(400, 'مسار ملف الصورة خارج المجلد المسموح.', 'UNSAFE_PRODUCT_IMAGE_PATH');
+  }
+  return resolvedFile;
+}
+
+function validateImageMagicBytes(buffer, ext) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 3) return false;
+  const cleanExt = String(ext || '').toLowerCase();
+  if (cleanExt === 'png') {
+    return (
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a
+    );
+  }
+  if (cleanExt === 'jpg' || cleanExt === 'jpeg') {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (cleanExt === 'webp') {
+    return (
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  return false;
+}
+
+function collectCandidateStems(productId) {
+  const stems = [];
+  const modern = getProductMediaStorageStem(productId);
+  if (modern) stems.push(modern);
+  const legacy = sanitizeLegacyProductIdForFilename(productId);
+  if (legacy && !stems.includes(legacy) && !hasUnsafePathToken(legacy)) {
+    stems.push(legacy);
+  }
+  return stems;
+}
+
 export function deleteStoredProductImageFiles(productId) {
-  const safeId = sanitizeProductIdForFilename(productId);
-  if (!safeId) return;
+  const stems = collectCandidateStems(productId);
+  if (stems.length === 0) return;
   const dir = getProductMediaDir();
   if (!fs.existsSync(dir)) return;
-  for (const ext of Object.keys(EXT_TO_MIME)) {
-    const filePath = path.join(dir, `${safeId}.${ext}`);
-    try {
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    } catch {
-      // Best-effort cleanup
+  for (const stem of stems) {
+    for (const ext of Object.keys(EXT_TO_MIME)) {
+      try {
+        const filePath = resolveContainedFilePath(dir, `${stem}.${ext}`);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      } catch {
+        // Best-effort cleanup
+      }
     }
   }
 }
 
 export function findStoredProductImageFile(productId) {
-  const safeId = sanitizeProductIdForFilename(productId);
-  if (!safeId) return null;
+  const stems = collectCandidateStems(productId);
+  if (stems.length === 0) return null;
   const dir = getProductMediaDir();
   if (!fs.existsSync(dir)) return null;
-  for (const ext of ['webp', 'jpg', 'jpeg', 'png']) {
-    const filePath = path.join(dir, `${safeId}.${ext}`);
-    if (fs.existsSync(filePath)) {
-      return {
-        filePath,
-        mimeType: EXT_TO_MIME[ext] || 'image/jpeg',
-      };
+  for (const stem of stems) {
+    for (const ext of ['webp', 'jpg', 'jpeg', 'png']) {
+      try {
+        const filePath = resolveContainedFilePath(dir, `${stem}.${ext}`);
+        if (fs.existsSync(filePath)) {
+          return {
+            filePath,
+            ext: ext === 'jpeg' ? 'jpg' : ext,
+            mimeType: EXT_TO_MIME[ext] || 'image/jpeg',
+          };
+        }
+      } catch {
+        return null;
+      }
     }
   }
   return null;
@@ -121,10 +201,13 @@ export function resolveProductImageInput(productId, input = {}, existingImage = 
       );
     }
 
-    const safeId = sanitizeProductIdForFilename(productId);
+    const stem = getProductMediaStorageStem(productId);
+    if (!stem) {
+      throw new AppError(400, 'معرف الصنف غير صالح لحفظ الصورة.', 'INVALID_PRODUCT_IMAGE');
+    }
     const dir = ensureProductMediaDir();
     deleteStoredProductImageFiles(productId);
-    const targetPath = path.join(dir, `${safeId}.${ext}`);
+    const targetPath = resolveContainedFilePath(dir, `${stem}.${ext}`);
     const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmpPath, buffer);
     fs.renameSync(tmpPath, targetPath);
@@ -142,4 +225,196 @@ export function resolveProductImageInput(productId, input = {}, existingImage = 
   }
 
   throw new AppError(400, 'رابط أو بيانات صورة الصنف غير صالحة.', 'INVALID_PRODUCT_IMAGE');
+}
+
+function isLocalProductImageReference(imageUrl) {
+  return /^\/api\/products\/[^/]+\/image(\?.*)?$/i.test(String(imageUrl || '').trim());
+}
+
+export function exportProductMediaBundle(products = []) {
+  const items = [];
+  const missingImages = [];
+  let totalBytes = 0;
+
+  for (const prod of Array.isArray(products) ? products : []) {
+    const productId = String(prod?.id || '').trim();
+    if (!productId) continue;
+
+    const found = findStoredProductImageFile(productId);
+    if (!found) {
+      if (isLocalProductImageReference(prod?.image)) {
+        missingImages.push({
+          productId,
+          name: String(prod?.name || ''),
+          expectedUrl: String(prod.image),
+        });
+      }
+      continue;
+    }
+
+    try {
+      const buf = fs.readFileSync(found.filePath);
+      const sha256 = crypto.createHash('sha256').update(buf).digest('hex').toLowerCase();
+      totalBytes += buf.length;
+      items.push({
+        productId,
+        fileName: path.basename(found.filePath),
+        ext: found.ext,
+        mimeType: found.mimeType,
+        sizeBytes: buf.length,
+        sha256,
+        base64: buf.toString('base64'),
+      });
+    } catch {
+      missingImages.push({
+        productId,
+        name: String(prod?.name || ''),
+        expectedUrl: String(prod?.image || ''),
+      });
+    }
+  }
+
+  return {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    itemCount: items.length,
+    totalBytes,
+    missingImages,
+    items,
+  };
+}
+
+export function restoreProductMediaBundle(productMedia, products = []) {
+  const report = {
+    compatibleLegacyBackup: !productMedia || !Array.isArray(productMedia?.items),
+    restoredCount: 0,
+    preservedExistingCount: 0,
+    rejectedCorruptCount: 0,
+    rejectedUnsafePathCount: 0,
+    verifiedCount: 0,
+    missingCount: 0,
+    missingProducts: [],
+    warnings: [],
+    preRestoreBackupDir: null,
+  };
+
+  const dir = ensureProductMediaDir();
+
+  if (productMedia && Array.isArray(productMedia.items)) {
+    let preRestoreDir = null;
+    const ensurePreRestoreBackupDir = () => {
+      if (!preRestoreDir) {
+        preRestoreDir = path.join(path.dirname(dir), `products.pre_restore.${Date.now()}`);
+        fs.mkdirSync(preRestoreDir, { recursive: true });
+        report.preRestoreBackupDir = preRestoreDir;
+      }
+      return preRestoreDir;
+    };
+
+    for (const item of productMedia.items) {
+      if (!item || typeof item !== 'object') {
+        report.rejectedCorruptCount += 1;
+        continue;
+      }
+
+      const productId = String(item.productId || '').trim();
+      const rawFileName = item.fileName !== undefined ? String(item.fileName) : '';
+      if (!productId || hasUnsafePathToken(productId)) {
+        report.rejectedUnsafePathCount += 1;
+        report.warnings.push(`تم رفض استعادة صورة ذات معرف غير آمن (${productId || 'empty'}).`);
+        continue;
+      }
+      if (rawFileName && (hasUnsafePathToken(rawFileName) || path.basename(rawFileName) !== rawFileName)) {
+        report.rejectedUnsafePathCount += 1;
+        report.warnings.push(`تم رفض استعادة صورة ذات مسار غير آمن (${rawFileName}).`);
+        continue;
+      }
+
+      let normExt = String(item.ext || '').trim().toLowerCase();
+      if (!normExt && rawFileName) {
+        normExt = path.extname(rawFileName).replace(/^\./, '').toLowerCase();
+      }
+      if (normExt === 'jpeg') normExt = 'jpg';
+      if (!['png', 'jpg', 'webp'].includes(normExt)) {
+        report.rejectedCorruptCount += 1;
+        report.warnings.push(`تم رفض استعادة صورة الصنف (${productId}) لعدم صلاحية الامتداد.`);
+        continue;
+      }
+
+      const rawBase64 = String(item.base64 || '').replace(/\s+/g, '');
+      const declaredSha = String(item.sha256 || '').trim().toLowerCase();
+      if (!rawBase64 || !/^[A-Za-z0-9+/=]+$/.test(rawBase64) || !/^[a-f0-9]{64}$/.test(declaredSha)) {
+        report.rejectedCorruptCount += 1;
+        report.warnings.push(`تم رفض استعادة صورة الصنف (${productId}) لغياب أو تلف التشفير/البصمة.`);
+        continue;
+      }
+
+      const buffer = Buffer.from(rawBase64, 'base64');
+      if (buffer.length === 0 || buffer.length > MAX_PRODUCT_IMAGE_BYTES) {
+        report.rejectedCorruptCount += 1;
+        report.warnings.push(`تم رفض استعادة صورة الصنف (${productId}) لتجاوز الحجم أو فراغ البيانات.`);
+        continue;
+      }
+
+      const actualSha = crypto.createHash('sha256').update(buffer).digest('hex').toLowerCase();
+      if (actualSha !== declaredSha) {
+        report.rejectedCorruptCount += 1;
+        report.warnings.push(`فشل التحقق من SHA-256 لصورة الصنف (${productId}) — الصورة تالفة أو معدلة.`);
+        continue;
+      }
+
+      if (!validateImageMagicBytes(buffer, normExt)) {
+        report.rejectedCorruptCount += 1;
+        report.warnings.push(`ترويسة ملف الصورة غير مطابقة للصيغة المعلنة (${productId}).`);
+        continue;
+      }
+
+      const stem = getProductMediaStorageStem(productId);
+      const targetFileName = `${stem}.${normExt}`;
+      const targetPath = resolveContainedFilePath(dir, targetFileName);
+
+      // Non-destructive protection: compare with any existing image for this product
+      const existing = findStoredProductImageFile(productId);
+      if (existing && fs.existsSync(existing.filePath)) {
+        try {
+          const existingBuf = fs.readFileSync(existing.filePath);
+          const existingSha = crypto.createHash('sha256').update(existingBuf).digest('hex').toLowerCase();
+          if (existingSha === actualSha && path.resolve(existing.filePath) === targetPath) {
+            report.preservedExistingCount += 1;
+            continue;
+          }
+          // Preserve overwritten existing image file cleanly before replacing
+          const backupDir = ensurePreRestoreBackupDir();
+          const bakTarget = path.join(backupDir, path.basename(existing.filePath));
+          fs.copyFileSync(existing.filePath, bakTarget);
+        } catch {
+          // Best-effort existing preservation
+        }
+        deleteStoredProductImageFiles(productId);
+      }
+
+      const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpPath, buffer);
+      fs.renameSync(tmpPath, targetPath);
+      report.restoredCount += 1;
+    }
+  }
+
+  for (const prod of Array.isArray(products) ? products : []) {
+    const productId = String(prod?.id || '').trim();
+    if (!productId || !isLocalProductImageReference(prod?.image)) continue;
+    const found = findStoredProductImageFile(productId);
+    if (found) {
+      report.verifiedCount += 1;
+    } else {
+      report.missingCount += 1;
+      report.missingProducts.push({
+        productId,
+        name: String(prod?.name || ''),
+        expectedUrl: String(prod.image),
+      });
+    }
+  }
+
+  return report;
 }

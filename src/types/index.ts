@@ -383,6 +383,7 @@ export interface InvoicePayment {
 }
 
 export interface InvoiceEditHistoryEntry {
+  operationId?: string;
   editedBy: string;
   editedByUserId?: string;
   editedAt: string;

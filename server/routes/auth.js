@@ -80,6 +80,7 @@ router.post(
       hasForwardedFor: Boolean(req.get('x-forwarded-for') || req.get('forwarded')),
       deviceInfo: req.get('user-agent') || '',
       bootstrapSecret: req.get('x-bootstrap-secret') || req.body?.bootstrapSecret || '',
+      internalBootstrapToken: req.get('x-electron-bootstrap-token') || '',
     });
     res.status(201).json({ ok: true, user });
   })

@@ -22,6 +22,14 @@ export interface AwladDesktopBridge {
   isElectron: boolean;
   platform?: string;
   getDesktopInfo: () => Promise<AwladDesktopInfo>;
+  bootstrapAdmin?: (payload: {
+    fullName: string;
+    username: string;
+    password: string;
+    phone?: string;
+    companyName?: string;
+    bootstrapSecret?: string;
+  }) => Promise<{ ok: boolean; status?: number; code?: string; error?: string; data?: any }>;
   openDataFolder: () => Promise<{ ok: boolean; error: string | null }>;
   openBackupsFolder: () => Promise<{ ok: boolean; error: string | null }>;
   openLogsFolder?: () => Promise<{ ok: boolean; error: string | null }>;

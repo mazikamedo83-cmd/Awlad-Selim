@@ -550,6 +550,7 @@ export function overlayPendingQueueOnState(
     ? (queue || [])
     : (queue || []).filter((q) => q.status !== 'synced');
   if (pending.length === 0) return base;
+  const allowNegativeStock = Boolean(base.settings?.allowNegativeStock);
 
   const products = (base.products || []).map((p) => ({
     ...p,
@@ -660,7 +661,8 @@ export function overlayPendingQueueOnState(
               const prod = products.find((pr) => pr.id === it.productId);
               if (prod) {
                 const qtyBase = Number(it.quantity || 0) * Number(it.unitFactor || 1);
-                prod.stockPerWarehouse[p.warehouseId] = Number(prod.stockPerWarehouse[p.warehouseId] || 0) - qtyBase;
+                const curQty = Number(prod.stockPerWarehouse[p.warehouseId] || 0);
+                prod.stockPerWarehouse[p.warehouseId] = allowNegativeStock ? curQty - qtyBase : Math.max(0, curQty - qtyBase);
               }
             }
           }
@@ -774,12 +776,18 @@ export function overlayPendingQueueOnState(
     } else if (op.operationType === 'edit_sales_invoice') {
       const targetId = p.invoiceId || op.entityId;
       const inv = invoices.find((i) => i.id === targetId || i.localId === targetId);
-      if (inv && inv.status !== 'cancelled') {
+      if (inv && inv.status !== 'cancelled' && !(inv.editHistory || []).some((h: any) => h?.operationId === op.operationId)) {
         const oldGrand = Number(inv.grandTotal || 0);
+        const oldDiscount = Number(inv.discountTotal || 0);
+        const oldItemsCount = (inv.items || []).length;
         const nextItems = Array.isArray(p.items) ? p.items : inv.items;
-        const nextSubtotal = nextItems.reduce((s: number, it: any) => s + Number(it.total || 0), 0);
-        const nextDiscount = p.discountTotal !== undefined ? Number(p.discountTotal || 0) : Number(inv.discountTotal || 0);
-        const nextGrand = Math.max(0, nextSubtotal - nextDiscount);
+        const nextSubtotal = nextItems.reduce(
+          (s: number, it: any) => s + (it.unitPrice !== undefined ? Number(it.quantity || 0) * Number(it.unitPrice || 0) : Number(it.total || 0)),
+          0
+        );
+        const itemDiscounts = nextItems.reduce((s: number, it: any) => s + Number(it.discount || 0), 0);
+        const nextDiscount = p.discountTotal !== undefined ? Number(p.discountTotal || 0) : itemDiscounts || oldDiscount;
+        const nextGrand = Math.max(0, nextSubtotal - nextDiscount + Number(inv.taxTotal || 0));
         const grandDiff = nextGrand - oldGrand;
 
         if (inv.status === 'confirmed' && inv.warehouseId && Array.isArray(p.items)) {
@@ -794,7 +802,8 @@ export function overlayPendingQueueOnState(
             const prod = products.find((pr) => pr.id === newIt.productId);
             if (prod) {
               const qtyBase = Number(newIt.quantity || 0) * Number(newIt.unitFactor || 1);
-              prod.stockPerWarehouse[inv.warehouseId] = Number(prod.stockPerWarehouse[inv.warehouseId] || 0) - qtyBase;
+              const curQty = Number(prod.stockPerWarehouse[inv.warehouseId] || 0);
+              prod.stockPerWarehouse[inv.warehouseId] = allowNegativeStock ? curQty - qtyBase : Math.max(0, curQty - qtyBase);
             }
           }
         }
@@ -811,17 +820,16 @@ export function overlayPendingQueueOnState(
         inv.remainingAmount = Math.max(0, nextGrand - Number(inv.paidAmount || 0));
         if (p.date) inv.date = p.date;
         if (p.notes !== undefined) inv.notes = p.notes;
-        if (p.reason) {
-          const hist = Array.isArray(inv.editHistory) ? [...inv.editHistory] : [];
-          hist.push({
-            editedBy: op.userId,
-            editedAt: op.createdAt,
-            reason: String(p.reason),
-            before: { grandTotal: oldGrand, discountTotal: Number(inv.discountTotal || 0), itemsCount: (inv.items || []).length },
-            after: { date: inv.date, grandTotal: nextGrand, discountTotal: nextDiscount, itemsCount: nextItems.length },
-          });
-          inv.editHistory = hist;
-        }
+        const hist = Array.isArray(inv.editHistory) ? [...inv.editHistory] : [];
+        hist.push({
+          operationId: op.operationId,
+          editedBy: op.userId,
+          editedAt: op.createdAt,
+          reason: String(p.reason || ''),
+          before: { grandTotal: oldGrand, discountTotal: oldDiscount, itemsCount: oldItemsCount },
+          after: { date: inv.date, grandTotal: nextGrand, discountTotal: nextDiscount, itemsCount: nextItems.length },
+        });
+        inv.editHistory = hist;
         inv.syncStatus = op.status;
         if (inv.status === 'confirmed' && inv.customerId) {
           const custRef = customers.find((c) => c.id === inv.customerId);
@@ -838,17 +846,23 @@ export function overlayPendingQueueOnState(
     } else if (op.operationType === 'edit_purchase_invoice') {
       const targetId = p.invoiceId || op.entityId;
       const inv = invoices.find((i) => i.id === targetId || i.localId === targetId);
-      if (inv && inv.status !== 'cancelled') {
+      if (inv && inv.status !== 'cancelled' && !(inv.editHistory || []).some((h: any) => h?.operationId === op.operationId)) {
         const oldGrand = Number(inv.grandTotal || 0);
         const oldRem = Number(inv.remainingAmount || 0);
         const oldWhId = inv.warehouseId;
         const nextWhId = p.warehouseId || oldWhId;
         const oldSuppId = inv.supplierId;
         const nextSuppId = p.supplierId !== undefined ? p.supplierId : oldSuppId;
+        const oldDiscount = Number(inv.discountTotal || 0);
+        const oldItemsCount = (inv.items || []).length;
         const nextItems = Array.isArray(p.items) ? p.items : inv.items;
-        const nextSubtotal = nextItems.reduce((s: number, it: any) => s + Number(it.total || 0), 0);
-        const nextDiscount = p.discountTotal !== undefined ? Number(p.discountTotal || 0) : Number(inv.discountTotal || 0);
-        const nextGrand = Math.max(0, nextSubtotal - nextDiscount);
+        const nextSubtotal = nextItems.reduce(
+          (s: number, it: any) => s + (it.unitPrice !== undefined ? Number(it.quantity || 0) * Number(it.unitPrice || 0) : Number(it.total || 0)),
+          0
+        );
+        const itemDiscounts = nextItems.reduce((s: number, it: any) => s + Number(it.discount || 0), 0);
+        const nextDiscount = p.discountTotal !== undefined ? Number(p.discountTotal || 0) : itemDiscounts || oldDiscount;
+        const nextGrand = Math.max(0, nextSubtotal - nextDiscount + Number(inv.taxTotal || 0));
         const nextPaid = inv.status === 'draft' && p.paidAmount !== undefined ? Number(p.paidAmount || 0) : Number(inv.paidAmount || 0);
         const nextRem = Math.max(0, nextGrand - nextPaid);
 
@@ -890,15 +904,14 @@ export function overlayPendingQueueOnState(
         }
 
         const hist = Array.isArray(inv.editHistory) ? [...inv.editHistory] : [];
-        if (p.reason) {
-          hist.push({
-            editedBy: op.userId,
-            editedAt: op.createdAt,
-            reason: String(p.reason),
-            before: { grandTotal: oldGrand, discountTotal: Number(inv.discountTotal || 0), itemsCount: (inv.items || []).length },
-            after: { date: p.date || inv.date, grandTotal: nextGrand, discountTotal: nextDiscount, itemsCount: nextItems.length },
-          });
-        }
+        hist.push({
+          operationId: op.operationId,
+          editedBy: op.userId,
+          editedAt: op.createdAt,
+          reason: String(p.reason || ''),
+          before: { grandTotal: oldGrand, discountTotal: oldDiscount, itemsCount: oldItemsCount },
+          after: { date: p.date || inv.date, grandTotal: nextGrand, discountTotal: nextDiscount, itemsCount: nextItems.length },
+        });
         inv.items = nextItems;
         inv.warehouseId = nextWhId;
         if (p.warehouseName) inv.warehouseName = p.warehouseName;
@@ -925,7 +938,7 @@ export function overlayPendingQueueOnState(
       const targetId = p.invoiceId || op.entityId;
       const amt = Number(p.amount || 0);
       const inv = invoices.find((i) => i.id === targetId || i.localId === targetId);
-      if (inv && amt > 0) {
+      if (inv && amt > 0 && !(inv.payments || []).some((pm) => pm.id === op.operationId)) {
         inv.paidAmount = Number(inv.paidAmount || 0) + amt;
         inv.remainingAmount = Math.max(0, Number(inv.grandTotal || 0) - inv.paidAmount);
         inv.paymentType = inv.remainingAmount === 0 ? 'cash' : 'partial';
@@ -958,27 +971,27 @@ export function overlayPendingQueueOnState(
         }
       }
     } else if (op.operationType === 'record_customer_payment') {
-      const payAmt = Number(p.amount || 0);
-      const cust = customers.find((c) => c.id === p.customerId);
-      if (cust) cust.currentBalance = Number(cust.currentBalance || 0) - payAmt;
-      const cb = cashboxes.find((c) => c.id === p.cashboxId);
-      if (cb) cb.currentBalance = Number(cb.currentBalance || 0) + payAmt;
-      const repTarget =
-        (p.representativeId && representatives.find((r) => r.id === p.representativeId)) ||
-        representatives.find((r) => r.userId === op.userId);
-      if (repTarget && payAmt > 0) {
-        repTarget.currentBalance = Number(repTarget.currentBalance || 0) + payAmt;
-      }
-      if (p.invoiceId && payAmt > 0) {
-        const inv = invoices.find((i) => i.id === p.invoiceId || i.localId === p.invoiceId);
-        if (inv) {
-          inv.paidAmount = Number(inv.paidAmount || 0) + payAmt;
-          inv.remainingAmount = Math.max(0, Number(inv.grandTotal || 0) - inv.paidAmount);
-          inv.paymentType = inv.remainingAmount === 0 ? 'cash' : 'partial';
-        }
-      }
       const finId = `FIN-${op.operationId}`;
+      const payAmt = Number(p.amount || 0);
       if (payAmt > 0 && !financialTransactions.some((t) => t.id === finId)) {
+        const cust = customers.find((c) => c.id === p.customerId);
+        if (cust) cust.currentBalance = Number(cust.currentBalance || 0) - payAmt;
+        const cb = cashboxes.find((c) => c.id === p.cashboxId);
+        if (cb) cb.currentBalance = Number(cb.currentBalance || 0) + payAmt;
+        const repTarget =
+          (p.representativeId && representatives.find((r) => r.id === p.representativeId)) ||
+          representatives.find((r) => r.userId === op.userId);
+        if (repTarget) {
+          repTarget.currentBalance = Number(repTarget.currentBalance || 0) + payAmt;
+        }
+        if (p.invoiceId) {
+          const inv = invoices.find((i) => i.id === p.invoiceId || i.localId === p.invoiceId);
+          if (inv) {
+            inv.paidAmount = Number(inv.paidAmount || 0) + payAmt;
+            inv.remainingAmount = Math.max(0, Number(inv.grandTotal || 0) - inv.paidAmount);
+            inv.paymentType = inv.remainingAmount === 0 ? 'cash' : 'partial';
+          }
+        }
         financialTransactions.unshift({
           id: finId,
           transactionNumber: `LOC-PAY-${op.operationId.slice(-5)}`,
@@ -994,6 +1007,7 @@ export function overlayPendingQueueOnState(
           relatedDocType: p.invoiceId ? 'sales' : undefined,
           description: `تحصيل محلي من العميل (${cust?.name || p.customerName || ''})`,
           notes: p.notes || '',
+          syncStatus: op.status,
           createdBy: op.userId,
           createdAt: op.createdAt,
         });
@@ -1445,7 +1459,8 @@ export function overlayPendingQueueOnState(
         const prod = products.find((pr) => pr.id === p.productId);
         const whId = p.warehouseId || '';
         if (prod && whId) {
-          prod.stockPerWarehouse[whId] = Math.max(0, Number(prod.stockPerWarehouse[whId] || 0) - bQty);
+          const curQty = Number(prod.stockPerWarehouse[whId] || 0);
+          prod.stockPerWarehouse[whId] = allowNegativeStock ? curQty - bQty : Math.max(0, curQty - bQty);
         }
         repCustodyOperations.unshift({
           id: targetId,
@@ -1478,7 +1493,8 @@ export function overlayPendingQueueOnState(
         const whId = p.warehouseId || '';
         const targetWhId = p.targetWarehouseId || '';
         if (prod && whId) {
-          prod.stockPerWarehouse[whId] = Math.max(0, Number(prod.stockPerWarehouse[whId] || 0) - bQty);
+          const curQty = Number(prod.stockPerWarehouse[whId] || 0);
+          prod.stockPerWarehouse[whId] = allowNegativeStock ? curQty - bQty : Math.max(0, curQty - bQty);
         }
         if (prod && targetWhId) {
           prod.stockPerWarehouse[targetWhId] = Number(prod.stockPerWarehouse[targetWhId] || 0) + bQty;
@@ -1570,19 +1586,25 @@ export function overlayPendingQueueOnState(
     } else if (op.operationType === 'transfer_stock') {
       const qty = Number(p.quantity || 0);
       const prod = products.find((pr) => pr.id === p.productId);
-      if (prod && qty > 0) {
+      const txMarker = `LOC-TRF-${op.operationId}`;
+      if (prod && qty > 0 && !(prod as any).__appliedTransferOps?.includes(txMarker)) {
         if (p.fromWarehouseId) {
-          prod.stockPerWarehouse[p.fromWarehouseId] = Math.max(0, Number(prod.stockPerWarehouse[p.fromWarehouseId] || 0) - qty);
+          const curFrom = Number(prod.stockPerWarehouse[p.fromWarehouseId] || 0);
+          prod.stockPerWarehouse[p.fromWarehouseId] = allowNegativeStock ? curFrom - qty : Math.max(0, curFrom - qty);
         }
         if (p.toWarehouseId) {
           prod.stockPerWarehouse[p.toWarehouseId] = Number(prod.stockPerWarehouse[p.toWarehouseId] || 0) + qty;
         }
+        (prod as any).__appliedTransferOps = [...((prod as any).__appliedTransferOps || []), txMarker];
       }
     } else if (op.operationType === 'record_damaged_stock') {
       const qty = Number(p.quantity || 0);
       const prod = products.find((pr) => pr.id === p.productId);
-      if (prod && qty > 0 && p.warehouseId) {
-        prod.stockPerWarehouse[p.warehouseId] = Math.max(0, Number(prod.stockPerWarehouse[p.warehouseId] || 0) - qty);
+      const dmgMarker = `LOC-DMG-${op.operationId}`;
+      if (prod && qty > 0 && p.warehouseId && !(prod as any).__appliedDamageOps?.includes(dmgMarker)) {
+        const curQty = Number(prod.stockPerWarehouse[p.warehouseId] || 0);
+        prod.stockPerWarehouse[p.warehouseId] = allowNegativeStock ? curQty - qty : Math.max(0, curQty - qty);
+        (prod as any).__appliedDamageOps = [...((prod as any).__appliedDamageOps || []), dmgMarker];
       }
     } else if (op.operationType === 'create_rep_transfer') {
       const targetId = op.localId || op.entityId || op.operationId;
@@ -1668,7 +1690,8 @@ export function overlayPendingQueueOnState(
             const prod = products.find((pr) => pr.id === it.productId);
             const qty = Number(it.approvedQty ?? it.requestedQty ?? 0);
             if (prod && qty > 0) {
-              prod.stockPerWarehouse[p.sourceWarehouseId] = Math.max(0, Number(prod.stockPerWarehouse[p.sourceWarehouseId] || 0) - qty);
+              const curQty = Number(prod.stockPerWarehouse[p.sourceWarehouseId] || 0);
+              prod.stockPerWarehouse[p.sourceWarehouseId] = allowNegativeStock ? curQty - qty : Math.max(0, curQty - qty);
             }
           }
         }
@@ -1742,6 +1765,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [customerFavorites, setCustomerFavorites] = useState<string[]>([]);
 
   const hydratedUserRef = useRef<string | null>(null);
+  const baselineDbStateRef = useRef<DatabaseState | null>(null);
+  const snapshotMetaRef = useRef<{
+    installationId?: string;
+    serverTime?: string;
+    customerProfile?: any;
+    representativeProfile?: any;
+    mobileConfig?: any;
+    publishedStorefront?: any;
+    customerFavorites?: string[];
+  }>({});
   const isDbUnavailableRef = useRef<boolean>(false);
   const isSyncingRef = useRef<boolean>(false);
   const loadRoleScopedDataRef = useRef<(() => Promise<void>) | null>(null);
@@ -1815,6 +1848,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ]);
     setSyncQueue(q);
     setSyncConflicts(cf);
+    if (baselineDbStateRef.current) {
+      setData((prev) => ({
+        ...overlayPendingQueueOnState(baselineDbStateRef.current!, q),
+        migrationLogs: prev.migrationLogs || [],
+      }));
+    }
   }, [currentUser?.id]);
 
   const applyServerPullPayload = useCallback(
@@ -1912,6 +1951,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const currentQueue = await localDb.listSyncQueue(activeUser.id);
+      baselineDbStateRef.current = nextStateBase;
       const effectiveState = overlayPendingQueueOnState(nextStateBase, currentQueue);
 
       setData((prev) => ({
@@ -1977,6 +2017,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // Persist clean server baseline into multi-platform LocalDB (IndexedDB + Electron AES Vault / Capacitor Filesystem)
       const currentInstallationId = getStoredInstallationId();
+      snapshotMetaRef.current = {
+        installationId: currentInstallationId || undefined,
+        serverTime: nowServerTime,
+        customerProfile: pullData.customerProfile || null,
+        representativeProfile: pullData.representativeProfile || null,
+        mobileConfig: pullData.mobileConfig,
+        publishedStorefront: nextStorefront,
+        customerFavorites: nextFavorites,
+      };
       await localDb.saveSnapshot({
         userId: activeUser.id,
         scope: pullData.scope || 'staff',
@@ -2080,6 +2129,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const hydrateFromLocalDb = async () => {
       if (!isAuthenticated || !currentUser) {
         hydratedUserRef.current = null;
+        baselineDbStateRef.current = null;
+        snapshotMetaRef.current = {};
         setData(getEmptyClientDatabaseState());
         setCustomerStatement(null);
         setPublishedStorefront(DEFAULT_STOREFRONT_CONFIG);
@@ -2104,6 +2155,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (hydratedUserRef.current !== currentUser.id) {
         hydratedUserRef.current = currentUser.id;
+        baselineDbStateRef.current = null;
+        snapshotMetaRef.current = {};
         setData(getEmptyClientDatabaseState());
         setCustomerStatement(null);
         setPublishedStorefront(DEFAULT_STOREFRONT_CONFIG);
@@ -2146,6 +2199,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (!expectedInstallationId || !snap.installationId || snap.installationId === expectedInstallationId);
 
         if (snapshotMatchesServer && snap?.data?.dbState) {
+          baselineDbStateRef.current = snap.data.dbState;
+          snapshotMetaRef.current = {
+            installationId: snap.installationId || expectedInstallationId || undefined,
+            serverTime: snap.serverTime,
+            customerProfile: snap.customerProfile ?? null,
+            representativeProfile: snap.representativeProfile ?? null,
+            mobileConfig: snap.mobileConfig,
+            publishedStorefront: snap.data.publishedStorefront,
+            customerFavorites: snap.data.customerFavorites,
+          };
           const effective = overlayPendingQueueOnState(snap.data.dbState, queue);
           setData(effective);
           if (Array.isArray(snap.data.dbState.dispatchRecipients)) {
@@ -2307,28 +2370,45 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localDb.getSnapshot(userId),
         localDb.listSyncQueue(userId),
       ]);
-      if (!snap?.data?.dbState) return;
+      const baseState = snap?.data?.dbState || baselineDbStateRef.current;
+      if (!baseState) return;
       const syncedNow = syncedOpsBefore.filter((oldOp) => {
         const current = nextQueue.find((q) => q.operationId === oldOp.operationId);
         return !current || current.status === 'synced';
       });
       if (syncedNow.length === 0) return;
       const updatedBaseline = overlayPendingQueueOnState(
-        snap.data.dbState,
+        baseState,
         syncedNow.map((op) => ({ ...op, status: 'synced' as const })),
         true
       );
+      baselineDbStateRef.current = updatedBaseline;
+      const meta = snapshotMetaRef.current;
       await localDb.saveSnapshot({
-        ...snap,
+        userId,
+        scope: snap?.scope || 'staff',
+        serverOrigin: snap?.serverOrigin || normalizeServerOrigin(getConfiguredApiBaseUrl()),
+        installationId: snap?.installationId || meta.installationId || getStoredInstallationId() || undefined,
+        serverTime: snap?.serverTime || meta.serverTime,
+        user: snap?.user || currentUser!,
+        customerProfile: snap?.customerProfile ?? meta.customerProfile ?? null,
+        representativeProfile: snap?.representativeProfile ?? meta.representativeProfile ?? null,
+        mobileConfig: snap?.mobileConfig ?? meta.mobileConfig,
         cachedAt: new Date().toISOString(),
         data: {
-          ...snap.data,
+          ...(snap?.data || {}),
+          customerStatement: snap?.data?.customerStatement ?? customerStatement ?? null,
+          publishedStorefront: snap?.data?.publishedStorefront ?? meta.publishedStorefront ?? publishedStorefront,
+          customerFavorites: snap?.data?.customerFavorites ?? meta.customerFavorites ?? customerFavorites,
           dbState: updatedBaseline,
         },
       });
-      setData(overlayPendingQueueOnState(updatedBaseline, nextQueue));
+      setData((prev) => ({
+        ...overlayPendingQueueOnState(updatedBaseline, nextQueue),
+        migrationLogs: prev.migrationLogs || [],
+      }));
     },
-    []
+    [currentUser, customerStatement, publishedStorefront, customerFavorites]
   );
 
   const sendSyncOperations = useCallback(
@@ -3222,6 +3302,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       payload: Record<string, any>;
     }) => {
       if (!currentUser) throw new Error(tr('المستخدم غير مسجل', 'User is not logged in'));
+      const existingSnap = await localDb.getSnapshot(currentUser.id).catch(() => null);
       const holdForDispatchBatch =
         currentUser.role === 'representative' && REP_BATCH_HOLD_OPS.has(params.operationType);
       const queued = await enqueueSyncOperation({
@@ -3233,30 +3314,57 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const updatedQueue = await localDb.listSyncQueue(currentUser.id);
       setSyncQueue(updatedQueue);
 
-      setData((prev) => {
-        const next = overlayPendingQueueOnState(prev, [queued]);
-        localDb
-          .saveSnapshot({
-            userId: currentUser.id,
-            scope:
-              currentUser.role === 'customer'
-                ? 'customer'
-                : currentUser.role === 'representative'
-                ? 'representative'
-                : 'staff',
-            serverOrigin: normalizeServerOrigin(getConfiguredApiBaseUrl()),
-            cachedAt: new Date().toISOString(),
-            user: currentUser,
-            data: { dbState: next, customerStatement },
-          })
-          .catch(() => {});
-        return next;
-      });
+      const cleanBaseline =
+        existingSnap?.data?.dbState || baselineDbStateRef.current || data;
+      if (!baselineDbStateRef.current) {
+        baselineDbStateRef.current = cleanBaseline;
+      }
+      const nextEffective = overlayPendingQueueOnState(cleanBaseline, updatedQueue);
+      setData((prev) => ({
+        ...nextEffective,
+        migrationLogs: prev.migrationLogs || [],
+      }));
+
+      const meta = snapshotMetaRef.current;
+      const currentInstallationId =
+        existingSnap?.installationId || meta.installationId || getStoredInstallationId() || undefined;
+      await localDb
+        .saveSnapshot({
+          userId: currentUser.id,
+          scope:
+            existingSnap?.scope ||
+            (currentUser.role === 'customer'
+              ? 'customer'
+              : currentUser.role === 'representative'
+              ? 'representative'
+              : 'staff'),
+          serverOrigin: existingSnap?.serverOrigin || normalizeServerOrigin(getConfiguredApiBaseUrl()),
+          installationId: currentInstallationId,
+          cachedAt: new Date().toISOString(),
+          serverTime: existingSnap?.serverTime || meta.serverTime,
+          user: existingSnap?.user || currentUser,
+          customerProfile: existingSnap?.customerProfile ?? meta.customerProfile ?? null,
+          representativeProfile: existingSnap?.representativeProfile ?? meta.representativeProfile ?? null,
+          mobileConfig: existingSnap?.mobileConfig ?? meta.mobileConfig,
+          data: {
+            ...(existingSnap?.data || {}),
+            dbState: cleanBaseline,
+            customerStatement: customerStatement ?? existingSnap?.data?.customerStatement ?? null,
+            publishedStorefront:
+              existingSnap?.data?.publishedStorefront ?? meta.publishedStorefront ?? publishedStorefront,
+            customerFavorites:
+              customerFavorites.length > 0
+                ? customerFavorites
+                : existingSnap?.data?.customerFavorites ?? meta.customerFavorites,
+          },
+        })
+        .catch(() => {});
+
       setNetworkStatus('pending');
       setIsServerReachable(false);
       return queued;
     },
-    [currentUser, customerStatement]
+    [currentUser, customerStatement, publishedStorefront, customerFavorites, data]
   );
 
   const refreshDispatches = useCallback(async () => {
@@ -3473,6 +3581,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         method: 'POST',
         body: { action, resolutionNotes },
       });
+      if (currentUser?.id) {
+        const matchedConflict = syncConflicts.find((c) => c.id === conflictId);
+        const queue = await localDb.listSyncQueue(currentUser.id).catch(() => [] as SyncQueueItem[]);
+        const updatedQueue = queue.map((q) => {
+          if (q.conflictId === conflictId || (matchedConflict?.operationId && q.operationId === matchedConflict.operationId)) {
+            return {
+              ...q,
+              status: 'synced' as const,
+              lastError: undefined,
+              updatedAt: new Date().toISOString(),
+            };
+          }
+          return q;
+        });
+        await localDb.saveSyncQueue(currentUser.id, updatedQueue).catch(() => {});
+      }
       await loadRoleScopedData();
       return { success: true };
     } catch (err: any) {
