@@ -1,4 +1,4 @@
-import { n as WebPlugin } from "./index-CtYzozAz.js";
+import { n as WebPlugin } from "./index-B1bTd6j6.js";
 // node_modules/@capacitor/geolocation/dist/esm/web.js
 var GeolocationWeb = class extends WebPlugin {
 	constructor() {
