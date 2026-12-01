@@ -190,7 +190,7 @@ router.post(
       return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'ليس لديك صلاحية تحديث مرحلة الطلب' });
     }
     const orderId = String(req.params.id || '').trim();
-    if (!orderId) {
+    if (!orderId || orderId.length > 64) {
       return res.status(400).json({ ok: false, code: 'INVALID_ORDER_ID', error: 'معرف الطلب غير صالح' });
     }
     if (
@@ -201,7 +201,14 @@ router.post(
       return res.status(400).json({ ok: false, code: 'INVALID_REQUEST_BODY', error: 'تنسيق بيانات الطلب غير صالح' });
     }
     const bodyObj = req.body && typeof req.body === 'object' ? req.body : {};
-    const idempotencyKey = req.get('Idempotency-Key') || bodyObj.idempotencyKey || '';
+    const headerIdem = req.get('Idempotency-Key');
+    const rawBodyIdem = bodyObj.idempotencyKey;
+    if (rawBodyIdem !== undefined && rawBodyIdem !== null && typeof rawBodyIdem !== 'string') {
+      return res.status(400).json({ ok: false, code: 'INVALID_IDEMPOTENCY_KEY', error: 'مفتاح منع التكرار غير صالح' });
+    }
+    const idempotencyKey = typeof headerIdem === 'string' && headerIdem.trim()
+      ? headerIdem.trim()
+      : (typeof rawBodyIdem === 'string' ? rawBodyIdem.trim() : '');
     const result = await advanceOrderStage(
       orderId,
       { ...bodyObj, idempotencyKey },

@@ -450,6 +450,20 @@ export function errorMiddleware(err, req, res, _next) {
       details: err.details,
     });
   }
+  if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err?.status === 400)) {
+    return res.status(400).json({
+      ok: false,
+      code: 'INVALID_JSON',
+      error: 'تنسيق بيانات JSON المرسلة غير صالح',
+    });
+  }
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    return res.status(413).json({
+      ok: false,
+      code: 'PAYLOAD_TOO_LARGE',
+      error: 'حجم بيانات الطلب يتجاوز الحد المسموح به',
+    });
+  }
   if (isStrictPostgresMode() && isPgConnectionError(err)) {
     markPgUnavailable(err?.code || 'connection_error');
     const safeMsg = sanitizePgErrorMessage(err?.message);
@@ -506,7 +520,22 @@ export function errorMiddleware(err, req, res, _next) {
       error: 'السجل المرجعي المرتبط غير صالح أو مستخدم في عمليات أخرى',
     });
   }
-  if (pgCode === '22P02' || pgCode === '22003' || pgCode === '22001') {
+  if (pgCode === '40001' || pgCode === '40P01' || pgCode === '55P03') {
+    return res.status(409).json({
+      ok: false,
+      code: 'CONCURRENT_CONFLICT',
+      error: 'يوجد تعارض تزامن على نفس السجل، يرجى إعادة المحاولة',
+    });
+  }
+  if (
+    pgCode === '22P02' ||
+    pgCode === '22003' ||
+    pgCode === '22001' ||
+    pgCode === '22007' ||
+    pgCode === '22008' ||
+    pgCode === '22012' ||
+    pgCode === '22023'
+  ) {
     return res.status(400).json({
       ok: false,
       code: 'INVALID_INPUT',

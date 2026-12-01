@@ -447,13 +447,17 @@ export function resetPgModeCache() {
 
 export function isoDateOnly(val) {
   if (!val) return new Date().toISOString().split('T')[0];
-  if (val instanceof Date) return val.toISOString().split('T')[0];
+  if (val instanceof Date) {
+    return Number.isFinite(val.getTime()) ? val.toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
+  }
   return String(val).split('T')[0];
 }
 
 export function isoTimestamp(val) {
   if (!val) return new Date().toISOString();
-  if (val instanceof Date) return val.toISOString();
+  if (val instanceof Date) {
+    return Number.isFinite(val.getTime()) ? val.toISOString() : new Date().toISOString();
+  }
   return String(val);
 }
 

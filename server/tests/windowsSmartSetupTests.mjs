@@ -24,6 +24,7 @@ const {
   finalizeInstallation,
 } = require('../../electron/smartSetup/networkService.cjs');
 const { runSmartSetupOrchestration } = require('../../electron/smartSetup/orchestrator.cjs');
+const { resolveWindowsPackagedStartupPlan } = require('../../electron/dataBootstrap.cjs');
 const { initializeSchema } = await import('../db/postgres.js');
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'awlad_smart_setup_tests_'));
@@ -383,9 +384,96 @@ try {
   } finally {
     await new Promise((r) => badHealthSrv.close(r));
   }
-  console.log('  [PASS] 7. NSIS data-preserving uninstall/upgrade macros, service-attach guard, and strict health gate verified');
+  console.log('  [PASS] 7. Packaging config, NSIS safety, Electron main probe, and PostgreSQL strict health verification passed');
 
-  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (7/7)');
+  // 8. All 6 Windows startup scenarios (Admin/Standard User, Service Up/Down/DB Down, Fresh Install)
+  assert.equal(
+    resolveWindowsPackagedStartupPlan({
+      isPackaged: true,
+      platform: 'win32',
+      existingHealth: { ok: true, status: 200, payload: { service: 'AWLAD SELIM Enterprise Server', databaseAvailable: true } },
+      hasCredentialsVault: true,
+      hasRuntimeEnv: true,
+      hasInstallManifest: true,
+    }).action,
+    'attach_to_service',
+    'Scenario 1: Admin + running healthy service must attach directly'
+  );
+
+  assert.equal(
+    resolveWindowsPackagedStartupPlan({
+      isPackaged: true,
+      platform: 'win32',
+      existingHealth: { ok: true, status: 200, payload: { service: 'AWLAD SELIM Enterprise Server', databaseAvailable: true } },
+      hasCredentialsVault: false, // Hidden from Standard Windows User by SYSTEM/Admin ACLs
+      hasRuntimeEnv: true,
+      hasInstallManifest: true,
+    }).action,
+    'attach_to_service',
+    'Scenario 2: Standard User + running healthy service + unreadable DPAPI vault must attach without opening Smart Setup'
+  );
+
+  assert.equal(
+    resolveWindowsPackagedStartupPlan({
+      isPackaged: true,
+      platform: 'win32',
+      existingHealth: { ok: false, status: 503, payload: { service: 'AWLAD SELIM Enterprise Server', databaseAvailable: false } },
+      hasCredentialsVault: false,
+      hasRuntimeEnv: true,
+      hasInstallManifest: true,
+    }).action,
+    'service_db_unavailable',
+    'Scenario 3: Running service with DB unavailable must surface DB-unavailable error without attaching or wiping setup'
+  );
+
+  assert.equal(
+    resolveWindowsPackagedStartupPlan({
+      isPackaged: true,
+      platform: 'win32',
+      existingHealth: { ok: false, status: 0, payload: null },
+      hasCredentialsVault: true,
+      hasRuntimeEnv: true,
+      hasInstallManifest: true,
+    }).action,
+    'start_embedded_server',
+    'Scenario 4: Admin + stopped service + readable vault must start embedded server cleanly'
+  );
+
+  assert.equal(
+    resolveWindowsPackagedStartupPlan({
+      isPackaged: true,
+      platform: 'win32',
+      existingHealth: { ok: false, status: 0, payload: null },
+      hasCredentialsVault: false,
+      hasRuntimeEnv: true,
+      hasInstallManifest: true,
+    }).action,
+    'service_stopped_needs_admin',
+    'Scenario 5: Standard User + stopped service + existing install manifest must warn about stopped service instead of reopening Smart Setup'
+  );
+
+  assert.equal(
+    resolveWindowsPackagedStartupPlan({
+      isPackaged: true,
+      platform: 'win32',
+      existingHealth: { ok: false, status: 0, payload: null },
+      hasCredentialsVault: false,
+      hasRuntimeEnv: false,
+      hasInstallManifest: false,
+      hasExplicitPgConfig: false,
+    }).action,
+    'open_smart_setup',
+    'Scenario 6: Truly unprovisioned machine must open Smart Setup Wizard'
+  );
+
+  // Also ensure main.cjs executes probeLocalHealth BEFORE calling resolveWindowsPackagedStartupPlan / openSmartSetupWindow
+  assert.ok(
+    mainSrc.indexOf('probeLocalHealth(') < mainSrc.indexOf('openSmartSetupWindow('),
+    'electron/main.cjs must probe live service health BEFORE deciding to open Smart Setup'
+  );
+  console.log('  [PASS] 8. Standard/Admin Windows startup decision tree verified across all 6 service & provisioning scenarios');
+
+  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (8/8)');
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }

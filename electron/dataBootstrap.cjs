@@ -336,10 +336,66 @@ function getWindowsProgramDataPaths(options = {}) {
   return resolveProgramDataPaths(options);
 }
 
+/**
+ * Resolves startup decision for packaged / desktop runs BEFORE falling back to Smart Setup.
+ * Ensures Standard Windows users attach directly to a healthy running SYSTEM service even when
+ * %ProgramData%\AWLAD SELIM\secrets\db.credentials.dpapi is unreadable due to SYSTEM/Admin ACLs.
+ */
+function resolveWindowsPackagedStartupPlan({
+  isPackaged = false,
+  platform = process.platform,
+  skipAutoSetupCheck = false,
+  existingHealth = null,
+  hasCredentialsVault = false,
+  hasRuntimeEnv = false,
+  hasInstallManifest = false,
+  hasExplicitPgConfig = false,
+} = {}) {
+  const payload = existingHealth?.payload || null;
+  const isAwladService = payload?.service === 'AWLAD SELIM Enterprise Server';
+  const dbUnavailableOnService =
+    isAwladService && (payload?.databaseAvailable === false || existingHealth?.ok === false || existingHealth?.status === 503);
+
+  if (existingHealth?.ok && isAwladService && (!isPackaged || payload?.databaseAvailable !== false)) {
+    return {
+      action: 'attach_to_service',
+      reason: 'live_healthy_service',
+    };
+  }
+
+  if (dbUnavailableOnService && isPackaged) {
+    return {
+      action: 'service_db_unavailable',
+      reason: 'service_online_postgres_unavailable',
+    };
+  }
+
+  const isProvisionedMachine = Boolean(hasCredentialsVault || hasRuntimeEnv || hasInstallManifest || hasExplicitPgConfig);
+
+  if (!skipAutoSetupCheck && isPackaged && platform === 'win32' && !hasCredentialsVault && !hasExplicitPgConfig) {
+    if (hasInstallManifest) {
+      return {
+        action: 'service_stopped_needs_admin',
+        reason: 'provisioned_system_service_stopped_unreadable_vault',
+      };
+    }
+    return {
+      action: 'open_smart_setup',
+      reason: 'unprovisioned_first_install',
+    };
+  }
+
+  return {
+    action: 'start_embedded_server',
+    reason: isProvisionedMachine ? 'local_or_admin_embedded_start' : 'dev_or_explicit_start',
+  };
+}
+
 module.exports = {
   inspectDatabaseFile,
   prepareElectronDataDirectory,
   applyElectronRuntimeEnvironment,
   determineFreshDatabaseState,
   getWindowsProgramDataPaths,
+  resolveWindowsPackagedStartupPlan,
 };

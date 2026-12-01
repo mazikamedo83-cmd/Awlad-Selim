@@ -501,8 +501,8 @@ router.post('/cashboxes', forbidRepAndCustomerTreasury, requirePermission('canMa
   res.status(201).json({ ok: true, cashbox });
 }));
 router.put('/cashboxes/:id', forbidRepAndCustomerTreasury, requirePermission('canManageCashboxes'), asyncHandler(async (req, res) => {
-  await updateCashbox(req.params.id, req.body || {}, req.auth.user);
-  res.json({ ok: true });
+  const result = await updateCashbox(req.params.id, req.body || {}, req.auth.user);
+  res.json({ ok: true, cashbox: result.cashbox });
 }));
 router.post('/cashboxes/transfer', forbidRepAndCustomerTreasury, requirePermission('canManageCashboxes'), asyncHandler(async (req, res) => {
   await transferCashbox(req.body || {}, req.auth.user);

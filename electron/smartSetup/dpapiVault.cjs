@@ -250,33 +250,45 @@ function applyProtectedRuntimeToEnv({
 } = {}) {
   // Parse non-secret runtime.env without overriding explicitly configured env vars
   if (paths.runtimeEnvPath && fs.existsSync(paths.runtimeEnvPath)) {
-    const content = fs.readFileSync(paths.runtimeEnvPath, 'utf8');
-    for (const rawLine of content.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith('#')) continue;
-      const eq = line.indexOf('=');
-      if (eq <= 0) continue;
-      const key = line.slice(0, eq).trim();
-      const val = line.slice(eq + 1).trim();
-      if (key && env[key] === undefined) {
-        env[key] = val;
+    try {
+      const content = fs.readFileSync(paths.runtimeEnvPath, 'utf8');
+      for (const rawLine of content.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) continue;
+        const eq = line.indexOf('=');
+        if (eq <= 0) continue;
+        const key = line.slice(0, eq).trim();
+        const val = line.slice(eq + 1).trim();
+        if (key && env[key] === undefined) {
+          env[key] = val;
+        }
       }
+    } catch {
+      // Non-fatal if runtime.env cannot be read by current user
     }
   }
 
-  // Only attempt Windows DPAPI unlock if credentials vault exists and caller did not override DATABASE_URL / PGPASSWORD
+  // Only attempt Windows DPAPI unlock if credentials vault is readable and caller did not override DATABASE_URL / PGPASSWORD
   const hasExplicitConn = Boolean((env.DATABASE_URL || env.PG_CONNECTION_STRING || '').trim());
   const hasExplicitPass = Boolean((env.PGPASSWORD || env.DB_PASSWORD || '').trim());
   if (!hasExplicitConn && (!hasExplicitPass || !env.JWT_SECRET)) {
     if (paths.credentialsVaultPath && fs.existsSync(paths.credentialsVaultPath)) {
-      const secrets = readProtectedDatabaseSecrets({ paths, dpapiUnprotect });
-      if (secrets) {
-        if (!env.PGHOST && secrets.pgHost) env.PGHOST = String(secrets.pgHost);
-        if (!env.PGPORT && secrets.pgPort) env.PGPORT = String(secrets.pgPort);
-        if (!env.PGDATABASE && secrets.pgDatabase) env.PGDATABASE = String(secrets.pgDatabase);
-        if (!env.PGUSER && secrets.pgUser) env.PGUSER = String(secrets.pgUser);
-        if (!hasExplicitPass && secrets.pgPassword) env.PGPASSWORD = String(secrets.pgPassword);
-        if (!env.JWT_SECRET && secrets.jwtSecret) env.JWT_SECRET = String(secrets.jwtSecret);
+      let readable = true;
+      try {
+        fs.accessSync(paths.credentialsVaultPath, fs.constants.R_OK);
+      } catch {
+        readable = false;
+      }
+      if (readable) {
+        const secrets = readProtectedDatabaseSecrets({ paths, dpapiUnprotect });
+        if (secrets) {
+          if (!env.PGHOST && secrets.pgHost) env.PGHOST = String(secrets.pgHost);
+          if (!env.PGPORT && secrets.pgPort) env.PGPORT = String(secrets.pgPort);
+          if (!env.PGDATABASE && secrets.pgDatabase) env.PGDATABASE = String(secrets.pgDatabase);
+          if (!env.PGUSER && secrets.pgUser) env.PGUSER = String(secrets.pgUser);
+          if (!hasExplicitPass && secrets.pgPassword) env.PGPASSWORD = String(secrets.pgPassword);
+          if (!env.JWT_SECRET && secrets.jwtSecret) env.JWT_SECRET = String(secrets.jwtSecret);
+        }
       }
     }
   }

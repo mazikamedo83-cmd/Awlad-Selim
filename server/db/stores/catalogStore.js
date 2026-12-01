@@ -3696,7 +3696,9 @@ export async function getSupplierProductPriceHistory(supplierId, productId = nul
 
   const pushDistinctSupplierEntry = (prodId, entry) => {
     const priceNum = round2(Number(entry.price || 0));
-    const priceKey = priceNum.toFixed(2);
+    if (!Number.isFinite(priceNum) || priceNum < 0) return;
+    const cleanUnit = String(entry.unit || '').trim();
+    const priceKey = `${priceNum.toFixed(2)}::${cleanUnit}`;
     let seen = seenPriceKeysByProd.get(prodId);
     if (!seen) {
       seen = new Set();
@@ -3710,40 +3712,38 @@ export async function getSupplierProductPriceHistory(supplierId, productId = nul
     historyMap[prodId] = list;
   };
 
+  let confirmedItemsRows = [];
+  let purchaseReturnItemsRows = [];
+
   if (await isPgMode()) {
     const pool = getPool();
-    let res;
-    if (cleanProdId) {
-      res = await pool.query(
-        `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
-         FROM invoices i
-         JOIN invoice_items it ON it.invoice_id = i.id
-         WHERE i.supplier_id = $1 AND i.type = 'purchase' AND i.status = 'confirmed' AND it.product_id = $2
-         ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
-        [supplierId, cleanProdId]
-      );
-    } else {
-      res = await pool.query(
-        `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
-         FROM invoices i
-         JOIN invoice_items it ON it.invoice_id = i.id
-         WHERE i.supplier_id = $1 AND i.type = 'purchase' AND i.status = 'confirmed'
-         ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
-        [supplierId]
-      );
-    }
+    const res = cleanProdId
+      ? await pool.query(
+          `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
+           FROM invoices i
+           JOIN invoice_items it ON it.invoice_id = i.id
+           WHERE i.supplier_id = $1 AND i.type = 'purchase' AND i.status = 'confirmed' AND it.product_id = $2
+           ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
+          [supplierId, cleanProdId]
+        )
+      : await pool.query(
+          `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
+           FROM invoices i
+           JOIN invoice_items it ON it.invoice_id = i.id
+           WHERE i.supplier_id = $1 AND i.type = 'purchase' AND i.status = 'confirmed'
+           ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
+          [supplierId]
+        );
+    confirmedItemsRows = res.rows || [];
 
-    for (const row of res.rows) {
-      pushDistinctSupplierEntry(row.product_id, {
-        invoiceId: row.id,
-        price: Number(row.unit_price || 0),
-        quantity: Number(row.quantity || 0),
-        date: row.date instanceof Date ? row.date.toISOString().split('T')[0] : String(row.date || '').split('T')[0],
-        invoiceNumber: row.invoice_number,
-        unit: row.unit || '',
-        unitFactor: Number(row.unit_factor || 1),
-      });
-    }
+    const retRes = await pool.query(
+      `SELECT r.original_invoice_id, iri.product_id, iri.unit_factor, iri.quantity
+       FROM invoice_returns r
+       JOIN invoice_return_items iri ON iri.return_id = r.id
+       WHERE r.type = 'purchase_return' AND r.party_id = $1`,
+      [supplierId]
+    );
+    purchaseReturnItemsRows = retRes.rows || [];
   } else {
     const db = readJsonDatabase();
     const suppInvoices = (db.invoices || [])
@@ -3757,17 +3757,76 @@ export async function getSupplierProductPriceHistory(supplierId, productId = nul
     for (const inv of suppInvoices) {
       for (const it of inv.items || []) {
         if (cleanProdId && it.productId !== cleanProdId) continue;
-        pushDistinctSupplierEntry(it.productId, {
-          invoiceId: inv.id,
-          price: Number(it.unitPrice || 0),
-          quantity: Number(it.quantity || 0),
+        confirmedItemsRows.push({
+          id: inv.id,
+          invoice_number: inv.invoiceNumber || '',
           date: inv.date || '',
-          invoiceNumber: inv.invoiceNumber || '',
+          product_id: it.productId,
           unit: it.unit || '',
-          unitFactor: Number(it.unitFactor || 1),
+          unit_factor: Number(it.unitFactor || 1),
+          quantity: Number(it.quantity || 0),
+          unit_price: Number(it.unitPrice || 0),
         });
       }
     }
+    for (const r of db.invoiceReturns || []) {
+      if (r.type !== 'purchase_return' || r.partyId !== supplierId) continue;
+      for (const it of r.items || []) {
+        if (cleanProdId && it.productId !== cleanProdId) continue;
+        purchaseReturnItemsRows.push({
+          original_invoice_id: r.originalInvoiceId,
+          product_id: it.productId,
+          unit_factor: Number(it.unitFactor || 1),
+          quantity: Number(it.quantity || 0),
+        });
+      }
+    }
+  }
+
+  // Track returned base quantity per (originalInvoiceId, productId) so 100%-returned lines are excluded cleanly
+  const returnedBaseBudget = new Map();
+  for (const r of purchaseReturnItemsRows) {
+    const origInvId = String(r.original_invoice_id || '').trim();
+    const pid = String(r.product_id || '').trim();
+    if (!origInvId || !pid) continue;
+    if (cleanProdId && pid !== cleanProdId) continue;
+    const retFactor = Math.max(0.0001, Number(r.unit_factor ?? 1) || 1);
+    const retBase = round3Qty(Number(r.quantity || 0) * retFactor);
+    if (retBase <= 0) continue;
+    const k = `${origInvId}::${pid}`;
+    returnedBaseBudget.set(k, round3Qty((returnedBaseBudget.get(k) || 0) + retBase));
+  }
+
+  for (const row of confirmedItemsRows) {
+    const prodId = String(row.product_id || '').trim();
+    if (!prodId) continue;
+    if (cleanProdId && prodId !== cleanProdId) continue;
+    const invId = String(row.id || '').trim();
+    const factor = Math.max(0.0001, Number(row.unit_factor ?? 1) || 1);
+    const rawQty = Number(row.quantity || 0);
+    const boughtBase = round3Qty(rawQty * factor);
+    const budgetKey = `${invId}::${prodId}`;
+    const budget = Number(returnedBaseBudget.get(budgetKey) || 0);
+    const usedRet = Math.min(boughtBase, Math.max(0, budget));
+    if (usedRet > 0) {
+      returnedBaseBudget.set(budgetKey, round3Qty(budget - usedRet));
+    }
+    const netBase = round3Qty(boughtBase - usedRet);
+    // Exclude 100%-returned purchase invoice lines from active supplier price history
+    if (netBase <= 0.0001) continue;
+    const netQty = usedRet > 0 ? round3Qty(netBase / factor) : rawQty;
+
+    pushDistinctSupplierEntry(prodId, {
+      invoiceId: invId,
+      supplierId: supplier.id,
+      supplierName: supplier.name || '',
+      price: Number(row.unit_price || 0),
+      quantity: netQty,
+      date: row.date instanceof Date ? row.date.toISOString().split('T')[0] : String(row.date || '').split('T')[0],
+      invoiceNumber: row.invoice_number || '',
+      unit: row.unit || '',
+      unitFactor: factor,
+    });
   }
 
   return historyMap;

@@ -2411,26 +2411,113 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
     : cleanResult;
 }
 
-const VALID_LIFECYCLE_STAGES = new Set([
-  'preparing',
-  'out_for_delivery',
-  'delivered',
-  'collected',
-  'closed',
-]);
+const ORDER_SOURCE_STATUS_ALIASES = {
+  '': 'pending',
+  new: 'pending',
+  pending: 'pending',
+  'جديد': 'pending',
+  'طلب جديد': 'pending',
+  under_review: 'under_review',
+  reviewed: 'under_review',
+  in_review: 'under_review',
+  'قيد المراجعة': 'under_review',
+  needs_review: 'needs_review',
+  'يحتاج مراجعة': 'needs_review',
+  approved: 'approved',
+  confirmed: 'approved',
+  'معتمد': 'approved',
+  'مقبول': 'approved',
+  invoiced: 'invoiced',
+  'تمت الفوترة': 'invoiced',
+  'تم ربطه بفاتورة': 'invoiced',
+  preparing: 'preparing',
+  'جاري التجهيز': 'preparing',
+  'قيد التجهيز': 'preparing',
+  rep_assigned: 'rep_assigned',
+  'مُسند لمندوب': 'rep_assigned',
+  'مسند لمندوب': 'rep_assigned',
+  out_for_delivery: 'out_for_delivery',
+  'out-for-delivery': 'out_for_delivery',
+  'out for delivery': 'out_for_delivery',
+  'خرج مع المندوب': 'out_for_delivery',
+  'خرج للتوصيل': 'out_for_delivery',
+  'خروج للتوصيل': 'out_for_delivery',
+  'جاري التوصيل': 'out_for_delivery',
+  delivered: 'delivered',
+  'تم التسليم': 'delivered',
+  not_collected: 'delivered',
+  uncollected: 'delivered',
+  'لم يتم التحصيل': 'delivered',
+  collected: 'collected',
+  partially_collected: 'collected',
+  partial_collected: 'collected',
+  'تم التحصيل': 'collected',
+  'تحصيل جزئي': 'collected',
+  closed: 'closed',
+  'مغلق': 'closed',
+  rejected: 'rejected',
+  'مرفوض': 'rejected',
+  cancelled: 'cancelled',
+  canceled: 'cancelled',
+  'ملغي': 'cancelled',
+};
+
+const TARGET_STAGE_ALIASES = {
+  under_review: { targetStage: 'under_review', isUncollectedMarker: false },
+  in_review: { targetStage: 'under_review', isUncollectedMarker: false },
+  'قيد المراجعة': { targetStage: 'under_review', isUncollectedMarker: false },
+  approved: { targetStage: 'approved', isUncollectedMarker: false },
+  'معتمد': { targetStage: 'approved', isUncollectedMarker: false },
+  'مقبول': { targetStage: 'approved', isUncollectedMarker: false },
+  preparing: { targetStage: 'preparing', isUncollectedMarker: false },
+  'جاري التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
+  'قيد التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
+  'بدء التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
+  out_for_delivery: { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'out-for-delivery': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'out for delivery': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'خرج مع المندوب': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'خرج للتوصيل': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'خروج للتوصيل': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'جاري التوصيل': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  delivered: { targetStage: 'delivered', isUncollectedMarker: false },
+  'تم التسليم': { targetStage: 'delivered', isUncollectedMarker: false },
+  collected: { targetStage: 'collected', isUncollectedMarker: false },
+  partially_collected: { targetStage: 'collected', isUncollectedMarker: false },
+  partial_collected: { targetStage: 'collected', isUncollectedMarker: false },
+  partial: { targetStage: 'collected', isUncollectedMarker: false },
+  'تم التحصيل': { targetStage: 'collected', isUncollectedMarker: false },
+  'تحصيل جزئي': { targetStage: 'collected', isUncollectedMarker: false },
+  not_collected: { targetStage: 'delivered', isUncollectedMarker: true },
+  uncollected: { targetStage: 'delivered', isUncollectedMarker: true },
+  'لم يتم التحصيل': { targetStage: 'delivered', isUncollectedMarker: true },
+  closed: { targetStage: 'closed', isUncollectedMarker: false },
+  'مغلق': { targetStage: 'closed', isUncollectedMarker: false },
+  'إغلاق الطلب': { targetStage: 'closed', isUncollectedMarker: false },
+};
 
 function normalizeStageSourceStatus(rawStatus) {
-  const s = String(rawStatus || '').trim().toLowerCase();
-  if (s === 'new') return 'pending';
-  if (s === 'reviewed') return 'under_review';
-  return s;
+  const s = String(rawStatus ?? '').trim().toLowerCase();
+  return ORDER_SOURCE_STATUS_ALIASES[s] || s;
+}
+
+function normalizeTargetStage(rawStage) {
+  if (typeof rawStage !== 'string') {
+    throw new AppError(400, 'المرحلة المحددة لدورة حياة الطلب غير صالحة', 'INVALID_ORDER_STAGE');
+  }
+  const clean = rawStage.trim().toLowerCase();
+  const mapped = TARGET_STAGE_ALIASES[clean];
+  if (!mapped) {
+    throw new AppError(400, 'المرحلة المحددة لدورة حياة الطلب غير صالحة', 'INVALID_ORDER_STAGE');
+  }
+  return mapped;
 }
 
 const ORDER_STAGE_TRANSITIONS = {
-  pending: new Set(['preparing']),
-  under_review: new Set(['preparing']),
-  needs_review: new Set(['preparing']),
-  reviewed: new Set(['preparing']),
+  pending: new Set(['under_review', 'approved', 'preparing']),
+  under_review: new Set(['approved', 'preparing']),
+  needs_review: new Set(['under_review', 'approved', 'preparing']),
+  reviewed: new Set(['approved', 'preparing']),
   approved: new Set(['preparing', 'out_for_delivery', 'delivered']),
   rep_assigned: new Set(['preparing', 'out_for_delivery', 'delivered']),
   invoiced: new Set(['preparing', 'out_for_delivery', 'delivered', 'collected']),
@@ -2448,17 +2535,59 @@ function parseValidatedCollectedAmount(rawValue) {
     throw new AppError(400, 'قيمة مبلغ التحصيل غير صالحة', 'INVALID_AMOUNT');
   }
   const num = Number(rawValue);
-  if (!Number.isFinite(num) || num < 0) {
-    throw new AppError(400, 'مبلغ التحصيل يجب أن يكون رقماً موجباً أو صفراً', 'INVALID_AMOUNT');
+  if (!Number.isFinite(num) || num < 0 || num > 1_000_000_000) {
+    throw new AppError(400, 'مبلغ التحصيل يجب أن يكون رقماً موجباً أو صفراً ضمن النطاق المسموح', 'INVALID_AMOUNT');
   }
   return round2(num);
 }
 
+function parseValidatedPaymentDate(rawDate) {
+  if (rawDate === undefined || rawDate === null || rawDate === '') {
+    return todayIso();
+  }
+  if (typeof rawDate !== 'string') {
+    throw new AppError(400, 'صيغة تاريخ التحصيل غير صالحة (المطلوب YYYY-MM-DD)', 'INVALID_DATE');
+  }
+  const clean = rawDate.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
+    throw new AppError(400, 'صيغة تاريخ التحصيل غير صالحة (المطلوب YYYY-MM-DD)', 'INVALID_DATE');
+  }
+  const parsed = new Date(`${clean}T00:00:00.000Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== clean) {
+    throw new AppError(400, 'تاريخ التحصيل المحدد غير صحيح', 'INVALID_DATE');
+  }
+  return clean;
+}
+
+function parseValidatedPaymentMethod(rawMethod) {
+  if (rawMethod === undefined || rawMethod === null || rawMethod === '') {
+    return 'cash';
+  }
+  if (typeof rawMethod !== 'string') {
+    throw new AppError(400, 'طريقة الدفع غير صالحة', 'INVALID_PAYMENT_METHOD');
+  }
+  const clean = rawMethod.trim().toLowerCase();
+  if (clean === 'cash' || clean === 'نقدي') return 'cash';
+  if (clean === 'bank' || clean === 'تحويل بنكي') return 'bank';
+  if (clean === 'cheque' || clean === 'شيك') return 'cheque';
+  throw new AppError(400, 'طريقة الدفع غير مدعومة (المسموح: cash أو bank أو cheque)', 'INVALID_PAYMENT_METHOD');
+}
+
+function parseOptionalStringField(rawValue, code, errorMessage, maxLength = 2000) {
+  if (rawValue === undefined || rawValue === null) {
+    return '';
+  }
+  if (typeof rawValue !== 'string') {
+    throw new AppError(400, errorMessage, code);
+  }
+  return rawValue.trim().slice(0, maxLength);
+}
+
 export async function advanceOrderStage(orderId, payload = {}, authContext = {}) {
-  const cleanOrderId = String(orderId || '').trim();
-  if (!cleanOrderId) {
+  if (typeof orderId !== 'string' || !orderId.trim() || orderId.trim().length > 64) {
     throw new AppError(400, 'معرف الطلب غير صالح', 'INVALID_ORDER_ID');
   }
+  const cleanOrderId = orderId.trim();
   return withOrderLock(cleanOrderId, async () => {
     const actor = authContext?.user;
     if (!actor || !actor.id) {
@@ -2472,10 +2601,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       throw new AppError(400, 'تنسيق بيانات الطلب غير صالح', 'INVALID_REQUEST_BODY');
     }
     const safePayload = payload && typeof payload === 'object' ? payload : {};
-    const targetStage = String(safePayload.stage || safePayload.status || '').trim().toLowerCase();
-    if (!VALID_LIFECYCLE_STAGES.has(targetStage)) {
-      throw new AppError(400, 'المرحلة المحددة لدورة حياة الطلب غير صالحة', 'INVALID_ORDER_STAGE');
-    }
+    const rawStageInput = safePayload.stage !== undefined ? safePayload.stage : safePayload.status;
+    const { targetStage, isUncollectedMarker } = normalizeTargetStage(rawStageInput);
 
     const isRep = actor.role === 'representative';
     const rep = isRep ? authContext.representativeProfile || (await getRepresentativeByUserId(actor.id)) : null;
@@ -2491,17 +2618,39 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
     }
 
     const collectedAmount = parseValidatedCollectedAmount(safePayload.collectedAmount);
-    const notes = String(safePayload.notes || safePayload.deliveryNotes || '').trim();
-    const idempotencyKey = safePayload.idempotencyKey ? String(safePayload.idempotencyKey).trim() : '';
+    if (isUncollectedMarker && collectedAmount > 0) {
+      throw new AppError(400, 'لا يمكن تسجيل مبلغ تحصيل موجب مع مرحلة لم يتم التحصيل', 'INVALID_AMOUNT');
+    }
+    if (
+      collectedAmount > 0 &&
+      !isRep &&
+      actor.role !== 'admin' &&
+      !actor.permissions?.canManageSales &&
+      !actor.permissions?.canManageAccounts &&
+      !actor.permissions?.canManageCashboxes
+    ) {
+      throw new AppError(403, 'ليس لديك صلاحية تسجيل تحصيلات مالية على الطلبات', 'FORBIDDEN_PAYMENT_COLLECTION');
+    }
+
+    const paymentDate = collectedAmount > 0 ? parseValidatedPaymentDate(safePayload.date) : todayIso();
+    const paymentMethod = collectedAmount > 0 ? parseValidatedPaymentMethod(safePayload.paymentMethod) : 'cash';
+    const cashboxIdInput = parseOptionalStringField(safePayload.cashboxId, 'INVALID_CASHBOX_ID', 'معرّف الخزينة غير صالح', 64);
+    const deliveryRepIdInput = parseOptionalStringField(safePayload.deliveryRepId, 'INVALID_REPRESENTATIVE_ID', 'معرّف المندوب غير صالح', 64);
+    const originDeviceIdInput = parseOptionalStringField(safePayload.originDeviceId, 'INVALID_DEVICE_ID', 'معرّف الجهاز غير صالح', 64);
+    const notesRaw = safePayload.notes !== undefined ? safePayload.notes : safePayload.deliveryNotes;
+    const notes = parseOptionalStringField(notesRaw, 'INVALID_NOTES', 'صيغة الملاحظات غير صالحة', 2000);
+    const idempotencyKey = parseOptionalStringField(safePayload.idempotencyKey, 'INVALID_IDEMPOTENCY_KEY', 'مفتاح منع التكرار غير صالح', 128);
     const endpoint = `POST /api/orders/${cleanOrderId}/stage`;
     const scopedIdem = idempotencyKey ? buildScopedIdemKey(endpoint, actor, idempotencyKey) : '';
-    const actorName = String(actor.fullName || actor.username || 'مستخدم النظام').trim();
+    const actorName = String(actor.fullName || actor.username || '').trim() || 'مستخدم النظام';
     const now = nowIso();
 
     const stageLabelMap = {
+      under_review: 'بدء مراجعة الطلب',
+      approved: 'اعتماد الطلب',
       preparing: 'بدء تجهيز الطلب',
       out_for_delivery: 'الطلب خرج للتوصيل',
-      delivered: 'تم تسليم الطلب للعميل',
+      delivered: isUncollectedMarker ? 'تم التسليم — لم يتم التحصيل' : 'تم تسليم الطلب للعميل',
       collected: collectedAmount > 0 ? `تم تسجيل تحصيل بمبلغ ${collectedAmount}` : 'تم تأكيد مرحلة التحصيل',
       closed: 'تم إغلاق الطلب واستكمال كافة المراحل',
     };
@@ -2523,10 +2672,11 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           throw new AppError(409, `لا يمكن تعديل مرحلة طلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
         }
         const allowedNext = ORDER_STAGE_TRANSITIONS[currentStatus];
-        if (!allowedNext || !allowedNext.has(targetStage)) {
+        const allowSameUncollected = isUncollectedMarker && currentStatus === 'delivered';
+        if (!allowSameUncollected && (!allowedNext || !allowedNext.has(targetStage))) {
           throw new AppError(
             409,
-            `لا يمكن الانتقال مباشرة من مرحلة (${row.status}) إلى (${targetStage})`,
+            `لا يمكن الانتقال مباشرة من مرحلة (${row.status || currentStatus}) إلى (${targetStage})`,
             'INVALID_ORDER_TRANSITION'
           );
         }
@@ -2544,17 +2694,16 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         let explicitDeliveryRepRequested = false;
         let resolvedDeliveryRepId = rep?.id || null;
         let resolvedDeliveryRepName = rep?.name || '';
-        if (!isRep && safePayload.deliveryRepId !== undefined && safePayload.deliveryRepId !== null && String(safePayload.deliveryRepId).trim() !== '') {
-          const reqDeliveryRepId = String(safePayload.deliveryRepId).trim();
+        if (!isRep && deliveryRepIdInput) {
           const currentOrderRepId = String(row.delivery_rep_id || row.representative_id || '').trim();
-          if (reqDeliveryRepId !== currentOrderRepId && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
+          if (deliveryRepIdInput !== currentOrderRepId && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
             throw new AppError(
               403,
               'لا يمكن تغيير أو تعيين مندوب التوصيل من خلال تحديث المرحلة بدون صلاحية الإدارة أو مسؤول المناديب',
               'FORBIDDEN_ORDER_REP_OVERRIDE'
             );
           }
-          const repRow = (await client.query(`SELECT id, name FROM representatives WHERE id = $1 LIMIT 1`, [reqDeliveryRepId])).rows[0];
+          const repRow = (await client.query(`SELECT id, name FROM representatives WHERE id = $1 LIMIT 1`, [deliveryRepIdInput])).rows[0];
           if (!repRow) throw new AppError(404, 'المندوب المحدد للتوصيل غير موجود', 'REPRESENTATIVE_NOT_FOUND');
           resolvedDeliveryRepId = repRow.id;
           resolvedDeliveryRepName = repRow.name;
@@ -2571,10 +2720,10 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
               row.invoice_id,
               {
                 amount: collectedAmount,
-                cashboxId: safePayload.cashboxId,
-                paymentMethod: safePayload.paymentMethod || 'cash',
-                date: safePayload.date || todayIso(),
-                notes: notes || `تحصيل على الطلب رقم ${row.request_number}`,
+                cashboxId: cashboxIdInput || undefined,
+                paymentMethod,
+                date: paymentDate,
+                notes: notes || `تحصيل على الطلب رقم ${row.request_number || row.id}`,
               },
               actor,
               idempotencyKey ? `${idempotencyKey}-invpay` : '',
@@ -2587,11 +2736,11 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
               cleanOrderId,
               {
                 amount: collectedAmount,
-                cashboxId: safePayload.cashboxId,
-                paymentMethod: safePayload.paymentMethod || 'cash',
-                date: safePayload.date || todayIso(),
+                cashboxId: cashboxIdInput || undefined,
+                paymentMethod,
+                date: paymentDate,
                 notes: reasonText,
-                originDeviceId: safePayload.originDeviceId,
+                originDeviceId: originDeviceIdInput || undefined,
               },
               actor,
               idempotencyKey ? `${idempotencyKey}-adv` : ''
@@ -2601,11 +2750,19 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         }
 
         const freshOrd = (await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [cleanOrderId])).rows[0] || row;
+        const linkedInvSnap =
+          !updatedInvoice && row.invoice_id
+            ? (await client.query(`SELECT paid_amount, remaining_amount FROM invoices WHERE id = $1 LIMIT 1`, [row.invoice_id])).rows[0] || null
+            : null;
         const nextCollected = updatedInvoice
           ? round2(updatedInvoice.paidAmount)
+          : linkedInvSnap
+          ? round2(linkedInvSnap.paid_amount || 0)
           : round2(Number(freshOrd.collected_amount || 0) + (row.invoice_id ? 0 : collectedAmount));
         const nextRemaining = updatedInvoice
           ? round2(updatedInvoice.remainingAmount)
+          : linkedInvSnap
+          ? round2(linkedInvSnap.remaining_amount || 0)
           : Math.max(0, round2(Number(freshOrd.total_amount || 0) - Number(freshOrd.advance_paid_amount || 0)));
 
         const nextDeliveredAt = targetStage === 'delivered'
@@ -2617,7 +2774,19 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         const nextDeliveryRepName = explicitDeliveryRepRequested
           ? resolvedDeliveryRepName
           : (String(freshOrd.delivery_rep_name || '').trim() || resolvedDeliveryRepName || '');
-        const nextDeliveryNotes = notes || freshOrd.delivery_notes || '';
+        const nextDeliveryNotes = notes || (isUncollectedMarker ? 'لم يتم التحصيل' : (freshOrd.delivery_notes || ''));
+        const nextReviewedBy =
+          ['under_review', 'approved'].includes(targetStage)
+            ? (freshOrd.reviewed_by || actorName)
+            : freshOrd.reviewed_by || null;
+        const nextReviewedByUserId =
+          ['under_review', 'approved'].includes(targetStage)
+            ? (freshOrd.reviewed_by_user_id || actor.id)
+            : freshOrd.reviewed_by_user_id || null;
+        const nextReviewedAt =
+          ['under_review', 'approved'].includes(targetStage)
+            ? (freshOrd.reviewed_at || now)
+            : freshOrd.reviewed_at || null;
 
         await client.query(
           `UPDATE customer_item_orders
@@ -2628,9 +2797,12 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
                delivery_notes = $5,
                collected_amount = $6,
                remaining_amount = $7,
+               reviewed_by = $8,
+               reviewed_by_user_id = $9,
+               reviewed_at = $10,
                version = COALESCE(version, 1) + 1,
-               updated_at = $8
-           WHERE id = $9`,
+               updated_at = $11
+           WHERE id = $12`,
           [
             targetStage,
             nextDeliveredAt,
@@ -2639,25 +2811,30 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
             nextDeliveryNotes,
             nextCollected,
             nextRemaining,
+            nextReviewedBy,
+            nextReviewedByUserId,
+            nextReviewedAt,
             now,
             cleanOrderId,
           ]
         );
 
+        const safeFromStatus = row.status ? String(row.status).slice(0, 24) : null;
         await client.query(
           `INSERT INTO order_status_history (id, order_id, from_status, to_status, changed_by_user_id, changed_by_name, reason, changed_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [generateServerId('OSH'), cleanOrderId, row.status, targetStage, actor.id, actorName, reasonText, now]
+          [generateServerId('OSH'), cleanOrderId, safeFromStatus, targetStage, actor.id, actorName, reasonText, now]
         );
 
+        const reqLabel = row.request_number || row.id;
         await recordAuditLog({
           userId: actor.id,
           userName: actorName,
-          action: `تحديث مرحلة الطلب (${row.request_number}) من ${row.status} إلى ${targetStage}`,
+          action: `تحديث مرحلة الطلب (${reqLabel}) من ${row.status || currentStatus} إلى ${targetStage}`,
           module: 'طلبات العملاء والمندوبين',
           recordId: cleanOrderId,
           oldValues: {
-            status: row.status,
+            status: row.status || currentStatus,
             collectedAmount: round2(row.collected_amount || 0),
             remainingAmount: round2(row.remaining_amount || 0),
             deliveryRepId: row.delivery_rep_id || null,
@@ -2740,7 +2917,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         if (dup?.order) return { ...dup, deduplicated: true };
       }
 
-      const ord = db.customerItemOrders.find((o) => o.id === cleanOrderId);
+      const ordersList = Array.isArray(db.customerItemOrders) ? db.customerItemOrders : (db.customerItemOrders = []);
+      const ord = ordersList.find((o) => o && o.id === cleanOrderId);
       if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
 
       const currentStatus = normalizeStageSourceStatus(ord.status);
@@ -2748,10 +2926,11 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         throw new AppError(409, `لا يمكن تعديل مرحلة طلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
       }
       const allowedNext = ORDER_STAGE_TRANSITIONS[currentStatus];
-      if (!allowedNext || !allowedNext.has(targetStage)) {
+      const allowSameUncollected = isUncollectedMarker && currentStatus === 'delivered';
+      if (!allowSameUncollected && (!allowedNext || !allowedNext.has(targetStage))) {
         throw new AppError(
           409,
-          `لا يمكن الانتقال مباشرة من مرحلة (${ord.status}) إلى (${targetStage})`,
+          `لا يمكن الانتقال مباشرة من مرحلة (${ord.status || currentStatus}) إلى (${targetStage})`,
           'INVALID_ORDER_TRANSITION'
         );
       }
@@ -2769,17 +2948,16 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       let explicitDeliveryRepRequested = false;
       let resolvedDeliveryRepId = rep?.id || null;
       let resolvedDeliveryRepName = rep?.name || '';
-      if (!isRep && safePayload.deliveryRepId !== undefined && safePayload.deliveryRepId !== null && String(safePayload.deliveryRepId).trim() !== '') {
-        const reqDeliveryRepId = String(safePayload.deliveryRepId).trim();
+      if (!isRep && deliveryRepIdInput) {
         const currentOrderRepId = String(ord.deliveryRepId || ord.representativeId || '').trim();
-        if (reqDeliveryRepId !== currentOrderRepId && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
+        if (deliveryRepIdInput !== currentOrderRepId && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
           throw new AppError(
             403,
             'لا يمكن تغيير أو تعيين مندوب التوصيل من خلال تحديث المرحلة بدون صلاحية الإدارة أو مسؤول المناديب',
             'FORBIDDEN_ORDER_REP_OVERRIDE'
           );
         }
-        const repRow = (db.representatives || []).find((r) => r.id === reqDeliveryRepId);
+        const repRow = (db.representatives || []).find((r) => r.id === deliveryRepIdInput);
         if (!repRow) throw new AppError(404, 'المندوب المحدد للتوصيل غير موجود', 'REPRESENTATIVE_NOT_FOUND');
         resolvedDeliveryRepId = repRow.id;
         resolvedDeliveryRepName = repRow.name;
@@ -2787,7 +2965,7 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       }
 
       const oldSnapshot = {
-        status: ord.status,
+        status: ord.status || currentStatus,
         collectedAmount: round2(ord.collectedAmount || 0),
         remainingAmount: round2(ord.remainingAmount || 0),
         deliveryRepId: ord.deliveryRepId || null,
@@ -2803,10 +2981,10 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
             ord.invoiceId,
             {
               amount: collectedAmount,
-              cashboxId: safePayload.cashboxId,
-              paymentMethod: safePayload.paymentMethod || 'cash',
-              date: safePayload.date || todayIso(),
-              notes: notes || `تحصيل على الطلب رقم ${ord.requestNumber}`,
+              cashboxId: cashboxIdInput || undefined,
+              paymentMethod,
+              date: paymentDate,
+              notes: notes || `تحصيل على الطلب رقم ${ord.requestNumber || ord.id}`,
             },
             actor,
             idempotencyKey ? `${idempotencyKey}-invpay` : ''
@@ -2818,11 +2996,11 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
             cleanOrderId,
             {
               amount: collectedAmount,
-              cashboxId: safePayload.cashboxId,
-              paymentMethod: safePayload.paymentMethod || 'cash',
-              date: safePayload.date || todayIso(),
+              cashboxId: cashboxIdInput || undefined,
+              paymentMethod,
+              date: paymentDate,
               notes: reasonText,
-              originDeviceId: safePayload.originDeviceId,
+              originDeviceId: originDeviceIdInput || undefined,
             },
             actor,
             idempotencyKey ? `${idempotencyKey}-adv` : ''
@@ -2831,9 +3009,14 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         }
       }
 
-      const prevStatus = ord.status;
+      const prevStatus = ord.status || currentStatus;
       ord.status = targetStage;
+      if (!Array.isArray(ord.items)) ord.items = [];
       if (targetStage === 'delivered' && !ord.deliveredAt) ord.deliveredAt = now;
+      if (['under_review', 'approved'].includes(targetStage)) {
+        if (!ord.reviewedBy) ord.reviewedBy = actorName;
+        if (!ord.reviewedAt) ord.reviewedAt = now;
+      }
       if (explicitDeliveryRepRequested) {
         ord.deliveryRepId = resolvedDeliveryRepId;
         ord.deliveryRepName = resolvedDeliveryRepName;
@@ -2842,16 +3025,24 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         ord.deliveryRepName = resolvedDeliveryRepName;
       }
       if (notes) ord.deliveryNotes = notes;
+      else if (isUncollectedMarker && !ord.deliveryNotes) ord.deliveryNotes = 'لم يتم التحصيل';
+
+      const linkedInvSnap = !updatedInvoice && ord.invoiceId
+        ? (db.invoices || []).find((inv) => inv.id === ord.invoiceId) || null
+        : null;
       if (updatedInvoice) {
         ord.collectedAmount = round2(updatedInvoice.paidAmount);
         ord.remainingAmount = round2(updatedInvoice.remainingAmount);
+      } else if (linkedInvSnap) {
+        ord.collectedAmount = round2(linkedInvSnap.paidAmount || 0);
+        ord.remainingAmount = round2(linkedInvSnap.remainingAmount ?? Math.max(0, Number(linkedInvSnap.grandTotal || 0) - Number(linkedInvSnap.paidAmount || 0)));
       } else {
         ord.collectedAmount = round2(Number(ord.collectedAmount || 0) + collectedAmount);
         ord.remainingAmount = Math.max(0, round2(Number(ord.totalAmount || 0) - Number(ord.advancePaidAmount || 0)));
       }
       ord.version = Number(ord.version || 1) + 1;
       ord.updatedAt = now;
-      ord.statusHistory = ord.statusHistory || [];
+      ord.statusHistory = Array.isArray(ord.statusHistory) ? ord.statusHistory : [];
       ord.statusHistory.push({
         id: generateServerId('OSH'),
         fromStatus: prevStatus,
@@ -2880,7 +3071,7 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       await recordAuditLog({
         userId: actor.id,
         userName: actorName,
-        action: `تحديث مرحلة الطلب (${out.order.requestNumber}) من ${out.oldSnapshot?.status || ''} إلى ${targetStage}`,
+        action: `تحديث مرحلة الطلب (${out.order.requestNumber || cleanOrderId}) من ${out.oldSnapshot?.status || ''} إلى ${targetStage}`,
         module: 'طلبات العملاء والمندوبين',
         recordId: cleanOrderId,
         oldValues: out.oldSnapshot || null,

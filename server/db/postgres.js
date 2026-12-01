@@ -289,8 +289,28 @@ export async function initializeSchema(customPool = null) {
       alreadyHasV3Schema = false;
     }
 
+    const execSchemaSqlFragment = async (sqlFragment) => {
+      try {
+        await currentPool.query(sqlFragment);
+      } catch (err) {
+        const msg = String(err?.message || '');
+        if (!err?.code && /plpgsql|Unkonwn language|Unknown language/i.test(msg)) {
+          // pg-mem test engine lacks PL/pgSQL DO $$ execution: earlier statements already succeeded,
+          // so run only the unexecuted tail from the first DO $$ block with DO $$ guards removed.
+          const firstDoIdx = sqlFragment.search(/DO\s+\$\$/i);
+          const remaining = firstDoIdx >= 0 ? sqlFragment.slice(firstDoIdx) : sqlFragment;
+          const stripped = remaining.replace(/DO\s+\$\$[\s\S]*?END\s*\$\$\s*;/gi, '').trim();
+          if (stripped) {
+            await currentPool.query(stripped);
+          }
+          return;
+        }
+        throw err;
+      }
+    };
+
     if (!alreadyHasV3Schema) {
-      await currentPool.query(sql);
+      await execSchemaSqlFragment(sql);
     }
 
     // Non-destructive column and v4 table upgrades for pre-existing PostgreSQL databases
@@ -446,7 +466,7 @@ export async function initializeSchema(customPool = null) {
       const v4Marker = '-- 34. الحسابات الشخصية';
       const idx = sql.indexOf(v4Marker);
       if (idx !== -1) {
-        await currentPool.query(sql.slice(idx));
+        await execSchemaSqlFragment(sql.slice(idx));
       }
     }
 
@@ -459,7 +479,7 @@ export async function initializeSchema(customPool = null) {
       const v5Marker = '-- 40. روابط الربط الذكي';
       const idx5 = sql.indexOf(v5Marker);
       if (idx5 !== -1) {
-        await currentPool.query(sql.slice(idx5));
+        await execSchemaSqlFragment(sql.slice(idx5));
       }
     }
 
@@ -472,7 +492,7 @@ export async function initializeSchema(customPool = null) {
       const v6Marker = '-- 41. الدفعات المقدمة لطلبات العملاء';
       const idx6 = sql.indexOf(v6Marker);
       if (idx6 !== -1) {
-        await currentPool.query(sql.slice(idx6));
+        await execSchemaSqlFragment(sql.slice(idx6));
       }
     }
 
@@ -485,7 +505,7 @@ export async function initializeSchema(customPool = null) {
       const v7Marker = '-- 44. سجل عمليات عهدة المندوب';
       const idx7 = sql.indexOf(v7Marker);
       if (idx7 !== -1) {
-        await currentPool.query(sql.slice(idx7));
+        await execSchemaSqlFragment(sql.slice(idx7));
       }
     }
 

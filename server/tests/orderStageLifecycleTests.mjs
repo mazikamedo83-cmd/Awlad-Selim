@@ -559,6 +559,189 @@ async function runOrderStageSuite(label) {
       assert.equal(capturedBody?.code, 'INTERNAL_ERROR');
       assert.equal(capturedBody?.error, 'حدث خطأ داخلي في الخادم');
       assert.ok(!String(capturedBody?.error).includes('customer_item_orders'), '500 response must not leak DB table names');
+
+      // PG datetime format (22007) -> 400 INVALID_INPUT (never 500)
+      errorMiddleware(Object.assign(new Error('invalid input syntax for type date'), { code: '22007' }), mockReq, mockRes, () => {});
+      assert.equal(capturedStatus, 400);
+      assert.equal(capturedBody?.code, 'INVALID_INPUT');
+
+      // PG lock conflict (55P03) -> 409 CONCURRENT_CONFLICT (never 500)
+      errorMiddleware(Object.assign(new Error('could not obtain lock'), { code: '55P03' }), mockReq, mockRes, () => {});
+      assert.equal(capturedStatus, 409);
+      assert.equal(capturedBody?.code, 'CONCURRENT_CONFLICT');
+    });
+
+    await test(`${label} | 7. Malformed JSON, invalid date/paymentMethod/orderId/notes, and canApprove collection RBAC never return 500`, async () => {
+      // Malformed JSON -> 400 INVALID_JSON (never 500)
+      const rawBadJson = await fetch(`${baseUrl}/api/orders/${siblingOrderId}/stage`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: '{"stage": "preparing",',
+      });
+      const badJsonBody = await rawBadJson.json();
+      assert.equal(rawBadJson.status, 400);
+      assert.equal(badJsonBody?.code, 'INVALID_JSON');
+
+      // Oversized orderId -> 400 INVALID_ORDER_ID
+      const longIdRes = await req(baseUrl, 'POST', `/api/orders/${'ORD-'.padEnd(70, 'X')}/stage`, {
+        token: adminToken,
+        body: { stage: 'preparing' },
+      });
+      assert.equal(longIdRes.status, 400);
+      assert.equal(longIdRes.json?.code, 'INVALID_ORDER_ID');
+
+      // canApprove-only user cannot collect money via /stage -> 403 FORBIDDEN_PAYMENT_COLLECTION
+      const approverRes = await req(baseUrl, 'POST', '/api/admin/users', {
+        token: adminToken,
+        body: {
+          fullName: 'مراجع طلبات فقط',
+          username: 'stage_approver_only',
+          password: 'ApproverPassword!55',
+          phone: '01095555555',
+          role: 'sales',
+          permissions: { canView: true, canApprove: true, canManageSales: false, canManageAccounts: false, canManageCashboxes: false },
+        },
+      });
+      assert.equal(approverRes.status, 201);
+      const approverToken = (
+        await req(baseUrl, 'POST', '/api/auth/login', {
+          body: { username: 'stage_approver_only', password: 'ApproverPassword!55' },
+        })
+      ).json.accessToken;
+
+      const approverCollectBlocked = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: approverToken,
+        body: { stage: 'preparing', collectedAmount: 50, cashboxId: cbMainId },
+      });
+      assert.equal(approverCollectBlocked.status, 403);
+      assert.equal(approverCollectBlocked.json?.code, 'FORBIDDEN_PAYMENT_COLLECTION');
+
+      // Non-string notes / idempotencyKey -> 400
+      const badNotes = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: adminToken,
+        body: { stage: 'preparing', notes: { bad: true } },
+      });
+      assert.equal(badNotes.status, 400);
+      assert.equal(badNotes.json?.code, 'INVALID_NOTES');
+
+      const badIdem = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: adminToken,
+        body: { stage: 'preparing', idempotencyKey: ['bad'] },
+      });
+      assert.equal(badIdem.status, 400);
+      assert.equal(badIdem.json?.code, 'INVALID_IDEMPOTENCY_KEY');
+
+      // Advance sibling order cleanly through Arabic stages: قيد المراجعة -> معتمد -> جاري التجهيز -> خرج مع المندوب -> تم التسليم
+      const arReview = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: approverToken,
+        body: { stage: 'قيد المراجعة' },
+      });
+      assert.equal(arReview.status, 200);
+      assert.equal(arReview.json.order.status, 'under_review');
+
+      const arApprove = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: approverToken,
+        body: { stage: 'معتمد' },
+      });
+      assert.equal(arApprove.status, 200);
+      assert.equal(arApprove.json.order.status, 'approved');
+
+      const arPrep = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: adminToken,
+        body: { stage: 'جاري التجهيز' },
+      });
+      assert.equal(arPrep.status, 200);
+      assert.equal(arPrep.json.order.status, 'preparing');
+
+      const arOut = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: rep2Token,
+        body: { stage: 'خرج مع المندوب' },
+      });
+      assert.equal(arOut.status, 200);
+      assert.equal(arOut.json.order.status, 'out_for_delivery');
+
+      const arDeliv = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: rep2Token,
+        body: { stage: 'تم التسليم' },
+      });
+      assert.equal(arDeliv.status, 200);
+      assert.equal(arDeliv.json.order.status, 'delivered');
+
+      // Contradictory لم يتم التحصيل with positive collectedAmount -> 400
+      const badUncollected = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: adminToken,
+        body: { stage: 'لم يتم التحصيل', collectedAmount: 25, cashboxId: cbMainId },
+      });
+      assert.equal(badUncollected.status, 400);
+      assert.equal(badUncollected.json?.code, 'INVALID_AMOUNT');
+
+      // Valid لم يتم التحصيل with 0 amount -> 200 (keeps delivered status & logs note without payment)
+      const okUncollected = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: rep2Token,
+        body: { stage: 'لم يتم التحصيل', notes: 'العميل طلب التأجيل لغد' },
+      });
+      assert.equal(okUncollected.status, 200);
+      assert.equal(okUncollected.json.order.status, 'delivered');
+
+      // Invalid date on collection -> 400 INVALID_DATE (never PG 22007 -> 500)
+      const badDate = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: adminToken,
+        body: { stage: 'تحصيل جزئي', collectedAmount: 50, cashboxId: cbMainId, date: '2026-02-31' },
+      });
+      assert.equal(badDate.status, 400);
+      assert.equal(badDate.json?.code, 'INVALID_DATE');
+
+      // Invalid paymentMethod -> 400 INVALID_PAYMENT_METHOD (never PG 22001 -> 500)
+      const badMethod = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: adminToken,
+        body: { stage: 'تحصيل جزئي', collectedAmount: 50, cashboxId: cbMainId, paymentMethod: 'crypto_wallet_invalid_method_too_long' },
+      });
+      assert.equal(badMethod.status, 400);
+      assert.equal(badMethod.json?.code, 'INVALID_PAYMENT_METHOD');
+
+      // Valid تحصيل جزئي (partial collection) -> 200 collected
+      const okPartial = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: adminToken,
+        body: { stage: 'تحصيل جزئي', collectedAmount: 80, cashboxId: cbMainId, paymentMethod: 'نقدي', date: '2026-11-30' },
+      });
+      assert.equal(okPartial.status, 200);
+      assert.equal(okPartial.json.order.status, 'collected');
+      assert.equal(Number(okPartial.json.order.collectedAmount), 80);
+      assert.equal(okPartial.json.order.paymentStatus, 'partial');
+    });
+
+    await test(`${label} | 8. Linked-invoice stage transition with collectedAmount=0 preserves invoice remainingAmount`, async () => {
+      const ordRes = await req(baseUrl, 'POST', '/api/orders', {
+        token: adminToken,
+        body: {
+          customerId: custId,
+          representativeId: rep1Id,
+          deliveryRepId: rep1Id,
+          items: [{ productId: prodId, unit: 'كرتونة', quantity: 1 }],
+        },
+      });
+      assert.equal(ordRes.status, 201);
+      const ord3Id = ordRes.json.order.id;
+      await req(baseUrl, 'POST', `/api/orders/${ord3Id}/approve`, { token: adminToken, body: {} });
+      const convRes = await req(baseUrl, 'POST', `/api/orders/${ord3Id}/convert-to-invoice`, {
+        token: adminToken,
+        body: { warehouseId: whMainId, cashboxId: cbMainId, status: 'confirmed', paymentType: 'cash', paidAmount: 100 },
+      });
+      assert.equal(convRes.status, 201);
+      assert.equal(Number(convRes.json.invoice.remainingAmount), 0);
+
+      // Advance invoiced order to collected with collectedAmount: 0 -> remainingAmount must remain 0
+      const stColZero = await req(baseUrl, 'POST', `/api/orders/${ord3Id}/stage`, {
+        token: adminToken,
+        body: { stage: 'collected', collectedAmount: 0 },
+      });
+      assert.equal(stColZero.status, 200);
+      assert.equal(stColZero.json.order.status, 'collected');
+      assert.equal(Number(stColZero.json.order.collectedAmount), 100);
+      assert.equal(Number(stColZero.json.order.remainingAmount), 0);
     });
   } finally {
     await new Promise((resolve) => server.close(resolve));

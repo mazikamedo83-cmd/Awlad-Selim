@@ -1329,8 +1329,45 @@ CREATE INDEX IF NOT EXISTS idx_sync_dispatch_status ON sync_dispatch_batches(rec
 -- 50. فرض التكامل العلائقي 1:1 بين المستخدمين والموظفين (Strict 1:1 Users <-> Employees DB Constraints)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_employee_id_unique ON users(employee_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_user_id_unique ON employees(user_id);
-ALTER TABLE users ADD CONSTRAINT fk_users_employee_id FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE SET NULL;
-ALTER TABLE employees ADD CONSTRAINT fk_employees_user_id FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'users'
+      AND constraint_name = 'fk_users_employee_id'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM users u
+    LEFT JOIN employees e ON e.id = u.employee_id
+    WHERE u.employee_id IS NOT NULL
+      AND e.id IS NULL
+  ) THEN
+    ALTER TABLE users ADD CONSTRAINT fk_users_employee_id FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE SET NULL;
+  END IF;
+END
+$$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'employees'
+      AND constraint_name = 'fk_employees_user_id'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM employees e
+    LEFT JOIN users u ON u.id = e.user_id
+    WHERE e.user_id IS NOT NULL
+      AND u.id IS NULL
+  ) THEN
+    ALTER TABLE employees ADD CONSTRAINT fk_employees_user_id FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+  END IF;
+END
+$$;
 
 -- 51. حالة الإرسال والاستلام لكل مستخدم (Per-User Manual Send & Receive Status Tracking)
 CREATE TABLE IF NOT EXISTS user_sync_states (
