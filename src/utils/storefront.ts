@@ -5,6 +5,7 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
   status: 'published',
   offersSectionTitle: 'عروض مخصصة عشانك',
   categoriesSectionTitle: 'الأقسام المصورة',
+  newArrivalsSectionTitle: 'المنتجات الجديدة',
   featuredSectionTitle: 'أصناف مقترحة لك',
   banners: [],
   shortcuts: [
@@ -55,7 +56,8 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
     { key: 'shortcuts', title: 'اختصاراتك', isVisible: true, sortOrder: 2 },
     { key: 'offers', title: 'عروض عشانك', isVisible: true, sortOrder: 3 },
     { key: 'categories', title: 'الأقسام المصورة', isVisible: true, sortOrder: 4 },
-    { key: 'featured', title: 'الأصناف المميزة', isVisible: true, sortOrder: 5 },
+    { key: 'new_arrivals', title: 'المنتجات الجديدة', isVisible: true, sortOrder: 5 },
+    { key: 'featured', title: 'الأصناف المميزة', isVisible: true, sortOrder: 6 },
   ],
 };
 

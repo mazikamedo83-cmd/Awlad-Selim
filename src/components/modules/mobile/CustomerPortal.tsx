@@ -144,10 +144,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const { t, dir, isRtl } = usePreferences();
   const BackArrow = isRtl ? ArrowRight : ArrowLeft;
   const customer = data.customers[0] || customerProfile || null;
-  const allowPriceView = mobileConfig.allowCustomerPriceView !== false;
+  const marketingCatalog = data.publishedMarketing;
+  const allowPriceView =
+    mobileConfig.allowCustomerPriceView !== false &&
+    marketingCatalog?.allowPriceView !== false &&
+    data.customerStatement?.allowPriceView !== false;
   const isNative = isNativeCapacitor();
   const storefront = data.publishedStorefront;
-  const marketingCatalog = data.publishedMarketing;
 
   // Search & group/category filter + marketing hierarchy drill-down
   const [searchQuery, setSearchQuery] = useState('');
@@ -1191,6 +1194,39 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   </button>
                 )}
               </div>
+
+              {selectedMarketingCollection && (
+                <div className="flex items-center gap-2.5 p-2 rounded-lg bg-[#EEF3FA]/70 dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E]">
+                  <div className="w-14 h-14 rounded-lg bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0">
+                    {selectedMarketingCollection.imageUrl ? (
+                      <img
+                        src={resolveMarketingAssetUrl(selectedMarketingCollection.imageUrl, cachedMarketingMedia)}
+                        alt={selectedMarketingCollection.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <FolderTree className="w-6 h-6 text-[#003589] dark:text-[#85B8FF]" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC] truncate">
+                      {selectedMarketingCollection.name}
+                    </h2>
+                    {selectedMarketingCollection.description && (
+                      <p className="text-[11px] text-slate-600 dark:text-[#A9BCD9] line-clamp-2">
+                        {selectedMarketingCollection.description}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold text-[#011E58] dark:text-[#85B8FF] awlad-tabular">
+                      <span>{formatLocaleNumber(filteredProducts.length)} {t('منتج', 'products')}</span>
+                      {currentSubCollections.length > 0 && (
+                        <span>· {formatLocaleNumber(currentSubCollections.length)} {t('أقسام فرعية', 'sub-sections')}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {currentSubCollections.length > 0 && (
                 <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">

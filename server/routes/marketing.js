@@ -54,7 +54,7 @@ router.use(requireAuth);
 
 const requireMarketingManager = [
   requireStaff,
-  requireAnyPermission(['canManageMarketing']),
+  requireAnyPermission('canManageMarketing'),
 ];
 
 function emitMarketingSyncBroadcast(req, pathSuffix) {

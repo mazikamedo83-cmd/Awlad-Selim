@@ -38,7 +38,8 @@ export const DEFAULT_STOREFRONT_SECTIONS = [
   { key: 'shortcuts', title: 'اختصاراتك', isVisible: true, sortOrder: 2 },
   { key: 'offers', title: 'عروض عشانك', isVisible: true, sortOrder: 3 },
   { key: 'categories', title: 'الأقسام المصورة', isVisible: true, sortOrder: 4 },
-  { key: 'featured', title: 'الأصناف المميزة', isVisible: true, sortOrder: 5 },
+  { key: 'new_arrivals', title: 'المنتجات الجديدة', isVisible: true, sortOrder: 5 },
+  { key: 'featured', title: 'الأصناف المميزة', isVisible: true, sortOrder: 6 },
 ];
 
 export const DEFAULT_STOREFRONT_SHORTCUTS = [
@@ -90,6 +91,7 @@ export function createDefaultStorefrontConfig(overrides = {}) {
     publishedBy: overrides.publishedBy || undefined,
     offersSectionTitle: 'عروض مخصصة عشانك',
     categoriesSectionTitle: 'الأقسام المصورة',
+    newArrivalsSectionTitle: 'المنتجات الجديدة',
     featuredSectionTitle: 'أصناف مقترحة لك',
     banners: [],
     shortcuts: DEFAULT_STOREFRONT_SHORTCUTS.map((s) => ({ ...s })),
@@ -253,6 +255,7 @@ export function sanitizeStorefrontConfig(raw, { statusOverride, actorName } = {}
     publishedBy: src.publishedBy || undefined,
     offersSectionTitle: String(src.offersSectionTitle || defaults.offersSectionTitle).trim() || defaults.offersSectionTitle,
     categoriesSectionTitle: String(src.categoriesSectionTitle || defaults.categoriesSectionTitle).trim() || defaults.categoriesSectionTitle,
+    newArrivalsSectionTitle: String(src.newArrivalsSectionTitle || defaults.newArrivalsSectionTitle).trim() || defaults.newArrivalsSectionTitle,
     featuredSectionTitle: String(src.featuredSectionTitle || defaults.featuredSectionTitle).trim() || defaults.featuredSectionTitle,
     banners,
     shortcuts,

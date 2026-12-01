@@ -290,6 +290,13 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     return out;
   }, [visibleProducts, selectedUnitsByProd, storefront, marketingCatalog]);
 
+  const newArrivalsProducts = useMemo(() => {
+    const withDate = [...visibleProducts].sort((a, b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    );
+    return withDate.slice(0, 8);
+  }, [visibleProducts]);
+
   const featuredProducts = useMemo(() => {
     const idOrder = storefront.featuredProductIds || [];
     if (idOrder.length > 0) {
@@ -580,32 +587,38 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   const orderedSections = useMemo(() => {
     const base =
       Array.isArray(storefront.sections) && storefront.sections.length > 0
-        ? storefront.sections
+        ? [...storefront.sections]
         : [
             { key: 'banners', title: t('البانرات الإعلانية', 'Promotional Banners'), isVisible: true, sortOrder: 1 },
             { key: 'shortcuts', title: t('اختصاراتك', 'Your Shortcuts'), isVisible: true, sortOrder: 2 },
             { key: 'offers', title: t('عروض مخصصة عشانك', 'Offers For You'), isVisible: true, sortOrder: 3 },
             { key: 'categories', title: t('الأقسام المصورة', 'Categories'), isVisible: true, sortOrder: 4 },
-            { key: 'featured', title: t('أصناف مقترحة لك', 'Featured Products'), isVisible: true, sortOrder: 5 },
+            { key: 'new_arrivals', title: t('المنتجات الجديدة', 'New Arrivals'), isVisible: true, sortOrder: 5 },
+            { key: 'featured', title: t('أصناف مقترحة لك', 'Featured Products'), isVisible: true, sortOrder: 6 },
           ];
-    return [...base].filter((s) => s.isVisible !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
-  }, [storefront.sections, t]);
+    if (!base.some((s) => s.key === 'new_arrivals')) {
+      const feat = base.find((s) => s.key === 'featured');
+      const orderVal = feat ? (feat.sortOrder || 6) - 0.5 : base.length + 1;
+      base.push({
+        key: 'new_arrivals',
+        title: storefront.newArrivalsSectionTitle || t('المنتجات الجديدة', 'New Arrivals'),
+        isVisible: true,
+        sortOrder: orderVal,
+      });
+    }
+    return base.filter((s) => s.isVisible !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+  }, [storefront.sections, storefront.newArrivalsSectionTitle, t]);
 
   return (
     <div className="space-y-2">
       {orderedSections.map((sec) => {
         if (sec.key === 'banners') {
           if (activeBanners.length === 0) return null;
-          const activeBanner = activeBanners[activeBannerIdx];
-          if (!activeBanner) return null;
-          const bannerImgSrc =
-            activeBanner.imageUrl && !failedBannerIds[activeBanner.id]
-              ? resolveMarketingAssetUrl(activeBanner.imageUrl, cachedMarketingMedia)
-              : '';
 
           return (
             <section key="banners" aria-label={sec.title} className="space-y-1.5">
               <div
+                dir="ltr"
                 onTouchStart={(e) => {
                   touchStartXRef.current = e.touches[0]?.clientX ?? null;
                 }}
@@ -617,47 +630,91 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                   if (Math.abs(diff) > 35) {
                     setBannerTick((n) => n + 1);
                     setActiveBannerIdx((prev) =>
-                      diff > 0
+                      diff < 0
                         ? (prev + 1) % activeBanners.length
                         : (prev - 1 + activeBanners.length) % activeBanners.length
                     );
                   }
                 }}
-                onClick={() =>
-                  handleNavigationTarget(
-                    activeBanner.targetType,
-                    activeBanner.targetId,
-                    activeBanner.offerId
-                  )
-                }
-                className="relative w-full aspect-[16/7] sm:aspect-[16/5] rounded-lg overflow-hidden border border-slate-200 dark:border-[#21375C] bg-[var(--awlad-navy-900)] cursor-pointer"
+                className="relative w-full aspect-[16/7] sm:aspect-[16/5] rounded-lg overflow-hidden border border-slate-200 dark:border-[#21375C] bg-[var(--awlad-navy-900)]"
               >
-                {bannerImgSrc ? (
-                  <img
-                    src={bannerImgSrc}
-                    alt={activeBanner.title}
-                    referrerPolicy="no-referrer"
-                    onError={() =>
-                      setFailedBannerIds((prev) => ({ ...prev, [activeBanner.id]: true }))
-                    }
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex flex-col justify-center px-4 awlad-brand-gradient text-white">
-                    <h2 className="text-base sm:text-lg font-black">{activeBanner.title}</h2>
-                    {activeBanner.subtitle && (
-                      <p className="text-[11px] text-blue-100 mt-0.5">{activeBanner.subtitle}</p>
-                    )}
-                  </div>
-                )}
+                <div
+                  className="flex w-full h-full transition-transform duration-500 ease-out"
+                  style={{ transform: `translateX(-${activeBannerIdx * 100}%)` }}
+                >
+                  {activeBanners.map((bnr) => {
+                    const bnrImg =
+                      bnr.imageUrl && !failedBannerIds[bnr.id]
+                        ? resolveMarketingAssetUrl(bnr.imageUrl, cachedMarketingMedia)
+                        : '';
+                    return (
+                      <div
+                        key={bnr.id}
+                        dir={isRtl ? 'rtl' : 'ltr'}
+                        onClick={() =>
+                          handleNavigationTarget(bnr.targetType, bnr.targetId, bnr.offerId)
+                        }
+                        className="relative w-full h-full shrink-0 cursor-pointer"
+                      >
+                        {bnrImg ? (
+                          <img
+                            src={bnrImg}
+                            alt={bnr.title}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setFailedBannerIds((prev) => ({ ...prev, [bnr.id]: true }))
+                            }
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex flex-col justify-center px-4 awlad-brand-gradient text-white">
+                            <h2 className="text-base sm:text-lg font-black">{bnr.title}</h2>
+                            {bnr.subtitle && (
+                              <p className="text-[11px] text-blue-100 mt-0.5">{bnr.subtitle}</p>
+                            )}
+                          </div>
+                        )}
 
-                {bannerImgSrc && (activeBanner.title || activeBanner.subtitle) && (
-                  <div className="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white">
-                    {activeBanner.title && <p className="text-xs sm:text-sm font-black">{activeBanner.title}</p>}
-                    {activeBanner.subtitle && (
-                      <p className="text-[10px] text-white/90 line-clamp-1">{activeBanner.subtitle}</p>
-                    )}
-                  </div>
+                        {bnrImg && (bnr.title || bnr.subtitle) && (
+                          <div className="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white">
+                            {bnr.title && <p className="text-xs sm:text-sm font-black">{bnr.title}</p>}
+                            {bnr.subtitle && (
+                              <p className="text-[10px] text-white/90 line-clamp-1">{bnr.subtitle}</p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {activeBanners.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setBannerTick((n) => n + 1);
+                        setActiveBannerIdx((prev) => (prev - 1 + activeBanners.length) % activeBanners.length);
+                      }}
+                      aria-label={t('البانر السابق', 'Previous banner')}
+                      className="absolute left-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setBannerTick((n) => n + 1);
+                        setActiveBannerIdx((prev) => (prev + 1) % activeBanners.length);
+                      }}
+                      aria-label={t('البانر التالي', 'Next banner')}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </>
                 )}
               </div>
 
@@ -818,6 +875,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                   const colImg = col.imageUrl
                     ? resolveMarketingAssetUrl(col.imageUrl, cachedMarketingMedia)
                     : '';
+                  const countVal = (col.recursiveProductIds || col.directProductIds || col.productIds || []).length;
                   return (
                     <button
                       key={`col-${col.id}`}
@@ -829,9 +887,9 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                           onNavigateTab('categories');
                         }
                       }}
-                      className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] p-1.5 flex flex-col items-center justify-between gap-1 text-center cursor-pointer transition-colors"
+                      className="relative bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] p-1.5 flex flex-col items-center justify-between gap-1 text-center cursor-pointer transition-colors"
                     >
-                      <div className="w-full aspect-square rounded-md bg-slate-50 dark:bg-[#132544] overflow-hidden flex items-center justify-center">
+                      <div className="relative w-full aspect-square rounded-md bg-slate-50 dark:bg-[#132544] overflow-hidden flex items-center justify-center">
                         {colImg ? (
                           <img
                             src={colImg}
@@ -842,6 +900,11 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                           />
                         ) : (
                           <LayoutGrid className="w-5 h-5 text-[var(--awlad-royal-700)]/70 dark:text-[#85B8FF]" />
+                        )}
+                        {countVal > 0 && (
+                          <span className="absolute bottom-1 end-1 px-1 py-0.5 rounded bg-black/65 text-white text-[9px] font-black leading-none awlad-tabular">
+                            {formatLocaleNumber(countVal)}
+                          </span>
                         )}
                       </div>
                       <span className="text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight">
@@ -878,6 +941,37 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                       </span>
                     </button>
                   ))}
+              </div>
+            </section>
+          );
+        }
+
+        if (sec.key === 'new_arrivals') {
+          if (newArrivalsProducts.length === 0) return null;
+          return (
+            <section key="new_arrivals" aria-label={t('المنتجات الجديدة', 'New Arrivals')} className="space-y-1.5">
+              <div className="flex items-center justify-between px-0.5">
+                <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" />
+                  <span>
+                    {storefront.newArrivalsSectionTitle
+                      ? t(storefront.newArrivalsSectionTitle)
+                      : sec.title
+                      ? t(sec.title)
+                      : t('المنتجات الجديدة', 'New Arrivals')}
+                  </span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('categories')}
+                  className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
+                >
+                  <span>{t('عرض الكل', 'View all')}</span>
+                  <NavChevron className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+                {newArrivalsProducts.map((p) => renderProductCard(p))}
               </div>
             </section>
           );

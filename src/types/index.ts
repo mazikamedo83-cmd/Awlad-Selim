@@ -1003,7 +1003,7 @@ export interface StorefrontDisplayCategory {
 }
 
 export interface StorefrontSectionConfig {
-  key: 'banners' | 'shortcuts' | 'offers' | 'categories' | 'featured' | string;
+  key: 'banners' | 'shortcuts' | 'offers' | 'categories' | 'new_arrivals' | 'featured' | string;
   title: string;
   isVisible: boolean;
   sortOrder: number;
@@ -1018,6 +1018,7 @@ export interface StorefrontConfig {
   publishedBy?: string;
   offersSectionTitle?: string;
   categoriesSectionTitle?: string;
+  newArrivalsSectionTitle?: string;
   featuredSectionTitle?: string;
   banners: StorefrontBanner[];
   shortcuts: StorefrontShortcut[];

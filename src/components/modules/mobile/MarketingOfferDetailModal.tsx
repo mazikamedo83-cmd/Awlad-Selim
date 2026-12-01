@@ -26,6 +26,9 @@ interface MarketingOfferDetailModalProps {
   onAddToCart: (product: Product, unitName?: string, qty?: number, rect?: DOMRect | null) => void;
   onOpenCollection?: (collectionId: string) => void;
   onClose: () => void;
+  isAdminPreview?: boolean;
+  isDraftOffer?: boolean;
+  onPublishNow?: () => void;
 }
 
 export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps> = ({
@@ -39,6 +42,9 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
   onAddToCart,
   onOpenCollection,
   onClose,
+  isAdminPreview = false,
+  isDraftOffer = false,
+  onPublishNow,
 }) => {
   const { t, isRtl } = usePreferences();
   const [activeImageIdx, setActiveImageIdx] = useState(0);
@@ -80,6 +86,26 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Admin Pre-Publish Banner */}
+        {isAdminPreview && (
+          <div className="px-3.5 py-2 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-black text-amber-900 dark:text-amber-200">
+              {isDraftOffer
+                ? t('معاينة العرض قبل النشر (مسودة — غير ظاهر للعملاء بعد)', 'Pre-Publish Preview (Draft — Not Visible Yet)')
+                : t('معاينة العرض كما يظهر للعملاء على الموبايل', 'Customer Mobile Preview')}
+            </span>
+            {isDraftOffer && onPublishNow && (
+              <button
+                type="button"
+                onClick={onPublishNow}
+                className="h-7 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
+              >
+                {t('نشر ومزامنة العرض الآن', 'Publish & Sync Now')}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Body */}
         <div className="p-3 space-y-3 overflow-y-auto flex-1">
@@ -268,15 +294,22 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
 
                       <button
                         type="button"
-                        disabled={!available}
+                        disabled={!available || isAdminPreview}
                         onClick={(e) => {
+                          if (isAdminPreview) return;
                           const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                           onAddToCart(prod, unitName, 1, rect);
                         }}
                         className="h-9 px-2.5 rounded-md bg-[#003589] hover:bg-[#011E58] disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
                       >
                         <ShoppingCart className="w-3.5 h-3.5" />
-                        <span>{available ? t('أضف للسلة', 'Add') : t('نفد', 'Out')}</span>
+                        <span>
+                          {isAdminPreview
+                            ? t('زر الطلب للعميل', 'Customer CTA')
+                            : available
+                            ? t('أضف للسلة', 'Add')
+                            : t('نفد', 'Out')}
+                        </span>
                       </button>
                     </div>
                   );

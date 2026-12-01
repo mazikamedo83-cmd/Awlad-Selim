@@ -3469,7 +3469,7 @@ async function runSuiteB_PostgresPgMem() {
         headers: { 'Idempotency-Key': 'pg-idem-cp-36' },
         body: { amount: 15, cashboxId: cb1, paymentMethod: 'cash' },
       });
-      assert.equal(cpPg1.status, 200);
+      assert.equal(cpPg1.status, 200, JSON.stringify(cpPg1.json));
       const cpPg2 = await req(baseUrlPg, 'POST', `/api/customers/${cust.id}/payment`, {
         token: pgAdminToken,
         headers: { 'Idempotency-Key': 'pg-idem-cp-36' },
@@ -3805,7 +3805,7 @@ async function runSuiteB_PostgresPgMem() {
           items: [{ productId: pgProdNew.id, productName: pgProdNew.name, unit: 'قطعة', requestedQty: 100 }],
         },
       });
-      assert.equal(dispPg.status, 201);
+      assert.equal(dispPg.status, 201, JSON.stringify(dispPg.json));
       assert.equal(dispPg.json.request.status, 'executed');
 
       // Main deducted 200 -> 100 immediately, van STILL 0 until 'received'
@@ -3988,13 +3988,11 @@ async function runSuiteB_PostgresPgMem() {
       );
       assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgRepToken, body: { stage: 'out_for_delivery' } })).status, 200);
       assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgRepToken, body: { stage: 'delivered' } })).status, 200);
-      assert.equal(
-        (await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, {
-          token: pgRepToken,
-          body: { stage: 'collected', collectedAmount: 25, cashboxId: cb1, paymentMethod: 'cash' },
-        })).status,
-        200
-      );
+      const collectPgRes = await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, {
+        token: pgRepToken,
+        body: { stage: 'collected', collectedAmount: 25, cashboxId: cb1, paymentMethod: 'cash' },
+      });
+      assert.equal(collectPgRes.status, 200, JSON.stringify(collectPgRes.json));
       assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgAdminToken, body: { stage: 'closed' } })).status, 200);
 
       const finalPgOrd = (await req(baseUrlPg, 'GET', `/api/orders/${ordId}`, { token: pgAdminToken })).json.order;

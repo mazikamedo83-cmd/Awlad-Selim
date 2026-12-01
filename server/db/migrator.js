@@ -1743,6 +1743,10 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
         const maxStockCountSeq = extractMaxSuffix(stockCounts, 'countNumber', /^CNT-(\d+)$/i);
         const maxStockTransferSeq = extractMaxSuffix(stockTransferRequests, 'transferNumber', /^STR-(\d+)$/i);
         const maxCashOpSeq = extractMaxSuffix(financialTransactions, 'transactionNumber', /^COP-(\d+)$/i);
+        const maxFinTxSeq = extractMaxSuffix(financialTransactions, 'transactionNumber', /^(?:TRX|REC)-(\d+)$/i);
+        const maxRepTransferSeq = extractMaxSuffix(repTransfers, 'transferNumber', /-(\d+)$/i);
+        const maxRepItemTransferSeq = extractMaxSuffix(repItemTransfers, 'requestNumber', /-(\d+)$/i);
+        const maxStockMoveSeq = extractMaxSuffix(stockMovements, 'movementNumber', /-(\d+)$/i);
         const maxOrderAdvSeq = extractMaxSuffix(orderAdvancePayments, 'paymentNumber', /^ADV-(\d+)$/i);
         const maxRepCustodyOpSeq = extractMaxSuffix(sourceData.repCustodyOperations || [], 'operationNumber', /-(\d+)$/i);
         const maxDispatchBatchSeq = extractMaxSuffix(sourceData.syncDispatchBatches || [], 'batchNumber', /-(\d+)$/i);
@@ -1756,10 +1760,14 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
           ['seq_quote_no', maxQuoteSeq],
           ['seq_sales_return_no', maxSalesRetSeq],
           ['seq_purchase_return_no', maxPurRetSeq],
+          ['seq_stock_movement_no', maxStockMoveSeq],
           ['seq_owner_tx_no', maxOwnerTxSeq],
           ['seq_stock_count_no', maxStockCountSeq],
           ['seq_stock_transfer_no', maxStockTransferSeq],
           ['seq_cash_op_no', maxCashOpSeq],
+          ['seq_fin_tx_no', maxFinTxSeq],
+          ['seq_rep_transfer_no', maxRepTransferSeq],
+          ['seq_rep_item_transfer_no', maxRepItemTransferSeq],
           ['seq_order_advance_no', maxOrderAdvSeq],
           ['seq_rep_custody_op_no', maxRepCustodyOpSeq],
           ['seq_sync_dispatch_no', maxDispatchBatchSeq],
