@@ -3005,7 +3005,7 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         const nextDeliveryNotes = notes || (isUncollectedMarker ? 'لم يتم التحصيل' : (freshOrd.delivery_notes || ''));
         const nextReviewedBy =
           ['under_review', 'approved'].includes(targetStage)
-            ? (freshOrd.reviewed_by || actorName)
+            ? (freshOrd.reviewed_by || actorName.slice(0, 64))
             : freshOrd.reviewed_by || null;
         const nextReviewedByUserId =
           ['under_review', 'approved'].includes(targetStage)

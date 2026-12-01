@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   deriveCustomerPriceHistoryFromLocalData,
   mergeServerAndLocalPendingPriceHistory,
@@ -275,8 +276,8 @@ test('Client-3: Full 100% return removes invoice line & Selecting price leaves s
 });
 
 test('Client-4: All sales UI modules wire CustomerLastPricesBar with exact empty state and zero duplicate copy', () => {
-  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
-  const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
   const bar = read('src/components/common/CustomerLastPricesBar.tsx');
   const modal = read('src/components/modules/sales/NewSaleInvoiceModal.tsx');
   const rep = read('src/components/modules/mobile/RepPortal.tsx');
