@@ -170,6 +170,7 @@ export const StockCountView: React.FC = () => {
   };
 
   const handleSaveDraft = async (andSubmit: boolean) => {
+    if (isSaving) return;
     setModalError(null);
     if (!selectedWhId || draftLines.length === 0) {
       setModalError(t('يجب اختيار المستودع وتوفر صنف واحد على الأقل.', 'Please select a warehouse and ensure at least one product exists.'));
@@ -234,6 +235,7 @@ export const StockCountView: React.FC = () => {
   };
 
   const handleSubmitDraftFromReview = async (id: string) => {
+    if (isProcessingReview) return;
     setIsProcessingReview(true);
     const res = await submitStockCount(id);
     setIsProcessingReview(false);
@@ -249,7 +251,7 @@ export const StockCountView: React.FC = () => {
   };
 
   const handleApproveReview = async (forceReconcile = false) => {
-    if (!reviewCount) return;
+    if (!reviewCount || isProcessingReview) return;
     setReviewError(null);
     setIsProcessingReview(true);
     const res = await approveStockCount(reviewCount.id, {
@@ -278,7 +280,7 @@ export const StockCountView: React.FC = () => {
   };
 
   const handleRejectReview = async () => {
-    if (!reviewCount) return;
+    if (!reviewCount || isProcessingReview) return;
     if (!rejectReason.trim()) {
       setReviewError(t('يرجى إدخال سبب رفض الجرد.', 'Please enter a rejection reason.'));
       return;
@@ -358,15 +360,25 @@ export const StockCountView: React.FC = () => {
     setPrintData({
       title: `${t('محضر جرد وتسوية مخزن', 'Stock Count & Reconciliation Sheet')} (${c.countNumber})`,
       docNumber: c.countNumber,
-      docType: t('كشف حساب', 'Stock Count Sheet'),
+      docType: t('محضر جرد مخزني', 'Stock Count Sheet'),
       date: c.date,
+      isDraft: c.status !== 'approved',
       partyName: `${t('القائم بالجرد:', 'Counted by:')} ${c.counterName}`,
       warehouseName: t(c.warehouseName),
+      tableHeaders: [
+        t('م', '#'),
+        t('الصنف والحالة', 'Product & Status'),
+        t('الوحدة', 'Unit'),
+        t('الجرد الفعلي', 'Actual'),
+        t('الرصيد الدفتري', 'Book Stock'),
+        t('التصنيف', 'Variance Type'),
+        t('الفرق', 'Variance'),
+      ],
       items: c.items.map((it) => ({
-        name: `${it.productName} (${t('دفتري:', 'Book:')} ${fmt(it.systemQty)} / ${t('فعلي:', 'Actual:')} ${fmt(it.actualQty)})`,
+        name: `${it.productName}${it.reason ? ` (${it.reason})` : ''}`,
         unit: t(it.unit),
         quantity: it.actualQty,
-        price: 0,
+        price: it.systemQty,
         total: it.varianceQty,
       })),
       grandTotal: varianceItemsCount,
@@ -589,6 +601,14 @@ export const StockCountView: React.FC = () => {
                     <Edit className="w-4 h-4" />
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => handlePrintSession(c)}
+                  className="p-1.5 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  title={t('طباعة محضر الجرد', 'Print Stock Count')}
+                >
+                  <Printer className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => handleExportSessionExcel(c)}

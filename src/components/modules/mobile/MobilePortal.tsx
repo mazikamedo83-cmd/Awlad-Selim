@@ -826,6 +826,7 @@ export const MobilePortal: React.FC = () => {
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
+                    if (isSavingPwd) return;
                     setPwdFeedback(null);
                     if (newPwd.length < 4) {
                       setPwdFeedback({ type: 'error', text: t('كلمة المرور يجب أن تكون 4 أحرف على الأقل.', 'Password must be at least 4 characters.') });

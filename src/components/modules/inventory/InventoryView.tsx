@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Boxes, Plus, ArrowLeftRight,
-  Trash2, Edit, Download,
+  Trash2, Edit, Download, Printer,
   Tag, Ruler, Warehouse as WarehouseIcon, History, Package, Power, Layers,
   Upload, Camera, X, Eye
 } from 'lucide-react';
@@ -27,6 +27,7 @@ import {
   resolveGroupCategoryCascade,
 } from '../../common/LinkedGroupCategoryFilter';
 import { exportToExcel } from '../../common/ExcelExporter';
+import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { StockCountView } from './StockCountView';
 import { StockTransfersView } from './StockTransfersView';
 
@@ -67,6 +68,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   const [isSubmittingAdjust, setIsSubmittingAdjust] = useState(false);
   const [isSubmittingDamage, setIsSubmittingDamage] = useState(false);
   const [isSavingWh, setIsSavingWh] = useState(false);
+  const [isAddingGroup, setIsAddingGroup] = useState(false);
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [printData, setPrintData] = useState<PrintData | null>(null);
 
   // Warehouses Management & Confirm Dialog State
   const [isWarehouseModalOpen, setIsWarehouseModalOpen] = useState(false);
@@ -514,8 +518,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     }
   };
 
-  const handleExecuteTransfer = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitTransfer = async (printAfter: boolean) => {
     if (isSubmittingTransfer) return;
     setTransferModalError(null);
     if (!transferProdId) {
@@ -537,18 +540,46 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       if (!res.success) {
         setTransferModalError(res.error ? t(res.error) : t('فشل التحويل المخزني', 'Stock transfer failed'));
       } else {
+        const prod = products.find((p) => p.id === transferProdId);
+        const fromWh = warehouses.find((w) => w.id === fromWhId);
+        const toWh = warehouses.find((w) => w.id === toWhId);
+        const noteSnapshot = transferNotes.trim();
         setIsTransferModalOpen(false);
         setTransferQty('');
         setTransferNotes('');
         setStatusBanner({ type: 'success', text: t('تم تنفيذ التحويل المخزني بنجاح.', 'Stock transfer executed successfully.') });
+        if (printAfter && prod) {
+          setPrintData({
+            title: t('إيصال تحويل مخزني بين المستودعات', 'Inter-Warehouse Stock Transfer Voucher'),
+            docNumber: `TRF-${Date.now().toString().slice(-6)}`,
+            docType: t('سند تحويل مخزني', 'Stock Transfer Voucher'),
+            date: new Date().toISOString().split('T')[0],
+            partyName: `${fromWh ? t(fromWh.name) : ''} ${isRtl ? '←' : '→'} ${toWh ? t(toWh.name) : ''}`,
+            warehouseName: fromWh ? t(fromWh.name) : '',
+            tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية المحولة', 'Transferred Qty'), t('سعر التكلفة', 'Cost'), t('ملاحظة', 'Note'), t('الإجمالي', 'Qty')],
+            items: [{
+              name: prod.name,
+              unit: t(prod.baseUnit),
+              quantity: qtyVal,
+              price: Number(prod.purchasePrice || 0),
+              total: qtyVal,
+            }],
+            grandTotal: qtyVal,
+            notes: noteSnapshot || undefined,
+          });
+        }
       }
     } finally {
       setIsSubmittingTransfer(false);
     }
   };
 
-  const handleExecuteAdjust = async (e: React.FormEvent) => {
+  const handleExecuteTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
+    await submitTransfer(false);
+  };
+
+  const submitAdjust = async (printAfter: boolean) => {
     if (isSubmittingAdjust) return;
     setAdjustModalError(null);
     if (!adjustProdId) {
@@ -565,11 +596,36 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     }
     setIsSubmittingAdjust(true);
     try {
-      await adjustStock(adjustProdId, adjustWhId, Number(adjustNewQty), adjustReason.trim());
+      const nextQtyVal = Number(adjustNewQty);
+      const reasonSnapshot = adjustReason.trim();
+      const prod = products.find((p) => p.id === adjustProdId);
+      const wh = warehouses.find((w) => w.id === adjustWhId);
+      const prevQty = Number(prod?.stockPerWarehouse?.[adjustWhId] || 0);
+      await adjustStock(adjustProdId, adjustWhId, nextQtyVal, reasonSnapshot);
       setIsAdjustModalOpen(false);
       setAdjustNewQty('');
       setAdjustReason('');
       setStatusBanner({ type: 'success', text: t('تم اعتماد التسوية الجردية للمخزون بنجاح.', 'Stock adjustment approved successfully.') });
+      if (printAfter && prod) {
+        setPrintData({
+          title: t('إذن تسوية جردية للمخزون', 'Stock Adjustment Voucher'),
+          docNumber: `ADJ-${Date.now().toString().slice(-6)}`,
+          docType: t('سند تسوية مخزنية', 'Stock Adjustment'),
+          date: new Date().toISOString().split('T')[0],
+          partyName: wh ? t(wh.name) : '',
+          warehouseName: wh ? t(wh.name) : '',
+          tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الرصيد الجديد', 'New Stock'), t('الرصيد السابق', 'Previous Stock'), t('السبب', 'Reason'), t('الفرق', 'Variance')],
+          items: [{
+            name: prod.name,
+            unit: t(prod.baseUnit),
+            quantity: nextQtyVal,
+            price: prevQty,
+            total: Number((nextQtyVal - prevQty).toFixed(4)),
+          }],
+          grandTotal: nextQtyVal,
+          notes: reasonSnapshot || undefined,
+        });
+      }
     } catch (err: any) {
       setAdjustModalError(err?.message ? t(err.message) : t('تعذر اعتماد التسوية الجردية', 'Unable to approve stock adjustment'));
     } finally {
@@ -577,8 +633,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     }
   };
 
-  const handleExecuteDamage = async (e: React.FormEvent) => {
+  const handleExecuteAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
+    await submitAdjust(false);
+  };
+
+  const submitDamage = async (printAfter: boolean) => {
     if (isSubmittingDamage) return;
     setDamageModalError(null);
     if (!damageProdId) {
@@ -596,16 +656,44 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     }
     setIsSubmittingDamage(true);
     try {
-      await recordDamagedStock(damageProdId, damageWhId, qtyVal, damageReason.trim());
+      const reasonSnapshot = damageReason.trim();
+      const prod = products.find((p) => p.id === damageProdId);
+      const wh = warehouses.find((w) => w.id === damageWhId);
+      await recordDamagedStock(damageProdId, damageWhId, qtyVal, reasonSnapshot);
       setIsDamageModalOpen(false);
       setDamageQty('');
       setDamageReason('');
       setStatusBanner({ type: 'success', text: t('تم تسجيل وخصم التالف من المخزون بنجاح.', 'Damaged goods recorded and deducted successfully.') });
+      if (printAfter && prod) {
+        const unitCost = Number(prod.purchasePrice || 0);
+        setPrintData({
+          title: t('محضر إثبات وخصم بضاعة تالفة', 'Damaged Goods Deduction Voucher'),
+          docNumber: `DMG-${Date.now().toString().slice(-6)}`,
+          docType: t('محضر تالف', 'Damaged Stock Voucher'),
+          date: new Date().toISOString().split('T')[0],
+          partyName: wh ? t(wh.name) : '',
+          warehouseName: wh ? t(wh.name) : '',
+          items: [{
+            name: prod.name,
+            unit: t(prod.baseUnit),
+            quantity: qtyVal,
+            price: unitCost,
+            total: qtyVal * unitCost,
+          }],
+          grandTotal: qtyVal * unitCost,
+          notes: reasonSnapshot || undefined,
+        });
+      }
     } catch (err: any) {
       setDamageModalError(err?.message ? t(err.message) : t('تعذر تسجيل البضاعة التالفة', 'Unable to record damaged goods'));
     } finally {
       setIsSubmittingDamage(false);
     }
+  };
+
+  const handleExecuteDamage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitDamage(false);
   };
 
   const handleExportExcel = () => {
@@ -641,6 +729,60 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       ];
     });
     exportToExcel(`${t('مخزون_أولاد_سليم', 'Awlad_Selim_Inventory')}_${new Date().toISOString().split('T')[0]}`, headers, rows);
+  };
+
+  const handlePrintProductsList = () => {
+    const activeWhObj = warehouseFilter === 'all' ? null : warehouses.find((w) => w.id === warehouseFilter);
+    let totalCost = 0;
+    const rows = filteredProducts.map((p) => {
+      const qty =
+        warehouseFilter === 'all'
+          ? Object.values(p.stockPerWarehouse || {}).reduce((a, b) => a + b, 0)
+          : Number(p.stockPerWarehouse?.[warehouseFilter] || 0);
+      const val = qty * Number(p.purchasePrice || 0);
+      totalCost += val;
+      return {
+        name: `${p.code ? `${p.code} - ` : ''}${p.name}`,
+        unit: t(p.baseUnit),
+        quantity: qty,
+        price: Number(p.sellingPrice || 0),
+        total: val,
+      };
+    });
+    setPrintData({
+      title: t('تقرير قائمة الأصناف وأرصدة المخازن', 'Products & Warehouse Stock Report'),
+      docNumber: `INV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`,
+      docType: t('تقرير أرصدة مخزنية', 'Inventory Stock Report'),
+      date: new Date().toISOString().split('T')[0],
+      partyName: activeWhObj ? t(activeWhObj.name) : t('كل المستودعات', 'All Warehouses'),
+      warehouseName: activeWhObj ? t(activeWhObj.name) : t('كل المستودعات', 'All Warehouses'),
+      tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الرصيد', 'Stock'), t('سعر البيع', 'Sell Price'), t('ملاحظة', '-'), t('قيمة التكلفة', 'Cost Value')],
+      items: rows,
+      grandTotal: totalCost,
+      notes: `${t('عدد الأصناف:', 'Items count:')} ${fmt(rows.length)}`,
+    });
+  };
+
+  const handlePrintProductCard = (prod: Product) => {
+    const whRows = warehouses.map((w) => ({
+      name: `${t(w.name)} (${w.code})`,
+      unit: t(prod.baseUnit),
+      quantity: Number(prod.stockPerWarehouse?.[w.id] || 0),
+      price: Number(prod.sellingPrice || 0),
+      total: Number(prod.stockPerWarehouse?.[w.id] || 0) * Number(prod.purchasePrice || 0),
+    }));
+    const totalQty = whRows.reduce((s, r) => s + r.quantity, 0);
+    setPrintData({
+      title: `${t('بطاقة صنف وأرصدته بالمستودعات', 'Product Card & Warehouse Stock')} (${prod.name})`,
+      docNumber: prod.code || prod.id,
+      docType: t('بطاقة صنف', 'Product Card'),
+      date: new Date().toISOString().split('T')[0],
+      partyName: `${prod.name}${prod.groupName ? ` · ${prod.groupName}` : ''}${prod.category ? ` / ${t(prod.category)}` : ''}`,
+      tableHeaders: [t('م', '#'), t('المستودع', 'Warehouse'), t('الوحدة', 'Unit'), t('الرصيد المتاح', 'Available Qty'), t('سعر البيع', 'Selling Price'), t('حد الطلب', '-'), t('القيمة (تكلفة)', 'Cost Value')],
+      items: whRows,
+      grandTotal: totalQty * Number(prod.purchasePrice || 0),
+      notes: `${t('إجمالي الكمية بكل المستودعات:', 'Total Stock All Warehouses:')} ${fmt(totalQty)} ${t(prod.baseUnit)} | ${t('حد الطلب الأدنى:', 'Min Level:')} ${fmt(prod.minStockLevel)}${prod.notes ? ` | ${prod.notes}` : ''}`,
+    });
   };
 
   if (initialTab === 'stock-counts') {
@@ -988,7 +1130,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             <div className="flex justify-end gap-2 pt-2.5 border-t">
               <button type="button" onClick={() => setIsWarehouseModalOpen(false)} className="px-3.5 py-1.5 border rounded-lg font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
               <button type="submit" disabled={isSavingWh} className="h-8 px-4 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50">
-                {isSavingWh ? t('جاري الحفظ...', 'Saving...') : t('حفظ المستودع', 'Save Warehouse')}
+                {isSavingWh ? t('جاري الحفظ...', 'Saving...') : editingWarehouse ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
               </button>
             </div>
           </form>
@@ -1050,36 +1192,64 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               {t('تتبع كل حركة دخول وخروج وتحويل وتسوية وجرد وتلف للأصناف عبر جميع المستودعات', 'Track every stock in/out, transfer, adjustment, count, and damage across all warehouses')} ({fmt(filteredMovements.length)} {t('حركة', 'movements')})
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              const headers = [
-                t('التاريخ', 'Date'),
-                t('نوع الحركة', 'Movement Type'),
-                t('الصنف', 'Item'),
-                t('المستودع', 'Warehouse'),
-                t('الكمية', 'Quantity'),
-                t('رقم المرجع', 'Ref. No.'),
-                t('ملاحظات', 'Notes'),
-                t('بواسطة', 'By'),
-              ];
-              const rows = filteredMovements.map((m) => [
-                m.date,
-                MOVEMENT_LABELS[m.type]?.label || m.type,
-                m.productName,
-                m.warehouseName ? t(m.warehouseName) : '',
-                m.quantity,
-                m.referenceNumber || '-',
-                m.notes || '-',
-                m.createdBy,
-              ]);
-              exportToExcel(`${t('سجل_حركات_المخازن', 'Stock_Movements_Log')}_${new Date().toISOString().split('T')[0]}`, headers, rows);
-            }}
-            className="flex items-center gap-1.5 h-8 px-2.5 border border-slate-300 rounded-md text-xs font-bold hover:bg-slate-50 text-slate-700 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-[#003589]" />
-            <span>{t('تصدير Excel', 'Export Excel')}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setPrintData({
+                  title: t('سجل حركات المخازن التفصيلي', 'Detailed Stock Movements Log'),
+                  docNumber: `MOV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`,
+                  docType: t('سجل حركات مخازن', 'Stock Movements Log'),
+                  date: new Date().toISOString().split('T')[0],
+                  partyName: movementWhFilter === 'all' ? t('كل المستودعات', 'All Warehouses') : t(warehouses.find((w) => w.id === movementWhFilter)?.name || ''),
+                  tableHeaders: [t('م', '#'), t('الصنف والبيان', 'Product & Type'), t('المستودع', 'Warehouse'), t('الكمية', 'Quantity'), t('السعر', 'Rate'), t('المرجع', '-'), t('الإجمالي', 'Qty')],
+                  items: filteredMovements.slice(0, 200).map((m) => ({
+                    name: `${m.productName} [${MOVEMENT_LABELS[m.type]?.label || m.type}] (${m.date})`,
+                    unit: m.warehouseName ? t(m.warehouseName) : '-',
+                    quantity: Number(m.quantity || 0),
+                    price: 0,
+                    total: Number(m.quantity || 0),
+                  })),
+                  grandTotal: filteredMovements.slice(0, 200).reduce((s, m) => s + Number(m.quantity || 0), 0),
+                  notes: filteredMovements.length > 200 ? t('يعرض أحدث 200 حركة في المعاينة السريعة', 'Showing latest 200 movements in print preview') : undefined,
+                });
+              }}
+              className="flex items-center gap-1.5 h-8 px-2.5 bg-[#EEF3FA] border border-[#DCE6F5] rounded-md text-xs font-bold hover:bg-[#DCE6F5] text-[#011E58] cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 text-[#003589]" />
+              <span>{t('طباعة السجل', 'Print Log')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const headers = [
+                  t('التاريخ', 'Date'),
+                  t('نوع الحركة', 'Movement Type'),
+                  t('الصنف', 'Item'),
+                  t('المستودع', 'Warehouse'),
+                  t('الكمية', 'Quantity'),
+                  t('رقم المرجع', 'Ref. No.'),
+                  t('ملاحظات', 'Notes'),
+                  t('بواسطة', 'By'),
+                ];
+                const rows = filteredMovements.map((m) => [
+                  m.date,
+                  MOVEMENT_LABELS[m.type]?.label || m.type,
+                  m.productName,
+                  m.warehouseName ? t(m.warehouseName) : '',
+                  m.quantity,
+                  m.referenceNumber || '-',
+                  m.notes || '-',
+                  m.createdBy,
+                ]);
+                exportToExcel(`${t('سجل_حركات_المخازن', 'Stock_Movements_Log')}_${new Date().toISOString().split('T')[0]}`, headers, rows);
+              }}
+              className="flex items-center gap-1.5 h-8 px-2.5 border border-slate-300 rounded-md text-xs font-bold hover:bg-slate-50 text-slate-700 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[#003589]" />
+              <span>{t('تصدير Excel', 'Export Excel')}</span>
+            </button>
+          </div>
         </div>
 
         <UnifiedDataTable
@@ -1199,26 +1369,32 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             },
           ]}
         />
+        <PrintDocumentModal isOpen={!!printData} onClose={() => setPrintData(null)} data={printData} />
       </div>
     );
   }
 
   const handleAddGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newGroupName.trim()) return;
-    const res = await addProductGroup(newGroupName.trim(), newGroupDesc.trim());
-    if (res.success) {
-      setNewGroupName('');
-      setNewGroupDesc('');
-      if (res.productGroup) {
-        setNewCategoryGroupId((prev) => prev || res.productGroup!.id);
+    if (isAddingGroup || !newGroupName.trim()) return;
+    setIsAddingGroup(true);
+    try {
+      const res = await addProductGroup(newGroupName.trim(), newGroupDesc.trim());
+      if (res.success) {
+        setNewGroupName('');
+        setNewGroupDesc('');
+        if (res.productGroup) {
+          setNewCategoryGroupId((prev) => prev || res.productGroup!.id);
+        }
+        setStatusBanner({
+          type: 'success',
+          text: `${t('تمت إضافة المجموعة', 'Group added:')} (${res.productGroup?.name})`,
+        });
+      } else {
+        setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر إضافة المجموعة', 'Unable to add group') });
       }
-      setStatusBanner({
-        type: 'success',
-        text: `${t('تمت إضافة المجموعة', 'Group added:')} (${res.productGroup?.name})`,
-      });
-    } else {
-      setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر إضافة المجموعة', 'Unable to add group') });
+    } finally {
+      setIsAddingGroup(false);
     }
   };
 
@@ -1247,19 +1423,24 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCategoryName.trim()) return;
-    const targetGroupId =
-      newCategoryGroupId || (selectedCategoryGroupFilter !== 'all' ? selectedCategoryGroupFilter : '');
-    const res = await addCategory(newCategoryName.trim(), newCategoryDesc.trim(), targetGroupId);
-    if (res.success) {
-      setNewCategoryName('');
-      setNewCategoryDesc('');
-      setStatusBanner({
-        type: 'success',
-        text: `${t('تمت إضافة التصنيف', 'Category added:')} (${res.category?.name})`,
-      });
-    } else {
-      setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر إضافة التصنيف', 'Unable to add category') });
+    if (isAddingCategory || !newCategoryName.trim()) return;
+    setIsAddingCategory(true);
+    try {
+      const targetGroupId =
+        newCategoryGroupId || (selectedCategoryGroupFilter !== 'all' ? selectedCategoryGroupFilter : '');
+      const res = await addCategory(newCategoryName.trim(), newCategoryDesc.trim(), targetGroupId);
+      if (res.success) {
+        setNewCategoryName('');
+        setNewCategoryDesc('');
+        setStatusBanner({
+          type: 'success',
+          text: `${t('تمت إضافة التصنيف', 'Category added:')} (${res.category?.name})`,
+        });
+      } else {
+        setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر إضافة التصنيف', 'Unable to add category') });
+      }
+    } finally {
+      setIsAddingCategory(false);
     }
   };
 
@@ -1290,7 +1471,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
 
   const handleConfirmRenameCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!renamingCategory || !renameTargetValue.trim()) return;
+    if (!renamingCategory || !renameTargetValue.trim() || isRenamingCat) return;
     setIsRenamingCat(true);
     const res = await renameCategoryGlobal(renamingCategory.id, renameTargetValue.trim());
     setIsRenamingCat(false);
@@ -1439,8 +1620,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2.5"
               />
             </div>
-            <button type="submit" className="h-8 px-3.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer">
-              {t('+ إضافة مجموعة جديدة', '+ Add New Group')}
+            <button type="submit" disabled={isAddingGroup} className="h-8 px-3.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50">
+              {isAddingGroup ? t('جاري الحفظ...', 'Saving...') : t('حفظ وإضافة مجموعة', 'Save New Group')}
             </button>
           </form>
 
@@ -1582,8 +1763,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2.5"
             />
           </div>
-          <button type="submit" className="h-8 px-3.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer">
-            {t('+ إضافة تصنيف جديد', '+ Add New Category')}
+          <button type="submit" disabled={isAddingCategory} className="h-8 px-3.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50">
+            {isAddingCategory ? t('جاري الحفظ...', 'Saving...') : t('حفظ وإضافة تصنيف', 'Save New Category')}
           </button>
         </form>
 
@@ -2121,6 +2302,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handlePrintProductsList}
+            className="flex items-center gap-1.5 h-8 px-2.5 bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] rounded-md text-xs font-bold hover:bg-[#DCE6F5] dark:hover:bg-[#1A3461] text-[#011E58] dark:text-[#85B8FF] cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" />
+            <span>{t('طباعة', 'Print')}</span>
+          </button>
+
           <button
             onClick={handleExportExcel}
             className="flex items-center gap-1.5 h-8 px-2.5 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] rounded-md text-xs font-bold hover:bg-slate-50 dark:hover:bg-[#1A3461] text-slate-700 dark:text-[#DCE6F5] cursor-pointer"
@@ -2952,7 +3142,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               disabled={isSavingProduct}
               className="h-8 px-4 bg-[#003589] text-white rounded-md font-bold hover:bg-[#0049B0] shadow-xs cursor-pointer disabled:opacity-50"
             >
-              {isSavingProduct ? t('جاري الحفظ...', 'Saving...') : t('حفظ المنتج', 'Save Product')}
+              {isSavingProduct ? t('جاري الحفظ...', 'Saving...') : editingProduct ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>
@@ -3060,7 +3250,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2.5 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2.5 border-t">
             <button
               type="button"
               onClick={() => setIsTransferModalOpen(false)}
@@ -3069,11 +3259,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               {t('إلغاء', 'Cancel')}
             </button>
             <button
+              type="button"
+              disabled={isSubmittingTransfer}
+              onClick={() => submitTransfer(true)}
+              className="flex items-center gap-1 h-8 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+            </button>
+            <button
               type="submit"
               disabled={isSubmittingTransfer}
               className="h-8 px-4 bg-[#003589] text-white rounded-md font-bold shadow-xs hover:bg-[#0049B0] cursor-pointer disabled:opacity-50"
             >
-              {isSubmittingTransfer ? t('جاري التحويل...', 'Transferring...') : t('تنفيذ التحويل المخزني', 'Execute Stock Transfer')}
+              {isSubmittingTransfer ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>
@@ -3174,7 +3373,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2.5 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2.5 border-t">
             <button
               type="button"
               onClick={() => setIsAdjustModalOpen(false)}
@@ -3183,11 +3382,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               {t('إلغاء', 'Cancel')}
             </button>
             <button
+              type="button"
+              disabled={isSubmittingAdjust}
+              onClick={() => submitAdjust(true)}
+              className="flex items-center gap-1 h-8 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+            </button>
+            <button
               type="submit"
               disabled={isSubmittingAdjust}
               className="h-8 px-4 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
             >
-              {isSubmittingAdjust ? t('جاري الاعتماد...', 'Approving...') : t('اعتماد التسوية الجردية', 'Approve Adjustment')}
+              {isSubmittingAdjust ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>
@@ -3280,7 +3488,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2.5 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2.5 border-t">
             <button
               type="button"
               onClick={() => setIsDamageModalOpen(false)}
@@ -3289,11 +3497,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               {t('إلغاء', 'Cancel')}
             </button>
             <button
+              type="button"
+              disabled={isSubmittingDamage}
+              onClick={() => submitDamage(true)}
+              className="flex items-center gap-1 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+            </button>
+            <button
               type="submit"
               disabled={isSubmittingDamage}
               className="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold shadow-xs cursor-pointer disabled:opacity-50"
             >
-              {isSubmittingDamage ? t('جاري التسجيل...', 'Recording...') : t('إثبات وخصم التوالف', 'Record & Deduct Damaged')}
+              {isSubmittingDamage ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>
@@ -3442,7 +3659,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
+              <button
+                type="button"
+                onClick={() => handlePrintProductCard(previewProduct)}
+                className="flex items-center gap-1 h-8 px-3 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('طباعة بطاقة الصنف', 'Print Product Card')}</span>
+              </button>
               {onOpenItemMovementReport && (
                 <button
                   type="button"
@@ -3511,6 +3736,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           </div>
         </div>
       )}
+      <PrintDocumentModal isOpen={!!printData} onClose={() => setPrintData(null)} data={printData} />
     </div>
   );
 };

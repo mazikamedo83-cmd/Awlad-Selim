@@ -89,6 +89,7 @@ export const LoginView: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [resumingUserId, setResumingUserId] = useState<string | null>(null);
   const [accountToForget, setAccountToForget] = useState<SavedDeviceAccount | null>(null);
+  const [isRemovingAccount, setIsRemovingAccount] = useState(false);
   const [isDiscovering, setIsDiscovering] = useState(false);
   const [isClaimingQr, setIsClaimingQr] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -193,6 +194,7 @@ export const LoginView: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setError(null);
     clearSessionExpiredMessage();
 
@@ -914,20 +916,26 @@ export const LoginView: React.FC = () => {
 
       <ConfirmDialog
         isOpen={Boolean(accountToForget)}
-        onClose={() => setAccountToForget(null)}
+        onClose={() => { if (!isRemovingAccount) setAccountToForget(null); }}
         onConfirm={async () => {
-          if (!accountToForget) return;
-          const res = await removeSavedAccountFromDevice(accountToForget.userId);
-          setAccountToForget(null);
-          setInfoNotice(
-            !res.serverRevoked && res.warning
-              ? t(res.warning)
-              : t(
-                  'تمت إزالة الحساب من هذا الجهاز فقط دون التأثير على حساباتك الأخرى أو بيانات السيرفر.',
-                  'Account removed from this device only without affecting other accounts or server data.'
-                )
-          );
+          if (!accountToForget || isRemovingAccount) return;
+          setIsRemovingAccount(true);
+          try {
+            const res = await removeSavedAccountFromDevice(accountToForget.userId);
+            setAccountToForget(null);
+            setInfoNotice(
+              !res.serverRevoked && res.warning
+                ? t(res.warning)
+                : t(
+                    'تمت إزالة الحساب من هذا الجهاز فقط دون التأثير على حساباتك الأخرى أو بيانات السيرفر.',
+                    'Account removed from this device only without affecting other accounts or server data.'
+                  )
+            );
+          } finally {
+            setIsRemovingAccount(false);
+          }
         }}
+        isLoading={isRemovingAccount}
         variant="danger"
         title={t('إزالة الحساب من الجهاز؟', 'Remove account from device?')}
         message={

@@ -69,6 +69,9 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     hasPermission('canReviewRepInvoices') ||
     hasPermission('canManageSales') ||
     hasPermission('canApprove');
+  const canEditSaleInvoice =
+    currentUser?.role === 'admin' ||
+    (hasPermission('canManageSales') && hasPermission('canEdit'));
 
   const [activeTab, setActiveTab] = useState<'invoices' | 'quotes'>(initialTab);
   const [isNewModalOpen, setIsNewModalOpen] = useState(initialOpenNew);
@@ -279,6 +282,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       docNumber: inv.invoiceNumber,
       docType: isQuote ? t('عرض سعر', 'Price Quote') : t('فاتورة مبيعات', 'Sales Invoice'),
       date: inv.date,
+      isDraft: !isQuote && inv.status === 'draft',
       partyName: inv.customerName ? translateSystemEntityName(inv.customerName) : undefined,
       warehouseName: inv.warehouseName ? translateSystemEntityName(inv.warehouseName) : undefined,
       representativeName: inv.representativeName,
@@ -345,7 +349,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   };
 
   const handleExecuteCancelInvoice = async (reason?: string) => {
-    if (!cancelTarget || !reason) return;
+    if (!cancelTarget || !reason || isConfirmLoading) return;
     setIsConfirmLoading(true);
     const res = await cancelInvoice(cancelTarget.id, reason);
     setIsConfirmLoading(false);
@@ -363,7 +367,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   };
 
   const handleExecuteConfirmDraft = async () => {
-    if (!confirmDraftTarget) return;
+    if (!confirmDraftTarget || isConfirmLoading) return;
     setIsConfirmLoading(true);
     const res = await confirmDraftInvoice(confirmDraftTarget.id);
     setIsConfirmLoading(false);
@@ -402,13 +406,18 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     setPaymentError(null);
   };
 
-  const handleSubmitPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!paymentModalInvoice) return;
+  const submitPayment = async (shouldPrint = false) => {
+    if (!paymentModalInvoice || isSubmittingPayment) return;
+    const amt = Number(paymentAmount || 0);
+    if (amt <= 0) {
+      setPaymentError(t('يرجى إدخال قيمة دفعة أكبر من صفر', 'Please enter a payment amount greater than zero'));
+      return;
+    }
     setPaymentError(null);
     setIsSubmittingPayment(true);
-    const res = await addInvoicePayment(paymentModalInvoice.id, {
-      amount: Number(paymentAmount || 0),
+    const targetInv = paymentModalInvoice;
+    const res = await addInvoicePayment(targetInv.id, {
+      amount: amt,
       date: paymentDate,
       paymentMethod,
       cashboxId: paymentCashboxId,
@@ -419,7 +428,40 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       setPaymentError(res.error ? t(res.error) : t('تعذر تسجيل الدفعة', 'Unable to record payment'));
     } else {
       setPaymentModalInvoice(null);
+      setActionMessage({
+        type: 'success',
+        text: isLtr
+          ? `Payment of ${fmt(amt)} ${currencyLabel} recorded for invoice (${targetInv.invoiceNumber}).`
+          : `تم حفظ دفعة بمبلغ ${fmt(amt)} ${currencyLabel} للفاتورة (${targetInv.invoiceNumber}) بنجاح.`,
+      });
+      if (shouldPrint) {
+        if (res.invoice) {
+          handlePrint(res.invoice);
+        } else {
+          const cb = cashboxes.find((c) => c.id === paymentCashboxId);
+          const cashboxLabel = cb ? `${t('الخزينة', 'Cashbox')}: ${t(cb.name)}` : '';
+          const baseNotes = paymentNotes || `${t('دفعة على فاتورة مبيعات رقم', 'Payment for sales invoice #')} ${targetInv.invoiceNumber}`;
+          setPrintData({
+            title: t('سند قبض دفعة فاتورة مبيعات', 'Sales Invoice Payment Receipt'),
+            docNumber: targetInv.invoiceNumber,
+            docType: t('سند قبض دفعة فاتورة', 'Invoice Payment Receipt'),
+            date: paymentDate,
+            partyName: targetInv.customerName ? translateSystemEntityName(targetInv.customerName) : undefined,
+            paymentType: paymentMethod === 'cash' ? t('نقدي', 'Cash') : paymentMethod === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : t('شيك', 'Cheque'),
+            grandTotal: targetInv.grandTotal,
+            paidAmount: amt,
+            remainingAmount: Math.max(0, targetInv.remainingAmount - amt),
+            notes: [cashboxLabel, baseNotes].filter(Boolean).join(' — '),
+          });
+          setIsPrintModalOpen(true);
+        }
+      }
     }
+  };
+
+  const handleSubmitPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitPayment(false);
   };
 
   // Handle Opening Edit Modal
@@ -433,16 +475,16 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     setEditError(null);
   };
 
-  const handleSubmitEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editModalInvoice) return;
+  const submitEdit = async (shouldPrint = false) => {
+    if (!editModalInvoice || isSubmittingEdit) return;
     if (!editReason.trim()) {
       setEditError(t('يرجى كتابة سبب تعديل الفاتورة لتوثيقه في سجل المراجعة.', 'Please enter a reason for editing the invoice to document it in the audit log.'));
       return;
     }
     setEditError(null);
     setIsSubmittingEdit(true);
-    const res = await editSalesInvoice(editModalInvoice.id, {
+    const targetInv = editModalInvoice;
+    const res = await editSalesInvoice(targetInv.id, {
       date: editDate,
       discountTotal: editDiscount,
       notes: editNotes,
@@ -454,7 +496,21 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       setEditError(res.error ? t(res.error) : t('تعذر تعديل الفاتورة', 'Unable to update invoice'));
     } else {
       setEditModalInvoice(null);
+      setActionMessage({
+        type: 'success',
+        text: isLtr
+          ? `Sales invoice (${targetInv.invoiceNumber}) updated successfully.`
+          : `تم حفظ تعديل فاتورة المبيعات (${targetInv.invoiceNumber}) بنجاح.`,
+      });
+      if (shouldPrint && res.invoice) {
+        handlePrint(res.invoice);
+      }
     }
+  };
+
+  const handleSubmitEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitEdit(false);
   };
 
   const handleAddQuoteItem = (prodId?: string) => {
@@ -500,8 +556,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     setQuoteQty('');
   };
 
-  const handleSubmitQuote = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitQuote = async (shouldPrint = false) => {
+    if (isSubmittingQuote) return;
     setQuoteError(null);
     if (quoteItems.length === 0) {
       setQuoteError(t('أضف صنفاً واحداً على الأقل لعرض السعر', 'Add at least one item to the price quote'));
@@ -556,11 +612,19 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
         ? `Price quote (${res.invoice?.invoiceNumber || ''}) created successfully with no impact on stock or accounts.`
         : `تم إنشاء عرض السعر (${res.invoice?.invoiceNumber || ''}) بنجاح دون أي تأثير على المخزون أو الحسابات.`,
     });
+    if (shouldPrint && res.invoice) {
+      handlePrint(res.invoice);
+    }
+  };
+
+  const handleSubmitQuote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitQuote(false);
   };
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reviewTarget) return;
+    if (!reviewTarget || isSubmittingReview) return;
     setIsSubmittingReview(true);
     const res = await markInvoiceReviewed(reviewTarget.id, reviewNotesInput.trim() || undefined);
     setIsSubmittingReview(false);
@@ -578,9 +642,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     }
   };
 
-  const handleSubmitConvertQuote = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!convertQuoteTarget) return;
+  const submitConvertQuote = async (shouldPrint = false) => {
+    if (!convertQuoteTarget || isConvertingQuote) return;
     if (!convertWarehouseId) {
       setActionMessage({ type: 'error', text: t('يرجى اختيار مستودع الصرف أولاً.', 'Please select the dispatch warehouse first.') });
       return;
@@ -591,7 +654,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       return;
     }
     setIsConvertingQuote(true);
-    const res = await convertQuoteToInvoice(convertQuoteTarget.id, {
+    const targetQuote = convertQuoteTarget;
+    const res = await convertQuoteToInvoice(targetQuote.id, {
       warehouseId: convertWarehouseId,
       cashboxId: convertCashboxId,
       paymentType: convertPaymentType,
@@ -609,9 +673,17 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     setActionMessage({
       type: 'success',
       text: isLtr
-        ? `Quote (${convertQuoteTarget.invoiceNumber}) converted to sales invoice (${res.invoice?.invoiceNumber || ''}) successfully.`
-        : `تم تحويل عرض السعر (${convertQuoteTarget.invoiceNumber}) إلى فاتورة بيع (${res.invoice?.invoiceNumber || ''}) بنجاح.`,
+        ? `Quote (${targetQuote.invoiceNumber}) converted to sales invoice (${res.invoice?.invoiceNumber || ''}) successfully.`
+        : `تم تحويل عرض السعر (${targetQuote.invoiceNumber}) إلى فاتورة بيع (${res.invoice?.invoiceNumber || ''}) بنجاح.`,
     });
+    if (shouldPrint && res.invoice) {
+      handlePrint(res.invoice);
+    }
+  };
+
+  const handleSubmitConvertQuote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitConvertQuote(false);
   };
 
   return (
@@ -989,7 +1061,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                       <DollarSign className="w-4 h-4" />
                     </button>
                   )}
-                  {inv.status === 'confirmed' && (
+                  {inv.status === 'confirmed' && canEditSaleInvoice && (
                     <button
                       type="button"
                       onClick={() => handleOpenEditModal(inv)}
@@ -1635,7 +1707,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-1.5 pt-2 border-t">
+              <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t">
                 <button
                   type="button"
                   onClick={() => setPaymentModalInvoice(null)}
@@ -1646,9 +1718,18 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingPayment || Number(paymentAmount || 0) <= 0}
-                  className="px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
+                  className="px-3 py-1 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  {isSubmittingPayment ? t('جاري الحفظ...', 'Saving...') : t('تأكيد وقبض الدفعة', 'Confirm & Collect Payment')}
+                  {isSubmittingPayment ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmittingPayment || Number(paymentAmount || 0) <= 0}
+                  onClick={() => submitPayment(true)}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('حفظ وطباعة', 'Save & Print')}</span>
                 </button>
               </div>
             </form>
@@ -1733,7 +1814,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   showPriceColumns
                   allowUnitEdit
                   allowQtyEdit
-                  allowPriceEdit
+                  allowPriceEdit={canEditSaleInvoice}
                   canDelete={editItems.length > 1}
                   canDuplicate={false}
                   canAddNew={false}
@@ -1775,12 +1856,20 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                 {editModalInvoice.customerId && editItems[editFocusedRowIndex] && (() => {
                   const focusedRow = editItems[editFocusedRowIndex];
                   const focusedProd = products.find((p) => p.id === focusedRow.productId) || null;
+                  if (!focusedProd) return null;
+                  const editCustomer = customers.find((c) => c.id === editModalInvoice.customerId) || null;
                   const activeMap =
                     editPriceHistoryState.customerId === editModalInvoice.customerId
                       ? editPriceHistoryState.map
                       : {};
+                  const raw =
+                    activeMap[focusedProd.id] ||
+                    (editPriceHistoryState.customerId !== editModalInvoice.customerId && !isLoadingEditPriceHistory
+                      ? editCustomer?.priceHistory?.[focusedProd.id]
+                      : undefined) ||
+                    [];
                   const entries = formatCustomerPriceHistoryForDisplay({
-                    entries: focusedProd ? (activeMap[focusedProd.id] || []) : [],
+                    entries: raw,
                     product: focusedProd,
                     selectedUnitName: focusedRow.unit,
                   });
@@ -1790,7 +1879,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                         entries={entries}
                         currencyLabel={currencyLabel}
                         loading={isLoadingEditPriceHistory && editPriceHistoryState.customerId !== editModalInvoice.customerId}
-                        allowSelect
+                        allowSelect={canEditSaleInvoice}
                         onSelectPrice={(unitPrice) => {
                           setEditItems((prev) =>
                             prev.map((it, idx) =>
@@ -1855,7 +1944,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                 );
               })()}
 
-              <div className="flex items-center justify-end gap-1.5 pt-2 border-t">
+              <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t">
                 <button
                   type="button"
                   onClick={() => setEditModalInvoice(null)}
@@ -1867,9 +1956,18 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   type="submit"
                   data-doc-save-btn="true"
                   disabled={isSubmittingEdit}
-                  className="px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
+                  className="px-3 py-1 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  {isSubmittingEdit ? t('جاري حفظ التعديل...', 'Saving changes...') : t('حفظ وتحديث الفاتورة', 'Save & Update Invoice')}
+                  {isSubmittingEdit ? t('جاري حفظ التعديل...', 'Saving changes...') : t('حفظ التعديلات', 'Save Changes')}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmittingEdit}
+                  onClick={() => submitEdit(true)}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('حفظ وطباعة', 'Save & Print')}</span>
                 </button>
               </div>
             </form>
@@ -1913,7 +2011,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   disabled={isSubmittingReview}
                   className="px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmittingReview ? t('جاري التأكيد...', 'Confirming...') : t('اعتماد المراجعة', 'Approve Review')}
+                  {isSubmittingReview ? t('جاري الحفظ...', 'Saving...') : t('حفظ المراجعة', 'Save Review')}
                 </button>
               </div>
             </form>
@@ -2173,7 +2271,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                 <div className="text-sm font-black text-blue-950 tabular-nums">
                   {t('الصافي المقترح:', 'Suggested Net:')} {fmt(Math.max(0, quoteItems.reduce((s, it) => s + it.total, 0) - Number(quoteDiscountTotal || 0)))} {currencyLabel}
                 </div>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   <button type="button" onClick={() => setIsNewQuoteOpen(false)} className="px-3 py-1 rounded-md border border-slate-300 font-bold cursor-pointer">
                     {t('إلغاء', 'Cancel')}
                   </button>
@@ -2181,9 +2279,18 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                     type="submit"
                     data-doc-save-btn="true"
                     disabled={isSubmittingQuote || quoteItems.length === 0}
-                    className="px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
+                    className="px-3 py-1 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-black cursor-pointer disabled:opacity-50"
                   >
-                    {isSubmittingQuote ? t('جاري الحفظ...', 'Saving...') : t('حفظ عرض السعر', 'Save Price Quote')}
+                    {isSubmittingQuote ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmittingQuote || quoteItems.length === 0}
+                    onClick={() => submitQuote(true)}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{t('حفظ وطباعة', 'Save & Print')}</span>
                   </button>
                 </div>
               </div>
@@ -2288,16 +2395,25 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   className="w-full h-8 px-2 py-1 rounded-md border border-slate-300"
                 />
               </div>
-              <div className="flex justify-end gap-1.5 pt-2 border-t">
+              <div className="flex flex-wrap justify-end gap-1.5 pt-2 border-t">
                 <button type="button" onClick={() => setConvertQuoteTarget(null)} className="px-3 py-1 rounded-md border border-slate-300 font-bold cursor-pointer">
                   {t('إلغاء', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isConvertingQuote}
-                  className="px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
+                  className="px-3 py-1 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-black cursor-pointer disabled:opacity-50"
                 >
-                  {isConvertingQuote ? t('جاري التحويل...', 'Converting...') : t('تأكيد التحويل لفاتورة بيع', 'Confirm Conversion to Sales Invoice')}
+                  {isConvertingQuote ? t('جاري التحويل...', 'Converting...') : t('حفظ وتحويل لفاتورة', 'Save & Convert')}
+                </button>
+                <button
+                  type="button"
+                  disabled={isConvertingQuote}
+                  onClick={() => submitConvertQuote(true)}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('حفظ وطباعة', 'Save & Print')}</span>
                 </button>
               </div>
             </form>

@@ -382,8 +382,8 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
     return total;
   }, [selectedInvoice, returnQuantities, returnUnitPrices]);
 
-  const handleSubmitReturn = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitReturn = async (shouldPrint = false) => {
+    if (isSubmitting) return;
     if (!selectedInvoice) {
       setError(t('يرجى اختيار الفاتورة الأصلية أولاً', 'Please select the original invoice first'));
       return;
@@ -442,6 +442,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         setIsNewModalOpen(false);
         setSelectedInvoiceId('');
         setReturnQuantities({});
+        setReason('');
         setRequestBanner({
           type: 'success',
           text: reqRes.queuedOffline
@@ -486,9 +487,24 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
       setIsNewModalOpen(false);
       setSelectedInvoiceId('');
       setReturnQuantities({});
+      setReason('');
+      setRequestBanner({
+        type: 'success',
+        text: res.queuedOffline
+          ? t('تم حفظ المرتجع محلياً للمزامنة فور عودة الاتصال.', 'Return saved locally to sync once back online.')
+          : t(`تم حفظ سند المرتجع (${res.invoiceReturn?.returnNumber || ''}) وتحديث المخزن بنجاح.`, `Return voucher (${res.invoiceReturn?.returnNumber || ''}) saved and inventory updated successfully.`),
+      });
+      if (shouldPrint && res.invoiceReturn) {
+        handlePrintReturn(res.invoiceReturn);
+      }
     } else {
       setError(res.error ? t(res.error) : t('تعذر تسجيل المرتجع', 'Unable to record return'));
     }
+  };
+
+  const handleSubmitReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitReturn(false);
   };
 
   const handlePrintReturn = (ret: InvoiceReturn) => {
@@ -865,7 +881,23 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                       </button>
                     </div>
                   ) : (
-                    <span className="text-[11px] text-slate-500 font-semibold">{r.reviewedByName || t('تمت المراجعة', 'Reviewed')}</span>
+                    <div className="flex items-center justify-center gap-1.5">
+                      <span className="text-[11px] text-slate-500 font-semibold">{r.reviewedByName || t('تمت المراجعة', 'Reviewed')}</span>
+                      {r.status === 'approved' && r.approvedReturnId && (() => {
+                        const linkedRet = invoiceReturns.find((ir) => ir.id === r.approvedReturnId);
+                        if (!linkedRet) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => handlePrintReturn(linkedRet)}
+                            className="p-1 rounded text-slate-600 hover:text-blue-900 hover:bg-blue-50 cursor-pointer"
+                            title={t('طباعة سند المرتجع', 'Print Return Voucher')}
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                        );
+                      })()}
+                    </div>
                   ),
               },
             ]}
@@ -1074,7 +1106,23 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                       </button>
                     </div>
                   ) : (
-                    <span className="text-[11px] text-slate-500 font-semibold">{r.reviewedByName || t('تمت المراجعة', 'Reviewed')}</span>
+                    <div className="flex items-center justify-center gap-1.5">
+                      <span className="text-[11px] text-slate-500 font-semibold">{r.reviewedByName || t('تمت المراجعة', 'Reviewed')}</span>
+                      {r.status === 'approved' && r.approvedReturnId && (() => {
+                        const linkedRet = invoiceReturns.find((ir) => ir.id === r.approvedReturnId);
+                        if (!linkedRet) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => handlePrintReturn(linkedRet)}
+                            className="p-1 rounded text-slate-600 hover:text-blue-900 hover:bg-blue-50 cursor-pointer"
+                            title={t('طباعة سند المرتجع', 'Print Return Voucher')}
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                        );
+                      })()}
+                    </div>
                   ),
               },
             ]}
@@ -1316,11 +1364,22 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
             <button type="button" onClick={() => setIsNewModalOpen(false)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
-            <button type="submit" data-doc-save-btn="true" disabled={isSubmitting || calculatedGrandTotal === 0} className="px-3 py-1 bg-blue-900 text-white rounded-md font-bold hover:bg-blue-950 cursor-pointer disabled:opacity-50">
-              {t('اعتماد المرتجع وتعديل المخزن', 'Approve Return & Update Inventory')}
+            <button type="submit" data-doc-save-btn="true" disabled={isSubmitting || calculatedGrandTotal === 0} className="px-3 py-1 bg-[#011E58] text-white rounded-md font-bold hover:bg-[#002160] cursor-pointer disabled:opacity-50">
+              {isSubmitting ? t('جاري الحفظ...', 'Saving...') : (isRepRole && returnType === 'sales_return' && refundType === 'cash' ? t('حفظ وإرسال الطلب', 'Save & Submit Request') : t('حفظ', 'Save'))}
             </button>
+            {!(isRepRole && returnType === 'sales_return' && refundType === 'cash') && (
+              <button
+                type="button"
+                disabled={isSubmitting || calculatedGrandTotal === 0}
+                onClick={() => submitReturn(true)}
+                className="inline-flex items-center gap-1 px-3 py-1 bg-[#003589] text-white rounded-md font-bold hover:bg-[#0049B0] cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+              </button>
+            )}
           </div>
         </form>
       </Modal>

@@ -140,39 +140,43 @@ export const PersonalAccountsView: React.FC = () => {
 
   const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingAcc) return;
     setAccError(null);
     if (!accOwnerName.trim() || !accName.trim()) {
       setAccError(t('يرجى إدخال اسم المالك واسم الحساب الشخصي.', 'Please enter the owner name and personal account name.'));
       return;
     }
     setIsSavingAcc(true);
-    const res = editingAccount
-      ? await updateOwnerAccount(editingAccount.id, {
-          ownerName: accOwnerName.trim(),
-          accountName: accName.trim(),
-          description: accDesc.trim(),
-          status: accStatus,
-          notes: accNotes.trim(),
-        })
-      : await createOwnerAccount({
-          ownerName: accOwnerName.trim(),
-          accountName: accName.trim(),
-          description: accDesc.trim(),
-          openingBalance: Number(accOpening || 0),
-          notes: accNotes.trim(),
-        });
-    setIsSavingAcc(false);
-    if (!res.success) {
-      setAccError(res.error ? t(res.error) : t('تعذر حفظ الحساب الشخصي', 'Failed to save personal account'));
-      return;
+    try {
+      const res = editingAccount
+        ? await updateOwnerAccount(editingAccount.id, {
+            ownerName: accOwnerName.trim(),
+            accountName: accName.trim(),
+            description: accDesc.trim(),
+            status: accStatus,
+            notes: accNotes.trim(),
+          })
+        : await createOwnerAccount({
+            ownerName: accOwnerName.trim(),
+            accountName: accName.trim(),
+            description: accDesc.trim(),
+            openingBalance: Number(accOpening || 0),
+            notes: accNotes.trim(),
+          });
+      if (!res.success) {
+        setAccError(res.error ? t(res.error) : t('تعذر حفظ الحساب الشخصي', 'Failed to save personal account'));
+        return;
+      }
+      setIsAccountModalOpen(false);
+      setBanner({
+        type: 'success',
+        text: editingAccount
+          ? t('تم تحديث بيانات الحساب الشخصي بنجاح.', 'Personal account updated successfully.')
+          : t('تم إنشاء الحساب الشخصي للمالك بنجاح.', 'Owner personal account created successfully.'),
+      });
+    } finally {
+      setIsSavingAcc(false);
     }
-    setIsAccountModalOpen(false);
-    setBanner({
-      type: 'success',
-      text: editingAccount
-        ? t('تم تحديث بيانات الحساب الشخصي بنجاح.', 'Personal account updated successfully.')
-        : t('تم إنشاء الحساب الشخصي للمالك بنجاح.', 'Owner personal account created successfully.'),
-    });
   };
 
   const openNewTxModal = (presetAccountId?: string, presetType?: OwnerPersonalTransaction['type']) => {
@@ -188,8 +192,8 @@ export const PersonalAccountsView: React.FC = () => {
     setIsTxModalOpen(true);
   };
 
-  const handleSaveTx = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitTx = async (shouldPrint: boolean) => {
+    if (isSavingTx) return;
     setTxError(null);
     if (!txAccountId) {
       setTxError(t('يرجى اختيار الحساب الشخصي أولاً.', 'Please select a personal account first.'));
@@ -206,24 +210,35 @@ export const PersonalAccountsView: React.FC = () => {
     }
 
     setIsSavingTx(true);
-    const res = await createOwnerTransaction(txAccountId, {
-      type: txType,
-      amount: numTxAmt,
-      date: txDate,
-      cashboxId: txType === 'adjustment' ? undefined : txCashboxId || undefined,
-      reason: txReason.trim(),
-      notes: txNotes.trim(),
-    });
-    setIsSavingTx(false);
-    if (!res.success) {
-      setTxError(res.error ? t(res.error) : t('تعذر تسجيل الحركة الشخصية', 'Failed to record personal transaction'));
-      return;
+    try {
+      const res = await createOwnerTransaction(txAccountId, {
+        type: txType,
+        amount: numTxAmt,
+        date: txDate,
+        cashboxId: txType === 'adjustment' ? undefined : txCashboxId || undefined,
+        reason: txReason.trim(),
+        notes: txNotes.trim(),
+      });
+      if (!res.success) {
+        setTxError(res.error ? t(res.error) : t('تعذر تسجيل الحركة الشخصية', 'Failed to record personal transaction'));
+        return;
+      }
+      setIsTxModalOpen(false);
+      setBanner({
+        type: 'success',
+        text: t(`تم تسجيل الحركة (${res.transaction?.txNumber}) بنجاح.`, `Transaction (${res.transaction?.txNumber}) recorded successfully.`),
+      });
+      if (shouldPrint && res.transaction) {
+        handlePrintVoucher(res.transaction);
+      }
+    } finally {
+      setIsSavingTx(false);
     }
-    setIsTxModalOpen(false);
-    setBanner({
-      type: 'success',
-      text: t(`تم تسجيل الحركة (${res.transaction?.txNumber}) بنجاح.`, `Transaction (${res.transaction?.txNumber}) recorded successfully.`),
-    });
+  };
+
+  const handleSaveTx = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitTx(false);
   };
 
   const openEditTxModal = (tx: OwnerPersonalTransaction) => {
@@ -235,34 +250,44 @@ export const PersonalAccountsView: React.FC = () => {
     setEditError(null);
   };
 
-  const handleSaveEditTx = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingTx) return;
+  const submitEditTx = async (shouldPrint: boolean) => {
+    if (!editingTx || isSavingEdit) return;
     setEditError(null);
     if (!editReason.trim()) {
       setEditError(t('يرجى إدخال سبب التعديل لإثباته في سجل التدقيق.', 'Edit reason is required for the audit log.'));
       return;
     }
     setIsSavingEdit(true);
-    const res = await editOwnerTransaction(editingTx.id, {
-      amount: editAmount,
-      date: editDate,
-      notes: editNotes.trim(),
-      reason: editReason.trim(),
-    });
-    setIsSavingEdit(false);
-    if (!res.success) {
-      setEditError(res.error ? t(res.error) : t('تعذر تعديل الحركة الشخصية', 'Failed to edit personal transaction'));
-      return;
+    try {
+      const res = await editOwnerTransaction(editingTx.id, {
+        amount: editAmount,
+        date: editDate,
+        notes: editNotes.trim(),
+        reason: editReason.trim(),
+      });
+      if (!res.success) {
+        setEditError(res.error ? t(res.error) : t('تعذر تعديل الحركة الشخصية', 'Failed to edit personal transaction'));
+        return;
+      }
+      setEditingTx(null);
+      setBanner({
+        type: 'success',
+        text: t(
+          `تم تعديل القيد الشخصي (${res.transaction?.txNumber}) وتحديث الرصيد.`,
+          `Personal entry (${res.transaction?.txNumber}) updated and balance recalculated.`
+        ),
+      });
+      if (shouldPrint && res.transaction) {
+        handlePrintVoucher(res.transaction);
+      }
+    } finally {
+      setIsSavingEdit(false);
     }
-    setEditingTx(null);
-    setBanner({
-      type: 'success',
-      text: t(
-        `تم تعديل القيد الشخصي (${res.transaction?.txNumber}) وتحديث الرصيد.`,
-        `Personal entry (${res.transaction?.txNumber}) updated and balance recalculated.`
-      ),
-    });
+  };
+
+  const handleSaveEditTx = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitEditTx(false);
   };
 
   const getTxTypeLabel = (type: OwnerPersonalTransaction['type']) => {
@@ -803,8 +828,8 @@ export const PersonalAccountsView: React.FC = () => {
             <button type="button" onClick={() => setIsAccountModalOpen(false)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">
               {t('إلغاء', 'Cancel')}
             </button>
-            <button type="submit" disabled={isSavingAcc} className="px-3 py-1 bg-blue-900 text-white rounded-md font-bold cursor-pointer">
-              {isSavingAcc ? t('جاري الحفظ...', 'Saving...') : t('حفظ الحساب', 'Save Account')}
+            <button type="submit" disabled={isSavingAcc} className="px-3 py-1 bg-blue-900 text-white rounded-md font-bold cursor-pointer disabled:opacity-50">
+              {isSavingAcc ? t('جاري الحفظ...', 'Saving...') : editingAccount ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>
@@ -921,12 +946,21 @@ export const PersonalAccountsView: React.FC = () => {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
             <button type="button" onClick={() => setIsTxModalOpen(false)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">
               {t('إلغاء', 'Cancel')}
             </button>
-            <button type="submit" disabled={isSavingTx} className="px-3 py-1 bg-blue-900 text-white rounded-md font-black cursor-pointer">
-              {isSavingTx ? t('جاري التسجيل...', 'Recording...') : t('حفظ القيد الشخصي', 'Save Personal Entry')}
+            <button type="submit" disabled={isSavingTx} className="px-3 py-1 bg-blue-900 text-white rounded-md font-black cursor-pointer disabled:opacity-50">
+              {isSavingTx ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+            </button>
+            <button
+              type="button"
+              disabled={isSavingTx}
+              onClick={() => submitTx(true)}
+              className="px-3 py-1 bg-[#011E58] hover:bg-[#002160] text-white rounded-md font-black inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
             </button>
           </div>
         </form>
@@ -988,12 +1022,21 @@ export const PersonalAccountsView: React.FC = () => {
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
               <button type="button" onClick={() => setEditingTx(null)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">
                 {t('إلغاء', 'Cancel')}
               </button>
-              <button type="submit" disabled={isSavingEdit} className="px-3 py-1 bg-amber-600 text-white rounded-md font-black cursor-pointer">
-                {isSavingEdit ? t('جاري التعديل...', 'Updating...') : t('حفظ التعديل وتحديث الرصيد', 'Save Edit & Update Balance')}
+              <button type="submit" disabled={isSavingEdit} className="px-3 py-1 bg-amber-600 text-white rounded-md font-black cursor-pointer disabled:opacity-50">
+                {isSavingEdit ? t('جاري التعديل...', 'Updating...') : t('حفظ التعديلات', 'Save Changes')}
+              </button>
+              <button
+                type="button"
+                disabled={isSavingEdit}
+                onClick={() => submitEditTx(true)}
+                className="px-3 py-1 bg-[#011E58] hover:bg-[#002160] text-white rounded-md font-black inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
               </button>
             </div>
           </form>

@@ -912,6 +912,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       paidAmount: d.paidAmount,
       remainingAmount: d.remainingAmount,
       notes: d.notes || d.description || d.reason,
+      isDraft: Boolean(d.status && ['draft', 'pending', 'rejected'].includes(String(d.status).toLowerCase())),
     });
   };
 

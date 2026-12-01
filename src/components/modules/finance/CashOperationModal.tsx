@@ -77,7 +77,6 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
   const [category, setCategory] = useState<string>('');
   const [recipientOrPayer, setRecipientOrPayer] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
-  const [printAfterSave, setPrintAfterSave] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [printData, setPrintData] = useState<PrintData | null>(null);
@@ -119,8 +118,7 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
   const amountNum = Number(amount || 0);
   const projectedBalance = isOutflow ? currentBalance - amountNum : currentBalance + amountNum;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeSubmit = async (shouldPrint: boolean) => {
     if (isSubmitting) return;
     setError(null);
 
@@ -170,25 +168,42 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
 
     if (onCompleted) onCompleted(res.transaction);
 
-    if (printAfterSave && res.transaction) {
+    if (shouldPrint) {
       const m = OP_LABELS[opType];
+      const txNum = res.transaction?.transactionNumber || `CASH-${Date.now().toString().slice(-6)}`;
+      const transferNote =
+        opType === 'cashbox_transfer' && targetCb
+          ? `${t('من:', 'From:')} ${selectedCb ? t(selectedCb.name) : ''} → ${t('إلى:', 'To:')} ${t(targetCb.name)}`
+          : '';
+      const combinedNotes = [transferNote, category.trim(), notes.trim()].filter(Boolean).join(' | ');
       setPrintData({
         title: t(m.titleAr, m.titleEn),
-        docNumber: res.transaction.transactionNumber,
+        docNumber: txNum,
         docType: isOutflow ? t('سند صرف', 'Payment Voucher') : t('سند قبض', 'Receipt Voucher'),
-        date: res.transaction.date,
-        partyName: recipientOrPayer || (selectedCb ? t(selectedCb.name) : ''),
+        date: res.transaction?.date || date,
+        partyName:
+          recipientOrPayer.trim() ||
+          (opType === 'cashbox_transfer' && targetCb
+            ? `${selectedCb ? t(selectedCb.name) : ''} → ${t(targetCb.name)}`
+            : selectedCb
+            ? t(selectedCb.name)
+            : ''),
         warehouseName: selectedCb ? t(selectedCb.name) : undefined,
         paymentType: t(m.badgeAr, m.badgeEn),
         grandTotal: amountNum,
         paidAmount: amountNum,
         previousBalance: currentBalance,
         currentBalance: projectedBalance,
-        notes: `${category}${notes ? ` | ${notes}` : ''}`,
+        notes: combinedNotes,
       });
     } else {
       onClose();
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeSubmit(false);
   };
 
   const meta = OP_LABELS[opType];
@@ -207,7 +222,7 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
           onSubmit={handleSubmit}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-              handleDocumentKeyDown(e, { onSave: () => e.currentTarget.requestSubmit?.() });
+              handleDocumentKeyDown(e, { onSave: () => executeSubmit(false) });
               return;
             }
             handleFormEnterAdvance(e);
@@ -383,18 +398,7 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
             />
           </div>
 
-          <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={printAfterSave}
-              onChange={(e) => setPrintAfterSave(e.target.checked)}
-              className="w-4 h-4 rounded text-blue-900"
-            />
-            <Printer className="w-3.5 h-3.5 text-slate-600" />
-            <span className="font-bold text-slate-700">{t('فتح معاينة وطباعة السند بعد الاعتماد مباشرة', 'Open voucher preview & print immediately after approval')}</span>
-          </label>
-
-          <div className="flex justify-end gap-2 pt-2 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
             <button
               type="button"
               onClick={onClose}
@@ -408,7 +412,16 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
               disabled={isSubmitting}
               className={`px-4 py-1.5 text-white rounded-md font-black transition-all cursor-pointer disabled:opacity-50 ${meta.btnClass}`}
             >
-              {isSubmitting ? t('جاري التنفيذ...', 'Processing...') : t(`اعتماد ${meta.badgeAr}`, `Approve ${meta.badgeEn}`)}
+              {isSubmitting ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+            </button>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => executeSubmit(true)}
+              className="px-3.5 py-1.5 bg-[#011E58] hover:bg-[#002160] text-white rounded-md font-black inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
             </button>
           </div>
         </form>

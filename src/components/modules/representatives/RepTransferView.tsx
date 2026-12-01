@@ -270,8 +270,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
   }, [repItemTransfers, isRepUser, myRepProfile]);
 
   // Handle Submit Cash Transfer
-  const handleSubmitCashTransfer = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCashTransfer = async (printAfter: boolean) => {
+    if (isSubmitting) return;
     setError(null);
     const numAmt = Number(amount || 0);
     if (numAmt <= 0) {
@@ -326,35 +326,47 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
     }
 
     setIsSubmitting(true);
+    try {
+      const res = await createRepTransfer({
+        direction,
+        senderId,
+        senderName,
+        receiverId,
+        receiverName,
+        amount: numAmt,
+        cashboxId: cbId,
+        notes,
+      });
 
-    const res = await createRepTransfer({
-      direction,
-      senderId,
-      senderName,
-      receiverId,
-      receiverName,
-      amount: numAmt,
-      cashboxId: cbId,
-      notes,
-    });
-
-    setIsSubmitting(false);
-
-    if (res.success) {
-      setIsNewCashModalOpen(false);
-      setAmount('');
-      setNotes('');
-      if (res.queuedOffline) {
-        setStatusBanner({
-          type: 'success',
-          text: t('تم حفظ طلب التحويل المالي محلياً وسيتم إرساله عند المزامنة.', 'Cash transfer saved locally and will sync when sent.'),
-        });
-      } else if (res.transfer) {
-        handlePrintTransfer(res.transfer);
+      if (res.success) {
+        setIsNewCashModalOpen(false);
+        setAmount('');
+        setNotes('');
+        if (res.queuedOffline) {
+          setStatusBanner({
+            type: 'success',
+            text: t('تم حفظ طلب التحويل المالي محلياً وسيتم إرساله عند المزامنة.', 'Cash transfer saved locally and will sync when sent.'),
+          });
+        } else {
+          setStatusBanner({
+            type: 'success',
+            text: t('تم حفظ طلب التحويل النقدي بنجاح.', 'Cash transfer request saved successfully.'),
+          });
+          if (printAfter && res.transfer) {
+            handlePrintTransfer(res.transfer);
+          }
+        }
+      } else {
+        setError(t(res.error || 'تعذر إرسال طلب التحويل', res.error || 'Could not submit transfer request'));
       }
-    } else {
-      setError(t(res.error || 'تعذر إرسال طلب التحويل', res.error || 'Could not submit transfer request'));
+    } finally {
+      setIsSubmitting(false);
     }
+  };
+
+  const handleSubmitCashTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCashTransfer(false);
   };
 
   const handleConfirmReceipt = (tr: RepTransfer) => {
@@ -419,10 +431,48 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
       grandTotal: tr.amount,
       paidAmount: tr.amount,
       paymentType: t('تحويل نقدي بالنصف', 'Two-Way Cash Transfer'),
+      isDraft: tr.status !== 'received',
       notes: t(
         `حالة التحويل: ${tr.status === 'received' ? 'تم الاستلام والتأكيد' : 'قيد الاستلام'} | الخزينة: ${t(tr.cashboxName)} | ملاحظات: ${tr.notes || 'لا يوجد'}`,
         `Transfer Status: ${tr.status === 'received' ? 'Received & Confirmed' : 'Awaiting Receipt'} | Cashbox: ${t(tr.cashboxName)} | Notes: ${tr.notes || 'None'}`
       ),
+    });
+    setIsPrintModalOpen(true);
+  };
+
+  const handlePrintItemTransfer = (req: RepItemTransferRequest) => {
+    const isUnapproved = req.status !== 'received' && req.status !== 'executed';
+    setPrintData({
+      title: t('إذن تحويل أصناف وعهدة سيارة مندوب', 'Rep Goods Transfer & Van Custody Voucher'),
+      docNumber: req.requestNumber,
+      docType: t('إذن تحويل أصناف', 'Item Transfer Permit'),
+      date: req.date,
+      partyName: req.representativeName,
+      warehouseName: `${req.sourceWarehouseName} -> ${req.targetWarehouseName}`,
+      representativeName: req.representativeName,
+      isDraft: isUnapproved,
+      tableHeaders: [
+        t('م', '#'),
+        t('الصنف', 'Item'),
+        t('الوحدة', 'Unit'),
+        t('الكمية المطلوبة', 'Requested Qty'),
+        t('المتاح بالسيارة', 'Available in Van'),
+        t('العجز', 'Shortage'),
+        t('المعتمد', 'Approved'),
+      ],
+      items: req.items.map((it) => ({
+        name: it.productName,
+        unit: t(it.unit),
+        quantity: it.requestedQty,
+        price: it.availableInVanQty,
+        discount: it.shortageQty,
+        total: it.approvedQty ?? it.requestedQty,
+      })),
+      grandTotal: req.items.reduce((s, it) => s + Number(it.requestedQty || 0), 0),
+      notes: [
+        req.invoiceNumber ? `${t('الفاتورة المرتبطة:', 'Linked Invoice:')} ${req.invoiceNumber}` : '',
+        req.notes || '',
+      ].filter(Boolean).join(' | '),
     });
     setIsPrintModalOpen(true);
   };
@@ -588,6 +638,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
 
   const handleSubmitItemTransferRequest = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (isSubmittingItemReq) return;
     setItemReqError(null);
     if (selectedItemsForReq.length === 0) {
       setItemReqError(t('يرجى إضافة صنف واحد على الأقل للتحويل', 'Please add at least one item to transfer'));
@@ -712,61 +763,101 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
     });
   };
 
-  const handleSubmitCustodyOp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCustodyOp = async (printAfter: boolean) => {
+    if (isSubmittingCustodyOp) return;
     const qtyVal = Number(custodyOpQty || 0);
     if (!custodyActionModal || !custodyOpProductId || qtyVal <= 0) return;
     setIsSubmittingCustodyOp(true);
-    let res: { success: boolean; error?: string } = { success: false };
-    if (custodyActionModal === 'deliver') {
-      const cust = customers.find((c) => c.id === custodyOpCustomerId);
-      res = await recordRepCustodyDelivery({
-        representativeId: custodyRepId,
-        customerId: cust?.id,
-        customerName: cust?.name || custodyOpCustomerName.trim() || undefined,
-        productId: custodyOpProductId,
-        quantity: qtyVal,
-        date: custodyOpDate,
-        notes: custodyOpNotes.trim() || undefined,
-      });
-    } else if (custodyActionModal === 'return') {
-      if (!custodyOpTargetWhId) {
-        setStatusBanner({ type: 'error', text: t('يرجى اختيار المستودع المستلم للمرتجع.', 'Please select receiving warehouse for return.') });
-        setIsSubmittingCustodyOp(false);
-        return;
+    try {
+      let res: { success: boolean; error?: string } = { success: false };
+      if (custodyActionModal === 'deliver') {
+        const cust = customers.find((c) => c.id === custodyOpCustomerId);
+        res = await recordRepCustodyDelivery({
+          representativeId: custodyRepId,
+          customerId: cust?.id,
+          customerName: cust?.name || custodyOpCustomerName.trim() || undefined,
+          productId: custodyOpProductId,
+          quantity: qtyVal,
+          date: custodyOpDate,
+          notes: custodyOpNotes.trim() || undefined,
+        });
+      } else if (custodyActionModal === 'return') {
+        if (!custodyOpTargetWhId) {
+          setStatusBanner({ type: 'error', text: t('يرجى اختيار المستودع المستلم للمرتجع.', 'Please select receiving warehouse for return.') });
+          return;
+        }
+        res = await recordRepCustodyReturn({
+          representativeId: custodyRepId,
+          targetWarehouseId: custodyOpTargetWhId,
+          productId: custodyOpProductId,
+          quantity: qtyVal,
+          date: custodyOpDate,
+          notes: custodyOpNotes.trim() || undefined,
+        });
+      } else {
+        res = await recordRepCustodyAdjustment({
+          representativeId: custodyRepId,
+          productId: custodyOpProductId,
+          operationType: custodyOpType,
+          quantity: qtyVal,
+          date: custodyOpDate,
+          notes: custodyOpNotes.trim() || undefined,
+        });
       }
-      res = await recordRepCustodyReturn({
-        representativeId: custodyRepId,
-        targetWarehouseId: custodyOpTargetWhId,
-        productId: custodyOpProductId,
-        quantity: qtyVal,
-        date: custodyOpDate,
-        notes: custodyOpNotes.trim() || undefined,
-      });
-    } else {
-      res = await recordRepCustodyAdjustment({
-        representativeId: custodyRepId,
-        productId: custodyOpProductId,
-        operationType: custodyOpType,
-        quantity: qtyVal,
-        date: custodyOpDate,
-        notes: custodyOpNotes.trim() || undefined,
-      });
+      if (!res.success) {
+        setStatusBanner({ type: 'error', text: t(res.error || 'تعذر تنفيذ عملية العهدة', res.error || 'Could not execute custody operation') });
+      } else {
+        if (printAfter) {
+          const repObj = representatives.find((r) => r.id === custodyRepId);
+          const prodObj = products.find((p) => p.id === custodyOpProductId);
+          const opTitle =
+            custodyActionModal === 'deliver'
+              ? t('إيصال تسليم عهدة من المندوب للعميل', 'Rep Custody Delivery Receipt')
+              : custodyActionModal === 'return'
+              ? t('إذن إرجاع عهدة من المندوب للمخزن', 'Rep Custody Return Voucher')
+              : t('إشعار تسوية عهدة مندوب', 'Rep Custody Adjustment Notice');
+          setPrintData({
+            title: opTitle,
+            docNumber: `CUS-${Date.now().toString().slice(-6)}`,
+            docType: t('حركة عهدة', 'Custody Movement'),
+            date: custodyOpDate,
+            partyName: repObj?.name || '',
+            representativeName: repObj?.name || '',
+            items: prodObj
+              ? [
+                  {
+                    name: prodObj.name,
+                    unit: t(prodObj.baseUnit),
+                    quantity: qtyVal,
+                    price: 0,
+                    discount: 0,
+                    total: qtyVal,
+                  },
+                ]
+              : undefined,
+            grandTotal: qtyVal,
+            notes: custodyOpNotes.trim() || opTitle,
+          });
+          setIsPrintModalOpen(true);
+        }
+        setCustodyActionModal(null);
+        setCustodyOpQty('');
+        setCustodyOpNotes('');
+        setCustodyOpCustomerName('');
+        setStatusBanner({
+          type: 'success',
+          text: t('تم تسجيل حركة العهدة وتحديث رصيد المندوب بنجاح.', 'Custody movement recorded and representative balance updated.'),
+        });
+        await loadCustodyStatement(custodyRepId);
+      }
+    } finally {
+      setIsSubmittingCustodyOp(false);
     }
-    setIsSubmittingCustodyOp(false);
-    if (!res.success) {
-      setStatusBanner({ type: 'error', text: t(res.error || 'تعذر تنفيذ عملية العهدة', res.error || 'Could not execute custody operation') });
-    } else {
-      setCustodyActionModal(null);
-      setCustodyOpQty('');
-      setCustodyOpNotes('');
-      setCustodyOpCustomerName('');
-      setStatusBanner({
-        type: 'success',
-        text: t('تم تسجيل حركة العهدة وتحديث رصيد المندوب بنجاح.', 'Custody movement recorded and representative balance updated.'),
-      });
-      await loadCustodyStatement(custodyRepId);
-    }
+  };
+
+  const handleSubmitCustodyOp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCustodyOp(false);
   };
 
   const handleExportCustodyExcel = () => {
@@ -1527,6 +1618,18 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                 render: (req) => (
                   <div className="flex items-center justify-center gap-1.5 flex-wrap">
                     <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePrintItemTransfer(req);
+                      }}
+                      className="p-1.5 bg-slate-100 hover:bg-slate-200 text-blue-900 rounded-lg cursor-pointer"
+                      title={t('طباعة إذن التحويل', 'Print Transfer Permit')}
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setActiveItemReqDetail(req)}
                       className="px-2.5 py-1 bg-blue-50 text-blue-900 hover:bg-blue-100 rounded-lg font-bold text-[11px] flex items-center gap-1 cursor-pointer"
                     >
@@ -1535,6 +1638,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                     </button>
                     {req.status === 'pending' && (!isRepUser) && (currentUser?.role === 'admin' || hasPermission('canManageTransfers')) && (
                       <button
+                        type="button"
                         onClick={() => handleExecuteItemTransfer(req)}
                         className="px-2.5 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold text-[11px] cursor-pointer"
                         title={t('موافقة وصرف البضاعة من المخزن الرئيسي', 'Approve & dispatch goods from main warehouse')}
@@ -1544,6 +1648,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                     )}
                     {req.status === 'executed' && !(isRepUser && (req.senderRepresentativeId === myRepProfile?.id || req.representativeId !== myRepProfile?.id)) && (
                       <button
+                        type="button"
                         onClick={() => handleConfirmCustodyReceipt(req)}
                         className="px-2.5 py-1 bg-[#011E58] hover:bg-[#003589] text-white rounded-md font-bold text-[11px] cursor-pointer"
                         title={t('تأكيد استلام المندوب وإضافة البضاعة لعهدة السيارة', 'Confirm rep receipt and add stock to van custody')}
@@ -2175,20 +2280,30 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2.5 border-t">
+            <div className="flex flex-wrap justify-end gap-2 pt-2.5 border-t">
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => setIsNewCashModalOpen(false)}
-                className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-600 font-bold cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-600 font-bold cursor-pointer disabled:opacity-50"
               >
                 {t('إلغاء', 'Cancel')}
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-4 py-1.5 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-black cursor-pointer disabled:opacity-50"
+                className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-black cursor-pointer disabled:opacity-50"
               >
-                {isSubmitting ? t('جاري الإرسال...', 'Sending...') : t('إرسال طلب التحويل', 'Submit Transfer Request')}
+                {isSubmitting ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => { void submitCashTransfer(true); }}
+                className="inline-flex items-center gap-1 px-4 py-1.5 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-black cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{isSubmitting ? t('جاري الحفظ...', 'Saving...') : t('حفظ وطباعة', 'Save & Print')}</span>
               </button>
             </div>
           </form>
@@ -2646,7 +2761,15 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
             <div className="flex justify-between items-center pt-2.5 border-t">
               <div>{getItemReqStatusBadge(activeItemReqDetail.status)}</div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePrintItemTransfer(activeItemReqDetail)}
+                  className="h-8 px-3 bg-white border border-slate-300 hover:bg-slate-50 text-blue-900 font-bold rounded-md flex items-center gap-1 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('طباعة', 'Print')}</span>
+                </button>
                 {activeItemReqDetail.status === 'pending' && !isRepUser && (currentUser?.role === 'admin' || hasPermission('canManageTransfers')) && (
                   <>
                     <button
@@ -2819,20 +2942,30 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
               <button
                 type="button"
+                disabled={isSubmittingCustodyOp}
                 onClick={() => setCustodyActionModal(null)}
-                className="px-3.5 py-1.5 rounded-lg border border-slate-300 font-bold cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg border border-slate-300 font-bold cursor-pointer disabled:opacity-50"
               >
                 {t('إلغاء', 'Cancel')}
               </button>
               <button
                 type="submit"
                 disabled={isSubmittingCustodyOp || !custodyOpProductId || Number(custodyOpQty || 0) <= 0}
-                className="px-4 py-1.5 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-black cursor-pointer disabled:opacity-50"
+                className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-black cursor-pointer disabled:opacity-50"
               >
-                {isSubmittingCustodyOp ? t('جاري التنفيذ...', 'Executing...') : t('حفظ وتنفيذ', 'Save & Execute')}
+                {isSubmittingCustodyOp ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingCustodyOp || !custodyOpProductId || Number(custodyOpQty || 0) <= 0}
+                onClick={() => { void submitCustodyOp(true); }}
+                className="inline-flex items-center gap-1 px-4 py-1.5 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-black cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{isSubmittingCustodyOp ? t('جاري الحفظ...', 'Saving...') : t('حفظ وطباعة', 'Save & Print')}</span>
               </button>
             </div>
           </form>
@@ -2967,7 +3100,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                 disabled={isSavingRep}
                 className="px-4 py-1.5 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-black cursor-pointer disabled:opacity-50"
               >
-                {isSavingRep ? t('جاري الحفظ...', 'Saving...') : editingRep ? t('تحديث المندوب', 'Update Rep') : t('حفظ المندوب الجديد', 'Save New Rep')}
+                {isSavingRep ? t('جاري الحفظ...', 'Saving...') : editingRep ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
               </button>
             </div>
           </form>

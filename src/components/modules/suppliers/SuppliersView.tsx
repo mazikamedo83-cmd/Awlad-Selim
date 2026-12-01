@@ -212,8 +212,7 @@ export const SuppliersView: React.FC = () => {
     }
   };
 
-  const handleRecordPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitSupplierPayment = async (printAfter: boolean) => {
     if (isSubmittingPayment) return;
     setPaymentError(null);
     if (!paymentSupplier || paymentAmount <= 0) {
@@ -246,19 +245,21 @@ export const SuppliersView: React.FC = () => {
       );
 
       if (res.success) {
-        setPrintData({
-          title: t('سند صرف وسداد نقدية لمورد', 'Supplier Cash Payment Voucher'),
-          docNumber: `PAY-${Date.now().toString().slice(-6)}`,
-          docType: t('سند صرف', 'Payment Voucher'),
-          date: new Date().toISOString().split('T')[0],
-          partyName: paymentSupplier.name,
-          partyPhone: paymentSupplier.phone,
-          partyAddress: paymentSupplier.address,
-          grandTotal: paymentAmount,
-          paidAmount: paymentAmount,
-          notes: paymentNotes || t('تم صرف المبلغ نقداً من الخزينة لحساب المورد', 'Cash disbursed from cashbox to supplier account'),
-        });
-        setIsPrintModalOpen(true);
+        if (printAfter) {
+          setPrintData({
+            title: t('سند صرف وسداد نقدية لمورد', 'Supplier Cash Payment Voucher'),
+            docNumber: `PAY-${Date.now().toString().slice(-6)}`,
+            docType: t('سند صرف', 'Payment Voucher'),
+            date: new Date().toISOString().split('T')[0],
+            partyName: paymentSupplier.name,
+            partyPhone: paymentSupplier.phone,
+            partyAddress: paymentSupplier.address,
+            grandTotal: paymentAmount,
+            paidAmount: paymentAmount,
+            notes: paymentNotes || t('تم صرف المبلغ نقداً من الخزينة لحساب المورد', 'Cash disbursed from cashbox to supplier account'),
+          });
+          setIsPrintModalOpen(true);
+        }
         setStatusBanner({
           type: 'success',
           text: t(
@@ -278,8 +279,13 @@ export const SuppliersView: React.FC = () => {
     }
   };
 
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitSupplierPayment(false);
+  };
+
   const handleConfirmDeleteSupplier = async () => {
-    if (!supplierToDelete) return;
+    if (!supplierToDelete || isDeletingSupplier) return;
     setIsDeletingSupplier(true);
     try {
       await deleteSupplier(supplierToDelete.id);
@@ -747,6 +753,7 @@ export const SuppliersView: React.FC = () => {
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => {
                     setPrintData({
                       title: t('كشف حساب مورد معتمد', 'Certified Supplier Account Statement'),
@@ -756,10 +763,29 @@ export const SuppliersView: React.FC = () => {
                       partyName: statementSupplier.name,
                       partyPhone: statementSupplier.phone,
                       partyAddress: statementSupplier.address,
+                      previousBalance: statementSupplier.openingBalance,
+                      currentBalance: statementSupplier.currentBalance,
                       grandTotal: statementSupplier.currentBalance,
+                      tableHeaders: [
+                        t('م', '#'),
+                        t('نوع الحركة والبيان', 'Type & Details'),
+                        t('التاريخ', 'Date'),
+                        t('العدد', 'Qty'),
+                        t('دائن / مشتريات (+)', 'Credit (+)'),
+                        t('سداد / مدين (-)', 'Debit (-)'),
+                        t('الرصيد التراكمي', 'Running Balance'),
+                      ],
+                      items: supplierMovements.map((mov) => ({
+                        name: `${mov.typeLabel} (${mov.docNumber}) - ${mov.description}`,
+                        unit: mov.date,
+                        quantity: 1,
+                        price: mov.credit > 0 ? mov.credit : 0,
+                        discount: mov.debit > 0 ? mov.debit : 0,
+                        total: mov.runningBalance,
+                      })),
                       notes: t(
-                        `الرصيد المستحق: ${formatLocaleNumber(statementSupplier.currentBalance)} ${t(settings.currency)}`,
-                        `Balance Due: ${formatLocaleNumber(statementSupplier.currentBalance)} ${t(settings.currency)}`
+                        `رصيد أول المدة: ${formatLocaleNumber(statementSupplier.openingBalance)} ${t(settings.currency)} | الرصيد الحالي: ${formatLocaleNumber(statementSupplier.currentBalance)} ${t(settings.currency)}`,
+                        `Opening Balance: ${formatLocaleNumber(statementSupplier.openingBalance)} ${t(settings.currency)} | Current Balance: ${formatLocaleNumber(statementSupplier.currentBalance)} ${t(settings.currency)}`
                       ),
                     });
                     setIsPrintModalOpen(true);
@@ -958,7 +984,7 @@ export const SuppliersView: React.FC = () => {
               {t('إلغاء', 'Cancel')}
             </button>
             <button type="submit" disabled={isSavingSupplier} className="px-3 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50">
-              {isSavingSupplier ? t('جاري الحفظ...', 'Saving...') : t('حفظ المورد', 'Save Supplier')}
+              {isSavingSupplier ? t('جاري الحفظ...', 'Saving...') : editingSupplier ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>
@@ -1068,8 +1094,8 @@ export const SuppliersView: React.FC = () => {
                 className="w-full h-8 border border-slate-300 rounded-md px-2 py-1"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setPaymentSupplier(null)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
+              <button type="button" onClick={() => setPaymentSupplier(null)} disabled={isSubmittingPayment} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer disabled:opacity-50">
                 {t('إلغاء', 'Cancel')}
               </button>
               <button
@@ -1079,9 +1105,22 @@ export const SuppliersView: React.FC = () => {
                   (paymentAmount - Math.max(0, Number(paymentSupplier.currentBalance || 0)) > 0.009 &&
                     !canApproveOverpayment)
                 }
-                className="px-3 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
+                className="px-3 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
               >
-                {isSubmittingPayment ? t('جاري الصرف...', 'Processing...') : t('تأكيد الصرف', 'Confirm Payment')}
+                {isSubmittingPayment ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  isSubmittingPayment ||
+                  (paymentAmount - Math.max(0, Number(paymentSupplier.currentBalance || 0)) > 0.009 &&
+                    !canApproveOverpayment)
+                }
+                onClick={() => { void submitSupplierPayment(true); }}
+                className="inline-flex items-center gap-1 px-3 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{isSubmittingPayment ? t('جاري الحفظ...', 'Saving...') : t('حفظ وطباعة', 'Save & Print')}</span>
               </button>
             </div>
           </form>

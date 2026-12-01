@@ -346,6 +346,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
 
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     setFormError(null);
     if (!username.trim() || !fullName.trim()) {
       setFormError(t('يرجى إدخال الاسم الكامل واسم الدخول.', 'Please enter full name and username.'));
@@ -484,7 +485,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
   };
 
   const handleConfirmDeleteUser = async () => {
-    if (!userToDelete) return;
+    if (!userToDelete || isDeletingUser) return;
     setIsDeletingUser(true);
     try {
       const res = await deleteUser(userToDelete.id);
@@ -524,6 +525,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
   };
 
   const handleSavePresets = async () => {
+    if (isSavingPresets) return;
     setIsSavingPresets(true);
     setStatusMessage(null);
     try {
@@ -584,6 +586,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
   }, [identities, identitySearch]);
 
   const handleRunIdentityAudit = async () => {
+    if (isRunningAudit) return;
     setIsRunningAudit(true);
     setStatusMessage(null);
     try {
@@ -609,6 +612,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
 
   const handleManualIdentityLink = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLinkingIdentity) return;
     if (!linkTargetId) {
       setStatusMessage({ type: 'error', text: t('يرجى اختيار السجل المستهدف لربطه.', 'Please select the target record to link.') });
       return;
@@ -1782,7 +1786,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
               disabled={isSaving}
               className="h-8 px-3 bg-blue-900 text-white rounded-md font-bold disabled:opacity-50 cursor-pointer"
             >
-              {isSaving ? t('جاري الحفظ...', 'Saving...') : t('حفظ الحساب', 'Save Account')}
+              {isSaving ? t('جاري الحفظ...', 'Saving...') : editingUser ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>

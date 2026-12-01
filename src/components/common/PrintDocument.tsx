@@ -43,6 +43,7 @@ export interface PrintData {
   currentBalance?: number;
   notes?: string;
   tableHeaders?: string[];
+  isDraft?: boolean;
 }
 
 interface PrintDocumentProps {
@@ -176,6 +177,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
       summaryPairs,
       notes: data.notes || settings.invoiceNotes,
       footerText: resolvedFooterText,
+      isDraft: Boolean(data.isDraft),
     };
   };
 
@@ -281,6 +283,11 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
             {/* A4 FORMAT */}
             {printFormat === 'a4' && (
               <div className="w-[210mm] min-h-[297mm] bg-white p-8 shadow-md border border-slate-300 text-slate-900 rounded-sm text-sm print:p-0 print:border-none print:shadow-none print:w-full">
+                {data.isDraft && (
+                  <div className="mb-3 px-3 py-1.5 rounded-lg border-2 border-dashed border-amber-500 bg-amber-50 text-amber-900 text-center text-xs font-black">
+                    {t('مسودة غير معتمدة — للمراجعة فقط ولا يُعتد بها كفاتورة أو سند نهائي', 'UNAPPROVED DRAFT — FOR REVIEW ONLY, NOT A FINAL DOCUMENT')}
+                  </div>
+                )}
                 {/* Header with Official Logo */}
                 <div className="flex items-center justify-between border-b-2 border-blue-900 pb-5">
                   {showLogo ? (
@@ -478,6 +485,11 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
             {/* THERMAL 80MM FORMAT */}
             {printFormat === 'thermal80' && (
               <div className="thermal-80 bg-white p-3 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-xs">
+                {data.isDraft && (
+                  <div className="mb-1.5 px-1.5 py-1 border border-dashed border-amber-600 bg-amber-50 text-amber-900 text-center text-[10px] font-black">
+                    {t('مسودة غير معتمدة', 'UNAPPROVED DRAFT')}
+                  </div>
+                )}
                 <div className="text-center pb-2 border-b border-dashed border-slate-400">
                   {showLogo && (
                     <img
@@ -607,6 +619,11 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
             {/* THERMAL 58MM FORMAT */}
             {printFormat === 'thermal58' && (
               <div className="thermal-58 bg-white p-2 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-[10px]">
+                {data.isDraft && (
+                  <div className="mb-1 px-1 py-0.5 border border-dashed border-amber-600 bg-amber-50 text-amber-900 text-center text-[9px] font-black">
+                    {t('مسودة غير معتمدة', 'UNAPPROVED DRAFT')}
+                  </div>
+                )}
                 <div className="text-center pb-1 border-b border-dashed border-slate-400">
                   <h3 className="font-black text-xs">{settings.companyName || t('أولاد سليم', 'AWLAD SELIM')}</h3>
                   {resolvedBranchNumber && <p className="text-[9px] font-bold">{t('فرع رقم:', 'Branch No:')} {resolvedBranchNumber}</p>}

@@ -1,12 +1,13 @@
 import React, { useState, useMemo } from 'react';
 import {
-  CheckCircle2, AlertCircle, Edit, UserX, UserCheck, Link2
+  CheckCircle2, AlertCircle, Edit, UserX, UserCheck, Link2, Printer
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { Employee } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 
 export const EmployeesView: React.FC = () => {
@@ -33,6 +34,8 @@ export const EmployeesView: React.FC = () => {
   const [empError, setEmpError] = useState<string | null>(null);
   const [isSavingEmp, setIsSavingEmp] = useState(false);
   const [busyEmpActionId, setBusyEmpActionId] = useState<string | null>(null);
+  const [printData, setPrintData] = useState<PrintData | null>(null);
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
   const activeEmployees = useMemo(
     () => employees.filter((e) => e.status !== 'suspended'),
@@ -100,6 +103,7 @@ export const EmployeesView: React.FC = () => {
 
   const handleEmployeeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingEmp) return;
     setEmpError(null);
     if (!empName.trim()) {
       setEmpError(t('يرجى إدخال اسم الموظف', 'Please enter the employee name'));
@@ -201,6 +205,43 @@ export const EmployeesView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setPrintData({
+                title: t('قائمة الموظفين والكادر الوظيفي', 'Employees & Staff Directory'),
+                docNumber: `EMP-LIST-${new Date().toISOString().slice(0, 10)}`,
+                docType: t('تقرير الموظفين', 'Employees Report'),
+                date: new Date().toISOString().slice(0, 10),
+                tableHeaders: [
+                  t('م', '#'),
+                  t('الكود والاسم', 'Code & Name'),
+                  t('المسمى الوظيفي', 'Job Title'),
+                  t('القسم', 'Department'),
+                  t('الهاتف', 'Phone'),
+                  t('الحالة', 'Status'),
+                ],
+                items: filteredEmployees.map((emp) => ({
+                  name: `${emp.code} — ${emp.name}`,
+                  unit: t(emp.jobTitle || '—'),
+                  quantity: 1,
+                  price: 0,
+                  discount: 0,
+                  total: 0,
+                })),
+                grandTotal: filteredEmployees.length,
+                notes: t(
+                  `إجمالي الموظفين المعروضين: ${formatLocaleNumber(filteredEmployees.length)} | النشطون: ${formatLocaleNumber(filteredEmployees.filter((e) => e.status === 'active').length)}`,
+                  `Displayed Employees: ${formatLocaleNumber(filteredEmployees.length)} | Active: ${formatLocaleNumber(filteredEmployees.filter((e) => e.status === 'active').length)}`
+                ),
+              });
+              setIsPrintModalOpen(true);
+            }}
+            className="h-8 px-2.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 rounded-md text-xs font-bold flex items-center gap-1 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5 text-blue-900" />
+            <span>{t('طباعة قائمة الموظفين', 'Print Employees List')}</span>
+          </button>
           <button
             type="button"
             onClick={openAddEmployeeModal}
@@ -382,8 +423,38 @@ export const EmployeesView: React.FC = () => {
             header: t('الإجراءات', 'Actions'),
             align: 'center',
             sortable: false,
-            render: (emp) => (
+            render: (emp) => {
+              const linkedUsr = users.find((u) => u.id === emp.userId || u.employeeId === emp.id);
+              return (
               <div className="flex items-center justify-center gap-1 flex-wrap">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPrintData({
+                      title: t('بطاقة بيانات موظف', 'Employee Profile Card'),
+                      docNumber: emp.code,
+                      docType: t('بطاقة موظف', 'Employee Card'),
+                      date: emp.hireDate || new Date().toISOString().slice(0, 10),
+                      partyName: emp.name,
+                      partyPhone: emp.phone,
+                      grandTotal: 0,
+                      notes: [
+                        `${t('المسمى الوظيفي:', 'Job Title:')} ${t(emp.jobTitle || '—')}`,
+                        `${t('القسم:', 'Department:')} ${t(emp.department || '—')}`,
+                        `${t('الحالة:', 'Status:')} ${emp.status === 'active' ? t('نشط', 'Active') : t('موقوف', 'Suspended')}`,
+                        linkedUsr ? `${t('حساب الدخول:', 'User Account:')} @${linkedUsr.username}` : '',
+                        emp.nationalId ? `${t('الرقم القومي:', 'National ID:')} ${emp.nationalId}` : '',
+                        emp.notes || '',
+                      ].filter(Boolean).join(' | '),
+                    });
+                    setIsPrintModalOpen(true);
+                  }}
+                  title={t('طباعة بطاقة الموظف', 'Print Employee Card')}
+                  className="p-1 rounded-md text-slate-500 hover:text-blue-900 hover:bg-blue-50 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={(e) => {
@@ -410,7 +481,8 @@ export const EmployeesView: React.FC = () => {
                   {emp.status === 'active' ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
                 </button>
               </div>
-            ),
+              );
+            },
           },
         ]}
       />
@@ -540,11 +612,17 @@ export const EmployeesView: React.FC = () => {
               disabled={isSavingEmp}
               className="h-8 px-3 bg-blue-900 text-white rounded-md font-bold disabled:opacity-50 cursor-pointer"
             >
-              {isSavingEmp ? t('جاري الحفظ...', 'Saving...') : editingEmp ? t('حفظ التعديلات', 'Save Changes') : t('حفظ الموظف', 'Save Employee')}
+              {isSavingEmp ? t('جاري الحفظ...', 'Saving...') : editingEmp ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>
       </Modal>
+
+      <PrintDocumentModal
+        isOpen={isPrintModalOpen}
+        onClose={() => setIsPrintModalOpen(false)}
+        data={printData}
+      />
     </div>
   );
 };

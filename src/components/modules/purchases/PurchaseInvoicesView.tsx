@@ -809,6 +809,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
       docNumber: inv.invoiceNumber,
       docType: t('فاتورة مشتريات', 'Purchase Invoice'),
       date: inv.date,
+      isDraft: inv.status !== 'confirmed',
       partyName: inv.supplierName ? translateSystemEntityName(inv.supplierName) : undefined,
       warehouseName: inv.warehouseName ? translateSystemEntityName(inv.warehouseName) : undefined,
       grandTotal: inv.grandTotal,
@@ -932,7 +933,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
   }, [isNewModalOpen, registerHandler]);
 
   const handleConfirmCancelPurchase = async (reason?: string) => {
-    if (!cancelTarget || !reason) return;
+    if (!cancelTarget || !reason || isCancelling) return;
     setIsCancelling(true);
     const res = await cancelInvoice(cancelTarget.id, reason);
     setIsCancelling(false);
@@ -1020,9 +1021,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     window.setTimeout(() => editProductSearchRef.current?.focus(), 30);
   };
 
-  const handleSubmitEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editModalInvoice) return;
+  const submitEdit = async (shouldPrint = false) => {
+    if (!editModalInvoice || isSubmittingEdit) return;
     if (editItems.length === 0) {
       setEditError(t('يجب أن تحتوي فاتورة المشتريات على صنف واحد على الأقل.', 'Purchase invoice must contain at least one item.'));
       return;
@@ -1047,12 +1047,13 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     const whObj = warehouses.find((w) => w.id === editWarehouseId);
     setEditError(null);
     setIsSubmittingEdit(true);
-    const res = await editPurchaseInvoice(editModalInvoice.id, {
+    const targetInv = editModalInvoice;
+    const res = await editPurchaseInvoice(targetInv.id, {
       date: editDate,
       supplierId: editSupplierId || undefined,
       supplierName: suppObj?.name || 'مورد نقدي',
-      warehouseId: editWarehouseId || editModalInvoice.warehouseId,
-      warehouseName: whObj?.name || editModalInvoice.warehouseName,
+      warehouseId: editWarehouseId || targetInv.warehouseId,
+      warehouseName: whObj?.name || targetInv.warehouseName,
       discountTotal: Math.max(0, Number(editDiscount || 0)),
       notes: editNotes,
       reason: editReason.trim() || 'تعديل فاتورة مشتريات',
@@ -1066,10 +1067,18 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
       setActionMessage({
         type: 'success',
         text: res.queuedOffline
-          ? t(`تم حفظ تعديل فاتورة المشتريات (${editModalInvoice.invoiceNumber}) محلياً للمزامنة عند عودة الاتصال.`, `Purchase invoice (${editModalInvoice.invoiceNumber}) edit saved locally to sync once back online.`)
-          : t(`تم تحديث فاتورة المشتريات رقم (${editModalInvoice.invoiceNumber}) والمخزون ورصيد المورد بنجاح.`, `Purchase invoice (${editModalInvoice.invoiceNumber}), inventory, and supplier balance updated successfully.`),
+          ? t(`تم حفظ تعديل فاتورة المشتريات (${targetInv.invoiceNumber}) محلياً للمزامنة عند عودة الاتصال.`, `Purchase invoice (${targetInv.invoiceNumber}) edit saved locally to sync once back online.`)
+          : t(`تم تحديث فاتورة المشتريات رقم (${targetInv.invoiceNumber}) والمخزون ورصيد المورد بنجاح.`, `Purchase invoice (${targetInv.invoiceNumber}), inventory, and supplier balance updated successfully.`),
       });
+      if (shouldPrint && res.invoice) {
+        handlePrint(res.invoice);
+      }
     }
+  };
+
+  const handleSubmitEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitEdit(false);
   };
 
   return (
@@ -2266,7 +2275,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 {isSubmitting
                   ? t('جاري الحفظ...', 'Saving...')
                   : canApprovePurchase
-                  ? t('اعتماد الفاتورة', 'Save & Approve')
+                  ? t('حفظ', 'Save')
                   : t('حفظ مسودة', 'Save Draft')}
               </span>
             </button>
@@ -2277,7 +2286,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
               className="h-8 flex items-center gap-1.5 px-3 bg-[#002160] hover:bg-[#001A49] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+              <span>{canApprovePurchase ? t('حفظ وطباعة', 'Save & Print') : t('حفظ مسودة وطباعة', 'Save Draft & Print')}</span>
             </button>
           </div>
         </div>
@@ -2538,7 +2547,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                         type="button"
                         disabled={isDispatchActionBusy || !rejectReasonText.trim()}
                         onClick={async () => {
-                          if (!rejectReasonText.trim()) return;
+                          if (!rejectReasonText.trim() || isDispatchActionBusy) return;
                           setIsDispatchActionBusy(true);
                           const res = await rejectPurchaseInvoice(displayedActiveInvoice.id, rejectReasonText.trim());
                           setIsDispatchActionBusy(false);
@@ -2580,6 +2589,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       type="button"
                       disabled={isDispatchActionBusy}
                       onClick={async () => {
+                        if (isDispatchActionBusy) return;
                         setIsDispatchActionBusy(true);
                         const res = await receivePurchaseInvoice(displayedActiveInvoice.id);
                         setIsDispatchActionBusy(false);
@@ -2616,6 +2626,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       type="button"
                       disabled={isDispatchActionBusy}
                       onClick={async () => {
+                        if (isDispatchActionBusy) return;
                         setIsDispatchActionBusy(true);
                         const res = await confirmDraftInvoice(displayedActiveInvoice.id);
                         setIsDispatchActionBusy(false);
@@ -3005,7 +3016,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 );
               })()}
 
-              <div className="flex items-center justify-end gap-1.5 pt-2 border-t">
+              <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t">
                 <button
                   type="button"
                   onClick={() => setEditModalInvoice(null)}
@@ -3016,9 +3027,18 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingEdit || editItems.length === 0 || (editItems.reduce((acc, it) => acc + computeLineTotal(it.quantity, it.unitPrice, it.discount || 0), 0) - Math.max(0, Number(editDiscount || 0))) < Number(editModalInvoice.paidAmount || 0) - 0.01}
-                  className="px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
+                  className="px-3 py-1 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  {isSubmittingEdit ? t('جاري حفظ التعديل...', 'Saving Changes...') : t('حفظ وتحديث الفاتورة', 'Save & Update Invoice')}
+                  {isSubmittingEdit ? t('جاري حفظ التعديل...', 'Saving Changes...') : t('حفظ التعديلات', 'Save Changes')}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmittingEdit || editItems.length === 0 || (editItems.reduce((acc, it) => acc + computeLineTotal(it.quantity, it.unitPrice, it.discount || 0), 0) - Math.max(0, Number(editDiscount || 0))) < Number(editModalInvoice.paidAmount || 0) - 0.01}
+                  onClick={() => submitEdit(true)}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('حفظ وطباعة', 'Save & Print')}</span>
                 </button>
               </div>
             </form>
@@ -3085,6 +3105,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 type="button"
                 disabled={isSendingModalBusy}
                 onClick={async () => {
+                  if (!sendModalInvoice || isSendingModalBusy) return;
                   const chosen = purchaseReceivers.find((r) => r.id === sendModalRecipientId);
                   setIsSendingModalBusy(true);
                   const res = await sendPurchaseInvoice(sendModalInvoice.id, {

@@ -231,23 +231,8 @@ export async function applyConfirmedEffectsPgTx(client, invoice, actor, options 
           additionalDebt: customerBalanceDelta,
         });
         const nextBalance = round2(Number(cust.current_balance || 0) + customerBalanceDelta);
-        const priceHistory = { ...(cust.price_history || {}) };
-        for (const item of invoice.items) {
-          const hist = Array.isArray(priceHistory[item.productId]) ? [...priceHistory[item.productId]] : [];
-          hist.push({
-            price: Number(item.unitPrice || 0),
-            quantity: Number(item.quantity || 0),
-            date: invoice.date || todayIso(),
-            invoiceNumber: invoice.invoiceNumber || '',
-            unit: item.unit || '',
-            unitFactor: Number(item.unitFactor || 1),
-          });
-          if (hist.length > 3) hist.shift();
-          priceHistory[item.productId] = hist;
-        }
-        await client.query(`UPDATE customers SET current_balance = $1, price_history = $2, updated_at = $3 WHERE id = $4`, [
+        await client.query(`UPDATE customers SET current_balance = $1, updated_at = $2 WHERE id = $3`, [
           nextBalance,
-          JSON.stringify(priceHistory),
           now,
           cust.id,
         ]);
@@ -474,21 +459,6 @@ export function applyConfirmedEffectsJsonTx(db, invoice, actor) {
           additionalDebt: customerBalanceDelta,
         });
         cust.currentBalance = round2(Number(cust.currentBalance || 0) + customerBalanceDelta);
-        const priceHistory = { ...(cust.priceHistory || {}) };
-        for (const item of invoice.items) {
-          const prev = Array.isArray(priceHistory[item.productId]) ? [...priceHistory[item.productId]] : [];
-          prev.push({
-            price: Number(item.unitPrice || 0),
-            quantity: Number(item.quantity || 0),
-            date: invoice.date || todayIso(),
-            invoiceNumber: invoice.invoiceNumber || '',
-            unit: item.unit || '',
-            unitFactor: Number(item.unitFactor || 1),
-          });
-          if (prev.length > 3) prev.shift();
-          priceHistory[item.productId] = prev;
-        }
-        cust.priceHistory = priceHistory;
       }
     }
 
