@@ -37,8 +37,10 @@ jobs:
           accept-android-sdk-licenses: true
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      - name: Install dependencies with Bun
-        run: bun install --frozen-lockfile
+      - name: Verify bun.lock exists & install dependencies with Bun
+        run: |
+          test -f bun.lock
+          bun install --frozen-lockfile
 
       - name: Run TypeScript lint check
         run: bun run lint
