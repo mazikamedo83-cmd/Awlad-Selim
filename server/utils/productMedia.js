@@ -234,6 +234,7 @@ function isLocalProductImageReference(imageUrl) {
 export function exportProductMediaBundle(products = []) {
   const items = [];
   const missingImages = [];
+  const corruptImages = [];
   let totalBytes = 0;
 
   for (const prod of Array.isArray(products) ? products : []) {
@@ -254,6 +255,17 @@ export function exportProductMediaBundle(products = []) {
 
     try {
       const buf = fs.readFileSync(found.filePath);
+      if (buf.length === 0 || buf.length > MAX_PRODUCT_IMAGE_BYTES || !validateImageMagicBytes(buf, found.ext)) {
+        const entry = {
+          productId,
+          name: String(prod?.name || ''),
+          expectedUrl: String(prod?.image || ''),
+          reason: 'corrupt_file',
+        };
+        corruptImages.push(entry);
+        missingImages.push(entry);
+        continue;
+      }
       const sha256 = crypto.createHash('sha256').update(buf).digest('hex').toLowerCase();
       totalBytes += buf.length;
       items.push({
@@ -280,6 +292,7 @@ export function exportProductMediaBundle(products = []) {
     itemCount: items.length,
     totalBytes,
     missingImages,
+    corruptImages,
     items,
   };
 }

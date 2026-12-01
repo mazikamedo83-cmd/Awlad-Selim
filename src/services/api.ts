@@ -247,33 +247,47 @@ function isPrivateOrLoopbackIpv4(host: string): boolean {
   return false;
 }
 
+function extractCleanHostForTransport(hostOrUrl: string): string {
+  const raw = String(hostOrUrl || '').trim();
+  if (!raw) return '';
+  try {
+    const parsed = /^https?:\/\//i.test(raw) ? new URL(raw) : new URL(`http://${raw}`);
+    let host = parsed.hostname.trim().toLowerCase();
+    if (host.startsWith('[') && host.endsWith(']')) {
+      host = host.slice(1, -1);
+    }
+    return host;
+  } catch {
+    const withoutScheme = raw.replace(/^https?:\/\//i, '').split('/')[0].trim();
+    if (withoutScheme.startsWith('[')) {
+      const endBracket = withoutScheme.indexOf(']');
+      if (endBracket > 1) return withoutScheme.slice(1, endBracket).toLowerCase();
+    }
+    return withoutScheme.split(':')[0].trim().toLowerCase();
+  }
+}
+
 export function isLoopbackServerHost(hostOrUrl: string): boolean {
-  const cleanHost = String(hostOrUrl || '')
-    .replace(/^https?:\/\//i, '')
-    .split('/')[0]
-    .split(':')[0]
-    .trim()
-    .toLowerCase();
+  const cleanHost = extractCleanHostForTransport(hostOrUrl);
   return cleanHost === 'localhost' || cleanHost === '127.0.0.1' || cleanHost === '::1';
 }
 
 export function isLocalOrIpHost(hostOrUrl: string): boolean {
-  const cleanHost = hostOrUrl
-    .replace(/^https?:\/\//i, '')
-    .split('/')[0]
-    .split(':')[0]
-    .trim()
-    .toLowerCase();
+  const cleanHost = extractCleanHostForTransport(hostOrUrl);
   if (!cleanHost) return true;
   if (
     cleanHost === 'localhost' ||
     cleanHost === '127.0.0.1' ||
+    cleanHost === '::1' ||
     cleanHost === '10.0.2.2' ||
     cleanHost === 'awlad-selim-server'
   ) {
     return true;
   }
   if (cleanHost.endsWith('.local')) return true;
+  if (/^f[cd][0-9a-f]{2}:[0-9a-f:]+$/i.test(cleanHost) || /^fe80:(?:[0-9a-f:]+)?(?:%[a-z0-9_.-]+)?$/i.test(cleanHost)) {
+    return true;
+  }
   if (isPrivateOrLoopbackIpv4(cleanHost)) return true;
   return false;
 }
@@ -282,7 +296,7 @@ function assertSafeHttpTransport(baseUrl: string): void {
   if (!baseUrl) return;
   if (/^http:\/\//i.test(baseUrl) && !isLocalOrIpHost(baseUrl)) {
     const profiles = getStoredConnectionProfiles();
-    if (profiles.enforceHttpsForRemote !== false) {
+    if (isNativeCapacitor() || profiles.enforceHttpsForRemote !== false) {
       throw new ApiError(
         400,
         tr('يُمنع الاتصال غير المشفر (HTTP) خارج الشبكة المحلية. يرجى استخدام رابط HTTPS آمن.', 'Unencrypted HTTP connections are not allowed outside the local network. Please use a secure HTTPS URL.'),

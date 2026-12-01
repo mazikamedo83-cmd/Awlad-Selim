@@ -337,6 +337,7 @@ export async function requireAuth(req, res, next) {
 
     req.auth = {
       sessionId: payload.sid,
+      tokenExp: Number(payload.exp || 0),
       deviceId: effectiveDeviceId,
       installationId: sessionCtx.installationId,
       user: sanitizedSessionUser,

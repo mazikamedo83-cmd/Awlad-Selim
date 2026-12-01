@@ -5,6 +5,7 @@ import { getPool, withTransaction, initializeSchema, checkPostgresHealth, isStri
 import { generateServerId } from '../utils/crypto.js';
 import { normalizeCustomerPhonesList } from './stores/mode.js';
 import { runSafeIdentityAuditAndBackfill } from './identityManager.js';
+import { resolveProductImageInput } from '../utils/productMedia.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.AWLAD_DATA_DIR
@@ -514,6 +515,14 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
           const pUnitId = p.unitId || unitIdByNorm.get(normMigratorText(baseUnit)) || null;
           const pGroupId = p.groupId || null;
           const pGroupName = p.groupName || (pGroupId ? groupMapById.get(pGroupId)?.name || '' : '');
+          let resolvedImage = null;
+          if (p.image !== undefined && p.image !== null && String(p.image).trim() !== '') {
+            try {
+              resolvedImage = resolveProductImageInput(p.id, { image: p.image }, null) || null;
+            } catch {
+              resolvedImage = null;
+            }
+          }
           await client.query(`
             INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, size, color, purchase_price, selling_price, min_stock_level, stock_per_warehouse, image, notes, status, import_batch_id, imported_from_file, source_file_name, created_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
@@ -528,7 +537,7 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
               purchase_price = EXCLUDED.purchase_price,
               selling_price = EXCLUDED.selling_price,
               stock_per_warehouse = EXCLUDED.stock_per_warehouse,
-              image = NULL,
+              image = EXCLUDED.image,
               status = EXCLUDED.status,
               import_batch_id = EXCLUDED.import_batch_id,
               imported_from_file = EXCLUDED.imported_from_file,
@@ -550,7 +559,7 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
             sellingPrice,
             minStock,
             JSON.stringify(p.stockPerWarehouse || {}),
-            null,
+            resolvedImage,
             p.notes || '',
             status,
             p.importBatchId || null,

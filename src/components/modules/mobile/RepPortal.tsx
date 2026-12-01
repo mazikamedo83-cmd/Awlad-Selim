@@ -3181,7 +3181,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       const res = await data.addInvoicePayment(targetInv.id, {
         amount: purPayAmtNum,
         paymentMethod: payMethod,
-        cashboxId: isRepRoleAccount || !canCashOps ? resolvedPayCashboxId : resolvedPayCashboxId,
+        cashboxId: isRepRoleAccount || !canCashOps ? '' : resolvedPayCashboxId,
         date: payDate,
         notes: payNotes,
       });
@@ -3682,7 +3682,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       remainingAmount: quoteTotal,
       paymentType: 'credit',
       paymentMethod: 'cash',
-      cashboxId: isRepRoleAccount || !canCashOps ? '' : (data.cashboxes[0]?.id || ''),
+      cashboxId: isRepRoleAccount || !canCashOps ? '' : defaultCashboxId,
       status: 'confirmed',
       notes: quoteNotes.trim() || t('عرض سعر بدون تأثير مخزني أو مالي', 'Price quote without stock or financial impact'),
     });
@@ -8752,7 +8752,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     <option value="cheque">{t('شيك', 'Cheque')}</option>
                   </select>
                 </div>
-                {!isRepRoleAccount && (
+                {!isRepRoleAccount && canCashOps && (
                   <div className="col-span-2 sm:col-span-1">
                     <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('الخزينة', 'Cashbox')}</label>
                     <select

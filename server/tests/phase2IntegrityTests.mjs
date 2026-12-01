@@ -513,6 +513,49 @@ async function runModeSuite(modeLabel, usePg) {
       assert.equal(revIn.targetWarehouseId, vanWhId);
       assert.equal(revIn.balanceBefore, startStock - 15);
       assert.equal(revIn.balanceAfter, startStock - 10);
+
+      // 2D. Same source and target warehouse across custody_dispatch must reject with 400 SAME_WAREHOUSE
+      const sameWhRes = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+        token: adminToken,
+        body: {
+          representativeId: repProfile.id,
+          sourceWarehouseId: vanWhId,
+          targetWarehouseId: vanWhId,
+          transferMode: 'custody_dispatch',
+          autoDispatch: false,
+          items: [{ productId: prodId, unit: 'قطعة', unitFactor: 1, requestedQty: 1 }],
+        },
+      });
+      assert.equal(sameWhRes.status, 400);
+      assert.equal(sameWhRes.json.code, 'SAME_WAREHOUSE');
+
+      // 2E. createStockTransferRequest with missing product rolls back auto-created rep van warehouse atomically
+      const freshRepUserRes = await req(baseUrl, 'POST', '/api/admin/users', {
+        token: adminToken,
+        body: {
+          fullName: 'مندوب تراجع مستودع',
+          username: `rep_rb_${Date.now()}`,
+          password: 'RepPassword!2026',
+          role: 'representative',
+        },
+      });
+      assert.equal(freshRepUserRes.status, 201);
+      const snapPreSt = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+      const whCountBefore = snapPreSt.warehouses.length;
+      const freshRep = snapPreSt.representatives.find((r) => r.userId === freshRepUserRes.json.user.id);
+      assert.ok(freshRep);
+      const failStrRes = await req(baseUrl, 'POST', '/api/stock-transfers', {
+        token: adminToken,
+        body: {
+          sourceWarehouseId: whMainId,
+          targetRepId: freshRep.id,
+          targetRepName: freshRep.name,
+          items: [{ productId: 'PROD-MISSING-XYZ', requestedQty: 2 }],
+        },
+      });
+      assert.equal(failStrRes.status, 404);
+      const snapPostSt = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+      assert.equal(snapPostSt.warehouses.length, whCountBefore, 'Van warehouse creation MUST roll back when stock transfer creation fails');
     });
 
     // ------------------------------------------------------------------
@@ -729,11 +772,13 @@ async function runModeSuite(modeLabel, usePg) {
       assert.ok(schemaSql.includes("constraint_schema = current_schema()"), 'DO block must check current_schema()');
       assert.ok(schemaSql.includes("'fk_users_employee_id'"), 'DO block must guard fk_users_employee_id');
       assert.ok(schemaSql.includes("'fk_employees_user_id'"), 'DO block must guard fk_employees_user_id');
+      assert.ok(schemaSql.includes("idx_users_employee_id_unique"), 'DO block must guard unique index idx_users_employee_id_unique');
+      assert.ok(schemaSql.includes("idx_employees_user_id_unique"), 'DO block must guard unique index idx_employees_user_id_unique');
       assert.ok(schemaSql.includes('LEFT JOIN employees e ON e.id = u.employee_id'), 'DO block must verify user->employee integrity');
       assert.ok(schemaSql.includes('LEFT JOIN users u ON u.id = e.user_id'), 'DO block must verify employee->user integrity');
 
       if (usePg && memPool) {
-        // Insert linked employee & user inside existing DB, then verify re-checking / initializing preserves 1:1 link
+        // Insert linked employee & user inside existing DB, then verify re-running initializeSchema twice preserves 1:1 link cleanly
         await memPool.query(
           `INSERT INTO employees (id, code, full_name, job_title, phone, hire_date, user_id, created_at) VALUES ('EMP-KEEP-1', 'EMP-K-1', 'موظف محفوظ', 'مبيعات', '01055566677', '2026-01-01', NULL, NOW())`
         );
@@ -743,6 +788,7 @@ async function runModeSuite(modeLabel, usePg) {
         );
         await memPool.query(`UPDATE employees SET user_id = 'USR-KEEP-1' WHERE id = 'EMP-KEEP-1'`);
 
+        await initializeSchema(memPool);
         await initializeSchema(memPool);
 
         const uCheck = await memPool.query(`SELECT employee_id FROM users WHERE id = 'USR-KEEP-1'`);

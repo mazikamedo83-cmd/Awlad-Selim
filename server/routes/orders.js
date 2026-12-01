@@ -25,6 +25,20 @@ const router = Router();
 
 router.use(requireAuth);
 
+function setOrderRealtimeTarget(res, order) {
+  if (!res?.locals || !order || typeof order !== 'object') return;
+  if (order.customerId) {
+    res.locals.realtimeTargetCustomerId = String(order.customerId);
+  }
+  const targetUid =
+    order.userId ||
+    order.customerUserId ||
+    (order.requesterType === 'customer' ? order.createdByUserId || '' : '');
+  if (targetUid) {
+    res.locals.realtimeTargetUserId = String(targetUid);
+  }
+}
+
 router.get(
   '/',
   asyncHandler(async (req, res) => {
@@ -62,6 +76,7 @@ router.post(
       { ...(req.body || {}), idempotencyKey },
       req.auth
     );
+    setOrderRealtimeTarget(res, order);
     res.status(deduplicated ? 200 : 201).json({ ok: true, order, deduplicated });
   })
 );
@@ -70,6 +85,7 @@ router.put(
   '/:id',
   asyncHandler(async (req, res) => {
     const order = await updateOwnPendingOrder(req.params.id, req.body || {}, req.auth);
+    setOrderRealtimeTarget(res, order);
     res.json({ ok: true, order });
   })
 );
@@ -78,6 +94,7 @@ router.post(
   '/:id/cancel',
   asyncHandler(async (req, res) => {
     const order = await cancelOwnPendingOrder(req.params.id, req.body || {}, req.auth);
+    setOrderRealtimeTarget(res, order);
     res.json({ ok: true, order });
   })
 );
@@ -88,6 +105,7 @@ router.post(
   requirePermission('canManageSales'),
   asyncHandler(async (req, res) => {
     const order = await reviewCustomerOrder(req.params.id, req.body || {}, req.auth.user);
+    setOrderRealtimeTarget(res, order);
     res.json({ ok: true, order });
   })
 );
@@ -98,6 +116,7 @@ router.post(
   requirePermission('canManageSales'),
   asyncHandler(async (req, res) => {
     const order = await approveCustomerOrder(req.params.id, req.body || {}, req.auth.user);
+    setOrderRealtimeTarget(res, order);
     res.json({ ok: true, order });
   })
 );
@@ -108,6 +127,7 @@ router.post(
   requirePermission('canManageSales'),
   asyncHandler(async (req, res) => {
     const order = await rejectCustomerOrder(req.params.id, req.body || {}, req.auth.user);
+    setOrderRealtimeTarget(res, order);
     res.json({ ok: true, order });
   })
 );
@@ -118,6 +138,7 @@ router.post(
   requirePermission('canManageSales'),
   asyncHandler(async (req, res) => {
     const order = await assignOrderDeliveryRep(req.params.id, req.body || {}, req.auth.user);
+    setOrderRealtimeTarget(res, order);
     res.json({ ok: true, order });
   })
 );
@@ -136,6 +157,7 @@ router.post(
       { ...(req.body || {}), idempotencyKey },
       req.auth
     );
+    setOrderRealtimeTarget(res, result?.order);
     res.json({ ok: true, ...result });
   })
 );
@@ -160,6 +182,7 @@ router.post(
       req.auth.user,
       idempotencyKey
     );
+    setOrderRealtimeTarget(res, result?.order);
     res.status(result.deduplicated ? 200 : 201).json({ ok: true, ...result });
   })
 );
@@ -171,6 +194,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const idempotencyKey = req.get('Idempotency-Key') || req.body?.idempotencyKey || '';
     const result = await convertOrderToInvoice(req.params.id, req.body || {}, req.auth.user, idempotencyKey);
+    setOrderRealtimeTarget(res, result?.order);
     res.status(result.deduplicated ? 200 : 201).json({ ok: true, ...result });
   })
 );
@@ -214,6 +238,7 @@ router.post(
       { ...bodyObj, idempotencyKey },
       req.auth
     );
+    setOrderRealtimeTarget(res, result?.order);
     res.json({ ok: true, ...result });
   })
 );

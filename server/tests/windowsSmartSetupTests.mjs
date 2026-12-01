@@ -458,6 +458,19 @@ try {
       platform: 'win32',
       existingHealth: { ok: false, status: 0, payload: null },
       hasCredentialsVault: false,
+      hasRuntimeEnv: true,
+      hasInstallManifest: false,
+    }).action,
+    'service_stopped_needs_admin',
+    'Scenario 5b: Standard User + stopped service + runtime.env (even without manifest) must NOT reopen Smart Setup'
+  );
+
+  assert.equal(
+    resolveWindowsPackagedStartupPlan({
+      isPackaged: true,
+      platform: 'win32',
+      existingHealth: { ok: false, status: 0, payload: null },
+      hasCredentialsVault: false,
       hasRuntimeEnv: false,
       hasInstallManifest: false,
       hasExplicitPgConfig: false,
@@ -466,10 +479,16 @@ try {
     'Scenario 6: Truly unprovisioned machine must open Smart Setup Wizard'
   );
 
-  // Also ensure main.cjs executes probeLocalHealth BEFORE calling resolveWindowsPackagedStartupPlan / openSmartSetupWindow
+  // Also ensure main.cjs executes probeLocalHealth BEFORE calling isVaultReadable / resolveWindowsPackagedStartupPlan / openSmartSetupWindow
   assert.ok(
     mainSrc.indexOf('probeLocalHealth(') < mainSrc.indexOf('openSmartSetupWindow('),
     'electron/main.cjs must probe live service health BEFORE deciding to open Smart Setup'
+  );
+  const probeIdx = mainSrc.indexOf('await probeLocalHealth(');
+  const vaultCheckIdx = mainSrc.indexOf('isVaultReadable(');
+  assert.ok(
+    probeIdx > 0 && vaultCheckIdx > probeIdx,
+    'electron/main.cjs must probeLocalHealth BEFORE calling isVaultReadable'
   );
   console.log('  [PASS] 8. Standard/Admin Windows startup decision tree verified across all 6 service & provisioning scenarios');
 

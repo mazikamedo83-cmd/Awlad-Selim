@@ -1494,15 +1494,20 @@ async function computeReceivePreviewData(auth) {
       }
     }
     for (const inv of staffData.invoices || []) {
-      const ts = new Date(
-        inv.receivedAt ||
-          inv.confirmedAt ||
-          inv.rejectedAt ||
-          inv.reviewedAt ||
-          inv.updatedAt ||
-          inv.createdAt ||
-          0
-      ).getTime();
+      const ts = Math.max(
+        0,
+        ...[
+          inv.receivedAt,
+          inv.confirmedAt,
+          inv.rejectedAt,
+          inv.reviewedAt,
+          inv.updatedAt,
+          inv.createdAt,
+        ].map((d) => {
+          const parsed = d ? new Date(d).getTime() : 0;
+          return Number.isFinite(parsed) ? parsed : 0;
+        })
+      );
       const isOwnInv = inv.createdByUserId
         ? inv.createdByUserId === user.id
         : inv.createdBy === user.id || (!isRep && inv.createdBy === user.fullName);
@@ -1596,7 +1601,7 @@ async function computeReceivePreviewData(auth) {
 }
 
 router.get(
-  '/receive-preview',
+  ['/receive-preview', '/pending-receive-summary'],
   asyncHandler(async (req, res) => {
     const user = req.auth.user;
     if (user.role === 'customer') {
