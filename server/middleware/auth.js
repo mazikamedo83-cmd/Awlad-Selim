@@ -441,7 +441,7 @@ export function asyncHandler(fn) {
   };
 }
 
-export function errorMiddleware(err, _req, res, _next) {
+export function errorMiddleware(err, req, res, _next) {
   if (err instanceof AppError) {
     return res.status(err.status).json({
       ok: false,
@@ -460,9 +460,11 @@ export function errorMiddleware(err, _req, res, _next) {
       error: DATABASE_UNAVAILABLE_MESSAGE,
     });
   }
-  if (err?.code === '23505') {
-    const constraint = String(err?.constraint || '').toLowerCase();
-    const detail = String(err?.detail || err?.message || '').toLowerCase();
+  const pgCode = String(err?.code || '').trim();
+  const constraint = String(err?.constraint || '').toLowerCase();
+  const detail = String(err?.detail || err?.message || '').toLowerCase();
+
+  if (pgCode === '23505') {
     if (constraint.includes('users_employee_id') || detail.includes('idx_users_employee_id_unique') || detail.includes('(employee_id)')) {
       return res.status(409).json({
         ok: false,
@@ -477,10 +479,13 @@ export function errorMiddleware(err, _req, res, _next) {
         error: 'حساب المستخدم المختار مربوط مسبقًا بملف موظف آخر',
       });
     }
+    return res.status(409).json({
+      ok: false,
+      code: 'CONFLICT_DUPLICATE',
+      error: 'القيمة مدخلة مسبقًا ولا يمكن تكرارها',
+    });
   }
-  if (err?.code === '23503') {
-    const constraint = String(err?.constraint || '').toLowerCase();
-    const detail = String(err?.detail || err?.message || '').toLowerCase();
+  if (pgCode === '23503') {
     if (constraint.includes('fk_users_employee_id') || detail.includes('fk_users_employee_id')) {
       return res.status(404).json({
         ok: false,
@@ -495,12 +500,39 @@ export function errorMiddleware(err, _req, res, _next) {
         error: 'حساب المستخدم المحدد للربط غير موجود',
       });
     }
+    return res.status(409).json({
+      ok: false,
+      code: 'REFERENCE_CONFLICT',
+      error: 'السجل المرجعي المرتبط غير صالح أو مستخدم في عمليات أخرى',
+    });
   }
+  if (pgCode === '22P02' || pgCode === '22003' || pgCode === '22001') {
+    return res.status(400).json({
+      ok: false,
+      code: 'INVALID_INPUT',
+      error: 'بيانات الإدخال غير صالحة أو تتجاوز الطول أو النطاق المسموح به',
+    });
+  }
+  if (pgCode === '23502' || pgCode === '23514') {
+    return res.status(400).json({
+      ok: false,
+      code: 'CONSTRAINT_VALIDATION_ERROR',
+      error: 'بيانات الطلب غير مكتملة أو تخالف قيود التحقق المعتمدة',
+    });
+  }
+
   const safeMsg = sanitizePgErrorMessage(err?.message);
-  console.error('[API Error]:', safeMsg || err?.name || 'INTERNAL_ERROR');
+  console.error('[API Error]:', {
+    method: req?.method || '',
+    path: req?.originalUrl || req?.url || '',
+    code: pgCode || err?.name || 'INTERNAL_ERROR',
+    constraint: err?.constraint || undefined,
+    message: safeMsg || 'Unknown error',
+    stack: err?.stack,
+  });
   return res.status(500).json({
     ok: false,
     code: 'INTERNAL_ERROR',
-    error: safeMsg || 'حدث خطأ داخلي في الخادم',
+    error: 'حدث خطأ داخلي في الخادم',
   });
 }

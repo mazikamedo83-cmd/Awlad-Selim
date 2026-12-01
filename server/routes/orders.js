@@ -189,10 +189,22 @@ router.post(
     ) {
       return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'ليس لديك صلاحية تحديث مرحلة الطلب' });
     }
-    const idempotencyKey = req.get('Idempotency-Key') || req.body?.idempotencyKey || '';
+    const orderId = String(req.params.id || '').trim();
+    if (!orderId) {
+      return res.status(400).json({ ok: false, code: 'INVALID_ORDER_ID', error: 'معرف الطلب غير صالح' });
+    }
+    if (
+      req.body !== undefined &&
+      req.body !== null &&
+      (typeof req.body !== 'object' || Array.isArray(req.body))
+    ) {
+      return res.status(400).json({ ok: false, code: 'INVALID_REQUEST_BODY', error: 'تنسيق بيانات الطلب غير صالح' });
+    }
+    const bodyObj = req.body && typeof req.body === 'object' ? req.body : {};
+    const idempotencyKey = req.get('Idempotency-Key') || bodyObj.idempotencyKey || '';
     const result = await advanceOrderStage(
-      req.params.id,
-      { ...(req.body || {}), idempotencyKey },
+      orderId,
+      { ...bodyObj, idempotencyKey },
       req.auth
     );
     res.json({ ok: true, ...result });

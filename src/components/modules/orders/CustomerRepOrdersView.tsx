@@ -63,6 +63,7 @@ export const CustomerRepOrdersView: React.FC = () => {
     hasPermission('canManageAccounts');
 
   const defaultCashboxId = (cashboxes.find((cb) => cb.isDefault) || cashboxes[0])?.id || 'cb-main';
+  const defaultWarehouseId = (warehouses.find((wh) => wh.isDefault) || warehouses[0])?.id || 'wh-main';
 
   const getStatusLabel = (status: string) => {
     const meta = STATUS_META[status];
@@ -104,7 +105,7 @@ export const CustomerRepOrdersView: React.FC = () => {
   const [collectNotes, setCollectNotes] = useState('');
 
   const [convertModalOrder, setConvertModalOrder] = useState<CustomerItemOrderRequest | null>(null);
-  const [convertWarehouseId, setConvertWarehouseId] = useState<string>(() => warehouses[0]?.id || 'wh-main');
+  const [convertWarehouseId, setConvertWarehouseId] = useState<string>(() => defaultWarehouseId);
   const [convertCashboxId, setConvertCashboxId] = useState<string>(() => defaultCashboxId);
   const [convertPaid, setConvertPaid] = useState<number>(0);
   const [convertDiscount, setConvertDiscount] = useState<number>(0);
@@ -525,13 +526,13 @@ export const CustomerRepOrdersView: React.FC = () => {
                           {t('تم التسليم', 'Mark Delivered')}
                         </button>
                       )}
-                      {ord.status === 'delivered' && (
+                      {(ord.status === 'delivered' || (ord.status === 'collected' && ord.paymentStatus !== 'paid')) && (
                         <button
                           type="button"
                           onClick={() => {
                             setCollectStageOrder(ord);
                             setCollectAmount(Number(ord.invoiceRemainingAmount ?? ord.remainingAmount ?? 0));
-                            setCollectCashboxId(cashboxes[0]?.id || 'cb-main');
+                            setCollectCashboxId(defaultCashboxId);
                             setCollectMethod('cash');
                             setCollectNotes('');
                           }}
@@ -573,7 +574,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                             onClick={() => {
                               setAdvanceModalOrder(ord);
                               setAdvanceAmount(0);
-                              setAdvanceCashboxId(cashboxes[0]?.id || 'cb-main');
+                              setAdvanceCashboxId(defaultCashboxId);
                               setAdvanceNotes('');
                             }}
                             className="p-1.5 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#003589] cursor-pointer"
@@ -585,8 +586,8 @@ export const CustomerRepOrdersView: React.FC = () => {
                             type="button"
                             onClick={() => {
                               setConvertModalOrder(ord);
-                              setConvertWarehouseId(warehouses[0]?.id || 'wh-main');
-                              setConvertCashboxId(cashboxes[0]?.id || 'cb-main');
+                              setConvertWarehouseId(defaultWarehouseId);
+                              setConvertCashboxId(defaultCashboxId);
                               setConvertPaid(0);
                               setConvertDiscount(0);
                               setConvertPaymentType('cash');
@@ -834,13 +835,13 @@ export const CustomerRepOrdersView: React.FC = () => {
                         {t('تم التسليم', 'Mark Delivered')}
                       </button>
                     )}
-                    {selectedOrder.status === 'delivered' && (
+                    {(selectedOrder.status === 'delivered' || (selectedOrder.status === 'collected' && selectedOrder.paymentStatus !== 'paid')) && (
                       <button
                         type="button"
                         onClick={() => {
                           setCollectStageOrder(selectedOrder);
                           setCollectAmount(Number(selectedOrder.invoiceRemainingAmount ?? selectedOrder.remainingAmount ?? 0));
-                          setCollectCashboxId(cashboxes[0]?.id || 'cb-main');
+                          setCollectCashboxId(defaultCashboxId);
                           setCollectMethod('cash');
                           setCollectNotes('');
                         }}

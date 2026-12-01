@@ -118,6 +118,7 @@ function enrichOrderCollection(orders, invoiceMap = new Map(), advPaymentsMap = 
       submittedByName,
       totalAmount,
       advancePaidAmount,
+      collectedAmount: round2(ord.collectedAmount || 0),
       remainingAmount,
       invoiceTotal,
       invoicePaidAmount,
@@ -1329,10 +1330,13 @@ export async function assignOrderDeliveryRep(orderId, { repId, notes = '' } = {}
 }
 
 export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, actor, idempotencyKey = '') {
-  const amount = round2(payload.amount);
+  const rawAmount = Number(payload?.amount);
+  const amount = Number.isFinite(rawAmount) ? round2(rawAmount) : NaN;
   if (!Number.isFinite(amount) || amount <= 0) {
-    throw new AppError(400, 'مبلغ الدفعة المقدمة يجب أن يكون أكبر من الصفر', 'INVALID_AMOUNT');
+    throw new AppError(400, 'مبلغ الدفعة المقدمة يجب أن يكون رقماً صالحاً أكبر من الصفر', 'INVALID_AMOUNT');
   }
+  const actorName = String(actor?.fullName || actor?.username || 'مستخدم النظام').trim();
+  const actorCreatedBy = actorName.slice(0, 64);
   const cleanIdem = idempotencyKey ? String(idempotencyKey).trim().slice(0, 128) : null;
   if (cleanIdem) {
     const dupAdv = await client.query(`SELECT * FROM order_advance_payments WHERE idempotency_key = $1 LIMIT 1`, [cleanIdem]);
@@ -1456,17 +1460,17 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
       payload.notes || `دفعة مقدمة على الطلب رقم ${ord.request_number}`,
       cleanIdem,
       payload.originDeviceId || null,
-      actor.id,
-      actor.fullName,
+      actor?.id || null,
+      actorCreatedBy,
       advActorCtx.actorIdentityId || null,
       advActorCtx.actorEmployeeId || null,
-      advActorCtx.actingRole || actor.role || null,
+      advActorCtx.actingRole || actor?.role || null,
       now,
     ]
   );
 
   const ftId = generateServerId('FT');
-  const ftNum = `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
+  const ftNum = generateServerId('TRX');
   await client.query(
     `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
      VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'دفعة مقدمة على طلب','customer',$8,$9,'order_advance',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
@@ -1484,20 +1488,18 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
       ord.request_number,
       `دفعة مقدمة على الطلب رقم ${ord.request_number} (رصيد دائن قبل الفوترة)`,
       payload.notes || '',
-      actor.id,
-      actor.fullName,
+      actor?.id || null,
+      actorCreatedBy,
       advActorCtx.actorIdentityId || null,
       advActorCtx.actorEmployeeId || null,
-      advActorCtx.actingRole || actor.role || null,
+      advActorCtx.actingRole || actor?.role || null,
       now,
     ]
   );
 
-  const [updatedOrd, itemsRes, histRes] = await Promise.all([
-    client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]),
-    client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]),
-    client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]),
-  ]);
+  const updatedOrd = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]);
+  const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
+  const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]);
   return {
     deduplicated: false,
     advancePayment: {
@@ -1512,8 +1514,8 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
       date: payDate,
       notes: payload.notes || '',
       status: 'active',
-      createdByUserId: actor.id,
-      createdBy: actor.fullName,
+      createdByUserId: actor?.id || null,
+      createdBy: actorCreatedBy,
       createdAt: now,
     },
     order: mapPgOrderRow(updatedOrd.rows[0], itemsRes.rows, histRes.rows),
@@ -1523,10 +1525,13 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
 }
 
 export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, idempotencyKey = '') {
-  const amount = round2(payload.amount);
+  const rawAmount = Number(payload?.amount);
+  const amount = Number.isFinite(rawAmount) ? round2(rawAmount) : NaN;
   if (!Number.isFinite(amount) || amount <= 0) {
-    throw new AppError(400, 'مبلغ الدفعة المقدمة يجب أن يكون أكبر من الصفر', 'INVALID_AMOUNT');
+    throw new AppError(400, 'مبلغ الدفعة المقدمة يجب أن يكون رقماً صالحاً أكبر من الصفر', 'INVALID_AMOUNT');
   }
+  const actorName = String(actor?.fullName || actor?.username || 'مستخدم النظام').trim();
+  const actorCreatedBy = actorName.slice(0, 64);
   const cleanIdem = idempotencyKey ? String(idempotencyKey).trim().slice(0, 128) : null;
   db.orderAdvancePayments = db.orderAdvancePayments || [];
   if (cleanIdem) {
@@ -1618,18 +1623,18 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
     status: 'active',
     idempotencyKey: cleanIdem || undefined,
     originDeviceId: payload.originDeviceId || undefined,
-    createdByUserId: actor.id,
-    createdBy: actor.fullName,
+    createdByUserId: actor?.id,
+    createdBy: actorCreatedBy,
     actorIdentityId: actorCtx.actorIdentityId || undefined,
     actorEmployeeId: actorCtx.actorEmployeeId || undefined,
-    actingRole: actorCtx.actingRole || actor.role || undefined,
+    actingRole: actorCtx.actingRole || actor?.role || undefined,
     createdAt: now,
   };
   db.orderAdvancePayments.unshift(advObj);
 
   db.financialTransactions.unshift({
     id: generateServerId('FT'),
-    transactionNumber: `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
+    transactionNumber: generateServerId('TRX'),
     date: payDate,
     type: 'customer_payment',
     cashboxId: cb.id,
@@ -1645,11 +1650,11 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
     partyName: cust.name,
     description: `دفعة مقدمة على الطلب رقم ${ord.requestNumber} (رصيد دائن قبل الفوترة)`,
     notes: payload.notes || '',
-    createdByUserId: actor.id,
-    createdBy: actor.fullName,
+    createdByUserId: actor?.id,
+    createdBy: actorCreatedBy,
     actorIdentityId: actorCtx.actorIdentityId || undefined,
     actorEmployeeId: actorCtx.actorEmployeeId || undefined,
-    actingRole: actorCtx.actingRole || actor.role || undefined,
+    actingRole: actorCtx.actingRole || actor?.role || undefined,
     createdAt: now,
   });
 
@@ -1826,28 +1831,36 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
         ? round2(invoiceResult.invoice.remainingAmount)
         : Math.max(0, round2(Number(freshOrd.total_amount || 0) - Number(freshOrd.advance_paid_amount || 0)));
 
+      const actorName = String(actor?.fullName || actor?.username || 'مستخدم النظام').trim();
+      const nextDeliveryRepId = freshOrd.delivery_rep_id || rep?.id || null;
+      const nextDeliveryRepName = String(freshOrd.delivery_rep_name || '').trim() || rep?.name || '';
+      const nextDeliveredAt = targetStatus === 'delivered' ? (freshOrd.delivered_at || now) : (freshOrd.delivered_at || null);
+      const nextDeliveryNotes = deliveryNotes || freshOrd.delivery_notes || '';
+      const nextDeliveryProof = deliveryProof || freshOrd.delivery_proof || null;
+
       await client.query(
         `UPDATE customer_item_orders
          SET status = $1,
-             delivery_rep_id = COALESCE(delivery_rep_id, $2),
-             delivery_rep_name = CASE WHEN COALESCE(delivery_rep_name, '') = '' THEN $3 ELSE delivery_rep_name END,
-             delivered_at = CASE WHEN $1 = 'delivered' THEN COALESCE(delivered_at, $4) ELSE delivered_at END,
-             delivery_notes = CASE WHEN $5 <> '' THEN $5 ELSE delivery_notes END,
-             delivery_proof = COALESCE($6, delivery_proof),
+             delivery_rep_id = $2,
+             delivery_rep_name = $3,
+             delivered_at = $4,
+             delivery_notes = $5,
+             delivery_proof = $6,
              collected_amount = $7,
              remaining_amount = $8,
              version = COALESCE(version, 1) + 1,
-             updated_at = $4
-         WHERE id = $9`,
+             updated_at = $9
+         WHERE id = $10`,
         [
           targetStatus,
-          rep?.id || null,
-          rep?.name || '',
-          now,
-          deliveryNotes,
-          deliveryProof || null,
+          nextDeliveryRepId,
+          nextDeliveryRepName,
+          nextDeliveredAt,
+          nextDeliveryNotes,
+          nextDeliveryProof,
           nextCollected,
           nextRemaining,
+          now,
           orderId,
         ]
       );
@@ -1866,16 +1879,16 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
           orderId,
           prevStatus,
           targetStatus,
-          actor.id,
-          actor.fullName,
+          actor?.id || null,
+          actorName,
           reasonText,
           now,
         ]
       );
 
       await recordAuditLog({
-        userId: actor.id,
-        userName: actor.fullName,
+        userId: actor?.id || null,
+        userName: actorName,
         action: `تحديث حالة توصيل الطلب (${row.request_number}) إلى ${targetStatus}`,
         module: 'طلبات العملاء والمندوبين',
         recordId: orderId,
@@ -1883,11 +1896,9 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
         client,
       });
 
-      const [updatedOrd, itemsRes, histRes] = await Promise.all([
-        client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]),
-        client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]),
-        client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]),
-      ]);
+      const updatedOrd = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]);
+      const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
+      const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]);
       const payloadOut = {
         order: mapPgOrderRow(updatedOrd.rows[0], itemsRes.rows, histRes.rows),
         invoice: invoiceResult?.invoice || null,
@@ -2408,8 +2419,17 @@ const VALID_LIFECYCLE_STAGES = new Set([
   'closed',
 ]);
 
+function normalizeStageSourceStatus(rawStatus) {
+  const s = String(rawStatus || '').trim().toLowerCase();
+  if (s === 'new') return 'pending';
+  if (s === 'reviewed') return 'under_review';
+  return s;
+}
+
 const ORDER_STAGE_TRANSITIONS = {
   pending: new Set(['preparing']),
+  under_review: new Set(['preparing']),
+  needs_review: new Set(['preparing']),
   reviewed: new Set(['preparing']),
   approved: new Set(['preparing', 'out_for_delivery', 'delivered']),
   rep_assigned: new Set(['preparing', 'out_for_delivery', 'delivered']),
@@ -2420,81 +2440,338 @@ const ORDER_STAGE_TRANSITIONS = {
   collected: new Set(['collected', 'closed']),
 };
 
-export async function advanceOrderStage(orderId, payload, authContext) {
-  return withOrderLock(orderId, async () => {
-  const actor = authContext.user;
-  const targetStage = String(payload.stage || payload.status || '').trim();
-  if (!VALID_LIFECYCLE_STAGES.has(targetStage)) {
-    throw new AppError(400, 'المرحلة المحددة لدورة حياة الطلب غير صالحة', 'INVALID_ORDER_STAGE');
+function parseValidatedCollectedAmount(rawValue) {
+  if (rawValue === undefined || rawValue === null || rawValue === '') {
+    return 0;
   }
-
-  const isRep = actor.role === 'representative';
-  const rep = isRep ? authContext.representativeProfile || (await getRepresentativeByUserId(actor.id)) : null;
-  if (isRep) {
-    if (!rep) {
-      throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
-    }
-    if (!['out_for_delivery', 'delivered', 'collected'].includes(targetStage)) {
-      throw new AppError(403, 'صلاحية المندوب تقتصر على التوصيل والتسليم والتحصيل فقط', 'FORBIDDEN_STAGE_BY_REP');
-    }
-  } else if (actor.role !== 'admin' && !actor.permissions?.canManageSales && !actor.permissions?.canManageAccounts && !actor.permissions?.canApprove) {
-    throw new AppError(403, 'غير مصرح لك بتحديث مراحل الطلب', 'FORBIDDEN_ORDER_ACCESS');
+  if (typeof rawValue === 'boolean' || typeof rawValue === 'object') {
+    throw new AppError(400, 'قيمة مبلغ التحصيل غير صالحة', 'INVALID_AMOUNT');
   }
+  const num = Number(rawValue);
+  if (!Number.isFinite(num) || num < 0) {
+    throw new AppError(400, 'مبلغ التحصيل يجب أن يكون رقماً موجباً أو صفراً', 'INVALID_AMOUNT');
+  }
+  return round2(num);
+}
 
-  const collectedAmount = round2(Math.max(0, Number(payload.collectedAmount || 0)));
-  const notes = String(payload.notes || payload.deliveryNotes || '').trim();
-  const idempotencyKey = payload.idempotencyKey ? String(payload.idempotencyKey).trim() : '';
-  const endpoint = `POST /api/orders/${orderId}/stage`;
-  const scopedIdem = idempotencyKey ? buildScopedIdemKey(endpoint, actor, idempotencyKey) : '';
-  const now = nowIso();
+export async function advanceOrderStage(orderId, payload = {}, authContext = {}) {
+  const cleanOrderId = String(orderId || '').trim();
+  if (!cleanOrderId) {
+    throw new AppError(400, 'معرف الطلب غير صالح', 'INVALID_ORDER_ID');
+  }
+  return withOrderLock(cleanOrderId, async () => {
+    const actor = authContext?.user;
+    if (!actor || !actor.id) {
+      throw new AppError(401, 'مطلوب تسجيل الدخول أولاً', 'UNAUTHORIZED');
+    }
+    if (
+      payload !== undefined &&
+      payload !== null &&
+      (typeof payload !== 'object' || Array.isArray(payload))
+    ) {
+      throw new AppError(400, 'تنسيق بيانات الطلب غير صالح', 'INVALID_REQUEST_BODY');
+    }
+    const safePayload = payload && typeof payload === 'object' ? payload : {};
+    const targetStage = String(safePayload.stage || safePayload.status || '').trim().toLowerCase();
+    if (!VALID_LIFECYCLE_STAGES.has(targetStage)) {
+      throw new AppError(400, 'المرحلة المحددة لدورة حياة الطلب غير صالحة', 'INVALID_ORDER_STAGE');
+    }
 
-  const stageLabelMap = {
-    preparing: 'بدء تجهيز الطلب',
-    out_for_delivery: 'الطلب خرج للتوصيل',
-    delivered: 'تم تسليم الطلب للعميل',
-    collected: collectedAmount > 0 ? `تم تسجيل تحصيل بمبلغ ${collectedAmount}` : 'تم تأكيد مرحلة التحصيل',
-    closed: 'تم إغلاق الطلب واستكمال كافة المراحل',
-  };
-  const reasonText = notes || stageLabelMap[targetStage] || `تحديث مرحلة الطلب إلى ${targetStage}`;
+    const isRep = actor.role === 'representative';
+    const rep = isRep ? authContext.representativeProfile || (await getRepresentativeByUserId(actor.id)) : null;
+    if (isRep) {
+      if (!rep) {
+        throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+      }
+      if (!['out_for_delivery', 'delivered', 'collected'].includes(targetStage)) {
+        throw new AppError(403, 'صلاحية المندوب تقتصر على التوصيل والتسليم والتحصيل فقط', 'FORBIDDEN_STAGE_BY_REP');
+      }
+    } else if (actor.role !== 'admin' && !actor.permissions?.canManageSales && !actor.permissions?.canManageAccounts && !actor.permissions?.canApprove) {
+      throw new AppError(403, 'غير مصرح لك بتحديث مراحل الطلب', 'FORBIDDEN_ORDER_ACCESS');
+    }
 
-  if (await isPgMode()) {
-    const out = await withTransaction(async (client) => {
+    const collectedAmount = parseValidatedCollectedAmount(safePayload.collectedAmount);
+    const notes = String(safePayload.notes || safePayload.deliveryNotes || '').trim();
+    const idempotencyKey = safePayload.idempotencyKey ? String(safePayload.idempotencyKey).trim() : '';
+    const endpoint = `POST /api/orders/${cleanOrderId}/stage`;
+    const scopedIdem = idempotencyKey ? buildScopedIdemKey(endpoint, actor, idempotencyKey) : '';
+    const actorName = String(actor.fullName || actor.username || 'مستخدم النظام').trim();
+    const now = nowIso();
+
+    const stageLabelMap = {
+      preparing: 'بدء تجهيز الطلب',
+      out_for_delivery: 'الطلب خرج للتوصيل',
+      delivered: 'تم تسليم الطلب للعميل',
+      collected: collectedAmount > 0 ? `تم تسجيل تحصيل بمبلغ ${collectedAmount}` : 'تم تأكيد مرحلة التحصيل',
+      closed: 'تم إغلاق الطلب واستكمال كافة المراحل',
+    };
+    const reasonText = notes || stageLabelMap[targetStage] || `تحديث مرحلة الطلب إلى ${targetStage}`;
+
+    if (await isPgMode()) {
+      const out = await withTransaction(async (client) => {
+        if (scopedIdem) {
+          const dup = await findPgIdempotency(client, scopedIdem);
+          if (dup?.order) return { ...dup, deduplicated: true };
+        }
+
+        const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [cleanOrderId]);
+        const row = ordRes.rows[0];
+        if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
+
+        const currentStatus = normalizeStageSourceStatus(row.status);
+        if (['rejected', 'cancelled', 'closed'].includes(currentStatus)) {
+          throw new AppError(409, `لا يمكن تعديل مرحلة طلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
+        }
+        const allowedNext = ORDER_STAGE_TRANSITIONS[currentStatus];
+        if (!allowedNext || !allowedNext.has(targetStage)) {
+          throw new AppError(
+            409,
+            `لا يمكن الانتقال مباشرة من مرحلة (${row.status}) إلى (${targetStage})`,
+            'INVALID_ORDER_TRANSITION'
+          );
+        }
+
+        if (isRep) {
+          const allowed =
+            row.delivery_rep_id === rep.id ||
+            row.representative_id === rep.id ||
+            row.user_id === actor.id;
+          if (!allowed) {
+            throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
+          }
+        }
+
+        let explicitDeliveryRepRequested = false;
+        let resolvedDeliveryRepId = rep?.id || null;
+        let resolvedDeliveryRepName = rep?.name || '';
+        if (!isRep && safePayload.deliveryRepId !== undefined && safePayload.deliveryRepId !== null && String(safePayload.deliveryRepId).trim() !== '') {
+          const reqDeliveryRepId = String(safePayload.deliveryRepId).trim();
+          const currentOrderRepId = String(row.delivery_rep_id || row.representative_id || '').trim();
+          if (reqDeliveryRepId !== currentOrderRepId && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
+            throw new AppError(
+              403,
+              'لا يمكن تغيير أو تعيين مندوب التوصيل من خلال تحديث المرحلة بدون صلاحية الإدارة أو مسؤول المناديب',
+              'FORBIDDEN_ORDER_REP_OVERRIDE'
+            );
+          }
+          const repRow = (await client.query(`SELECT id, name FROM representatives WHERE id = $1 LIMIT 1`, [reqDeliveryRepId])).rows[0];
+          if (!repRow) throw new AppError(404, 'المندوب المحدد للتوصيل غير موجود', 'REPRESENTATIVE_NOT_FOUND');
+          resolvedDeliveryRepId = repRow.id;
+          resolvedDeliveryRepName = repRow.name;
+          explicitDeliveryRepRequested = true;
+        }
+
+        let updatedInvoice = null;
+        let advancePayment = null;
+
+        if (collectedAmount > 0) {
+          if (row.invoice_id) {
+            const payRes = await addInvoicePaymentPgTx(
+              client,
+              row.invoice_id,
+              {
+                amount: collectedAmount,
+                cashboxId: safePayload.cashboxId,
+                paymentMethod: safePayload.paymentMethod || 'cash',
+                date: safePayload.date || todayIso(),
+                notes: notes || `تحصيل على الطلب رقم ${row.request_number}`,
+              },
+              actor,
+              idempotencyKey ? `${idempotencyKey}-invpay` : '',
+              { skipAuditLog: true }
+            );
+            updatedInvoice = payRes.invoice;
+          } else {
+            const advRes = await recordOrderAdvancePaymentPgTx(
+              client,
+              cleanOrderId,
+              {
+                amount: collectedAmount,
+                cashboxId: safePayload.cashboxId,
+                paymentMethod: safePayload.paymentMethod || 'cash',
+                date: safePayload.date || todayIso(),
+                notes: reasonText,
+                originDeviceId: safePayload.originDeviceId,
+              },
+              actor,
+              idempotencyKey ? `${idempotencyKey}-adv` : ''
+            );
+            advancePayment = advRes?.advancePayment || null;
+          }
+        }
+
+        const freshOrd = (await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [cleanOrderId])).rows[0] || row;
+        const nextCollected = updatedInvoice
+          ? round2(updatedInvoice.paidAmount)
+          : round2(Number(freshOrd.collected_amount || 0) + (row.invoice_id ? 0 : collectedAmount));
+        const nextRemaining = updatedInvoice
+          ? round2(updatedInvoice.remainingAmount)
+          : Math.max(0, round2(Number(freshOrd.total_amount || 0) - Number(freshOrd.advance_paid_amount || 0)));
+
+        const nextDeliveredAt = targetStage === 'delivered'
+          ? (freshOrd.delivered_at || now)
+          : (freshOrd.delivered_at || null);
+        const nextDeliveryRepId = explicitDeliveryRepRequested
+          ? resolvedDeliveryRepId
+          : (freshOrd.delivery_rep_id || resolvedDeliveryRepId || null);
+        const nextDeliveryRepName = explicitDeliveryRepRequested
+          ? resolvedDeliveryRepName
+          : (String(freshOrd.delivery_rep_name || '').trim() || resolvedDeliveryRepName || '');
+        const nextDeliveryNotes = notes || freshOrd.delivery_notes || '';
+
+        await client.query(
+          `UPDATE customer_item_orders
+           SET status = $1,
+               delivered_at = $2,
+               delivery_rep_id = $3,
+               delivery_rep_name = $4,
+               delivery_notes = $5,
+               collected_amount = $6,
+               remaining_amount = $7,
+               version = COALESCE(version, 1) + 1,
+               updated_at = $8
+           WHERE id = $9`,
+          [
+            targetStage,
+            nextDeliveredAt,
+            nextDeliveryRepId,
+            nextDeliveryRepName,
+            nextDeliveryNotes,
+            nextCollected,
+            nextRemaining,
+            now,
+            cleanOrderId,
+          ]
+        );
+
+        await client.query(
+          `INSERT INTO order_status_history (id, order_id, from_status, to_status, changed_by_user_id, changed_by_name, reason, changed_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [generateServerId('OSH'), cleanOrderId, row.status, targetStage, actor.id, actorName, reasonText, now]
+        );
+
+        await recordAuditLog({
+          userId: actor.id,
+          userName: actorName,
+          action: `تحديث مرحلة الطلب (${row.request_number}) من ${row.status} إلى ${targetStage}`,
+          module: 'طلبات العملاء والمندوبين',
+          recordId: cleanOrderId,
+          oldValues: {
+            status: row.status,
+            collectedAmount: round2(row.collected_amount || 0),
+            remainingAmount: round2(row.remaining_amount || 0),
+            deliveryRepId: row.delivery_rep_id || null,
+          },
+          newValues: {
+            status: targetStage,
+            collectedAmount: nextCollected,
+            remainingAmount: nextRemaining,
+            deliveryRepId: nextDeliveryRepId,
+            updatedAt: now,
+          },
+          notes: reasonText,
+          client,
+        });
+
+        const updatedOrd = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [cleanOrderId]);
+        const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [cleanOrderId]);
+        const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [cleanOrderId]);
+        const advPayRes = await client.query(`SELECT * FROM order_advance_payments WHERE order_id = $1 ORDER BY created_at ASC`, [cleanOrderId]);
+        const invRes = row.invoice_id
+          ? await client.query(`SELECT id, invoice_number, grand_total, paid_amount, remaining_amount FROM invoices WHERE id = $1`, [row.invoice_id])
+          : { rows: [] };
+        const invPayRes = row.invoice_id && invRes.rows[0]
+          ? await client.query(`SELECT * FROM invoice_payments WHERE invoice_id = $1 ORDER BY created_at ASC`, [row.invoice_id])
+          : { rows: [] };
+
+        const invoiceMap = new Map();
+        if (invRes.rows[0]) {
+          const invRow = invRes.rows[0];
+          invoiceMap.set(invRow.id, {
+            id: invRow.id,
+            invoiceNumber: invRow.invoice_number,
+            grandTotal: Number(invRow.grand_total || 0),
+            paidAmount: Number(invRow.paid_amount || 0),
+            remainingAmount: Number(invRow.remaining_amount || 0),
+            payments: invPayRes.rows.map((p) => ({
+              id: p.id,
+              invoiceNumber: p.invoice_number,
+              amount: Number(p.amount || 0),
+              date: isoDateOnly(p.date),
+              paymentMethod: p.payment_method,
+              cashboxName: p.cashbox_name,
+              notes: p.notes || '',
+              createdBy: p.created_by,
+              createdAt: isoTimestamp(p.created_at),
+            })),
+          });
+        }
+        const advPaymentsMap = new Map();
+        advPaymentsMap.set(
+          cleanOrderId,
+          advPayRes.rows.map((a) => ({ ...a, date: isoDateOnly(a.date), createdAt: isoTimestamp(a.created_at) }))
+        );
+        const enrichedOrder = enrichOrderCollection(
+          [mapPgOrderRow(updatedOrd.rows[0], itemsRes.rows, histRes.rows)],
+          invoiceMap,
+          advPaymentsMap,
+          actor
+        )[0];
+
+        const payloadOut = { order: enrichedOrder, invoice: updatedInvoice, advancePayment };
+        if (scopedIdem) {
+          await savePgIdempotency(client, scopedIdem, actor, endpoint, payloadOut);
+        }
+        return { deduplicated: false, ...payloadOut };
+      });
+
+      return {
+        deduplicated: Boolean(out.deduplicated),
+        order: out.order,
+        invoice: actor?.role === 'representative' && out.invoice ? sanitizeInvoiceForRepresentative(out.invoice) : out.invoice,
+        advancePayment: sanitizeAdvancePaymentForViewer(out.advancePayment, actor),
+      };
+    }
+
+    // JSON Ledger mode
+    const out = await withJsonTransaction(async (db) => {
       if (scopedIdem) {
-        const dup = await findPgIdempotency(client, scopedIdem);
+        const dup = findJsonIdempotency(scopedIdem);
         if (dup?.order) return { ...dup, deduplicated: true };
       }
 
-      const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [orderId]);
-      const row = ordRes.rows[0];
-      if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
+      const ord = db.customerItemOrders.find((o) => o.id === cleanOrderId);
+      if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
 
-      if (['rejected', 'cancelled', 'closed'].includes(row.status)) {
-        throw new AppError(409, `لا يمكن تعديل مرحلة طلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
+      const currentStatus = normalizeStageSourceStatus(ord.status);
+      if (['rejected', 'cancelled', 'closed'].includes(currentStatus)) {
+        throw new AppError(409, `لا يمكن تعديل مرحلة طلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
       }
-      const allowedNext = ORDER_STAGE_TRANSITIONS[row.status];
+      const allowedNext = ORDER_STAGE_TRANSITIONS[currentStatus];
       if (!allowedNext || !allowedNext.has(targetStage)) {
         throw new AppError(
           409,
-          `لا يمكن الانتقال مباشرة من مرحلة (${row.status}) إلى (${targetStage})`,
+          `لا يمكن الانتقال مباشرة من مرحلة (${ord.status}) إلى (${targetStage})`,
           'INVALID_ORDER_TRANSITION'
         );
       }
 
       if (isRep) {
         const allowed =
-          row.delivery_rep_id === rep.id ||
-          row.representative_id === rep.id ||
-          row.user_id === actor.id;
+          ord.deliveryRepId === rep.id ||
+          ord.representativeId === rep.id ||
+          ord.userId === actor.id;
         if (!allowed) {
           throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
         }
       }
 
+      let explicitDeliveryRepRequested = false;
       let resolvedDeliveryRepId = rep?.id || null;
       let resolvedDeliveryRepName = rep?.name || '';
-      if (!isRep && payload.deliveryRepId !== undefined && payload.deliveryRepId !== null && String(payload.deliveryRepId).trim() !== '') {
-        const reqDeliveryRepId = String(payload.deliveryRepId).trim();
-        const currentOrderRepId = String(row.delivery_rep_id || row.representative_id || '').trim();
+      if (!isRep && safePayload.deliveryRepId !== undefined && safePayload.deliveryRepId !== null && String(safePayload.deliveryRepId).trim() !== '') {
+        const reqDeliveryRepId = String(safePayload.deliveryRepId).trim();
+        const currentOrderRepId = String(ord.deliveryRepId || ord.representativeId || '').trim();
         if (reqDeliveryRepId !== currentOrderRepId && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
           throw new AppError(
             403,
@@ -2502,43 +2779,50 @@ export async function advanceOrderStage(orderId, payload, authContext) {
             'FORBIDDEN_ORDER_REP_OVERRIDE'
           );
         }
-        const repRow = (await client.query(`SELECT id, name FROM representatives WHERE id = $1 LIMIT 1`, [reqDeliveryRepId])).rows[0];
+        const repRow = (db.representatives || []).find((r) => r.id === reqDeliveryRepId);
         if (!repRow) throw new AppError(404, 'المندوب المحدد للتوصيل غير موجود', 'REPRESENTATIVE_NOT_FOUND');
         resolvedDeliveryRepId = repRow.id;
         resolvedDeliveryRepName = repRow.name;
+        explicitDeliveryRepRequested = true;
       }
+
+      const oldSnapshot = {
+        status: ord.status,
+        collectedAmount: round2(ord.collectedAmount || 0),
+        remainingAmount: round2(ord.remainingAmount || 0),
+        deliveryRepId: ord.deliveryRepId || null,
+      };
 
       let updatedInvoice = null;
       let advancePayment = null;
 
       if (collectedAmount > 0) {
-        if (row.invoice_id) {
-          const payRes = await addInvoicePaymentPgTx(
-            client,
-            row.invoice_id,
+        if (ord.invoiceId) {
+          const payRes = addInvoicePaymentJsonTx(
+            db,
+            ord.invoiceId,
             {
               amount: collectedAmount,
-              cashboxId: payload.cashboxId,
-              paymentMethod: payload.paymentMethod || 'cash',
-              date: payload.date || todayIso(),
-              notes: notes || `تحصيل على الطلب رقم ${row.request_number}`,
+              cashboxId: safePayload.cashboxId,
+              paymentMethod: safePayload.paymentMethod || 'cash',
+              date: safePayload.date || todayIso(),
+              notes: notes || `تحصيل على الطلب رقم ${ord.requestNumber}`,
             },
             actor,
-            idempotencyKey ? `${idempotencyKey}-invpay` : '',
-            { skipAuditLog: true }
+            idempotencyKey ? `${idempotencyKey}-invpay` : ''
           );
           updatedInvoice = payRes.invoice;
         } else {
-          const advRes = await recordOrderAdvancePaymentPgTx(
-            client,
-            orderId,
+          const advRes = recordOrderAdvancePaymentJsonTx(
+            db,
+            cleanOrderId,
             {
               amount: collectedAmount,
-              cashboxId: payload.cashboxId,
-              paymentMethod: payload.paymentMethod || 'cash',
-              date: payload.date || todayIso(),
+              cashboxId: safePayload.cashboxId,
+              paymentMethod: safePayload.paymentMethod || 'cash',
+              date: safePayload.date || todayIso(),
               notes: reasonText,
-              originDeviceId: payload.originDeviceId,
+              originDeviceId: safePayload.originDeviceId,
             },
             actor,
             idempotencyKey ? `${idempotencyKey}-adv` : ''
@@ -2547,107 +2831,69 @@ export async function advanceOrderStage(orderId, payload, authContext) {
         }
       }
 
-      const freshOrd = (await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId])).rows[0];
-      const nextCollected = updatedInvoice
-        ? round2(updatedInvoice.paidAmount)
-        : round2(Number(freshOrd.collected_amount || 0) + (row.invoice_id ? 0 : collectedAmount));
-      const nextRemaining = updatedInvoice
-        ? round2(updatedInvoice.remainingAmount)
-        : Math.max(0, round2(Number(freshOrd.total_amount || 0) - Number(freshOrd.advance_paid_amount || 0)));
-
-      await client.query(
-        `UPDATE customer_item_orders
-         SET status = $1,
-             delivered_at = CASE WHEN $1 = 'delivered' THEN COALESCE(delivered_at, $2) ELSE delivered_at END,
-             delivery_rep_id = COALESCE(delivery_rep_id, $3),
-             delivery_rep_name = CASE WHEN COALESCE(delivery_rep_name, '') = '' THEN $4 ELSE delivery_rep_name END,
-             delivery_notes = CASE WHEN $5 <> '' THEN $5 ELSE delivery_notes END,
-             collected_amount = $6,
-             remaining_amount = $7,
-             version = COALESCE(version, 1) + 1,
-             updated_at = $2
-         WHERE id = $8`,
-        [
-          targetStage,
-          now,
-          resolvedDeliveryRepId,
-          resolvedDeliveryRepName,
-          notes,
-          nextCollected,
-          nextRemaining,
-          orderId,
-        ]
-      );
-
-      await client.query(
-        `INSERT INTO order_status_history (id, order_id, from_status, to_status, changed_by_user_id, changed_by_name, reason, changed_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [generateServerId('OSH'), orderId, freshOrd.status, targetStage, actor.id, actor.fullName, reasonText, now]
-      );
-
-      await recordAuditLog({
-        userId: actor.id,
-        userName: actor.fullName,
-        action: `تحديث مرحلة الطلب (${row.request_number}) إلى ${targetStage}`,
-        module: 'طلبات العملاء والمندوبين',
-        recordId: orderId,
-        notes: reasonText,
-        client,
+      const prevStatus = ord.status;
+      ord.status = targetStage;
+      if (targetStage === 'delivered' && !ord.deliveredAt) ord.deliveredAt = now;
+      if (explicitDeliveryRepRequested) {
+        ord.deliveryRepId = resolvedDeliveryRepId;
+        ord.deliveryRepName = resolvedDeliveryRepName;
+      } else if (!ord.deliveryRepId && resolvedDeliveryRepId) {
+        ord.deliveryRepId = resolvedDeliveryRepId;
+        ord.deliveryRepName = resolvedDeliveryRepName;
+      }
+      if (notes) ord.deliveryNotes = notes;
+      if (updatedInvoice) {
+        ord.collectedAmount = round2(updatedInvoice.paidAmount);
+        ord.remainingAmount = round2(updatedInvoice.remainingAmount);
+      } else {
+        ord.collectedAmount = round2(Number(ord.collectedAmount || 0) + collectedAmount);
+        ord.remainingAmount = Math.max(0, round2(Number(ord.totalAmount || 0) - Number(ord.advancePaidAmount || 0)));
+      }
+      ord.version = Number(ord.version || 1) + 1;
+      ord.updatedAt = now;
+      ord.statusHistory = ord.statusHistory || [];
+      ord.statusHistory.push({
+        id: generateServerId('OSH'),
+        fromStatus: prevStatus,
+        toStatus: targetStage,
+        changedByName: actorName,
+        reason: reasonText,
+        changedAt: now,
       });
 
-      const [updatedOrd, itemsRes, histRes, _prodImgUnused, advPayRes, invRes, invPayRes] = await Promise.all([
-        client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]),
-        client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]),
-        client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]),
-        Promise.resolve({ rows: [] }),
-        client.query(`SELECT * FROM order_advance_payments WHERE order_id = $1 ORDER BY created_at ASC`, [orderId]),
-        row.invoice_id
-          ? client.query(`SELECT id, invoice_number, grand_total, paid_amount, remaining_amount FROM invoices WHERE id = $1`, [row.invoice_id])
-          : Promise.resolve({ rows: [] }),
-        row.invoice_id
-          ? client.query(`SELECT * FROM invoice_payments WHERE invoice_id = $1 ORDER BY created_at ASC`, [row.invoice_id])
-          : Promise.resolve({ rows: [] }),
-      ]);
-      const invoiceMap = new Map();
-      if (invRes.rows[0]) {
-        const invRow = invRes.rows[0];
-        invoiceMap.set(invRow.id, {
-          id: invRow.id,
-          invoiceNumber: invRow.invoice_number,
-          grandTotal: Number(invRow.grand_total || 0),
-          paidAmount: Number(invRow.paid_amount || 0),
-          remainingAmount: Number(invRow.remaining_amount || 0),
-          payments: invPayRes.rows.map((p) => ({
-            id: p.id,
-            invoiceNumber: p.invoice_number,
-            amount: Number(p.amount || 0),
-            date: isoDateOnly(p.date),
-            paymentMethod: p.payment_method,
-            cashboxName: p.cashbox_name,
-            notes: p.notes || '',
-            createdBy: p.created_by,
-            createdAt: isoTimestamp(p.created_at),
-          })),
-        });
-      }
+      const invoiceMap = new Map((db.invoices || []).map((inv) => [inv.id, inv]));
       const advPaymentsMap = new Map();
       advPaymentsMap.set(
-        orderId,
-        advPayRes.rows.map((a) => ({ ...a, date: isoDateOnly(a.date), createdAt: isoTimestamp(a.created_at) }))
+        cleanOrderId,
+        (db.orderAdvancePayments || []).filter((a) => a.orderId === cleanOrderId)
       );
-      const enrichedOrder = enrichOrderCollection(
-        [mapPgOrderRow(updatedOrd.rows[0], itemsRes.rows, histRes.rows)],
-        invoiceMap,
-        advPaymentsMap,
-        actor
-      )[0];
+      const enrichedOrder = enrichOrderCollection([ord], invoiceMap, advPaymentsMap, actor)[0];
 
       const payloadOut = { order: enrichedOrder, invoice: updatedInvoice, advancePayment };
       if (scopedIdem) {
-        await savePgIdempotency(client, scopedIdem, actor, endpoint, payloadOut);
+        saveJsonIdempotency(scopedIdem, payloadOut);
       }
-      return { deduplicated: false, ...payloadOut };
+      return { deduplicated: false, oldSnapshot, ...payloadOut };
     });
+
+    if (!out.deduplicated) {
+      await recordAuditLog({
+        userId: actor.id,
+        userName: actorName,
+        action: `تحديث مرحلة الطلب (${out.order.requestNumber}) من ${out.oldSnapshot?.status || ''} إلى ${targetStage}`,
+        module: 'طلبات العملاء والمندوبين',
+        recordId: cleanOrderId,
+        oldValues: out.oldSnapshot || null,
+        newValues: {
+          status: targetStage,
+          collectedAmount: round2(out.order.collectedAmount || 0),
+          remainingAmount: round2(out.order.remainingAmount || 0),
+          deliveryRepId: out.order.deliveryRepId || null,
+          updatedAt: now,
+        },
+        notes: reasonText,
+      });
+    }
 
     return {
       deduplicated: Boolean(out.deduplicated),
@@ -2655,155 +2901,6 @@ export async function advanceOrderStage(orderId, payload, authContext) {
       invoice: actor?.role === 'representative' && out.invoice ? sanitizeInvoiceForRepresentative(out.invoice) : out.invoice,
       advancePayment: sanitizeAdvancePaymentForViewer(out.advancePayment, actor),
     };
-  }
-
-  // JSON Ledger mode
-  const out = await withJsonTransaction(async (db) => {
-    if (scopedIdem) {
-      const dup = findJsonIdempotency(scopedIdem);
-      if (dup?.order) return { ...dup, deduplicated: true };
-    }
-
-    const ord = db.customerItemOrders.find((o) => o.id === orderId);
-    if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
-
-    if (['rejected', 'cancelled', 'closed'].includes(ord.status)) {
-      throw new AppError(409, `لا يمكن تعديل مرحلة طلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
-    }
-    const allowedNext = ORDER_STAGE_TRANSITIONS[ord.status];
-    if (!allowedNext || !allowedNext.has(targetStage)) {
-      throw new AppError(
-        409,
-        `لا يمكن الانتقال مباشرة من مرحلة (${ord.status}) إلى (${targetStage})`,
-        'INVALID_ORDER_TRANSITION'
-      );
-    }
-
-    if (isRep) {
-      const allowed =
-        ord.deliveryRepId === rep.id ||
-        ord.representativeId === rep.id ||
-        ord.userId === actor.id;
-      if (!allowed) {
-        throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
-      }
-    }
-
-    let resolvedDeliveryRepId = rep?.id || null;
-    let resolvedDeliveryRepName = rep?.name || '';
-    if (!isRep && payload.deliveryRepId !== undefined && payload.deliveryRepId !== null && String(payload.deliveryRepId).trim() !== '') {
-      const reqDeliveryRepId = String(payload.deliveryRepId).trim();
-      const currentOrderRepId = String(ord.deliveryRepId || ord.representativeId || '').trim();
-      if (reqDeliveryRepId !== currentOrderRepId && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
-        throw new AppError(
-          403,
-          'لا يمكن تغيير أو تعيين مندوب التوصيل من خلال تحديث المرحلة بدون صلاحية الإدارة أو مسؤول المناديب',
-          'FORBIDDEN_ORDER_REP_OVERRIDE'
-        );
-      }
-      const repRow = (db.representatives || []).find((r) => r.id === reqDeliveryRepId);
-      if (!repRow) throw new AppError(404, 'المندوب المحدد للتوصيل غير موجود', 'REPRESENTATIVE_NOT_FOUND');
-      resolvedDeliveryRepId = repRow.id;
-      resolvedDeliveryRepName = repRow.name;
-    }
-
-    let updatedInvoice = null;
-    let advancePayment = null;
-
-    if (collectedAmount > 0) {
-      if (ord.invoiceId) {
-        const payRes = addInvoicePaymentJsonTx(
-          db,
-          ord.invoiceId,
-          {
-            amount: collectedAmount,
-            cashboxId: payload.cashboxId,
-            paymentMethod: payload.paymentMethod || 'cash',
-            date: payload.date || todayIso(),
-            notes: notes || `تحصيل على الطلب رقم ${ord.requestNumber}`,
-          },
-          actor,
-          idempotencyKey ? `${idempotencyKey}-invpay` : ''
-        );
-        updatedInvoice = payRes.invoice;
-      } else {
-        const advRes = recordOrderAdvancePaymentJsonTx(
-          db,
-          orderId,
-          {
-            amount: collectedAmount,
-            cashboxId: payload.cashboxId,
-            paymentMethod: payload.paymentMethod || 'cash',
-            date: payload.date || todayIso(),
-            notes: reasonText,
-            originDeviceId: payload.originDeviceId,
-          },
-          actor,
-          idempotencyKey ? `${idempotencyKey}-adv` : ''
-        );
-        advancePayment = advRes?.advancePayment || null;
-      }
-    }
-
-    const prevStatus = ord.status;
-    ord.status = targetStage;
-    if (targetStage === 'delivered' && !ord.deliveredAt) ord.deliveredAt = now;
-    if (!ord.deliveryRepId && resolvedDeliveryRepId) {
-      ord.deliveryRepId = resolvedDeliveryRepId;
-      ord.deliveryRepName = resolvedDeliveryRepName;
-    }
-    if (notes) ord.deliveryNotes = notes;
-    if (updatedInvoice) {
-      ord.collectedAmount = round2(updatedInvoice.paidAmount);
-      ord.remainingAmount = round2(updatedInvoice.remainingAmount);
-    } else {
-      ord.collectedAmount = round2(Number(ord.collectedAmount || 0) + collectedAmount);
-      ord.remainingAmount = Math.max(0, round2(Number(ord.totalAmount || 0) - Number(ord.advancePaidAmount || 0)));
-    }
-    ord.version = Number(ord.version || 1) + 1;
-    ord.updatedAt = now;
-    ord.statusHistory = ord.statusHistory || [];
-    ord.statusHistory.push({
-      id: generateServerId('OSH'),
-      fromStatus: prevStatus,
-      toStatus: targetStage,
-      changedByName: actor.fullName,
-      reason: reasonText,
-      changedAt: now,
-    });
-
-    const invoiceMap = new Map((db.invoices || []).map((inv) => [inv.id, inv]));
-    const advPaymentsMap = new Map();
-    advPaymentsMap.set(
-      orderId,
-      (db.orderAdvancePayments || []).filter((a) => a.orderId === orderId)
-    );
-    const enrichedOrder = enrichOrderCollection([ord], invoiceMap, advPaymentsMap, actor)[0];
-
-    const payloadOut = { order: enrichedOrder, invoice: updatedInvoice, advancePayment };
-    if (scopedIdem) {
-      saveJsonIdempotency(scopedIdem, payloadOut);
-    }
-    return { deduplicated: false, ...payloadOut };
-  });
-
-  if (!out.deduplicated) {
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
-      action: `تحديث مرحلة الطلب (${out.order.requestNumber}) إلى ${targetStage}`,
-      module: 'طلبات العملاء والمندوبين',
-      recordId: orderId,
-      notes: reasonText,
-    });
-  }
-
-  return {
-    deduplicated: Boolean(out.deduplicated),
-    order: out.order,
-    invoice: actor?.role === 'representative' && out.invoice ? sanitizeInvoiceForRepresentative(out.invoice) : out.invoice,
-    advancePayment: sanitizeAdvancePaymentForViewer(out.advancePayment, actor),
-  };
   });
 }
 

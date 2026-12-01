@@ -4368,8 +4368,13 @@ function assertInvoicePaymentAuthorized({ invType, invRepId, invSentByUserId, in
 }
 
 export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, actor, idempotencyKey = '', options = {}) {
-  const amount = round2(paymentData.amount);
-  if (amount <= 0) throw new AppError(400, 'مبلغ الدفعة يجب أن يكون أكبر من الصفر', 'INVALID_AMOUNT');
+  const rawAmount = Number(paymentData?.amount);
+  const amount = Number.isFinite(rawAmount) ? round2(rawAmount) : NaN;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new AppError(400, 'مبلغ الدفعة يجب أن يكون رقماً صالحاً أكبر من الصفر', 'INVALID_AMOUNT');
+  }
+  const actorName = String(actor?.fullName || actor?.username || 'مستخدم النظام').trim();
+  const actorCreatedBy = actorName.slice(0, 64);
   const now = nowIso();
   const payDate = paymentData.date || todayIso();
   const payId = generateServerId('PAY');
@@ -4445,8 +4450,8 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
       cbRes.rows[0].name,
       paymentData.notes || 'سداد دفعة على الفاتورة',
       collectionLocation,
-      actor.fullName,
-      actor.id || null,
+      actorCreatedBy,
+      actor?.id || null,
       payActorCtx.actorIdentityId || null,
       payActorCtx.actorEmployeeId || null,
       payActorCtx.actingRole || actor.role || null,
@@ -4478,13 +4483,13 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
     : round2(Number(cbRes.rows[0].current_balance || 0) - amount);
   await client.query(`UPDATE cashboxes SET current_balance = $1 WHERE id = $2`, [nextCb, cbRes.rows[0].id]);
 
-  const txId = generateServerId('FT');
+  const txId = generateServerId('TRX');
   await client.query(
     `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
     [
+      generateServerId('FT'),
       txId,
-      `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
       payDate,
       isSales ? 'customer_payment' : 'supplier_payment',
       amount,
@@ -4499,11 +4504,11 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
       inv.invoice_number,
       `دفعة مسجلة على الفاتورة رقم ${inv.invoice_number} (${cbRes.rows[0].name})`,
       paymentData.notes || '',
-      actor.fullName,
-      actor.id || null,
+      actorCreatedBy,
+      actor?.id || null,
       payActorCtx.actorIdentityId || null,
       payActorCtx.actorEmployeeId || null,
-      payActorCtx.actingRole || actor.role || null,
+      payActorCtx.actingRole || actor?.role || null,
       now,
     ]
   );
@@ -4511,8 +4516,8 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
   const updatedInv = await fetchFullInvoicePg(client, invoiceId);
   if (!options.skipAuditLog) {
     await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
+      userId: actor?.id || null,
+      userName: actorName,
       action: `تسجيل دفعة (${amount}) على فاتورة ${updatedInv.invoiceNumber}`,
       module: 'المالية',
       recordId: invoiceId,
@@ -4526,8 +4531,13 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
 }
 
 export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idempotencyKey = '') {
-  const amount = round2(paymentData.amount);
-  if (amount <= 0) throw new AppError(400, 'مبلغ الدفعة يجب أن يكون أكبر من الصفر', 'INVALID_AMOUNT');
+  const rawAmount = Number(paymentData?.amount);
+  const amount = Number.isFinite(rawAmount) ? round2(rawAmount) : NaN;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new AppError(400, 'مبلغ الدفعة يجب أن يكون رقماً صالحاً أكبر من الصفر', 'INVALID_AMOUNT');
+  }
+  const actorName = String(actor?.fullName || actor?.username || 'مستخدم النظام').trim();
+  const actorCreatedBy = actorName.slice(0, 64);
   const now = nowIso();
   const payDate = paymentData.date || todayIso();
   const payId = generateServerId('PAY');
@@ -4584,8 +4594,8 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
     cashboxName: cb.name,
     notes: paymentData.notes || 'سداد دفعة على الفاتورة',
     collectionLocation,
-    createdBy: actor.fullName,
-    createdByUserId: actor.id,
+    createdBy: actorCreatedBy,
+    createdByUserId: actor?.id,
     actorIdentityId: payActorCtxJson.actorIdentityId,
     actorEmployeeId: payActorCtxJson.actorEmployeeId,
     actingRole: payActorCtxJson.actingRole,
@@ -4610,7 +4620,7 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
 
   db.financialTransactions.unshift({
     id: generateServerId('FT'),
-    transactionNumber: `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
+    transactionNumber: generateServerId('TRX'),
     date: payDate,
     type: isSales ? 'customer_payment' : 'supplier_payment',
     cashboxId: cb.id,
@@ -4625,8 +4635,8 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
     partyName: isSales ? inv.customerName : inv.supplierName,
     description: `دفعة مسجلة على الفاتورة رقم ${inv.invoiceNumber} (${cb.name})`,
     notes: paymentData.notes || '',
-    createdBy: actor.fullName,
-    createdByUserId: actor.id,
+    createdBy: actorCreatedBy,
+    createdByUserId: actor?.id,
     actorIdentityId: payActorCtxJson.actorIdentityId,
     actorEmployeeId: payActorCtxJson.actorEmployeeId,
     actingRole: payActorCtxJson.actingRole,
@@ -4639,8 +4649,12 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
 }
 
 export async function addInvoicePayment(invoiceId, paymentData, actor, idempotencyKey = '') {
-  const amount = round2(paymentData.amount);
-  if (amount <= 0) throw new AppError(400, 'مبلغ الدفعة يجب أن يكون أكبر من الصفر', 'INVALID_AMOUNT');
+  const rawAmount = Number(paymentData?.amount);
+  const amount = Number.isFinite(rawAmount) ? round2(rawAmount) : NaN;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new AppError(400, 'مبلغ الدفعة يجب أن يكون رقماً صالحاً أكبر من الصفر', 'INVALID_AMOUNT');
+  }
+  const actorName = String(actor?.fullName || actor?.username || 'مستخدم النظام').trim();
 
   if (await isPgMode()) {
     const out = await withTransaction((client) =>
@@ -4655,8 +4669,8 @@ export async function addInvoicePayment(invoiceId, paymentData, actor, idempoten
 
   if (!out.deduplicated) {
     await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
+      userId: actor?.id || null,
+      userName: actorName,
       action: `تسجيل دفعة (${amount}) على فاتورة ${out.invoice.invoiceNumber}`,
       module: 'المالية',
       recordId: invoiceId,
