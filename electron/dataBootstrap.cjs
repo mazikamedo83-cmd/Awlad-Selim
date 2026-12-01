@@ -331,9 +331,15 @@ function determineFreshDatabaseState({
   return !databaseState?.exists || Number(databaseState?.counts?.users || 0) === 0;
 }
 
+function getWindowsProgramDataPaths(options = {}) {
+  const { resolveProgramDataPaths } = require('./smartSetup/dpapiVault.cjs');
+  return resolveProgramDataPaths(options);
+}
+
 module.exports = {
   inspectDatabaseFile,
   prepareElectronDataDirectory,
   applyElectronRuntimeEnvironment,
   determineFreshDatabaseState,
+  getWindowsProgramDataPaths,
 };

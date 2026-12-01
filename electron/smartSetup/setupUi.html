@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>إعداد وتجهيز نظام AWLAD SELIM</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      user-select: none;
+    }
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      background: #ffffff;
+    }
+    .header {
+      background: linear-gradient(135deg, #011e58 0%, #003589 100%);
+      color: #ffffff;
+      padding: 18px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 3px solid #1d4ed8;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .brand-logo {
+      width: 52px;
+      height: 52px;
+      border-radius: 12px;
+      background: #ffffff;
+      padding: 4px;
+      object-fit: contain;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    }
+    .brand-title {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+    }
+    .brand-sub {
+      margin: 3px 0 0;
+      font-size: 12.5px;
+      color: #dbeafe;
+    }
+    .version-badge {
+      background: rgba(255,255,255,0.14);
+      border: 1px solid rgba(255,255,255,0.28);
+      color: #ffffff;
+      padding: 5px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: Consolas, monospace;
+      direction: ltr;
+    }
+    .content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .progress-card {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .progress-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      gap: 12px;
+    }
+    .progress-label {
+      font-size: 14px;
+      font-weight: 700;
+      color: #011e58;
+    }
+    .progress-pct {
+      font-size: 14px;
+      font-weight: 800;
+      color: #003589;
+      font-family: Consolas, monospace;
+      direction: ltr;
+    }
+    .progress-track {
+      width: 100%;
+      height: 11px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #003589, #2563eb);
+      transition: width 0.25s ease;
+    }
+    .progress-bar.error {
+      background: linear-gradient(90deg, #b91c1c, #ef4444);
+    }
+    .progress-bar.done {
+      background: linear-gradient(90deg, #047857, #10b981);
+    }
+    .stages-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .stage-item {
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 9px 11px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      background: #ffffff;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .stage-item.running {
+      border-color: #2563eb;
+      background: #eff6ff;
+    }
+    .stage-item.completed {
+      border-color: #a7f3d0;
+      background: #f0fdf4;
+    }
+    .stage-item.skipped {
+      border-color: #cbd5e1;
+      background: #f8fafc;
+    }
+    .stage-item.failed {
+      border-color: #fca5a5;
+      background: #fef2f2;
+    }
+    .stage-main {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      min-width: 0;
+    }
+    .stage-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: #e2e8f0;
+      color: #334155;
+      font-size: 11.5px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .stage-item.running .stage-num { background: #003589; color: #ffffff; }
+    .stage-item.completed .stage-num { background: #059669; color: #ffffff; }
+    .stage-item.failed .stage-num { background: #dc2626; color: #ffffff; }
+    .stage-text { min-width: 0; }
+    .stage-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #0f172a;
+      line-height: 1.3;
+    }
+    .stage-detail {
+      font-size: 11px;
+      color: #475569;
+      margin-top: 2px;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+    .stage-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      flex-shrink: 0;
+      background: #f1f5f9;
+      color: #64748b;
+      border: 1px solid #e2e8f0;
+    }
+    .stage-item.running .stage-badge { background: #dbeafe; color: #1d4ed8; border-color: #93c5fd; }
+    .stage-item.completed .stage-badge { background: #dcfce7; color: #047857; border-color: #86efac; }
+    .stage-item.skipped .stage-badge { background: #e2e8f0; color: #475569; border-color: #cbd5e1; }
+    .stage-item.failed .stage-badge { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+    .alert-box {
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: none;
+      gap: 10px;
+      flex-direction: column;
+    }
+    .alert-box.show { display: flex; }
+    .alert-error {
+      background: #fef2f2;
+      border: 1px solid #f87171;
+      color: #7f1d1d;
+    }
+    .alert-success {
+      background: #ecfdf5;
+      border: 1px solid #34d399;
+      color: #064e3b;
+    }
+    .alert-title {
+      font-size: 14px;
+      font-weight: 800;
+      margin: 0;
+    }
+    .alert-msg {
+      font-size: 12.5px;
+      line-height: 1.5;
+      margin: 0;
+      user-select: text;
+    }
+    .summary-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .summary-chip {
+      background: #ffffff;
+      border: 1px solid #a7f3d0;
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #065f46;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .lan-code {
+      font-family: Consolas, monospace;
+      direction: ltr;
+      background: #ecfdf5;
+      padding: 2px 6px;
+      border-radius: 4px;
+      user-select: text;
+    }
+    .logs-wrap {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      background: #0f172a;
+      color: #e2e8f0;
+      overflow: hidden;
+    }
+    .logs-head {
+      background: #1e293b;
+      padding: 7px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .logs-body {
+      max-height: 120px;
+      overflow-y: auto;
+      padding: 8px 12px;
+      font-family: Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.5;
+      direction: ltr;
+      text-align: left;
+      user-select: text;
+      display: none;
+    }
+    .logs-body.open { display: block; }
+    .log-line.ERROR { color: #fca5a5; }
+    .log-line.OK { color: #6ee7b7; }
+    .log-line.WARN { color: #fcd34d; }
+    .footer {
+      padding: 12px 24px;
+      background: #f8fafc;
+      border-top: 1px solid #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .btn-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    button {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 8px;
+      padding: 8px 15px;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary {
+      background: #003589;
+      color: #ffffff;
+    }
+    .btn-primary:hover:not(:disabled) { background: #011e58; }
+    .btn-success {
+      background: #059669;
+      color: #ffffff;
+    }
+    .btn-success:hover:not(:disabled) { background: #047857; }
+    .btn-secondary {
+      background: #ffffff;
+      color: #1e293b;
+      border-color: #cbd5e1;
+    }
+    .btn-secondary:hover:not(:disabled) { background: #f1f5f9; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 440px;
+      background: #ffffff;
+      border-radius: 12px;
+      border: 1px solid #cbd5e1;
+      padding: 18px 20px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.28);
+    }
+    .modal-title {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 800;
+      color: #011e58;
+    }
+    .modal-desc {
+      margin: 0 0 12px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #334155;
+    }
+    .input-field {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid #94a3b8;
+      border-radius: 8px;
+      font-size: 13.5px;
+      margin-bottom: 12px;
+      direction: ltr;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="header">
+      <div class="brand">
+        <img id="brandLogo" class="brand-logo" alt="AWLAD SELIM Logo" />
+        <div>
+          <h1 class="brand-title">أولاد سليم للمحاسبة وإدارة الأعمال</h1>
+          <p class="brand-sub">نظام التثبيت والتهيئة الذكية التلقائية على Windows (PostgreSQL + الخادم المركزي)</p>
+        </div>
+      </div>
+      <span id="versionBadge" class="version-badge">v3.0.0</span>
+    </div>
+
+    <div class="content">
+      <div class="progress-card">
+        <div class="progress-top">
+          <span id="progressLabel" class="progress-label">جارٍ بدء التهيئة التلقائية...</span>
+          <span id="progressPct" class="progress-pct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="progressBar" class="progress-bar"></div>
+        </div>
+      </div>
+
+      <div id="stagesGrid" class="stages-grid"></div>
+
+      <div id="errorBox" class="alert-box alert-error">
+        <h3 class="alert-title">تعذر إكمال هذه المرحلة</h3>
+        <p id="errorMsg" class="alert-msg"></p>
+      </div>
+
+      <div id="successBox" class="alert-box alert-success">
+        <h3 class="alert-title">تم التثبيت والتهيئة بنجاح وأصبح النظام جاهزًا للعمل</h3>
+        <p id="successMsg" class="alert-msg"></p>
+        <div class="summary-row" id="summaryChips"></div>
+      </div>
+
+      <div class="logs-wrap">
+        <div id="logsToggle" class="logs-head">
+          <span>سجل خطوات التثبيت والتشخيص التفصيلي</span>
+          <span id="logsToggleLabel">عرض السجل ▾</span>
+        </div>
+        <div id="logsBody" class="logs-body"></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div class="btn-row">
+        <button id="openLogsBtn" type="button" class="btn-secondary">فتح مجلد السجلات</button>
+      </div>
+      <div class="btn-row">
+        <button id="retryBtn" type="button" class="btn-primary" style="display:none;">إعادة المحاولة</button>
+        <button id="launchBtn" type="button" class="btn-success" style="display:none;">فتح برنامج AWLAD SELIM الآن</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pgPassModal" class="modal-backdrop">
+    <form id="pgPassForm" class="modal-card">
+      <h2 class="modal-title">كلمة مرور خادم PostgreSQL الحالي</h2>
+      <p class="modal-desc">
+        تم اكتشاف خادم PostgreSQL مثبت مسبقًا على هذا الجهاز. يرجى إدخال كلمة مرور المستخدم الرئيسي (<strong>postgres</strong>) لإنشاء قاعدة بيانات <strong>awlad_selim</strong> ومستخدم النظام تلقائيًا دون المساس بأي قواعد بيانات أخرى.
+      </p>
+      <input
+        id="pgPassInput"
+        class="input-field"
+        type="password"
+        placeholder="كلمة مرور postgres"
+        autocomplete="off"
+        required
+      />
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button id="pgPassCancel" type="button" class="btn-secondary">إلغاء</button>
+        <button type="submit" class="btn-primary">متابعة التهيئة</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    const STATUS_LABELS = {
+      pending: 'قيد الانتظار',
+      running: 'جارٍ التنفيذ',
+      completed: 'مكتمل',
+      skipped: 'تم التخطي',
+      failed: 'فشل',
+    };
+
+    const stagesGrid = document.getElementById('stagesGrid');
+    const progressLabel = document.getElementById('progressLabel');
+    const progressPct = document.getElementById('progressPct');
+    const progressBar = document.getElementById('progressBar');
+    const errorBox = document.getElementById('errorBox');
+    const errorMsg = document.getElementById('errorMsg');
+    const successBox = document.getElementById('successBox');
+    const successMsg = document.getElementById('successMsg');
+    const summaryChips = document.getElementById('summaryChips');
+    const logsToggle = document.getElementById('logsToggle');
+    const logsToggleLabel = document.getElementById('logsToggleLabel');
+    const logsBody = document.getElementById('logsBody');
+    const retryBtn = document.getElementById('retryBtn');
+    const launchBtn = document.getElementById('launchBtn');
+    const openLogsBtn = document.getElementById('openLogsBtn');
+    const brandLogo = document.getElementById('brandLogo');
+    const versionBadge = document.getElementById('versionBadge');
+    const pgPassModal = document.getElementById('pgPassModal');
+    const pgPassForm = document.getElementById('pgPassForm');
+    const pgPassInput = document.getElementById('pgPassInput');
+    const pgPassCancel = document.getElementById('pgPassCancel');
+
+    let autoLaunchScheduled = false;
+
+    logsToggle.addEventListener('click', () => {
+      const open = logsBody.classList.toggle('open');
+      logsToggleLabel.textContent = open ? 'إخفاء السجل ▴' : 'عرض السجل ▾';
+    });
+
+    openLogsBtn.addEventListener('click', () => {
+      window.awladSetup.openLogsFolder();
+    });
+
+    retryBtn.addEventListener('click', () => {
+      retryBtn.disabled = true;
+      window.awladSetup.retry();
+    });
+
+    launchBtn.addEventListener('click', () => {
+      launchBtn.disabled = true;
+      window.awladSetup.launchMainApp();
+    });
+
+    pgPassCancel.addEventListener('click', () => {
+      pgPassModal.classList.remove('show');
+    });
+
+    pgPassForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = pgPassInput.value;
+      pgPassModal.classList.remove('show');
+      pgPassInput.value = '';
+      retryBtn.disabled = true;
+      window.awladSetup.retry({ suppliedAdminPassword: val });
+    });
+
+    function appendLogEntry(entry) {
+      if (!entry || !entry.line) return;
+      const div = document.createElement('div');
+      div.className = 'log-line ' + String(entry.level || 'INFO');
+      div.textContent = entry.line;
+      logsBody.appendChild(div);
+      logsBody.scrollTop = logsBody.scrollHeight;
+    }
+
+    function renderState(state) {
+      if (!state) return;
+      if (state.logoDataUrl && !brandLogo.src) {
+        brandLogo.src = state.logoDataUrl;
+      }
+      if (state.version) {
+        versionBadge.textContent = 'v' + state.version;
+      }
+
+      const pct = Math.max(0, Math.min(100, Number(state.progressPercent || 0)));
+      progressPct.textContent = pct + '%';
+      progressBar.style.width = pct + '%';
+      progressBar.classList.toggle('error', Boolean(state.failed));
+      progressBar.classList.toggle('done', Boolean(state.completed));
+
+      const activeStage = (state.stages || []).find((s) => s.id === state.currentStageId);
+      if (state.completed) {
+        progressLabel.textContent = 'اكتمل تثبيت وتجهيز النظام بنجاح';
+      } else if (state.failed) {
+        progressLabel.textContent = 'توقفت التهيئة عند: ' + (activeStage ? activeStage.titleAr : 'خطأ');
+      } else if (activeStage) {
+        progressLabel.textContent = 'المرحلة ' + activeStage.order + ' من 10: ' + activeStage.titleAr;
+      }
+
+      stagesGrid.innerHTML = '';
+      for (const stage of state.stages || []) {
+        const card = document.createElement('div');
+        card.className = 'stage-item ' + stage.status;
+
+        const left = document.createElement('div');
+        left.className = 'stage-main';
+
+        const num = document.createElement('div');
+        num.className = 'stage-num';
+        num.textContent = stage.status === 'completed' ? '✓' : stage.status === 'failed' ? '!' : String(stage.order);
+
+        const textWrap = document.createElement('div');
+        textWrap.className = 'stage-text';
+
+        const title = document.createElement('div');
+        title.className = 'stage-title';
+        title.textContent = stage.titleAr;
+
+        const detail = document.createElement('div');
+        detail.className = 'stage-detail';
+        detail.textContent = stage.error || stage.detail || '';
+
+        textWrap.appendChild(title);
+        if (detail.textContent) textWrap.appendChild(detail);
+
+        left.appendChild(num);
+        left.appendChild(textWrap);
+
+        const badge = document.createElement('span');
+        badge.className = 'stage-badge';
+        badge.textContent = STATUS_LABELS[stage.status] || stage.status;
+
+        card.appendChild(left);
+        card.appendChild(badge);
+        stagesGrid.appendChild(card);
+      }
+
+      if (state.failed) {
+        errorBox.classList.add('show');
+        errorMsg.textContent = state.errorMessage || 'حدث خطأ أثناء التثبيت.';
+        retryBtn.style.display = 'inline-block';
+        retryBtn.disabled = false;
+        successBox.classList.remove('show');
+        launchBtn.style.display = 'none';
+
+        if (state.errorCode === 'PG_ADMIN_PASSWORD_REQUIRED') {
+          pgPassModal.classList.add('show');
+          setTimeout(() => pgPassInput.focus(), 50);
+        }
+      } else {
+        errorBox.classList.remove('show');
+        retryBtn.style.display = 'none';
+      }
+
+      if (state.completed && state.summary) {
+        successBox.classList.add('show');
+        successMsg.textContent = state.summary.needsFirstAdminSetup
+          ? 'جميع قواعد البيانات والخدمات تعمل الآن. سيتم فتح البرنامج لتسجيل بيانات حساب المدير لأول مرة.'
+          : 'جميع قواعد البيانات والخدمات تعمل الآن مع الحفاظ على بياناتك السابقة. جارٍ فتح شاشة تسجيل الدخول...';
+
+        summaryChips.innerHTML = '';
+
+        const c1 = document.createElement('div');
+        c1.className = 'summary-chip';
+        c1.textContent = 'قاعدة PostgreSQL: ' + (state.summary.tableCount || 0) + ' جدول جاهز';
+        summaryChips.appendChild(c1);
+
+        const c2 = document.createElement('div');
+        c2.className = 'summary-chip';
+        const c2Label = document.createElement('span');
+        c2Label.textContent = 'عنوان الشبكة المحلية:';
+        const c2Code = document.createElement('span');
+        c2Code.className = 'lan-code';
+        c2Code.textContent = state.summary.primaryLanUrl || 'http://127.0.0.1:3000';
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn-secondary';
+        copyBtn.style.padding = '2px 8px';
+        copyBtn.style.fontSize = '11px';
+        copyBtn.textContent = 'نسخ';
+        copyBtn.addEventListener('click', () => {
+          window.awladSetup.copyText(state.summary.primaryLanUrl || 'http://127.0.0.1:3000');
+          copyBtn.textContent = 'تم النسخ';
+        });
+        c2.appendChild(c2Label);
+        c2.appendChild(c2Code);
+        c2.appendChild(copyBtn);
+        summaryChips.appendChild(c2);
+
+        launchBtn.style.display = 'inline-block';
+        launchBtn.disabled = false;
+
+        if (!autoLaunchScheduled && state.autoLaunchOnComplete !== false) {
+          autoLaunchScheduled = true;
+          setTimeout(() => {
+            window.awladSetup.launchMainApp();
+          }, 2200);
+        }
+      } else {
+        successBox.classList.remove('show');
+        launchBtn.style.display = 'none';
+      }
+    }
+
+    window.awladSetup.onStateChange(renderState);
+    window.awladSetup.onLogEntry(appendLogEntry);
+    window.awladSetup.getInitialState().then((initial) => {
+      if (initial && Array.isArray(initial.logs)) {
+        for (const entry of initial.logs) appendLogEntry(entry);
+      }
+      renderState(initial);
+    });
+  </script>
+</body>
+</html>

@@ -122,9 +122,13 @@ jobs:
         shell: pwsh
         run: bun run electron:dist
 
-      - name: Run Electron bootstrap and persistence tests
+      - name: Run Electron bootstrap, smart setup, and persistence tests
         shell: pwsh
-        run: node server/tests/verifyElectronBootstrap.mjs
+        run: |
+          node server/tests/verifyElectronBootstrap.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node server/tests/windowsSmartSetupTests.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package & Verify Organized Customer Delivery ZIP
         shell: pwsh

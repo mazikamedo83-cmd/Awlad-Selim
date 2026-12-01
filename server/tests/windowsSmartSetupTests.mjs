@@ -1,0 +1,391 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { newDb } from 'pg-mem';
+
+const require = createRequire(import.meta.url);
+const { createSetupLogger, redactSecrets } = require('../../electron/smartSetup/logger.cjs');
+const {
+  resolveProgramDataPaths,
+  saveProtectedDatabaseConfig,
+  readProtectedDatabaseSecrets,
+  applyProtectedRuntimeToEnv,
+} = require('../../electron/smartSetup/dpapiVault.cjs');
+const {
+  detectPrimaryLanIps,
+  buildServiceLauncherScript,
+  buildScheduledTaskXml,
+  buildFirewallCommands,
+  verifyLiveConnection,
+  finalizeInstallation,
+} = require('../../electron/smartSetup/networkService.cjs');
+const { runSmartSetupOrchestration } = require('../../electron/smartSetup/orchestrator.cjs');
+const { initializeSchema } = await import('../db/postgres.js');
+
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'awlad_smart_setup_tests_'));
+console.log('=== Windows Smart Installer & Provisioning Verification ===');
+
+// Deterministic test cipher simulating Windows DPAPI ProtectedData.Protect/Unprotect
+const machineKey = crypto.createHash('sha256').update('test-dpapi-machine-key-v1').digest();
+const testDpapiAdapter = {
+  dpapiProtect(plainBuf) {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', machineKey, iv);
+    const enc = Buffer.concat([cipher.update(plainBuf), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return Buffer.concat([iv, tag, enc]);
+  },
+  dpapiUnprotect(cipherBuf) {
+    const iv = cipherBuf.subarray(0, 12);
+    const tag = cipherBuf.subarray(12, 28);
+    const body = cipherBuf.subarray(28);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', machineKey, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(body), decipher.final()]);
+  },
+};
+
+try {
+  // 1. Secret Redaction & Safe Logger
+  const logSandboxDir = path.join(sandbox, 'logs');
+  const logger = createSetupLogger({
+    logsDir: logSandboxDir,
+    secretValues: ['MySuperSecretPass_2026!', 'JwtUltraSecretKey_999'],
+  });
+  const redactedLine = logger.info(
+    'Connecting postgresql://awlad_selim_app:MySuperSecretPass_2026!@127.0.0.1:5432/awlad_selim --superpassword TopSecretPG99 jwt_secret=JwtUltraSecretKey_999'
+  );
+  assert.equal(redactedLine.includes('MySuperSecretPass_2026!'), false);
+  assert.equal(redactedLine.includes('TopSecretPG99'), false);
+  assert.equal(redactedLine.includes('JwtUltraSecretKey_999'), false);
+  assert.equal(redactSecrets('password=Abc123!').includes('Abc123!'), false);
+  const diskLog = fs.readFileSync(logger.latestLogPath, 'utf8');
+  assert.equal(diskLog.includes('MySuperSecretPass_2026!'), false);
+  console.log('  [PASS] 1. Setup logger strictly redacts DB URIs, superpasswords, and JWT secrets');
+
+  // 2. DPAPI Protected Vault & Non-Secret runtime.env
+  const pdRoot = path.join(sandbox, 'ProgramData');
+  const paths = resolveProgramDataPaths({ programDataRoot: pdRoot });
+  saveProtectedDatabaseConfig({
+    paths,
+    pgHost: '127.0.0.1',
+    pgPort: 5432,
+    pgDatabase: 'awlad_selim',
+    pgUser: 'awlad_selim_app',
+    pgPassword: 'DbRoleStrongPassword_2026',
+    jwtSecret: 'JwtSealedSecretValue_2026_ABCDEF',
+    port: 3000,
+    appVersion: '3.0.0',
+    ...testDpapiAdapter,
+  });
+
+  assert.ok(fs.existsSync(paths.credentialsVaultPath));
+  assert.ok(fs.existsSync(paths.runtimeEnvPath));
+
+  const runtimeEnvText = fs.readFileSync(paths.runtimeEnvPath, 'utf8');
+  assert.ok(runtimeEnvText.includes('PGHOST=127.0.0.1'));
+  assert.ok(runtimeEnvText.includes('PGDATABASE=awlad_selim'));
+  assert.ok(runtimeEnvText.includes('AWLAD_REQUIRE_POSTGRES=true'));
+  assert.equal(runtimeEnvText.includes('DbRoleStrongPassword_2026'), false, 'runtime.env must NEVER store PGPASSWORD');
+  assert.equal(runtimeEnvText.includes('JwtSealedSecretValue_2026_ABCDEF'), false, 'runtime.env must NEVER store JWT_SECRET');
+
+  const decrypted = readProtectedDatabaseSecrets({ paths, dpapiUnprotect: testDpapiAdapter.dpapiUnprotect });
+  assert.equal(decrypted.pgUser, 'awlad_selim_app');
+  assert.equal(decrypted.pgPassword, 'DbRoleStrongPassword_2026');
+  assert.equal(decrypted.jwtSecret, 'JwtSealedSecretValue_2026_ABCDEF');
+
+  const envInjected = {};
+  applyProtectedRuntimeToEnv({ paths, env: envInjected, dpapiUnprotect: testDpapiAdapter.dpapiUnprotect });
+  assert.equal(envInjected.PGPASSWORD, 'DbRoleStrongPassword_2026');
+  assert.equal(envInjected.JWT_SECRET, 'JwtSealedSecretValue_2026_ABCDEF');
+
+  // Explicit PGPASSWORD/DATABASE_URL must never be overwritten
+  const explicitEnv = { PGPASSWORD: 'OverridePassword', JWT_SECRET: 'OverrideJwt' };
+  applyProtectedRuntimeToEnv({ paths, env: explicitEnv, dpapiUnprotect: testDpapiAdapter.dpapiUnprotect });
+  assert.equal(explicitEnv.PGPASSWORD, 'OverridePassword');
+  assert.equal(explicitEnv.JWT_SECRET, 'OverrideJwt');
+
+  // Tampered vault must throw immediately
+  const tamperedCopy = Buffer.from(fs.readFileSync(paths.credentialsVaultPath));
+  tamperedCopy[tamperedCopy.length - 1] ^= 0xff;
+  fs.writeFileSync(paths.credentialsVaultPath, tamperedCopy);
+  assert.throws(
+    () => readProtectedDatabaseSecrets({ paths, dpapiUnprotect: testDpapiAdapter.dpapiUnprotect }),
+    /Unsupported state|authenticate|تالف|DPAPI/i
+  );
+  console.log('  [PASS] 2. DPAPI credential vault seals secrets separately from runtime.env and rejects tampering');
+
+  // 3. LAN Adapter Priority, Scheduled Task XML & Firewall Rules
+  const rankedLan = detectPrimaryLanIps(3000, {
+    'vEthernet (WSL)': [{ family: 'IPv4', internal: false, address: '172.25.16.1' }],
+    'VMware Network Adapter VMnet1': [{ family: 'IPv4', internal: false, address: '192.168.180.1' }],
+    'Wi-Fi': [{ family: 'IPv4', internal: false, address: '192.168.1.42' }],
+    'Loopback Pseudo-Interface': [{ family: 'IPv4', internal: true, address: '127.0.0.1' }],
+  });
+  assert.equal(rankedLan[0].ip, '192.168.1.42');
+  assert.equal(rankedLan[0].url, 'http://192.168.1.42:3000');
+
+  const launcherCmd = buildServiceLauncherScript({
+    exePath: 'C:\\Program Files\\AWLAD SELIM\\AWLAD SELIM.exe',
+    appRoot: 'C:\\Program Files\\AWLAD SELIM\\resources\\app',
+    port: 3000,
+    paths,
+  });
+  assert.ok(launcherCmd.includes('set ELECTRON_RUN_AS_NODE=1'));
+  assert.ok(launcherCmd.includes('set AWLAD_REQUIRE_POSTGRES=true'));
+  assert.ok(launcherCmd.includes('serviceHost.cjs'));
+
+  const taskXml = buildScheduledTaskXml({
+    launcherPath: 'C:\\ProgramData\\AWLAD SELIM\\bin\\start-backend-service.cmd',
+    appRoot: 'C:\\Program Files\\AWLAD SELIM\\resources\\app',
+  });
+  assert.ok(taskXml.includes('<BootTrigger>'));
+  assert.ok(taskXml.includes('<UserId>S-1-5-18</UserId>'));
+  assert.ok(taskXml.includes('<RestartOnFailure>'));
+
+  const fw = buildFirewallCommands(3000);
+  const fwJoined = fw.addArgs.join(' ');
+  assert.ok(fwJoined.includes('localport=3000'));
+  assert.ok(fwJoined.includes('profile=private,domain'));
+  assert.equal(fwJoined.includes('5432'), false, 'Firewall must NEVER open PostgreSQL port 5432');
+  console.log('  [PASS] 3. LAN priority ranking, SYSTEM auto-recovery Task XML, and Firewall TCP 3000 rules verified');
+
+  // 4. Scenario 1: Fresh Install 10-Stage Orchestration + Real pg-mem Schema Migration + Live Health Verification
+  const scenario1Root = path.join(sandbox, 'Scenario1_PD');
+  const scenario1Paths = resolveProgramDataPaths({ programDataRoot: scenario1Root });
+  const memDb = newDb({ autoCreateForeignKeyIndices: true });
+  const MemPool = memDb.adapters.createPg().Pool;
+  const memPool = new MemPool();
+
+  // Start lightweight HTTP probe server simulating newly booted serviceHost
+  const mockServer = http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/health') {
+      res.end(
+        JSON.stringify({
+          ok: true,
+          service: 'AWLAD SELIM Enterprise Server',
+          strictMode: true,
+          databaseAvailable: true,
+          mode: 'postgresql-enterprise',
+        })
+      );
+      return;
+    }
+    if (req.url === '/api/auth/status') {
+      res.end(JSON.stringify({ ok: true, needsAdminSetup: true, usersCount: 0, installationId: 'INST-TEST-1' }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end(JSON.stringify({ ok: false }));
+  });
+  await new Promise((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+  const liveTestPort = mockServer.address().port;
+
+  try {
+    const freshStates = [];
+    const freshResult = await runSmartSetupOrchestration({
+      appRoot: process.cwd(),
+      installDir: path.join(sandbox, 'InstallDir'),
+      exePath: path.join(sandbox, 'InstallDir', 'AWLAD SELIM.exe'),
+      port: liveTestPort,
+      programDataRoot: scenario1Root,
+      skipWindowsCommands: true,
+      dpapiAdapter: testDpapiAdapter,
+      onStateChange: (st) => freshStates.push(st),
+      handlers: {
+        checkSystemRequirements: async () => ({ ok: true, isAdmin: true, freeMb: 12000, hasPrevInstall: false }),
+        detectPostgreSQL: async () => ({ installed: false }),
+        downloadPostgreSQLIfNeeded: async ({ onProgress }) => {
+          onProgress({ downloadedBytes: 150 * 1024 * 1024, totalBytes: 300 * 1024 * 1024, percent: 50 });
+          onProgress({ downloadedBytes: 300 * 1024 * 1024, totalBytes: 300 * 1024 * 1024, percent: 100 });
+          return { skipped: false, installerPath: 'C:\\temp\\pg16.exe' };
+        },
+        installPostgreSQLSilently: async () => ({
+          skipped: false,
+          superPassword: 'PgSuperTempPassword#2026',
+          port: 5432,
+          serviceName: 'postgresql-x64-16',
+        }),
+        provisionDatabaseAndRole: async ({ paths: p, dpapiAdapter }) => {
+          saveProtectedDatabaseConfig({
+            paths: p,
+            pgHost: '127.0.0.1',
+            pgPort: 5432,
+            pgDatabase: 'awlad_selim',
+            pgUser: 'awlad_selim_app',
+            pgPassword: 'AppRolePass_Scenario1_2026',
+            jwtSecret: 'JwtSecret_Scenario1_2026_123456',
+            port: liveTestPort,
+            ...dpapiAdapter,
+          });
+          return { ok: true, preservedExisting: false };
+        },
+        runDatabaseMigrations: async () => {
+          const initRes = await initializeSchema(memPool);
+          assert.equal(initRes.success, true, `pg-mem schema init failed: ${initRes.error}`);
+          const tRes = await memPool.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'");
+          const tables = new Set(tRes.rows.map((r) => r.table_name));
+          assert.ok(tables.has('users') && tables.has('invoices') && tables.has('employees'));
+          assert.equal(tables.has('advances_deductions'), false);
+          assert.equal(tables.has('attendance'), false);
+          assert.equal(tables.has('payrolls'), false);
+          return { ok: true, tableCount: tables.size, needsFirstAdminSetup: true };
+        },
+      },
+    });
+
+    assert.equal(freshResult.ok, true);
+    assert.equal(freshResult.completed, true);
+    assert.equal(freshResult.state.progressPercent, 100);
+    assert.equal(freshResult.state.stages.length, 10);
+    assert.ok(freshResult.state.stages.every((s) => s.status === 'completed'));
+    assert.ok(fs.existsSync(scenario1Paths.installManifestPath));
+    assert.ok(fs.existsSync(scenario1Paths.credentialsVaultPath));
+    assert.ok(fs.existsSync(scenario1Paths.networkStatusPath));
+    console.log('  [PASS] 4. Scenario 1 (Fresh Install): 10 stages + pg-mem migrations + live /api/health verified');
+  } finally {
+    await new Promise((resolve) => mockServer.close(resolve));
+  }
+
+  // 5. Scenario 2 & Stage Failure Isolation + Retry with Pre-Existing PostgreSQL
+  const scenario2Root = path.join(sandbox, 'Scenario2_PD');
+  let attemptNumber = 0;
+  const retryHandlers = {
+    checkSystemRequirements: async () => ({ ok: true, isAdmin: true, freeMb: 8000, hasPrevInstall: false }),
+    detectPostgreSQL: async () => ({ installed: true, version: '15.4', serviceName: 'postgresql-x64-15', port: 5432 }),
+    provisionDatabaseAndRole: async ({ suppliedAdminPassword, paths: p, dpapiAdapter }) => {
+      attemptNumber += 1;
+      if (!suppliedAdminPassword) {
+        const err = new Error('كلمة مرور postgres مطلوبة');
+        err.code = 'PG_ADMIN_PASSWORD_REQUIRED';
+        throw err;
+      }
+      assert.equal(suppliedAdminPassword, 'ExistingPgAdminPass!');
+      saveProtectedDatabaseConfig({
+        paths: p,
+        pgHost: '127.0.0.1',
+        pgPort: 5432,
+        pgDatabase: 'awlad_selim',
+        pgUser: 'awlad_selim_app',
+        pgPassword: 'AppRolePass_Scenario2_2026',
+        jwtSecret: 'JwtSecret_Scenario2_2026_123456',
+        ...dpapiAdapter,
+      });
+      return { ok: true, preservedExisting: false };
+    },
+    runDatabaseMigrations: async () => ({ ok: true, tableCount: 30, needsFirstAdminSetup: true }),
+    configureBackendService: async () => ({ ok: true, taskName: 'AWLAD_SELIM_Central_Server' }),
+    configureLocalNetworkAndFirewall: async () => ({
+      ok: true,
+      networkStatus: { primaryLanUrl: 'http://192.168.1.90:3000', lanUrls: [] },
+    }),
+    verifyLiveConnection: async () => ({
+      ok: true,
+      needsFirstAdminSetup: true,
+      networkStatus: { primaryLanUrl: 'http://192.168.1.90:3000', lanUrls: [] },
+    }),
+  };
+
+  const failAttempt = await runSmartSetupOrchestration({
+    appRoot: process.cwd(),
+    installDir: path.join(sandbox, 'InstallDir'),
+    programDataRoot: scenario2Root,
+    skipWindowsCommands: true,
+    dpapiAdapter: testDpapiAdapter,
+    handlers: retryHandlers,
+  });
+  assert.equal(failAttempt.ok, false);
+  assert.equal(failAttempt.failedStageId, 'db_create');
+  assert.equal(failAttempt.errorCode, 'PG_ADMIN_PASSWORD_REQUIRED');
+  // Ensure later stages did NOT execute past failed stage
+  assert.equal(failAttempt.state.stages.find((s) => s.id === 'db_migrate').status, 'pending');
+  assert.equal(failAttempt.state.stages.find((s) => s.id === 'pg_download').status, 'skipped');
+  assert.equal(failAttempt.state.stages.find((s) => s.id === 'pg_install').status, 'skipped');
+
+  const resumeAttempt = await runSmartSetupOrchestration({
+    appRoot: process.cwd(),
+    installDir: path.join(sandbox, 'InstallDir'),
+    programDataRoot: scenario2Root,
+    suppliedAdminPassword: 'ExistingPgAdminPass!',
+    skipWindowsCommands: true,
+    dpapiAdapter: testDpapiAdapter,
+    handlers: retryHandlers,
+  });
+  assert.equal(resumeAttempt.ok, true);
+  assert.equal(attemptNumber, 2);
+  assert.equal(resumeAttempt.state.stages.find((s) => s.id === 'pg_download').status, 'skipped');
+  assert.equal(resumeAttempt.state.stages.find((s) => s.id === 'pg_install').status, 'skipped');
+  assert.equal(resumeAttempt.state.stages.find((s) => s.id === 'db_create').status, 'completed');
+  console.log('  [PASS] 5. Scenario 2 (Existing PG): skips PG download/install, halts on auth prompt, resumes cleanly on retry');
+
+  // 6. Scenario 3 & 4: Upgrade / Reinstall Data Preservation
+  // Seed a product inside memPool, run upgrade manifest check & verify existing DB + data rows survive untouched
+  await memPool.query(
+    `INSERT INTO customers (id, code, name, current_balance) VALUES ('cust-preserve-1', 'C999', 'عميل الترقية الآمنة', 4250)`
+  );
+  const preUpgradeManifest = JSON.parse(fs.readFileSync(scenario1Paths.installManifestPath, 'utf8'));
+  await new Promise((r) => setTimeout(r, 15));
+  await finalizeInstallation({
+    installDir: path.join(sandbox, 'InstallDir'),
+    appRoot: process.cwd(),
+    paths: scenario1Paths,
+    port: 3000,
+    appVersion: '3.0.1',
+    pgInfo: { serviceName: 'postgresql-x64-16', version: '16.16', port: 5432 },
+    migrationResult: { tableCount: 30 },
+    liveCheckResult: { needsFirstAdminSetup: false, networkStatus: { primaryLanUrl: 'http://192.168.1.42:3000' } },
+    skipWindowsCommands: true,
+  });
+  const postUpgradeManifest = JSON.parse(fs.readFileSync(scenario1Paths.installManifestPath, 'utf8'));
+  assert.equal(postUpgradeManifest.installedAt, preUpgradeManifest.installedAt, 'installedAt must be preserved on upgrade');
+  assert.equal(postUpgradeManifest.version, '3.0.1');
+  const postMigrateCheck = await initializeSchema(memPool);
+  assert.equal(postMigrateCheck.success, true);
+  const preservedCust = await memPool.query("SELECT current_balance FROM customers WHERE id = 'cust-preserve-1'");
+  assert.equal(Number(preservedCust.rows[0].current_balance), 4250, 'Customer data must survive re-run migrations intact');
+  console.log('  [PASS] 6. Scenario 3 & 4 (Reinstall / Upgrade): preserved DB records, credentials, and install metadata');
+
+  // 7. Scenario 5 & Packaging Config / NSIS Installer Safety Checks
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'));
+  assert.equal(pkgJson.build.nsis.perMachine, true);
+  assert.equal(pkgJson.build.nsis.allowElevation, true);
+  assert.equal(pkgJson.build.nsis.deleteAppDataOnUninstall, false);
+  assert.equal(pkgJson.build.nsis.include, 'build/installer.nsh');
+  assert.equal(pkgJson.build.nsis.runAfterFinish, false);
+
+  const nshSrc = fs.readFileSync(path.join(process.cwd(), 'build', 'installer.nsh'), 'utf8');
+  assert.ok(nshSrc.includes('--smart-setup'));
+  assert.ok(nshSrc.includes('AWLAD_SELIM_Central_Server'));
+  assert.ok(nshSrc.includes('AWLAD SELIM Central Server (TCP 3000)'));
+  assert.equal(/RMDir\s+\/r.*(ProgramData|APPDATA|PostgreSQL)/i.test(nshSrc), false, 'NSIS MUST NOT recursively delete ProgramData/AppData/PostgreSQL');
+
+  const mainSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'main.cjs'), 'utf8');
+  assert.ok(mainSrc.includes('probeLocalHealth'), 'electron/main.cjs must probe and attach to running background service');
+  assert.ok(mainSrc.includes('attachedToService = true'));
+  assert.ok(mainSrc.includes('--smart-setup'));
+
+  // Verify live verifyLiveConnection rejects unhealthy/non-postgres server
+  const badHealthSrv = http.createServer((_req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ ok: true, service: 'AWLAD SELIM Enterprise Server', strictMode: true, databaseAvailable: false, mode: 'postgresql-strict-unavailable' }));
+  });
+  await new Promise((r) => badHealthSrv.listen(0, '127.0.0.1', r));
+  try {
+    await assert.rejects(
+      () => verifyLiveConnection({ port: badHealthSrv.address().port, paths: scenario1Paths }),
+      /فشل فحص اتصال PostgreSQL/
+    );
+  } finally {
+    await new Promise((r) => badHealthSrv.close(r));
+  }
+  console.log('  [PASS] 7. NSIS data-preserving uninstall/upgrade macros, service-attach guard, and strict health gate verified');
+
+  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (7/7)');
+} finally {
+  fs.rmSync(sandbox, { recursive: true, force: true });
+}

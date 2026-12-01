@@ -1,47 +1,42 @@
-# دليل تشغيل وبناء تطبيق Windows لنظام AWLAD SELIM
+# دليل تشغيل وتثبيت نظام AWLAD SELIM v3.0.0 على Windows
 
-## 1. مسار حفظ البيانات والنسخ الاحتياطي
-- يحفظ تطبيق Windows بيانات التشغيل المحلية (`database.json` و`audit_logs.json` و`sessions.json` و`idempotency.json` و`migration_logs.json` ومفتاح الجلسات `.jwt_secret`) داخل:
-  `%APPDATA%\AWLAD SELIM\data`
-- تُحفظ النسخ الاحتياطية التلقائية التي يأخذها البرنامج قبل أي نقل أو ترحيل داخل:
-  `%APPDATA%\AWLAD SELIM\backups`
-- عند التحديث أو إعادة التثبيت أو إلغاء التثبيت، **لا يقوم المثبت بحذف مجلد `%APPDATA%\AWLAD SELIM`** نهائيًا (`deleteAppDataOnUninstall: false`).
-- إذا كانت هناك بيانات سابقة داخل `server/data` ولم يكن هناك `database.json` في `%APPDATA%\AWLAD SELIM\data`، يقوم البرنامج تلقائيًا بأخذ نسخة احتياطية كاملة أولًا ثم نقل البيانات والتحقق من تطابق بصمة `SHA-256` وعدد السجلات قبل تشغيل الواجهة.
-- إذا كان `%APPDATA%\AWLAD SELIM\data\database.json` موجودًا بالفعل، **لا يتم استبداله أبدًا** بأي ملف قديم أو فارغ.
+## 1. التثبيت الذكي التلقائي بنقرة واحدة (One-Click Installer)
+1. شغّل ملف **`AWLAD-SELIM-Setup-3.0.0.exe`** (يتطلب الموافقة على صلاحيات المسؤول عند الطلب).
+2. اضغط **تثبيت (Install)** وانتظر شاشة **التجهيز الذكي التلقائي (AWLAD SELIM Smart Setup)** ذات الـ 10 مراحل، والتي تقوم تلقائيًا بدون أي تدخل تقني بما يلي:
+   - فحص متطلبات الجهاز (`Windows 10 / 11 64-bit`).
+   - فحص وجود **PostgreSQL** على الجهاز (وفي حال عدم وجوده يتم تحميل الإصدار الرسمي PostgreSQL 16 وتثبيته صامتًا بعد التحقق من SHA-256 والتوقيع الرقمي).
+   - إنشاء قاعدة البيانات المحاسبية **`awlad_selim`** (UTF-8) ومستخدم مخصص بصلاحيات محددة (`awlad_selim_app`) وتأمين كلمات المرور عبر **Windows DPAPI** دون أي نصوص مكشوفة.
+   - تجهيز جميع الجداول والعلاقات التشغيلية والتحقق من سلامتها.
+   - إعداد وتشغيل خدمة الخادم المركزي التلقائية **`AWLAD_SELIM_Central_Server`** للعمل تلقائيًا عند تشغيل الويندوز وبعد انقطاع الكهرباء.
+   - فتح المنفذ المحلي **`TCP 3000`** في جدار حماية Windows (للشبكة الخاصة فقط)، مع إبقاء منفذ PostgreSQL `5432` محصورًا على `localhost` فقط.
+   - اختبار الاتصال الحي بالقاعدة والسيرفر والشبكة المحلية ثم فتح شاشة تسجيل الدخول تلقائيًا.
 
-## 2. إعداد PostgreSQL (اختياري أو على جهاز Windows 10)
-- يقرأ التطبيق إعدادات الاتصال تلقائيًا من ملف:
-  `%APPDATA%\AWLAD SELIM\.env`
-  (أو من ملف `.env` في مجلد التطبيق).
-- متغيرات البيئة المطلوبة عند ربط PostgreSQL المحلي:
-  - `DATABASE_URL` أو (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`)
-  - `JWT_SECRET` (يفضل سلسلة عشوائية قوية لا تقل عن 32 حرفًا)
-  - `PORT=3000`
-- في حال عدم إعداد PostgreSQL، يعمل البرنامج بأمان على قاعدة السجلات المحلية المؤمنة (`JSON Ledger`) والعمل دون إنترنت بالكامل.
+> **ملاحظة في حال وجود PostgreSQL مثبت مسبقًا:** قد يطلب المعالج لمرة واحدة فقط كلمة مرور المستخدم الرئيسي (`postgres`) لإنشاء قاعدة بيانات `awlad_selim` دون المساس بأي قواعد بيانات أخرى على الجهاز.
+
+---
+
+## 2. مسارات التشغيل والحماية والبيانات
+- **إعدادات الخادم وبيانات الاعتماد المحمية:** `%ProgramData%\AWLAD SELIM\`
+  - ملف الاتصال غير السري (لتعديل `PGHOST` في حالة التحويل إلى شبكة محلية أو VPS): `%ProgramData%\AWLAD SELIM\config\runtime.env`
+  - خزنة الأسرار المشفرة بـ DPAPI: `%ProgramData%\AWLAD SELIM\secrets\db.credentials.dpapi`
+  - سجلات التثبيت وتشخيص الخادم الخلفي: `%ProgramData%\AWLAD SELIM\logs\`
+- **النسخ الاحتياطية وملفات واجهة سطح المكتب:** `%APPDATA%\AWLAD SELIM\`
+- عند **التحديث** أو **إعادة التثبيت** أو **إلغاء التثبيت**، **لا يتم حذف PostgreSQL أو قاعدة البيانات `awlad_selim` أو مجلدات `%ProgramData%\AWLAD SELIM` و`%APPDATA%\AWLAD SELIM` نهائيًا**.
+
+---
 
 ## 3. ربط أجهزة المندوبين وتطبيق العملاء (الشبكة المحلية والاتصال الخارجي)
-- يستمع الخادم المدمج داخل Electron تلقائيًا على `0.0.0.0:3000`.
-- عند تشغيل الخادم المستقل via `scripts\start-central-server.bat`، يتحقق السكربت أولاً من `/api/health` على المنفذ `3000` لتفادي تشغيل نسختين متعارضتين إذا كان برنامج سطح المكتب مفتوحًا.
-- يمكنك معرفة عناوين الشبكة المحلية وإعداد أوضاع الاتصال الأربعة (**Local Network** / **Free Remote Quick Tunnel** / **Pro Remote Named Tunnel** / **Cloud VPS**) وتوليد روابط الربط ورمز QR من **الإعدادات ← Server & Connection Settings** (للمسؤولين فقط).
-- **للاتصال الخارجي المجاني بدون دومين**: شغّل `scripts\start-free-tunnel.bat` على لابتوب السيرفر بعد تثبيت `cloudflared` (يعتمد على `scripts\tunnel-supervisor.mjs` لالتقاط رابط `trycloudflare.com` وتحديثه تلقائياً في السيرفر وتعميمه للأجهزة؛ مع ملاحظة أن رابط Quick Tunnel مؤقت ويتغير عند إعادة التشغيل).
-- **للاتصال الخارجي الاحترافي بدومين ثابت (Named Tunnel)**: ضع `CLOUDFLARE_TUNNEL_TOKEN` في `%APPDATA%\AWLAD SELIM\.env` أو `.env` (لا يُحفظ في قاعدة البيانات)، ثم شغّل `scripts\start-pro-tunnel.bat`.
-- **لتسجيل التشغيل التلقائي للنفق عند إقلاع الويندوز**:
-  `powershell -ExecutionPolicy Bypass -File scripts\install-windows-tunnel-task.ps1 -Mode quick -Port 3000`
-  (أو `-Mode named` للنفق الاحترافي).
-- في جدار حماية Windows (Windows Defender Firewall)، اسمح للبرنامج أو للمنفذ `TCP 3000` داخل الشبكة الخاصة (Private Network) حتى تتصل أجهزة المندوبين والعملاء عبر `http://<IP-الجهاز>:3000`.
+- يستمع السيرفر المركزي تلقائيًا على `0.0.0.0:3000`.
+- عند فتح برنامج سطح المكتب `AWLAD SELIM`، يتصل تلقائيًا بالخادم المركزي الذي يعمل بالخلفية دون تعارض منافذ، وعند إغلاق نافذة سطح المكتب يظل الخادم المركزي متصلًا بخدمة المندوبين والعملاء.
+- يمكنك معرفة عناوين الشبكة المحلية وتوليد رمز الربط السريع `QR` من **الإعدادات ← Server & Connection Settings** (للمسؤولين فقط).
+- للربط عبر **النفق الخارجي (Cloudflare Quick / Named Tunnel)** راجع ملف `MOBILE_CENTRAL_SERVER_GUIDE.md`.
 
-## 4. أوامر البناء والتشغيل
-- تشغيل الفحوصات الـ 22 للخادم وقاعدة البيانات:
-  `node server/tests/runAllTests.mjs`
-- التحقق من مسار `%APPDATA%\AWLAD SELIM\data` وبقاء البيانات بعد إعادة التشغيل:
+---
+
+## 4. أوامر المطورين والفحص الآلي
+- تشغيل فحص التثبيت الذكي وDPAPI وPostgreSQL:
+  `node server/tests/windowsSmartSetupTests.mjs`
+- التحقق من مسار `%APPDATA%\AWLAD SELIM\data` وبقاء البيانات:
   `node server/tests/verifyElectronBootstrap.mjs`
-- تشغيل واجهة Electron محليًا بعد بناء الواجهة:
-  `npm run electron:start`
-- بناء نسخة مجلد قابلة للتشغيل على Windows:
-  `npm run electron:pack`
-- بناء ملف التثبيت `Setup.exe` (بمعالج تثبيت كامل على Windows):
+- بناء ملف التثبيت `AWLAD-SELIM-Setup-3.0.0.exe` (على بيئة Windows 64-bit):
   `npm run electron:dist`
-  (المخرج في `dist-electron\AWLAD-SELIM-Setup-3.0.0.exe`).
-- بناء نسخة `.exe` مستقلة ذاتية التشغيل (تُبنى على Windows أو Linux بدون Wine):
-  `npm run electron:portable`
-

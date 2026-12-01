@@ -64,16 +64,23 @@ export function parseValidAndroidSha256Fingerprints(rawInput = '') {
 function getLanUrlsList(portNum) {
   const port = Number(portNum || process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000) || 3000;
   const nets = os.networkInterfaces();
-  const lanUrls = [];
-  for (const list of Object.values(nets)) {
+  const candidates = [];
+  for (const [ifaceName, list] of Object.entries(nets)) {
     if (!Array.isArray(list)) continue;
     for (const iface of list) {
-      if (iface && iface.family === 'IPv4' && !iface.internal) {
-        lanUrls.push(`http://${iface.address}:${port}`);
-      }
+      if (!iface || iface.family !== 'IPv4' || iface.internal) continue;
+      const ip = String(iface.address || '').trim();
+      if (!ip || ip.startsWith('169.254.')) continue;
+      const lower = String(ifaceName || '').toLowerCase();
+      const isVirtual = /virtual|vmware|vbox|hyper-v|wsl|docker|vethernet|loopback|tailscale|zerotier|tun|tap/i.test(lower);
+      let score = isVirtual ? 0 : 100;
+      if (isLocalOrIpHostname(ip)) score += 50;
+      if (ip.startsWith('192.168.')) score += 10;
+      candidates.push({ ip, url: `http://${ip}:${port}`, score });
     }
   }
-  return lanUrls;
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates.map((c) => c.url);
 }
 
 function normalizeServerUrl(rawUrl) {
@@ -100,7 +107,7 @@ function isLocalOrIpHostname(hostname) {
   return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
 }
 
-export function resolveSafeConnectionProfiles(sysSettings = {}, lanUrlsInput = null, portInput = null) {
+export function resolveSafeConnectionProfiles(sysSettings = {}, lanUrlsInput = null, portInput = null, options = {}) {
   const port = Number(portInput || process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000) || 3000;
   const lanUrls = Array.isArray(lanUrlsInput) && lanUrlsInput.length > 0
     ? lanUrlsInput.map((u) => (typeof u === 'string' ? u : u?.url)).filter(Boolean)
@@ -117,7 +124,9 @@ export function resolveSafeConnectionProfiles(sysSettings = {}, lanUrlsInput = n
       ? normalizeServerUrl(tunnelRuntimeState.tunnelUrl)
       : '';
 
-  const localIpRaw = String(stored.localNetwork?.ip || firstLanIp || '192.168.1.100').trim();
+  const storedIp = String(stored.localNetwork?.ip || '').trim();
+  const useLiveLanIp = Boolean(options?.autoDetectIp) || !storedIp || storedIp === '192.168.1.100';
+  const localIpRaw = String((useLiveLanIp ? firstLanIp : storedIp) || firstLanIp || '192.168.1.100').trim();
   const cleanLocalIp = localIpRaw.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0] || '192.168.1.100';
   const localPort = Math.min(65535, Math.max(1, Number(stored.localNetwork?.port || port) || port));
 

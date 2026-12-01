@@ -4,6 +4,9 @@ export interface AwladDesktopInfo {
   appVersion?: string;
   dataDir: string;
   backupsDir: string;
+  logsDir?: string;
+  programDataDir?: string;
+  attachedToService?: boolean;
   envFilePath: string | null;
   port: number;
   lanUrls: Array<{ ip: string; url: string }>;
@@ -21,6 +24,7 @@ export interface AwladDesktopBridge {
   getDesktopInfo: () => Promise<AwladDesktopInfo>;
   openDataFolder: () => Promise<{ ok: boolean; error: string | null }>;
   openBackupsFolder: () => Promise<{ ok: boolean; error: string | null }>;
+  openLogsFolder?: () => Promise<{ ok: boolean; error: string | null }>;
   copyText: (text: string) => Promise<{ ok: boolean }>;
   setLanguage?: (lang: 'ar' | 'en') => Promise<{ ok: boolean }>;
   offlineDb?: {

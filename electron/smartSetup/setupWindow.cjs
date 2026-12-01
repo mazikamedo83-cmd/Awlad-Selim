@@ -1,0 +1,178 @@
+const { BrowserWindow, ipcMain, shell, clipboard } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createStageRunner } = require('./orchestrator.cjs');
+
+function loadLogoDataUrl(appRoot) {
+  const candidates = [
+    path.join(appRoot, 'public', 'awlad-selim-logo.png'),
+    path.join(appRoot, 'dist', 'awlad-selim-logo.png'),
+    path.join(appRoot, 'build', 'icon.png'),
+  ];
+  for (const file of candidates) {
+    if (fs.existsSync(file)) {
+      const b64 = fs.readFileSync(file).toString('base64');
+      return `data:image/png;base64,${b64}`;
+    }
+  }
+  return '';
+}
+
+async function openSmartSetupWindow({
+  appRoot,
+  installDir,
+  exePath,
+  port = 3000,
+  appVersion = '3.0.0',
+  autoLaunchOnComplete = true,
+  onCompletedLaunchMain = null,
+} = {}) {
+  const logoDataUrl = loadLogoDataUrl(appRoot);
+  const iconIco = path.join(appRoot, 'build', 'icon.ico');
+  const iconPng = path.join(appRoot, 'build', 'icon.png');
+  const chosenIcon = process.platform === 'win32' && fs.existsSync(iconIco) ? iconIco : iconPng;
+
+  let setupWin = new BrowserWindow({
+    width: 820,
+    height: 670,
+    minWidth: 740,
+    minHeight: 590,
+    resizable: true,
+    center: true,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#f1f5f9',
+    title: 'تجهيز وتثبيت نظام أولاد سليم - AWLAD SELIM Setup',
+    icon: fs.existsSync(chosenIcon) ? chosenIcon : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'setupPreload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: false,
+    },
+  });
+
+  const collectedLogs = [];
+  let latestState = null;
+  let isRunning = false;
+
+  const runner = createStageRunner({
+    appRoot,
+    installDir,
+    exePath,
+    port,
+    appVersion,
+    onStateChange: (nextState) => {
+      latestState = {
+        ...nextState,
+        logoDataUrl,
+        autoLaunchOnComplete,
+      };
+      if (setupWin && !setupWin.isDestroyed()) {
+        setupWin.webContents.send('awlad-setup:state', latestState);
+      }
+    },
+    onLogEntry: (entry) => {
+      collectedLogs.push(entry);
+      if (collectedLogs.length > 400) collectedLogs.shift();
+      if (setupWin && !setupWin.isDestroyed()) {
+        setupWin.webContents.send('awlad-setup:log', entry);
+      }
+    },
+  });
+
+  latestState = {
+    ...runner.getState(),
+    logoDataUrl,
+    autoLaunchOnComplete,
+  };
+
+  async function runAttempt(options = {}) {
+    if (isRunning) return { ok: false, busy: true };
+    isRunning = true;
+    try {
+      return await runner.execute(options);
+    } finally {
+      isRunning = false;
+    }
+  }
+
+  let launchedMain = false;
+  async function triggerLaunchMain() {
+    if (launchedMain) return { ok: true };
+    launchedMain = true;
+    if (typeof onCompletedLaunchMain === 'function') {
+      await onCompletedLaunchMain(latestState);
+    }
+    if (setupWin && !setupWin.isDestroyed()) {
+      setupWin.close();
+    }
+    return { ok: true };
+  }
+
+  const removeHandlers = () => {
+    for (const ch of [
+      'awlad-setup:get-state',
+      'awlad-setup:retry',
+      'awlad-setup:open-logs',
+      'awlad-setup:copy-text',
+      'awlad-setup:launch-app',
+      'awlad-setup:close',
+    ]) {
+      ipcMain.removeHandler(ch);
+    }
+  };
+  removeHandlers();
+
+  ipcMain.handle('awlad-setup:get-state', () => ({
+    ...latestState,
+    logs: collectedLogs,
+  }));
+
+  ipcMain.handle('awlad-setup:retry', (_event, opts) => {
+    runAttempt(opts || {}).catch(() => {});
+    return { ok: true };
+  });
+
+  ipcMain.handle('awlad-setup:open-logs', async () => {
+    const err = await shell.openPath(runner.paths.logsDir);
+    return { ok: !err, error: err || null };
+  });
+
+  ipcMain.handle('awlad-setup:copy-text', (_event, text) => {
+    clipboard.writeText(String(text || ''));
+    return { ok: true };
+  });
+
+  ipcMain.handle('awlad-setup:launch-app', () => triggerLaunchMain());
+
+  ipcMain.handle('awlad-setup:close', () => {
+    if (setupWin && !setupWin.isDestroyed()) {
+      setupWin.close();
+    }
+    return { ok: true };
+  });
+
+  setupWin.once('ready-to-show', () => {
+    if (setupWin && !setupWin.isDestroyed()) {
+      setupWin.show();
+      runAttempt({}).catch(() => {});
+    }
+  });
+
+  setupWin.on('closed', () => {
+    removeHandlers();
+    setupWin = null;
+  });
+
+  await setupWin.loadFile(path.join(__dirname, 'setupUi.html'));
+  return {
+    getWindow: () => setupWin,
+    getState: () => latestState,
+  };
+}
+
+module.exports = {
+  openSmartSetupWindow,
+};

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('awladDesktop', {
   getDesktopInfo: () => ipcRenderer.invoke('awlad:get-desktop-info'),
   openDataFolder: () => ipcRenderer.invoke('awlad:open-data-folder'),
   openBackupsFolder: () => ipcRenderer.invoke('awlad:open-backups-folder'),
+  openLogsFolder: () => ipcRenderer.invoke('awlad:open-logs-folder'),
   copyText: (text) => ipcRenderer.invoke('awlad:copy-text', text),
   setLanguage: (lang) => ipcRenderer.invoke('awlad:set-language', lang),
   offlineDb: {

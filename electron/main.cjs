@@ -6,11 +6,16 @@ const {
   prepareElectronDataDirectory,
   applyElectronRuntimeEnvironment,
   determineFreshDatabaseState,
+  getWindowsProgramDataPaths,
 } = require('./dataBootstrap.cjs');
 const {
   writeEncryptedOfflineFile: writeVaultEncryptedFile,
   readEncryptedOfflineFile: readVaultEncryptedFile,
 } = require('./vaultCrypto.cjs');
+const { applyProtectedRuntimeToEnv } = require('./smartSetup/dpapiVault.cjs');
+const { probeLocalHealth, detectPrimaryLanIps } = require('./smartSetup/networkService.cjs');
+const { runSmartSetupOrchestration } = require('./smartSetup/orchestrator.cjs');
+const { openSmartSetupWindow } = require('./smartSetup/setupWindow.cjs');
 
 let mainWindow = null;
 let serverInstance = null;
@@ -19,16 +24,20 @@ let desktopState = {
   platform: process.platform,
   dataDir: '',
   backupsDir: '',
+  logsDir: '',
+  programDataDir: '',
   offlineClientDir: '',
   distDir: '',
   uiEntry: '',
   envFilePath: null,
   port: 3000,
   lanUrls: [],
+  attachedToService: false,
   databaseState: null,
 };
 let isShuttingDown = false;
 let desktopLang = 'ar';
+let ipcHandlersRegistered = false;
 
 // Ensure single instance on Windows so port 3000 & data directory never collide
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -133,6 +142,12 @@ function buildApplicationMenu(lang = desktopLang) {
             if (desktopState.backupsDir) shell.openPath(desktopState.backupsDir);
           },
         },
+        {
+          label: isEn ? 'Open Setup & Service Logs' : 'فتح مجلد سجلات النظام والتثبيت',
+          click: () => {
+            if (desktopState.logsDir) shell.openPath(desktopState.logsDir);
+          },
+        },
         { type: 'separator' },
         {
           label: isEn ? 'Print Current Page' : 'طباعة الصفحة الحالية',
@@ -223,6 +238,9 @@ function readEncryptedOfflineFile(filePath) {
 }
 
 function registerIpcHandlers() {
+  if (ipcHandlersRegistered) return;
+  ipcHandlersRegistered = true;
+
   ipcMain.handle('awlad:get-desktop-info', () => ({
     ...desktopState,
     appVersion: app.getVersion(),
@@ -237,6 +255,12 @@ function registerIpcHandlers() {
   ipcMain.handle('awlad:open-backups-folder', async () => {
     if (!desktopState.backupsDir) return { ok: false };
     const err = await shell.openPath(desktopState.backupsDir);
+    return { ok: !err, error: err || null };
+  });
+
+  ipcMain.handle('awlad:open-logs-folder', async () => {
+    if (!desktopState.logsDir) return { ok: false };
+    const err = await shell.openPath(desktopState.logsDir);
     return { ok: !err, error: err || null };
   });
 
@@ -461,14 +485,40 @@ async function shutdownGracefully() {
   }
 }
 
-async function bootstrapApplication() {
-  const appRoot = getAppRoot();
+function hasExplicitPgEnvOrFile(envFilePath) {
+  if ((process.env.DATABASE_URL || process.env.PG_CONNECTION_STRING || process.env.PGHOST || '').trim()) {
+    return true;
+  }
+  if (envFilePath && fs.existsSync(envFilePath)) {
+    try {
+      const raw = fs.readFileSync(envFilePath, 'utf8');
+      if (/^\s*(DATABASE_URL|PG_CONNECTION_STRING|PGHOST)\s*=\s*\S+/m.test(raw)) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false } = {}) {
   const appDataBase = process.env.AWLAD_APP_DATA_ROOT || app.getPath('appData');
   const allowLegacyImport = !app.isPackaged || process.env.AWLAD_ALLOW_LEGACY_IMPORT === 'true';
+  const programDataPaths = getWindowsProgramDataPaths();
 
   // Enforce strict PostgreSQL flags immediately when running packaged Windows build
   // BEFORE bootstrapping data directory or importing any server/database modules.
   applyElectronRuntimeEnvironment({ isPackaged: app.isPackaged });
+
+  // Load non-secret runtime.env & sealed Windows DPAPI vault if already provisioned
+  if (fs.existsSync(programDataPaths.credentialsVaultPath) || fs.existsSync(programDataPaths.runtimeEnvPath)) {
+    try {
+      applyProtectedRuntimeToEnv({ paths: programDataPaths, env: process.env });
+    } catch (err) {
+      console.warn('[SmartSetup DPAPI Load Warning]:', err?.message || err);
+    }
+  }
 
   let prepResult;
   try {
@@ -486,6 +536,30 @@ async function bootstrapApplication() {
     return;
   }
 
+  // If this is a packaged Windows install that has never completed Smart Setup and has no external PG config,
+  // automatically open the Smart Setup Wizard so PostgreSQL & DB get provisioned cleanly.
+  const isUnprovisionedPackagedWin =
+    !skipAutoSetupCheck &&
+    app.isPackaged &&
+    process.platform === 'win32' &&
+    !fs.existsSync(programDataPaths.credentialsVaultPath) &&
+    !hasExplicitPgEnvOrFile(prepResult.envFilePath);
+
+  if (isUnprovisionedPackagedWin) {
+    await openSmartSetupWindow({
+      appRoot,
+      installDir: path.dirname(process.execPath),
+      exePath: process.execPath,
+      port: Number(process.env.PORT || process.env.API_PORT || 3000),
+      appVersion: app.getVersion(),
+      autoLaunchOnComplete: true,
+      onCompletedLaunchMain: async () => {
+        await launchMainApplicationFlow(appRoot, { skipAutoSetupCheck: true });
+      },
+    });
+    return;
+  }
+
   // Always apply verified %APPDATA%\AWLAD SELIM\data & .env PostgreSQL config before importing server/index.js
   applyElectronRuntimeEnvironment({
     isPackaged: app.isPackaged,
@@ -497,6 +571,8 @@ async function bootstrapApplication() {
 
   desktopState.dataDir = prepResult.targetDataDir;
   desktopState.backupsDir = prepResult.backupsDir;
+  desktopState.logsDir = programDataPaths.logsDir;
+  desktopState.programDataDir = programDataPaths.containerDir;
   desktopState.offlineClientDir = offlineClientDir;
   desktopState.envFilePath = prepResult.envFilePath || null;
   desktopState.databaseState = prepResult.databaseState;
@@ -519,43 +595,60 @@ async function bootstrapApplication() {
     desktopState.distDir = distDir;
     desktopState.uiEntry = distIndexPath;
 
-    const serverEntryUrl = pathToFileURL(path.join(appRoot, 'server', 'index.js')).href;
-    const { startStandaloneServer } = await import(serverEntryUrl);
+    const targetPort = Number(process.env.PORT || process.env.API_PORT || 3000);
+    // Probe whether the Windows Background Central Service is already running on localhost:<port>
+    const existingHealth = await probeLocalHealth(targetPort, 1800);
+    if (
+      existingHealth.ok &&
+      existingHealth.payload?.service === 'AWLAD SELIM Enterprise Server' &&
+      (!app.isPackaged || existingHealth.payload?.databaseAvailable !== false)
+    ) {
+      serverInstance = null;
+      desktopState.attachedToService = true;
+      desktopState.port = targetPort;
+      desktopState.lanUrls = detectPrimaryLanIps(targetPort).map((c) => ({ ip: c.ip, url: c.url }));
+      startUrl = `http://127.0.0.1:${targetPort}`;
+    } else {
+      const serverEntryUrl = pathToFileURL(path.join(appRoot, 'server', 'index.js')).href;
+      const { startStandaloneServer } = await import(serverEntryUrl);
 
-    const envFiles = Array.from(
-      new Set(
-        [
-          prepResult.envFilePath,
-          path.join(path.dirname(process.execPath), '.env'),
-        ].filter(Boolean)
-      )
-    );
-
-    try {
-      serverInstance = await startStandaloneServer({
-        host: '0.0.0.0',
-        port: Number(process.env.PORT || process.env.API_PORT || 3000),
-        distDir,
-        envFiles,
-        allowPortFallback: process.env.AWLAD_ALLOW_PORT_FALLBACK === 'true',
-      });
-    } catch (err) {
-      const isStrictPgError =
-        err?.code === 'DATABASE_UNAVAILABLE' ||
-        /Production Strict Mode|PostgreSQL/i.test(String(err?.message || ''));
-      dialog.showErrorBox(
-        isStrictPgError ? 'قاعدة البيانات المركزية PostgreSQL غير متاحة (503)' : 'تعذر تشغيل خادم AWLAD SELIM المحلي',
-        isStrictPgError
-          ? `تم إيقاف التشغيل في وضع الإنتاج الصارم (DATABASE_UNAVAILABLE) لحماية البيانات ومنع الرجوع إلى JSON.\n\nتأكد من تشغيل PostgreSQL وضبط إعدادات الاتصال (localhost أو الشبكة المحلية أو VPS) داخل ملف الإعدادات الرسمي:\n${path.join(prepResult.appRootDataContainer, '.env')}\n\nالتفاصيل:\n${err.message}`
-          : `حدث خطأ أثناء تشغيل الخادم الداخلي على المنفذ ${process.env.PORT || 3000}.\n\n${err.message}\n\nإذا كان هناك خادم قديم أو آخر يعمل على نفس المنفذ، أغلقه ثم أعد فتح البرنامج.`
+      const envFiles = Array.from(
+        new Set(
+          [
+            prepResult.envFilePath,
+            programDataPaths.runtimeEnvPath,
+            path.join(path.dirname(process.execPath), '.env'),
+          ].filter(Boolean)
+        )
       );
-      app.exit(1);
-      return;
-    }
 
-    desktopState.port = serverInstance.port;
-    desktopState.lanUrls = serverInstance.lanUrls || [];
-    startUrl = serverInstance.localUrl;
+      try {
+        serverInstance = await startStandaloneServer({
+          host: '0.0.0.0',
+          port: targetPort,
+          distDir,
+          envFiles,
+          allowPortFallback: process.env.AWLAD_ALLOW_PORT_FALLBACK === 'true',
+        });
+      } catch (err) {
+        const isStrictPgError =
+          err?.code === 'DATABASE_UNAVAILABLE' ||
+          /Production Strict Mode|PostgreSQL/i.test(String(err?.message || ''));
+        dialog.showErrorBox(
+          isStrictPgError ? 'قاعدة البيانات المركزية PostgreSQL غير متاحة (503)' : 'تعذر تشغيل خادم AWLAD SELIM المحلي',
+          isStrictPgError
+            ? `تم إيقاف التشغيل في وضع الإنتاج الصارم (DATABASE_UNAVAILABLE) لحماية البيانات ومنع الرجوع إلى JSON.\n\nتأكد من تشغيل PostgreSQL وضبط إعدادات الاتصال (localhost أو الشبكة المحلية أو VPS) داخل ملف الإعدادات الرسمي:\n${programDataPaths.runtimeEnvPath}\n\nالتفاصيل:\n${err.message}`
+            : `حدث خطأ أثناء تشغيل الخادم الداخلي على المنفذ ${targetPort}.\n\n${err.message}\n\nإذا كان هناك خادم قديم أو آخر يعمل على نفس المنفذ، أغلقه ثم أعد فتح البرنامج.`
+        );
+        app.exit(1);
+        return;
+      }
+
+      desktopState.attachedToService = false;
+      desktopState.port = serverInstance.port;
+      desktopState.lanUrls = serverInstance.lanUrls || [];
+      startUrl = serverInstance.localUrl;
+    }
   }
 
   let authStatus = null;
@@ -598,6 +691,43 @@ async function bootstrapApplication() {
   registerIpcHandlers();
   buildApplicationMenu();
   await createMainWindow(startUrl, appRoot, { isFreshDatabase });
+}
+
+async function bootstrapApplication() {
+  const appRoot = getAppRoot();
+  const argv = process.argv.slice(1);
+  const isSmartSetupMode = argv.includes('--smart-setup');
+  const isSilentSetup = argv.includes('--silent') || argv.includes('/S');
+
+  if (isSmartSetupMode) {
+    const port = Number(process.env.PORT || process.env.API_PORT || 3000);
+    if (isSilentSetup) {
+      const res = await runSmartSetupOrchestration({
+        appRoot,
+        installDir: path.dirname(process.execPath),
+        exePath: process.execPath,
+        port,
+        appVersion: app.getVersion(),
+      });
+      app.exit(res.ok ? 0 : 1);
+      return;
+    }
+
+    await openSmartSetupWindow({
+      appRoot,
+      installDir: path.dirname(process.execPath),
+      exePath: process.execPath,
+      port,
+      appVersion: app.getVersion(),
+      autoLaunchOnComplete: true,
+      onCompletedLaunchMain: async () => {
+        await launchMainApplicationFlow(appRoot, { skipAutoSetupCheck: true });
+      },
+    });
+    return;
+  }
+
+  await launchMainApplicationFlow(appRoot);
 }
 
 if (gotSingleInstanceLock) {

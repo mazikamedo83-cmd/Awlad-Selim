@@ -1,0 +1,1085 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const net = require('node:net');
+const https = require('node:https');
+const crypto = require('node:crypto');
+const { pathToFileURL } = require('node:url');
+const { spawnSync, spawn } = require('node:child_process');
+const {
+  resolveProgramDataPaths,
+  generateStrongSecret,
+  saveProtectedDatabaseConfig,
+  readProtectedDatabaseSecrets,
+  applyProtectedRuntimeToEnv,
+} = require('./dpapiVault.cjs');
+
+const PINNED_PG_DOWNLOAD = {
+  version: '16.16-2',
+  majorVersion: 16,
+  url: 'https://get.enterprisedb.com/postgresql/postgresql-16.16-2-windows-x64.exe',
+  sha256: 'dd526f2d32c9acc1cb54dee8d7265e7b8e12519934731201df13eb0c2c58e128',
+  fileName: 'postgresql-16.16-2-windows-x64.exe',
+  minBytes: 100 * 1024 * 1024,
+};
+
+function runPowerShell(script, { timeoutMs = 60000 } = {}) {
+  const res = spawnSync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+    {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: timeoutMs,
+      maxBuffer: 4 * 1024 * 1024,
+    }
+  );
+  return {
+    ok: res.status === 0,
+    status: res.status,
+    stdout: String(res.stdout || '').trim(),
+    stderr: String(res.stderr || '').trim(),
+  };
+}
+
+function testTcpPort(host, port, timeoutMs = 2000) {
+  return new Promise((resolve) => {
+    const socket = new net.Socket();
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      try {
+        socket.destroy();
+      } catch {
+        // ignore
+      }
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+    socket.connect(Number(port), host);
+  });
+}
+
+function quotePgLiteral(value) {
+  return `'${String(value ?? '').replace(/'/g, "''")}'`;
+}
+
+function quotePgIdent(ident) {
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(String(ident || ''))) {
+    throw new Error(`Invalid SQL identifier: ${ident}`);
+  }
+  return `"${ident}"`;
+}
+
+function checkIsAdminWindows() {
+  if (process.platform !== 'win32') return false;
+  const res = spawnSync('net.exe', ['session'], { encoding: 'utf8', windowsHide: true });
+  return res.status === 0;
+}
+
+function parseVersionNumber(verStr) {
+  const m = String(verStr || '').match(/(\d+)(?:\.(\d+))?/);
+  if (!m) return { major: 0, minor: 0, raw: '' };
+  return {
+    major: Number(m[1] || 0),
+    minor: Number(m[2] || 0),
+    raw: m[0],
+  };
+}
+
+function readPortFromPostgresqlConf(dataDir) {
+  if (!dataDir) return 5432;
+  const confPath = path.join(dataDir, 'postgresql.conf');
+  if (!fs.existsSync(confPath)) return 5432;
+  try {
+    const raw = fs.readFileSync(confPath, 'utf8');
+    const m = raw.match(/^\s*port\s*=\s*(\d+)/m);
+    if (m) {
+      const p = Number(m[1]);
+      if (p >= 1024 && p <= 65535) return p;
+    }
+  } catch {
+    // fallback default 5432
+  }
+  return 5432;
+}
+
+function hardenPostgresqlListenAddress(dataDir, logger) {
+  if (!dataDir) return;
+  const confPath = path.join(dataDir, 'postgresql.conf');
+  if (!fs.existsSync(confPath)) return;
+  try {
+    const raw = fs.readFileSync(confPath, 'utf8');
+    if (/^\s*listen_addresses\s*=\s*'localhost'/m.test(raw)) return;
+    let updated = raw;
+    if (/^\s*#?\s*listen_addresses\s*=.*$/m.test(updated)) {
+      updated = updated.replace(/^\s*#?\s*listen_addresses\s*=.*$/m, "listen_addresses = 'localhost'");
+    } else {
+      updated += "\nlisten_addresses = 'localhost'\n";
+    }
+    fs.writeFileSync(confPath, updated, 'utf8');
+    logger?.info('تم تقييد استماع PostgreSQL على localhost (127.0.0.1) فقط ومنع التعرض الخارجي.');
+  } catch (err) {
+    logger?.warn(`تعذر تعديل listen_addresses في postgresql.conf: ${err.message}`);
+  }
+}
+
+async function checkSystemRequirements({ paths = resolveProgramDataPaths(), logger }) {
+  if (process.platform !== 'win32') {
+    throw new Error('مثبت Windows يعمل على نظام Microsoft Windows 10/11 (64-bit) فقط.');
+  }
+  if (process.arch !== 'x64') {
+    throw new Error(`المعمارية الحالية (${process.arch}) غير مدعومة؛ يتطلب النظام معمارية Windows 64-bit (x64).`);
+  }
+
+  const osCheck = runPowerShell(
+    "$os = Get-CimInstance Win32_OperatingSystem; [PSCustomObject]@{Caption=$os.Caption;Version=$os.Version;Build=[int]$os.BuildNumber} | ConvertTo-Json -Compress"
+  );
+  let osInfo = { Caption: 'Windows', Version: '10.0', Build: 0 };
+  if (osCheck.ok && osCheck.stdout) {
+    try {
+      osInfo = JSON.parse(osCheck.stdout);
+    } catch {
+      // ignore parse fallback
+    }
+  }
+  if (osInfo.Build && Number(osInfo.Build) < 10240) {
+    throw new Error(`إصدار Windows الحالي (${osInfo.Caption} Build ${osInfo.Build}) قديم. يتطلب البرنامج Windows 10 أو Windows 11 64-bit.`);
+  }
+
+  const isAdmin = checkIsAdminWindows();
+  if (!isAdmin) {
+    throw new Error(
+      'يتطلب التثبيت التلقائي لـ PostgreSQL وإعداد خدمة Windows وجدار الحماية صلاحيات المسؤول (Run as Administrator).'
+    );
+  }
+
+  const driveLetter = path.parse(paths.containerDir).root.replace(/[:\\/]+/g, '') || 'C';
+  const diskRes = runPowerShell(
+    `$d = Get-PSDrive -Name '${driveLetter}'; [math]::Round($d.Free / 1MB)`
+  );
+  const freeMb = Number(diskRes.stdout || 0);
+  const hasPrevInstall = fs.existsSync(paths.installManifestPath) || fs.existsSync(paths.credentialsVaultPath);
+  const requiredMb = hasPrevInstall ? 300 : 1500;
+  if (freeMb > 0 && freeMb < requiredMb) {
+    throw new Error(
+      `المساحة المتاحة على القرص (${driveLetter}:) هي ${freeMb} ميجابايت فقط، بينما يتطلب التثبيت ${requiredMb} ميجابايت على الأقل.`
+    );
+  }
+
+  fs.mkdirSync(paths.containerDir, { recursive: true });
+  fs.mkdirSync(paths.logsDir, { recursive: true });
+  fs.mkdirSync(paths.configDir, { recursive: true });
+  fs.mkdirSync(paths.cacheDir, { recursive: true });
+
+  let previousManifest = null;
+  if (fs.existsSync(paths.installManifestPath)) {
+    try {
+      previousManifest = JSON.parse(fs.readFileSync(paths.installManifestPath, 'utf8'));
+    } catch {
+      previousManifest = null;
+    }
+  }
+
+  logger?.success(
+    `فحص المتطلبات ناجح: ${osInfo.Caption} (x64) | المساحة الحرة: ${freeMb || 'غير محدد'} MB | ترقية/إعادة تثبيت: ${hasPrevInstall ? 'نعم' : 'تثبيت جديد'}`
+  );
+
+  return {
+    ok: true,
+    osInfo,
+    freeMb,
+    isAdmin,
+    hasPrevInstall,
+    previousManifest,
+  };
+}
+
+function checkInternetHttpsReachable(targetUrl = 'https://get.enterprisedb.com') {
+  return new Promise((resolve) => {
+    const req = https.request(
+      targetUrl,
+      { method: 'HEAD', timeout: 8000 },
+      (res) => {
+        res.resume();
+        resolve(Boolean(res.statusCode && res.statusCode < 500));
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(false);
+    });
+    req.on('error', () => resolve(false));
+    req.end();
+  });
+}
+
+async function detectPostgreSQL({ paths = resolveProgramDataPaths(), logger }) {
+  const psScript = `
+$ErrorActionPreference = 'SilentlyContinue'
+$services = @(Get-CimInstance Win32_Service | Where-Object { $_.Name -like '*postgres*' -or $_.DisplayName -like '*PostgreSQL*' } | Select-Object Name, DisplayName, State, StartMode, PathName)
+$regRoots = @(
+  'HKLM:\\SOFTWARE\\PostgreSQL\\Installations\\*',
+  'HKLM:\\SOFTWARE\\WOW6432Node\\PostgreSQL\\Installations\\*'
+)
+$installs = @()
+foreach ($r in $regRoots) {
+  Get-ItemProperty -Path $r | ForEach-Object {
+    $installs += [PSCustomObject]@{
+      Key = $_.PSChildName
+      Version = $_.Version
+      BaseDir = $_.'Base Directory'
+      DataDir = $_.'Data Directory'
+      ServiceId = $_.'Service ID'
+    }
+  }
+}
+[PSCustomObject]@{
+  services = $services
+  installs = $installs
+} | ConvertTo-Json -Depth 4 -Compress
+`;
+  const psOut = runPowerShell(psScript, { timeoutMs: 20000 });
+  let parsed = { services: [], installs: [] };
+  if (psOut.ok && psOut.stdout) {
+    try {
+      const json = JSON.parse(psOut.stdout);
+      parsed.services = Array.isArray(json.services) ? json.services : json.services ? [json.services] : [];
+      parsed.installs = Array.isArray(json.installs) ? json.installs : json.installs ? [json.installs] : [];
+    } catch {
+      parsed = { services: [], installs: [] };
+    }
+  }
+
+  let matchedService = parsed.services[0] || null;
+  let matchedInstall = parsed.installs[0] || null;
+
+  // Fallback filesystem scan in C:\Program Files\PostgreSQL\*
+  if (!matchedInstall && !matchedService) {
+    const basePgRoot = 'C:\\Program Files\\PostgreSQL';
+    if (fs.existsSync(basePgRoot)) {
+      const dirs = fs
+        .readdirSync(basePgRoot, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name)
+        .sort((a, b) => Number(b) - Number(a));
+      for (const verDir of dirs) {
+        const psqlCandidate = path.join(basePgRoot, verDir, 'bin', 'psql.exe');
+        if (fs.existsSync(psqlCandidate)) {
+          matchedInstall = {
+            Version: verDir,
+            BaseDir: path.join(basePgRoot, verDir),
+            DataDir: path.join(basePgRoot, verDir, 'data'),
+            ServiceId: `postgresql-x64-${verDir}`,
+          };
+          break;
+        }
+      }
+    }
+  }
+
+  if (!matchedService && !matchedInstall) {
+    // Verify either internet is online or a valid cached installer already exists
+    const cachedExe = findCachedPgInstaller(paths.cacheDir);
+    if (!cachedExe) {
+      const online = await checkInternetHttpsReachable('https://get.enterprisedb.com');
+      if (!online) {
+        throw new Error(
+          'PostgreSQL غير مثبت على الجهاز ولا يوجد اتصال إنترنت حاليًا لتحميله من المصدر الرسمي. يرجى توصيل الجهاز بالإنترنت ثم الضغط على "إعادة المحاولة".'
+        );
+      }
+    }
+    logger?.info('لم يتم العثور على PostgreSQL مثبت مسبقًا — سيتم تحميله وتثبيته تلقائيًا.');
+    return { installed: false };
+  }
+
+  const baseDir = matchedInstall?.BaseDir || extractBaseDirFromPathName(matchedService?.PathName) || '';
+  const dataDir = matchedInstall?.DataDir || extractDataDirFromPathName(matchedService?.PathName) || (baseDir ? path.join(baseDir, 'data') : '');
+  const binDir = baseDir ? path.join(baseDir, 'bin') : '';
+  const psqlPath = binDir && fs.existsSync(path.join(binDir, 'psql.exe')) ? path.join(binDir, 'psql.exe') : '';
+  const pgIsReadyPath = binDir && fs.existsSync(path.join(binDir, 'pg_isready.exe')) ? path.join(binDir, 'pg_isready.exe') : '';
+  const serviceName = matchedService?.Name || matchedInstall?.ServiceId || 'postgresql-x64-16';
+  const port = readPortFromPostgresqlConf(dataDir);
+
+  let verString = matchedInstall?.Version || '';
+  if (!verString && psqlPath) {
+    const vRes = spawnSync(psqlPath, ['--version'], { encoding: 'utf8', windowsHide: true });
+    if (vRes.status === 0) verString = vRes.stdout.trim();
+  }
+  const parsedVer = parseVersionNumber(verString);
+  if (parsedVer.major > 0 && parsedVer.major < 12) {
+    throw new Error(
+      `تم اكتشاف إصدار PostgreSQL قديم (${parsedVer.raw}) غير متوافق. يتطلب النظام PostgreSQL 12 أو أحدث (الموصى به PostgreSQL 16).`
+    );
+  }
+
+  // Ensure Automatic startup + failure recovery + running state
+  if (serviceName) {
+    spawnSync('sc.exe', ['config', serviceName, 'start=', 'auto'], { windowsHide: true });
+    spawnSync(
+      'sc.exe',
+      ['failure', serviceName, 'reset=', '86400', 'actions=', 'restart/5000/restart/10000/restart/30000'],
+      { windowsHide: true }
+    );
+    if (matchedService?.State !== 'Running') {
+      logger?.info(`خدمة PostgreSQL (${serviceName}) متوقفة حاليًا — جارٍ تشغيلها وضبط التشغيل التلقائي...`);
+      const startRes = runPowerShell(`Start-Service -Name '${serviceName.replace(/'/g, "''")}'`, { timeoutMs: 45000 });
+      if (!startRes.ok) {
+        throw new Error(`تعذر تشغيل خدمة PostgreSQL الموجودة (${serviceName}): ${startRes.stderr || startRes.stdout}`);
+      }
+    }
+  }
+
+  const ready = await waitForPostgresTcp({ host: '127.0.0.1', port, pgIsReadyPath, timeoutMs: 25000 });
+  if (!ready) {
+    throw new Error(
+      `تم اكتشاف PostgreSQL (${serviceName}) لكنه لا يستجيب على المنفذ المحلي 127.0.0.1:${port}. يرجى فحص خدمة PostgreSQL ثم إعادة المحاولة.`
+    );
+  }
+
+  logger?.success(
+    `تم اكتشاف PostgreSQL (${parsedVer.raw || 'متوافق'}) عبر الخدمة ${serviceName} ويعمل على المنفذ ${port}.`
+  );
+
+  return {
+    installed: true,
+    compatible: true,
+    serviceName,
+    version: parsedVer.raw || verString || 'detected',
+    majorVersion: parsedVer.major || 16,
+    baseDir,
+    dataDir,
+    binDir,
+    psqlPath,
+    pgIsReadyPath,
+    port,
+  };
+}
+
+function extractBaseDirFromPathName(pathName) {
+  const m = String(pathName || '').match(/"?([A-Za-z]:\\[^"]+?\\bin)\\pg_ctl\.exe"?/i);
+  return m ? path.dirname(m[1]) : '';
+}
+
+function extractDataDirFromPathName(pathName) {
+  const m = String(pathName || '').match(/-D\s+"([^"]+)"/i);
+  return m ? m[1] : '';
+}
+
+async function waitForPostgresTcp({ host = '127.0.0.1', port = 5432, pgIsReadyPath = '', timeoutMs = 30000 }) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const tcpOk = await testTcpPort(host, port, 1500);
+    if (tcpOk) {
+      if (pgIsReadyPath && fs.existsSync(pgIsReadyPath)) {
+        const res = spawnSync(pgIsReadyPath, ['-h', host, '-p', String(port)], {
+          encoding: 'utf8',
+          windowsHide: true,
+        });
+        if (res.status === 0) return true;
+      } else {
+        return true;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
+
+function verifyPeExecutableHeader(filePath, minBytes = 100 * 1024 * 1024) {
+  if (!fs.existsSync(filePath)) return { ok: false, reason: 'الملف غير موجود' };
+  const stat = fs.statSync(filePath);
+  if (stat.size < minBytes) {
+    return { ok: false, reason: `حجم الملف (${Math.round(stat.size / (1024 * 1024))}MB) أصغر من المتوقع.` };
+  }
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const header = Buffer.alloc(2);
+    fs.readSync(fd, header, 0, 2, 0);
+    if (header.toString('ascii') !== 'MZ') {
+      return { ok: false, reason: 'ترويسة ملف التشغيل التنفيذي (MZ) غير صالحة.' };
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return { ok: true, size: stat.size };
+}
+
+function verifyAuthenticodeSignature(filePath) {
+  if (process.platform !== 'win32') return { ok: true, skipped: true };
+  const escaped = filePath.replace(/'/g, "''");
+  const res = runPowerShell(
+    `$sig = Get-AuthenticodeSignature -FilePath '${escaped}'; [PSCustomObject]@{Status=$sig.Status.ToString();Signer=$sig.SignerCertificate.Subject} | ConvertTo-Json -Compress`,
+    { timeoutMs: 25000 }
+  );
+  if (!res.ok || !res.stdout) {
+    return { ok: false, reason: res.stderr || 'تعذر قراءة التوقيع الرقمي للملف' };
+  }
+  try {
+    const parsed = JSON.parse(res.stdout);
+    const valid = parsed.Status === 'Valid';
+    const trustedPublisher = /EnterpriseDB|PostgreSQL/i.test(String(parsed.Signer || ''));
+    if (!valid || !trustedPublisher) {
+      return {
+        ok: false,
+        reason: `التوقيع الرقمي غير موثوق (Status=${parsed.Status}, Signer=${parsed.Signer || 'none'}).`,
+      };
+    }
+    return { ok: true, status: parsed.Status, signer: parsed.Signer };
+  } catch (err) {
+    return { ok: false, reason: err.message };
+  }
+}
+
+function computeFileSha256(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex').toLowerCase()));
+    stream.on('error', reject);
+  });
+}
+
+async function verifyDownloadedPgInstaller(filePath, expectedSha256 = null) {
+  const pe = verifyPeExecutableHeader(filePath, PINNED_PG_DOWNLOAD.minBytes);
+  if (!pe.ok) return pe;
+
+  const actualSha = await computeFileSha256(filePath);
+  if (expectedSha256 && actualSha !== expectedSha256.toLowerCase()) {
+    return {
+      ok: false,
+      reason: `فشل التحقق من بصمة SHA-256 لملف PostgreSQL (Expected ${expectedSha256}, got ${actualSha}).`,
+    };
+  }
+
+  const sig = verifyAuthenticodeSignature(filePath);
+  if (!sig.ok) return sig;
+
+  return { ok: true, sha256: actualSha, size: pe.size, signer: sig.signer };
+}
+
+function findCachedPgInstaller(cacheDir) {
+  if (!cacheDir || !fs.existsSync(cacheDir)) return null;
+  const candidates = fs
+    .readdirSync(cacheDir)
+    .filter((f) => /^postgresql-.*-windows-x64\.exe$/i.test(f))
+    .map((f) => path.join(cacheDir, f));
+  return candidates[0] || null;
+}
+
+function fetchTextHttps(url, maxRedirects = 4) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { timeout: 15000 }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxRedirects > 0) {
+        const nextUrl = new URL(res.headers.location, url).href;
+        res.resume();
+        resolve(fetchTextHttps(nextUrl, maxRedirects - 1));
+        return;
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        reject(new Error(`HTTP ${res.statusCode}`));
+        return;
+      }
+      let data = '';
+      res.on('data', (chunk) => {
+        if (data.length < 2 * 1024 * 1024) data += chunk.toString('utf8');
+      });
+      res.on('end', () => resolve(data));
+    });
+    req.on('timeout', () => {
+      req.destroy(new Error('Request timeout'));
+    });
+    req.on('error', reject);
+  });
+}
+
+async function resolveLatestEdbPg16Url() {
+  const html = await fetchTextHttps('https://www.enterprisedb.com/downloads/postgres-postgresql-downloads');
+  const matches = html.match(/https:\/\/get\.enterprisedb\.com\/postgresql\/postgresql-16\.\d+-\d+-windows-x64\.exe/g);
+  if (matches && matches.length > 0) {
+    return matches[0];
+  }
+  const relMatches = html.match(/postgresql-16\.\d+-\d+-windows-x64\.exe/g);
+  if (relMatches && relMatches.length > 0) {
+    return `https://get.enterprisedb.com/postgresql/${relMatches[0]}`;
+  }
+  return null;
+}
+
+function downloadFileWithProgress(url, destTmpPath, { onProgress, maxRedirects = 5 } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { timeout: 30000 }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxRedirects > 0) {
+        const nextUrl = new URL(res.headers.location, url).href;
+        if (!nextUrl.startsWith('https://')) {
+          res.resume();
+          reject(new Error('تم حظر إعادة توجيه غير آمنة (غير HTTPS) أثناء تحميل PostgreSQL.'));
+          return;
+        }
+        res.resume();
+        resolve(downloadFileWithProgress(nextUrl, destTmpPath, { onProgress, maxRedirects: maxRedirects - 1 }));
+        return;
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        const err = new Error(`تعذر تحميل PostgreSQL من الخادم الرسمي (HTTP ${res.statusCode})`);
+        err.statusCode = res.statusCode;
+        reject(err);
+        return;
+      }
+
+      const totalBytes = Number(res.headers['content-length'] || 0);
+      let downloaded = 0;
+      let lastReportAt = 0;
+      const out = fs.createWriteStream(destTmpPath);
+
+      res.on('data', (chunk) => {
+        downloaded += chunk.length;
+        const now = Date.now();
+        if (onProgress && (now - lastReportAt >= 250 || downloaded === totalBytes)) {
+          lastReportAt = now;
+          const pct = totalBytes > 0 ? Math.min(100, Math.round((downloaded / totalBytes) * 100)) : 0;
+          onProgress({ downloadedBytes: downloaded, totalBytes, percent: pct });
+        }
+      });
+
+      res.pipe(out);
+      out.on('finish', () => {
+        out.close(() => {
+          if (totalBytes > 0 && downloaded !== totalBytes) {
+            reject(new Error(`التحميل غير مكتمل (${downloaded} من أصل ${totalBytes} بايت).`));
+            return;
+          }
+          resolve({ downloadedBytes: downloaded, totalBytes });
+        });
+      });
+      out.on('error', (err) => reject(err));
+      res.on('error', (err) => reject(err));
+    });
+    req.on('timeout', () => req.destroy(new Error('انتهت مهلة الاتصال أثناء تحميل PostgreSQL.')));
+    req.on('error', reject);
+  });
+}
+
+async function downloadPostgreSQLIfNeeded({
+  paths = resolveProgramDataPaths(),
+  detectResult,
+  logger,
+  onProgress,
+}) {
+  if (detectResult?.installed) {
+    logger?.info('تخطي مرحلة التحميل لأن PostgreSQL مثبت بالفعل.');
+    return { skipped: true, installerPath: null };
+  }
+
+  fs.mkdirSync(paths.cacheDir, { recursive: true });
+  const existingCache = findCachedPgInstaller(paths.cacheDir);
+  if (existingCache) {
+    logger?.info(`فحص حزمة PostgreSQL المخزنة مسبقًا: ${path.basename(existingCache)}`);
+    const expectedHash = path.basename(existingCache) === PINNED_PG_DOWNLOAD.fileName ? PINNED_PG_DOWNLOAD.sha256 : null;
+    const valid = await verifyDownloadedPgInstaller(existingCache, expectedHash);
+    if (valid.ok) {
+      logger?.success(`تم التحقق من سلامة حزمة PostgreSQL المخزنة (SHA-256 & التوقيع الرقمي موثوق).`);
+      return { skipped: false, fromCache: true, installerPath: existingCache, sha256: valid.sha256 };
+    }
+    logger?.warn(`حزمة التثبيت المخزنة غير صالحة (${valid.reason}) — سيتم حذفها وإعادة التحميل.`);
+    try {
+      fs.unlinkSync(existingCache);
+    } catch {
+      // ignore
+    }
+  }
+
+  let downloadUrl = PINNED_PG_DOWNLOAD.url;
+  let expectedSha256 = PINNED_PG_DOWNLOAD.sha256;
+  let targetFile = path.join(paths.cacheDir, PINNED_PG_DOWNLOAD.fileName);
+  let tmpFile = `${targetFile}.download.tmp`;
+
+  logger?.info(`بدء تحميل PostgreSQL الرسمي: ${downloadUrl}`);
+  try {
+    await downloadFileWithProgress(downloadUrl, tmpFile, { onProgress });
+  } catch (err) {
+    if (err.statusCode === 404) {
+      logger?.warn('الرابط المثبت قديم، جارٍ جلب أحدث إصدار رسمي من EnterpriseDB PostgreSQL 16...');
+      const dynamicUrl = await resolveLatestEdbPg16Url();
+      if (!dynamicUrl || !dynamicUrl.startsWith('https://get.enterprisedb.com/postgresql/')) {
+        throw new Error('تعذر العثور على رابط التحميل الرسمي لـ PostgreSQL 16 من EnterpriseDB.');
+      }
+      downloadUrl = dynamicUrl;
+      expectedSha256 = null; // Verified strictly via HTTPS host + PE + EnterpriseDB Authenticode signature
+      targetFile = path.join(paths.cacheDir, path.basename(new URL(dynamicUrl).pathname));
+      tmpFile = `${targetFile}.download.tmp`;
+      await downloadFileWithProgress(downloadUrl, tmpFile, { onProgress });
+    } else {
+      try {
+        if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+      } catch {
+        // ignore
+      }
+      throw new Error(`فشل تحميل PostgreSQL من المصدر الرسمي: ${err.message}`);
+    }
+  }
+
+  logger?.info('التحقق من سلامة ملف التثبيت (SHA-256 والتوقيع الرقمي الرسمي)...');
+  const verification = await verifyDownloadedPgInstaller(tmpFile, expectedSha256);
+  if (!verification.ok) {
+    try {
+      fs.unlinkSync(tmpFile);
+    } catch {
+      // ignore
+    }
+    throw new Error(`فشل التحقق من سلامة ملف PostgreSQL: ${verification.reason}`);
+  }
+
+  if (fs.existsSync(targetFile)) fs.unlinkSync(targetFile);
+  fs.renameSync(tmpFile, targetFile);
+  logger?.success(`تم التحميل والتحقق بنجاح (${Math.round(verification.size / (1024 * 1024))} MB | Signer: ${verification.signer})`);
+  return { skipped: false, installerPath: targetFile, sha256: verification.sha256 };
+}
+
+async function installPostgreSQLSilently({ installerPath, detectResult, paths = resolveProgramDataPaths(), logger }) {
+  if (detectResult?.installed) {
+    logger?.info('تخطي التثبيت لأن PostgreSQL موجود ويعمل.');
+    return {
+      skipped: true,
+      port: detectResult.port || 5432,
+      serviceName: detectResult.serviceName || 'postgresql-x64-16',
+      binDir: detectResult.binDir || '',
+      dataDir: detectResult.dataDir || '',
+    };
+  }
+
+  if (!installerPath || !fs.existsSync(installerPath)) {
+    throw new Error('ملف تثبيت PostgreSQL غير موجود بعد مرحلة التحميل.');
+  }
+
+  const installPrefix = 'C:\\Program Files\\PostgreSQL\\16';
+  const dataDir = 'C:\\Program Files\\PostgreSQL\\16\\data';
+  const serviceName = 'postgresql-x64-16';
+  const serverPort = 5432;
+  const superPassword = generateStrongSecret(24, true);
+  logger?.registerSecret(superPassword);
+
+  const optionsFile = path.join(paths.secretsDir, `pg-unattended-${process.pid}.opts`);
+  fs.mkdirSync(paths.secretsDir, { recursive: true });
+
+  const optionsContent = [
+    'mode=unattended',
+    'unattendedmodeui=none',
+    'disable-components=pgadmin,stackbuilder',
+    `prefix=${installPrefix}`,
+    `datadir=${dataDir}`,
+    `serverport=${serverPort}`,
+    'locale=C',
+    `servicename=${serviceName}`,
+    `superpassword=${superPassword}`,
+  ].join('\n');
+
+  try {
+    fs.writeFileSync(optionsFile, optionsContent, { encoding: 'utf8', mode: 0o600 });
+    logger?.info('بدء التثبيت الصامت لخادم PostgreSQL 16 (المكونات الأساسية فقط)...');
+
+    await new Promise((resolve, reject) => {
+      const child = spawn(installerPath, ['--optionfile', optionsFile], {
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+      child.on('error', reject);
+      child.on('exit', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(`انتهى مثبت PostgreSQL برمز خطأ (${code}).`));
+      });
+    });
+  } finally {
+    try {
+      if (fs.existsSync(optionsFile)) fs.unlinkSync(optionsFile);
+    } catch {
+      // ignore cleanup failure
+    }
+  }
+
+  // Harden PostgreSQL to listen ONLY on localhost and restart cleanly as an Automatic Windows Service
+  hardenPostgresqlListenAddress(dataDir, logger);
+  spawnSync('sc.exe', ['config', serviceName, 'start=', 'auto'], { windowsHide: true });
+  spawnSync(
+    'sc.exe',
+    ['failure', serviceName, 'reset=', '86400', 'actions=', 'restart/5000/restart/10000/restart/30000'],
+    { windowsHide: true }
+  );
+  runPowerShell(
+    `Restart-Service -Name '${serviceName}' -Force -ErrorAction SilentlyContinue; Start-Service -Name '${serviceName}'`,
+    { timeoutMs: 45000 }
+  );
+
+  const binDir = path.join(installPrefix, 'bin');
+  const pgIsReadyPath = path.join(binDir, 'pg_isready.exe');
+  const ready = await waitForPostgresTcp({ host: '127.0.0.1', port: serverPort, pgIsReadyPath, timeoutMs: 45000 });
+  if (!ready) {
+    throw new Error('تم تثبيت PostgreSQL لكن خدمة قاعدة البيانات لم تصبح جاهزة على المنفذ المحلي 5432.');
+  }
+
+  logger?.success(`تم تثبيت وتشغيل خدمة PostgreSQL 16 (${serviceName}) بنجاح على المنفذ المحلي ${serverPort}.`);
+
+  return {
+    skipped: false,
+    superPassword,
+    port: serverPort,
+    serviceName,
+    baseDir: installPrefix,
+    binDir,
+    dataDir,
+    psqlPath: path.join(binDir, 'psql.exe'),
+    pgIsReadyPath,
+  };
+}
+
+async function testPgCredentialsConnection({ host = '127.0.0.1', port = 5432, user, password, database }) {
+  const { Pool } = require('pg');
+  const pool = new Pool({
+    host,
+    port: Number(port),
+    user,
+    password,
+    database,
+    max: 2,
+    connectionTimeoutMillis: 5000,
+  });
+  try {
+    const res = await pool.query(
+      "SELECT current_database() AS db, current_user AS usr, pg_encoding_to_char(encoding) AS enc FROM pg_database WHERE datname = current_database()"
+    );
+    return { ok: true, meta: res.rows[0] };
+  } catch (err) {
+    return { ok: false, error: err.message, code: err.code };
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
+async function connectAsPgAdmin({ host = '127.0.0.1', port = 5432, adminPasswords = [] }) {
+  const { Pool } = require('pg');
+  const tried = [];
+  const candidates = [];
+  for (const pw of adminPasswords) {
+    if (typeof pw === 'string' && pw.length > 0 && !tried.includes(pw)) {
+      tried.push(pw);
+      candidates.push(pw);
+    }
+  }
+  candidates.push(''); // Final fallback: check local trust/SSPI if pre-configured on existing PG
+
+  for (const password of candidates) {
+    const pool = new Pool({
+      host,
+      port: Number(port),
+      user: 'postgres',
+      password,
+      database: 'postgres',
+      max: 2,
+      connectionTimeoutMillis: 4000,
+    });
+    try {
+      await pool.query('SELECT 1');
+      return pool;
+    } catch {
+      await pool.end().catch(() => {});
+    }
+  }
+  const err = new Error(
+    'تم اكتشاف PostgreSQL مثبت مسبقًا ومحمي بكلمة مرور للمستخدم postgres. يرجى إدخال كلمة مرور postgres لإنشاء قاعدة بيانات أولاد سليم ومستخدمها المخصص.'
+  );
+  err.code = 'PG_ADMIN_PASSWORD_REQUIRED';
+  throw err;
+}
+
+async function provisionDatabaseAndRole({
+  pgInfo,
+  freshSuperPassword = '',
+  suppliedAdminPassword = '',
+  paths = resolveProgramDataPaths(),
+  logger,
+  dpapiAdapter = {},
+}) {
+  const pgHost = '127.0.0.1';
+  const pgPort = Number(pgInfo?.port || 5432);
+  const pgDatabase = 'awlad_selim';
+  const pgUser = 'awlad_selim_app';
+
+  // 1. Upgrade / Reinstall preservation check: if protected credentials already exist and work, preserve data & credentials!
+  if (fs.existsSync(paths.credentialsVaultPath)) {
+    try {
+      const existing = readProtectedDatabaseSecrets({
+        paths,
+        dpapiUnprotect: dpapiAdapter.dpapiUnprotect,
+      });
+      if (existing && existing.pgUser && existing.pgPassword) {
+        logger?.registerSecret(existing.pgPassword);
+        logger?.registerSecret(existing.jwtSecret);
+        const testExisting = await testPgCredentialsConnection({
+          host: existing.pgHost || pgHost,
+          port: existing.pgPort || pgPort,
+          user: existing.pgUser,
+          password: existing.pgPassword,
+          database: existing.pgDatabase || pgDatabase,
+        });
+        if (testExisting.ok) {
+          // Ensure non-secret runtime.env is up to date (keeping existing host/port/user/db)
+          saveProtectedDatabaseConfig({
+            paths,
+            pgHost: existing.pgHost || pgHost,
+            pgPort: existing.pgPort || pgPort,
+            pgDatabase: existing.pgDatabase || pgDatabase,
+            pgUser: existing.pgUser,
+            pgPassword: existing.pgPassword,
+            jwtSecret: existing.jwtSecret || generateStrongSecret(48, true),
+            port: 3000,
+            appVersion: '3.0.0',
+            ...dpapiAdapter,
+          });
+          logger?.success(
+            `تم التحقق من قاعدة البيانات الحالية (${testExisting.meta?.db}) والحفاظ على جميع البيانات وبيانات الاعتماد الآمنة دون تكرار.`
+          );
+          return {
+            ok: true,
+            preservedExisting: true,
+            pgHost: existing.pgHost || pgHost,
+            pgPort: existing.pgPort || pgPort,
+            pgDatabase: existing.pgDatabase || pgDatabase,
+            pgUser: existing.pgUser,
+          };
+        }
+      }
+    } catch (err) {
+      logger?.warn(`تعذر إعادة استخدام الخزنة الحالية (${err.message}) — سيتم التحقق من إنشاء/تحديث صلاحيات الاتصال.`);
+    }
+  }
+
+  // 2. Connect as postgres admin to create/verify dedicated database & least-privilege role
+  const adminPool = await connectAsPgAdmin({
+    host: pgHost,
+    port: pgPort,
+    adminPasswords: [freshSuperPassword, suppliedAdminPassword],
+  });
+
+  const appPassword = generateStrongSecret(24, true);
+  const jwtSecret = generateStrongSecret(48, true);
+  logger?.registerSecret(appPassword);
+  logger?.registerSecret(jwtSecret);
+
+  const safeUser = quotePgIdent(pgUser);
+  const safeDb = quotePgIdent(pgDatabase);
+
+  try {
+    const roleCheck = await adminPool.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [pgUser]);
+    if (roleCheck.rows.length === 0) {
+      await adminPool.query(
+        `CREATE ROLE ${safeUser} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD ${quotePgLiteral(appPassword)}`
+      );
+      logger?.info(`تم إنشاء مستخدم قاعدة البيانات المخصص (${pgUser}) بصلاحيات محددة.`);
+    } else {
+      await adminPool.query(`ALTER ROLE ${safeUser} WITH LOGIN PASSWORD ${quotePgLiteral(appPassword)}`);
+      logger?.info(`تم تحديث كلمة مرور مستخدم قاعدة البيانات المخصص (${pgUser}) بكلمة مرور عشوائية محمية.`);
+    }
+
+    const dbCheck = await adminPool.query('SELECT 1 FROM pg_database WHERE datname = $1', [pgDatabase]);
+    if (dbCheck.rows.length === 0) {
+      await adminPool.query(
+        `CREATE DATABASE ${safeDb} WITH OWNER ${safeUser} ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0`
+      );
+      logger?.success(`تم إنشاء قاعدة بيانات (${pgDatabase}) بترميز UTF-8 بنجاح.`);
+    } else {
+      await adminPool.query(`ALTER DATABASE ${safeDb} OWNER TO ${safeUser}`);
+      logger?.info(`قاعدة بيانات (${pgDatabase}) موجودة بالفعل — تم الحفاظ عليها دون حذف أو تكرار.`);
+    }
+  } finally {
+    await adminPool.end().catch(() => {});
+  }
+
+  // Ensure schema public permissions inside target database
+  const { Pool } = require('pg');
+  const dbAdminPool = await (async () => {
+    const candidates = [freshSuperPassword, suppliedAdminPassword, ''].filter((x, i, a) => a.indexOf(x) === i);
+    for (const pw of candidates) {
+      const p = new Pool({ host: pgHost, port: pgPort, user: 'postgres', password: pw, database: pgDatabase, max: 2 });
+      try {
+        await p.query('SELECT 1');
+        return p;
+      } catch {
+        await p.end().catch(() => {});
+      }
+    }
+    return null;
+  })();
+
+  if (dbAdminPool) {
+    try {
+      await dbAdminPool.query(`ALTER SCHEMA public OWNER TO ${safeUser}`);
+      await dbAdminPool.query(`GRANT ALL PRIVILEGES ON SCHEMA public TO ${safeUser}`);
+      await dbAdminPool.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${safeUser}`);
+      await dbAdminPool.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ${safeUser}`);
+    } catch (err) {
+      logger?.warn(`ملاحظة صلاحيات schema: ${err.message}`);
+    } finally {
+      await dbAdminPool.end().catch(() => {});
+    }
+  }
+
+  // Verify live connection strictly as dedicated app role
+  const appConnTest = await testPgCredentialsConnection({
+    host: pgHost,
+    port: pgPort,
+    user: pgUser,
+    password: appPassword,
+    database: pgDatabase,
+  });
+  if (!appConnTest.ok) {
+    throw new Error(`فشل التحقق من الاتصال بقاعدة البيانات عبر المستخدم المخصص (${pgUser}): ${appConnTest.error}`);
+  }
+  if (String(appConnTest.meta?.enc || '').toUpperCase() !== 'UTF8') {
+    logger?.warn(`تنبيه ترميز قاعدة البيانات: ${appConnTest.meta?.enc}`);
+  }
+
+  saveProtectedDatabaseConfig({
+    paths,
+    pgHost,
+    pgPort,
+    pgDatabase,
+    pgUser,
+    pgPassword: appPassword,
+    jwtSecret,
+    port: 3000,
+    appVersion: '3.0.0',
+    ...dpapiAdapter,
+  });
+
+  logger?.success(`تم تأمين بيانات الاتصال عبر Windows DPAPI والتحقق من قاعدة ${pgDatabase} (UTF-8).`);
+
+  return {
+    ok: true,
+    preservedExisting: false,
+    pgHost,
+    pgPort,
+    pgDatabase,
+    pgUser,
+  };
+}
+
+async function runDatabaseMigrations({ paths = resolveProgramDataPaths(), appRoot, logger, dpapiAdapter = {} }) {
+  const envCopy = { ...process.env };
+  applyProtectedRuntimeToEnv({
+    paths,
+    env: envCopy,
+    dpapiUnprotect: dpapiAdapter.dpapiUnprotect,
+  });
+
+  // Apply non-secret + DPAPI-decrypted connection settings into current process for postgres.js
+  process.env.PGHOST = envCopy.PGHOST || '127.0.0.1';
+  process.env.PGPORT = envCopy.PGPORT || '5432';
+  process.env.PGDATABASE = envCopy.PGDATABASE || 'awlad_selim';
+  process.env.PGUSER = envCopy.PGUSER || 'awlad_selim_app';
+  process.env.PGPASSWORD = envCopy.PGPASSWORD || '';
+  process.env.JWT_SECRET = envCopy.JWT_SECRET || '';
+  process.env.AWLAD_REQUIRE_POSTGRES = 'true';
+
+  const { Pool } = require('pg');
+  const pool = new Pool({
+    host: process.env.PGHOST,
+    port: Number(process.env.PGPORT),
+    user: process.env.PGUSER,
+    password: process.env.PGPASSWORD,
+    database: process.env.PGDATABASE,
+    max: 5,
+    connectionTimeoutMillis: 5000,
+  });
+
+  try {
+    const postgresJsUrl = pathToFileURL(path.join(appRoot, 'server', 'db', 'postgres.js')).href;
+    const { initializeSchema } = await import(postgresJsUrl);
+    const migRes = await initializeSchema(pool);
+    if (!migRes?.success) {
+      throw new Error(`فشل تنفيذ تحديثات الجداول (Migrations): ${migRes?.error || 'unknown error'}`);
+    }
+
+    const tablesRes = await pool.query(
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
+    );
+    const tableSet = new Set(tablesRes.rows.map((r) => r.table_name));
+    const requiredTables = [
+      'users',
+      'employees',
+      'customers',
+      'suppliers',
+      'products',
+      'warehouses',
+      'cashboxes',
+      'invoices',
+      'invoice_items',
+      'invoice_payments',
+      'invoice_returns',
+      'financial_transactions',
+      'stock_movements',
+      'representatives',
+      'customer_item_orders',
+      'rep_custody_operations',
+      'sales_return_requests',
+      'purchase_return_requests',
+      'sync_operations',
+      'audit_logs',
+      'system_settings',
+      'identities',
+      'identity_roles',
+      'system_bootstrap_lock',
+    ];
+    const missing = requiredTables.filter((t) => !tableSet.has(t));
+    if (missing.length > 0) {
+      throw new Error(`جداول أساسية مفقودة بعد تشغيل Migrations: ${missing.join(', ')}`);
+    }
+
+    const retiredFound = ['advances_deductions', 'attendance', 'payrolls'].filter((t) => tableSet.has(t));
+    if (retiredFound.length > 0) {
+      throw new Error(`تعارض في المخطط: الجداول الملغاة ما زالت موجودة (${retiredFound.join(', ')}).`);
+    }
+
+    const statsRes = await pool.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM users) AS users_count,
+        (SELECT COUNT(*)::int FROM customers) AS customers_count,
+        (SELECT COUNT(*)::int FROM products) AS products_count,
+        (SELECT COUNT(*)::int FROM invoices) AS invoices_count
+    `);
+    const stats = statsRes.rows[0] || {};
+    logger?.success(
+      `اكتمل تجهيز قاعدة البيانات بنجاح (${tableSet.size} جدول) | المستخدمين: ${stats.users_count || 0} | العملاء: ${stats.customers_count || 0} | الأصناف: ${stats.products_count || 0} | الفواتير: ${stats.invoices_count || 0}`
+    );
+
+    return {
+      ok: true,
+      tableCount: tableSet.size,
+      stats,
+      needsFirstAdminSetup: Number(stats.users_count || 0) === 0,
+    };
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
+module.exports = {
+  PINNED_PG_DOWNLOAD,
+  runPowerShell,
+  testTcpPort,
+  checkIsAdminWindows,
+  checkSystemRequirements,
+  detectPostgreSQL,
+  downloadPostgreSQLIfNeeded,
+  installPostgreSQLSilently,
+  provisionDatabaseAndRole,
+  runDatabaseMigrations,
+  verifyDownloadedPgInstaller,
+  hardenPostgresqlListenAddress,
+  waitForPostgresTcp,
+};
