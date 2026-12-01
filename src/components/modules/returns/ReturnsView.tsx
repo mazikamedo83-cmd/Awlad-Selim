@@ -439,6 +439,19 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
       });
       setIsSubmitting(false);
       if (reqRes.success) {
+        const snapshotDate = returnDate;
+        const snapshotParty = translateSystemEntityName(selectedInvoice.customerName || 'عام');
+        const snapshotWh = translateSystemEntityName(selectedInvoice.warehouseName);
+        const snapshotInvNum = selectedInvoice.invoiceNumber;
+        const snapshotReason = reason.trim();
+        const snapshotItems = returnItems.map((it) => ({
+          name: it.productName,
+          unit: t(it.unit),
+          quantity: it.quantity,
+          price: it.unitPrice,
+          total: it.total,
+        }));
+        const snapshotTotal = calculatedGrandTotal;
         setIsNewModalOpen(false);
         setSelectedInvoiceId('');
         setReturnQuantities({});
@@ -449,6 +462,23 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
             ? t('تم حفظ طلب مرتجع المبيعات النقدي في طابور المزامنة لمراجعة الإدارة والخزينة فور عودة الاتصال.', 'Cash sales return request queued offline for management & treasury review once online.')
             : t(`تم رفع طلب مرتجع المبيعات النقدي (${reqRes.request?.requestNumber || ''}) للمراجعة دون تعديل رصيد الخزينة حتى الاعتماد.`, `Cash sales return request (${reqRes.request?.requestNumber || ''}) submitted for review without modifying treasury balance until approved.`),
         });
+        if (shouldPrint) {
+          setPrintData({
+            title: t('طلب مرتجع مبيعات نقدي', 'Cash Sales Return Request'),
+            docNumber: reqRes.request?.requestNumber || `SRR-${Date.now().toString().slice(-6)}`,
+            docType: t('طلب مرتجع مبيعات', 'Sales Return Request'),
+            date: reqRes.request?.date || snapshotDate,
+            isDraft: true,
+            partyName: snapshotParty,
+            warehouseName: snapshotWh,
+            grandTotal: Number(reqRes.request?.grandTotal ?? snapshotTotal),
+            paidAmount: 0,
+            paymentType: t('رد نقدي (بانتظار الاعتماد)', 'Cash Refund (Pending Approval)'),
+            notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${snapshotInvNum}${snapshotReason ? ` | ${t('السبب:', 'Reason:')} ${snapshotReason}` : ''}`,
+            items: snapshotItems,
+          });
+          setIsPrintModalOpen(true);
+        }
       } else {
         setError(reqRes.error ? t(reqRes.error) : t('تعذر رفع طلب مرتجع المبيعات النقدي', 'Unable to submit cash sales return request'));
       }
@@ -1823,7 +1853,39 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 </tbody>
               </table>
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
+              <button
+                type="button"
+                onClick={() => {
+                  const req = previewSalesRequest;
+                  setPrintData({
+                    title: t('طلب مرتجع مبيعات نقدي', 'Cash Sales Return Request'),
+                    docNumber: req.requestNumber,
+                    docType: t('طلب مرتجع مبيعات', 'Sales Return Request'),
+                    date: req.date,
+                    isDraft: req.status !== 'approved',
+                    partyName: translateSystemEntityName(req.customerName),
+                    warehouseName: translateSystemEntityName(req.warehouseName),
+                    representativeName: req.representativeName || req.requestedByName,
+                    grandTotal: Number(req.grandTotal || 0),
+                    paidAmount: 0,
+                    paymentType: req.refundType === 'cash' ? t('رد نقدي (قيد المراجعة)', 'Cash Refund (Under Review)') : t('خصم من الحساب', 'Deduct from Balance'),
+                    notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${req.originalInvoiceNumber}${req.reason ? ` | ${t('السبب:', 'Reason:')} ${req.reason}` : ''}`,
+                    items: (req.items || []).map((it) => ({
+                      name: it.productName,
+                      unit: t(it.unit),
+                      quantity: it.quantity,
+                      price: Number(it.unitPrice || 0),
+                      total: Number(it.total ?? Number(it.quantity || 0) * Number(it.unitPrice || 0)),
+                    })),
+                  });
+                  setIsPrintModalOpen(true);
+                }}
+                className="h-8 px-3 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-900 dark:bg-[#132544] dark:text-[#F3F7FC] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('طباعة', 'Print')}</span>
+              </button>
               {previewSalesRequest.status === 'pending' && canManageSalesReturnRequests && (
                 <button
                   type="button"
@@ -1915,7 +1977,39 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 </tbody>
               </table>
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
+              <button
+                type="button"
+                onClick={() => {
+                  const req = previewPurchaseRequest;
+                  setPrintData({
+                    title: t('طلب مرتجع مشتريات', 'Purchase Return Request'),
+                    docNumber: req.requestNumber,
+                    docType: t('طلب مرتجع مشتريات', 'Purchase Return Request'),
+                    date: req.date,
+                    isDraft: req.status !== 'approved',
+                    partyName: req.supplierName,
+                    warehouseName: translateSystemEntityName(req.warehouseName),
+                    representativeName: req.representativeName || req.requestedByName,
+                    grandTotal: Number(req.grandTotal || 0),
+                    paidAmount: 0,
+                    paymentType: req.refundType === 'cash' ? t('استرداد نقدي', 'Cash Refund') : t('خصم من حساب المورد', 'Deduct from Supplier Balance'),
+                    notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${req.originalInvoiceNumber}${req.reason ? ` | ${t('السبب:', 'Reason:')} ${req.reason}` : ''}`,
+                    items: (req.items || []).map((it) => ({
+                      name: it.productName,
+                      unit: t(it.unit),
+                      quantity: it.quantity,
+                      price: Number(it.unitPrice || 0),
+                      total: Number(it.total ?? Number(it.quantity || 0) * Number(it.unitPrice || 0)),
+                    })),
+                  });
+                  setIsPrintModalOpen(true);
+                }}
+                className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('طباعة', 'Print')}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setPreviewPurchaseRequest(null)}

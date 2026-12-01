@@ -676,6 +676,58 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     );
   };
 
+  const exportStatementPdf = () => {
+    const stmt = data.customerStatement;
+    const entries = stmt?.entries || [];
+    const activeBranches = data.settings.extraSettings?.branches || [];
+    const matchedBranch = activeBranches.find((b) => b.isDefault) || activeBranches[0];
+    const resolvedBranchNumber = matchedBranch?.branchNumber || data.settings.branchNumber || '';
+    exportHtmlToPdf({
+      title: t('كشف حساب عميل', 'Customer Account Statement'),
+      docTypeCategory: 'statement',
+      companyName: data.settings.companyName,
+      companySubtitle: data.settings.companySubtitle,
+      address: data.settings.address,
+      phone1: data.settings.phone1,
+      phone2: data.settings.phone2,
+      branchName: matchedBranch?.name,
+      branchNumber: resolvedBranchNumber,
+      docNumber: customer?.code || customer?.id || '-',
+      dateRangeText: formatLocaleDate(new Date().toISOString().split('T')[0]),
+      meta: [
+        { label: t('العميل', 'Customer'), value: customer?.shopName || customer?.name || currentUser?.fullName || '-' },
+        ...(customer?.phone ? [{ label: t('الهاتف', 'Phone'), value: customer.phone }] : []),
+      ],
+      tableHeaders: allowPriceView
+        ? [t('التاريخ', 'Date'), t('رقم المستند', 'Doc #'), t('البيان', 'Description'), t('مدين', 'Debit'), t('دائن', 'Credit'), t('الرصيد', 'Balance')]
+        : [t('التاريخ', 'Date'), t('رقم المستند', 'Doc #'), t('البيان', 'Description')],
+      tableRows: entries.map((row) =>
+        allowPriceView
+          ? [
+              row.date,
+              row.docNumber,
+              `${t(row.label)}${row.description ? ` - ${t(row.description)}` : ''}`,
+              Number(row.debit || 0).toFixed(2),
+              Number(row.credit || 0).toFixed(2),
+              Number(row.runningBalance || 0).toFixed(2),
+            ]
+          : [
+              row.date,
+              row.docNumber,
+              `${t(row.label)}${row.description ? ` - ${t(row.description)}` : ''}`,
+            ]
+      ),
+      summaryPairs:
+        allowPriceView && stmt?.summary
+          ? [
+              { label: t('إجمالي مدين', 'Total Debit'), value: `${Number(stmt.summary.totalDebit || 0).toFixed(2)} ${data.settings.currency}` },
+              { label: t('إجمالي دائن', 'Total Credit'), value: `${Number(stmt.summary.totalCredit || 0).toFixed(2)} ${data.settings.currency}` },
+              { label: t('الرصيد الحالي', 'Current Balance'), value: `${Number(stmt.summary.currentBalance || 0).toFixed(2)} ${data.settings.currency}`, highlight: true },
+            ]
+          : [],
+    });
+  };
+
   if (mobileConfig.enableCustomerApp === false) {
     return (
       <div dir={dir} className="bg-white dark:bg-[#0E1C36] rounded-lg border border-amber-200 dark:border-amber-800/60 p-3.5 text-center space-y-2">
@@ -1739,16 +1791,26 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
           {accountSubTab === 'statement' && (
             <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="font-black text-slate-900 dark:text-[#F3F7FC]">{t('حركة الحساب', 'Account Statement')}</h4>
-                <button
-                  type="button"
-                  onClick={exportStatementExcel}
-                  className="h-8 px-2.5 rounded-md bg-[#003589] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-bold flex items-center gap-1.5 cursor-pointer text-[11px]"
-                >
-                  <FileDown className="w-3.5 h-3.5" />
-                  <span>{isNative ? t('مشاركة CSV', 'Share CSV') : t('تصدير Excel', 'Export Excel')}</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={exportStatementPdf}
+                    className="h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-[#132544] dark:hover:bg-[#1A3461] text-slate-900 dark:text-[#F3F7FC] border border-slate-200 dark:border-[#2A436E] font-bold flex items-center gap-1.5 cursor-pointer text-[11px]"
+                  >
+                    {isNative ? <Share2 className="w-3.5 h-3.5" /> : <FileDown className="w-3.5 h-3.5" />}
+                    <span>{t('طباعة / PDF', 'Print / PDF')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={exportStatementExcel}
+                    className="h-8 px-2.5 rounded-md bg-[#003589] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-bold flex items-center gap-1.5 cursor-pointer text-[11px]"
+                  >
+                    <FileDown className="w-3.5 h-3.5" />
+                    <span>{isNative ? t('مشاركة CSV', 'Share CSV') : t('تصدير Excel', 'Export Excel')}</span>
+                  </button>
+                </div>
               </div>
 
               {allowPriceView && data.customerStatement?.summary && (

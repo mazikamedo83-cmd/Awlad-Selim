@@ -2468,8 +2468,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const sRetTotal = useMemo(() => sRetItems.reduce((s, i) => s + i.total, 0), [sRetItems]);
   const pRetTotal = useMemo(() => pRetItems.reduce((s, i) => s + i.total, 0), [pRetItems]);
 
-  const handleSubmitSalesReturn = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitSalesReturn = async (andPrint = false) => {
     if (isSubmittingSRet) return;
     if (!sRetCustomerId || !sRetItems.length) {
       setFeedback({ type: 'error', text: t('يرجى اختيار العميل وإضافة صنف للمرتجع.', 'Please select a customer and add an item to return.') });
@@ -2488,13 +2487,20 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       return;
     }
 
+    const todayStr = new Date().toISOString().split('T')[0];
+    const snapshotItems = sRetItems.map((it) => ({ ...it }));
+    const snapshotTotal = sRetTotal;
+    const snapshotReason = sRetReason.trim();
+    const custLabel = cust?.shopName || cust?.name || t('عميل', 'Customer');
+    const whLabel = wh?.name || t('سيارة المندوب', 'Rep Van');
+
     const requiresSalesRequest = sRetSettlement === 'cash' && (isRepRoleAccount || !canCashOps);
     if (requiresSalesRequest) {
       if (!inv || inv.status !== 'confirmed') {
         setFeedback({ type: 'error', text: t('لرفع طلب مرتجع مبيعات نقدي، يجب اختيار فاتورة مبيعات أصلية معتمدة أولاً.', 'To submit a cash sales return request, select a confirmed original sales invoice first.') });
         return;
       }
-      if (!sRetReason.trim()) {
+      if (!snapshotReason) {
         setFeedback({ type: 'error', text: t('يرجى كتابة سبب طلب مرتجع المبيعات النقدي.', 'Please enter a reason for the cash sales return request.') });
         return;
       }
@@ -2502,8 +2508,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setFeedback(null);
       const reqRes = await data.createSalesReturnRequest({
         originalInvoiceId: inv.id,
-        date: new Date().toISOString().split('T')[0],
-        items: sRetItems.map((it) => ({
+        date: todayStr,
+        items: snapshotItems.map((it) => ({
           productId: it.productId,
           productName: it.productName,
           unit: it.unit,
@@ -2512,7 +2518,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           unitPrice: it.unitPrice,
         })),
         refundType: 'cash',
-        reason: sRetReason.trim(),
+        reason: snapshotReason,
       });
       setIsSubmittingSRet(false);
       if (reqRes.success) {
@@ -2530,6 +2536,31 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 `Cash sales return request (${reqRes.request?.requestNumber || ''}) submitted for management and treasury review without affecting cashbox until approved.`
               ),
         });
+        if (andPrint) {
+          exportHtmlToPdf({
+            title: t('طلب مرتجع مبيعات نقدي (قيد المراجعة)', 'Cash Sales Return Request (Pending Review)'),
+            docTypeCategory: 'return',
+            isDraft: true,
+            companyName: data.settings.companyName,
+            companySubtitle: data.settings.companySubtitle,
+            address: data.settings.address,
+            phone1: data.settings.phone1,
+            phone2: data.settings.phone2,
+            representativeName: rep?.name || currentUser?.fullName,
+            representativePhone: rep?.phone,
+            docNumber: reqRes.request?.requestNumber || `SRR-${Date.now().toString().slice(-6)}`,
+            dateRangeText: reqRes.request?.date || todayStr,
+            meta: [
+              { label: t('العميل', 'Customer'), value: custLabel },
+              { label: t('الفاتورة الأصلية', 'Original Invoice'), value: inv.invoiceNumber },
+              { label: t('المخزن', 'Warehouse'), value: whLabel },
+            ],
+            tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+            tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
+            summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+            notes: snapshotReason,
+          });
+        }
         onTabChange('sales-returns-list');
       } else {
         setFeedback({ type: 'error', text: reqRes.error || t('تعذر رفع طلب مرتجع البيع النقدي', 'Failed to submit cash sales return request') });
@@ -2541,18 +2572,18 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setFeedback(null);
     const res = await data.createReturn({
       type: 'sales_return',
-      date: new Date().toISOString().split('T')[0],
+      date: todayStr,
       originalInvoiceId: inv?.id || '',
       originalInvoiceNumber: inv?.invoiceNumber || '',
       partyId: sRetCustomerId,
       partyName: cust?.name || t('عميل', 'Customer'),
       warehouseId: whId,
-      warehouseName: wh?.name || t('سيارة المندوب', 'Rep Van'),
-      items: sRetItems,
-      grandTotal: sRetTotal,
+      warehouseName: whLabel,
+      items: snapshotItems,
+      grandTotal: snapshotTotal,
       refundType: sRetSettlement === 'cash' && canCashOps && !isRepRoleAccount ? 'cash' : 'balance',
       cashboxId: sRetSettlement === 'cash' && canCashOps && !isRepRoleAccount ? sRetCashboxId : undefined,
-      reason: sRetReason.trim() || t('مرتجع مبيعات من المندوب', 'Sales return by representative'),
+      reason: snapshotReason || t('مرتجع مبيعات من المندوب', 'Sales return by representative'),
     });
     setIsSubmittingSRet(false);
     if (res.success) {
@@ -2564,10 +2595,40 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           ? t('تم حفظ مرتجع البيع محلياً في طابور المزامنة.', 'Sales return saved locally in sync queue.')
           : t('تم تسجيل مرتجع البيع وتحديث المخزون وحساب العميل.', 'Sales return recorded and inventory and customer balance updated.'),
       });
+      if (andPrint) {
+        exportHtmlToPdf({
+          title: t('إشعار مرتجع مبيعات', 'Sales Return Voucher'),
+          docTypeCategory: 'return',
+          isDraft: Boolean(res.queuedOffline),
+          companyName: data.settings.companyName,
+          companySubtitle: data.settings.companySubtitle,
+          address: data.settings.address,
+          phone1: data.settings.phone1,
+          phone2: data.settings.phone2,
+          representativeName: rep?.name || currentUser?.fullName,
+          representativePhone: rep?.phone,
+          docNumber: res.invoiceReturn?.returnNumber || `SR-${Date.now().toString().slice(-6)}`,
+          dateRangeText: res.invoiceReturn?.date || todayStr,
+          meta: [
+            { label: t('العميل', 'Customer'), value: custLabel },
+            ...(inv?.invoiceNumber ? [{ label: t('الفاتورة الأصلية', 'Original Invoice'), value: inv.invoiceNumber }] : []),
+            { label: t('المخزن', 'Warehouse'), value: whLabel },
+          ],
+          tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+          tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
+          summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+          notes: snapshotReason || t('مرتجع مبيعات من المندوب', 'Sales return by representative'),
+        });
+      }
       onTabChange('sales-returns-list');
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل مرتجع البيع', 'Failed to record sales return') });
     }
+  };
+
+  const handleSubmitSalesReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitSalesReturn(false);
   };
 
   const confirmedOwnPurchases = useMemo(() => {
@@ -2628,30 +2689,34 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     );
   }, [data.purchaseReturnRequests]);
 
-  const handleSubmitPurchaseReturn = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitPurchaseReturn = async (andPrint = false) => {
     if (isSubmittingPRet) return;
     const useRequestFlow = isRepRoleAccount || !canPurchases;
+    const todayStr = new Date().toISOString().split('T')[0];
+    const snapshotItems = pRetItems.map((it) => ({ ...it }));
+    const snapshotTotal = pRetTotal;
+    const snapshotReason = pRetReason.trim();
 
     if (useRequestFlow) {
       if (!selectedPRetOrigInvoice) {
         setFeedback({ type: 'error', text: t('يرجى اختيار فاتورة شراء معتمدة خاصة بك أولاً.', 'Please select one of your confirmed purchase invoices first.') });
         return;
       }
-      if (!pRetItems.length) {
+      if (!snapshotItems.length) {
         setFeedback({ type: 'error', text: t('يرجى إضافة صنف واحد على الأقل من بنود الفاتورة المحددة.', 'Please add at least one item from the selected invoice.') });
         return;
       }
-      if (!pRetReason.trim()) {
+      if (!snapshotReason) {
         setFeedback({ type: 'error', text: t('يرجى كتابة سبب طلب مرتجع المشتريات (حقل إلزامي).', 'Please enter a reason for the purchase return request (required).') });
         return;
       }
+      const origInv = selectedPRetOrigInvoice;
       setIsSubmittingPRet(true);
       setFeedback(null);
       const res = await data.createPurchaseReturnRequest({
-        originalInvoiceId: selectedPRetOrigInvoice.id,
-        date: new Date().toISOString().split('T')[0],
-        items: pRetItems.map((it) => ({
+        originalInvoiceId: origInv.id,
+        date: todayStr,
+        items: snapshotItems.map((it) => ({
           productId: it.productId,
           productName: it.productName,
           unit: it.unit,
@@ -2661,7 +2726,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         })),
         refundType: pRetSettlement === 'cash' ? 'cash' : 'balance',
         cashboxId: !isRepRoleAccount && canCashOps && pRetSettlement === 'cash' ? pRetCashboxId : undefined,
-        reason: pRetReason.trim(),
+        reason: snapshotReason,
       });
       setIsSubmittingPRet(false);
       if (res.success) {
@@ -2682,6 +2747,31 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 `Purchase return request (${res.request?.requestNumber || ''}) sent to management for review — stock and supplier balance will not change until approved.`
               ),
         });
+        if (andPrint) {
+          exportHtmlToPdf({
+            title: t('طلب مرتجع مشتريات (قيد المراجعة)', 'Purchase Return Request (Pending Review)'),
+            docTypeCategory: 'return',
+            isDraft: true,
+            companyName: data.settings.companyName,
+            companySubtitle: data.settings.companySubtitle,
+            address: data.settings.address,
+            phone1: data.settings.phone1,
+            phone2: data.settings.phone2,
+            representativeName: rep?.name || currentUser?.fullName,
+            representativePhone: rep?.phone,
+            docNumber: res.request?.requestNumber || `PRR-${Date.now().toString().slice(-6)}`,
+            dateRangeText: res.request?.date || todayStr,
+            meta: [
+              { label: t('المورد', 'Supplier'), value: origInv.supplierName || '-' },
+              { label: t('الفاتورة الأصلية', 'Original Invoice'), value: origInv.invoiceNumber },
+              { label: t('المخزن', 'Warehouse'), value: origInv.warehouseName || '-' },
+            ],
+            tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+            tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
+            summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+            notes: snapshotReason,
+          });
+        }
         onTabChange('purchase-returns-list');
       } else {
         setFeedback({ type: 'error', text: res.error || t('تعذر إرسال طلب مرتجع المشتريات.', 'Failed to submit purchase return request.') });
@@ -2689,7 +2779,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       return;
     }
 
-    if (!pRetSupplierId || !pRetItems.length) {
+    if (!pRetSupplierId || !snapshotItems.length) {
       setFeedback({ type: 'error', text: t('يرجى اختيار المورد وإضافة صنف لمرتجع الشراء.', 'Please select a supplier and add an item to return.') });
       return;
     }
@@ -2697,22 +2787,24 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     const whId = pRetWarehouseId || mainWarehouse?.id || effectiveVanId;
     const wh = data.warehouses.find((w) => w.id === whId);
     const inv = data.invoices.find((i) => i.id === pRetInvoiceId);
+    const supLabel = sup?.name || t('مورد', 'Supplier');
+    const whLabel = wh?.name || t('المخزن الرئيسي', 'Main Warehouse');
     setIsSubmittingPRet(true);
     setFeedback(null);
     const res = await data.createReturn({
       type: 'purchase_return',
-      date: new Date().toISOString().split('T')[0],
+      date: todayStr,
       originalInvoiceId: inv?.id || '',
       originalInvoiceNumber: inv?.invoiceNumber || '',
       partyId: pRetSupplierId,
-      partyName: sup?.name || t('مورد', 'Supplier'),
+      partyName: supLabel,
       warehouseId: whId,
-      warehouseName: wh?.name || t('المخزن الرئيسي', 'Main Warehouse'),
-      items: pRetItems,
-      grandTotal: pRetTotal,
+      warehouseName: whLabel,
+      items: snapshotItems,
+      grandTotal: snapshotTotal,
       refundType: pRetSettlement === 'cash' && !isRepRoleAccount && canCashOps ? 'cash' : 'balance',
       cashboxId: pRetSettlement === 'cash' && !isRepRoleAccount && canCashOps ? pRetCashboxId : undefined,
-      reason: pRetReason.trim() || t('مرتجع مشتريات للمورد', 'Purchase return to supplier'),
+      reason: snapshotReason || t('مرتجع مشتريات للمورد', 'Purchase return to supplier'),
     });
     setIsSubmittingPRet(false);
     if (res.success) {
@@ -2724,15 +2816,44 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           ? t('تم حفظ مرتجع الشراء محلياً في طابور المزامنة.', 'Purchase return saved locally in sync queue.')
           : t('تم تسجيل مرتجع المشتريات وتحديث المخزون وحساب المورد.', 'Purchase return recorded and inventory and supplier balance updated.'),
       });
+      if (andPrint) {
+        exportHtmlToPdf({
+          title: t('إشعار مرتجع مشتريات', 'Purchase Return Voucher'),
+          docTypeCategory: 'return',
+          isDraft: Boolean(res.queuedOffline),
+          companyName: data.settings.companyName,
+          companySubtitle: data.settings.companySubtitle,
+          address: data.settings.address,
+          phone1: data.settings.phone1,
+          phone2: data.settings.phone2,
+          representativeName: rep?.name || currentUser?.fullName,
+          representativePhone: rep?.phone,
+          docNumber: res.invoiceReturn?.returnNumber || `PR-${Date.now().toString().slice(-6)}`,
+          dateRangeText: res.invoiceReturn?.date || todayStr,
+          meta: [
+            { label: t('المورد', 'Supplier'), value: supLabel },
+            ...(inv?.invoiceNumber ? [{ label: t('الفاتورة الأصلية', 'Original Invoice'), value: inv.invoiceNumber }] : []),
+            { label: t('المخزن', 'Warehouse'), value: whLabel },
+          ],
+          tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+          tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
+          summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+          notes: snapshotReason || t('مرتجع مشتريات للمورد', 'Purchase return to supplier'),
+        });
+      }
       onTabChange('purchase-returns-list');
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل مرتجع الشراء', 'Failed to record purchase return') });
     }
   };
 
-  // ==================== CASH DEPOSIT / WITHDRAWAL HANDLERS ====================
-  const handleSubmitCashDeposit = async (e: React.FormEvent) => {
+  const handleSubmitPurchaseReturn = async (e: React.FormEvent) => {
     e.preventDefault();
+    await submitPurchaseReturn(false);
+  };
+
+  // ==================== CASH DEPOSIT / WITHDRAWAL HANDLERS ====================
+  const submitCashDeposit = async (andPrint = false) => {
     if (isSubmittingDeposit) return;
     const depNum = Number(depAmount || 0);
     if (depNum <= 0) {
@@ -2751,18 +2872,25 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     }
     setIsSubmittingDeposit(true);
     setFeedback(null);
+    const snapshotDate = depDate || new Date().toISOString().split('T')[0];
+    const snapshotNotes = depNotes.trim();
+    const snapshotMethod = depMethod;
     try {
       if (depMode === 'customer_collection') {
         if (!depCustomerId) {
           setFeedback({ type: 'error', text: t('يرجى اختيار العميل للتحصيل منه.', 'Please select a customer to collect from.') });
           return;
         }
+        const cust = data.customers.find((c) => c.id === depCustomerId);
+        const linkedInv = depInvoiceId ? data.invoices.find((i) => i.id === depInvoiceId) : undefined;
+        const prevBalance = Number(cust?.currentBalance || 0);
+        const afterBalance = prevBalance - depNum;
         const res = await data.recordCustomerPayment(
           depCustomerId,
           depNum,
           isRepRoleAccount || !canCashOps ? '' : depCashboxId,
-          depNotes.trim() || t('تحصيل نقدي عبر تطبيق المندوب', 'Cash collection via representative app'),
-          depMethod,
+          snapshotNotes || t('تحصيل نقدي عبر تطبيق المندوب', 'Cash collection via representative app'),
+          snapshotMethod,
           depInvoiceId || undefined
         );
         if (res.success) {
@@ -2781,18 +2909,58 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               ? t('تم حفظ التحصيل محلياً بانتظار المزامنة.', 'Collection saved locally pending sync.')
               : t('تم تسجيل التحصيل من العميل وتحديث الرصيد.', 'Customer collection recorded and balance updated.'),
           });
+          if (andPrint) {
+            const methodLabel =
+              snapshotMethod === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : snapshotMethod === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
+            exportHtmlToPdf({
+              title: t('سند قبض / إيصال تحصيل من عميل', 'Customer Collection Receipt Voucher'),
+              docTypeCategory: 'statement',
+              isDraft: Boolean(res.queuedOffline),
+              companyName: data.settings.companyName,
+              companySubtitle: data.settings.companySubtitle,
+              address: data.settings.address,
+              phone1: data.settings.phone1,
+              phone2: data.settings.phone2,
+              representativeName: rep?.name || currentUser?.fullName,
+              representativePhone: rep?.phone,
+              docNumber: `COL-${Date.now().toString().slice(-6)}`,
+              dateRangeText: snapshotDate,
+              meta: [
+                { label: t('العميل', 'Customer'), value: cust?.shopName || cust?.name || '-' },
+                ...(cust?.phone ? [{ label: t('الهاتف', 'Phone'), value: cust.phone }] : []),
+                { label: t('طريقة السداد', 'Method'), value: methodLabel },
+                ...(linkedInv ? [{ label: t('فاتورة رقم', 'Invoice #'), value: linkedInv.invoiceNumber }] : []),
+              ],
+              tableHeaders: [t('البيان', 'Description'), t('الرصيد قبل', 'Prev Balance'), t('المبلغ المحصل', 'Collected'), t('الرصيد بعد', 'Balance After')],
+              tableRows: [
+                [
+                  snapshotNotes || t('تحصيل دفعة من حساب العميل', 'Payment collected from customer account'),
+                  prevBalance.toFixed(2),
+                  depNum.toFixed(2),
+                  afterBalance.toFixed(2),
+                ],
+              ],
+              summaryPairs: [
+                { label: t('المبلغ المحصل', 'Collected Amount'), value: `${depNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
+                { label: t('الرصيد المتبقي بعد التحصيل', 'Remaining Balance'), value: `${afterBalance.toFixed(2)} ${t(data.settings.currency)}` },
+              ],
+              notes: snapshotNotes || undefined,
+            });
+          }
         } else {
           setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل التحصيل', 'Failed to record collection') });
         }
       } else {
+        const cb = data.cashboxes.find((c) => c.id === depCashboxId);
+        const payerName = rep?.name || currentUser?.fullName || t('المندوب', 'Representative');
         const res = await data.executeCashOperation({
           type: 'cash_deposit',
           cashboxId: depCashboxId,
           amount: depNum,
-          date: depDate || new Date().toISOString().split('T')[0],
+          date: snapshotDate,
           category: 'إيداع نقدي',
-          recipientOrPayer: rep?.name || currentUser?.fullName || t('المندوب', 'Representative'),
-          notes: depNotes.trim() || t('إيداع نقدي من الشاشة الرئيسية', 'Cash deposit from main screen'),
+          recipientOrPayer: payerName,
+          notes: snapshotNotes || t('إيداع نقدي من الشاشة الرئيسية', 'Cash deposit from main screen'),
         });
         if (res.success) {
           setDepAmount('');
@@ -2803,6 +2971,30 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               ? t('تم حفظ الإيداع النقدي محلياً في طابور المزامنة بانتظار الإرسال.', 'Cash deposit saved locally in sync queue pending send.')
               : t('تم تسجيل الإيداع النقدي بالخزينة بنجاح.', 'Cashbox deposit recorded successfully.'),
           });
+          if (andPrint) {
+            exportHtmlToPdf({
+              title: t('سند إيداع نقدي بالخزينة', 'Cashbox Deposit Voucher'),
+              docTypeCategory: 'statement',
+              isDraft: Boolean(res.queuedOffline),
+              companyName: data.settings.companyName,
+              companySubtitle: data.settings.companySubtitle,
+              address: data.settings.address,
+              phone1: data.settings.phone1,
+              phone2: data.settings.phone2,
+              representativeName: rep?.name || currentUser?.fullName,
+              representativePhone: rep?.phone,
+              docNumber: res.transaction?.transactionNumber || `DEP-${Date.now().toString().slice(-6)}`,
+              dateRangeText: snapshotDate,
+              meta: [
+                { label: t('الخزينة', 'Cashbox'), value: cb ? t(cb.name) : depCashboxId },
+                { label: t('المودع', 'Deposited By'), value: payerName },
+              ],
+              tableHeaders: [t('البيان', 'Description'), t('المبلغ', 'Amount')],
+              tableRows: [[snapshotNotes || t('إيداع نقدي بالخزينة', 'Cashbox deposit'), `${depNum.toFixed(2)} ${t(data.settings.currency)}`]],
+              summaryPairs: [{ label: t('الإجمالي المودع', 'Total Deposited'), value: `${depNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+              notes: snapshotNotes || undefined,
+            });
+          }
         } else {
           setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل الإيداع النقدي', 'Failed to record cash deposit') });
         }
@@ -2814,8 +3006,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     }
   };
 
-  const handleSubmitCashWithdrawal = async (e: React.FormEvent) => {
+  const handleSubmitCashDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
+    await submitCashDeposit(false);
+  };
+
+  const submitCashWithdrawal = async (andPrint = false) => {
     if (isSubmittingWithdrawal) return;
     if (isRepRoleAccount || !canCashOps) {
       setFeedback({
@@ -2832,6 +3028,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setFeedback({ type: 'error', text: t('يرجى إدخال مبلغ سحب صحيح أكبر من الصفر.', 'Please enter a valid withdrawal amount greater than zero.') });
       return;
     }
+    const cb = data.cashboxes.find((c) => c.id === wdCashboxId);
+    const catLabel = wdCategory.trim() || 'سحب نقدي ومصروفات';
+    const beneficiary = wdBeneficiary.trim() || rep?.name || currentUser?.fullName || '';
+    const notesLabel = wdNotes.trim() || t('سحب نقدي عبر تطبيق المندوب', 'Cash withdrawal via representative app');
+    const todayStr = new Date().toISOString().split('T')[0];
+
     setIsSubmittingWithdrawal(true);
     setFeedback(null);
     try {
@@ -2839,10 +3041,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         type: 'expense',
         cashboxId: wdCashboxId,
         amount: wdNum,
-        date: new Date().toISOString().split('T')[0],
-        category: wdCategory.trim() || 'سحب نقدي ومصروفات',
-        recipientOrPayer: wdBeneficiary.trim() || rep?.name || currentUser?.fullName || '',
-        notes: wdNotes.trim() || t('سحب نقدي عبر تطبيق المندوب', 'Cash withdrawal via representative app'),
+        date: todayStr,
+        category: catLabel,
+        recipientOrPayer: beneficiary,
+        notes: notesLabel,
       });
       if (res.success) {
         setWdAmount('');
@@ -2854,6 +3056,31 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             ? t('تم حفظ السحب / المصروف محلياً في طابور المزامنة بانتظار الإرسال.', 'Withdrawal / expense saved locally in sync queue pending send.')
             : t('تم تسجيل السحب / المصروف النقدي بنجاح.', 'Cash withdrawal / expense recorded successfully.'),
         });
+        if (andPrint) {
+          exportHtmlToPdf({
+            title: t('سند صرف / سحب نقدي', 'Cash Disbursement / Withdrawal Voucher'),
+            docTypeCategory: 'statement',
+            isDraft: Boolean(res.queuedOffline),
+            companyName: data.settings.companyName,
+            companySubtitle: data.settings.companySubtitle,
+            address: data.settings.address,
+            phone1: data.settings.phone1,
+            phone2: data.settings.phone2,
+            representativeName: rep?.name || currentUser?.fullName,
+            representativePhone: rep?.phone,
+            docNumber: res.transaction?.transactionNumber || `EXP-${Date.now().toString().slice(-6)}`,
+            dateRangeText: todayStr,
+            meta: [
+              { label: t('الخزينة', 'Cashbox'), value: cb ? t(cb.name) : wdCashboxId },
+              { label: t('البند', 'Category'), value: catLabel },
+              ...(beneficiary ? [{ label: t('المستفيد', 'Beneficiary'), value: beneficiary }] : []),
+            ],
+            tableHeaders: [t('البند', 'Category'), t('البيان', 'Description'), t('المبلغ', 'Amount')],
+            tableRows: [[catLabel, notesLabel, `${wdNum.toFixed(2)} ${t(data.settings.currency)}`]],
+            summaryPairs: [{ label: t('إجمالي الصرف', 'Total Disbursed'), value: `${wdNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+            notes: notesLabel,
+          });
+        }
       } else {
         setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل السحب النقدي', 'Failed to record cash withdrawal') });
       }
@@ -2862,6 +3089,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     } finally {
       setIsSubmittingWithdrawal(false);
     }
+  };
+
+  const handleSubmitCashWithdrawal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCashWithdrawal(false);
   };
 
   const openPurchasePaymentModal = (inv: Invoice) => {
@@ -2873,8 +3105,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setPurPayNotes('');
   };
 
-  const handleSubmitPurchasePayment = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitPurchasePayment = async (andPrint = false) => {
     if (!payingPurchaseTarget || isSubmittingPurPayment) return;
     const rem = Math.max(0, Number(payingPurchaseTarget.remainingAmount || 0));
     const purPayAmtNum = Number(purPayAmount || 0);
@@ -2892,19 +3123,24 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       });
       return;
     }
+    const targetInv = payingPurchaseTarget;
+    const payDate = purPayDate || new Date().toISOString().split('T')[0];
+    const payMethod = purPayMethod;
+    const payNotes = purPayNotes.trim() || `${t('دفعة سداد فاتورة شراء', 'Purchase invoice payment')} ${targetInv.invoiceNumber}`;
+
     setIsSubmittingPurPayment(true);
     setFeedback(null);
     try {
       const defaultCb = data.cashboxes[0]?.id || 'CASH-01';
-      const res = await data.addInvoicePayment(payingPurchaseTarget.id, {
+      const res = await data.addInvoicePayment(targetInv.id, {
         amount: purPayAmtNum,
-        paymentMethod: purPayMethod,
+        paymentMethod: payMethod,
         cashboxId: defaultCb,
-        date: purPayDate || new Date().toISOString().split('T')[0],
-        notes: purPayNotes.trim() || `${t('دفعة سداد فاتورة شراء', 'Purchase invoice payment')} ${payingPurchaseTarget.invoiceNumber}`,
+        date: payDate,
+        notes: payNotes,
       });
       if (res.success) {
-        const paidNum = payingPurchaseTarget.invoiceNumber;
+        const paidNum = targetInv.invoiceNumber;
         setPayingPurchaseTarget(null);
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
@@ -2912,12 +3148,47 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             ? t(`تم حفظ دفعة السداد للفاتورة ${paidNum} محلياً بانتظار المزامنة.`, `Payment for invoice ${paidNum} saved locally pending sync.`)
             : t(`تم تسجيل دفعة سداد للفاتورة ${paidNum} وتحديث رصيد المورد بنجاح.`, `Payment for invoice ${paidNum} recorded and supplier balance updated.`),
         });
+        if (andPrint) {
+          const methodLabel = payMethod === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : payMethod === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
+          const afterRem = Math.max(0, rem - purPayAmtNum);
+          exportHtmlToPdf({
+            title: t('سند سداد لمورد', 'Supplier Payment Receipt'),
+            docTypeCategory: 'purchase',
+            isDraft: Boolean(res.queuedOffline),
+            companyName: data.settings.companyName,
+            companySubtitle: data.settings.companySubtitle,
+            address: data.settings.address,
+            phone1: data.settings.phone1,
+            phone2: data.settings.phone2,
+            representativeName: rep?.name || currentUser?.fullName,
+            representativePhone: rep?.phone,
+            docNumber: `PAY-${paidNum}`,
+            dateRangeText: payDate,
+            meta: [
+              { label: t('المورد', 'Supplier'), value: targetInv.supplierName || '-' },
+              { label: t('رقم الفاتورة', 'Invoice #'), value: paidNum },
+              { label: t('طريقة السداد', 'Method'), value: methodLabel },
+            ],
+            tableHeaders: [t('البيان', 'Description'), t('المتبقي قبل السداد', 'Before Payment'), t('المدفوع', 'Paid'), t('المتبقي بعد السداد', 'Remaining After')],
+            tableRows: [[payNotes, rem.toFixed(2), purPayAmtNum.toFixed(2), afterRem.toFixed(2)]],
+            summaryPairs: [
+              { label: t('المبلغ المسدد', 'Paid Amount'), value: `${purPayAmtNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
+              { label: t('المتبقي على الفاتورة', 'Invoice Remaining'), value: `${afterRem.toFixed(2)} ${t(data.settings.currency)}` },
+            ],
+            notes: payNotes,
+          });
+        }
       } else {
         setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل دفعة السداد', 'Failed to record payment') });
       }
     } finally {
       setIsSubmittingPurPayment(false);
     }
+  };
+
+  const handleSubmitPurchasePayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitPurchasePayment(false);
   };
 
   // ==================== NEW CUSTOMER & SUPPLIER HANDLERS ====================
@@ -3413,38 +3684,80 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   };
 
   // ==================== CHEQUES & INSTALLMENTS HANDLERS ====================
-  const handleAddCheque = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const printChequeDoc = (chq: {
+    chequeNumber: string;
+    type: 'incoming' | 'outgoing';
+    partyName: string;
+    bankName: string;
+    amount: number;
+    dueDate: string;
+    issueDate?: string;
+    status?: string;
+  }) => {
+    exportHtmlToPdf({
+      title: chq.type === 'incoming' ? t('حافظة شيك وارد', 'Incoming Cheque Receipt') : t('حافظة شيك صادر', 'Outgoing Cheque Receipt'),
+      docTypeCategory: 'statement',
+      isDraft: chq.status !== 'collected',
+      companyName: data.settings.companyName,
+      companySubtitle: data.settings.companySubtitle,
+      address: data.settings.address,
+      phone1: data.settings.phone1,
+      phone2: data.settings.phone2,
+      representativeName: rep?.name || currentUser?.fullName,
+      representativePhone: rep?.phone,
+      docNumber: chq.chequeNumber,
+      dateRangeText: chq.dueDate,
+      meta: [
+        { label: t('النوع', 'Type'), value: chq.type === 'incoming' ? t('شيك وارد', 'Incoming') : t('شيك صادر', 'Outgoing') },
+        { label: t('الجهة', 'Party'), value: chq.partyName },
+        { label: t('البنك', 'Bank'), value: chq.bankName },
+      ],
+      tableHeaders: [t('رقم الشيك', 'Cheque No.'), t('البنك', 'Bank'), t('تاريخ الاستحقاق', 'Due Date'), t('المبلغ', 'Amount')],
+      tableRows: [[chq.chequeNumber, chq.bankName, chq.dueDate, `${Number(chq.amount || 0).toFixed(2)} ${t(data.settings.currency)}`]],
+      summaryPairs: [{ label: t('قيمة الشيك', 'Cheque Amount'), value: `${Number(chq.amount || 0).toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+    });
+  };
+
+  const submitCheque = async (andPrint = false) => {
     if (isSavingCheque) return;
     const chqNumAmt = Number(chqAmount || 0);
     if (!chqNumber.trim() || !chqPartyName.trim() || chqNumAmt <= 0) {
       setFeedback({ type: 'error', text: t('يرجى استكمال رقم الشيك والجهة والمبلغ.', 'Please complete cheque number, party, and amount.') });
       return;
     }
+    const snapshot = {
+      chequeNumber: chqNumber.trim(),
+      type: chqType,
+      partyId: '',
+      partyName: chqPartyName.trim(),
+      bankName: chqBank.trim() || t('بنك', 'Bank'),
+      amount: chqNumAmt,
+      dueDate: chqDueDate,
+      issueDate: new Date().toISOString().split('T')[0],
+      status: 'pending' as const,
+    };
     setIsSavingCheque(true);
     setFeedback(null);
     try {
-      await data.addCheque({
-        chequeNumber: chqNumber.trim(),
-        type: chqType,
-        partyId: '',
-        partyName: chqPartyName.trim(),
-        bankName: chqBank.trim() || t('بنك', 'Bank'),
-        amount: chqNumAmt,
-        dueDate: chqDueDate,
-        issueDate: new Date().toISOString().split('T')[0],
-        status: 'pending',
-      });
+      await data.addCheque(snapshot);
       setChqNumber('');
       setChqPartyName('');
       setChqBank('');
       setChqAmount('');
       setFeedback({ type: 'success', text: t('تم تسجيل الشيك بنجاح.', 'Cheque recorded successfully.') });
+      if (andPrint) {
+        printChequeDoc(snapshot);
+      }
     } catch (err: any) {
       setFeedback({ type: 'error', text: err?.message || t('تعذر حفظ الشيك', 'Failed to save cheque') });
     } finally {
       setIsSavingCheque(false);
     }
+  };
+
+  const handleAddCheque = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCheque(false);
   };
 
   // ==================== CUSTODY & ORDERS HELPERS ====================
@@ -3527,14 +3840,62 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     [ordItems]
   );
 
-  const handleSubmitRepOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const printRepOrderDoc = (ord: {
+    requestNumber: string;
+    customerName: string;
+    date: string;
+    status?: string;
+    items: Array<{ productName: string; unit: string; quantity: number; unitPrice?: number }>;
+    totalAmount?: number;
+    notes?: string;
+  }) => {
+    exportHtmlToPdf({
+      title: t('طلب شراء / بضاعة من المندوب', 'Representative Purchase Order'),
+      docTypeCategory: 'sales',
+      isDraft: ord.status !== 'invoiced' && ord.status !== 'delivered' && ord.status !== 'collected' && ord.status !== 'closed',
+      companyName: data.settings.companyName,
+      companySubtitle: data.settings.companySubtitle,
+      address: data.settings.address,
+      phone1: data.settings.phone1,
+      phone2: data.settings.phone2,
+      representativeName: rep?.name || currentUser?.fullName,
+      representativePhone: rep?.phone,
+      docNumber: ord.requestNumber,
+      dateRangeText: ord.date,
+      meta: [{ label: t('العميل', 'Customer'), value: ord.customerName }],
+      tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+      tableRows: (ord.items || []).map((it, idx) => [
+        idx + 1,
+        it.productName,
+        t(it.unit),
+        it.quantity,
+        Number(it.unitPrice || 0).toFixed(2),
+        computeLineTotal(it.quantity, Number(it.unitPrice || 0)).toFixed(2),
+      ]),
+      summaryPairs: [
+        {
+          label: t('إجمالي الطلب', 'Order Total'),
+          value: `${Number(ord.totalAmount ?? (ord.items || []).reduce((s, it) => s + computeLineTotal(it.quantity, Number(it.unitPrice || 0)), 0)).toFixed(2)} ${t(data.settings.currency)}`,
+          highlight: true,
+        },
+      ],
+      notes: ord.notes,
+    });
+  };
+
+  const submitRepOrder = async (andPrint = false) => {
     if (isSubmittingOrder) return;
     if (!ordCustomerId || !ordItems.length) {
       setFeedback({ type: 'error', text: t('يرجى اختيار العميل وإضافة صنف واحد على الأقل.', 'Please select a customer and add at least one item.') });
       return;
     }
     const cust = data.customers.find((c) => c.id === ordCustomerId);
+    const snapshotItems = ordItems.map((it) => ({ ...it }));
+    const snapshotTotal = ordTotalAmount;
+    const snapshotNotes = ordNotes.trim() || t('طلب شراء مرسل من المندوب', 'Purchase order submitted by representative');
+    const custLabel = cust?.shopName || cust?.name || t('عميل', 'Customer');
+    const todayStr = new Date().toISOString().split('T')[0];
+
     setIsSubmittingOrder(true);
     setFeedback(null);
     const res = await data.createCustomerItemOrder({
@@ -3545,9 +3906,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       deliveryAddress: cust?.address,
       geoCoordinates: cust?.geoCoordinates,
       requesterType: 'representative',
-      items: ordItems,
-      totalAmount: ordTotalAmount,
-      notes: ordNotes.trim() || t('طلب شراء مرسل من المندوب', 'Purchase order submitted by representative'),
+      items: snapshotItems,
+      totalAmount: snapshotTotal,
+      notes: snapshotNotes,
     });
     setIsSubmittingOrder(false);
     if (res.success || res.queuedOffline) {
@@ -3559,9 +3920,25 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           ? t(`تم حفظ الطلب محلياً (${res.order?.requestNumber || ''}) بانتظار المزامنة.`, `Order saved locally (${res.order?.requestNumber || ''}) pending sync.`)
           : t(`تم إرسال الطلب رقم ${res.order?.requestNumber || ''} للإدارة.`, `Order #${res.order?.requestNumber || ''} sent to management.`),
       });
+      if (andPrint) {
+        printRepOrderDoc({
+          requestNumber: res.order?.requestNumber || `ORD-${Date.now().toString().slice(-6)}`,
+          customerName: custLabel,
+          date: todayStr,
+          status: res.order?.status || 'pending',
+          items: snapshotItems,
+          totalAmount: snapshotTotal,
+          notes: snapshotNotes,
+        });
+      }
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر إرسال الطلب', 'Failed to send order') });
     }
+  };
+
+  const handleSubmitRepOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitRepOrder(false);
   };
 
   const assignedDeliveryOrders = useMemo(() => {
@@ -3605,35 +3982,80 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setDeliveryProof('');
   };
 
-  const handleConfirmDelivered = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitDeliveredOrder = async (andPrint = false) => {
     if (!deliveringOrder || isUpdatingDelivery) return;
+    const ordSnapshot = deliveringOrder;
+    const collectedNum = Number(deliveryCollectedAmount || 0);
+    const methodSnapshot = deliveryMethod;
+    const notesSnapshot = deliveryNotes.trim();
+    const todayStr = new Date().toISOString().split('T')[0];
+
     setIsUpdatingDelivery(true);
     setFeedback(null);
-    const collectedNum = Number(deliveryCollectedAmount || 0);
     try {
-      const res = await data.updateOrderDeliveryStatus(deliveringOrder.id, {
+      const res = await data.updateOrderDeliveryStatus(ordSnapshot.id, {
         status: 'delivered',
         collectedAmount: collectedNum > 0 ? collectedNum : 0,
         cashboxId: !isRepRoleAccount && canCashOps && collectedNum > 0 ? deliveryCashboxId : undefined,
-        paymentMethod: deliveryMethod,
-        deliveryNotes: deliveryNotes.trim() || undefined,
+        paymentMethod: methodSnapshot,
+        deliveryNotes: notesSnapshot || undefined,
         deliveryProof: deliveryProof || undefined,
       });
       if (res.success) {
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
-            ? t(`تم حفظ تأكيد تسليم الطلب ${deliveringOrder.requestNumber} محلياً.`, `Delivery confirmation for order ${deliveringOrder.requestNumber} saved locally.`)
-            : t(`تم تسجيل تسليم الطلب ${deliveringOrder.requestNumber} بنجاح.`, `Order ${deliveringOrder.requestNumber} delivery recorded successfully.`),
+            ? t(`تم حفظ تأكيد تسليم الطلب ${ordSnapshot.requestNumber} محلياً.`, `Delivery confirmation for order ${ordSnapshot.requestNumber} saved locally.`)
+            : t(`تم تسجيل تسليم الطلب ${ordSnapshot.requestNumber} بنجاح.`, `Order ${ordSnapshot.requestNumber} delivery recorded successfully.`),
         });
         setDeliveringOrder(null);
+        if (andPrint) {
+          const methodLabel =
+            methodSnapshot === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : methodSnapshot === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
+          exportHtmlToPdf({
+            title: t('إيصال تسليم طلب وتحصيل', 'Order Delivery & Collection Receipt'),
+            docTypeCategory: 'sales',
+            isDraft: Boolean(res.queuedOffline),
+            companyName: data.settings.companyName,
+            companySubtitle: data.settings.companySubtitle,
+            address: data.settings.address,
+            phone1: data.settings.phone1,
+            phone2: data.settings.phone2,
+            representativeName: rep?.name || currentUser?.fullName,
+            representativePhone: rep?.phone,
+            docNumber: ordSnapshot.requestNumber,
+            dateRangeText: todayStr,
+            meta: [
+              { label: t('العميل', 'Customer'), value: ordSnapshot.shopName || ordSnapshot.customerName },
+              { label: t('طريقة التحصيل', 'Collection Method'), value: methodLabel },
+            ],
+            tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+            tableRows: (ordSnapshot.items || []).map((it, idx) => [
+              idx + 1,
+              it.productName,
+              t(it.unit),
+              it.quantity,
+              Number(it.unitPrice || 0).toFixed(2),
+              computeLineTotal(it.quantity, Number(it.unitPrice || 0)).toFixed(2),
+            ]),
+            summaryPairs: [
+              { label: t('إجمالي الطلب', 'Order Total'), value: `${Number(ordSnapshot.totalAmount || 0).toFixed(2)} ${t(data.settings.currency)}` },
+              { label: t('المبلغ المحصل عند التسليم', 'Collected at Delivery'), value: `${collectedNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
+            ],
+            notes: notesSnapshot || undefined,
+          });
+        }
       } else {
         setFeedback({ type: 'error', text: res.error || t('تعذر تأكيد التسليم', 'Failed to confirm delivery') });
       }
     } finally {
       setIsUpdatingDelivery(false);
     }
+  };
+
+  const handleConfirmDelivered = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitDeliveredOrder(false);
   };
 
   const mySubmittedOrders = useMemo(() => {
@@ -3839,8 +4261,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     }
   };
 
-  const handleRecordPartialCustodyDelivery = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitPartialCustodyDelivery = async (andPrint = false) => {
     if (isSendingTransfer) return;
     const dQty = Number(delivQty || 0);
     if (!delivProdId || dQty <= 0) {
@@ -3848,6 +4269,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       return;
     }
     const cust = data.customers.find((c) => c.id === delivCustomerId);
+    const prod = activeProducts.find((p) => p.id === delivProdId);
+    const todayStr = new Date().toISOString().split('T')[0];
+    const notesSnapshot = delivNotes.trim() || t('تسليم عهدة جزئي لعميل من تطبيق المندوب', 'Partial custody delivery to customer from representative app');
+
     setIsSendingTransfer(true);
     setFeedback(null);
     const res = await data.recordRepCustodyDelivery({
@@ -3856,8 +4281,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       customerName: cust?.name || undefined,
       productId: delivProdId,
       quantity: dQty,
-      date: new Date().toISOString().split('T')[0],
-      notes: delivNotes.trim() || t('تسليم عهدة جزئي لعميل من تطبيق المندوب', 'Partial custody delivery to customer from representative app'),
+      date: todayStr,
+      notes: notesSnapshot,
     });
     setIsSendingTransfer(false);
     if (res.success) {
@@ -3870,14 +4295,41 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           ? t('تم تسجيل تسليم العهدة محلياً بانتظار المزامنة.', 'Custody delivery saved locally pending sync.')
           : t('تم تسجيل تسليم العهدة وتحديث المتبقي في سيارة المندوب.', 'Custody delivery recorded and van balance updated.'),
       });
+      if (andPrint) {
+        exportHtmlToPdf({
+          title: t('إيصال تسليم عهدة من السيارة', 'Van Custody Delivery Receipt'),
+          docTypeCategory: 'custody',
+          isDraft: Boolean(res.queuedOffline),
+          companyName: data.settings.companyName,
+          companySubtitle: data.settings.companySubtitle,
+          address: data.settings.address,
+          phone1: data.settings.phone1,
+          phone2: data.settings.phone2,
+          representativeName: rep?.name || currentUser?.fullName,
+          representativePhone: rep?.phone,
+          docNumber: `CD-${Date.now().toString().slice(-6)}`,
+          dateRangeText: todayStr,
+          meta: [
+            { label: t('المندوب', 'Representative'), value: rep?.name || currentUser?.fullName || '-' },
+            ...(cust ? [{ label: t('العميل المستلم', 'Customer'), value: cust.shopName || cust.name }] : []),
+          ],
+          tableHeaders: [t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية المسلمة', 'Delivered Qty')],
+          tableRows: [[prod?.name || '-', prod ? t(prod.baseUnit) : '-', dQty]],
+          notes: notesSnapshot,
+        });
+      }
       loadCustodyStatement();
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل تسليم العهدة', 'Failed to record custody delivery') });
     }
   };
 
-  const handleRecordCustodyReturn = async (e: React.FormEvent) => {
+  const handleRecordPartialCustodyDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
+    await submitPartialCustodyDelivery(false);
+  };
+
+  const submitCustodyReturn = async (andPrint = false) => {
     if (isSendingTransfer) return;
     const rQty = Number(retCustodyQty || 0);
     if (!retCustodyProdId || rQty <= 0) {
@@ -3902,17 +4354,22 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       });
       return;
     }
+    const targetWhId = retCustodyTargetWhId || mainWarehouse?.id;
+    const targetWh = data.warehouses.find((w) => w.id === targetWhId);
+    const todayStr = new Date().toISOString().split('T')[0];
+    const notesSnapshot = retCustodyNotes.trim() || t('إرجاع بضاعة من عهدة المندوب للمخزن الرئيسي', 'Return goods from representative custody to main warehouse');
+
     setIsSendingTransfer(true);
     setFeedback(null);
     const res = await data.recordRepCustodyReturn({
       representativeId: rep?.id,
-      targetWarehouseId: retCustodyTargetWhId || mainWarehouse?.id,
+      targetWarehouseId: targetWhId,
       productId: retCustodyProdId,
       quantity: rQty,
       unit: chosenUnit,
       unitFactor: factor,
-      date: new Date().toISOString().split('T')[0],
-      notes: retCustodyNotes.trim() || t('إرجاع بضاعة من عهدة المندوب للمخزن الرئيسي', 'Return goods from representative custody to main warehouse'),
+      date: todayStr,
+      notes: notesSnapshot,
     });
     setIsSendingTransfer(false);
     if (res.success) {
@@ -3926,10 +4383,38 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           ? t('تم حفظ إرجاع العهدة للمخزن محلياً بانتظار المزامنة.', 'Custody return to warehouse saved locally pending sync.')
           : t('تم تسجيل إرجاع العهدة إلى المخزن وتحديث الأرصدة بنجاح.', 'Custody return to warehouse recorded and balances updated.'),
       });
+      if (andPrint) {
+        exportHtmlToPdf({
+          title: t('إذن إرجاع بضاعة من عهدة المندوب للمخزن', 'Van Custody Return to Warehouse Voucher'),
+          docTypeCategory: 'custody',
+          isDraft: Boolean(res.queuedOffline),
+          companyName: data.settings.companyName,
+          companySubtitle: data.settings.companySubtitle,
+          address: data.settings.address,
+          phone1: data.settings.phone1,
+          phone2: data.settings.phone2,
+          representativeName: rep?.name || currentUser?.fullName,
+          representativePhone: rep?.phone,
+          docNumber: `CR-${Date.now().toString().slice(-6)}`,
+          dateRangeText: todayStr,
+          meta: [
+            { label: t('المندوب', 'Representative'), value: rep?.name || currentUser?.fullName || '-' },
+            { label: t('المستودع المستلم', 'Target Warehouse'), value: targetWh?.name || mainWarehouse?.name || '-' },
+          ],
+          tableHeaders: [t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية المرتجعة', 'Returned Qty')],
+          tableRows: [[prod?.name || '-', t(chosenUnit), rQty]],
+          notes: notesSnapshot,
+        });
+      }
       loadCustodyStatement();
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر إرجاع الصنف للمخزن', 'Failed to return item to warehouse') });
     }
+  };
+
+  const handleRecordCustodyReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCustodyReturn(false);
   };
 
   const activeReqProduct = useMemo(
@@ -4060,7 +4545,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     window.setTimeout(() => reqProductSearchRef.current?.focus(), 20);
   };
 
-  const handleSendDirectItemTransfer = async (e?: React.FormEvent) => {
+  const handleSendDirectItemTransfer = async (e?: React.FormEvent, andPrint = false) => {
     e?.preventDefault();
     if (isSendingTransfer || !rep || !mainWarehouse || !effectiveVanId || reqItems.length === 0) return;
     setIsSendingTransfer(true);
@@ -4075,15 +4560,17 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     ]
       .filter(Boolean)
       .join(' — ');
+    const effectiveDate = reqDate || new Date().toISOString().split('T')[0];
+    const snapshotItems = reqItems.map((it) => ({ ...it }));
     const res = await data.createRepItemTransfer({
-      date: reqDate || new Date().toISOString().split('T')[0],
+      date: effectiveDate,
       representativeId: rep.id,
       representativeName: rep.name,
       sourceWarehouseId: mainWarehouse.id,
       sourceWarehouseName: mainWarehouse.name,
       targetWarehouseId: effectiveVanId,
       targetWarehouseName: wh?.name || `${t('سيارة المندوب', 'Rep Van')} (${rep.name})`,
-      items: reqItems.map((it) => ({
+      items: snapshotItems.map((it) => ({
         productId: it.productId,
         productName: it.productName,
         unit: it.unit,
@@ -4104,25 +4591,92 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           `Transfer request ${res.request?.requestNumber || ''} sent to management.`
         ),
       });
+      if (andPrint) {
+        exportHtmlToPdf({
+          title: t('طلب تحويل بضاعة لسيارة المندوب', 'Rep Van Stock Transfer Request'),
+          docTypeCategory: 'custody',
+          isDraft: true,
+          companyName: data.settings.companyName,
+          companySubtitle: data.settings.companySubtitle,
+          address: data.settings.address,
+          phone1: data.settings.phone1,
+          phone2: data.settings.phone2,
+          representativeName: rep.name,
+          representativePhone: rep.phone,
+          docNumber: res.request?.requestNumber || `TR-${Date.now().toString().slice(-6)}`,
+          dateRangeText: res.request?.date || effectiveDate,
+          meta: [
+            { label: t('من مستودع', 'From WH'), value: t(mainWarehouse.name) },
+            { label: t('إلى مستودع', 'To WH'), value: wh?.name || t('سيارة المندوب', 'Rep Van') },
+          ],
+          tableHeaders: [t('م', '#'), t('الصنف', 'Item'), t('الوحدة', 'Unit'), t('الكمية المطلوبة', 'Requested Qty')],
+          tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.requestedQty]),
+          notes: combinedReqNotes,
+        });
+      }
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر إرسال طلب التحويل', 'Failed to send transfer request') });
     }
   };
 
-  const handleSendCashToOwner = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const printCashTransferDoc = (tr: {
+    transferNumber: string;
+    direction: string;
+    senderName: string;
+    receiverName: string;
+    amount: number;
+    date?: string;
+    status: string;
+    notes?: string;
+  }) => {
+    exportHtmlToPdf({
+      title: tr.direction === 'rep_to_owner' ? t('إشعار توريد نقدية إلى الخزينة', 'Cash Remittance Notice to Branch') : t('إيصال تحويل نقدي / عهدة', 'Cash Custody Transfer Receipt'),
+      docTypeCategory: 'custody',
+      isDraft: tr.status !== 'received',
+      companyName: data.settings.companyName,
+      companySubtitle: data.settings.companySubtitle,
+      address: data.settings.address,
+      phone1: data.settings.phone1,
+      phone2: data.settings.phone2,
+      representativeName: rep?.name || currentUser?.fullName,
+      representativePhone: rep?.phone,
+      docNumber: tr.transferNumber,
+      dateRangeText: tr.date || new Date().toISOString().split('T')[0],
+      meta: [
+        { label: t('من', 'From'), value: tr.senderName },
+        { label: t('إلى', 'To'), value: tr.receiverName },
+        {
+          label: t('الحالة', 'Status'),
+          value:
+            tr.status === 'received'
+              ? t('تم الاستلام والتسوية', 'Received & Settled')
+              : tr.status === 'awaiting_receipt'
+              ? t('بانتظار تأكيد الاستلام', 'Awaiting Confirmation')
+              : t('مرفوض', 'Rejected'),
+        },
+      ],
+      tableHeaders: [t('رقم التحويل', 'Transfer #'), t('البيان', 'Description'), t('المبلغ', 'Amount')],
+      tableRows: [[tr.transferNumber, tr.notes || '-', `${Number(tr.amount || 0).toFixed(2)} ${t(data.settings.currency)}`]],
+      summaryPairs: [{ label: t('قيمة التحويل النقدي', 'Cash Transfer Amount'), value: `${Number(tr.amount || 0).toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+      notes: tr.notes,
+    });
+  };
+
+  const submitCashToOwner = async (andPrint = false) => {
     const cashAmtNum = Number(cashAmount || 0);
     if (isSendingTransfer || !rep || cashAmtNum <= 0) return;
+    const notesSnapshot = cashNotes.trim() || t('توريد تحصيلات من تطبيق المندوب', 'Collections remittance from representative app');
+    const receiverLabel = t('الفرع الرئيسي (الخزينة)', 'Main Branch (Treasury)');
     setIsSendingTransfer(true);
     const res = await data.createRepTransfer({
       direction: 'rep_to_owner',
       senderId: rep.id,
       senderName: rep.name,
       receiverId: 'OWNER',
-      receiverName: t('الفرع الرئيسي (الخزينة)', 'Main Branch (Treasury)'),
+      receiverName: receiverLabel,
       amount: cashAmtNum,
       cashboxId: data.cashboxes[0]?.id || 'CASH-01',
-      notes: cashNotes.trim() || t('توريد تحصيلات من تطبيق المندوب', 'Collections remittance from representative app'),
+      notes: notesSnapshot,
     });
     setIsSendingTransfer(false);
     if (res.success) {
@@ -4135,9 +4689,26 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           `Cash remittance notice #${res.transfer?.transferNumber || ''} sent pending treasury confirmation.`
         ),
       });
+      if (andPrint) {
+        printCashTransferDoc({
+          transferNumber: res.transfer?.transferNumber || `CT-${Date.now().toString().slice(-6)}`,
+          direction: 'rep_to_owner',
+          senderName: rep.name,
+          receiverName: receiverLabel,
+          amount: cashAmtNum,
+          date: res.transfer?.date || new Date().toISOString().split('T')[0],
+          status: res.transfer?.status || 'awaiting_receipt',
+          notes: notesSnapshot,
+        });
+      }
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر إرسال التحويل النقدي', 'Failed to send cash transfer') });
     }
+  };
+
+  const handleSendCashToOwner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCashToOwner(false);
   };
 
   const handleConfirmOwnerCash = async (transferId: string) => {
@@ -4153,6 +4724,78 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     } finally {
       setConfirmingCashTransferId(null);
     }
+  };
+
+  const exportRepDetailedReportPdf = () => {
+    if (!repReportData) return;
+    const todayStr = new Date().toISOString().split('T')[0];
+    const dateRange =
+      rptDateFrom || rptDateTo ? `${rptDateFrom || '...'} → ${rptDateTo || '...'}` : todayStr;
+    const summaryPairs = [
+      { label: t('مبيعات المندوب', 'Rep Sales'), value: `${Number(repReportData.summary.salesTotal || 0).toFixed(2)} ${t(data.settings.currency)}` },
+      { label: t('صافي البيع', 'Net Sales'), value: `${Number(repReportData.summary.netSalesTotal || 0).toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
+      { label: t('المحصل', 'Collected'), value: `${Number(repReportData.summary.collectionsTotal || 0).toFixed(2)} ${t(data.settings.currency)}` },
+      { label: t('الآجل المتبقي', 'Remaining Credit'), value: `${Number(repReportData.summary.salesRemaining || 0).toFixed(2)} ${t(data.settings.currency)}` },
+    ];
+    let subTitle = t('ملخص أرصدة العملاء والموردين', 'Customers & Suppliers Summary');
+    let tableHeaders: string[] = [t('العميل / المحل', 'Customer / Shop'), t('مبيعاتك', 'Your Sales'), t('تحصيلاتك', 'Collections'), t('الرصيد العام', 'General Balance')];
+    let tableRows: Array<Array<string | number>> = (repReportData.customersSummary || []).map((cs) => [
+      cs.shopName || cs.name,
+      `${Number(cs.repSalesTotal || 0).toFixed(2)} (${cs.repSalesCount})`,
+      Number(cs.repCollectionsTotal || 0).toFixed(2),
+      Number(cs.companyBalance || 0).toFixed(2),
+    ]);
+
+    if (rptSubView === 'invoices') {
+      subTitle = t('تقرير فواتير المندوب', 'Representative Invoices Report');
+      tableHeaders = [t('رقم الفاتورة', 'Invoice #'), t('النوع', 'Type'), t('الطرف', 'Party'), t('التاريخ', 'Date'), t('الإجمالي', 'Total'), t('المتبقي', 'Remaining')];
+      tableRows = (repReportData.invoices || []).map((row) => [
+        row.invoiceNumber,
+        row.type === 'purchase' ? t('شراء', 'Purchase') : row.type === 'quote' ? t('عرض سعر', 'Quote') : t('بيع', 'Sale'),
+        row.partyName,
+        row.date,
+        Number(row.grandTotal || 0).toFixed(2),
+        Number(row.remainingAmount || 0).toFixed(2),
+      ]);
+    } else if (rptSubView === 'items') {
+      subTitle = t('تقرير حركة الأصناف للمندوب', 'Representative Item Movements');
+      tableHeaders = [t('الصنف', 'Item'), t('المستند', 'Document'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')];
+      tableRows = (repReportData.itemRows || []).map((it) => [
+        it.productName,
+        `${it.invoiceNumber} (${it.date})`,
+        `${it.quantity} ${t(it.unit)}`,
+        Number(it.unitPrice || 0).toFixed(2),
+        Number(it.total || 0).toFixed(2),
+      ]);
+    } else if (rptSubView === 'collections') {
+      subTitle = t('تقرير التحصيلات النقدية', 'Cash Collections Report');
+      tableHeaders = [t('العميل', 'Customer'), t('رقم السند', 'Voucher #'), t('التاريخ', 'Date'), t('الطريقة', 'Method'), t('المبلغ', 'Amount')];
+      tableRows = (repReportData.collections || []).map((col) => [
+        col.partyName,
+        col.transactionNumber || '-',
+        col.date,
+        col.paymentMethod === 'bank' ? t('تحويل بنكي', 'Bank') : col.paymentMethod === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash'),
+        Number(col.amount || 0).toFixed(2),
+      ]);
+    }
+
+    exportHtmlToPdf({
+      title: `${t('تقارير المندوب التفصيلية', 'Detailed Representative Reports')} — ${subTitle}`,
+      docTypeCategory: 'statement',
+      companyName: data.settings.companyName,
+      companySubtitle: data.settings.companySubtitle,
+      address: data.settings.address,
+      phone1: data.settings.phone1,
+      phone2: data.settings.phone2,
+      representativeName: rep?.name || currentUser?.fullName,
+      representativePhone: rep?.phone,
+      docNumber: `RPT-${rep?.id || 'REP'}`,
+      dateRangeText: dateRange,
+      meta: [{ label: t('المندوب', 'Representative'), value: rep?.name || currentUser?.fullName || '-' }],
+      tableHeaders,
+      tableRows,
+      summaryPairs,
+    });
   };
 
   const exportInvoiceDocument = (inv: Invoice) => {
@@ -4932,19 +5575,28 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 header: t('الإجراءات', 'Actions'),
                 align: 'center',
                 sortable: false,
-                render: (trItem) =>
-                  trItem.status === 'awaiting_receipt' && trItem.direction === 'owner_to_rep' ? (
+                render: (trItem) => (
+                  <div className="flex items-center justify-center gap-1 whitespace-nowrap">
+                    {trItem.status === 'awaiting_receipt' && trItem.direction === 'owner_to_rep' && (
+                      <button
+                        type="button"
+                        disabled={Boolean(confirmingCashTransferId)}
+                        onClick={() => handleConfirmOwnerCash(trItem.id)}
+                        className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap disabled:opacity-50"
+                      >
+                        {confirmingCashTransferId === trItem.id ? t('جاري التأكيد...', 'Confirming...') : t('تأكيد استلام العهدة النقدية', 'Confirm Cash Custody Receipt')}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      disabled={Boolean(confirmingCashTransferId)}
-                      onClick={() => handleConfirmOwnerCash(trItem.id)}
-                      className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap disabled:opacity-50"
+                      onClick={() => printCashTransferDoc(trItem)}
+                      className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
-                      {confirmingCashTransferId === trItem.id ? t('جاري التأكيد...', 'Confirming...') : t('تأكيد استلام العهدة النقدية', 'Confirm Cash Custody Receipt')}
+                      <Printer className="w-3 h-3" />
+                      <span>{t('طباعة', 'Print')}</span>
                     </button>
-                  ) : (
-                    <span className="text-slate-400">—</span>
-                  ),
+                  </div>
+                ),
               },
             ]}
           />
@@ -7326,24 +7978,35 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             />
           </div>
 
-          <button
-            type="submit"
-            data-doc-save-btn="true"
-            disabled={isSubmittingSRet || sRetItems.length === 0}
-            className="w-full h-9 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-black disabled:opacity-50 cursor-pointer"
-          >
-            {isSubmittingSRet
-              ? t('جاري التسجيل...', 'Submitting...')
-              : sRetSettlement === 'cash' && (isRepRoleAccount || !canCashOps)
-              ? t(
-                  `إرسال طلب مرتجع بيع نقدي للمراجعة (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`,
-                  `Submit Cash Sales Return Request (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`
-                )
-              : t(
-                  `اعتماد مرتجع البيع (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`,
-                  `Confirm Sales Return (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`
-                )}
-          </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <button
+              type="submit"
+              data-doc-save-btn="true"
+              disabled={isSubmittingSRet || sRetItems.length === 0}
+              className="w-full h-9 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-black disabled:opacity-50 cursor-pointer"
+            >
+              {isSubmittingSRet
+                ? t('جاري التسجيل...', 'Submitting...')
+                : sRetSettlement === 'cash' && (isRepRoleAccount || !canCashOps)
+                ? t(
+                    `إرسال طلب مرتجع بيع نقدي للمراجعة (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`,
+                    `Submit Cash Sales Return Request (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`
+                  )
+                : t(
+                    `حفظ مرتجع البيع (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`,
+                    `Save Sales Return (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`
+                  )}
+            </button>
+            <button
+              type="button"
+              disabled={isSubmittingSRet || sRetItems.length === 0}
+              onClick={() => submitSalesReturn(true)}
+              className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+            </button>
+          </div>
         </form>
       )}
 
@@ -7800,27 +8463,42 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             />
           </div>
 
-          <button
-            type="submit"
-            disabled={
-              isSubmittingPRet ||
-              pRetItems.length === 0 ||
-              ((isRepRoleAccount || !canPurchases) && (!selectedPRetOrigInvoice || !pRetReason.trim()))
-            }
-            className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 cursor-pointer"
-          >
-            {isSubmittingPRet
-              ? t('جاري الإرسال...', 'Submitting...')
-              : isRepRoleAccount || !canPurchases
-              ? t(
-                  `إرسال طلب مرتجع الشراء للإدارة (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`,
-                  `Send Purchase Return Request to Admin (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`
-                )
-              : t(
-                  `اعتماد مرتجع الشراء (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`,
-                  `Confirm Purchase Return (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`
-                )}
-          </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <button
+              type="submit"
+              disabled={
+                isSubmittingPRet ||
+                pRetItems.length === 0 ||
+                ((isRepRoleAccount || !canPurchases) && (!selectedPRetOrigInvoice || !pRetReason.trim()))
+              }
+              className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 cursor-pointer"
+            >
+              {isSubmittingPRet
+                ? t('جاري الإرسال...', 'Submitting...')
+                : isRepRoleAccount || !canPurchases
+                ? t(
+                    `إرسال طلب مرتجع الشراء للإدارة (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`,
+                    `Send Purchase Return Request to Admin (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`
+                  )
+                : t(
+                    `حفظ مرتجع الشراء (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`,
+                    `Save Purchase Return (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`
+                  )}
+            </button>
+            <button
+              type="button"
+              disabled={
+                isSubmittingPRet ||
+                pRetItems.length === 0 ||
+                ((isRepRoleAccount || !canPurchases) && (!selectedPRetOrigInvoice || !pRetReason.trim()))
+              }
+              onClick={() => submitPurchaseReturn(true)}
+              className="w-full h-9 rounded-lg bg-blue-900 hover:bg-[#0049B0] text-white font-black disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+            </button>
+          </div>
         </form>
       )}
 
@@ -8052,9 +8730,18 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingDeposit || Number(depAmount || 0) <= 0}
-                  className="col-span-2 h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
+                  className="h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmittingDeposit ? t('جاري التسجيل...', 'Submitting...') : t('دفع وتأكيد التحصيل', 'Confirm & Collect Payment')}
+                  {isSubmittingDeposit ? t('جاري التسجيل...', 'Submitting...') : t('حفظ وتأكيد', 'Save & Confirm')}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmittingDeposit || Number(depAmount || 0) <= 0}
+                  onClick={() => submitCashDeposit(true)}
+                  className="h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('حفظ وطباعة', 'Save & Print')}</span>
                 </button>
               </div>
             </div>
@@ -8136,13 +8823,24 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 className="w-full h-8 rounded-md border border-slate-300 px-2"
               />
             </div>
-            <button
-              type="submit"
-              disabled={isSubmittingWithdrawal}
-              className="w-full h-9 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black cursor-pointer disabled:opacity-50"
-            >
-              {isSubmittingWithdrawal ? t('جاري التسجيل...', 'Submitting...') : t('تأكيد السحب النقدي', 'Confirm Cash Withdrawal')}
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <button
+                type="submit"
+                disabled={isSubmittingWithdrawal}
+                className="w-full h-9 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black cursor-pointer disabled:opacity-50"
+              >
+                {isSubmittingWithdrawal ? t('جاري التسجيل...', 'Submitting...') : t('حفظ السحب النقدي', 'Save Cash Withdrawal')}
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingWithdrawal || Number(wdAmount || 0) <= 0}
+                onClick={() => submitCashWithdrawal(true)}
+                className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+              >
+                <Printer className="w-4 h-4" />
+                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+              </button>
+            </div>
           </form>
         )
       )}
@@ -8664,13 +9362,24 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     />
                   </div>
                 </div>
-                <button
-                  type="submit"
-                  disabled={isSavingCheque}
-                  className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer"
-                >
-                  {isSavingCheque ? t('جاري التسجيل...', 'Submitting...') : t('حفظ الشيك', 'Save Cheque')}
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <button
+                    type="submit"
+                    disabled={isSavingCheque}
+                    className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer"
+                  >
+                    {isSavingCheque ? t('جاري التسجيل...', 'Submitting...') : t('حفظ الشيك', 'Save Cheque')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingCheque}
+                    onClick={() => submitCheque(true)}
+                    className="w-full h-8 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-black cursor-pointer inline-flex items-center justify-center gap-1"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+                  </button>
+                </div>
               </form>
 
               <UnifiedDataTable
@@ -8701,6 +9410,22 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       <span className="font-bold text-slate-700">
                         {chq.status === 'collected' ? t('محصل', 'Collected') : chq.status === 'rejected' || chq.status === 'returned' ? t('مرتد / مرفوض', 'Returned / Rejected') : t('قيد الانتظار', 'Pending')}
                       </span>
+                    ),
+                  },
+                  {
+                    key: 'print',
+                    header: t('طباعة', 'Print'),
+                    align: 'center',
+                    sortable: false,
+                    render: (chq) => (
+                      <button
+                        type="button"
+                        onClick={() => printChequeDoc(chq)}
+                        className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Printer className="w-3 h-3" />
+                        <span>{t('طباعة', 'Print')}</span>
+                      </button>
                     ),
                   },
                 ]}
@@ -9462,6 +10187,53 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     </div>
                   ),
                 },
+                {
+                  key: 'print',
+                  header: t('طباعة', 'Print'),
+                  align: 'center',
+                  sortable: false,
+                  render: (req) => (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportHtmlToPdf({
+                          title: t('طلب مرتجع مبيعات نقدي', 'Cash Sales Return Request'),
+                          docTypeCategory: 'return',
+                          isDraft: req.status !== 'approved',
+                          companyName: data.settings.companyName,
+                          companySubtitle: data.settings.companySubtitle,
+                          address: data.settings.address,
+                          phone1: data.settings.phone1,
+                          phone2: data.settings.phone2,
+                          representativeName: req.representativeName || req.requestedByName || rep?.name,
+                          representativePhone: rep?.phone,
+                          docNumber: req.requestNumber,
+                          dateRangeText: req.date,
+                          meta: [
+                            { label: t('العميل', 'Customer'), value: req.customerName },
+                            { label: t('الفاتورة الأصلية', 'Original Invoice'), value: req.originalInvoiceNumber },
+                            { label: t('المخزن', 'Warehouse'), value: req.warehouseName || '-' },
+                          ],
+                          tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+                          tableRows: (req.items || []).map((it, idx) => [
+                            idx + 1,
+                            it.productName,
+                            t(it.unit),
+                            it.quantity,
+                            Number(it.unitPrice || 0).toFixed(2),
+                            Number(it.total ?? Number(it.quantity || 0) * Number(it.unitPrice || 0)).toFixed(2),
+                          ]),
+                          summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${Number(req.grandTotal || 0).toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+                          notes: req.reason,
+                        })
+                      }
+                      className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Printer className="w-3 h-3" />
+                      <span>{t('طباعة', 'Print')}</span>
+                    </button>
+                  ),
+                },
               ]}
             />
           )}
@@ -9623,6 +10395,53 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   </div>
                 ),
               },
+              {
+                key: 'print',
+                header: t('طباعة', 'Print'),
+                align: 'center',
+                sortable: false,
+                render: (req) => (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportHtmlToPdf({
+                        title: t('طلب مرتجع مشتريات', 'Purchase Return Request'),
+                        docTypeCategory: 'return',
+                        isDraft: req.status !== 'approved',
+                        companyName: data.settings.companyName,
+                        companySubtitle: data.settings.companySubtitle,
+                        address: data.settings.address,
+                        phone1: data.settings.phone1,
+                        phone2: data.settings.phone2,
+                        representativeName: req.representativeName || req.requestedByName || rep?.name,
+                        representativePhone: rep?.phone,
+                        docNumber: req.requestNumber,
+                        dateRangeText: req.date,
+                        meta: [
+                          { label: t('المورد', 'Supplier'), value: req.supplierName },
+                          { label: t('الفاتورة الأصلية', 'Original Invoice'), value: req.originalInvoiceNumber },
+                          { label: t('المخزن', 'Warehouse'), value: req.warehouseName || '-' },
+                        ],
+                        tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+                        tableRows: (req.items || []).map((it, idx) => [
+                          idx + 1,
+                          it.productName,
+                          t(it.unit),
+                          it.quantity,
+                          Number(it.unitPrice || 0).toFixed(2),
+                          Number(it.total ?? Number(it.quantity || 0) * Number(it.unitPrice || 0)).toFixed(2),
+                        ]),
+                        summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${Number(req.grandTotal || 0).toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+                        notes: req.reason,
+                      })
+                    }
+                    className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Printer className="w-3 h-3" />
+                    <span>{t('طباعة', 'Print')}</span>
+                  </button>
+                ),
+              },
             ]}
           />
 
@@ -9723,17 +10542,59 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             <div className="space-y-2 text-xs">
               {custodyStatement && (
                 <div className="bg-[#011E58] dark:bg-[#0E1C36] border border-transparent dark:border-[#21375C] text-white rounded-lg p-2.5 space-y-1.5 tabular-nums">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <h4 className="font-black text-xs">{t('كشف عهدة السيارة التراكمي', 'Cumulative Van Custody Statement')}</h4>
-                    <button
-                      type="button"
-                      onClick={loadCustodyStatement}
-                      disabled={isLoadingCustodyStmt}
-                      className="h-7 px-2 rounded-md bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <RefreshCw className={`w-3 h-3 ${isLoadingCustodyStmt ? 'animate-spin' : ''}`} />
-                      <span>{t('تحديث', 'Refresh')}</span>
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          exportHtmlToPdf({
+                            title: t('كشف عهدة السيارة التراكمي', 'Cumulative Van Custody Statement'),
+                            docTypeCategory: 'custody',
+                            companyName: data.settings.companyName,
+                            companySubtitle: data.settings.companySubtitle,
+                            address: data.settings.address,
+                            phone1: data.settings.phone1,
+                            phone2: data.settings.phone2,
+                            representativeName: rep?.name || currentUser?.fullName,
+                            representativePhone: rep?.phone,
+                            docNumber: `CUS-${rep?.id || 'VAN'}`,
+                            dateRangeText: new Date().toISOString().split('T')[0],
+                            meta: [
+                              { label: t('المندوب', 'Representative'), value: rep?.name || currentUser?.fullName || '-' },
+                              { label: t('السيارة', 'Van'), value: vanWarehouse?.name || '-' },
+                            ],
+                            tableHeaders: [t('الصنف', 'Item'), t('مستلم', 'Received'), t('مباع', 'Sold'), t('مرتجع', 'Returned'), t('متبقي', 'Remaining')],
+                            tableRows: (custodyStatement.itemsSummary || []).map((it) => [
+                              it.productName,
+                              it.receivedQty,
+                              it.deliveredToCustomersQty,
+                              it.returnedToWarehouseQty,
+                              it.remainingCustodyQty,
+                            ]),
+                            summaryPairs: [
+                              { label: t('إجمالي المستلم', 'Total Received'), value: String(custodyStatement.totals.totalReceivedQty) },
+                              { label: t('المسلم للعملاء', 'Delivered to Customers'), value: String(custodyStatement.totals.totalDeliveredQty) },
+                              { label: t('المرتجع للمخزن', 'Returned to WH'), value: String(custodyStatement.totals.totalReturnedQty) },
+                              { label: t('المتبقي الفعلي', 'Actual Remaining'), value: String(custodyStatement.totals.totalRemainingCustodyQty), highlight: true },
+                            ],
+                          })
+                        }
+                        className="h-7 px-2 rounded-md bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Printer className="w-3 h-3" />
+                        <span>{t('طباعة / PDF', 'Print / PDF')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={loadCustodyStatement}
+                        disabled={isLoadingCustodyStmt}
+                        className="h-7 px-2 rounded-md bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isLoadingCustodyStmt ? 'animate-spin' : ''}`} />
+                        <span>{t('تحديث', 'Refresh')}</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-px bg-[#002D73] dark:bg-[#21375C] border border-[#003589] dark:border-[#2A436E] rounded-md overflow-hidden text-center">
                     <div className="px-2 py-1.5 bg-[#002463] dark:bg-[#132544]">
@@ -9891,13 +10752,24 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   />
                 </div>
               </div>
-              <button
-                type="submit"
-                disabled={isSendingTransfer}
-                className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
-              >
-                {isSendingTransfer ? t('جاري التسجيل...', 'Recording...') : t('تأكيد تسليم العهدة', 'Confirm Custody Delivery')}
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <button
+                  type="submit"
+                  disabled={isSendingTransfer}
+                  className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
+                >
+                  {isSendingTransfer ? t('جاري التسجيل...', 'Recording...') : t('حفظ تسليم العهدة', 'Save Custody Delivery')}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSendingTransfer}
+                  onClick={() => submitPartialCustodyDelivery(true)}
+                  className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+                </button>
+              </div>
             </form>
           )}
 
@@ -9991,13 +10863,24 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={isSendingTransfer || !retCustodyProdId}
-                className="w-full h-9 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black cursor-pointer disabled:opacity-50"
-              >
-                {isSendingTransfer ? t('جاري تسجيل الإرجاع...', 'Recording Return...') : t('تأكيد إرجاع البضاعة للمخزن', 'Confirm Return to Warehouse')}
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <button
+                  type="submit"
+                  disabled={isSendingTransfer || !retCustodyProdId}
+                  className="w-full h-9 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black cursor-pointer disabled:opacity-50"
+                >
+                  {isSendingTransfer ? t('جاري تسجيل الإرجاع...', 'Recording Return...') : t('حفظ إرجاع البضاعة للمخزن', 'Save Return to Warehouse')}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSendingTransfer || !retCustodyProdId}
+                  onClick={() => submitCustodyReturn(true)}
+                  className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+                </button>
+              </div>
             </form>
           )}
 
@@ -10261,15 +11144,26 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   />
                 </div>
 
-                <button
-                  type="button"
-                  data-doc-save-btn="true"
-                  disabled={isSendingTransfer || reqItems.length === 0}
-                  onClick={() => handleSendDirectItemTransfer()}
-                  className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black disabled:opacity-50 cursor-pointer"
-                >
-                  {isSendingTransfer ? t('جاري الإرسال...', 'Sending...') : t('إرسال طلب التحويل للإدارة', 'Send Transfer Request to Admin')}
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    data-doc-save-btn="true"
+                    disabled={isSendingTransfer || reqItems.length === 0}
+                    onClick={() => handleSendDirectItemTransfer()}
+                    className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black disabled:opacity-50 cursor-pointer"
+                  >
+                    {isSendingTransfer ? t('جاري الإرسال...', 'Sending...') : t('حفظ وإرسال طلب التحويل', 'Save & Send Transfer Request')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSendingTransfer || reqItems.length === 0}
+                    onClick={() => handleSendDirectItemTransfer(undefined, true)}
+                    className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+                  </button>
+                </div>
               </div>
 
               <UnifiedDataTable
@@ -10316,19 +11210,50 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     header: t('الإجراءات', 'Actions'),
                     align: 'center',
                     sortable: false,
-                    render: (tr) =>
-                      tr.status === 'executed' ? (
+                    render: (tr) => (
+                      <div className="flex items-center justify-center gap-1 whitespace-nowrap">
+                        {tr.status === 'executed' && (
+                          <button
+                            type="button"
+                            disabled={Boolean(receivingTransferId)}
+                            onClick={() => handleConfirmItemReceived(tr.id, tr.requestNumber)}
+                            className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          >
+                            {receivingTransferId === tr.id ? t('جاري التأكيد...', 'Confirming...') : t('تأكيد استلام الأصناف فعلياً', 'Confirm Physical Receipt')}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          disabled={Boolean(receivingTransferId)}
-                          onClick={() => handleConfirmItemReceived(tr.id, tr.requestNumber)}
-                          className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          onClick={() =>
+                            exportHtmlToPdf({
+                              title: t('أمر / طلب تحويل بضاعة للمندوب', 'Representative Stock Transfer Order'),
+                              docTypeCategory: 'custody',
+                              isDraft: tr.status !== 'executed' && tr.status !== 'received',
+                              companyName: data.settings.companyName,
+                              companySubtitle: data.settings.companySubtitle,
+                              address: data.settings.address,
+                              phone1: data.settings.phone1,
+                              phone2: data.settings.phone2,
+                              representativeName: tr.representativeName || rep?.name,
+                              representativePhone: rep?.phone,
+                              docNumber: tr.requestNumber,
+                              dateRangeText: tr.date || String(tr.createdAt || '').slice(0, 10),
+                              meta: [
+                                { label: t('من مستودع', 'From WH'), value: t(tr.sourceWarehouseName || '') },
+                                { label: t('إلى مستودع', 'To WH'), value: t(tr.targetWarehouseName || '') },
+                              ],
+                              tableHeaders: [t('م', '#'), t('الصنف', 'Item'), t('الوحدة', 'Unit'), t('الكمية', 'Qty')],
+                              tableRows: (tr.items || []).map((it, idx) => [idx + 1, it.productName, t(it.unit), it.approvedQty ?? it.requestedQty]),
+                              notes: tr.notes,
+                            })
+                          }
+                          className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
-                          {receivingTransferId === tr.id ? t('جاري التأكيد...', 'Confirming...') : t('تأكيد استلام الأصناف فعلياً', 'Confirm Physical Receipt')}
+                          <Printer className="w-3 h-3" />
+                          <span>{t('طباعة', 'Print')}</span>
                         </button>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      ),
+                      </div>
+                    ),
                   },
                 ]}
               />
@@ -10342,8 +11267,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-1.5"
               >
                 <h4 className="text-xs sm:text-sm font-black text-slate-900">{t('توريد نقدية من المندوب إلى خزينة الفرع', 'Cash Remittance from Rep to Branch Cashbox')}</h4>
-                <div className="flex items-end gap-1.5">
-                  <div className="flex-1">
+                <div className="flex flex-wrap items-end gap-1.5">
+                  <div className="flex-1 min-w-[140px]">
                     <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('المبلغ', 'Amount')} ({t(data.settings.currency)}):</label>
                     <input
                       type="number"
@@ -10358,7 +11283,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     disabled={isSendingTransfer || Number(cashAmount || 0) <= 0}
                     className="h-8 px-2.5 rounded-md bg-blue-900 text-white font-black disabled:opacity-50 cursor-pointer shrink-0"
                   >
-                    {t('إرسال التوريد', 'Send Remittance')}
+                    {t('حفظ وإرسال التوريد', 'Save & Send')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSendingTransfer || Number(cashAmount || 0) <= 0}
+                    onClick={() => submitCashToOwner(true)}
+                    className="h-8 px-2.5 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{t('حفظ وطباعة', 'Save & Print')}</span>
                   </button>
                 </div>
                 <div>
@@ -10414,19 +11348,28 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     header: t('الإجراءات', 'Actions'),
                     align: 'center',
                     sortable: false,
-                    render: (tr) =>
-                      tr.status === 'awaiting_receipt' && tr.direction === 'owner_to_rep' ? (
+                    render: (tr) => (
+                      <div className="flex items-center justify-center gap-1 whitespace-nowrap">
+                        {tr.status === 'awaiting_receipt' && tr.direction === 'owner_to_rep' && (
+                          <button
+                            type="button"
+                            disabled={Boolean(confirmingCashTransferId)}
+                            onClick={() => handleConfirmOwnerCash(tr.id)}
+                            className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          >
+                            {confirmingCashTransferId === tr.id ? t('جاري التأكيد...', 'Confirming...') : t('تأكيد استلام العهدة النقدية', 'Confirm Cash Custody Receipt')}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          disabled={Boolean(confirmingCashTransferId)}
-                          onClick={() => handleConfirmOwnerCash(tr.id)}
-                          className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          onClick={() => printCashTransferDoc(tr)}
+                          className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
-                          {confirmingCashTransferId === tr.id ? t('جاري التأكيد...', 'Confirming...') : t('تأكيد استلام العهدة النقدية', 'Confirm Cash Custody Receipt')}
+                          <Printer className="w-3 h-3" />
+                          <span>{t('طباعة', 'Print')}</span>
                         </button>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      ),
+                      </div>
+                    ),
                   },
                 ]}
               />
@@ -10778,14 +11721,25 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               />
             </div>
 
-            <button
-              type="submit"
-              data-doc-save-btn="true"
-              disabled={isSubmittingOrder || !ordItems.length}
-              className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black disabled:opacity-50 cursor-pointer"
-            >
-              {isSubmittingOrder ? t('جاري الإرسال...', 'Submitting...') : t('إرسال الطلب للإدارة', 'Submit Order to Admin')}
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <button
+                type="submit"
+                data-doc-save-btn="true"
+                disabled={isSubmittingOrder || !ordItems.length}
+                className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black disabled:opacity-50 cursor-pointer"
+              >
+                {isSubmittingOrder ? t('جاري الإرسال...', 'Submitting...') : t('حفظ وإرسال الطلب', 'Save & Submit Order')}
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingOrder || !ordItems.length}
+                onClick={() => submitRepOrder(true)}
+                className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+              </button>
+            </div>
           </form>
 
           {mySubmittedOrders.length > 0 && (
@@ -10803,6 +11757,32 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   header: t('الحالة', 'Status'),
                   align: 'center',
                   render: (ord) => <span className="font-bold text-[#003589]">{t(REP_ORDER_STATUS_LABELS[ord.status] || ord.status, REP_ORDER_STATUS_LABELS_EN[ord.status] || ord.status)}</span>,
+                },
+                {
+                  key: 'print',
+                  header: t('طباعة', 'Print'),
+                  align: 'center',
+                  sortable: false,
+                  render: (ord) => (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        printRepOrderDoc({
+                          requestNumber: ord.requestNumber,
+                          customerName: ord.shopName || ord.customerName,
+                          date: String(ord.createdAt || '').slice(0, 10),
+                          status: ord.status,
+                          items: ord.items || [],
+                          totalAmount: ord.totalAmount,
+                          notes: ord.notes,
+                        })
+                      }
+                      className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Printer className="w-3 h-3" />
+                      <span>{t('طباعة', 'Print')}</span>
+                    </button>
+                  ),
                 },
               ]}
             />
@@ -11132,6 +12112,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-1">
+                {repReportData && (
+                  <button
+                    type="button"
+                    onClick={exportRepDetailedReportPdf}
+                    className="h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{t('طباعة / PDF', 'Print / PDF')}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={isLoadingRepReport}
@@ -11987,13 +12977,24 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               />
             </label>
 
-            <button
-              type="submit"
-              disabled={isUpdatingDelivery}
-              className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black disabled:opacity-50 cursor-pointer"
-            >
-              {isUpdatingDelivery ? t('جاري التسجيل...', 'Submitting...') : t('اعتماد تسليم الطلب', 'Confirm Order Delivery')}
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <button
+                type="submit"
+                disabled={isUpdatingDelivery}
+                className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black disabled:opacity-50 cursor-pointer"
+              >
+                {isUpdatingDelivery ? t('جاري التسجيل...', 'Submitting...') : t('حفظ تسليم الطلب', 'Save Order Delivery')}
+              </button>
+              <button
+                type="button"
+                disabled={isUpdatingDelivery}
+                onClick={() => submitDeliveredOrder(true)}
+                className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+              </button>
+            </div>
           </form>
         </div>
       )}
@@ -13610,13 +14611,57 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     {sup.phone ? ` · ${sup.phone}` : ''}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSupplierDetail(null)}
-                  className="h-7 px-2 rounded-md text-[11px] bg-slate-100 font-bold text-slate-700 cursor-pointer shrink-0"
-                >
-                  {t('إغلاق', 'Close')}
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {stmt && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportHtmlToPdf({
+                          title: `${t('كشف حساب المورد', 'Supplier Account Statement')} — ${sup.name}`,
+                          docTypeCategory: 'statement',
+                          companyName: data.settings.companyName,
+                          companySubtitle: data.settings.companySubtitle,
+                          address: data.settings.address,
+                          phone1: data.settings.phone1,
+                          phone2: data.settings.phone2,
+                          representativeName: rep?.name || currentUser?.fullName,
+                          representativePhone: rep?.phone,
+                          docNumber: sup.code || sup.id,
+                          dateRangeText: new Date().toISOString().split('T')[0],
+                          meta: [
+                            { label: t('المورد', 'Supplier'), value: sup.name },
+                            ...(sup.phone ? [{ label: t('الهاتف', 'Phone'), value: sup.phone }] : []),
+                          ],
+                          tableHeaders: [t('التاريخ', 'Date'), t('رقم المستند', 'Doc #'), t('العملية', 'Operation'), t('له (علينا)', 'Credit'), t('سداد/مرتجع', 'Debit'), t('الرصيد', 'Balance')],
+                          tableRows: (stmt.entries || []).map((entry) => [
+                            entry.date,
+                            entry.docNumber,
+                            `${t(entry.label)}${entry.description ? ` - ${t(entry.description)}` : ''}`,
+                            Number(entry.credit || 0).toFixed(2),
+                            Number(entry.debit || 0).toFixed(2),
+                            Math.abs(Number(entry.runningBalance || 0)).toFixed(2),
+                          ]),
+                          summaryPairs: [
+                            { label: t('مشترياتك', 'Your Purchases'), value: `${Number(stmt.summary?.totalPurchases || 0).toFixed(2)} ${t(data.settings.currency)}` },
+                            { label: t('سداد/مرتجعك', 'Your Paid/Returns'), value: `${Number(stmt.summary?.totalDebit || 0).toFixed(2)} ${t(data.settings.currency)}` },
+                            { label: dirText, value: `${Math.abs(bal).toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
+                          ],
+                        })
+                      }
+                      className="h-7 px-2 rounded-md text-[11px] bg-[#003589] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Printer className="w-3 h-3" />
+                      <span>{t('طباعة / PDF', 'Print / PDF')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSupplierDetail(null)}
+                    className="h-7 px-2 rounded-md text-[11px] bg-slate-100 font-bold text-slate-700 cursor-pointer shrink-0"
+                  >
+                    {t('إغلاق', 'Close')}
+                  </button>
+                </div>
               </div>
 
               <div className="px-2 py-1 rounded-md bg-[#EEF3FA] border border-[#DCE6F5] text-[#011E58] font-bold text-[10px]">
@@ -13752,13 +14797,55 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     {(stmt?.representative?.vehicleNumber || selectedRepAccount.vehicleNumber) ? ` · ${stmt?.representative?.vehicleNumber || selectedRepAccount.vehicleNumber}` : ''}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedRepAccount(null)}
-                  className="h-7 px-2.5 rounded-md text-[11px] bg-slate-100 dark:bg-[#132544] font-bold text-slate-700 dark:text-[#DCE6F5] cursor-pointer shrink-0"
-                >
-                  {t('إغلاق', 'Close')}
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {stmt && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportHtmlToPdf({
+                          title: `${t('كشف حساب المندوب', 'Representative Account Statement')} — ${stmt.representative?.name || selectedRepAccount.name}`,
+                          docTypeCategory: 'statement',
+                          companyName: data.settings.companyName,
+                          companySubtitle: data.settings.companySubtitle,
+                          address: data.settings.address,
+                          phone1: data.settings.phone1,
+                          phone2: data.settings.phone2,
+                          representativeName: stmt.representative?.name || selectedRepAccount.name,
+                          representativePhone: stmt.representative?.phone || selectedRepAccount.phone,
+                          docNumber: targetRepId,
+                          dateRangeText: new Date().toISOString().split('T')[0],
+                          meta: [{ label: t('المندوب', 'Representative'), value: stmt.representative?.name || selectedRepAccount.name }],
+                          tableHeaders: [t('السند', 'Voucher'), t('التاريخ', 'Date'), t('البيان', 'Description'), t('الجهة', 'Party'), t('عليه', 'Debit'), t('له', 'Credit'), t('الرصيد', 'Balance')],
+                          tableRows: computedMovements.map((m) => [
+                            m.transferNumber,
+                            m.date,
+                            t(m.directionLabel),
+                            m.counterpartyName,
+                            m.debit ? m.debit.toFixed(2) : '0.00',
+                            m.credit ? m.credit.toFixed(2) : '0.00',
+                            Math.abs(Number(m.runningBalance || 0)).toFixed(2),
+                          ]),
+                          summaryPairs: [
+                            { label: t('عليه للشركة', 'Owed By Rep'), value: `${Number(summary?.owedByRep ?? Math.max(0, curBal)).toFixed(2)} ${t(data.settings.currency)}` },
+                            { label: t('له (مستحق له)', 'Owed To Rep'), value: `${Number(summary?.owedToRep ?? Math.max(0, -curBal)).toFixed(2)} ${t(data.settings.currency)}` },
+                            { label: t('الرصيد الحالي', 'Current Balance'), value: `${Math.abs(curBal).toFixed(2)} (${t(statusLabel)})`, highlight: true },
+                          ],
+                        })
+                      }
+                      className="h-7 px-2.5 rounded-md text-[11px] bg-[#003589] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Printer className="w-3 h-3" />
+                      <span>{t('طباعة / PDF', 'Print / PDF')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRepAccount(null)}
+                    className="h-7 px-2.5 rounded-md text-[11px] bg-slate-100 dark:bg-[#132544] font-bold text-slate-700 dark:text-[#DCE6F5] cursor-pointer shrink-0"
+                  >
+                    {t('إغلاق', 'Close')}
+                  </button>
+                </div>
               </div>
 
               {isLoadingRepStatement ? (
@@ -13945,13 +15032,24 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={isSubmittingPurPayment}
-              className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
-            >
-              {isSubmittingPurPayment ? t('جاري التسجيل...', 'Submitting...') : t('تأكيد تسجيل دفعة السداد', 'Confirm Payment')}
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <button
+                type="submit"
+                disabled={isSubmittingPurPayment}
+                className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
+              >
+                {isSubmittingPurPayment ? t('جاري التسجيل...', 'Submitting...') : t('حفظ دفعة السداد', 'Save Payment')}
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingPurPayment}
+                onClick={() => submitPurchasePayment(true)}
+                className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-4 h-4" />
+                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+              </button>
+            </div>
           </form>
         </div>
       )}
