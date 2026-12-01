@@ -3,6 +3,7 @@ import { Wifi, WifiOff, RefreshCw, AlertCircle, Clock, AlertTriangle, ShieldAler
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { usePreferences } from '../../context/PreferencesContext';
+import { canUserAccessSync } from '../../utils/syncPermissions';
 import { SendReceiveView } from '../modules/sync/SendReceiveView';
 import { Modal } from '../common/Modal';
 
@@ -12,7 +13,7 @@ interface OfflineIndicatorProps {
 }
 
 export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'light', onOpenSendReceive }) => {
-  const { isOfflineSession, permissionsMayBeStale, isDatabaseUnavailable } = useAuth();
+  const { currentUser, isOfflineSession, permissionsMayBeStale, isDatabaseUnavailable } = useAuth();
   const {
     networkStatus,
     pendingSyncCount,
@@ -25,9 +26,10 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
 
   const isDark = variant === 'dark';
+  const canSync = canUserAccessSync(currentUser);
 
   const getStatusConfig = () => {
-    if (conflictsCount > 0) {
+    if (canSync && conflictsCount > 0) {
       return {
         icon: AlertTriangle,
         color: isDark
@@ -55,7 +57,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
             : 'text-rose-600 bg-rose-500/10 border-rose-500/20',
           dot: 'bg-rose-400',
           label:
-            pendingSyncCount > 0
+            canSync && pendingSyncCount > 0
               ? t(`عمل محلي دون إنترنت (${pendingSyncCount} معلقة)`, `Offline mode (${pendingSyncCount} pending)`)
               : t('وضع العمل دون إنترنت (محلي)'),
         };
@@ -66,7 +68,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
             ? 'text-blue-100 bg-[#1659C8]/30 border-blue-300/40'
             : 'text-[#003589] bg-[#EEF3FA] border-[#DCE6F5]',
           dot: 'bg-blue-300 animate-ping',
-          label: t('جاري مزامنة البيانات...'),
+          label: canSync ? t('جاري مزامنة البيانات...') : t('جاري تحديث البيانات...'),
         };
       case 'pending':
         return {
@@ -75,7 +77,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
             ? 'text-amber-100 bg-amber-500/25 border-amber-300/40'
             : 'text-amber-600 bg-amber-500/10 border-amber-500/20',
           dot: 'bg-amber-400',
-          label: t(`مزامنة معلقة (${pendingSyncCount})`, `Pending sync (${pendingSyncCount})`),
+          label: canSync ? t(`مزامنة معلقة (${pendingSyncCount})`, `Pending sync (${pendingSyncCount})`) : t('تحديث معلق', 'Pending refresh'),
         };
       case 'error':
       default:
@@ -87,74 +89,93 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
           dot: 'bg-rose-400',
           label: isDatabaseUnavailable
             ? t('قاعدة البيانات غير متاحة مؤقتًا')
-            : t('تعذر المزامنة والإرسال والاستلام'),
+            : canSync
+            ? t('تعذر المزامنة والإرسال والاستلام')
+            : t('تعذر الاتصال المؤقت بالسيرفر'),
         };
     }
   };
 
   const config = getStatusConfig();
   const IconComponent = config.icon;
-  const totalBadge = pendingSyncCount + conflictsCount;
+  const totalBadge = canSync ? pendingSyncCount + conflictsCount : 0;
 
   return (
     <>
       <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => (onOpenSendReceive ? onOpenSendReceive() : setIsSyncModalOpen(true))}
-          title={`${t('الإرسال والاستلام', 'Send & Receive')}: ${config.label}${lastError ? ` | ${t(lastError)}` : ''} | ${t('آخر فحص', 'Last check')}: ${lastSyncTime}${
-            hasTentativeLocalBalances ? ` | ${t('توجد عمليات غير متزامنة (أرصدة محلية مبدئية)', 'Unsynced operations (tentative local balances)')}` : ''
-          }`}
-          className={`flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-bold ${config.color} transition-all cursor-pointer hover:opacity-90 whitespace-nowrap`}
-        >
-          <span className="relative flex h-2 w-2 shrink-0">
-            <span className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${config.dot}`}></span>
-            <span className={`relative inline-flex rounded-full h-2 w-2 ${config.dot}`}></span>
-          </span>
-          <IconComponent className={`w-3.5 h-3.5 shrink-0 ${networkStatus === 'synchronizing' ? 'animate-spin' : ''}`} />
-          <span className="hidden 2xl:inline">{config.label}</span>
-          {totalBadge > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-slate-900 dark:bg-[#1659C8] text-white text-[10px] font-mono">
-              {totalBadge}
-            </span>
-          )}
-        </button>
-
-        {!isDatabaseUnavailable && (isOfflineSession || permissionsMayBeStale) && (
+        {canSync ? (
           <button
             type="button"
             onClick={() => (onOpenSendReceive ? onOpenSendReceive() : setIsSyncModalOpen(true))}
+            title={`${t('الإرسال والاستلام', 'Send & Receive')}: ${config.label}${lastError ? ` | ${t(lastError)}` : ''} | ${t('آخر فحص', 'Last check')}: ${lastSyncTime}${
+              hasTentativeLocalBalances ? ` | ${t('توجد عمليات غير متزامنة (أرصدة محلية مبدئية)', 'Unsynced operations (tentative local balances)')}` : ''
+            }`}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-bold ${config.color} transition-all cursor-pointer hover:opacity-90 whitespace-nowrap`}
+          >
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${config.dot}`}></span>
+              <span className={`relative inline-flex rounded-full h-2 w-2 ${config.dot}`}></span>
+            </span>
+            <IconComponent className={`w-3.5 h-3.5 shrink-0 ${networkStatus === 'synchronizing' ? 'animate-spin' : ''}`} />
+            <span className="hidden 2xl:inline">{config.label}</span>
+            {totalBadge > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-slate-900 dark:bg-[#1659C8] text-white text-[10px] font-mono">
+                {totalBadge}
+              </span>
+            )}
+          </button>
+        ) : (
+          <div
+            title={`${config.label}${lastError ? ` | ${t(lastError)}` : ''} | ${t('آخر فحص', 'Last check')}: ${lastSyncTime}`}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-bold ${config.color} whitespace-nowrap`}
+          >
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${config.dot}`}></span>
+              <span className={`relative inline-flex rounded-full h-2 w-2 ${config.dot}`}></span>
+            </span>
+            <IconComponent className={`w-3.5 h-3.5 shrink-0 ${networkStatus === 'synchronizing' ? 'animate-spin' : ''}`} />
+            <span className="hidden 2xl:inline">{config.label}</span>
+          </div>
+        )}
+
+        {!isDatabaseUnavailable && (isOfflineSession || permissionsMayBeStale) && (
+          <div
             title={t('جلسة محلية موثقة — الصلاحيات المطبقة من آخر تحقق وقد تتحدث عند الاتصال', 'Verified offline session — permissions are from last online check and may update on reconnect')}
-            className="hidden xl:flex items-center gap-1 px-2 py-1 rounded-md bg-amber-400/20 border border-amber-300/40 text-amber-100 text-[10px] font-bold cursor-pointer whitespace-nowrap"
+            className="hidden xl:flex items-center gap-1 px-2 py-1 rounded-md bg-amber-400/20 border border-amber-300/40 text-amber-100 text-[10px] font-bold whitespace-nowrap"
           >
             <ShieldAlert className="w-3 h-3 shrink-0" />
             <span>{t('صلاحيات محلية')}</span>
-          </button>
+          </div>
         )}
 
-        <button
-          type="button"
-          onClick={() => (onOpenSendReceive ? onOpenSendReceive() : setIsSyncModalOpen(true))}
-          title={t('فتح الإرسال والاستلام اليدوي', 'Open Manual Send & Receive')}
-          aria-label={t('الإرسال والاستلام', 'Send & Receive')}
-          className={`min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md transition-colors cursor-pointer ${
-            isDark
-              ? 'bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white'
-              : 'p-1.5 text-slate-500 hover:text-blue-600 hover:bg-slate-100'
-          }`}
-        >
-          <RefreshCw className={`w-4 h-4 ${networkStatus === 'synchronizing' ? 'animate-spin' : ''}`} />
-        </button>
+        {canSync && (
+          <button
+            type="button"
+            onClick={() => (onOpenSendReceive ? onOpenSendReceive() : setIsSyncModalOpen(true))}
+            title={t('فتح الإرسال والاستلام اليدوي', 'Open Manual Send & Receive')}
+            aria-label={t('الإرسال والاستلام', 'Send & Receive')}
+            className={`min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+              isDark
+                ? 'bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white'
+                : 'p-1.5 text-slate-500 hover:text-blue-600 hover:bg-slate-100'
+            }`}
+          >
+            <RefreshCw className={`w-4 h-4 ${networkStatus === 'synchronizing' ? 'animate-spin' : ''}`} />
+          </button>
+        )}
       </div>
 
-      <Modal
-        isOpen={isSyncModalOpen}
-        onClose={() => setIsSyncModalOpen(false)}
-        title={t('الإرسال والاستلام', 'Send & Receive')}
-        maxWidth="4xl"
-      >
-        <SendReceiveView onBack={() => setIsSyncModalOpen(false)} />
-      </Modal>
+      {canSync && (
+        <Modal
+          isOpen={isSyncModalOpen}
+          onClose={() => setIsSyncModalOpen(false)}
+          title={t('الإرسال والاستلام', 'Send & Receive')}
+          maxWidth="4xl"
+        >
+          <SendReceiveView onBack={() => setIsSyncModalOpen(false)} />
+        </Modal>
+      )}
     </>
   );
 };
+

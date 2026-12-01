@@ -30,6 +30,8 @@ import { NavItemKey } from './Sidebar';
 import { MobileNotificationItem, UserPermissions } from '../../types';
 import { MobileNotificationsSheet } from '../modules/mobile/MobileNotificationsSheet';
 import { MobileServerModal } from '../modules/mobile/MobileServerModal';
+import { CloudSyncButton } from '../common/CloudSyncButton';
+import { canUserAccessSync } from '../../utils/syncPermissions';
 
 interface HeaderProps {
   currentPage: NavItemKey;
@@ -85,6 +87,7 @@ export const Header: React.FC<HeaderProps> = ({
     if (Array.isArray(perm)) return perm.some((p) => hasPermission(p));
     return hasPermission(perm);
   };
+  const canSync = canUserAccessSync(currentUser);
 
   // Permanent 7 Quick Shortcuts inside Top Blue Bar (RBAC-gated)
   const quickBarShortcuts: Array<{
@@ -177,7 +180,11 @@ export const Header: React.FC<HeaderProps> = ({
       'refresh-sync',
     ];
     if (item.targetTab && allowedTargets.includes(item.targetTab as NavItemKey)) {
-      onNavigate(item.targetTab as NavItemKey);
+      if (item.targetTab === 'refresh-sync' && !canSync) {
+        onNavigate('dashboard');
+      } else {
+        onNavigate(item.targetTab as NavItemKey);
+      }
     } else {
       onNavigate('dashboard');
     }
@@ -245,9 +252,16 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
 
-            {/* Utility Controls: Alerts, Status, Notifications, Server, Language, Theme, Fullscreen, Logout */}
+            {/* Utility Controls: Alerts, Status, Cloud Sync, Notifications, Server, Language, Theme, Fullscreen, Logout */}
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-              <OfflineIndicator variant="dark" onOpenSendReceive={() => onNavigate('refresh-sync')} />
+              <OfflineIndicator variant="dark" onOpenSendReceive={canSync ? () => onNavigate('refresh-sync') : undefined} />
+
+              {canSync && (
+                <CloudSyncButton
+                  variant="header-dark"
+                  onOpenSendReceive={() => onNavigate('refresh-sync')}
+                />
+              )}
 
               {pendingOrdersCount > 0 && canPerm('canManageSales') && (
                 <button
@@ -267,7 +281,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               )}
 
-              {pendingSendReceiveCount > 0 && canPerm(['canManageReps', 'canManageTransfers', 'canManageSales', 'canManageAccounts', 'canApprove']) && (
+              {canSync && pendingSendReceiveCount > 0 && canPerm(['canManageReps', 'canManageTransfers', 'canManageSales', 'canManageAccounts', 'canApprove']) && (
                 <button
                   type="button"
                   onClick={() => (onNavigateToTransfers ? onNavigateToTransfers() : onNavigate('refresh-sync'))}

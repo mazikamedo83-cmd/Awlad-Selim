@@ -27,6 +27,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { usePreferences } from '../../context/PreferencesContext';
 import { CashOperationType } from '../../types';
+import { canUserAccessSync } from '../../utils/syncPermissions';
 
 export type NavItemKey =
   | 'dashboard'
@@ -370,10 +371,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return hasPermission(perm as any);
   };
 
+  const canSync = canUserAccessSync(currentUser);
   const filteredSections = navSections
     .map((section) => {
       const sectionAllowed = checkPerm(section.permission);
       const allowedItems = section.items.filter((item) => {
+        if (item.key === 'refresh-sync' && !canSync) return false;
         if (item.allowAllStaff) return true;
         if (item.permission) return checkPerm(item.permission);
         return sectionAllowed;

@@ -62,6 +62,7 @@ import { SearchableTaxonomySelect } from '../../common/SearchableTaxonomySelect'
 import { CustomerLastPricesBar } from '../../common/CustomerLastPricesBar';
 import { formatCustomerPriceHistoryForDisplay } from '../../../utils/customerPriceHistory';
 import { handleDocumentKeyDown } from '../../../utils/keyboardForm';
+import { canUserAccessSync } from '../../../utils/syncPermissions';
 
 const roundQty3 = (val: number): number => Math.round((Number(val || 0) + Number.EPSILON) * 1000) / 1000;
 import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../common/CustomerLocationPickerModal';
@@ -349,6 +350,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const canDeleteCustomer = isAdmin || hasPermission('canDelete');
   const canViewCustomerAggregateTotals =
     !isRepRoleAccount && (isAdmin || hasPermission('canManageAccounts') || hasPermission('canViewReports'));
+  const canSync = canUserAccessSync(currentUser);
 
   const rep =
     representativeProfile ||
@@ -5022,7 +5024,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       key: 'refresh',
       label: t('إرسال واستلام', 'Send & Receive'),
       iconNode: <RefreshCloudIcon className="w-11 h-11" />,
-      allowed: true,
+      allowed: canSync,
       tone: 'bg-white text-slate-900 border-blue-200 hover:border-blue-400',
       badgeCount: data.pendingSendReceiveCount || data.pendingSyncCount,
     },
@@ -5674,7 +5676,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               { key: 'purchase-returns-list' as RepTabKey, label: isRepRoleAccount ? t('طلبات ومرتجعات الشراء', 'Purchase Returns & Requests') : t('مرتجع الشراء', 'Purchase Returns'), Icon: PurchaseReturnIcon, allowed: canCreatePurchase },
               { key: 'orders' as RepTabKey, label: t('الطلبات والتسليمات', 'Orders & Deliveries'), Icon: OrdersClipboardIcon, allowed: canSales },
               { key: 'new-quote' as RepTabKey, label: t('عروض الأسعار', 'Price Quotes'), Icon: PriceQuoteIcon, allowed: canSales },
-              { key: 'refresh' as RepTabKey, label: t('إرسال واستلام', 'Send & Receive'), Icon: RefreshCloudIcon, allowed: true },
+              { key: 'refresh' as RepTabKey, label: t('إرسال واستلام', 'Send & Receive'), Icon: RefreshCloudIcon, allowed: canSync },
             ].map((item) => {
               const ItemIcon = item.Icon;
               return (
@@ -5778,15 +5780,17 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   className="w-4 h-4 accent-[#003589] dark:accent-[#3B82F6] cursor-pointer"
                 />
               </label>
-              <label className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] cursor-pointer">
-                <span className="font-bold text-[11px] text-slate-700 dark:text-[#DCE6F5]">{t('تنبيهات الإرسال والاستلام والترحيل', 'Send, Receive & Posting Alerts')}</span>
-                <input
-                  type="checkbox"
-                  checked={repNotifPrefs.dispatchAlerts}
-                  onChange={() => toggleRepNotifPref('dispatchAlerts')}
-                  className="w-4 h-4 accent-[#003589] dark:accent-[#3B82F6] cursor-pointer"
-                />
-              </label>
+              {canSync && (
+                <label className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] cursor-pointer">
+                  <span className="font-bold text-[11px] text-slate-700 dark:text-[#DCE6F5]">{t('تنبيهات الإرسال والاستلام والترحيل', 'Send, Receive & Posting Alerts')}</span>
+                  <input
+                    type="checkbox"
+                    checked={repNotifPrefs.dispatchAlerts}
+                    onChange={() => toggleRepNotifPref('dispatchAlerts')}
+                    className="w-4 h-4 accent-[#003589] dark:accent-[#3B82F6] cursor-pointer"
+                  />
+                </label>
+              )}
               <label className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] cursor-pointer">
                 <span className="font-bold text-[11px] text-slate-700 dark:text-[#DCE6F5]">{t('تنبيهات الطلبات والموافقات الفورية', 'Instant Order & Approval Alerts')}</span>
                 <input
@@ -5934,7 +5938,23 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       )}
 
       {/* ==================== MOBILE SEND & RECEIVE SCREEN ==================== */}
-      {activeTab === 'refresh' && <SendReceiveView onBack={() => onTabChange('home')} />}
+      {activeTab === 'refresh' &&
+        (canSync ? (
+          <SendReceiveView onBack={() => onTabChange('home')} />
+        ) : (
+          <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-red-200 dark:border-red-500/35 p-4 text-center space-y-2">
+            <p className="text-xs font-black text-red-700 dark:text-red-300">
+              {t('غير مصرح لك بالوصول إلى شاشة الإرسال والاستلام.', 'You are not authorized to access Send & Receive.')}
+            </p>
+            <button
+              type="button"
+              onClick={() => onTabChange('home')}
+              className="h-8 px-4 rounded-md bg-[#003589] text-white text-xs font-bold cursor-pointer"
+            >
+              {t('العودة للرئيسية', 'Back to Home')}
+            </button>
+          </div>
+        ))}
 
       {/* ==================== ALLOWED CUSTOMERS LIST (Compact Actions, Collapsible KPI Strip & Table) ==================== */}
       {activeTab === 'customers' && (

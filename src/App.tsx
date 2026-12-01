@@ -57,6 +57,7 @@ import {
 } from './services/api';
 import { claimPairingInvitation, discoverServerCandidates, parsePairingInput } from './services/discovery';
 import { logDiagnostic } from './services/diagnostics';
+import { canUserAccessSync } from './utils/syncPermissions';
 
 const PAGE_PERMISSIONS: Partial<Record<NavItemKey, keyof UserPermissions | Array<keyof UserPermissions>>> = {
   'customer-orders': 'canManageSales',
@@ -93,7 +94,7 @@ const PAGE_PERMISSIONS: Partial<Record<NavItemKey, keyof UserPermissions | Array
   'installments': 'canManageAccounts',
   'reps': 'canManageReps',
   'rep-transfers': 'canManageTransfers',
-  'refresh-sync': ['canManageReps', 'canManageTransfers', 'canManageSales', 'canManageAccounts', 'canApprove'],
+  'refresh-sync': ['canManageReps', 'canManageTransfers', 'canManageSales', 'canManageAccounts', 'canApprove', 'canSend', 'canReceive'],
   'employees': 'canManageEmployees',
   'reports': 'canViewReports',
   'users': 'canManageUsers',
@@ -442,9 +443,10 @@ const MainAppContent: React.FC = () => {
 
   const requiredPerm = PAGE_PERMISSIONS[currentPage];
   const isPageAllowed =
-    !requiredPerm ||
-    currentUser?.role === 'admin' ||
-    (Array.isArray(requiredPerm) ? requiredPerm.some((p) => hasPermission(p)) : hasPermission(requiredPerm));
+    (currentPage !== 'refresh-sync' || canUserAccessSync(currentUser)) &&
+    (!requiredPerm ||
+      currentUser?.role === 'admin' ||
+      (Array.isArray(requiredPerm) ? requiredPerm.some((p) => hasPermission(p)) : hasPermission(requiredPerm)));
 
   const renderActivePage = () => {
     if (!isPageAllowed) {

@@ -54,6 +54,7 @@ import {
   executeManualReceiveConfirm,
   executeManualReceivePreview,
   executeManualSendSync,
+  fetchReceivePreviewApi,
   getSendReceiveHistory,
   getStoredUserSyncState,
   getSyncRefreshStats,
@@ -63,6 +64,11 @@ import {
   SyncProgressUpdate,
   SyncRefreshSummary,
 } from '../services/syncEngine';
+import {
+  canUserAccessSync,
+  canUserReceiveSync,
+  canUserSendSync,
+} from '../utils/syncPermissions';
 import { formatLocaleTime, tr } from '../i18n/translator';
 import {
   Product,
@@ -131,6 +137,7 @@ import {
   SupplierPriceHistoryEntry,
   RepCustodyReturnRequest,
   SendReceiveActivityLogResponse,
+  CloudSyncResult,
 } from '../types';
 import { useAuth } from './AuthContext';
 
@@ -246,6 +253,13 @@ export interface DataContextType extends DatabaseState {
   importBackup: (fileContent: string) => Promise<{ success: boolean; error?: string }>;
   resetSystemToFresh: () => Promise<void>;
   refreshData: () => Promise<void>;
+  isRefreshing: boolean;
+  lastRefreshError: string | null;
+  refreshScreenData: () => Promise<{ ok: boolean; error?: string }>;
+  isCloudSyncing: boolean;
+  lastCloudSyncResult: CloudSyncResult | null;
+  cloudSyncLogs: SendReceiveHistoryEntry[];
+  triggerCloudSync: () => Promise<CloudSyncResult>;
 
   // Products & Inventory
   addProduct: (product: Omit<Product, 'id' | 'createdAt'>) => Promise<Product>;
@@ -1928,6 +1942,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [data.settings]);
   const [receiveProgressPercent, setReceiveProgressPercent] = useState<number>(0);
   const [receiveProgressStage, setReceiveProgressStage] = useState<string>('');
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [lastRefreshError, setLastRefreshError] = useState<string | null>(null);
+  const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
+  const [lastCloudSyncResult, setLastCloudSyncResult] = useState<CloudSyncResult | null>(null);
   const [publishedStorefront, setPublishedStorefront] = useState<StorefrontConfig>(DEFAULT_STOREFRONT_CONFIG);
   const [storefrontDraft, setStorefrontDraft] = useState<StorefrontConfig | null>(null);
   const [storefrontPublishedAdmin, setStorefrontPublishedAdmin] = useState<StorefrontConfig | null>(null);
@@ -1949,6 +1967,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }>({});
   const isDbUnavailableRef = useRef<boolean>(false);
   const isSyncingRef = useRef<boolean>(false);
+  const refreshPromiseRef = useRef<Promise<{ ok: boolean; error?: string }> | null>(null);
+  const cloudSyncPromiseRef = useRef<Promise<CloudSyncResult> | null>(null);
   const loadRoleScopedDataRef = useRef<(() => Promise<void>) | null>(null);
 
   // Full manual control mode: mandatory countdown & background auto-sync are permanently disabled
@@ -2241,62 +2261,92 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [handleServerAuthRevoked]
   );
 
-  // Read-only initial/CRUD workspace loader (NEVER calls /api/sync/pull or modifies sync timestamps)
-  const loadRoleScopedData = useCallback(async () => {
+  // Read-only initial/CRUD & Pull-to-Refresh screen data loader
+  // Strictly NEVER invokes Send/Receive-Confirm or executes financial/custody transfers.
+  // Deduplicated with single-flight promise lock so rapid pulls never overlap.
+  const refreshScreenData = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     if (!isAuthenticated || !currentUser) {
       setIsInitialLoaded(true);
-      return;
+      return { ok: true };
+    }
+    if (refreshPromiseRef.current) {
+      return refreshPromiseRef.current;
     }
 
-    try {
-      if (currentUser.role === 'customer') {
-        const outcome = await runSyncCycle({ userId: currentUser.id, forceAll: false, mode: 'receive_only', silent: true });
-        await refreshQueueAndConflictsFromLocal(currentUser.id);
-        if (outcome.authRevoked) {
-          await handleServerAuthRevoked(outcome.revokeReason);
-          return;
-        }
-        setIsServerReachable(outcome.serverReachable);
-        if (outcome.serverReachable && outcome.ok && outcome.pullData) {
-          await applyServerPullPayload(outcome.pullData, currentUser);
-          setNetworkStatus(outcome.conflictCount > 0 || outcome.failedCount > 0 ? 'pending' : 'connected');
-          setLastError(null);
-        } else {
+    const job = (async (): Promise<{ ok: boolean; error?: string }> => {
+      setIsRefreshing(true);
+      try {
+        if (currentUser.role === 'customer') {
+          const outcome = await runSyncCycle({ userId: currentUser.id, forceAll: false, mode: 'receive_only', silent: true });
+          await refreshQueueAndConflictsFromLocal(currentUser.id);
+          if (outcome.authRevoked) {
+            await handleServerAuthRevoked(outcome.revokeReason);
+            return { ok: false, error: outcome.revokeReason };
+          }
+          setIsServerReachable(outcome.serverReachable);
+          if (outcome.serverReachable && outcome.ok && outcome.pullData) {
+            await applyServerPullPayload(outcome.pullData, currentUser);
+            setNetworkStatus(outcome.conflictCount > 0 || outcome.failedCount > 0 ? 'pending' : 'connected');
+            setLastError(null);
+            setLastRefreshError(null);
+            return { ok: true };
+          }
+          const errMsg = outcome.error
+            ? tr(outcome.error)
+            : tr('تعذر تحديث بيانات الشاشة — بقيت بياناتك المحلية محفوظة', 'Could not refresh screen data — your local data remains saved');
           setNetworkStatus(outcome.serverReachable ? 'error' : 'disconnected');
-          if (outcome.error) setLastError(outcome.error);
+          setLastError(errMsg);
+          setLastRefreshError(errMsg);
+          return { ok: false, error: errMsg };
         }
-        return;
-      }
 
-      const bootRes = await apiRequest<{ ok: boolean; data: any }>('/api/admin/bootstrap');
-      if (bootRes?.data) {
-        const payload = {
-          scope: currentUser.role === 'representative' ? 'representative' : 'staff',
-          serverTime: new Date().toISOString(),
-          user: currentUser,
-          ...bootRes.data,
-        };
-        await applyServerPullPayload(payload, currentUser);
-        setIsServerReachable(true);
-        const q = await localDb.listSyncQueue(currentUser.id);
-        const hasPending = q.some((item) => item.status !== 'synced');
-        setNetworkStatus(hasPending ? 'pending' : 'connected');
-        setLastError(null);
+        const bootRes = await apiRequest<{ ok: boolean; data: any }>('/api/admin/bootstrap');
+        if (bootRes?.data) {
+          const payload = {
+            scope: currentUser.role === 'representative' ? 'representative' : 'staff',
+            serverTime: new Date().toISOString(),
+            user: currentUser,
+            ...bootRes.data,
+          };
+          await applyServerPullPayload(payload, currentUser);
+          setIsServerReachable(true);
+          const q = await localDb.listSyncQueue(currentUser.id);
+          const hasPending = q.some((item) => item.status !== 'synced');
+          setNetworkStatus(hasPending ? 'pending' : 'connected');
+          setLastError(null);
+          setLastRefreshError(null);
+          return { ok: true };
+        }
+        return { ok: true };
+      } catch (err: any) {
+        const code = String(err?.code || '');
+        if (err?.status === 401 || code === 'SESSION_REVOKED' || code === 'INVALID_TOKEN' || code === 'DEVICE_REVOKED') {
+          await handleServerAuthRevoked(err?.message);
+          return { ok: false, error: err?.message };
+        }
+        const networkDown = isNetworkFailure(err);
+        const errMsg = err?.message
+          ? tr(err.message)
+          : tr('تعذر تحديث البيانات حالياً — يرجى إعادة المحاولة', 'Could not refresh data right now — please retry');
+        setIsServerReachable(!networkDown);
+        setNetworkStatus(networkDown ? 'disconnected' : 'error');
+        setLastError(errMsg);
+        setLastRefreshError(errMsg);
+        return { ok: false, error: errMsg };
+      } finally {
+        setIsRefreshing(false);
+        setIsInitialLoaded(true);
+        refreshPromiseRef.current = null;
       }
-    } catch (err: any) {
-      const code = String(err?.code || '');
-      if (err?.status === 401 || code === 'SESSION_REVOKED' || code === 'INVALID_TOKEN' || code === 'DEVICE_REVOKED') {
-        await handleServerAuthRevoked(err?.message);
-        return;
-      }
-      const networkDown = isNetworkFailure(err);
-      setIsServerReachable(!networkDown);
-      setNetworkStatus(networkDown ? 'disconnected' : 'error');
-      setLastError(err?.message ? tr(err.message) : tr('تعذر تحميل بيانات العمل حالياً', 'Could not load workspace data right now'));
-    } finally {
-      setIsInitialLoaded(true);
-    }
+    })();
+
+    refreshPromiseRef.current = job;
+    return job;
   }, [isAuthenticated, currentUser, applyServerPullPayload, refreshQueueAndConflictsFromLocal, handleServerAuthRevoked]);
+
+  const loadRoleScopedData = useCallback(async () => {
+    await refreshScreenData();
+  }, [refreshScreenData]);
 
   loadRoleScopedDataRef.current = loadRoleScopedData;
 
@@ -2326,6 +2376,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setLastSendSummary(null);
         setLastReceiveSummary(null);
         setSendReceiveHistory([]);
+        setLastCloudSyncResult(null);
+        setLastRefreshError(null);
         setLastServerSyncAt(null);
         setIsUsingOfflineCache(false);
         setLastCacheTimestamp(null);
@@ -2351,6 +2403,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSyncDispatchBatches([]);
         setDispatchRecipients([]);
         setServerSyncState({ ...EMPTY_USER_SYNC_STATE });
+        setLastCloudSyncResult(null);
+        setLastRefreshError(null);
         setLastServerSyncAt(null);
         setIsUsingOfflineCache(false);
         setLastCacheTimestamp(null);
@@ -2843,6 +2897,306 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       handleServerAuthRevoked,
     ]
   );
+
+  // Authorized Manual Cloud Sync (Single-Flight Mutex + Idempotency Key Push + Non-Auto-Mutating Read Pull + Sync Log)
+  // NEVER available to customers or unauthorized accounts. Preserves all local queued data if offline/interrupted.
+  const triggerCloudSync = useCallback(async (): Promise<CloudSyncResult> => {
+    const nowIso = new Date().toISOString();
+    if (!isAuthenticated || !currentUser || !canUserAccessSync(currentUser)) {
+      return {
+        ok: false,
+        status: 'failed',
+        unauthorized: true,
+        sentCount: 0,
+        deduplicatedCount: 0,
+        receivedRecordsCount: 0,
+        pendingRemainingCount: 0,
+        pendingActionableCount: 0,
+        failedCount: 0,
+        conflictCount: 0,
+        durationMs: 0,
+        timestamp: nowIso,
+        message: tr('غير مصرح لك بتنفيذ المزامنة السحابية', 'You are not authorized to run cloud sync'),
+        error: tr('غير مصرح', 'Unauthorized'),
+      };
+    }
+
+    if (cloudSyncPromiseRef.current) {
+      const ongoing = await cloudSyncPromiseRef.current;
+      return { ...ongoing, alreadyInProgress: true };
+    }
+    if (isSyncingRef.current) {
+      return {
+        ok: false,
+        status: 'failed',
+        alreadyInProgress: true,
+        sentCount: 0,
+        deduplicatedCount: 0,
+        receivedRecordsCount: 0,
+        pendingRemainingCount: syncQueue.filter((q) => q.status !== 'synced').length,
+        pendingActionableCount: 0,
+        failedCount: 0,
+        conflictCount: 0,
+        durationMs: 0,
+        timestamp: nowIso,
+        message: tr('توجد عملية مزامنة قيد التنفيذ حالياً', 'A sync operation is already in progress'),
+      };
+    }
+
+    const job = (async (): Promise<CloudSyncResult> => {
+      const startedPerf = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+      const startedAt = new Date().toISOString();
+      isSyncingRef.current = true;
+      setIsSyncing(true);
+      setIsCloudSyncing(true);
+      setNetworkStatus('synchronizing');
+
+      const userId = currentUser.id;
+      let sentCount = 0;
+      let deduplicatedCount = 0;
+      let failedCount = 0;
+      let conflictCount = 0;
+      let receivedRecordsCount = 0;
+      let pendingActionableCount = 0;
+      let errorMsg: string | undefined;
+      let offlineSaved = false;
+
+      try {
+        const preQueue = await localDb.listSyncQueue(userId);
+        const unsyncedBefore = preQueue.filter((q) => q.status !== 'synced');
+
+        // Fail fast cleanly if browser/device reports offline — ZERO local data loss
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          offlineSaved = true;
+          errorMsg = tr(
+            'لا يوجد اتصال بالإنترنت — تم الاحتفاظ بالبيانات والعمليات المحلية لإرسالها عند عودة الاتصال.',
+            'Device is offline — local data and queued operations have been safely preserved.'
+          );
+          const durationMs = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedPerf));
+          const finishedAt = new Date().toISOString();
+          setIsServerReachable(false);
+          setIsUsingOfflineCache(true);
+          setNetworkStatus('disconnected');
+          setLastError(errorMsg);
+          await localDb.appendSendReceiveHistory(userId, {
+            id: `CSY-${Date.now().toString(36).toUpperCase()}`,
+            userId,
+            type: 'cloud_sync',
+            status: 'failed',
+            startedAt,
+            finishedAt,
+            durationMs,
+            count: 0,
+            sentCount: 0,
+            receivedCount: 0,
+            pendingRemainingCount: unsyncedBefore.length,
+            failedCount: unsyncedBefore.length,
+            offlineSaved: true,
+            error: errorMsg,
+            detailsSummary: errorMsg,
+          });
+          await refreshSyncStatsFromLocal();
+          const offlineResult: CloudSyncResult = {
+            ok: false,
+            status: 'offline',
+            sentCount: 0,
+            deduplicatedCount: 0,
+            receivedRecordsCount: 0,
+            pendingRemainingCount: unsyncedBefore.length,
+            pendingActionableCount: 0,
+            failedCount: unsyncedBefore.length,
+            conflictCount: 0,
+            durationMs,
+            timestamp: finishedAt,
+            message: errorMsg,
+            error: errorMsg,
+          };
+          setLastCloudSyncResult(offlineResult);
+          return offlineResult;
+        }
+
+        // 1. Push any pending offline operations idempotently using their preserved operationId keys
+        let serverReachable = true;
+        if (canUserSendSync(currentUser) && unsyncedBefore.length > 0) {
+          const sendRes = await executeManualSendSync({
+            userId,
+            operationIds: unsyncedBefore.map((op) => op.operationId),
+          });
+          if (sendRes.authRevoked) {
+            await handleServerAuthRevoked(sendRes.revokeReason);
+            const revMsg = sendRes.revokeReason || tr('انتهت صلاحية الجلسة', 'Session revoked');
+            return {
+              ok: false,
+              status: 'failed',
+              sentCount: 0,
+              deduplicatedCount: 0,
+              receivedRecordsCount: 0,
+              pendingRemainingCount: unsyncedBefore.length,
+              pendingActionableCount: 0,
+              failedCount: unsyncedBefore.length,
+              conflictCount: 0,
+              durationMs: sendRes.durationMs,
+              timestamp: new Date().toISOString(),
+              message: revMsg,
+              error: revMsg,
+            };
+          }
+          serverReachable = sendRes.serverReachable;
+          sentCount = sendRes.sentCount;
+          deduplicatedCount = sendRes.deduplicatedCount;
+          failedCount = sendRes.failedCount;
+          conflictCount = sendRes.conflictCount;
+          if (sendRes.sentCount > 0) {
+            await commitSyncedOpsToLocalSnapshot(userId, unsyncedBefore);
+          }
+          if (!sendRes.ok && sendRes.error) {
+            errorMsg = tr(sendRes.error);
+          }
+          if (!sendRes.serverReachable) {
+            offlineSaved = true;
+          }
+        }
+
+        // 2. Refresh read-only server snapshot + preview count (NEVER auto-confirms custody or cash transfers)
+        if (serverReachable && canUserReceiveSync(currentUser)) {
+          try {
+            const [bootRes, previewRes] = await Promise.all([
+              apiRequest<{ ok: boolean; data: any }>('/api/admin/bootstrap'),
+              fetchReceivePreviewApi().catch(() => null),
+            ]);
+            if (bootRes?.data) {
+              const payload = {
+                scope: currentUser.role === 'representative' ? 'representative' : 'staff',
+                serverTime: new Date().toISOString(),
+                user: currentUser,
+                ...bootRes.data,
+              };
+              await applyServerPullPayload(payload, currentUser);
+              receivedRecordsCount =
+                (Array.isArray(bootRes.data.products) ? bootRes.data.products.length : 0) +
+                (Array.isArray(bootRes.data.customers) ? bootRes.data.customers.length : 0) +
+                (Array.isArray(bootRes.data.invoices) ? bootRes.data.invoices.length : 0);
+            }
+            if (previewRes) {
+              pendingActionableCount = Number(previewRes.actionableCount || 0);
+              if (previewRes.syncState) {
+                setServerSyncState({ ...EMPTY_USER_SYNC_STATE, ...previewRes.syncState });
+                await saveStoredUserSyncState(userId, previewRes.syncState).catch(() => {});
+              }
+            }
+          } catch (pullErr: any) {
+            const down = isNetworkFailure(pullErr);
+            if (down) {
+              serverReachable = false;
+              offlineSaved = true;
+            }
+            if (!errorMsg) {
+              errorMsg = pullErr?.message
+                ? tr(pullErr.message)
+                : tr('تعذر جلب أحدث البيانات — بقيت بياناتك المحلية محفوظة', 'Could not pull latest data — local data preserved');
+            }
+          }
+        }
+
+        await refreshQueueAndConflictsFromLocal(userId);
+        const postQueue = await localDb.listSyncQueue(userId);
+        const pendingRemainingCount = postQueue.filter((q) => q.status !== 'synced').length;
+        const durationMs = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedPerf));
+        const finishedAt = new Date().toISOString();
+
+        const isAllOk = serverReachable && failedCount === 0 && conflictCount === 0 && !errorMsg;
+        const resultStatus: CloudSyncResult['status'] = !serverReachable
+          ? 'offline'
+          : isAllOk
+          ? 'success'
+          : sentCount > 0 || receivedRecordsCount > 0
+          ? 'partial'
+          : 'failed';
+
+        const summaryMsg =
+          resultStatus === 'offline'
+            ? errorMsg || tr('انقطع الاتصال — تم حفظ العمليات محلياً دون فقد بيانات', 'Connection unavailable — local operations safely kept')
+            : resultStatus === 'success'
+            ? pendingActionableCount > 0
+              ? tr(
+                  `تمت المزامنة (إرسال ${sentCount} · تحديث ${receivedRecordsCount}) — يوجد ${pendingActionableCount} تحويل/عهدة بانتظار تأكيدك اليدوي`,
+                  `Synced (sent ${sentCount} · refreshed ${receivedRecordsCount}) — ${pendingActionableCount} transfer(s) awaiting manual confirmation`
+                )
+              : tr(
+                  `تمت المزامنة السحابية بنجاح (إرسال ${sentCount} · تحديث ${receivedRecordsCount})`,
+                  `Cloud sync completed (sent ${sentCount} · refreshed ${receivedRecordsCount})`
+                )
+            : errorMsg || tr('اكتملت المزامنة مع وجود عناصر تتطلب مراجعة', 'Sync completed with items needing review');
+
+        setIsServerReachable(serverReachable);
+        if (!serverReachable) {
+          setIsUsingOfflineCache(true);
+          setNetworkStatus('disconnected');
+        } else {
+          setNetworkStatus(pendingRemainingCount > 0 || conflictCount > 0 ? 'pending' : isAllOk ? 'connected' : 'error');
+        }
+        if (!isAllOk && errorMsg) setLastError(errorMsg);
+        else setLastError(null);
+
+        await localDb.appendSendReceiveHistory(userId, {
+          id: `CSY-${Date.now().toString(36).toUpperCase()}`,
+          userId,
+          type: 'cloud_sync',
+          status: resultStatus === 'success' ? 'success' : resultStatus === 'partial' ? 'partial' : 'failed',
+          startedAt,
+          finishedAt,
+          durationMs,
+          count: sentCount + receivedRecordsCount,
+          sentCount,
+          receivedCount: receivedRecordsCount,
+          deduplicatedCount,
+          pendingRemainingCount,
+          pendingActionableCount,
+          failedCount,
+          conflictCount,
+          offlineSaved,
+          error: isAllOk ? undefined : summaryMsg,
+          detailsSummary: summaryMsg,
+        });
+        await refreshSyncStatsFromLocal();
+
+        const finalResult: CloudSyncResult = {
+          ok: isAllOk,
+          status: resultStatus,
+          sentCount,
+          deduplicatedCount,
+          receivedRecordsCount,
+          pendingRemainingCount,
+          pendingActionableCount,
+          failedCount,
+          conflictCount,
+          durationMs,
+          timestamp: finishedAt,
+          message: summaryMsg,
+          error: isAllOk ? undefined : summaryMsg,
+        };
+        setLastCloudSyncResult(finalResult);
+        return finalResult;
+      } finally {
+        isSyncingRef.current = false;
+        setIsSyncing(false);
+        setIsCloudSyncing(false);
+        cloudSyncPromiseRef.current = null;
+      }
+    })();
+
+    cloudSyncPromiseRef.current = job;
+    return job;
+  }, [
+    isAuthenticated,
+    currentUser,
+    syncQueue,
+    commitSyncedOpsToLocalSnapshot,
+    applyServerPullPayload,
+    refreshQueueAndConflictsFromLocal,
+    refreshSyncStatsFromLocal,
+    handleServerAuthRevoked,
+  ]);
 
   // Mobile Notifications Polling + Native Local Notifications
   useEffect(() => {
@@ -6729,6 +7083,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         importBackup,
         resetSystemToFresh,
         refreshData: loadRoleScopedData,
+        isRefreshing,
+        lastRefreshError,
+        refreshScreenData,
+        isCloudSyncing,
+        lastCloudSyncResult,
+        cloudSyncLogs: sendReceiveHistory.filter((h) => h.type === 'cloud_sync'),
+        triggerCloudSync,
         addProduct,
         updateProduct,
         deleteProduct,

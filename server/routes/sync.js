@@ -961,6 +961,9 @@ router.post(
 router.get(
   '/dispatches/recipients',
   asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بالوصول لقائمة مستلمي المزامنة', 'FORBIDDEN_STAFF_ONLY');
+    }
     const recipients = await listDispatchRecipients(req.auth.user);
     res.json({ ok: true, recipients });
   })
@@ -969,6 +972,9 @@ router.get(
 router.get(
   '/dispatches',
   asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بالوصول لدفعات الإرسال والاستلام', 'FORBIDDEN_STAFF_ONLY');
+    }
     const batches = await listDispatchBatches(req.auth.user, {
       receiptStatus: req.query?.receiptStatus ? String(req.query.receiptStatus) : undefined,
       sendStatus: req.query?.sendStatus ? String(req.query.sendStatus) : undefined,
@@ -983,6 +989,9 @@ router.get(
 router.get(
   '/dispatches/:batchId',
   asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بالوصول لتفاصيل دفعات الإرسال والاستلام', 'FORBIDDEN_STAFF_ONLY');
+    }
     const data = await getDispatchBatchDetails(req.params.batchId, req.auth.user);
     res.json({ ok: true, ...data });
   })
@@ -991,6 +1000,9 @@ router.get(
 router.post(
   '/dispatches',
   asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بإنشاء أو إرسال دفعات المزامنة', 'FORBIDDEN_STAFF_ONLY');
+    }
     const result = await createAndSendDispatchBatch(req.body || {}, req.auth, {
       applySingleOperation,
       findSyncOpDeduplication,
@@ -1005,6 +1017,9 @@ router.post(
 router.post(
   '/dispatches/:batchId/mark-receiving',
   asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بالوصول لدفعات الاستلام', 'FORBIDDEN_STAFF_ONLY');
+    }
     const result = await markDispatchBatchReceiving(req.params.batchId, req.auth.user);
     res.json({ ok: true, ...result });
   })
@@ -1013,6 +1028,9 @@ router.post(
 router.post(
   '/dispatches/:batchId/confirm-receipt',
   asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بتأكيد استلام دفعات المزامنة', 'FORBIDDEN_STAFF_ONLY');
+    }
     const result = await confirmDispatchBatchReceipt(req.params.batchId, req.body || {}, req.auth);
     res.json({ ok: true, ...result });
   })
@@ -1021,6 +1039,9 @@ router.post(
 router.post(
   '/dispatches/:batchId/fail-receipt',
   asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بتعديل حالة استلام دفعات المزامنة', 'FORBIDDEN_STAFF_ONLY');
+    }
     const result = await failDispatchBatchReceipt(req.params.batchId, req.body || {}, req.auth);
     res.json({ ok: true, ...result });
   })
@@ -1029,6 +1050,9 @@ router.post(
 router.get(
   '/conflicts',
   asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بالوصول لتعارضات المزامنة', 'FORBIDDEN_STAFF_ONLY');
+    }
     const conflicts = await listUserScopedConflicts(req.auth.user);
     res.json({ ok: true, conflicts });
   })
@@ -1041,6 +1065,9 @@ router.post(
     const action = String(req.body?.action || '').trim();
     const resolutionNotes = String(req.body?.resolutionNotes || '').trim();
     const user = req.auth.user;
+    if (user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بمعالجة تعارضات المزامنة', 'FORBIDDEN_STAFF_ONLY');
+    }
 
     if (!['keep_server', 'apply_local', 'dismiss'].includes(action)) {
       throw new AppError(400, 'إجراء معالجة التعارض غير صالح', 'INVALID_CONFLICT_ACTION');
@@ -1289,6 +1316,9 @@ router.get(
   '/state',
   asyncHandler(async (req, res) => {
     const user = req.auth.user;
+    if (user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بالوصول لحالة المزامنة الإدارية', 'FORBIDDEN_STAFF_ONLY');
+    }
     const syncState = await getUserSyncState(user.id);
     res.json({ ok: true, state: syncState, serverTime: nowIso() });
   })
@@ -1818,6 +1848,9 @@ router.post(
 router.get(
   '/send-receive-log',
   asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بالوصول لسجل الإرسال والاستلام', 'FORBIDDEN_STAFF_ONLY');
+    }
     const q = req.query || {};
     const log = await getSendReceiveActivityLog(
       {
@@ -1837,6 +1870,9 @@ router.get(
 router.get(
   '/source-document',
   asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء بعرض مستندات المزامنة الأصلية', 'FORBIDDEN_STAFF_ONLY');
+    }
     const docType = typeof req.query?.docType === 'string' ? req.query.docType : '';
     const docId = typeof req.query?.docId === 'string' ? req.query.docId : '';
     if (!docId) {
