@@ -2555,6 +2555,9 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
         }
       }
 
+      if (srcWhId && repTargetWhId && srcWhId === repTargetWhId) {
+        throw new AppError(400, 'مخزن المصدر ومخزن الوجهة متطابقان', 'SAME_WAREHOUSE');
+      }
       if (!srcWhName && srcWhId) {
         const wRow = (await client.query('SELECT id, name FROM warehouses WHERE id = $1', [srcWhId])).rows[0];
         if (wRow) srcWhName = wRow.name;
@@ -2764,6 +2767,9 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       }
     }
 
+    if (srcWhId && repTargetWhId && srcWhId === repTargetWhId) {
+      throw new AppError(400, 'مخزن المصدر ومخزن الوجهة متطابقان', 'SAME_WAREHOUSE');
+    }
     if (!srcWhName && srcWhId) {
       srcWhName = db.warehouses.find((w) => w.id === srcWhId)?.name || '';
     }

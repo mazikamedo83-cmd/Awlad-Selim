@@ -71,52 +71,18 @@ export async function listStockTransferRequests() {
 }
 
 export async function createStockTransferRequest(payload, actor) {
-  let sourceWarehouseId = String(payload.sourceWarehouseId || '').trim();
-  let targetWarehouseId = String(payload.targetWarehouseId || '').trim();
-
-  if (!sourceWarehouseId && payload.sourceRepId) {
-    const { ensureRepVanWarehouse } = await import('./inventoryAdminStore.js');
-    let repName = payload.sourceRepName || '';
-    if (!repName) {
-      if (await isPgMode()) {
-        const r = await getPool().query('SELECT name, warehouse_id FROM representatives WHERE id = $1 LIMIT 1', [payload.sourceRepId]);
-        if (r.rows[0]?.warehouse_id) sourceWarehouseId = r.rows[0].warehouse_id;
-        repName = r.rows[0]?.name || '';
-      } else {
-        const rep = (readJsonDatabase().representatives || []).find((x) => x.id === payload.sourceRepId);
-        if (rep?.warehouseId) sourceWarehouseId = rep.warehouseId;
-        repName = rep?.name || '';
-      }
-    }
-    if (!sourceWarehouseId && repName) {
-      const wh = await ensureRepVanWarehouse(repName, actor, payload.sourceRepId);
-      sourceWarehouseId = wh.id;
-    }
-  }
-
-  if (!targetWarehouseId && payload.targetRepId) {
-    const { ensureRepVanWarehouse } = await import('./inventoryAdminStore.js');
-    let repName = payload.targetRepName || '';
-    if (!repName) {
-      if (await isPgMode()) {
-        const r = await getPool().query('SELECT name, warehouse_id FROM representatives WHERE id = $1 LIMIT 1', [payload.targetRepId]);
-        if (r.rows[0]?.warehouse_id) targetWarehouseId = r.rows[0].warehouse_id;
-        repName = r.rows[0]?.name || '';
-      } else {
-        const rep = (readJsonDatabase().representatives || []).find((x) => x.id === payload.targetRepId);
-        if (rep?.warehouseId) targetWarehouseId = rep.warehouseId;
-        repName = rep?.name || '';
-      }
-    }
-    if (!targetWarehouseId && repName) {
-      const wh = await ensureRepVanWarehouse(repName, actor, payload.targetRepId);
-      targetWarehouseId = wh.id;
-    }
-  }
+  const initialSourceWhId = String(payload.sourceWarehouseId || '').trim();
+  const initialTargetWhId = String(payload.targetWarehouseId || '').trim();
 
   const rawItems = Array.isArray(payload.items) ? payload.items : [];
 
-  if (!sourceWarehouseId || !targetWarehouseId || sourceWarehouseId === targetWarehouseId) {
+  if (!initialSourceWhId && !payload.sourceRepId) {
+    throw new AppError(400, 'يجب اختيار مستودع المصدر للتحويل', 'INVALID_WAREHOUSES');
+  }
+  if (!initialTargetWhId && !payload.targetRepId) {
+    throw new AppError(400, 'يجب اختيار مستودع الوجهة للتحويل', 'INVALID_WAREHOUSES');
+  }
+  if (initialSourceWhId && initialTargetWhId && initialSourceWhId === initialTargetWhId) {
     throw new AppError(400, 'يجب اختيار مصدر ووجهة مختلفين للتحويل', 'INVALID_WAREHOUSES');
   }
   if (!rawItems.length) {
@@ -133,7 +99,35 @@ export async function createStockTransferRequest(payload, actor) {
   const now = nowIso();
 
   if (await isPgMode()) {
+    const { ensureRepVanWarehousePgTx } = await import('./inventoryAdminStore.js');
     const created = await withTransaction(async (client) => {
+      let sourceWarehouseId = initialSourceWhId;
+      let targetWarehouseId = initialTargetWhId;
+
+      if (!sourceWarehouseId && payload.sourceRepId) {
+        const r = await client.query('SELECT name, warehouse_id FROM representatives WHERE id = $1 LIMIT 1', [payload.sourceRepId]);
+        if (r.rows[0]?.warehouse_id) sourceWarehouseId = r.rows[0].warehouse_id;
+        const repName = payload.sourceRepName || r.rows[0]?.name || '';
+        if (!sourceWarehouseId && repName) {
+          const wh = await ensureRepVanWarehousePgTx(client, repName, actor, payload.sourceRepId);
+          sourceWarehouseId = wh.warehouse.id;
+        }
+      }
+
+      if (!targetWarehouseId && payload.targetRepId) {
+        const r = await client.query('SELECT name, warehouse_id FROM representatives WHERE id = $1 LIMIT 1', [payload.targetRepId]);
+        if (r.rows[0]?.warehouse_id) targetWarehouseId = r.rows[0].warehouse_id;
+        const repName = payload.targetRepName || r.rows[0]?.name || '';
+        if (!targetWarehouseId && repName) {
+          const wh = await ensureRepVanWarehousePgTx(client, repName, actor, payload.targetRepId);
+          targetWarehouseId = wh.warehouse.id;
+        }
+      }
+
+      if (!sourceWarehouseId || !targetWarehouseId || sourceWarehouseId === targetWarehouseId) {
+        throw new AppError(400, 'يجب اختيار مصدر ووجهة مختلفين للتحويل', 'INVALID_WAREHOUSES');
+      }
+
       const srcWh = (await client.query('SELECT * FROM warehouses WHERE id = $1 LIMIT 1', [sourceWarehouseId])).rows[0];
       const dstWh = (await client.query('SELECT * FROM warehouses WHERE id = $1 LIMIT 1', [targetWarehouseId])).rows[0];
       if (!srcWh || !dstWh) throw new AppError(404, 'المستودع المصدر أو الوجهة غير موجود', 'WAREHOUSE_NOT_FOUND');
@@ -181,7 +175,35 @@ export async function createStockTransferRequest(payload, actor) {
     return created;
   }
 
+  const { ensureRepVanWarehouseJsonTx } = await import('./inventoryAdminStore.js');
   const created = await withJsonTransaction((db) => {
+    let sourceWarehouseId = initialSourceWhId;
+    let targetWarehouseId = initialTargetWhId;
+
+    if (!sourceWarehouseId && payload.sourceRepId) {
+      const rep = (db.representatives || []).find((x) => x.id === payload.sourceRepId);
+      if (rep?.warehouseId) sourceWarehouseId = rep.warehouseId;
+      const repName = payload.sourceRepName || rep?.name || '';
+      if (!sourceWarehouseId && repName) {
+        const wh = ensureRepVanWarehouseJsonTx(db, repName, actor, payload.sourceRepId);
+        sourceWarehouseId = wh.warehouse.id;
+      }
+    }
+
+    if (!targetWarehouseId && payload.targetRepId) {
+      const rep = (db.representatives || []).find((x) => x.id === payload.targetRepId);
+      if (rep?.warehouseId) targetWarehouseId = rep.warehouseId;
+      const repName = payload.targetRepName || rep?.name || '';
+      if (!targetWarehouseId && repName) {
+        const wh = ensureRepVanWarehouseJsonTx(db, repName, actor, payload.targetRepId);
+        targetWarehouseId = wh.warehouse.id;
+      }
+    }
+
+    if (!sourceWarehouseId || !targetWarehouseId || sourceWarehouseId === targetWarehouseId) {
+      throw new AppError(400, 'يجب اختيار مصدر ووجهة مختلفين للتحويل', 'INVALID_WAREHOUSES');
+    }
+
     const srcWh = db.warehouses.find((w) => w.id === sourceWarehouseId);
     const dstWh = db.warehouses.find((w) => w.id === targetWarehouseId);
     if (!srcWh || !dstWh) throw new AppError(404, 'المستودع المصدر أو الوجهة غير موجود', 'WAREHOUSE_NOT_FOUND');

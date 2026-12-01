@@ -1010,24 +1010,38 @@ export async function initializeSchema(customPool = null) {
     }
 
     // Ensure v14 strict 1:1 Employee <-> User integrity inside a transaction (non-destructive audit, conflict logging & symmetric backfill)
-    let existingConstraintNames = new Set();
+    let existingConstraintKeys = new Set();
     try {
       const tcRes = await currentPool.query(
-        `SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = 'public'`
+        `SELECT table_name, constraint_name
+         FROM information_schema.table_constraints
+         WHERE constraint_schema = current_schema()`
       );
-      existingConstraintNames = new Set((tcRes.rows || []).map((r) => r.constraint_name));
+      existingConstraintKeys = new Set((tcRes.rows || []).map((r) => `${r.table_name}:${r.constraint_name}`));
     } catch {
-      existingConstraintNames = new Set();
+      try {
+        const tcFallback = await currentPool.query(
+          `SELECT table_name, constraint_name FROM information_schema.table_constraints WHERE table_schema = 'public'`
+        );
+        existingConstraintKeys = new Set((tcFallback.rows || []).map((r) => `${r.table_name}:${r.constraint_name}`));
+      } catch {
+        existingConstraintKeys = new Set();
+      }
     }
 
     let existingIndexNames = new Set();
     try {
       const idxRes = await currentPool.query(
-        `SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`
+        `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()`
       );
       existingIndexNames = new Set((idxRes.rows || []).map((r) => r.indexname));
     } catch {
-      existingIndexNames = new Set();
+      try {
+        const idxFallback = await currentPool.query(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`);
+        existingIndexNames = new Set((idxFallback.rows || []).map((r) => r.indexname));
+      } catch {
+        existingIndexNames = new Set();
+      }
     }
 
     await withTransaction(async (txClient) => {
@@ -1228,12 +1242,12 @@ export async function initializeSchema(customPool = null) {
       } else if (hasEmpUserDup) {
         console.warn('[postgres] Skipped idx_employees_user_id_unique until duplicate employees.user_id conflicts are resolved.');
       }
-      if (!hasUserEmpOrphan && !existingConstraintNames.has('fk_users_employee_id')) {
+      if (!hasUserEmpOrphan && !existingConstraintKeys.has('users:fk_users_employee_id')) {
         v14Statements.push(
           'ALTER TABLE users ADD CONSTRAINT fk_users_employee_id FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE SET NULL'
         );
       }
-      if (!hasEmpUserOrphan && !existingConstraintNames.has('fk_employees_user_id')) {
+      if (!hasEmpUserOrphan && !existingConstraintKeys.has('employees:fk_employees_user_id')) {
         v14Statements.push(
           'ALTER TABLE employees ADD CONSTRAINT fk_employees_user_id FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL'
         );

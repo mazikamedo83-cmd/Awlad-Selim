@@ -1,0 +1,87 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.resolve(__dirname, '..');
+const testsDir = path.join(projectRoot, 'server', 'tests');
+const require = createRequire(import.meta.url);
+const args = new Set(process.argv.slice(2));
+const includeRealPg = args.has('--include-real-pg');
+const requireRealPg = args.has('--require-real-pg');
+
+const tsxCliPath = require.resolve('tsx/cli');
+
+const allEntries = fs
+  .readdirSync(testsDir)
+  .filter((name) => name.endsWith('.mjs') || name.endsWith('.mts'))
+  .sort((a, b) => a.localeCompare(b));
+
+const testFiles = allEntries.filter((name) => {
+  if (name === 'postgresRealIntegrationTests.mjs') {
+    return includeRealPg || requireRealPg;
+  }
+  return true;
+});
+
+if (testFiles.length === 0) {
+  console.error('ERROR: No test files found in server/tests/');
+  process.exit(1);
+}
+
+console.log(`\n=== AWLAD SELIM Complete Server/Client Test Runner (${testFiles.length} suites) ===\n`);
+
+const results = [];
+let failedCount = 0;
+
+for (const fileName of testFiles) {
+  const fullPath = path.join(testsDir, fileName);
+  const cmdArgs = fileName.endsWith('.mts') ? [tsxCliPath, fullPath] : [fullPath];
+  console.log(`\n▶ Running: ${fileName}`);
+  const startedAt = Date.now();
+  const proc = spawnSync(process.execPath, cmdArgs, {
+    cwd: projectRoot,
+    encoding: 'utf8',
+    env: process.env,
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  const elapsedMs = Date.now() - startedAt;
+
+  if (proc.stdout) process.stdout.write(proc.stdout);
+  if (proc.stderr) process.stderr.write(proc.stderr);
+
+  const combinedOutput = `${proc.stdout || ''}\n${proc.stderr || ''}`;
+  const isRealPg = fileName === 'postgresRealIntegrationTests.mjs';
+  const wasSkipped = /^\[SKIP\]/im.test(combinedOutput);
+
+  if (proc.status !== 0 || (requireRealPg && isRealPg && wasSkipped)) {
+    failedCount += 1;
+    const reason =
+      requireRealPg && isRealPg && wasSkipped
+        ? 'Real PostgreSQL test reported SKIPPED when strict PG verification was required'
+        : `Exited with status ${proc.status ?? 'null'}`;
+    console.error(`✖ FAIL (${elapsedMs}ms): ${fileName} — ${reason}`);
+    results.push({ fileName, status: 'FAIL', elapsedMs, reason });
+  } else if (wasSkipped) {
+    console.log(`↷ SKIPPED (${elapsedMs}ms): ${fileName}`);
+    results.push({ fileName, status: 'SKIP', elapsedMs });
+  } else {
+    console.log(`✔ PASS (${elapsedMs}ms): ${fileName}`);
+    results.push({ fileName, status: 'PASS', elapsedMs });
+  }
+}
+
+const passedCount = results.filter((r) => r.status === 'PASS').length;
+const skippedCount = results.filter((r) => r.status === 'SKIP').length;
+
+console.log('\n=== Test Runner Summary ===');
+console.log(`Total suites executed : ${results.length}`);
+console.log(`Passed                : ${passedCount}`);
+console.log(`Skipped               : ${skippedCount}`);
+console.log(`Failed                : ${failedCount}`);
+
+if (failedCount > 0) {
+  process.exit(1);
+}

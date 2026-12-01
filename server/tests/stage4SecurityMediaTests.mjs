@@ -5,6 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { newDb } from 'pg-mem';
 
 const require = createRequire(import.meta.url);
 
@@ -17,11 +18,14 @@ process.env.AWLAD_DATA_DIR = dataDir;
 process.env.JWT_SECRET = 'stage4_security_media_jwt_secret_2026_verified_123456';
 
 const { createApiApp } = await import('../app.js');
+const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
 const { resetAllRateLimitsForTests } = await import('../middleware/auth.js');
 const {
   getRealtimeSubscriberCount,
   clearAllRealtimeClientsForTests,
+  registerRealtimeClient,
+  broadcastRealtimeEvent,
 } = await import('../realtime/hub.js');
 const {
   revokeAllUserSessions,
@@ -193,6 +197,30 @@ const ONE_BY_ONE_PNG_BUFFER = Buffer.from(
 );
 const ONE_BY_ONE_PNG_DATA_URL = `data:image/png;base64,${ONE_BY_ONE_PNG_BUFFER.toString('base64')}`;
 
+function createPgMemPool() {
+  const db = newDb({ autoCreateForeignKeyIndices: true });
+  const pgAdapter = db.adapters.createPg();
+  const MemPool = pgAdapter.Pool;
+  const memPool = new MemPool();
+
+  return {
+    async query(sql, params) {
+      return memPool.query(sql, params);
+    },
+    async connect() {
+      const client = await memPool.connect();
+      return {
+        query(sql, params) {
+          return client.query(sql, params);
+        },
+        release() {
+          client.release();
+        },
+      };
+    },
+  };
+}
+
 console.log('\n=== Stage 4 Verification: Items 13, 14, 15, 16, 17 ===');
 
 resetPgModeCache();
@@ -304,7 +332,7 @@ try {
       // Admin updates personal account -> MUST NOT reach customer or rep!
       const paRes = await req(baseUrl, 'POST', '/api/personal-accounts', {
         token: adminToken,
-        body: { ownerName: 'حساب مالك', openingBalance: 1000 },
+        body: { ownerName: 'حساب مالك', accountName: 'حساب مالك سري', openingBalance: 1000 },
       });
       assert.ok(paRes.status === 201 || paRes.status === 200);
 
@@ -393,6 +421,150 @@ try {
     assert.equal(custClosed, true, 'Logout must immediately close active SSE stream');
   });
 
+  await test('Item 13c: SSE isolates customer orders between customers, enforces staff permissions, and closes streams on JWT expiry', async () => {
+    // Re-login cust1 and create a limited staff user without personal-accounts/admin permissions
+    const cust1Relogin = await req(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 's4_cust_1', password: 'CustPassword#2026' },
+    });
+    assert.equal(cust1Relogin.status, 200);
+    const liveCust1Token = cust1Relogin.json.accessToken;
+
+    const cust2Relogin = await req(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 's4_cust_2', password: 'CustPassword#2026' },
+    });
+    assert.equal(cust2Relogin.status, 200);
+    const liveCust2Token = cust2Relogin.json.accessToken;
+
+    const salesStaffRes = await req(baseUrl, 'POST', '/api/admin/users', {
+      token: adminToken,
+      body: {
+        fullName: 'موظف مبيعات فقط',
+        username: 's4_sales_only',
+        password: 'SalesPassword#2026',
+        role: 'sales',
+        permissions: {
+          canManageSales: true,
+          canViewPersonalAccounts: false,
+          canCreatePersonalTx: false,
+          canManageUsers: false,
+          canManageSettings: false,
+          canViewReports: false,
+        },
+      },
+    });
+    assert.equal(salesStaffRes.status, 201);
+    const salesLogin = await req(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 's4_sales_only', password: 'SalesPassword#2026' },
+    });
+    assert.equal(salesLogin.status, 200);
+    const salesToken = salesLogin.json.accessToken;
+
+    const prodForOrderRes = await req(baseUrl, 'POST', '/api/products', {
+      token: adminToken,
+      body: { code: 'SSE-ORD-PRD', name: 'صنف طلب خاص', baseUnit: 'قطعة', purchasePrice: 10, sellingPrice: 25 },
+    });
+    assert.equal(prodForOrderRes.status, 201);
+    const ordProd = prodForOrderRes.json.product;
+
+    const cust1Sse = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(liveCust1Token)}`, {
+      'x-device-id': 'DEV-ORD-C1',
+    });
+    const cust2Sse = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(liveCust2Token)}`, {
+      'x-device-id': 'DEV-ORD-C2',
+    });
+    const salesSse = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(salesToken)}`, {
+      'x-device-id': 'DEV-SALES-ONLY',
+    });
+
+    try {
+      // Customer 1 creates an order -> Customer 1 & Sales receive it, Customer 2 MUST NOT!
+      const ordRes = await req(baseUrl, 'POST', '/api/orders', {
+        token: liveCust1Token,
+        body: {
+          items: [{ productId: ordProd.id, productName: ordProd.name, unit: 'قطعة', quantity: 2, unitPrice: 25 }],
+        },
+      });
+      assert.equal(ordRes.status, 201);
+
+      const cust1GotOrder = await waitFor(
+        () =>
+          cust1Sse.events.some((e) => e.event === 'data_changed' && e.data?.entity === 'orders') &&
+          salesSse.events.some((e) => e.event === 'data_changed' && e.data?.entity === 'orders')
+      );
+      assert.equal(cust1GotOrder, true, 'Owning customer & permitted sales staff must receive order SSE event');
+      await new Promise((r) => setTimeout(r, 120));
+      assert.equal(
+        cust2Sse.events.some((e) => e.event === 'data_changed' && e.data?.entity === 'orders'),
+        false,
+        'Customer 2 MUST NOT receive Customer 1 order SSE event'
+      );
+
+      // Admin updates personal account -> non-admin sales staff WITHOUT canViewPersonalAccounts MUST NOT receive it!
+      const pa2Res = await req(baseUrl, 'POST', '/api/personal-accounts', {
+        token: adminToken,
+        body: { ownerName: 'مالك ٢', accountName: 'حساب مالك ٢', openingBalance: 100 },
+      });
+      assert.equal(pa2Res.status, 201);
+      await new Promise((r) => setTimeout(r, 120));
+      assert.equal(
+        salesSse.events.some((e) => e.event === 'data_changed' && e.data?.entity === 'personal-accounts'),
+        false,
+        'Sales staff without canViewPersonalAccounts MUST NOT receive personal-accounts SSE event'
+      );
+
+      // Token expiration teardown test using short-lived tokenExp
+      const expEvents = [];
+      let ended = false;
+      let statusCode = 0;
+      const fakeReq = { on() {} };
+      const fakeRes = {
+        writableEnded: false,
+        status(code) {
+          statusCode = code;
+          return this;
+        },
+        json() {
+          this.writableEnded = true;
+          ended = true;
+          return this;
+        },
+        setHeader() {},
+        flushHeaders() {},
+        write(chunk) {
+          expEvents.push(String(chunk));
+        },
+        end() {
+          this.writableEnded = true;
+          ended = true;
+        },
+        on() {},
+      };
+      // 1) Already-expired tokenExp rejected cleanly with 401
+      registerRealtimeClient(fakeReq, { ...fakeRes }, {
+        sessionId: 'SID-EXP-PAST',
+        tokenExp: Math.floor(Date.now() / 1000) - 5,
+        deviceId: 'DEV-EXP-1',
+        user: { id: 'USR-EXP-1', role: 'customer', permissions: {} },
+      });
+      assert.equal(statusCode, 401);
+
+      // 2) Active stream with imminent tokenExp (~1s) connects then auto-closes with session_expired
+      registerRealtimeClient(fakeReq, fakeRes, {
+        sessionId: 'SID-EXP-TEST',
+        tokenExp: Math.floor(Date.now() / 1000) + 1,
+        deviceId: 'DEV-EXP-2',
+        user: { id: 'USR-EXP-2', role: 'customer', permissions: {} },
+      });
+      const closedByExpiry = await waitFor(() => ended && expEvents.some((c) => c.includes('session_expired')), 2000);
+      assert.equal(closedByExpiry, true, 'SSE stream must automatically terminate with session_expired once JWT tokenExp elapses');
+    } finally {
+      cust1Sse.close();
+      cust2Sse.close();
+      salesSse.close();
+      await waitFor(() => getRealtimeSubscriberCount() === 0);
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // ITEM 14: Electron Internal Bootstrap Auth & Secret Enforcement
   // ---------------------------------------------------------------------------
@@ -413,7 +585,11 @@ try {
       process.env.AWLAD_ELECTRON = 'true';
       process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN = 'super_random_electron_internal_token_2026_abcd1234';
       delete process.env.BOOTSTRAP_ADMIN_SECRET;
+
+      const prodPgPool = createPgMemPool();
+      setInjectedPool(prodPgPool);
       resetPgModeCache();
+      await initializeSchema();
       resetAllRateLimitsForTests();
 
       const app14 = createApiApp();
@@ -460,6 +636,7 @@ try {
         assert.equal(repeatBoot.status, 403);
       } finally {
         await new Promise((r) => srv14.close(r));
+        setInjectedPool(null);
       }
 
       // 6) DPAPI vault seals internalBootstrapToken & non-secret runtime.env blocks injection
@@ -483,6 +660,7 @@ try {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }
+      setInjectedPool(null);
       resetPgModeCache();
       resetAllRateLimitsForTests();
     }
@@ -562,6 +740,39 @@ try {
     assert.equal(tamperReport.rejectedUnsafePathCount, 1);
     assert.equal(tamperReport.rejectedCorruptCount, 1);
     assert.equal(fs.existsSync(outsideProbe), false, 'Path traversal image must NEVER be written outside product media dir');
+
+    // Zero-byte / corrupt file on disk MUST be flagged in corruptImages & missingImages instead of packaged silently
+    const corruptPngPath = findStoredProductImageFile(createdProdId).filePath;
+    fs.writeFileSync(corruptPngPath, Buffer.from('not-a-valid-png'));
+    const corruptExport = exportProductMediaBundle([{ id: createdProdId, name: 'صنف تالف', image: `/api/products/${createdProdId}/image` }]);
+    assert.equal(corruptExport.items.length, 0, 'Corrupt image on disk must not be packaged as valid');
+    assert.equal(corruptExport.corruptImages.length, 1);
+
+    // PG-mode backup restore (pg-mem) MUST preserve products.image link instead of overwriting with NULL!
+    const pgPool15 = createPgMemPool();
+    setInjectedPool(pgPool15);
+    resetPgModeCache();
+    await initializeSchema();
+    try {
+      const pgBackup = {
+        ...backup,
+        products: backup.products.map((p) =>
+          p.id === createdProdId ? { ...p, image: `/api/products/${createdProdId}/image?v=pgkeep` } : p
+        ),
+        productMedia: exportProductMediaBundle([{ id: 'PRD-ASCII-3', name: 'ASCII', image: imgUrl3 }]),
+      };
+      const pgRestoreRes = await restoreFullBackup(pgBackup, adminUser);
+      assert.equal(pgRestoreRes.ok, true);
+      const pgRow = (await pgPool15.query('SELECT image FROM products WHERE id = $1', [createdProdId])).rows[0];
+      assert.equal(
+        pgRow?.image,
+        `/api/products/${createdProdId}/image?v=pgkeep`,
+        'PG backup restore MUST preserve product image URL rather than wiping image to NULL'
+      );
+    } finally {
+      setInjectedPool(null);
+      resetPgModeCache();
+    }
 
     // Legacy backup without productMedia remains compatible and accurately reports missing local images
     deleteStoredProductImageFiles(createdProdId);
@@ -662,6 +873,15 @@ try {
     assert.match(guardJava, /HTTPS_REQUIRED_FOR_REMOTE/);
     assert.match(guardJava, /isLocalOrLanHost/);
     assert.match(guardJava, /isPrivateOrLoopbackIpv4/);
+    // Must enforce strict IPv6 regexes and never naive startsWith("fc") / startsWith("fd") that would whitelist public domains like http://fc-evil.com
+    assert.match(guardJava, /IPV6_ULA_PATTERN/);
+    assert.match(guardJava, /IPV6_LINK_LOCAL_PATTERN/);
+    assert.equal(guardJava.includes('cleanHost.startsWith("fc")'), false);
+    assert.equal(guardJava.includes('cleanHost.startsWith("fd")'), false);
+
+    const serverAppSrc = fs.readFileSync(path.join(process.cwd(), 'server/app.js'), 'utf8');
+    assert.equal(serverAppSrc.includes("addr.startsWith('fc')"), false);
+    assert.equal(serverAppSrc.includes("addr.startsWith('fd')"), false);
   });
 } finally {
   clearAllRealtimeClientsForTests();

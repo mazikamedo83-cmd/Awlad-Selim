@@ -1327,8 +1327,45 @@ CREATE INDEX IF NOT EXISTS idx_sync_dispatch_recipient ON sync_dispatch_batches(
 CREATE INDEX IF NOT EXISTS idx_sync_dispatch_status ON sync_dispatch_batches(receipt_status, created_at DESC);
 
 -- 50. فرض التكامل العلائقي 1:1 بين المستخدمين والموظفين (Strict 1:1 Users <-> Employees DB Constraints)
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_employee_id_unique ON users(employee_id);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_user_id_unique ON employees(user_id);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_indexes
+    WHERE schemaname = current_schema()
+      AND tablename = 'users'
+      AND indexname = 'idx_users_employee_id_unique'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM users
+    WHERE employee_id IS NOT NULL
+    GROUP BY employee_id
+    HAVING COUNT(*) > 1
+  ) THEN
+    CREATE UNIQUE INDEX idx_users_employee_id_unique ON users(employee_id);
+  END IF;
+END
+$$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_indexes
+    WHERE schemaname = current_schema()
+      AND tablename = 'employees'
+      AND indexname = 'idx_employees_user_id_unique'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM employees
+    WHERE user_id IS NOT NULL
+    GROUP BY user_id
+    HAVING COUNT(*) > 1
+  ) THEN
+    CREATE UNIQUE INDEX idx_employees_user_id_unique ON employees(user_id);
+  END IF;
+END
+$$;
 DO $$
 BEGIN
   IF NOT EXISTS (

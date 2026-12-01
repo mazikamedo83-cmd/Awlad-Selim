@@ -588,6 +588,250 @@ try {
     assert.ok(docIdsA.has(behalfInvId), 'Admin-created purchase invoice on rep behalf should appear in updatedDocuments');
     assert.ok(docIdsA.has(legacySentId), 'sentByUserId purchase invoice should appear in updatedDocuments');
     assert.ok(!docIdsA.has(repBPur.json.invoice.id), 'Rep B purchase invoice must NOT leak to Rep A');
+
+    // GET /api/sync/pending-receive-summary alias matches /receive-preview identically
+    const summaryAliasA = await req('GET', '/api/sync/pending-receive-summary', { token: repAToken });
+    assert.equal(summaryAliasA.status, 200);
+    const aliasDocIds = new Set((summaryAliasA.json.items?.updatedDocuments || []).map((d: any) => d.id));
+    assert.ok(aliasDocIds.has(rejInvId) && aliasDocIds.has(behalfInvId) && aliasDocIds.has(legacySentId));
+    assert.ok(!aliasDocIds.has(repBPur.json.invoice.id));
+
+    // Confirm a previously received draft purchase invoice after cutoff -> must surface via max timestamp
+    const earlyPur = await req('POST', '/api/invoices/purchase', {
+      token: repAToken,
+      body: {
+        supplierId: suppId,
+        warehouseId: mainWhId,
+        date: '2026-11-30',
+        paymentType: 'credit',
+        sendNow: true,
+        items: [{ productId: prodId, productName: 'صنف مرحلة 3', unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 40 }],
+      },
+    });
+    assert.equal(earlyPur.status, 201);
+    const recvOnlyDraft = await req('POST', `/api/invoices/purchase/${earlyPur.json.invoice.id}/receive`, {
+      token: adminToken,
+      body: { confirmNow: false, warehouseId: mainWhId },
+    });
+    assert.equal(recvOnlyDraft.status, 200);
+    await req('POST', '/api/sync/receive-confirm', { token: repAToken, body: {} });
+    await new Promise((r) => setTimeout(r, 25));
+    const confirmLater = await req('POST', `/api/invoices/${earlyPur.json.invoice.id}/confirm`, {
+      token: adminToken,
+      body: { warehouseId: mainWhId },
+    });
+    assert.equal(confirmLater.status, 200);
+    const previewAfterConfirm = await req('GET', '/api/sync/pending-receive-summary', { token: repAToken });
+    assert.equal(previewAfterConfirm.status, 200);
+    assert.ok(
+      previewAfterConfirm.json.items.updatedDocuments.some((d: any) => d.id === earlyPur.json.invoice.id),
+      'Purchase invoice confirmed after an earlier receive cutoff must appear in updatedDocuments'
+    );
+
+    // Stock transfer & damaged stock deduplication on /api/sync/push retry after simulated disconnect
+    const trfOpId = `OP-S3-TRF-${Date.now()}`;
+    const dmgOpId = `OP-S3-DMG-${Date.now()}`;
+    const wh2Res = await req('POST', '/api/inventory/warehouses', {
+      token: adminToken,
+      body: { name: 'مخزن فرعي 3', code: 'WH-S3-2' },
+    });
+    assert.equal(wh2Res.status, 201);
+    const wh2Id = wh2Res.json.warehouse.id;
+    const stockBefore = (await req('GET', '/api/admin/bootstrap', { token: adminToken })).json.data.products.find((p: any) => p.id === prodId).stockPerWarehouse[mainWhId];
+
+    const push1 = await req('POST', '/api/sync/push', {
+      token: adminToken,
+      body: {
+        operations: [
+          {
+            operationId: trfOpId,
+            operationType: 'transfer_stock',
+            entityType: 'warehouse',
+            entityId: prodId,
+            payload: { productId: prodId, fromWarehouseId: mainWhId, toWarehouseId: wh2Id, quantity: 2, notes: 'تحويل' },
+          },
+          {
+            operationId: dmgOpId,
+            operationType: 'record_damaged_stock',
+            entityType: 'warehouse',
+            entityId: prodId,
+            payload: { productId: prodId, warehouseId: mainWhId, quantity: 1, reason: 'تلف' },
+          },
+        ],
+      },
+    });
+    assert.equal(push1.status, 200);
+    assert.ok(push1.json.results.every((r: any) => r.status === 'synced'));
+
+    // Retry identical operationIds after reconnect
+    const pushRetry = await req('POST', '/api/sync/push', {
+      token: adminToken,
+      body: {
+        operations: [
+          {
+            operationId: trfOpId,
+            operationType: 'transfer_stock',
+            entityType: 'warehouse',
+            entityId: prodId,
+            payload: { productId: prodId, fromWarehouseId: mainWhId, toWarehouseId: wh2Id, quantity: 2, notes: 'تحويل' },
+          },
+          {
+            operationId: dmgOpId,
+            operationType: 'record_damaged_stock',
+            entityType: 'warehouse',
+            entityId: prodId,
+            payload: { productId: prodId, warehouseId: mainWhId, quantity: 1, reason: 'تلف' },
+          },
+        ],
+      },
+    });
+    assert.equal(pushRetry.status, 200);
+    assert.ok(pushRetry.json.results.every((r: any) => r.status === 'synced' && r.deduplicated === true));
+
+    const prodAfter = (await req('GET', '/api/admin/bootstrap', { token: adminToken })).json.data.products.find((p: any) => p.id === prodId);
+    assert.equal(Number(prodAfter.stockPerWarehouse[mainWhId]), Number(stockBefore) - 3);
+    assert.equal(Number(prodAfter.stockPerWarehouse[wh2Id]), 2);
+  });
+
+  await test('Item 9B: add_invoice_payment, record_damaged_stock, update_order_delivery & edit_purchase_invoice overlay idempotency', async () => {
+    memStorage.clear();
+    const userId = 'USR-STAGE3-9B';
+    const baseState: any = {
+      users: [],
+      warehouses: [{ id: 'WH-1', name: 'الرئيسي', isDefault: true, status: 'active' }],
+      productGroups: [],
+      categories: [],
+      productUnits: [],
+      products: [
+        {
+          id: 'P-9B',
+          code: 'P9B',
+          name: 'صنف 9ب',
+          baseUnit: 'قطعة',
+          units: [],
+          purchasePrice: 20,
+          sellingPrice: 50,
+          stockPerWarehouse: { 'WH-1': 20 },
+          status: 'active',
+        },
+      ],
+      customers: [{ id: 'C-9B', code: 'C9B', name: 'عميل 9ب', currentBalance: 500, priceHistory: {}, status: 'active' }],
+      suppliers: [{ id: 'S-9B', code: 'S9B', name: 'مورد 9ب', currentBalance: 300, status: 'active' }],
+      invoices: [
+        {
+          id: 'INV-S-9B',
+          invoiceNumber: 'S-9B',
+          type: 'sales',
+          customerId: 'C-9B',
+          warehouseId: 'WH-1',
+          items: [],
+          subtotal: 300,
+          discountTotal: 0,
+          taxTotal: 0,
+          grandTotal: 300,
+          paidAmount: 0,
+          remainingAmount: 300,
+          paymentType: 'credit',
+          status: 'confirmed',
+          payments: [],
+        },
+        {
+          id: 'INV-P-9B',
+          invoiceNumber: 'P-9B',
+          type: 'purchase',
+          supplierId: 'S-9B',
+          warehouseId: 'WH-1',
+          items: [{ productId: 'P-9B', unitFactor: 1, quantity: 5, unitPrice: 20, total: 100 }],
+          subtotal: 100,
+          discountTotal: 0,
+          taxTotal: 0,
+          grandTotal: 100,
+          paidAmount: 0,
+          remainingAmount: 100,
+          paymentType: 'credit',
+          status: 'confirmed',
+          payments: [],
+        },
+      ],
+      returns: [],
+      cashboxes: [{ id: 'CB-9B', name: 'خزينة 9ب', currentBalance: 1000, isDefault: true, status: 'active' }],
+      financialTransactions: [],
+      cheques: [],
+      installmentSchedules: [],
+      representatives: [],
+      repTransfers: [],
+      repItemTransfers: [],
+      repCustodyOperations: [],
+      stockMovements: [],
+      customerItemOrders: [{ id: 'ORD-9B', requestNumber: 'ORD-9B', customerId: 'C-9B', status: 'out_for_delivery', advancePaidAmount: 0, items: [] }],
+      orders: [],
+      syncConflicts: [],
+      syncDispatchBatches: [],
+      dispatchRecipients: [],
+      purchaseReceivers: [],
+      purchaseReturnRequests: [],
+      salesReturnRequests: [],
+      repCustodyReturnRequests: [],
+      auditLogs: [],
+      settings: { allowNegativeStock: true, currency: 'ج.م', extraSettings: {} },
+    };
+
+    const payOp = await enqueueSyncOperation({
+      userId,
+      operationType: 'add_invoice_payment',
+      entityType: 'payment',
+      entityId: 'INV-S-9B',
+      summaryAr: 'سداد فاتورة',
+      payload: { invoiceId: 'INV-S-9B', amount: 120, cashboxId: 'CB-9B', paymentMethod: 'cash' },
+    });
+    const dmgOp = await enqueueSyncOperation({
+      userId,
+      operationType: 'record_damaged_stock',
+      entityType: 'damaged_stock',
+      entityId: 'P-9B',
+      summaryAr: 'تالف',
+      payload: { productId: 'P-9B', warehouseId: 'WH-1', quantity: 2, unitFactor: 1, reason: 'كسر' },
+    });
+    const delivOp = await enqueueSyncOperation({
+      userId,
+      operationType: 'update_order_delivery',
+      entityType: 'order',
+      entityId: 'ORD-9B',
+      summaryAr: 'تسليم',
+      payload: { orderId: 'ORD-9B', status: 'delivered', collectedAmount: 80, cashboxId: 'CB-9B' },
+    });
+    const editPurOp = await enqueueSyncOperation({
+      userId,
+      operationType: 'edit_purchase_invoice',
+      entityType: 'invoice',
+      entityId: 'INV-P-9B',
+      summaryAr: 'تعديل مشتريات',
+      payload: {
+        invoiceId: 'INV-P-9B',
+        reason: 'زيادة الكمية',
+        items: [{ productId: 'P-9B', unitFactor: 1, quantity: 7, unitPrice: 20, total: 140 }],
+      },
+    });
+
+    const q = [payOp, dmgOp, delivOp, editPurOp];
+    const once = overlayPendingQueueOnState(baseState, q);
+    const twiceOnTop = overlayPendingQueueOnState(once, q);
+
+    // Cashbox: 1000 + 120 (invoice payment) + 80 (delivery collection) = 1200 (once & idempotent!)
+    assert.equal(once.cashboxes[0].currentBalance, 1200);
+    assert.equal(twiceOnTop.cashboxes[0].currentBalance, 1200);
+    // Customer: 500 - 120 - 80 = 300
+    assert.equal(once.customers[0].currentBalance, 300);
+    assert.equal(twiceOnTop.customers[0].currentBalance, 300);
+    // Supplier: 300 + (140 - 100) = 340
+    assert.equal(once.suppliers[0].currentBalance, 340);
+    assert.equal(twiceOnTop.suppliers[0].currentBalance, 340);
+    // Stock: 20 - 2 (damaged) + (7 - 5) (purchase edit) = 20
+    assert.equal(once.products[0].stockPerWarehouse['WH-1'], 20);
+    assert.equal(twiceOnTop.products[0].stockPerWarehouse['WH-1'], 20);
+    // Order advancePaidAmount: 80
+    assert.equal(once.customerItemOrders?.[0]?.advancePaidAmount, 80);
+    assert.equal(twiceOnTop.customerItemOrders?.[0]?.advancePaidAmount, 80);
   });
 
   await test('Item 11 & Item 12: SettingsView onlineSyncConfig preservation & RepPortal zero CASH-01 fallbacks', async () => {

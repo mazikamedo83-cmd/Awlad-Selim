@@ -872,7 +872,8 @@ export function overlayPendingQueueOnState(
               const prod = products.find((pr) => pr.id === oldIt.productId);
               if (prod) {
                 const qtyBase = Number(oldIt.quantity || 0) * Number(oldIt.unitFactor || 1);
-                prod.stockPerWarehouse[oldWhId] = Number(prod.stockPerWarehouse[oldWhId] || 0) - qtyBase;
+                const curQty = Number(prod.stockPerWarehouse[oldWhId] || 0);
+                prod.stockPerWarehouse[oldWhId] = allowNegativeStock ? curQty - qtyBase : Math.max(0, curQty - qtyBase);
               }
             }
           }
@@ -1045,23 +1046,28 @@ export function overlayPendingQueueOnState(
         });
       }
     } else if (op.operationType === 'update_order_delivery') {
-      const ord = orders.find((o) => o.id === p.orderId);
+      const targetOrderId = p.orderId || op.entityId;
+      const ord = orders.find((o) => o.id === targetOrderId || o.localId === targetOrderId);
       if (ord) {
-        ord.status = p.status;
-        if (p.deliveryNotes) ord.deliveryNotes = p.deliveryNotes;
-        if (p.deliveryProof) ord.deliveryProof = p.deliveryProof;
-        if (p.status === 'delivered') {
-          ord.deliveredAt = op.createdAt;
-          if (Number(p.collectedAmount || 0) > 0) {
-            ord.collectedAmount = Number(p.collectedAmount || 0);
-            ord.advancePaidAmount = Number(ord.advancePaidAmount || 0) + Number(p.collectedAmount || 0);
-            const cust = customers.find((c) => c.id === ord.customerId);
-            if (cust) cust.currentBalance = Number(cust.currentBalance || 0) - Number(p.collectedAmount || 0);
-            const cb = cashboxes.find((c) => c.id === p.cashboxId);
-            if (cb) cb.currentBalance = Number(cb.currentBalance || 0) + Number(p.collectedAmount || 0);
+        const appliedOps = ((ord as any).__appliedDeliveryOps || []) as string[];
+        if (!appliedOps.includes(op.operationId)) {
+          ord.status = p.status;
+          if (p.deliveryNotes) ord.deliveryNotes = p.deliveryNotes;
+          if (p.deliveryProof) ord.deliveryProof = p.deliveryProof;
+          if (p.status === 'delivered') {
+            ord.deliveredAt = op.createdAt;
+            if (Number(p.collectedAmount || 0) > 0) {
+              ord.collectedAmount = Number(p.collectedAmount || 0);
+              ord.advancePaidAmount = Number(ord.advancePaidAmount || 0) + Number(p.collectedAmount || 0);
+              const cust = customers.find((c) => c.id === ord.customerId);
+              if (cust) cust.currentBalance = Number(cust.currentBalance || 0) - Number(p.collectedAmount || 0);
+              const cb = cashboxes.find((c) => c.id === p.cashboxId);
+              if (cb) cb.currentBalance = Number(cb.currentBalance || 0) + Number(p.collectedAmount || 0);
+            }
           }
+          ord.syncStatus = op.status;
+          (ord as any).__appliedDeliveryOps = [...appliedOps, op.operationId];
         }
-        ord.syncStatus = op.status;
       }
     } else if (op.operationType === 'create_customer') {
       const targetId = op.localId || op.operationId;
@@ -1584,7 +1590,7 @@ export function overlayPendingQueueOnState(
         });
       }
     } else if (op.operationType === 'transfer_stock') {
-      const qty = Number(p.quantity || 0);
+      const qty = Number(p.quantity || 0) * Number(p.unitFactor || 1);
       const prod = products.find((pr) => pr.id === p.productId);
       const txMarker = `LOC-TRF-${op.operationId}`;
       if (prod && qty > 0 && !(prod as any).__appliedTransferOps?.includes(txMarker)) {
@@ -1598,7 +1604,7 @@ export function overlayPendingQueueOnState(
         (prod as any).__appliedTransferOps = [...((prod as any).__appliedTransferOps || []), txMarker];
       }
     } else if (op.operationType === 'record_damaged_stock') {
-      const qty = Number(p.quantity || 0);
+      const qty = Number(p.quantity || 0) * Number(p.unitFactor || 1);
       const prod = products.find((pr) => pr.id === p.productId);
       const dmgMarker = `LOC-DMG-${op.operationId}`;
       if (prod && qty > 0 && p.warehouseId && !(prod as any).__appliedDamageOps?.includes(dmgMarker)) {
@@ -2272,6 +2278,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSendProgressPercent(10);
     setSendProgressStage(tr('جاري تجهيز العمليات للإرسال...', 'Preparing operations to send...'));
     try {
+      const preQueue = await localDb.listSyncQueue(currentUser.id);
       const outcome = await runSyncCycle({
         userId: currentUser.id,
         forceAll: true,
@@ -2282,6 +2289,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setSendProgressStage(p.stage);
         },
       });
+      if (outcome.syncedCount > 0) {
+        await commitSyncedOpsToLocalSnapshot(currentUser.id, preQueue.filter((q) => q.status !== 'synced'));
+      }
       await refreshQueueAndConflictsFromLocal(currentUser.id);
       await refreshSyncStatsFromLocal();
       if (outcome.authRevoked) {

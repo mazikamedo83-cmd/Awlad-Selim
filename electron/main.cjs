@@ -619,10 +619,25 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
 
   if (!devStartUrl) {
     const targetPort = Number(process.env.PORT || process.env.API_PORT || 3000);
-    // Probe whether the Windows Background Central Service is already running on localhost:<port>
-    // BEFORE checking ProgramData credentialsVaultPath (which is ACL-restricted from Standard Users).
-    const canReadVault = isVaultReadable(programDataPaths.credentialsVaultPath);
-    const existingHealth = await probeLocalHealth(targetPort, 1800);
+    // 1. Probe whether the Windows Background Central Service is already running on localhost:<port>
+    //    STRICTLY BEFORE checking ProgramData credentialsVaultPath (which is ACL-restricted from Standard Users).
+    const existingHealth = await probeLocalHealth(targetPort, 2200);
+    const isRunningHealthyService =
+      Boolean(existingHealth?.ok) &&
+      existingHealth?.payload?.service === 'AWLAD SELIM Enterprise Server' &&
+      (!app.isPackaged || existingHealth?.payload?.databaseAvailable !== false);
+    const isServiceDbDown =
+      existingHealth?.payload?.service === 'AWLAD SELIM Enterprise Server' &&
+      (existingHealth?.payload?.databaseAvailable === false ||
+        existingHealth?.ok === false ||
+        existingHealth?.status === 503);
+
+    // 2. Only check DPAPI credentialsVaultPath if the running service did not already resolve the startup mode.
+    const canReadVault =
+      isRunningHealthyService || isServiceDbDown
+        ? false
+        : isVaultReadable(programDataPaths.credentialsVaultPath);
+
     const startupPlan = resolveWindowsPackagedStartupPlan({
       isPackaged: app.isPackaged,
       platform: process.platform,
@@ -687,7 +702,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
       desktopState.port = targetPort;
       desktopState.lanUrls = detectPrimaryLanIps(targetPort).map((c) => ({ ip: c.ip, url: c.url }));
       startUrl = `http://127.0.0.1:${targetPort}`;
-      if (!electronInternalBootstrapToken && canReadVault) {
+      if (!electronInternalBootstrapToken && isVaultReadable(programDataPaths.credentialsVaultPath)) {
         try {
           const secrets = readProtectedDatabaseSecrets({ paths: programDataPaths });
           if (secrets?.internalBootstrapToken) {

@@ -17,6 +17,10 @@ import java.util.regex.Pattern;
 public final class LanTransportGuard {
     private static final Pattern IPV4_PATTERN =
         Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$");
+    private static final Pattern IPV6_ULA_PATTERN =
+        Pattern.compile("^f[cd][0-9a-f]{2}:[0-9a-f:]+$");
+    private static final Pattern IPV6_LINK_LOCAL_PATTERN =
+        Pattern.compile("^fe80:(?:[0-9a-f:]+)?(?:%[a-z0-9_.-]+)?$");
 
     private LanTransportGuard() {}
 
@@ -77,7 +81,10 @@ public final class LanTransportGuard {
             return true;
         }
 
-        if (cleanHost.startsWith("fc") || cleanHost.startsWith("fd") || cleanHost.startsWith("fe80:")) {
+        if (
+            IPV6_ULA_PATTERN.matcher(cleanHost).matches() ||
+            IPV6_LINK_LOCAL_PATTERN.matcher(cleanHost).matches()
+        ) {
             return true;
         }
 

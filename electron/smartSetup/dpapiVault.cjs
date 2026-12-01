@@ -251,12 +251,21 @@ function readProtectedDatabaseSecrets({
 
 function isVaultReadable(filePath) {
   if (!filePath) return false;
+  let fd = null;
   try {
     if (!fs.existsSync(filePath)) return false;
-    fs.accessSync(filePath, fs.constants.R_OK);
+    fd = fs.openSync(filePath, 'r');
     return true;
   } catch {
     return false;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore close failure
+      }
+    }
   }
 }
 

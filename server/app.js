@@ -200,7 +200,12 @@ function isPrivateLanSocket(req) {
     const second = Number(m172[1]);
     if (second >= 16 && second <= 31) return true;
   }
-  if (addr.startsWith('fc') || addr.startsWith('fd') || addr.startsWith('fe80:')) return true;
+  if (
+    /^f[cd][0-9a-f]{2}:[0-9a-f:]+$/i.test(addr) ||
+    /^fe80:(?:[0-9a-f:]+)?(?:%[a-z0-9_.-]+)?$/i.test(addr)
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -371,6 +376,8 @@ export function createApiApp() {
         !cleanPath.includes('/sync/dispatch/receive-preview')
       ) {
         const seg = cleanPath.replace(/^\/api\//, '').split('/')[0] || 'system';
+        const fallbackTargetUserId = req.auth?.user?.role === 'customer' ? String(req.auth?.user?.id || '') : '';
+        const fallbackTargetCustomerId = req.auth?.user?.role === 'customer' ? String(req.auth?.customerProfile?.id || '') : '';
         broadcastRealtimeEvent({
           type: 'data_changed',
           entity: seg,
@@ -378,6 +385,8 @@ export function createApiApp() {
           path: cleanPath,
           originDeviceId: String(req.get('x-device-id') || req.auth?.deviceId || ''),
           actorUserId: String(req.auth?.user?.id || ''),
+          targetUserId: String(res.locals?.realtimeTargetUserId || fallbackTargetUserId || ''),
+          targetCustomerId: String(res.locals?.realtimeTargetCustomerId || fallbackTargetCustomerId || ''),
         });
       }
       if (process.env.NODE_ENV === 'test' || process.env.AWLAD_QUIET_LOGS === 'true') return;

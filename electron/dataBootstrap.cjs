@@ -373,7 +373,7 @@ function resolveWindowsPackagedStartupPlan({
   const isProvisionedMachine = Boolean(hasCredentialsVault || hasRuntimeEnv || hasInstallManifest || hasExplicitPgConfig);
 
   if (!skipAutoSetupCheck && isPackaged && platform === 'win32' && !hasCredentialsVault && !hasExplicitPgConfig) {
-    if (hasInstallManifest) {
+    if (hasInstallManifest || hasRuntimeEnv) {
       return {
         action: 'service_stopped_needs_admin',
         reason: 'provisioned_system_service_stopped_unreadable_vault',
