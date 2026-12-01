@@ -2,17 +2,28 @@
 <network-security-config>
     <!--
       Android Network Security Config does not support CIDR ranges (e.g. 192.168.0.0/16)
-      or wildcard IP patterns in <domain-config>. Because local_network servers run on
-      dynamic shop router DHCP IPs, cleartextTrafficPermitted="true" is kept at the OS XML
-      level for LAN compatibility, while the application layer (src/services/api.ts &
-      src/services/discovery.ts) strictly blocks non-LAN HTTP requests via enforceHttpsForRemote.
-      Release builds trust system CAs only (user CAs are restricted to debug-overrides).
+      or wildcard IP patterns in <domain-config>. Because local_network Windows servers
+      use dynamic shop router DHCP LAN IPs, base-config allows local cleartext sockets while
+      strict native Java guards in MainActivity.java, GuardedCapacitorHttpPlugin.java, and
+      LanTransportGuard.java (plus src/services/api.ts) enforce HTTPS for all non-LAN/public
+      URLs and permit HTTP strictly for loopback, RFC1918 LAN IPs, and .local hostnames.
+      Release builds trust system CAs only (user CAs are restricted strictly to debug-overrides).
     -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="false">awlad-selim-server</domain>
+        <domain includeSubdomains="true">local</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
     <debug-overrides>
         <trust-anchors>
             <certificates src="system" />

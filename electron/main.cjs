@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell, clipboard, session, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const {
   prepareElectronDataDirectory,
@@ -13,7 +14,12 @@ const {
   writeEncryptedOfflineFile: writeVaultEncryptedFile,
   readEncryptedOfflineFile: readVaultEncryptedFile,
 } = require('./vaultCrypto.cjs');
-const { applyProtectedRuntimeToEnv } = require('./smartSetup/dpapiVault.cjs');
+const {
+  applyProtectedRuntimeToEnv,
+  readProtectedDatabaseSecrets,
+  readNonSecretRuntimeEnv,
+  isVaultReadable,
+} = require('./smartSetup/dpapiVault.cjs');
 const { probeLocalHealth, detectPrimaryLanIps } = require('./smartSetup/networkService.cjs');
 const { runSmartSetupOrchestration } = require('./smartSetup/orchestrator.cjs');
 const { openSmartSetupWindow } = require('./smartSetup/setupWindow.cjs');
@@ -39,6 +45,8 @@ let desktopState = {
 let isShuttingDown = false;
 let desktopLang = 'ar';
 let ipcHandlersRegistered = false;
+let electronInternalBootstrapToken = '';
+let activeMainOriginUrl = '';
 
 // Ensure single instance on Windows so port 3000 & data directory never collide
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -246,6 +254,48 @@ function registerIpcHandlers() {
     ...desktopState,
     appVersion: app.getVersion(),
   }));
+
+  ipcMain.handle('awlad:bootstrap-admin', async (event, payload) => {
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+      return { ok: false, status: 403, code: 'BOOTSTRAP_FORBIDDEN', error: 'طلب غير مصرح به.' };
+    }
+    const baseUrl =
+      (activeMainOriginUrl && activeMainOriginUrl.replace(/\/+$/, '')) ||
+      `http://127.0.0.1:${desktopState.port || 3000}`;
+    const headers = {
+      'Content-Type': 'application/json',
+    };
+    if (electronInternalBootstrapToken) {
+      headers['X-Electron-Bootstrap-Token'] = electronInternalBootstrapToken;
+    }
+    if (payload && typeof payload.bootstrapSecret === 'string' && payload.bootstrapSecret.trim()) {
+      headers['X-Bootstrap-Secret'] = payload.bootstrapSecret.trim();
+    }
+    try {
+      const response = await fetch(`${baseUrl}/api/auth/bootstrap-admin`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload || {}),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        return {
+          ok: false,
+          status: response.status,
+          code: json?.code || 'BOOTSTRAP_FAILED',
+          error: json?.error || `HTTP ${response.status}`,
+        };
+      }
+      return { ok: true, status: response.status, data: json };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 500,
+        code: 'BOOTSTRAP_NETWORK_ERROR',
+        error: err?.message || String(err),
+      };
+    }
+  });
 
   ipcMain.handle('awlad:open-data-folder', async () => {
     if (!desktopState.dataDir) return { ok: false };
@@ -512,13 +562,10 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
   // BEFORE bootstrapping data directory or importing any server/database modules.
   applyElectronRuntimeEnvironment({ isPackaged: app.isPackaged });
 
-  // Load non-secret runtime.env & sealed Windows DPAPI vault if already provisioned
-  if (fs.existsSync(programDataPaths.credentialsVaultPath) || fs.existsSync(programDataPaths.runtimeEnvPath)) {
-    try {
-      applyProtectedRuntimeToEnv({ paths: programDataPaths, env: process.env });
-    } catch (err) {
-      console.warn('[SmartSetup DPAPI Load Warning]:', err?.message || err);
-    }
+  // Read ONLY non-secret runtime.env (PORT/PGHOST) before probing running central service;
+  // DPAPI credentialsVaultPath is NOT touched until/unless embedded server startup is needed.
+  if (fs.existsSync(programDataPaths.runtimeEnvPath)) {
+    readNonSecretRuntimeEnv({ paths: programDataPaths, env: process.env });
   }
 
   let prepResult;
@@ -574,13 +621,14 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
     const targetPort = Number(process.env.PORT || process.env.API_PORT || 3000);
     // Probe whether the Windows Background Central Service is already running on localhost:<port>
     // BEFORE checking ProgramData credentialsVaultPath (which is ACL-restricted from Standard Users).
+    const canReadVault = isVaultReadable(programDataPaths.credentialsVaultPath);
     const existingHealth = await probeLocalHealth(targetPort, 1800);
     const startupPlan = resolveWindowsPackagedStartupPlan({
       isPackaged: app.isPackaged,
       platform: process.platform,
       skipAutoSetupCheck,
       existingHealth,
-      hasCredentialsVault: fs.existsSync(programDataPaths.credentialsVaultPath),
+      hasCredentialsVault: canReadVault,
       hasRuntimeEnv: fs.existsSync(programDataPaths.runtimeEnvPath),
       hasInstallManifest: fs.existsSync(programDataPaths.installManifestPath),
       hasExplicitPgConfig: hasExplicitPgEnvOrFile(prepResult.envFilePath),
@@ -639,7 +687,31 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
       desktopState.port = targetPort;
       desktopState.lanUrls = detectPrimaryLanIps(targetPort).map((c) => ({ ip: c.ip, url: c.url }));
       startUrl = `http://127.0.0.1:${targetPort}`;
+      if (!electronInternalBootstrapToken && canReadVault) {
+        try {
+          const secrets = readProtectedDatabaseSecrets({ paths: programDataPaths });
+          if (secrets?.internalBootstrapToken) {
+            electronInternalBootstrapToken = String(secrets.internalBootstrapToken);
+          }
+        } catch {
+          // Non-fatal if vault cannot be unlocked in attach mode
+        }
+      }
+      if (!electronInternalBootstrapToken && process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN) {
+        electronInternalBootstrapToken = String(process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN).trim();
+      }
     } else {
+      if (isVaultReadable(programDataPaths.credentialsVaultPath)) {
+        try {
+          applyProtectedRuntimeToEnv({ paths: programDataPaths, env: process.env });
+        } catch (err) {
+          console.warn('[SmartSetup DPAPI Load Warning]:', err?.message || err);
+        }
+      }
+      if (!process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN || process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim().length < 32) {
+        process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN = crypto.randomBytes(32).toString('base64url');
+      }
+      electronInternalBootstrapToken = process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim();
       const serverEntryUrl = pathToFileURL(path.join(appRoot, 'server', 'index.js')).href;
       const { startStandaloneServer } = await import(serverEntryUrl);
 
@@ -681,6 +753,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
       startUrl = serverInstance.localUrl;
     }
   }
+  activeMainOriginUrl = startUrl || '';
 
   let authStatus = null;
   if (startUrl) {

@@ -36,7 +36,11 @@ router.get(
   '/:id/image',
   requireAuthWithQueryToken,
   asyncHandler(async (req, res) => {
-    const found = findStoredProductImageFile(req.params.id);
+    const rawId = String(req.params.id || '');
+    if (!rawId || rawId.includes('\0') || rawId.includes('/') || rawId.includes('\\') || rawId.includes('..')) {
+      return res.status(400).json({ ok: false, code: 'INVALID_PRODUCT_IMAGE_ID', error: 'معرف صورة الصنف غير صالح' });
+    }
+    const found = findStoredProductImageFile(rawId);
     if (!found) {
       return res.status(404).json({ ok: false, code: 'PRODUCT_IMAGE_NOT_FOUND', error: 'صورة الصنف غير موجودة' });
     }

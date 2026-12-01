@@ -372,6 +372,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     return data.warehouses.find((w) => w.isDefault) || data.warehouses[0] || null;
   }, [data.warehouses]);
 
+  const defaultCashbox = useMemo(() => {
+    return data.cashboxes.find((c) => c.isDefault) || data.cashboxes[0] || null;
+  }, [data.cashboxes]);
+  const defaultCashboxId = defaultCashbox?.id || '';
+  const hasCashboxes = data.cashboxes.length > 0;
+  const resolveValidCashboxId = (preferredId?: string) => {
+    if (preferredId && data.cashboxes.some((c) => c.id === preferredId)) return preferredId;
+    return defaultCashboxId;
+  };
+
   const [feedback, setFeedback] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
   const [customerSearch, setCustomerSearch] = useState('');
 
@@ -390,7 +400,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [invGeneralDiscount, setInvGeneralDiscount] = useState<number | ''>('');
   const [invPaymentType, setInvPaymentType] = useState<'cash' | 'credit' | 'partial'>('cash');
   const [invPaidAmount, setInvPaidAmount] = useState<number | ''>('');
-  const [invCashboxId, setInvCashboxId] = useState<string>(data.cashboxes[0]?.id || 'CASH-01');
+  const [invCashboxId, setInvCashboxId] = useState<string>(defaultCashboxId);
   const [invNotes, setInvNotes] = useState<string>('');
   const [invItems, setInvItems] = useState<Array<{
     productId: string;
@@ -455,7 +465,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [purDiscount, setPurDiscount] = useState<number | ''>('');
   const [purPaymentType, setPurPaymentType] = useState<'cash' | 'credit' | 'partial'>('cash');
   const [purPaidAmount, setPurPaidAmount] = useState<number | ''>('');
-  const [purCashboxId, setPurCashboxId] = useState<string>(data.cashboxes[0]?.id || 'CASH-01');
+  const [purCashboxId, setPurCashboxId] = useState<string>(defaultCashboxId);
   const [purNotes, setPurNotes] = useState<string>('');
   const [purItems, setPurItems] = useState<Array<{
     productId: string;
@@ -521,7 +531,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [sRetQty, setSRetQty] = useState<number | ''>('');
   const [sRetPrice, setSRetPrice] = useState<number | ''>('');
   const [sRetSettlement, setSRetSettlement] = useState<'account' | 'cash'>('account');
-  const [sRetCashboxId, setSRetCashboxId] = useState(data.cashboxes[0]?.id || 'CASH-01');
+  const [sRetCashboxId, setSRetCashboxId] = useState(defaultCashboxId);
   const [sRetReason, setSRetReason] = useState('');
   const [sRetItems, setSRetItems] = useState<Array<{
     productId: string;
@@ -547,7 +557,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [pRetQty, setPRetQty] = useState<number | ''>('');
   const [pRetPrice, setPRetPrice] = useState<number | ''>('');
   const [pRetSettlement, setPRetSettlement] = useState<'account' | 'cash'>('account');
-  const [pRetCashboxId, setPRetCashboxId] = useState(data.cashboxes[0]?.id || 'CASH-01');
+  const [pRetCashboxId, setPRetCashboxId] = useState(defaultCashboxId);
   const [pRetReason, setPRetReason] = useState('');
   const [pRetItems, setPRetItems] = useState<Array<{
     productId: string;
@@ -568,14 +578,14 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [depMode, setDepMode] = useState<'customer_collection' | 'cashbox_deposit'>('customer_collection');
   const [depCustomerId, setDepCustomerId] = useState('');
   const [depInvoiceId, setDepInvoiceId] = useState('');
-  const [depCashboxId, setDepCashboxId] = useState(data.cashboxes[0]?.id || 'CASH-01');
+  const [depCashboxId, setDepCashboxId] = useState(defaultCashboxId);
   const [depMethod, setDepMethod] = useState<'cash' | 'bank' | 'cheque'>('cash');
   const [depDate, setDepDate] = useState(new Date().toISOString().split('T')[0]);
   const [depAmount, setDepAmount] = useState<number | ''>('');
   const [depNotes, setDepNotes] = useState('');
   const [isSubmittingDeposit, setIsSubmittingDeposit] = useState(false);
 
-  const [wdCashboxId, setWdCashboxId] = useState(data.cashboxes[0]?.id || 'CASH-01');
+  const [wdCashboxId, setWdCashboxId] = useState(defaultCashboxId);
   const [wdCategory, setWdCategory] = useState('');
   const [wdBeneficiary, setWdBeneficiary] = useState('');
   const [wdAmount, setWdAmount] = useState<number | ''>('');
@@ -756,7 +766,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const [deliveringOrder, setDeliveringOrder] = useState<CustomerItemOrderRequest | null>(null);
   const [deliveryCollectedAmount, setDeliveryCollectedAmount] = useState<number | ''>('');
-  const [deliveryCashboxId, setDeliveryCashboxId] = useState<string>(data.cashboxes[0]?.id || 'CASH-01');
+  const [deliveryCashboxId, setDeliveryCashboxId] = useState<string>(defaultCashboxId);
   const [deliveryMethod, setDeliveryMethod] = useState<'cash' | 'bank' | 'cheque'>('cash');
   const [deliveryNotes, setDeliveryNotes] = useState<string>('');
   const [deliveryProof, setDeliveryProof] = useState<string>('');
@@ -845,16 +855,14 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setSRetWarehouseId(vanWarehouse?.id || mainWarehouse?.id || '');
     }
     if (!pRetWarehouseId && mainWarehouse?.id) setPRetWarehouseId(mainWarehouse.id);
-    const defaultCb = data.cashboxes[0]?.id;
-    if (defaultCb) {
-      if (!invCashboxId) setInvCashboxId(defaultCb);
-      if (!purCashboxId) setPurCashboxId(defaultCb);
-      if (!sRetCashboxId) setSRetCashboxId(defaultCb);
-      if (!pRetCashboxId) setPRetCashboxId(defaultCb);
-      if (!depCashboxId) setDepCashboxId(defaultCb);
-      if (!wdCashboxId) setWdCashboxId(defaultCb);
-      if (!deliveryCashboxId) setDeliveryCashboxId(defaultCb);
-    }
+    const isValidCb = (id: string) => Boolean(id && data.cashboxes.some((c) => c.id === id));
+    if (!isValidCb(invCashboxId) && invCashboxId !== defaultCashboxId) setInvCashboxId(defaultCashboxId);
+    if (!isValidCb(purCashboxId) && purCashboxId !== defaultCashboxId) setPurCashboxId(defaultCashboxId);
+    if (!isValidCb(sRetCashboxId) && sRetCashboxId !== defaultCashboxId) setSRetCashboxId(defaultCashboxId);
+    if (!isValidCb(pRetCashboxId) && pRetCashboxId !== defaultCashboxId) setPRetCashboxId(defaultCashboxId);
+    if (!isValidCb(depCashboxId) && depCashboxId !== defaultCashboxId) setDepCashboxId(defaultCashboxId);
+    if (!isValidCb(wdCashboxId) && wdCashboxId !== defaultCashboxId) setWdCashboxId(defaultCashboxId);
+    if (!isValidCb(deliveryCashboxId) && deliveryCashboxId !== defaultCashboxId) setDeliveryCashboxId(defaultCashboxId);
   }, [
     vanWarehouse?.id,
     mainWarehouse?.id,
@@ -863,6 +871,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     sRetWarehouseId,
     pRetWarehouseId,
     data.cashboxes,
+    defaultCashboxId,
     invCashboxId,
     purCashboxId,
     sRetCashboxId,
@@ -1767,6 +1776,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       .join(' | ');
     const combinedInvNotes = [invNotes.trim(), invItemNotesSummary].filter(Boolean).join(' — ');
 
+    const resolvedInvCashboxId = resolveValidCashboxId(invCashboxId);
+    if (!forceDraft && !isRepRoleAccount && canCashOps && paid > 0 && !resolvedInvCashboxId) {
+      setFeedback({ type: 'error', text: t('لا توجد خزينة صالحة محددة لاستلام المبلغ المدفوع.', 'No valid cashbox is selected to receive the paid amount.') });
+      return;
+    }
+
     setIsSubmittingInvoice(true);
     setFeedback(null);
     const res = await data.createSalesInvoice({
@@ -1786,7 +1801,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       remainingAmount: Math.max(0, roundCurrency(invGrandTotal - paid)),
       paymentType: invPaymentType,
       paymentMethod: 'cash',
-      cashboxId: isRepRoleAccount || !canCashOps ? '' : invCashboxId,
+      cashboxId: isRepRoleAccount || !canCashOps ? '' : resolvedInvCashboxId,
       status: forceDraft ? 'draft' : 'confirmed',
       notes: combinedInvNotes || undefined,
     });
@@ -2312,7 +2327,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setPurPaymentType(inv.paymentType || 'cash');
     const loadedPaid = Number(inv.paidAmount || 0);
     setPurPaidAmount(loadedPaid > 0 ? loadedPaid : '');
-    setPurCashboxId(inv.cashboxId || data.cashboxes[0]?.id || 'CASH-01');
+    setPurCashboxId(resolveValidCashboxId(inv.cashboxId));
     setPurNotes(inv.notes || '');
     setPurRecipientUserId(inv.recipientUserId || '');
     onTabChange('new-purchase');
@@ -2423,7 +2438,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       remainingAmount: Math.max(0, roundCurrency(purTotal - paid)),
       paymentType: purPaymentType,
       paymentMethod: 'cash',
-      cashboxId: isRepRoleAccount || !canCashOps ? '' : purCashboxId,
+      cashboxId: isRepRoleAccount || !canCashOps ? '' : resolveValidCashboxId(purCashboxId),
       status: 'draft',
       dispatchStatus: sendNow ? 'sent' : 'draft',
       sendNow,
@@ -2568,6 +2583,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       return;
     }
 
+    const resolvedSRetCashboxId = resolveValidCashboxId(sRetCashboxId);
+    if (sRetSettlement === 'cash' && canCashOps && !isRepRoleAccount && !resolvedSRetCashboxId) {
+      setFeedback({ type: 'error', text: t('لا توجد خزينة صالحة لصرف مرتجع المبيعات النقدي.', 'No valid cashbox is available to refund the cash sales return.') });
+      return;
+    }
+
     setIsSubmittingSRet(true);
     setFeedback(null);
     const res = await data.createReturn({
@@ -2582,7 +2603,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       items: snapshotItems,
       grandTotal: snapshotTotal,
       refundType: sRetSettlement === 'cash' && canCashOps && !isRepRoleAccount ? 'cash' : 'balance',
-      cashboxId: sRetSettlement === 'cash' && canCashOps && !isRepRoleAccount ? sRetCashboxId : undefined,
+      cashboxId: sRetSettlement === 'cash' && canCashOps && !isRepRoleAccount ? resolvedSRetCashboxId : undefined,
       reason: snapshotReason || t('مرتجع مبيعات من المندوب', 'Sales return by representative'),
     });
     setIsSubmittingSRet(false);
@@ -2789,6 +2810,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     const inv = data.invoices.find((i) => i.id === pRetInvoiceId);
     const supLabel = sup?.name || t('مورد', 'Supplier');
     const whLabel = wh?.name || t('المخزن الرئيسي', 'Main Warehouse');
+    const resolvedPRetCashboxId = resolveValidCashboxId(pRetCashboxId);
+    if (pRetSettlement === 'cash' && !isRepRoleAccount && canCashOps && !resolvedPRetCashboxId) {
+      setFeedback({ type: 'error', text: t('لا توجد خزينة صالحة لإيداع قيمة مرتجع المشتريات النقدي.', 'No valid cashbox is available for cash purchase return.') });
+      return;
+    }
     setIsSubmittingPRet(true);
     setFeedback(null);
     const res = await data.createReturn({
@@ -2803,7 +2829,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       items: snapshotItems,
       grandTotal: snapshotTotal,
       refundType: pRetSettlement === 'cash' && !isRepRoleAccount && canCashOps ? 'cash' : 'balance',
-      cashboxId: pRetSettlement === 'cash' && !isRepRoleAccount && canCashOps ? pRetCashboxId : undefined,
+      cashboxId: pRetSettlement === 'cash' && !isRepRoleAccount && canCashOps ? resolvedPRetCashboxId : undefined,
       reason: snapshotReason || t('مرتجع مشتريات للمورد', 'Purchase return to supplier'),
     });
     setIsSubmittingPRet(false);
@@ -2885,10 +2911,15 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         const linkedInv = depInvoiceId ? data.invoices.find((i) => i.id === depInvoiceId) : undefined;
         const prevBalance = Number(cust?.currentBalance || 0);
         const afterBalance = prevBalance - depNum;
+        const resolvedDepCashboxId = resolveValidCashboxId(depCashboxId);
+        if (!isRepRoleAccount && canCashOps && !resolvedDepCashboxId) {
+          setFeedback({ type: 'error', text: t('لا توجد خزينة صالحة لاستلام التحصيل.', 'No valid cashbox is available to receive the collection.') });
+          return;
+        }
         const res = await data.recordCustomerPayment(
           depCustomerId,
           depNum,
-          isRepRoleAccount || !canCashOps ? '' : depCashboxId,
+          isRepRoleAccount || !canCashOps ? '' : resolvedDepCashboxId,
           snapshotNotes || t('تحصيل نقدي عبر تطبيق المندوب', 'Cash collection via representative app'),
           snapshotMethod,
           depInvoiceId || undefined
@@ -2951,11 +2982,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل التحصيل', 'Failed to record collection') });
         }
       } else {
-        const cb = data.cashboxes.find((c) => c.id === depCashboxId);
+        const resolvedDepCashboxId = resolveValidCashboxId(depCashboxId);
+        if (!resolvedDepCashboxId) {
+          setFeedback({ type: 'error', text: t('لا توجد خزينة صالحة مسجلة لإتمام الإيداع النقدي.', 'No valid cashbox is registered to complete the cash deposit.') });
+          return;
+        }
+        const cb = data.cashboxes.find((c) => c.id === resolvedDepCashboxId);
         const payerName = rep?.name || currentUser?.fullName || t('المندوب', 'Representative');
         const res = await data.executeCashOperation({
           type: 'cash_deposit',
-          cashboxId: depCashboxId,
+          cashboxId: resolvedDepCashboxId,
           amount: depNum,
           date: snapshotDate,
           category: 'إيداع نقدي',
@@ -3028,7 +3064,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setFeedback({ type: 'error', text: t('يرجى إدخال مبلغ سحب صحيح أكبر من الصفر.', 'Please enter a valid withdrawal amount greater than zero.') });
       return;
     }
-    const cb = data.cashboxes.find((c) => c.id === wdCashboxId);
+    const resolvedWdCashboxId = resolveValidCashboxId(wdCashboxId);
+    if (!resolvedWdCashboxId) {
+      setFeedback({ type: 'error', text: t('لا توجد خزينة صالحة مسجلة لإتمام السحب أو المصروف.', 'No valid cashbox is registered to complete the withdrawal or expense.') });
+      return;
+    }
+    const cb = data.cashboxes.find((c) => c.id === resolvedWdCashboxId);
     const catLabel = wdCategory.trim() || 'سحب نقدي ومصروفات';
     const beneficiary = wdBeneficiary.trim() || rep?.name || currentUser?.fullName || '';
     const notesLabel = wdNotes.trim() || t('سحب نقدي عبر تطبيق المندوب', 'Cash withdrawal via representative app');
@@ -3039,7 +3080,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     try {
       const res = await data.executeCashOperation({
         type: 'expense',
-        cashboxId: wdCashboxId,
+        cashboxId: resolvedWdCashboxId,
         amount: wdNum,
         date: todayStr,
         category: catLabel,
@@ -3128,14 +3169,19 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     const payMethod = purPayMethod;
     const payNotes = purPayNotes.trim() || `${t('دفعة سداد فاتورة شراء', 'Purchase invoice payment')} ${targetInv.invoiceNumber}`;
 
+    const resolvedPayCashboxId = resolveValidCashboxId(targetInv.cashboxId);
+    if (!isRepRoleAccount && canCashOps && !resolvedPayCashboxId) {
+      setFeedback({ type: 'error', text: t('لا توجد خزينة صالحة مسجلة لسداد فاتورة الشراء.', 'No valid cashbox is available to record the purchase payment.') });
+      return;
+    }
+
     setIsSubmittingPurPayment(true);
     setFeedback(null);
     try {
-      const defaultCb = data.cashboxes[0]?.id || 'CASH-01';
       const res = await data.addInvoicePayment(targetInv.id, {
         amount: purPayAmtNum,
         paymentMethod: payMethod,
-        cashboxId: defaultCb,
+        cashboxId: isRepRoleAccount || !canCashOps ? resolvedPayCashboxId : resolvedPayCashboxId,
         date: payDate,
         notes: payNotes,
       });
@@ -3976,7 +4022,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     const remainingAfterAdv = Math.max(0, Number(ord.totalAmount || 0) - Number(ord.advancePaidAmount || 0));
     setDeliveringOrder(ord);
     setDeliveryCollectedAmount(remainingAfterAdv > 0 ? remainingAfterAdv : '');
-    setDeliveryCashboxId(data.cashboxes[0]?.id || 'CASH-01');
+    setDeliveryCashboxId(defaultCashboxId);
     setDeliveryMethod('cash');
     setDeliveryNotes('');
     setDeliveryProof('');
@@ -3989,6 +4035,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     const methodSnapshot = deliveryMethod;
     const notesSnapshot = deliveryNotes.trim();
     const todayStr = new Date().toISOString().split('T')[0];
+    const resolvedDeliveryCashboxId = resolveValidCashboxId(deliveryCashboxId);
+    if (!isRepRoleAccount && canCashOps && collectedNum > 0 && !resolvedDeliveryCashboxId) {
+      setFeedback({ type: 'error', text: t('لا توجد خزينة صالحة لاستلام التحصيل عند التسليم.', 'No valid cashbox is selected for delivery collection.') });
+      return;
+    }
 
     setIsUpdatingDelivery(true);
     setFeedback(null);
@@ -3996,7 +4047,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       const res = await data.updateOrderDeliveryStatus(ordSnapshot.id, {
         status: 'delivered',
         collectedAmount: collectedNum > 0 ? collectedNum : 0,
-        cashboxId: !isRepRoleAccount && canCashOps && collectedNum > 0 ? deliveryCashboxId : undefined,
+        cashboxId: !isRepRoleAccount && canCashOps && collectedNum > 0 ? resolvedDeliveryCashboxId : undefined,
         paymentMethod: methodSnapshot,
         deliveryNotes: notesSnapshot || undefined,
         deliveryProof: deliveryProof || undefined,
@@ -4665,6 +4716,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const submitCashToOwner = async (andPrint = false) => {
     const cashAmtNum = Number(cashAmount || 0);
     if (isSendingTransfer || !rep || cashAmtNum <= 0) return;
+    if (!defaultCashboxId) {
+      setFeedback({ type: 'error', text: t('لا توجد خزينة صالحة مسجلة لاستلام التوريد النقدي.', 'No valid treasury cashbox is registered for cash remittance.') });
+      return;
+    }
     const notesSnapshot = cashNotes.trim() || t('توريد تحصيلات من تطبيق المندوب', 'Collections remittance from representative app');
     const receiverLabel = t('الفرع الرئيسي (الخزينة)', 'Main Branch (Treasury)');
     setIsSendingTransfer(true);
@@ -4675,7 +4730,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       receiverId: 'OWNER',
       receiverName: receiverLabel,
       amount: cashAmtNum,
-      cashboxId: data.cashboxes[0]?.id || 'CASH-01',
+      cashboxId: defaultCashboxId,
       notes: notesSnapshot,
     });
     setIsSendingTransfer(false);
@@ -6714,6 +6769,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     onChange={(e) => setInvCashboxId(e.target.value)}
                     className="w-full h-8 rounded-md border border-slate-300 px-2 bg-white font-bold text-xs"
                   >
+                    {!hasCashboxes && <option value="">{t('لا توجد خزائن متاحة', 'No cashboxes available')}</option>}
                     {data.cashboxes.map((cb) => (
                       <option key={cb.id} value={cb.id}>
                         {translateSystemEntityName(cb.name)}
@@ -7603,6 +7659,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     onChange={(e) => setPurCashboxId(e.target.value)}
                     className="w-full h-8 rounded-md border border-slate-300 px-2 bg-white font-bold text-xs"
                   >
+                    {!hasCashboxes && <option value="">{t('لا توجد خزائن متاحة', 'No cashboxes available')}</option>}
                     {data.cashboxes.map((cb) => (
                       <option key={cb.id} value={cb.id}>
                         {translateSystemEntityName(cb.name)}
@@ -7950,6 +8007,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               onChange={(e) => setSRetCashboxId(e.target.value)}
               className="w-full h-8 rounded-md border border-slate-300 px-2 font-bold bg-white"
             >
+              {!hasCashboxes && <option value="">{t('لا توجد خزائن متاحة', 'No cashboxes available')}</option>}
               {data.cashboxes.map((cb) => (
                 <option key={cb.id} value={cb.id}>{t(cb.name)}</option>
               ))}
@@ -8429,6 +8487,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 onChange={(e) => setPRetCashboxId(e.target.value)}
                 className="h-8 rounded-md border border-slate-300 px-2 font-bold bg-white"
               >
+                {!hasCashboxes && <option value="">{t('لا توجد خزائن متاحة', 'No cashboxes available')}</option>}
                 {data.cashboxes.map((cb) => (
                   <option key={cb.id} value={cb.id}>{t(cb.name)}</option>
                 ))}
@@ -8701,6 +8760,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       onChange={(e) => setDepCashboxId(e.target.value)}
                       className="w-full h-8 rounded-md border border-slate-300 px-2 font-bold bg-white"
                     >
+                      {!hasCashboxes && <option value="">{t('لا توجد خزائن متاحة', 'No cashboxes available')}</option>}
                       {data.cashboxes.map((cb) => (
                         <option key={cb.id} value={cb.id}>{t(cb.name)}</option>
                       ))}
@@ -8774,6 +8834,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   onChange={(e) => setWdCashboxId(e.target.value)}
                   className="w-full h-8 rounded-md border border-slate-300 px-2 font-bold bg-white"
                 >
+                  {!hasCashboxes && <option value="">{t('لا توجد خزائن متاحة', 'No cashboxes available')}</option>}
                   {data.cashboxes.map((cb) => (
                     <option key={cb.id} value={cb.id}>
                       {t(cb.name)}
@@ -9470,10 +9531,20 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                                 type="button"
                                 disabled={payingInstKey === key}
                                 onClick={async () => {
+                                  const activeCashboxId = resolveValidCashboxId();
+                                  if (!activeCashboxId) {
+                                    setFeedback({ type: 'error', text: t('لا توجد خزينة صالحة مسجلة لتحصيل القسط.', 'No valid cashbox is registered to collect the installment.') });
+                                    return;
+                                  }
                                   setPayingInstKey(key);
-                                  await data.payInstallment(sched.id, it.id, it.amount - it.paidAmount, data.cashboxes[0]?.id || 'CASH-01', 'تحصيل قسط عبر تطبيق المندوب');
-                                  setPayingInstKey(null);
-                                  setFeedback({ type: 'success', text: t('تم تحصيل القسط وتحديث الجدول.', 'Installment collected and schedule updated.') });
+                                  try {
+                                    await data.payInstallment(sched.id, it.id, it.amount - it.paidAmount, activeCashboxId, 'تحصيل قسط عبر تطبيق المندوب');
+                                    setFeedback({ type: 'success', text: t('تم تحصيل القسط وتحديث الجدول.', 'Installment collected and schedule updated.') });
+                                  } catch (err: any) {
+                                    setFeedback({ type: 'error', text: err?.message || t('تعذر تحصيل القسط.', 'Failed to collect installment.') });
+                                  } finally {
+                                    setPayingInstKey(null);
+                                  }
                                 }}
                                 className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
                               >
@@ -12929,6 +13000,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     onChange={(e) => setDeliveryCashboxId(e.target.value)}
                     className="h-8 rounded-md border border-slate-300 px-2 bg-white font-bold"
                   >
+                    {!hasCashboxes && <option value="">{t('لا توجد خزائن متاحة', 'No cashboxes available')}</option>}
                     {data.cashboxes.map((cb) => (
                       <option key={cb.id} value={cb.id}>{cb.name}</option>
                     ))}

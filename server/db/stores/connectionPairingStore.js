@@ -7,6 +7,7 @@ import { AppError, nowIso } from '../../utils/errors.js';
 import { isPgMode, ensureStrictPgReady, isoTimestamp } from './mode.js';
 import { getAuthStatus, recordAuditLog } from './authStore.js';
 import { getSystemSettingsSafe } from './catalogStore.js';
+import { disconnectRealtimeClients } from '../../realtime/hub.js';
 
 const CONNECTION_MODES = new Set(['local_network', 'free_remote', 'pro_remote', 'cloud_vps']);
 
@@ -925,6 +926,7 @@ export async function revokePairedDevice(deviceId, actor = null) {
       );
       return mapPairedDeviceRecord(upd.rows[0]);
     });
+    disconnectRealtimeClients({ deviceId, reason: 'device_revoked' });
     await recordAuditLog({
       userId: actor?.id,
       userName: actor?.fullName || 'النظام',
@@ -954,6 +956,7 @@ export async function revokePairedDevice(deviceId, actor = null) {
     }
   }
   if (changed) writeJsonSessions(sessions);
+  disconnectRealtimeClients({ deviceId, reason: 'device_revoked' });
 
   await recordAuditLog({
     userId: actor?.id,

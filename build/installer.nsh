@@ -1,49 +1,56 @@
-; AWLAD SELIM Enterprise Windows NSIS Custom Installer Script
-; Safe install, upgrade, scheduled-service lifecycle, firewall rule management, and data-preserving uninstall.
-
-!macro preInit
-  SetRegView 64
-!macroend
-
-!macro customInit
-  ; Stop central background service gracefully during upgrade so updated files are not locked
-  nsExec::ExecToLog 'schtasks.exe /End /TN "AWLAD_SELIM_Central_Server"'
-!macroend
+; AWLAD SELIM v3.0.0 - NSIS Installer Custom Hooks
+; Compatible with electron-builder v26.18.0 (assistedInstaller / multiUser / uninstaller)
+;
+; Guarantees:
+; 1. Adds Windows Firewall rule "AWLAD SELIM Central Server (TCP 3000)" idempotently (no duplicates).
+; 2. Preserves %ProgramData%\AWLAD SELIM, %APPDATA%\AWLAD SELIM, and all PostgreSQL data/databases
+;    across installs, upgrades, and uninstalls without ever removing user or database directories.
+; 4. Supports launching Smart Setup (--smart-setup) when needed while keeping AWLAD_SELIM_Central_Server intact.
 
 !macro customInstall
-  ; Idempotently ensure LAN TCP 3000 Windows Firewall rule (Private & Domain profiles only; PostgreSQL 5432 remains closed)
-  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
-  nsExec::ExecToLog 'netsh.exe advfirewall firewall add rule name="AWLAD SELIM Central Server (TCP 3000)" dir=in action=allow protocol=TCP localport=3000 profile=private,domain enable=yes'
+  ; Ensure non-secret ProgramData container directories exist without altering ACLs or secrets
+  CreateDirectory "$COMMONAPPDATA\AWLAD SELIM"
+  CreateDirectory "$COMMONAPPDATA\AWLAD SELIM\config"
+  CreateDirectory "$COMMONAPPDATA\AWLAD SELIM\logs"
+  CreateDirectory "$COMMONAPPDATA\AWLAD SELIM\cache"
 
-  ; Create Start Menu repair/provisioning shortcut invoking --smart-setup
-  CreateDirectory "$SMPROGRAMS\AWLAD SELIM"
-  CreateShortCut "$SMPROGRAMS\AWLAD SELIM\AWLAD SELIM Smart Setup.lnk" "$INSTDIR\AWLAD SELIM.exe" "--smart-setup" "$INSTDIR\AWLAD SELIM.exe" 0
+  ; Configure Windows Firewall for TCP 3000 on Private/Domain profiles only (never port 5432),
+  ; deleting any prior matching rule first so repeated installs/upgrades never create duplicates.
+  nsExec::Exec `"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"`
+  Pop $0
+  nsExec::Exec `"$SYSDIR\netsh.exe" advfirewall firewall add rule name="AWLAD SELIM Central Server (TCP 3000)" dir=in action=allow protocol=TCP localport=3000 profile=private,domain enable=yes`
+  Pop $0
 
-  ; Distinguish upgrade of provisioned system vs clean first-time install without wiping any data
-  IfFileExists "$COMMONPROGRAMDATA\AWLAD SELIM\install-manifest.json" 0 +3
-    nsExec::ExecToLog 'schtasks.exe /Run /TN "AWLAD_SELIM_Central_Server"'
-    Goto awlad_install_done
-
-  IfSilent awlad_silent_setup
-    Exec '"$INSTDIR\AWLAD SELIM.exe" --smart-setup'
-    Goto awlad_install_done
-
-  awlad_silent_setup:
-    ExecWait '"$INSTDIR\AWLAD SELIM.exe" --smart-setup --silent'
-
-  awlad_install_done:
+  ; Launch Smart Setup Wizard on interactive installation when initial provisioning is needed
+  ; or when explicitly requested; preserve existing AWLAD_SELIM_Central_Server and PostgreSQL DB on upgrades.
+  ${IfNot} ${Silent}
+    ${IfNot} ${FileExists} "$COMMONAPPDATA\AWLAD SELIM\install-manifest.json"
+      Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --smart-setup'
+    ${Else}
+      ; On upgrade/reinstall with existing manifest, re-verify task registration silently if needed,
+      ; or launch normally if AWLAD_SELIM_Central_Server is already active.
+      nsExec::Exec `"$SYSDIR\schtasks.exe" /Query /TN "AWLAD_SELIM_Central_Server"`
+      Pop $1
+      ${If} $1 != 0
+        Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --smart-setup'
+      ${Else}
+        Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 !macro customUnInstall
-  ; Stop and unregister central background service task without touching database or backup files
-  nsExec::ExecToLog 'schtasks.exe /End /TN "AWLAD_SELIM_Central_Server"'
-  nsExec::ExecToLog 'schtasks.exe /Delete /TN "AWLAD_SELIM_Central_Server" /F'
-
-  ; Remove application firewall exception cleanly
-  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
-
-  ; Remove Start Menu Smart Setup shortcut safely (preserve all application data directories)
-  Delete "$SMPROGRAMS\AWLAD SELIM\AWLAD SELIM Smart Setup.lnk"
-  Delete "$SMPROGRAMS\AWLAD SELIM\AWLAD SELIM.lnk"
-  RMDir "$SMPROGRAMS\AWLAD SELIM"
+  ; During upgrades (${isUpdated}), NEVER stop/remove AWLAD_SELIM_Central_Server, firewall rules,
+  ; ProgramData secrets, PostgreSQL, or user data.
+  ${ifNot} ${isUpdated}
+    ; Remove only the scheduled service launcher task and firewall rule created by AWLAD SELIM.
+    ; NEVER delete PostgreSQL, %ProgramData%\AWLAD SELIM, or %APPDATA%\AWLAD SELIM.
+    nsExec::Exec `"$SYSDIR\schtasks.exe" /End /TN "AWLAD_SELIM_Central_Server"`
+    Pop $0
+    nsExec::Exec `"$SYSDIR\schtasks.exe" /Delete /TN "AWLAD_SELIM_Central_Server" /F`
+    Pop $0
+    nsExec::Exec `"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"`
+    Pop $0
+  ${endif}
 !macroend

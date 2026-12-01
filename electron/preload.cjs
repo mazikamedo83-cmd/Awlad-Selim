@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('awladDesktop', {
   isElectron: true,
   platform: process.platform,
   getDesktopInfo: () => ipcRenderer.invoke('awlad:get-desktop-info'),
+  bootstrapAdmin: (payload) => ipcRenderer.invoke('awlad:bootstrap-admin', payload),
   openDataFolder: () => ipcRenderer.invoke('awlad:open-data-folder'),
   openBackupsFolder: () => ipcRenderer.invoke('awlad:open-backups-folder'),
   openLogsFolder: () => ipcRenderer.invoke('awlad:open-logs-folder'),

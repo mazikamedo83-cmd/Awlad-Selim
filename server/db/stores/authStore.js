@@ -40,6 +40,7 @@ import {
   mapPgCustomerRow,
   isoTimestamp,
 } from './mode.js';
+import { disconnectRealtimeClients } from '../../realtime/hub.js';
 
 function sanitizeUserForRole(user) {
   const safe = sanitizeUser(user);
@@ -342,21 +343,28 @@ export async function bootstrapAdmin(
   const cleanCompany = String(companyName || '').trim();
   const isProd = process.env.NODE_ENV === 'production';
   const expectedSecret = String(process.env.BOOTSTRAP_ADMIN_SECRET || '').trim();
+  const internalExpectedToken = String(process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN || '').trim();
+  const internalProvidedToken = String(meta.internalBootstrapToken || '').trim();
   const rawIp = String(meta.socketRemoteAddress || meta.ipAddress || '').trim();
   const isLoopbackSocket =
     rawIp === '127.0.0.1' ||
     rawIp === '::1' ||
     rawIp === '::ffff:127.0.0.1';
-  const isElectronLocalLoopback =
+  const isAuthenticatedElectronInternal =
     process.env.AWLAD_ELECTRON === 'true' &&
+    internalExpectedToken.length >= 32 &&
+    constantTimeEqualSecret(internalProvidedToken, internalExpectedToken) &&
     Boolean(meta.socketRemoteAddress) &&
     isLoopbackSocket &&
     !meta.hasForwardedFor;
-  if ((isProd && !isElectronLocalLoopback) || expectedSecret) {
+
+  if (expectedSecret) {
     const providedSecret = String(meta.bootstrapSecret || bootstrapSecret || '').trim();
-    if (!expectedSecret || !constantTimeEqualSecret(providedSecret, expectedSecret)) {
+    if (!constantTimeEqualSecret(providedSecret, expectedSecret)) {
       throw new AppError(403, 'تعذر إتمام عملية التهيئة الأولية للنظام.', 'BOOTSTRAP_FORBIDDEN');
     }
+  } else if (isProd && !isAuthenticatedElectronInternal) {
+    throw new AppError(403, 'تعذر إتمام عملية التهيئة الأولية للنظام.', 'BOOTSTRAP_FORBIDDEN');
   }
   if (!cleanUser || cleanUser.length < 3) {
     throw new AppError(400, 'اسم المستخدم يجب أن لا يقل عن 3 أحرف', 'INVALID_USERNAME');
@@ -2004,13 +2012,18 @@ export async function refreshUserSession({ refreshToken, deviceId = '', deviceIn
 export async function logoutSession({ sessionId = null, refreshToken = null }) {
   const now = nowIso();
   const hash = refreshToken ? sha256Hex(refreshToken) : null;
+  let revokedSessionId = sessionId ? String(sessionId) : '';
 
   if (await isPgMode()) {
     const pool = getPool();
     if (sessionId) {
       await pool.query(`UPDATE user_sessions SET revoked_at = $1 WHERE id = $2`, [now, sessionId]);
     } else if (hash) {
-      await pool.query(`UPDATE user_sessions SET revoked_at = $1 WHERE refresh_token_hash = $2`, [now, hash]);
+      const res = await pool.query(`UPDATE user_sessions SET revoked_at = $1 WHERE refresh_token_hash = $2 RETURNING id`, [now, hash]);
+      if (res.rows[0]?.id) revokedSessionId = String(res.rows[0].id);
+    }
+    if (revokedSessionId) {
+      disconnectRealtimeClients({ sessionId: revokedSessionId, reason: 'logout' });
     }
     return { ok: true };
   }
@@ -2022,10 +2035,14 @@ export async function logoutSession({ sessionId = null, refreshToken = null }) {
       if ((sessionId && s.id === sessionId) || (hash && s.refreshTokenHash === hash)) {
         s.revokedAt = now;
         changed = true;
+        if (!revokedSessionId && s.id) revokedSessionId = String(s.id);
       }
     }
     if (changed) writeJsonSessions(sessions);
   });
+  if (revokedSessionId) {
+    disconnectRealtimeClients({ sessionId: revokedSessionId, reason: 'logout' });
+  }
   return { ok: true };
 }
 
@@ -2272,6 +2289,7 @@ export async function revokeAllUserSessions(userId) {
   const now = nowIso();
   if (await isPgMode()) {
     await getPool().query('UPDATE user_sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, userId]);
+    disconnectRealtimeClients({ userId, reason: 'sessions_revoked' });
     return;
   }
   await withJsonMutex(() => {
@@ -2285,6 +2303,7 @@ export async function revokeAllUserSessions(userId) {
     }
     if (changed) writeJsonSessions(sessions);
   });
+  disconnectRealtimeClients({ userId, reason: 'sessions_revoked' });
 }
 
 export async function revokeSessionsByDeviceId(deviceId) {
@@ -2293,6 +2312,7 @@ export async function revokeSessionsByDeviceId(deviceId) {
   const now = nowIso();
   if (await isPgMode()) {
     await getPool().query('UPDATE user_sessions SET revoked_at = $1 WHERE device_id = $2 AND revoked_at IS NULL', [now, cleanId]);
+    disconnectRealtimeClients({ deviceId: cleanId, reason: 'device_revoked' });
     return;
   }
   await withJsonMutex(() => {
@@ -2306,6 +2326,7 @@ export async function revokeSessionsByDeviceId(deviceId) {
     }
     if (changed) writeJsonSessions(sessions);
   });
+  disconnectRealtimeClients({ deviceId: cleanId, reason: 'device_revoked' });
 }
 
 

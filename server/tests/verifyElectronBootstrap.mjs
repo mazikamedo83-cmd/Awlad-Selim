@@ -292,6 +292,7 @@ const childClean = `
     process.env.AWLAD_IS_PACKAGED = 'true';
     process.env.AWLAD_DATA_DIR = ${JSON.stringify(prepClean.targetDataDir)};
     process.env.JWT_SECRET = 'packaged_pg_customer_jwt_secret_key_2026_verified_12345';
+    process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN = 'electron_internal_token_at_least_32_chars_long_2026_verified';
     process.env.ADMIN_INITIAL_USERNAME = 'leaked_owner_env';
     process.env.ADMIN_INITIAL_PASSWORD = 'OwnerSecretEnvPassword#1';
   }
@@ -310,9 +311,25 @@ const childClean = `
   const dbBlocked = await fetch(srv.localUrl + '/api/database');
   if (dbBlocked.status !== 401) throw new Error('Expected 401 on /api/database before login, got ' + dbBlocked.status);
 
-  const boot1 = await fetch(srv.localUrl + '/api/auth/bootstrap-admin', {
+  // Raw 127.0.0.1 call WITHOUT internal Electron token MUST be rejected (403)
+  const unauthBoot = await fetch(srv.localUrl + '/api/auth/bootstrap-admin', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      companyName: 'مهاجم محلي',
+      fullName: 'Local Attacker',
+      username: 'local_attacker_1',
+      password: 'CustomerStrong#2026',
+    })
+  });
+  if (unauthBoot.status !== 403) throw new Error('Expected 403 on unauthenticated loopback bootstrap-admin, got ' + unauthBoot.status);
+
+  const boot1 = await fetch(srv.localUrl + '/api/auth/bootstrap-admin', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Electron-Bootstrap-Token': process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN,
+    },
     body: JSON.stringify({
       companyName: 'شركة النور المستقلة',
       fullName: 'محمد محمود',
@@ -320,10 +337,13 @@ const childClean = `
       password: 'CustomerStrong#2026',
     })
   });
-  if (boot1.status !== 201) throw new Error('Expected 201 on initial customer bootstrap-admin, got ' + boot1.status);
+  if (boot1.status !== 201) throw new Error('Expected 201 on initial authenticated Electron bootstrap-admin, got ' + boot1.status);
   const boot2 = await fetch(srv.localUrl + '/api/auth/bootstrap-admin', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Electron-Bootstrap-Token': process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN,
+    },
     body: JSON.stringify({
       fullName: 'Second Admin Attempt',
       username: 'attacker_admin',

@@ -16,6 +16,7 @@ import {
   sanitizeUser,
   canManageSyncConflictsGlobally,
   sanitizeSyncPayload,
+  isRepOwnerOfInvoice,
 } from '../utils/errors.js';
 import { requireAuth, asyncHandler } from '../middleware/auth.js';
 import { recordAuditLog } from '../db/stores/authStore.js';
@@ -1493,15 +1494,42 @@ async function computeReceivePreviewData(auth) {
       }
     }
     for (const inv of staffData.invoices || []) {
-      const ts = new Date(inv.receivedAt || inv.confirmedAt || inv.updatedAt || inv.createdAt || 0).getTime();
+      const ts = new Date(
+        inv.receivedAt ||
+          inv.confirmedAt ||
+          inv.rejectedAt ||
+          inv.reviewedAt ||
+          inv.updatedAt ||
+          inv.createdAt ||
+          0
+      ).getTime();
       const isOwnInv = inv.createdByUserId
         ? inv.createdByUserId === user.id
-        : inv.createdBy === user.id || inv.createdBy === user.fullName;
-      if (inv.type === 'purchase' && inv.createdByUserId === user.id && inv.status !== 'draft') {
+        : inv.createdBy === user.id || (!isRep && inv.createdBy === user.fullName);
+      const isLinkedPurchase =
+        inv.type === 'purchase' &&
+        (isRep
+          ? isRepOwnerOfInvoice(inv, user, repProfile)
+          : inv.createdByUserId === user.id ||
+            inv.sentByUserId === user.id ||
+            (!inv.createdByUserId &&
+              !inv.sentByUserId &&
+              !inv.representativeId &&
+              (inv.createdBy === user.id || inv.createdBy === user.fullName)));
+      if (
+        isLinkedPurchase &&
+        (inv.status !== 'draft' || inv.dispatchStatus === 'rejected' || inv.dispatchStatus === 'received')
+      ) {
         if (ts > cutoff) {
-          updatedDocuments.push({ kind: 'purchase_approval', id: inv.id, number: inv.invoiceNumber, status: inv.status, date: inv.date });
+          updatedDocuments.push({
+            kind: inv.dispatchStatus === 'rejected' ? 'purchase_rejection' : 'purchase_approval',
+            id: inv.id,
+            number: inv.invoiceNumber,
+            status: inv.dispatchStatus === 'rejected' ? 'rejected' : inv.status,
+            date: inv.date,
+          });
         }
-      } else if (ts > cutoff && !isOwnInv) {
+      } else if (ts > cutoff && !isOwnInv && !isLinkedPurchase) {
         updatedInvoicesCount += 1;
       }
     }

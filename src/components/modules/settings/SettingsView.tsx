@@ -233,9 +233,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   });
 
   const [onlineSyncConfig, setOnlineSyncConfig] = useState({
-    autoSyncEnabled: true,
+    autoSyncEnabled: false,
     syncIntervalSeconds: 30,
-    mandatorySendEnabled: true,
+    mandatorySendEnabled: false,
     mandatorySendIntervalMinutes: 15,
     cloudEndpointUrl: serverSettings?.apiBaseUrl || '',
     ...(extra.onlineSyncConfig || {}),
@@ -276,8 +276,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
         setOnlineSyncConfig((prev) => ({
           ...prev,
           ...settings.extraSettings!.onlineSyncConfig,
-          autoSyncEnabled: false,
-          mandatorySendEnabled: false,
         }));
       }
       if (settings.extraSettings.servicesConfig) setServicesConfig(settings.extraSettings.servicesConfig);
@@ -3468,6 +3466,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               'Full Manual Control mode is active: no automatic sending, receiving, or background timers run. Users explicitly trigger Send and Receive with real duration measurement.'
             )}
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="rounded-md bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between">
+              <span className="font-bold text-slate-700">{t('إعداد المزامنة التلقائية المحفوظ:', 'Saved Auto-Sync Setting:')}</span>
+              <span className={`font-black ${onlineSyncConfig.autoSyncEnabled ? 'text-emerald-700' : 'text-slate-600'}`}>
+                {onlineSyncConfig.autoSyncEnabled ? t('مفعّل', 'Enabled') : t('معطّل', 'Disabled')}
+              </span>
+            </div>
+            <div className="rounded-md bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between">
+              <span className="font-bold text-slate-700">{t('إعداد الإرسال الإلزامي المحفوظ:', 'Saved Mandatory Send Setting:')}</span>
+              <span className={`font-black ${onlineSyncConfig.mandatorySendEnabled ? 'text-emerald-700' : 'text-slate-600'}`}>
+                {onlineSyncConfig.mandatorySendEnabled ? t('مفعّل', 'Enabled') : t('معطّل', 'Disabled')}
+              </span>
+            </div>
+          </div>
           <div>
             <label className="block text-[11px] font-bold mb-0.5">{t('رابط السيرفر البعيد / السحابي (اختياري):', 'Remote / Cloud Server URL (Optional):')}</label>
             <input
@@ -3494,8 +3506,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   {
                     onlineSyncConfig: {
                       ...onlineSyncConfig,
-                      autoSyncEnabled: false,
-                      mandatorySendEnabled: false,
                     },
                   },
                   t('تم حفظ إعدادات الاتصال المركزي بنجاح.', 'Central connectivity settings saved successfully.')
