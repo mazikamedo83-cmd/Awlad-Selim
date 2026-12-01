@@ -197,6 +197,7 @@ export const StorefrontManagerView: React.FC = () => {
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [showMobilePreview, setShowMobilePreview] = useState(true);
+  const [previewIncludeDrafts, setPreviewIncludeDrafts] = useState(true);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Add/Edit Banner form state
@@ -364,12 +365,16 @@ export const StorefrontManagerView: React.FC = () => {
     return {
       version: publishedMarketing?.version || 1,
       allowPriceView: true,
-      collections: localMarketingAdmin.collections || [],
-      offers: (localMarketingAdmin.offers || []).filter((o) => o.isActive !== false && o.isPublished !== false),
+      collections: (localMarketingAdmin.collections || []).filter(
+        (c) => previewIncludeDrafts || c.isActive !== false
+      ),
+      offers: (localMarketingAdmin.offers || []).filter((o) =>
+        previewIncludeDrafts ? o.isActive !== false : o.isActive !== false && o.isPublished !== false
+      ),
       banners: (localMarketingAdmin.banners || []).filter((b) => b.isActive !== false),
       productPricingById: publishedMarketing?.productPricingById || {},
     };
-  }, [localMarketingAdmin, publishedMarketing]);
+  }, [localMarketingAdmin, publishedMarketing, previewIncludeDrafts]);
 
   const handleAddBanner = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1702,9 +1707,13 @@ export const StorefrontManagerView: React.FC = () => {
                     <p className="text-[10px] text-[#DCE6F5] mt-0.5">{t('معاينة المسودة المباشرة', 'Live Draft Preview')}</p>
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-bold">
-                  {hasUnsavedEdits ? t('مسودة معدلة', 'Modified Draft') : t('محدث', 'Up to Date')}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewIncludeDrafts((v) => !v)}
+                  className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[10px] font-bold cursor-pointer"
+                >
+                  {previewIncludeDrafts ? t('شامل المسودات', 'With Drafts') : t('المنشور فقط', 'Published Only')}
+                </button>
               </div>
               <div className="bg-[#F4F6FA] rounded-b-[1.6rem] p-3 max-h-[640px] overflow-y-auto">
                 <CustomerStorefrontHome

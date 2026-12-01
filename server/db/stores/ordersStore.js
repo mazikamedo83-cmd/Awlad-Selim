@@ -532,7 +532,7 @@ export async function createCustomerOrder(payload, authContext) {
         );
         const referenceUnitPrice = promoInfo.hasPromo
           ? round2(promoInfo.effectivePrice)
-          : round2(promoInfo.regularPrice || getUnitSellingPrice(prodObj, unitName));
+          : round2(getUnitSellingPrice(prodObj, unitName));
 
         resolvedItems.push({
           id: generateServerId('OITM'),
@@ -686,7 +686,7 @@ export async function createCustomerOrder(payload, authContext) {
       );
       const referenceUnitPrice = promoInfo.hasPromo
         ? round2(promoInfo.effectivePrice)
-        : round2(promoInfo.regularPrice || getUnitSellingPrice(prod, unitName));
+        : round2(getUnitSellingPrice(prod, unitName));
       resolvedItems.push({
         productId: prod.id,
         productCode: prod.code,
@@ -809,7 +809,15 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
       let nextTotalAmount = Number(row.total_amount || 0);
       let resolvedItems = null;
       if (hasItems) {
-        const publishedStorefront = await getPublishedStorefront();
+        const [publishedStorefront, publishedMarketingLookup, custRowRes] = await Promise.all([
+          getPublishedStorefront(),
+          getRawPublishedMarketingData(),
+          client.query(`SELECT id, price_history FROM customers WHERE id = $1 LIMIT 1`, [row.customer_id]),
+        ]);
+        const custRow = custRowRes.rows[0];
+        const customerPriceCtx = custRow
+          ? { id: custRow.id, priceHistory: custRow.price_history && typeof custRow.price_history === 'object' ? custRow.price_history : {} }
+          : null;
         resolvedItems = [];
         for (const item of rawItems) {
           const qty = round3(item.quantity);
@@ -834,7 +842,12 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
           };
           const unitName = String(item.unit || prod.base_unit);
           const unitFactor = getUnitFactor(prodObj, unitName);
-          const promoInfo = resolveActiveStorefrontPromo(prodObj, unitName, publishedStorefront);
+          const promoInfo = resolveActiveMarketingPromoForProduct(
+            prodObj,
+            unitName,
+            publishedMarketingLookup,
+            { customerId: row.customer_id, customer: customerPriceCtx, publishedStorefront }
+          );
           const referenceUnitPrice = promoInfo.hasPromo
             ? round2(promoInfo.effectivePrice)
             : round2(getUnitSellingPrice(prodObj, unitName));
@@ -910,7 +923,11 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
     assertPendingOrderOwnership(ord, authContext);
 
     if (hasItems) {
-      const publishedStorefront = await getPublishedStorefront();
+      const [publishedStorefront, publishedMarketingLookup] = await Promise.all([
+        getPublishedStorefront(),
+        getRawPublishedMarketingData(),
+      ]);
+      const cust = db.customers.find((c) => c.id === ord.customerId) || null;
       const resolvedItems = [];
       for (const item of rawItems) {
         const qty = round3(item.quantity);
@@ -922,7 +939,12 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
           throw new AppError(404, `الصنف غير متاح أو غير نشط (${item.productName || item.productId})`, 'PRODUCT_UNAVAILABLE');
         }
         const unitName = String(item.unit || prod.baseUnit);
-        const promoInfo = resolveActiveStorefrontPromo(prod, unitName, publishedStorefront);
+        const promoInfo = resolveActiveMarketingPromoForProduct(
+          prod,
+          unitName,
+          publishedMarketingLookup,
+          { customerId: ord.customerId, customer: cust, publishedStorefront }
+        );
         const referenceUnitPrice = promoInfo.hasPromo
           ? round2(promoInfo.effectivePrice)
           : round2(getUnitSellingPrice(prod, unitName));

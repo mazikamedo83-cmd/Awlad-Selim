@@ -624,6 +624,93 @@ async function runSuite(modeLabel, pgPool = null) {
       controller.abort();
       assert.ok(receivedEvent && receivedEvent.entity === 'marketing');
     });
+
+    await test(`[${modeLabel}] 9. Section 11 E2E: Sibling sub-collections (شيبسي vs تايجر), wholesale price isolation, offer disable live sync & storefront staff RBAC`, async () => {
+      // Verify staffAllowedToken can also access /api/storefront/admin (fixed spread permission args)
+      const sfStaffOk = await req(baseUrl, 'GET', '/api/storefront/admin', { token: staffAllowedToken });
+      assert.equal(sfStaffOk.status, 200);
+
+      // Set exclusive sibling sub-collections under سناكس: شيبسي=[p1], تايجر=[p2]
+      const e2eChipsy = (
+        await req(baseUrl, 'POST', '/api/marketing/collections', {
+          token: adminToken,
+          body: { name: 'شيبسي منفصل', parentId: snacksId, imageUrl: uploadedMediaUrl, productIds: [p1.id] },
+        })
+      ).json.collection;
+      const e2eTiger = (
+        await req(baseUrl, 'POST', '/api/marketing/collections', {
+          token: adminToken,
+          body: { name: 'تايجر منفصل', parentId: snacksId, imageUrl: uploadedMediaUrl, productIds: [p2.id] },
+        })
+      ).json.collection;
+
+      // Draft offer -> verify hidden from customer before publish
+      const draftOff = (
+        await req(baseUrl, 'POST', '/api/marketing/offers', {
+          token: adminToken,
+          body: {
+            offerType: 'section',
+            title: 'مسودة عرض تايجر',
+            targetCollectionIds: [e2eTiger.id],
+            discountType: 'fixed_amount',
+            discountValue: 1,
+            applyToPricing: true,
+            isActive: true,
+            isPublished: false,
+          },
+        })
+      ).json.offer;
+      let custAPub = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
+      assert.ok(!custAPub.offers.some((o) => o.id === draftOff.id), 'Draft offer must NOT appear to customers before publish');
+
+      // Publish draft offer & create banner pointing to شيبسي
+      await req(baseUrl, 'PUT', `/api/marketing/offers/${draftOff.id}`, {
+        token: adminToken,
+        body: { isPublished: true },
+      });
+      const bnrChipsy = (
+        await req(baseUrl, 'POST', '/api/marketing/banners', {
+          token: adminToken,
+          body: {
+            title: 'بانر شيبسي',
+            imageUrl: uploadedMediaUrl,
+            targetType: 'collection',
+            targetId: e2eChipsy.id,
+            isActive: true,
+          },
+        })
+      ).json.banner;
+
+      custAPub = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
+      assert.ok(custAPub.offers.some((o) => o.id === draftOff.id), 'Published offer must appear immediately');
+      assert.ok(custAPub.banners.some((b) => b.id === bnrChipsy.id && b.targetId === e2eChipsy.id));
+
+      // Selecting تايجر must return ONLY تايجر products ([p2.id]) and never p1/p3
+      const tigerNode = custAPub.collections.find((c) => c.id === e2eTiger.id);
+      assert.deepEqual(tigerNode.recursiveProductIds, [p2.id]);
+      const chipsyNode = custAPub.collections.find((c) => c.id === e2eChipsy.id);
+      assert.deepEqual(chipsyNode.recursiveProductIds, [p1.id]);
+
+      // Admin updates customer wholesale priceHistory on custA for p3 (custom wholesale 75 vs custB regular 100)
+      const custUpdate = await req(baseUrl, 'PUT', `/api/customers/${custAId}`, {
+        token: adminToken,
+        body: { priceHistory: { [p3.id]: [{ price: 75, unit: 'كيس', date: new Date().toISOString() }] } },
+      });
+      assert.equal(custUpdate.status, 200);
+      const custAWholesale = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
+      const custBRegular = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custBToken })).json.marketing;
+      assert.equal(custAWholesale.productPricingById[p3.id]?.effectivePrice, 75);
+      assert.equal(custBRegular.productPricingById[p3.id]?.effectivePrice, 100);
+
+      // Pause/disable VIP & draft offers -> reflects immediately in published catalog and product base price stays untouched
+      const disableOff = await req(baseUrl, 'PUT', `/api/marketing/offers/${draftOff.id}`, {
+        token: adminToken,
+        body: { isActive: false },
+      });
+      assert.equal(disableOff.status, 200);
+      const afterDisable = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
+      assert.ok(!afterDisable.offers.some((o) => o.id === draftOff.id), 'Disabled offer must disappear immediately');
+    });
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

@@ -40,6 +40,8 @@ import {
   toDatetimeLocalValue,
   uploadCompressedMarketingFile,
 } from './marketingUiUtils';
+import { MarketingOfferDetailModal } from '../../mobile/MarketingOfferDetailModal';
+import { ResolvedProductPromo, resolveUnitRegularPrice } from '../../../../utils/storefront';
 
 interface MarketingOffersPanelProps {
   snapshot: MarketingAdminSnapshot;
@@ -76,6 +78,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
 
   const [searchTerm, setSearchTerm] = useState('');
   const [busy, setBusy] = useState(false);
+  const [previewOffer, setPreviewOffer] = useState<MarketingOffer | null>(null);
 
   // Form state (supports both Create & Edit)
   const [formOpen, setFormOpen] = useState(false);
@@ -375,6 +378,110 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       });
     } catch (err: any) {
       onFeedback({ type: 'error', text: err?.message || t('تعذر حذف العرض', 'Failed to delete offer') });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resolveOfferProductIds = (colIds: string[], prodIds: string[], type: MarketingOfferType): string[] => {
+    const out = new Set<string>(prodIds);
+    const colMap = new Map(collections.map((c) => [c.id, c]));
+    for (const cid of colIds) {
+      const col = colMap.get(cid);
+      if (!col) continue;
+      for (const pid of col.recursiveProductIds || col.directProductIds || col.productIds || []) {
+        out.add(pid);
+      }
+    }
+    if (type === 'new_arrivals' && out.size === 0) {
+      [...activeProducts]
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .slice(0, 12)
+        .forEach((p) => out.add(p.id));
+    }
+    return Array.from(out);
+  };
+
+  const openDraftFormPreview = () => {
+    const effDiscount: MarketingDiscountType = offerType === 'image_banner' ? 'none' : discountType;
+    const parsedPrice = effDiscount === 'fixed_price' && offerPrice.trim() ? Number(offerPrice) : null;
+    const parsedVal =
+      (effDiscount === 'percent' || effDiscount === 'fixed_amount') && discountValue.trim()
+        ? Number(discountValue)
+        : 0;
+    setPreviewOffer({
+      id: editingId || 'preview-draft-offer',
+      title: title.trim() || t('معاينة مسودة العرض', 'Offer Draft Preview'),
+      description: description.trim() || undefined,
+      offerType,
+      badgeText: badgeText.trim() || undefined,
+      collectionId: targetCollectionIds[0] || null,
+      discountType: effDiscount,
+      discountValue: Number.isFinite(parsedVal) ? parsedVal : 0,
+      offerPrice: parsedPrice,
+      applyToPricing: effDiscount !== 'none' && applyToPricing,
+      unit: offerType === 'single_product' ? unit || singleSelectedProduct?.baseUnit : undefined,
+      targetProductIds,
+      targetCollectionIds,
+      targetCustomerIds,
+      resolvedProductIds: resolveOfferProductIds(targetCollectionIds, targetProductIds, offerType),
+      startsAt: startsAt ? new Date(startsAt).toISOString() : null,
+      endsAt: endsAt ? new Date(endsAt).toISOString() : null,
+      isActive,
+      isPublished: false,
+      sortOrder: 1,
+      images: images.map((img, i) => ({ ...img, sortOrder: i + 1 })),
+    });
+  };
+
+  const resolvePreviewPromo = (prod: Product, unitName?: string): ResolvedProductPromo => {
+    const regularPrice = resolveUnitRegularPrice(prod, unitName);
+    if (!previewOffer || previewOffer.discountType === 'none' || previewOffer.applyToPricing === false) {
+      return { hasPromo: false, regularPrice, effectivePrice: regularPrice, discountPercent: 0 };
+    }
+    const cleanUnit = String(unitName || prod.baseUnit || '').trim();
+    if (previewOffer.offerType === 'single_product' && previewOffer.unit && previewOffer.unit !== cleanUnit) {
+      return { hasPromo: false, regularPrice, effectivePrice: regularPrice, discountPercent: 0 };
+    }
+    let effective = regularPrice;
+    if (previewOffer.discountType === 'fixed_price' && previewOffer.offerPrice && previewOffer.offerPrice > 0) {
+      effective = previewOffer.offerPrice;
+    } else if (previewOffer.discountType === 'percent' && previewOffer.discountValue > 0) {
+      effective = Math.max(0.01, Math.round(regularPrice * (1 - previewOffer.discountValue / 100) * 100) / 100);
+    } else if (previewOffer.discountType === 'fixed_amount' && previewOffer.discountValue > 0) {
+      effective = Math.max(0.01, Math.round((regularPrice - previewOffer.discountValue) * 100) / 100);
+    }
+    if (effective >= regularPrice) {
+      return { hasPromo: false, regularPrice, effectivePrice: regularPrice, discountPercent: 0 };
+    }
+    return {
+      hasPromo: true,
+      offerId: previewOffer.id,
+      badgeText: previewOffer.badgeText || t('عرض مميز', 'Special Offer'),
+      regularPrice,
+      effectivePrice: effective,
+      discountPercent: Math.max(1, Math.round(((regularPrice - effective) / regularPrice) * 100)),
+    };
+  };
+
+  const handlePublishPreviewOffer = async (offer: MarketingOffer) => {
+    if (!offer.id || offer.id === 'preview-draft-offer') {
+      setIsActive(true);
+      setIsPublished(true);
+      setPreviewOffer(null);
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await updateMarketingOfferApi(offer.id, { isActive: true, isPublished: true });
+      onSnapshotChange(res.snapshot);
+      setPreviewOffer(null);
+      onFeedback({
+        type: 'success',
+        text: t('تم نشر العرض ومزامنته مباشرة مع تطبيق العملاء.', 'Offer published and synced live to customer app.'),
+      });
+    } catch (err: any) {
+      onFeedback({ type: 'error', text: err?.message || t('تعذر نشر العرض', 'Failed to publish offer') });
     } finally {
       setBusy(false);
     }
@@ -888,7 +995,15 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={openDraftFormPreview}
+                className="h-8 px-3 rounded-md bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>{t('معاينة العرض قبل النشر', 'Preview Offer')}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -905,7 +1020,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                 className="h-8 px-4 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>{editingId ? t('حفظ التعديلات', 'Update Offer') : t('حفظ ونشر العرض', 'Save & Publish Offer')}</span>
+                <span>{editingId ? t('حفظ التعديلات', 'Update Offer') : isPublished ? t('حفظ ونشر العرض', 'Save & Publish Offer') : t('حفظ كمسودة', 'Save Draft')}</span>
               </button>
             </div>
           </div>
@@ -1025,6 +1140,27 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                     <button
                       type="button"
                       disabled={busy}
+                      onClick={() =>
+                        setPreviewOffer({
+                          ...offer,
+                          resolvedProductIds:
+                            offer.resolvedProductIds ||
+                            resolveOfferProductIds(
+                              offer.targetCollectionIds || (offer.collectionId ? [offer.collectionId] : []),
+                              offer.targetProductIds || [],
+                              offer.offerType
+                            ),
+                        })
+                      }
+                      title={t('معاينة العرض كما يظهر للعملاء', 'Preview offer')}
+                      className="h-7 px-2 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" />
+                      <span>{t('معاينة', 'Preview')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
                       onClick={() => openEditForm(offer)}
                       className="h-7 px-2 rounded bg-[#EEF3FA] dark:bg-[#132544] text-[#011E58] dark:text-[#85B8FF] text-[11px] font-black flex items-center gap-1 cursor-pointer"
                     >
@@ -1047,6 +1183,21 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
           </div>
         )}
       </div>
+
+      {previewOffer && (
+        <MarketingOfferDetailModal
+          offer={previewOffer}
+          products={activeProducts}
+          currency={currency}
+          allowPriceView={true}
+          resolvePromo={resolvePreviewPromo}
+          onAddToCart={() => {}}
+          isAdminPreview={true}
+          isDraftOffer={previewOffer.isPublished === false || previewOffer.isActive === false}
+          onPublishNow={() => void handlePublishPreviewOffer(previewOffer)}
+          onClose={() => setPreviewOffer(null)}
+        />
+      )}
     </div>
   );
 };

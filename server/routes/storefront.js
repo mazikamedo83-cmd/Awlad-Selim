@@ -26,7 +26,7 @@ router.get(
 router.get(
   '/admin',
   requireStaff,
-  requireAnyPermission(['canManageMarketing', 'canManageSettings']),
+  requireAnyPermission('canManageMarketing', 'canManageSettings'),
   asyncHandler(async (_req, res) => {
     const data = await getAdminStorefront();
     res.json({ ok: true, ...data });
@@ -36,7 +36,7 @@ router.get(
 router.put(
   '/draft',
   requireStaff,
-  requireAnyPermission(['canManageMarketing', 'canManageSettings']),
+  requireAnyPermission('canManageMarketing', 'canManageSettings'),
   asyncHandler(async (req, res) => {
     const result = await saveStorefrontDraft(req.body || {}, req.auth.user);
     res.json({ ok: true, ...result });
@@ -46,7 +46,7 @@ router.put(
 router.post(
   '/publish',
   requireStaff,
-  requireAnyPermission(['canManageMarketing', 'canManageSettings']),
+  requireAnyPermission('canManageMarketing', 'canManageSettings'),
   asyncHandler(async (req, res) => {
     const result = await publishStorefront(req.body || {}, req.auth.user);
     res.json({ ok: true, ...result });

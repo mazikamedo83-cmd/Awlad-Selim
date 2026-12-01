@@ -1,5 +1,5 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { withJsonTransaction, readJsonDatabase } from '../jsonLedger.js';
+import { withJsonTransaction, readJsonDatabase, nextJsonSequence } from '../jsonLedger.js';
 import { hashPasswordBcrypt, generateServerId } from '../../utils/crypto.js';
 import {
   AppError,
@@ -622,13 +622,17 @@ export async function updateCustomer(customerId, updates, actor) {
         : updates.allowCredit !== undefined
         ? Boolean(updates.allowCredit)
         : (cur.allowCredit !== false);
+      const nextPriceHistory =
+        !isRepActor && updates.priceHistory && typeof updates.priceHistory === 'object' && !Array.isArray(updates.priceHistory)
+          ? updates.priceHistory
+          : cur.priceHistory || {};
 
       await client.query(
         `UPDATE customers SET
           name = $1, phone = $2, normalized_phone = $3, secondary_phone = $4, phones = $5, shop_name = $6, shop_photo = $7, photo = $8,
           address = $9, governorate = $10, area = $11, city = $12, geo_coordinates = $13, latitude = $14, longitude = $15, location_captured_at = $16, notes = $17, status = $18, user_id = $19,
-          assigned_rep_id = $20, allowed_rep_ids = $21, credit_limit = $22, allow_credit = $23, version = COALESCE(version, 1) + 1, updated_at = $24
-         WHERE id = $25`,
+          assigned_rep_id = $20, allowed_rep_ids = $21, credit_limit = $22, allow_credit = $23, price_history = $24, version = COALESCE(version, 1) + 1, updated_at = $25
+         WHERE id = $26`,
         [
           updates.name ?? cur.name,
           nextPrimary,
@@ -653,6 +657,7 @@ export async function updateCustomer(customerId, updates, actor) {
           JSON.stringify(repAlloc.allowedRepIds),
           nextCreditLimit,
           nextAllowCredit,
+          JSON.stringify(nextPriceHistory),
           now,
           customerId,
         ]

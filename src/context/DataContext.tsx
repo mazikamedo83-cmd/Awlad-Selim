@@ -2755,6 +2755,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (res?.marketing) {
         setPublishedMarketing(res.marketing);
         snapshotMetaRef.current.publishedMarketing = res.marketing;
+        if (currentUser?.id) {
+          const existingSnap = await localDb.getSnapshot(currentUser.id).catch(() => null);
+          if (existingSnap) {
+            await localDb
+              .saveSnapshot({
+                ...existingSnap,
+                cachedAt: new Date().toISOString(),
+                data: {
+                  ...existingSnap.data,
+                  publishedMarketing: res.marketing,
+                },
+              })
+              .catch(() => {});
+          }
+        }
         return { success: true, marketing: res.marketing };
       }
       return { success: false };
@@ -2764,7 +2779,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         error: err?.message ? tr(err.message) : tr('تعذر تحديث العروض المنشورة', 'Could not refresh published marketing catalog'),
       };
     }
-  }, []);
+  }, [currentUser?.id]);
 
   // Full Manual Control: only track network reachability indicator changes;
   // NEVER auto-send, auto-receive, auto-sync on reconnect/foreground, or run periodic/countdown timers.
@@ -6369,9 +6384,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const resolveActiveOfferForProduct = useCallback(
     (product: Product, unitName?: string): ResolvedProductPromo => {
+      if (currentUser?.role === 'customer' && publishedMarketing?.allowPriceView === false) {
+        return { hasPromo: false, regularPrice: 0, effectivePrice: 0, discountPercent: 0 };
+      }
       const cleanUnit = String(unitName || product.baseUnit || '').trim();
       const serverProdPricing = publishedMarketing?.productPricingById?.[product.id];
-      const serverUnitPromo = serverProdPricing?.units?.[cleanUnit] || (cleanUnit === product.baseUnit ? serverProdPricing : undefined);
+      const serverUnitPromo =
+        serverProdPricing?.units?.[cleanUnit] ||
+        (cleanUnit === product.baseUnit ? serverProdPricing : undefined);
       const legacyPromo = resolveActiveStorefrontOffer(product, unitName, publishedStorefront);
 
       if (serverUnitPromo && serverUnitPromo.hasPromo) {
@@ -6393,9 +6413,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           };
         }
       }
+
+      if (!legacyPromo.hasPromo && serverUnitPromo && Number(serverUnitPromo.effectivePrice || 0) > 0) {
+        const reg = Number(serverUnitPromo.regularPrice || serverUnitPromo.effectivePrice);
+        return {
+          hasPromo: false,
+          regularPrice: reg,
+          effectivePrice: Number(serverUnitPromo.effectivePrice),
+          discountPercent: 0,
+        };
+      }
+
+      // Offline/fallback check for customer custom wholesale priceHistory
+      if (!legacyPromo.hasPromo && currentUser?.role === 'customer') {
+        const cust = data.customers[0];
+        const hist = cust?.priceHistory?.[product.id];
+        if (Array.isArray(hist) && hist.length > 0) {
+          const latest = hist[hist.length - 1] as any;
+          const val = typeof latest === 'number' ? Number(latest) : Number(latest?.price || 0);
+          const entryUnit = typeof latest === 'number' ? undefined : latest?.unit;
+          if (val > 0 && (!entryUnit || entryUnit === cleanUnit)) {
+            return {
+              hasPromo: false,
+              regularPrice: val,
+              effectivePrice: val,
+              discountPercent: 0,
+            };
+          }
+        }
+      }
+
       return legacyPromo;
     },
-    [publishedStorefront, publishedMarketing]
+    [publishedStorefront, publishedMarketing, currentUser?.role, data.customers]
   );
 
   const pendingSyncCount = syncQueue.filter((q) =>

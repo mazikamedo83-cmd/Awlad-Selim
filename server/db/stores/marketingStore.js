@@ -1704,16 +1704,17 @@ export function buildMarketingLookup(rawState = {}) {
 
 export function resolveCustomerAllowedBasePrice(product, unitName, customer = null) {
   const cleanUnit = String(unitName || product?.baseUnit || '').trim();
+  const catalogPrice = round2(getUnitSellingPrice(product, cleanUnit));
   const hist = customer?.priceHistory?.[product?.id];
   if (Array.isArray(hist) && hist.length > 0) {
     const latest = hist[hist.length - 1];
     const val = typeof latest === 'number' ? latest : latest?.price;
     const entryUnit = typeof latest === 'number' ? undefined : latest?.unit;
-    if (typeof val === 'number' && val > 0 && (!entryUnit || entryUnit === cleanUnit)) {
+    if (typeof val === 'number' && val > 0 && val < catalogPrice && (!entryUnit || entryUnit === cleanUnit)) {
       return round2(val);
     }
   }
-  return round2(getUnitSellingPrice(product, cleanUnit));
+  return catalogPrice;
 }
 
 export function resolveActiveMarketingPromoForProduct(

@@ -303,12 +303,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         icon: Tag,
         headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
         iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
-        permission: ['canManageMarketing', 'canManageSettings'],
+        permission: 'canManageMarketing',
         items: [
           {
             key: 'storefront-manager',
             label: t('إدارة العروض والأقسام والبانرات', 'Offers, Collections & Banners'),
-            permission: ['canManageMarketing', 'canManageSettings'],
+            permission: 'canManageMarketing',
           },
         ],
       },
