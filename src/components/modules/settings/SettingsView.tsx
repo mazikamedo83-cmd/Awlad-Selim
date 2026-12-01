@@ -340,10 +340,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
     port?: number;
     lanIps?: string[];
     lanUrls?: Array<{ ip: string; url: string }>;
+    detectedPrimaryLanIp?: string | null;
+    detectedPrimaryLanUrl?: string;
     dataDir?: string;
     isElectron?: boolean;
+    backgroundService?: boolean;
     databaseMode?: string;
     postgresStatus?: string;
+    installInfo?: {
+      version?: string;
+      serviceTaskName?: string | null;
+      firewallRuleName?: string | null;
+      postgresService?: string | null;
+      postgresDatabase?: string;
+      tablesVerified?: number;
+      logsDir?: string;
+    } | null;
     protocol?: string;
     httpsActive?: boolean;
     tunnelStatus?: TunnelRuntimeStatus;
@@ -1634,6 +1646,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   <p className="text-slate-600 text-[11px] mt-0.5">
                     {t('مجلد قاعدة البيانات الموحدة:', 'Unified Database Directory:')} <span className="font-mono font-bold text-slate-900" dir="ltr">{desktopInfo.dataDir}</span>
                   </p>
+                  {serverInfo?.installInfo?.serviceTaskName && (
+                    <p className="text-emerald-800 text-[11px] mt-0.5 font-semibold">
+                      {t('الخدمة الخلفية النشطة:', 'Active Central Service:')}{' '}
+                      <span className="font-mono" dir="ltr">{serverInfo.installInfo.serviceTaskName}</span>
+                      {' · '}PostgreSQL: <span className="font-mono" dir="ltr">{serverInfo.installInfo.postgresDatabase || 'awlad_selim'}</span>
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   <button
@@ -1650,6 +1669,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   >
                     {t('فتح النسخ الاحتياطية', 'Open Backups Folder')}
                   </button>
+                  {window.awladDesktop?.openLogsFolder && (
+                    <button
+                      type="button"
+                      onClick={() => window.awladDesktop?.openLogsFolder?.()}
+                      className="px-2.5 py-1 bg-white border border-slate-300 text-slate-700 rounded-md font-bold hover:bg-slate-100 cursor-pointer"
+                    >
+                      {t('فتح مجلد السجلات', 'Open Logs Folder')}
+                    </button>
+                  )}
                 </div>
               </div>
             )}

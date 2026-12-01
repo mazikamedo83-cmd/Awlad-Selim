@@ -1,5 +1,9 @@
+import fs from 'node:fs';
 import os from 'node:os';
+import { createRequire } from 'node:module';
 import { Router } from 'express';
+
+const require = createRequire(import.meta.url);
 import {
   getStaffBootstrapData,
   createAdminUser,
@@ -96,17 +100,47 @@ router.get(
   asyncHandler(async (req, res) => {
     const port = Number(process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000);
     const nets = os.networkInterfaces();
-    const lanIps = [];
-    const lanUrls = [];
-    for (const list of Object.values(nets)) {
+    const lanCandidates = [];
+    for (const [ifaceName, list] of Object.entries(nets)) {
       if (!Array.isArray(list)) continue;
       for (const iface of list) {
-        if (iface && iface.family === 'IPv4' && !iface.internal) {
-          lanIps.push(iface.address);
-          lanUrls.push({ ip: iface.address, url: `http://${iface.address}:${port}` });
-        }
+        if (!iface || iface.family !== 'IPv4' || iface.internal) continue;
+        const ip = String(iface.address || '').trim();
+        if (!ip || ip.startsWith('169.254.')) continue;
+        const lower = String(ifaceName || '').toLowerCase();
+        const isVirtual = /virtual|vmware|vbox|hyper-v|wsl|docker|vethernet|loopback|tailscale|zerotier|tun|tap/i.test(lower);
+        let score = isVirtual ? 0 : 100;
+        if (/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)) score += 50;
+        if (ip.startsWith('192.168.')) score += 10;
+        lanCandidates.push({ ip, url: `http://${ip}:${port}`, score });
       }
     }
+    lanCandidates.sort((a, b) => b.score - a.score);
+    const lanIps = lanCandidates.map((c) => c.ip);
+    const lanUrls = lanCandidates.map((c) => ({ ip: c.ip, url: c.url }));
+
+    let installInfo = null;
+    try {
+      const { resolveProgramDataPaths } = require('../../electron/smartSetup/dpapiVault.cjs');
+      const pdPaths = resolveProgramDataPaths();
+      if (pdPaths.installManifestPath && fs.existsSync(pdPaths.installManifestPath)) {
+        const rawManifest = JSON.parse(fs.readFileSync(pdPaths.installManifestPath, 'utf8'));
+        installInfo = {
+          version: rawManifest.version || '3.0.0',
+          installedAt: rawManifest.installedAt || null,
+          updatedAt: rawManifest.updatedAt || null,
+          serviceTaskName: rawManifest.serviceTaskName || null,
+          firewallRuleName: rawManifest.firewallRuleName || null,
+          postgresService: rawManifest.postgres?.serviceName || null,
+          postgresDatabase: rawManifest.postgres?.database || 'awlad_selim',
+          tablesVerified: rawManifest.tablesVerified || 0,
+          logsDir: pdPaths.logsDir,
+        };
+      }
+    } catch {
+      installInfo = null;
+    }
+
     const { dataDir } = getDataPaths();
     const pgHealth = await checkPostgresHealth();
     const forwardedProto = String(req.get('x-forwarded-proto') || req.protocol || 'http')
@@ -128,9 +162,12 @@ router.get(
       port,
       lanIps,
       lanUrls,
+      detectedPrimaryLanIp: lanIps[0] || null,
+      detectedPrimaryLanUrl: lanUrls[0]?.url || `http://127.0.0.1:${port}`,
       dataDir,
       isElectron: process.env.AWLAD_ELECTRON === 'true',
       electronDesktop: process.env.AWLAD_ELECTRON === 'true',
+      backgroundService: process.env.AWLAD_BACKGROUND_SERVICE === 'true',
       strictMode: isStrictPostgresMode(),
       databaseAvailable: pgHealth.status === 'online',
       databaseMode:
@@ -140,6 +177,7 @@ router.get(
           ? 'postgresql-strict-unavailable'
           : 'local-json-ledger',
       postgresStatus: pgHealth.status,
+      installInfo,
       protocol: forwardedProto,
       httpsActive: forwardedProto === 'https' || Boolean(req.secure),
       trustProxy: Boolean(req.app.get('trust proxy')),

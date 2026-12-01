@@ -4,19 +4,31 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApiApp, initializeServerRuntime } from './app.js';
 import { flushJsonWrites, getDataPaths } from './db/jsonLedger.js';
 import { closePostgresPool } from './db/postgres.js';
 
+const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 
 function loadEnvCandidates(extraEnvFiles = []) {
+  let programDataPaths = null;
+  let dpapiVaultModule = null;
+  try {
+    dpapiVaultModule = require('../electron/smartSetup/dpapiVault.cjs');
+    programDataPaths = dpapiVaultModule.resolveProgramDataPaths();
+  } catch {
+    programDataPaths = null;
+  }
+
   const candidates = [
     ...extraEnvFiles,
     process.env.AWLAD_ENV_FILE || '',
     path.join(rootDir, '.env'),
+    programDataPaths?.runtimeEnvPath || '',
   ].filter(Boolean);
 
   for (const envPath of candidates) {
@@ -26,6 +38,20 @@ function loadEnvCandidates(extraEnvFiles = []) {
       }
     } catch {
       // Ignore unreadable optional .env candidate
+    }
+  }
+
+  // Only unlock sealed DPAPI credentials when vault file actually exists on disk
+  // and caller has not supplied DATABASE_URL / PGPASSWORD explicitly.
+  if (
+    dpapiVaultModule &&
+    programDataPaths?.credentialsVaultPath &&
+    fs.existsSync(programDataPaths.credentialsVaultPath)
+  ) {
+    try {
+      dpapiVaultModule.applyProtectedRuntimeToEnv({ paths: programDataPaths, env: process.env });
+    } catch (err) {
+      console.warn('[DPAPI Runtime Load Warning]:', err?.message || err);
     }
   }
 }

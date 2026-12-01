@@ -1,0 +1,112 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { resolveProgramDataPaths, applyProtectedRuntimeToEnv } = require('./smartSetup/dpapiVault.cjs');
+const { waitForPostgresTcp } = require('./smartSetup/postgresProvisioner.cjs');
+const { writeNetworkStatusSnapshot } = require('./smartSetup/networkService.cjs');
+const { redactSecrets } = require('./smartSetup/logger.cjs');
+
+const paths = resolveProgramDataPaths();
+fs.mkdirSync(paths.logsDir, { recursive: true });
+const serviceLogPath = path.join(paths.logsDir, 'backend-service.log');
+
+function writeServiceLog(level, message) {
+  const clean = redactSecrets(message);
+  const line = `[${new Date().toISOString()}] [${level}] ${clean}`;
+  try {
+    // Rotate log if over 5 MB so disk never fills up
+    if (fs.existsSync(serviceLogPath) && fs.statSync(serviceLogPath).size > 5 * 1024 * 1024) {
+      const prevLog = path.join(paths.logsDir, 'backend-service.prev.log');
+      if (fs.existsSync(prevLog)) fs.unlinkSync(prevLog);
+      fs.renameSync(serviceLogPath, prevLog);
+    }
+    fs.appendFileSync(serviceLogPath, line + '\n', 'utf8');
+  } catch {
+    // ignore log write failure
+  }
+  if (level === 'ERROR') {
+    console.error(line);
+  } else {
+    console.log(line);
+  }
+}
+
+async function startServiceHost() {
+  process.env.NODE_ENV = 'production';
+  process.env.AWLAD_REQUIRE_POSTGRES = 'true';
+  process.env.AWLAD_IS_PACKAGED = 'true';
+  process.env.AWLAD_ELECTRON = 'true';
+  process.env.AWLAD_BACKGROUND_SERVICE = 'true';
+
+  try {
+    applyProtectedRuntimeToEnv({ paths, env: process.env });
+  } catch (err) {
+    writeServiceLog('ERROR', `Failed to load runtime config / DPAPI secrets: ${err.message}`);
+    process.exit(1);
+  }
+
+  const port = Number(process.env.PORT || process.env.API_PORT || 3000);
+  const pgHost = process.env.PGHOST || '127.0.0.1';
+  const pgPort = Number(process.env.PGPORT || 5432);
+  const appRoot = path.resolve(__dirname, '..');
+  const distDir = path.join(appRoot, 'dist');
+
+  writeServiceLog(
+    'INFO',
+    `Starting AWLAD SELIM Central Service Host (port=${port}, pg=${pgHost}:${pgPort}, db=${process.env.PGDATABASE || 'awlad_selim'})`
+  );
+
+  // Power-outage / boot-race guard: wait up to 90 seconds for PostgreSQL TCP port to come online
+  const pgReady = await waitForPostgresTcp({ host: pgHost, port: pgPort, timeoutMs: 90000 });
+  if (!pgReady) {
+    writeServiceLog('ERROR', `PostgreSQL did not become reachable on ${pgHost}:${pgPort} within 90 seconds.`);
+    process.exit(1);
+  }
+
+  writeNetworkStatusSnapshot({ paths, port });
+
+  const serverEntryUrl = pathToFileURL(path.join(appRoot, 'server', 'index.js')).href;
+  const { startStandaloneServer } = await import(serverEntryUrl);
+
+  const serverInstance = await startStandaloneServer({
+    host: '0.0.0.0',
+    port,
+    distDir,
+    envFiles: [paths.runtimeEnvPath],
+    allowPortFallback: false,
+  });
+
+  writeServiceLog(
+    'INFO',
+    `AWLAD SELIM Central Server online on port ${serverInstance.port}. Primary LAN: ${writeNetworkStatusSnapshot({ paths, port: serverInstance.port }).primaryLanUrl}`
+  );
+
+  // Refresh LAN IP snapshot periodically (15s) to adapt cleanly to router/Wi-Fi DHCP changes
+  const lanMonitor = setInterval(() => {
+    try {
+      writeNetworkStatusSnapshot({ paths, port: serverInstance.port });
+    } catch {
+      // ignore non-fatal snapshot refresh failure
+    }
+  }, 15000);
+  lanMonitor.unref?.();
+
+  const shutdown = async (signal) => {
+    writeServiceLog('INFO', `Received ${signal} — shutting down AWLAD SELIM Central Service cleanly...`);
+    clearInterval(lanMonitor);
+    try {
+      await serverInstance.close();
+    } catch (err) {
+      writeServiceLog('ERROR', `Error during server shutdown: ${err.message}`);
+    }
+    process.exit(0);
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+startServiceHost().catch((err) => {
+  writeServiceLog('ERROR', `Fatal background service error: ${err?.stack || err?.message || String(err)}`);
+  process.exit(1);
+});
