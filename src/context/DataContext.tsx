@@ -375,7 +375,7 @@ export interface DataContextType extends DatabaseState {
   confirmRepTransferReceipt: (transferId: string, note?: string) => Promise<{ success: boolean; queuedOffline?: boolean; error?: string }>;
   rejectRepTransfer: (transferId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
   createRepItemTransfer: (transferData: Omit<RepItemTransferRequest, 'id' | 'requestNumber' | 'createdAt' | 'status' | 'createdBy'> & { autoDispatch?: boolean }) => Promise<{ success: boolean; queuedOffline?: boolean; request?: RepItemTransferRequest; error?: string }>;
-  updateRepItemTransferStatus: (requestId: string, newStatus: RepItemTransferStatus, approvedItems?: RepTransferItem[], notes?: string) => Promise<{ success: boolean; queuedOffline?: boolean; error?: string }>;
+  updateRepItemTransferStatus: (requestId: string, newStatus: RepItemTransferStatus, approvedItems?: RepTransferItem[], notes?: string, receivedItems?: Array<{ productId: string; actualReceivedQty?: number; receivedQty?: number }>) => Promise<{ success: boolean; queuedOffline?: boolean; discrepancies?: any[]; error?: string }>;
   repCustodyOperations: RepCustodyOperation[];
   repCustodyReturnRequests: RepCustodyReturnRequest[];
   recordRepCustodyDelivery: (payload: { representativeId?: string; customerId?: string; customerName?: string; productId: string; quantity: number; unit?: string; unitFactor?: number; date?: string; notes?: string; idempotencyKey?: string }) => Promise<{ success: boolean; operation?: RepCustodyOperation; queuedOffline?: boolean; error?: string }>;
@@ -407,14 +407,16 @@ export interface DataContextType extends DatabaseState {
   advanceOrderStage: (
     orderId: string,
     payload: {
-      status: 'preparing' | 'out_for_delivery' | 'delivered' | 'collected' | 'closed';
+      status: 'preparing' | 'rep_assigned' | 'out_for_delivery' | 'delivered' | 'collected' | 'closed' | 'cancelled';
+      deliveryRepId?: string;
       collectedAmount?: number;
       cashboxId?: string;
       paymentMethod?: 'cash' | 'bank' | 'cheque';
       deliveryNotes?: string;
       notes?: string;
+      idempotencyKey?: string;
     }
-  ) => Promise<{ success: boolean; order?: CustomerItemOrderRequest; error?: string }>;
+  ) => Promise<{ success: boolean; order?: CustomerItemOrderRequest; queuedOffline?: boolean; overpaymentSurplus?: number; customerCreditAdded?: number; error?: string }>;
   recordOrderAdvancePayment: (
     orderId: string,
     payload: {
@@ -511,7 +513,7 @@ export interface DataContextType extends DatabaseState {
   submitStockTransferRequest: (id: string) => Promise<{ success: boolean; transfer?: StockTransferRequest; error?: string }>;
   approveStockTransferRequest: (id: string, notes?: string) => Promise<{ success: boolean; transfer?: StockTransferRequest; error?: string }>;
   rejectStockTransferRequest: (id: string, reason: string) => Promise<{ success: boolean; transfer?: StockTransferRequest; error?: string }>;
-  executeStockTransferRequest: (id: string) => Promise<{ success: boolean; transfer?: StockTransferRequest; error?: string }>;
+  executeStockTransferRequest: (id: string) => Promise<{ success: boolean; transfer?: StockTransferRequest; queuedOffline?: boolean; error?: string }>;
 
   // Storefront CMS & Customer Favorites
   publishedStorefront: StorefrontConfig;
@@ -3721,10 +3723,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const transferStock = async (productId: string, fromWarehouseId: string, toWarehouseId: string, quantity: number, notes: string) => {
+    const idempotencyKey = generateId('STKTR');
     try {
       await apiRequest('/api/inventory/transfer', {
         method: 'POST',
         body: { productId, fromWarehouseId, toWarehouseId, quantity, notes },
+        idempotencyKey,
       });
       await loadRoleScopedData();
       return { success: true };
@@ -3735,8 +3739,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           operationType: 'transfer_stock',
           entityType: 'stock_transfer',
           entityId: productId,
+          localId: idempotencyKey,
           summaryAr: `تحويل مخزني محلي (${prod?.name || productId})`,
-          payload: { productId, fromWarehouseId, toWarehouseId, quantity, notes },
+          payload: { productId, fromWarehouseId, toWarehouseId, quantity, notes, idempotencyKey },
         });
         return { success: true, queuedOffline: true };
       }
@@ -5051,14 +5056,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const updateRepItemTransferStatus = async (requestId: string, newStatus: RepItemTransferStatus, approvedItems?: RepTransferItem[], notes?: string) => {
+  const updateRepItemTransferStatus = async (
+    requestId: string,
+    newStatus: RepItemTransferStatus,
+    approvedItems?: RepTransferItem[],
+    notes?: string,
+    receivedItems?: Array<{ productId: string; actualReceivedQty?: number; receivedQty?: number }>
+  ) => {
+    const idempotencyKey = generateId('RITS');
     try {
-      await apiRequest(`/api/inventory/rep-item-transfers/${requestId}/status`, {
+      const res = await apiRequest<{ ok: boolean; discrepancies?: any[] }>(`/api/inventory/rep-item-transfers/${requestId}/status`, {
         method: 'POST',
-        body: { status: newStatus, approvedItems, notes },
+        body: { status: newStatus, approvedItems, receivedItems, notes },
+        idempotencyKey,
       });
       await loadRoleScopedData();
-      return { success: true };
+      return { success: true, discrepancies: res?.discrepancies };
     } catch (err: any) {
       if (newStatus === 'received' && isNetworkFailure(err) && currentUser) {
         const req = (data.repItemTransfers || []).find((r) => r.id === requestId);
@@ -5066,8 +5079,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           operationType: 'confirm_custody_receipt',
           entityType: 'rep_item_transfer',
           entityId: requestId,
+          localId: idempotencyKey,
           summaryAr: `تأكيد استلام عهدة محلياً (${req?.requestNumber || requestId})`,
-          payload: { requestId, notes },
+          payload: { requestId, notes, receivedItems, idempotencyKey },
         });
         return { success: true, queuedOffline: true };
       }
@@ -5439,23 +5453,48 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const advanceOrderStage = async (
     orderId: string,
     payload: {
-      status: 'preparing' | 'out_for_delivery' | 'delivered' | 'collected' | 'closed';
+      status: 'preparing' | 'rep_assigned' | 'out_for_delivery' | 'delivered' | 'collected' | 'closed' | 'cancelled';
+      deliveryRepId?: string;
       collectedAmount?: number;
       cashboxId?: string;
       paymentMethod?: 'cash' | 'bank' | 'cheque';
       deliveryNotes?: string;
       notes?: string;
+      idempotencyKey?: string;
     }
   ) => {
+    const idempotencyKey = payload.idempotencyKey || generateId('ORDSTG');
     try {
-      const res = await apiRequest<{ ok: boolean; order: CustomerItemOrderRequest }>(`/api/orders/${orderId}/stage`, {
+      const res = await apiRequest<{
+        ok: boolean;
+        order: CustomerItemOrderRequest;
+        overpaymentSurplus?: number;
+        customerCreditAdded?: number;
+      }>(`/api/orders/${orderId}/stage`, {
         method: 'POST',
-        body: payload,
-        idempotencyKey: generateId('ORDSTG'),
+        body: { ...payload, idempotencyKey },
+        idempotencyKey,
       });
       await loadRoleScopedData();
-      return { success: true, order: res.order };
+      return {
+        success: true,
+        order: res.order,
+        overpaymentSurplus: Number(res.overpaymentSurplus || 0),
+        customerCreditAdded: Number(res.customerCreditAdded || 0),
+      };
     } catch (err: any) {
+      if (isNetworkFailure(err) && currentUser) {
+        const ord = data.customerItemOrders?.find((o) => o.id === orderId);
+        await queueOfflineOp({
+          operationType: 'advance_order_stage',
+          entityType: 'order',
+          entityId: orderId,
+          localId: idempotencyKey,
+          summaryAr: `تحديث مرحلة طلب (${ord?.requestNumber || orderId}) -> ${payload.status}`,
+          payload: { orderId, ...payload, idempotencyKey },
+        });
+        return { success: true, queuedOffline: true };
+      }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تحديث مرحلة الطلب', 'Could not update order stage') };
     }
   };
@@ -5551,6 +5590,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await apiRequest<{ ok: boolean; order: CustomerItemOrderRequest }>(`/api/orders/${orderId}/cancel`, {
         method: 'POST',
         body: { reason },
+        idempotencyKey: generateId('ORDCXL'),
       });
       await loadRoleScopedData();
       return { success: true, order: res.order };
@@ -6087,10 +6127,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     transferType?: string;
     items: Array<{ productId: string; unit?: string; unitFactor?: number; requestedQty: number; notes?: string }>;
   }) => {
+    const idempotencyKey = generateId('STRC');
     try {
       const res = await apiRequest<{ ok: boolean; transfer: StockTransferRequest }>('/api/stock-transfers', {
         method: 'POST',
         body: payload,
+        idempotencyKey,
       });
       await loadRoleScopedData();
       return { success: true, transfer: res.transfer };
@@ -6103,6 +6145,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await apiRequest<{ ok: boolean; transfer: StockTransferRequest }>(`/api/stock-transfers/${id}/submit`, {
         method: 'POST',
+        idempotencyKey: generateId('STRS'),
       });
       await loadRoleScopedData();
       return { success: true, transfer: res.transfer };
@@ -6116,6 +6159,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await apiRequest<{ ok: boolean; transfer: StockTransferRequest }>(`/api/stock-transfers/${id}/approve`, {
         method: 'POST',
         body: { notes },
+        idempotencyKey: generateId('STRA'),
       });
       await loadRoleScopedData();
       return { success: true, transfer: res.transfer };
@@ -6129,6 +6173,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await apiRequest<{ ok: boolean; transfer: StockTransferRequest }>(`/api/stock-transfers/${id}/reject`, {
         method: 'POST',
         body: { reason },
+        idempotencyKey: generateId('STRR'),
       });
       await loadRoleScopedData();
       return { success: true, transfer: res.transfer };
@@ -6138,13 +6183,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const executeStockTransferRequest = async (id: string) => {
+    const idempotencyKey = generateId('STRE');
     try {
       const res = await apiRequest<{ ok: boolean; transfer: StockTransferRequest }>(`/api/stock-transfers/${id}/execute`, {
         method: 'POST',
+        idempotencyKey,
       });
       await loadRoleScopedData();
       return { success: true, transfer: res.transfer };
     } catch (err: any) {
+      if (isNetworkFailure(err) && currentUser) {
+        const trReq = (data.stockTransferRequests || []).find((r) => r.id === id);
+        await queueOfflineOp({
+          operationType: 'stock_transfer_execute',
+          entityType: 'stock_transfer_request',
+          entityId: id,
+          localId: idempotencyKey,
+          summaryAr: `تنفيذ أمر تحويل مخزني محلي (${trReq?.transferNumber || id})`,
+          payload: { transferId: id, idempotencyKey },
+        });
+        return { success: true, queuedOffline: true };
+      }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تنفيذ التحويل المخزني', 'Could not execute stock transfer') };
     }
   };

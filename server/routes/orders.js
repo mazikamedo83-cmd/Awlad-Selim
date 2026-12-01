@@ -199,49 +199,48 @@ router.post(
   })
 );
 
-router.post(
-  '/:id/stage',
-  requireStaff,
-  asyncHandler(async (req, res) => {
-    const user = req.auth.user;
-    if (
-      user.role !== 'admin' &&
-      user.role !== 'representative' &&
-      !user.permissions?.canManageSales &&
-      !user.permissions?.canManageAccounts &&
-      !user.permissions?.canApprove
-    ) {
-      return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'ليس لديك صلاحية تحديث مرحلة الطلب' });
-    }
-    const orderId = String(req.params.id || '').trim();
-    if (!orderId || orderId.length > 64) {
-      return res.status(400).json({ ok: false, code: 'INVALID_ORDER_ID', error: 'معرف الطلب غير صالح' });
-    }
-    if (
-      req.body !== undefined &&
-      req.body !== null &&
-      (typeof req.body !== 'object' || Array.isArray(req.body))
-    ) {
-      return res.status(400).json({ ok: false, code: 'INVALID_REQUEST_BODY', error: 'تنسيق بيانات الطلب غير صالح' });
-    }
-    const bodyObj = req.body && typeof req.body === 'object' ? req.body : {};
-    const headerIdem = req.get('Idempotency-Key');
-    const rawBodyIdem = bodyObj.idempotencyKey;
-    if (rawBodyIdem !== undefined && rawBodyIdem !== null && typeof rawBodyIdem !== 'string') {
-      return res.status(400).json({ ok: false, code: 'INVALID_IDEMPOTENCY_KEY', error: 'مفتاح منع التكرار غير صالح' });
-    }
-    const idempotencyKey = typeof headerIdem === 'string' && headerIdem.trim()
-      ? headerIdem.trim()
-      : (typeof rawBodyIdem === 'string' ? rawBodyIdem.trim() : '');
-    const result = await advanceOrderStage(
-      orderId,
-      { ...bodyObj, idempotencyKey },
-      req.auth
-    );
-    setOrderRealtimeTarget(res, result?.order);
-    res.json({ ok: true, ...result });
-  })
-);
+const handleAdvanceOrderStage = asyncHandler(async (req, res) => {
+  const user = req.auth.user;
+  if (
+    user.role !== 'admin' &&
+    user.role !== 'representative' &&
+    !user.permissions?.canManageSales &&
+    !user.permissions?.canManageAccounts &&
+    !user.permissions?.canApprove
+  ) {
+    return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'ليس لديك صلاحية تحديث مرحلة الطلب' });
+  }
+  const orderId = String(req.params.id || '').trim();
+  if (!orderId || orderId.length > 64) {
+    return res.status(400).json({ ok: false, code: 'INVALID_ORDER_ID', error: 'معرف الطلب غير صالح' });
+  }
+  if (
+    req.body !== undefined &&
+    req.body !== null &&
+    (typeof req.body !== 'object' || Array.isArray(req.body))
+  ) {
+    return res.status(400).json({ ok: false, code: 'INVALID_REQUEST_BODY', error: 'تنسيق بيانات الطلب غير صالح' });
+  }
+  const bodyObj = req.body && typeof req.body === 'object' ? req.body : {};
+  const headerIdem = req.get('Idempotency-Key');
+  const rawBodyIdem = bodyObj.idempotencyKey;
+  if (rawBodyIdem !== undefined && rawBodyIdem !== null && typeof rawBodyIdem !== 'string') {
+    return res.status(400).json({ ok: false, code: 'INVALID_IDEMPOTENCY_KEY', error: 'مفتاح منع التكرار غير صالح' });
+  }
+  const idempotencyKey = typeof headerIdem === 'string' && headerIdem.trim()
+    ? headerIdem.trim()
+    : (typeof rawBodyIdem === 'string' ? rawBodyIdem.trim() : '');
+  const result = await advanceOrderStage(
+    orderId,
+    { ...bodyObj, idempotencyKey },
+    req.auth
+  );
+  setOrderRealtimeTarget(res, result?.order);
+  res.json({ ok: true, ...result });
+});
+
+router.post('/:id/stage', requireStaff, handleAdvanceOrderStage);
+router.patch('/:id/stage', requireStaff, handleAdvanceOrderStage);
 
 export default router;
 

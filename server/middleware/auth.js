@@ -551,11 +551,30 @@ export function errorMiddleware(err, req, res, _next) {
     });
   }
 
+  if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err?.status === 400)) {
+    return res.status(400).json({
+      ok: false,
+      code: 'INVALID_JSON',
+      error: 'تنسيق بيانات JSON المرسلة غير صالح',
+    });
+  }
+
   const safeMsg = sanitizePgErrorMessage(err?.message);
+  const reqRecordId =
+    req?.params?.id ||
+    (req?.body && typeof req.body === 'object' ? (req.body.orderId || req.body.transferId || req.body.requestId) : undefined) ||
+    undefined;
+  const requestedStage =
+    req?.body && typeof req.body === 'object' ? (req.body.stage ?? req.body.status ?? undefined) : undefined;
   console.error('[API Error]:', {
     method: req?.method || '',
     path: req?.originalUrl || req?.url || '',
-    code: pgCode || err?.name || 'INTERNAL_ERROR',
+    operation: `${req?.method || ''} ${req?.baseUrl || ''}${req?.path || ''}`.trim() || req?.originalUrl || '',
+    userId: req?.auth?.user?.id || null,
+    role: req?.auth?.user?.role || null,
+    recordId: reqRecordId || null,
+    requestedStage: typeof requestedStage === 'string' ? requestedStage.slice(0, 64) : null,
+    code: pgCode || err?.code || err?.name || 'INTERNAL_ERROR',
     constraint: err?.constraint || undefined,
     message: safeMsg || 'Unknown error',
     stack: err?.stack,

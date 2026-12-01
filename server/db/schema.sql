@@ -21,6 +21,9 @@ CREATE SEQUENCE IF NOT EXISTS seq_rep_custody_op_no;
 CREATE SEQUENCE IF NOT EXISTS seq_purchase_return_req_no;
 CREATE SEQUENCE IF NOT EXISTS seq_sales_return_req_no;
 CREATE SEQUENCE IF NOT EXISTS seq_rep_custody_return_req_no;
+CREATE SEQUENCE IF NOT EXISTS seq_fin_tx_no;
+CREATE SEQUENCE IF NOT EXISTS seq_rep_transfer_no;
+CREATE SEQUENCE IF NOT EXISTS seq_rep_item_transfer_no;
 
 -- 1. المستخدمون والصلاحيات (Users & Roles)
 CREATE TABLE IF NOT EXISTS users (
@@ -470,7 +473,9 @@ CREATE TABLE IF NOT EXISTS rep_item_transfer_items (
   available_in_van_qty NUMERIC(12, 3) NOT NULL DEFAULT 0.000,
   shortage_qty NUMERIC(12, 3) NOT NULL,
   approved_qty NUMERIC(12, 3),
-  executed_qty NUMERIC(12, 3)
+  executed_qty NUMERIC(12, 3),
+  received_qty NUMERIC(12, 3),
+  discrepancy_qty NUMERIC(12, 3)
 );
 
 -- 19. حركات المخزون التفصيلية (Stock Movements Ledger)
@@ -836,6 +841,7 @@ CREATE TABLE IF NOT EXISTS stock_transfer_requests (
   executed_by_user_id VARCHAR(64),
   executed_by TEXT,
   executed_at TIMESTAMPTZ,
+  idempotency_key VARCHAR(128),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

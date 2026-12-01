@@ -950,24 +950,46 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
 
 export async function cancelOwnPendingOrder(orderId, { reason = '' } = {}, authContext) {
   const actor = authContext.user;
+  const isStaffCanceller = actor.role === 'admin' || Boolean(actor.permissions?.canManageSales);
   const now = nowIso();
-  const cleanReason = String(reason || '').trim() || 'إلغاء الطلب بواسطة العميل قبل المراجعة';
+  const cleanReason =
+    String(reason || '').trim() ||
+    (isStaffCanceller ? 'إلغاء الطلب بواسطة الإدارة' : 'إلغاء الطلب بواسطة العميل قبل المراجعة');
+  const BLOCKED_STAFF_CANCEL_STATUSES = new Set(['invoiced', 'delivered', 'collected', 'closed', 'rejected', 'cancelled']);
 
   if (await isPgMode()) {
     const order = await withTransaction(async (client) => {
       const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [orderId]);
       const row = ordRes.rows[0];
       if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
-      assertPendingOrderOwnership(mapPgOrderRow(row, [], []), authContext);
+      const ordMapped = mapPgOrderRow(row, [], []);
+      if (actor.role === 'customer' || actor.role === 'representative') {
+        assertPendingOrderOwnership(ordMapped, authContext);
+      } else if (!isStaffCanceller) {
+        throw new AppError(403, 'ليس لديك صلاحية إلغاء هذا الطلب', 'FORBIDDEN');
+      } else if (BLOCKED_STAFF_CANCEL_STATUSES.has(row.status) || row.invoice_id) {
+        throw new AppError(
+          409,
+          row.invoice_id || row.status === 'invoiced'
+            ? 'لا يمكن إلغاء طلب مرتبط بفاتورة مبيعات؛ يجب إلغاء الفاتورة أو عمل مرتجع مبيعات'
+            : `لا يمكن إلغاء طلب في مرحلة (${row.status})`,
+          'ORDER_ALREADY_PROCESSED'
+        );
+      }
 
+      const prevStatus = row.status;
+      await client.query(
+        `UPDATE order_advance_payments SET status = 'credited' WHERE order_id = $1 AND status = 'active'`,
+        [orderId]
+      );
       await client.query(
         `UPDATE customer_item_orders SET status = 'cancelled', rejection_reason = $1, version = COALESCE(version, 1) + 1, updated_at = $2 WHERE id = $3`,
         [cleanReason, now, orderId]
       );
       await client.query(
         `INSERT INTO order_status_history (id, order_id, from_status, to_status, changed_by_user_id, changed_by_name, reason, changed_at)
-         VALUES ($1,$2,'pending','cancelled',$3,$4,$5,$6)`,
-        [generateServerId('OSH'), orderId, actor.id, actor.fullName, cleanReason, now]
+         VALUES ($1,$2,$3,'cancelled',$4,$5,$6,$7)`,
+        [generateServerId('OSH'), orderId, prevStatus, actor.id, actor.fullName, cleanReason, now]
       );
       const updated = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]);
       return mapPgOrderRow(updated.rows[0], [], []);
@@ -976,7 +998,7 @@ export async function cancelOwnPendingOrder(orderId, { reason = '' } = {}, authC
     await recordAuditLog({
       userId: actor.id,
       userName: actor.fullName,
-      action: `إلغاء الطلب المعلق (${order.requestNumber})`,
+      action: `إلغاء الطلب (${order.requestNumber})`,
       module: 'طلبات العملاء والمندوبين',
       recordId: orderId,
       notes: cleanReason,
@@ -987,8 +1009,26 @@ export async function cancelOwnPendingOrder(orderId, { reason = '' } = {}, authC
   const order = await withJsonTransaction(async (db) => {
     const ord = db.customerItemOrders.find((o) => o.id === orderId);
     if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
-    assertPendingOrderOwnership(ord, authContext);
+    if (actor.role === 'customer' || actor.role === 'representative') {
+      assertPendingOrderOwnership(ord, authContext);
+    } else if (!isStaffCanceller) {
+      throw new AppError(403, 'ليس لديك صلاحية إلغاء هذا الطلب', 'FORBIDDEN');
+    } else if (BLOCKED_STAFF_CANCEL_STATUSES.has(ord.status) || ord.invoiceId) {
+      throw new AppError(
+        409,
+        ord.invoiceId || ord.status === 'invoiced'
+          ? 'لا يمكن إلغاء طلب مرتبط بفاتورة مبيعات؛ يجب إلغاء الفاتورة أو عمل مرتجع مبيعات'
+          : `لا يمكن إلغاء طلب في مرحلة (${ord.status})`,
+        'ORDER_ALREADY_PROCESSED'
+      );
+    }
 
+    const prevStatus = ord.status;
+    for (const adv of db.orderAdvancePayments || []) {
+      if (adv.orderId === orderId && adv.status === 'active') {
+        adv.status = 'credited';
+      }
+    }
     ord.status = 'cancelled';
     ord.rejectionReason = cleanReason;
     ord.version = Number(ord.version || 1) + 1;
@@ -996,7 +1036,7 @@ export async function cancelOwnPendingOrder(orderId, { reason = '' } = {}, authC
     ord.statusHistory = ord.statusHistory || [];
     ord.statusHistory.push({
       id: generateServerId('OSH'),
-      fromStatus: 'pending',
+      fromStatus: prevStatus,
       toStatus: 'cancelled',
       changedByName: actor.fullName,
       reason: cleanReason,
@@ -1008,7 +1048,7 @@ export async function cancelOwnPendingOrder(orderId, { reason = '' } = {}, authC
   await recordAuditLog({
     userId: actor.id,
     userName: actor.fullName,
-    action: `إلغاء الطلب المعلق (${order.requestNumber})`,
+    action: `إلغاء الطلب (${order.requestNumber})`,
     module: 'طلبات العملاء والمندوبين',
     recordId: orderId,
     notes: cleanReason,
@@ -1337,9 +1377,15 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
   }
   const actorName = String(actor?.fullName || actor?.username || 'مستخدم النظام').trim();
   const actorCreatedBy = actorName.slice(0, 64);
-  const cleanIdem = idempotencyKey ? String(idempotencyKey).trim().slice(0, 128) : null;
+  const rawCleanIdem = idempotencyKey ? String(idempotencyKey).trim() : '';
+  const cleanIdem = rawCleanIdem
+    ? `${actor?.id ? String(actor.id).slice(0, 24) : 'anon'}:${rawCleanIdem}`.slice(0, 128)
+    : null;
   if (cleanIdem) {
-    const dupAdv = await client.query(`SELECT * FROM order_advance_payments WHERE idempotency_key = $1 LIMIT 1`, [cleanIdem]);
+    const dupAdv = await client.query(
+      `SELECT * FROM order_advance_payments WHERE idempotency_key = $1 OR idempotency_key = $2 LIMIT 1`,
+      [cleanIdem, rawCleanIdem.slice(0, 128)]
+    );
     if (dupAdv.rows[0]) {
       const a = dupAdv.rows[0];
       const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [a.order_id]);
@@ -1420,10 +1466,13 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
 
   const ordTotal = round2(ord.total_amount || 0);
   const prevAdvance = round2(ord.advance_paid_amount || 0);
-  const nextAdvance = round2(prevAdvance + amount);
-  if (ordTotal > 0 && nextAdvance > ordTotal + 0.01) {
-    throw new AppError(400, `مجموع الدفعات المقدمة (${nextAdvance}) يتجاوز إجمالي الطلب (${ordTotal})`, 'EXCEEDS_ORDER_TOTAL');
+  const remOrder = ordTotal > 0 ? round2(Math.max(0, ordTotal - prevAdvance)) : 0;
+  if (ordTotal > 0 && remOrder <= 0.01) {
+    throw new AppError(409, 'تم سداد قيمة هذا الطلب بالكامل مسبقاً', 'ORDER_ALREADY_PAID');
   }
+  const orderApplied = ordTotal > 0 ? round2(Math.min(amount, remOrder)) : amount;
+  const overpaymentSurplus = ordTotal > 0 && amount > remOrder + 0.01 ? round2(amount - orderApplied) : 0;
+  const nextAdvance = round2(prevAdvance + orderApplied);
 
   const now = nowIso();
   const payDate = payload.date || todayIso();
@@ -1432,7 +1481,9 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
   const paymentNumber = `ADV-${String(Number(seqRes.rows[0]?.n || 1)).padStart(5, '0')}`;
   const advId = generateServerId('OAD');
 
-  const nextCbBalance = round2(Number(cb.current_balance || 0) + amount);
+  const prevCbBalance = round2(Number(cb.current_balance || 0));
+  const afterAppliedCbBalance = round2(prevCbBalance + orderApplied);
+  const nextCbBalance = round2(prevCbBalance + amount);
   const nextCustBalance = round2(Number(cust.current_balance || 0) - amount);
   const nextOrdRemaining = Math.max(0, round2(ordTotal - nextAdvance));
 
@@ -1455,7 +1506,7 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
       cb.id,
       cb.name,
       cleanMethod,
-      amount,
+      orderApplied,
       payDate,
       payload.notes || `دفعة مقدمة على الطلب رقم ${ord.request_number}`,
       cleanIdem,
@@ -1469,19 +1520,19 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
     ]
   );
 
-  const ftId = generateServerId('FT');
-  const ftNum = generateServerId('TRX');
+  const ftSeq1 = await client.query(`SELECT nextval('seq_fin_tx_no') AS n`);
+  const ftNum = `TRX-${String(Number(ftSeq1.rows[0]?.n || 1)).padStart(6, '0')}`;
   await client.query(
     `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
      VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'دفعة مقدمة على طلب','customer',$8,$9,'order_advance',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
     [
-      ftId,
+      generateServerId('FT'),
       ftNum,
       payDate,
-      amount,
+      orderApplied,
       cb.id,
       cb.name,
-      nextCbBalance,
+      afterAppliedCbBalance,
       cust.id,
       cust.name,
       orderId,
@@ -1497,11 +1548,43 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
     ]
   );
 
+  if (overpaymentSurplus > 0.009) {
+    const ftSeq2 = await client.query(`SELECT nextval('seq_fin_tx_no') AS n`);
+    const surplusFtNum = `TRX-${String(Number(ftSeq2.rows[0]?.n || 1)).padStart(6, '0')}`;
+    await client.query(
+      `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+       VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'رصيد دائن للعميل (زيادة تحصيل)','customer',$8,$9,'customer_credit',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+      [
+        generateServerId('FT'),
+        surplusFtNum,
+        payDate,
+        overpaymentSurplus,
+        cb.id,
+        cb.name,
+        nextCbBalance,
+        cust.id,
+        cust.name,
+        orderId,
+        ord.request_number,
+        `إضافة زيادة التحصيل عن الطلب رقم ${ord.request_number} إلى رصيد العميل الدائن (${cb.name})`,
+        payload.notes || '',
+        actor?.id || null,
+        actorCreatedBy,
+        advActorCtx.actorIdentityId || null,
+        advActorCtx.actorEmployeeId || null,
+        advActorCtx.actingRole || actor?.role || null,
+        now,
+      ]
+    );
+  }
+
   const updatedOrd = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]);
   const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
   const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]);
   return {
     deduplicated: false,
+    overpaymentSurplus,
+    customerCreditAdded: overpaymentSurplus,
     advancePayment: {
       id: advId,
       paymentNumber,
@@ -1510,7 +1593,7 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
       cashboxId: cb.id,
       cashboxName: cb.name,
       paymentMethod: cleanMethod,
-      amount,
+      amount: orderApplied,
       date: payDate,
       notes: payload.notes || '',
       status: 'active',
@@ -1532,10 +1615,13 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
   }
   const actorName = String(actor?.fullName || actor?.username || 'مستخدم النظام').trim();
   const actorCreatedBy = actorName.slice(0, 64);
-  const cleanIdem = idempotencyKey ? String(idempotencyKey).trim().slice(0, 128) : null;
+  const rawCleanIdem = idempotencyKey ? String(idempotencyKey).trim() : '';
+  const cleanIdem = rawCleanIdem
+    ? `${actor?.id ? String(actor.id).slice(0, 24) : 'anon'}:${rawCleanIdem}`.slice(0, 128)
+    : null;
   db.orderAdvancePayments = db.orderAdvancePayments || [];
   if (cleanIdem) {
-    const dupAdv = db.orderAdvancePayments.find((a) => a.idempotencyKey === cleanIdem);
+    const dupAdv = db.orderAdvancePayments.find((a) => a.idempotencyKey === cleanIdem || a.idempotencyKey === rawCleanIdem);
     if (dupAdv) {
       const existingOrd = db.customerItemOrders.find((o) => o.id === dupAdv.orderId);
       return { deduplicated: true, advancePayment: dupAdv, order: existingOrd };
@@ -1588,10 +1674,13 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
 
   const ordTotal = round2(ord.totalAmount || 0);
   const prevAdvance = round2(ord.advancePaidAmount || 0);
-  const nextAdvance = round2(prevAdvance + amount);
-  if (ordTotal > 0 && nextAdvance > ordTotal + 0.01) {
-    throw new AppError(400, `مجموع الدفعات المقدمة (${nextAdvance}) يتجاوز إجمالي الطلب (${ordTotal})`, 'EXCEEDS_ORDER_TOTAL');
+  const remOrder = ordTotal > 0 ? round2(Math.max(0, ordTotal - prevAdvance)) : 0;
+  if (ordTotal > 0 && remOrder <= 0.01) {
+    throw new AppError(409, 'تم سداد قيمة هذا الطلب بالكامل مسبقاً', 'ORDER_ALREADY_PAID');
   }
+  const orderApplied = ordTotal > 0 ? round2(Math.min(amount, remOrder)) : amount;
+  const overpaymentSurplus = ordTotal > 0 && amount > remOrder + 0.01 ? round2(amount - orderApplied) : 0;
+  const nextAdvance = round2(prevAdvance + orderApplied);
 
   const now = nowIso();
   const payDate = payload.date || todayIso();
@@ -1600,7 +1689,9 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
   const paymentNumber = `ADV-${String(seqNum).padStart(5, '0')}`;
   const advId = generateServerId('OAD');
 
-  cb.currentBalance = round2(Number(cb.currentBalance || 0) + amount);
+  const prevCbBalance = round2(Number(cb.currentBalance || 0));
+  const afterAppliedCbBalance = round2(prevCbBalance + orderApplied);
+  cb.currentBalance = round2(prevCbBalance + amount);
   cust.currentBalance = round2(Number(cust.currentBalance || 0) - amount);
   cust.updatedAt = now;
   ord.advancePaidAmount = nextAdvance;
@@ -1617,7 +1708,7 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
     cashboxId: cb.id,
     cashboxName: cb.name,
     paymentMethod: cleanMethod,
-    amount,
+    amount: orderApplied,
     date: payDate,
     notes: payload.notes || `دفعة مقدمة على الطلب رقم ${ord.requestNumber}`,
     status: 'active',
@@ -1632,15 +1723,16 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
   };
   db.orderAdvancePayments.unshift(advObj);
 
+  const finSeq1 = nextJsonSequence(db, 'finTxNo', db.financialTransactions, 'transactionNumber', /^TRX-(\d+)$/i);
   db.financialTransactions.unshift({
     id: generateServerId('FT'),
-    transactionNumber: generateServerId('TRX'),
+    transactionNumber: `TRX-${String(finSeq1).padStart(6, '0')}`,
     date: payDate,
     type: 'customer_payment',
     cashboxId: cb.id,
     cashboxName: cb.name,
-    balanceAfter: cb.currentBalance,
-    amount,
+    balanceAfter: afterAppliedCbBalance,
+    amount: orderApplied,
     category: 'دفعة مقدمة على طلب',
     relatedDocType: 'order_advance',
     relatedDocId: ord.id,
@@ -1658,8 +1750,39 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
     createdAt: now,
   });
 
+  if (overpaymentSurplus > 0.009) {
+    const finSeq2 = nextJsonSequence(db, 'finTxNo', db.financialTransactions, 'transactionNumber', /^TRX-(\d+)$/i);
+    db.financialTransactions.unshift({
+      id: generateServerId('FT'),
+      transactionNumber: `TRX-${String(finSeq2).padStart(6, '0')}`,
+      date: payDate,
+      type: 'customer_payment',
+      cashboxId: cb.id,
+      cashboxName: cb.name,
+      balanceAfter: cb.currentBalance,
+      amount: overpaymentSurplus,
+      category: 'رصيد دائن للعميل (زيادة تحصيل)',
+      relatedDocType: 'customer_credit',
+      relatedDocId: ord.id,
+      relatedDocNumber: ord.requestNumber,
+      relatedEntityId: cust.id,
+      partyId: cust.id,
+      partyName: cust.name,
+      description: `إضافة زيادة التحصيل عن الطلب رقم ${ord.requestNumber} إلى رصيد العميل الدائن (${cb.name})`,
+      notes: payload.notes || '',
+      createdByUserId: actor?.id,
+      createdBy: actorCreatedBy,
+      actorIdentityId: actorCtx.actorIdentityId || undefined,
+      actorEmployeeId: actorCtx.actorEmployeeId || undefined,
+      actingRole: actorCtx.actingRole || actor?.role || undefined,
+      createdAt: now,
+    });
+  }
+
   return {
     deduplicated: false,
+    overpaymentSurplus,
+    customerCreditAdded: overpaymentSurplus,
     advancePayment: advObj,
     order: ord,
     customerBalance: cust.currentBalance,
@@ -2025,7 +2148,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
   });
 }
 
-const CONVERTIBLE_ORDER_STATUSES = new Set(['approved', 'rep_assigned', 'out_for_delivery', 'delivered']);
+const CONVERTIBLE_ORDER_STATUSES = new Set(['approved', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered']);
 
 export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor, idempotencyKey = '') {
   if (!actor || actor.role === 'customer') {
@@ -2436,6 +2559,7 @@ const ORDER_SOURCE_STATUS_ALIASES = {
   rep_assigned: 'rep_assigned',
   'مُسند لمندوب': 'rep_assigned',
   'مسند لمندوب': 'rep_assigned',
+  'تم تعيين المندوب': 'rep_assigned',
   out_for_delivery: 'out_for_delivery',
   'out-for-delivery': 'out_for_delivery',
   'out for delivery': 'out_for_delivery',
@@ -2443,6 +2567,7 @@ const ORDER_SOURCE_STATUS_ALIASES = {
   'خرج للتوصيل': 'out_for_delivery',
   'خروج للتوصيل': 'out_for_delivery',
   'جاري التوصيل': 'out_for_delivery',
+  'في الطريق': 'out_for_delivery',
   delivered: 'delivered',
   'تم التسليم': 'delivered',
   not_collected: 'delivered',
@@ -2473,6 +2598,10 @@ const TARGET_STAGE_ALIASES = {
   'جاري التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
   'قيد التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
   'بدء التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
+  rep_assigned: { targetStage: 'rep_assigned', isUncollectedMarker: false },
+  'مُسند لمندوب': { targetStage: 'rep_assigned', isUncollectedMarker: false },
+  'مسند لمندوب': { targetStage: 'rep_assigned', isUncollectedMarker: false },
+  'تم تعيين المندوب': { targetStage: 'rep_assigned', isUncollectedMarker: false },
   out_for_delivery: { targetStage: 'out_for_delivery', isUncollectedMarker: false },
   'out-for-delivery': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
   'out for delivery': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
@@ -2480,6 +2609,7 @@ const TARGET_STAGE_ALIASES = {
   'خرج للتوصيل': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
   'خروج للتوصيل': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
   'جاري التوصيل': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'في الطريق': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
   delivered: { targetStage: 'delivered', isUncollectedMarker: false },
   'تم التسليم': { targetStage: 'delivered', isUncollectedMarker: false },
   collected: { targetStage: 'collected', isUncollectedMarker: false },
@@ -2494,6 +2624,10 @@ const TARGET_STAGE_ALIASES = {
   closed: { targetStage: 'closed', isUncollectedMarker: false },
   'مغلق': { targetStage: 'closed', isUncollectedMarker: false },
   'إغلاق الطلب': { targetStage: 'closed', isUncollectedMarker: false },
+  cancelled: { targetStage: 'cancelled', isUncollectedMarker: false },
+  canceled: { targetStage: 'cancelled', isUncollectedMarker: false },
+  'ملغي': { targetStage: 'cancelled', isUncollectedMarker: false },
+  'إلغاء': { targetStage: 'cancelled', isUncollectedMarker: false },
 };
 
 function normalizeStageSourceStatus(rawStatus) {
@@ -2514,15 +2648,15 @@ function normalizeTargetStage(rawStage) {
 }
 
 const ORDER_STAGE_TRANSITIONS = {
-  pending: new Set(['under_review', 'approved', 'preparing']),
-  under_review: new Set(['approved', 'preparing']),
-  needs_review: new Set(['under_review', 'approved', 'preparing']),
-  reviewed: new Set(['approved', 'preparing']),
-  approved: new Set(['preparing', 'out_for_delivery', 'delivered']),
-  rep_assigned: new Set(['preparing', 'out_for_delivery', 'delivered']),
-  invoiced: new Set(['preparing', 'out_for_delivery', 'delivered', 'collected']),
-  preparing: new Set(['out_for_delivery', 'delivered', 'collected']),
-  out_for_delivery: new Set(['delivered', 'collected']),
+  pending: new Set(['under_review', 'approved', 'preparing', 'rep_assigned', 'cancelled']),
+  under_review: new Set(['approved', 'preparing', 'rep_assigned', 'cancelled']),
+  needs_review: new Set(['under_review', 'approved', 'preparing', 'rep_assigned', 'cancelled']),
+  reviewed: new Set(['approved', 'preparing', 'rep_assigned', 'cancelled']),
+  approved: new Set(['preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'cancelled']),
+  rep_assigned: new Set(['preparing', 'out_for_delivery', 'delivered', 'cancelled']),
+  invoiced: new Set(['preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected']),
+  preparing: new Set(['rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'cancelled']),
+  out_for_delivery: new Set(['delivered', 'collected', 'cancelled']),
   delivered: new Set(['collected', 'closed']),
   collected: new Set(['collected', 'closed']),
 };
@@ -2649,11 +2783,21 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       under_review: 'بدء مراجعة الطلب',
       approved: 'اعتماد الطلب',
       preparing: 'بدء تجهيز الطلب',
+      rep_assigned: 'إسناد الطلب للمندوب',
       out_for_delivery: 'الطلب خرج للتوصيل',
       delivered: isUncollectedMarker ? 'تم التسليم — لم يتم التحصيل' : 'تم تسليم الطلب للعميل',
       collected: collectedAmount > 0 ? `تم تسجيل تحصيل بمبلغ ${collectedAmount}` : 'تم تأكيد مرحلة التحصيل',
       closed: 'تم إغلاق الطلب واستكمال كافة المراحل',
+      cancelled: 'تم إلغاء الطلب وفق الصلاحيات',
     };
+    if (targetStage === 'cancelled') {
+      if (actor.role !== 'admin' && !actor.permissions?.canManageSales) {
+        throw new AppError(403, 'ليس لديك صلاحية إلغاء الطلب', 'FORBIDDEN_ORDER_CANCEL');
+      }
+      if (collectedAmount > 0) {
+        throw new AppError(400, 'لا يمكن تسجيل مبلغ تحصيل مع إلغاء الطلب', 'INVALID_AMOUNT');
+      }
+    }
     const reasonText = notes || stageLabelMap[targetStage] || `تحديث مرحلة الطلب إلى ${targetStage}`;
 
     if (await isPgMode()) {
@@ -2679,6 +2823,17 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
             `لا يمكن الانتقال مباشرة من مرحلة (${row.status || currentStatus}) إلى (${targetStage})`,
             'INVALID_ORDER_TRANSITION'
           );
+        }
+
+        if (targetStage === 'cancelled' && (row.invoice_id || currentStatus === 'invoiced')) {
+          throw new AppError(
+            409,
+            'لا يمكن إلغاء طلب مرتبط بفاتورة مبيعات؛ يجب إلغاء الفاتورة أو عمل مرتجع مبيعات',
+            'ORDER_ALREADY_INVOICED'
+          );
+        }
+        if (targetStage === 'rep_assigned' && !deliveryRepIdInput && !row.delivery_rep_id && !row.representative_id) {
+          throw new AppError(400, 'يرجى تحديد المندوب المسؤول عند الإسناد للمندوب', 'REP_REQUIRED');
         }
 
         if (isRep) {
@@ -2710,8 +2865,17 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           explicitDeliveryRepRequested = true;
         }
 
+        if (targetStage === 'cancelled') {
+          await client.query(
+            `UPDATE order_advance_payments SET status = 'credited' WHERE order_id = $1 AND status = 'active'`,
+            [cleanOrderId]
+          );
+        }
+
         let updatedInvoice = null;
         let advancePayment = null;
+        let overpaymentSurplus = 0;
+        let customerCreditAdded = 0;
 
         if (collectedAmount > 0) {
           if (row.invoice_id) {
@@ -2730,6 +2894,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
               { skipAuditLog: true }
             );
             updatedInvoice = payRes.invoice;
+            overpaymentSurplus = round2(payRes.overpaymentSurplus || 0);
+            customerCreditAdded = round2(payRes.customerCreditAdded || 0);
           } else {
             const advRes = await recordOrderAdvancePaymentPgTx(
               client,
@@ -2746,6 +2912,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
               idempotencyKey ? `${idempotencyKey}-adv` : ''
             );
             advancePayment = advRes?.advancePayment || null;
+            overpaymentSurplus = round2(advRes?.overpaymentSurplus || 0);
+            customerCreditAdded = round2(advRes?.customerCreditAdded || 0);
           }
         }
 
@@ -2895,7 +3063,13 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           actor
         )[0];
 
-        const payloadOut = { order: enrichedOrder, invoice: updatedInvoice, advancePayment };
+        const payloadOut = {
+          order: enrichedOrder,
+          invoice: updatedInvoice,
+          advancePayment,
+          overpaymentSurplus,
+          customerCreditAdded,
+        };
         if (scopedIdem) {
           await savePgIdempotency(client, scopedIdem, actor, endpoint, payloadOut);
         }
@@ -2907,6 +3081,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         order: out.order,
         invoice: actor?.role === 'representative' && out.invoice ? sanitizeInvoiceForRepresentative(out.invoice) : out.invoice,
         advancePayment: sanitizeAdvancePaymentForViewer(out.advancePayment, actor),
+        overpaymentSurplus: round2(out.overpaymentSurplus || 0),
+        customerCreditAdded: round2(out.customerCreditAdded || 0),
       };
     }
 
@@ -2933,6 +3109,17 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           `لا يمكن الانتقال مباشرة من مرحلة (${ord.status || currentStatus}) إلى (${targetStage})`,
           'INVALID_ORDER_TRANSITION'
         );
+      }
+
+      if (targetStage === 'cancelled' && (ord.invoiceId || currentStatus === 'invoiced')) {
+        throw new AppError(
+          409,
+          'لا يمكن إلغاء طلب مرتبط بفاتورة مبيعات؛ يجب إلغاء الفاتورة أو عمل مرتجع مبيعات',
+          'ORDER_ALREADY_INVOICED'
+        );
+      }
+      if (targetStage === 'rep_assigned' && !deliveryRepIdInput && !ord.deliveryRepId && !ord.representativeId) {
+        throw new AppError(400, 'يرجى تحديد المندوب المسؤول عند الإسناد للمندوب', 'REP_REQUIRED');
       }
 
       if (isRep) {
@@ -2964,6 +3151,15 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         explicitDeliveryRepRequested = true;
       }
 
+      if (targetStage === 'cancelled') {
+        for (const adv of db.orderAdvancePayments || []) {
+          if (adv.orderId === cleanOrderId && adv.status === 'active') {
+            adv.status = 'credited';
+          }
+        }
+        ord.rejectionReason = reasonText;
+      }
+
       const oldSnapshot = {
         status: ord.status || currentStatus,
         collectedAmount: round2(ord.collectedAmount || 0),
@@ -2973,6 +3169,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
 
       let updatedInvoice = null;
       let advancePayment = null;
+      let overpaymentSurplus = 0;
+      let customerCreditAdded = 0;
 
       if (collectedAmount > 0) {
         if (ord.invoiceId) {
@@ -2990,6 +3188,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
             idempotencyKey ? `${idempotencyKey}-invpay` : ''
           );
           updatedInvoice = payRes.invoice;
+          overpaymentSurplus = round2(payRes.overpaymentSurplus || 0);
+          customerCreditAdded = round2(payRes.customerCreditAdded || 0);
         } else {
           const advRes = recordOrderAdvancePaymentJsonTx(
             db,
@@ -3006,6 +3206,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
             idempotencyKey ? `${idempotencyKey}-adv` : ''
           );
           advancePayment = advRes?.advancePayment || null;
+          overpaymentSurplus = round2(advRes?.overpaymentSurplus || 0);
+          customerCreditAdded = round2(advRes?.customerCreditAdded || 0);
         }
       }
 
@@ -3060,7 +3262,13 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       );
       const enrichedOrder = enrichOrderCollection([ord], invoiceMap, advPaymentsMap, actor)[0];
 
-      const payloadOut = { order: enrichedOrder, invoice: updatedInvoice, advancePayment };
+      const payloadOut = {
+        order: enrichedOrder,
+        invoice: updatedInvoice,
+        advancePayment,
+        overpaymentSurplus,
+        customerCreditAdded,
+      };
       if (scopedIdem) {
         saveJsonIdempotency(scopedIdem, payloadOut);
       }
@@ -3091,6 +3299,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       order: out.order,
       invoice: actor?.role === 'representative' && out.invoice ? sanitizeInvoiceForRepresentative(out.invoice) : out.invoice,
       advancePayment: sanitizeAdvancePaymentForViewer(out.advancePayment, actor),
+      overpaymentSurplus: round2(out.overpaymentSurplus || 0),
+      customerCreditAdded: round2(out.customerCreditAdded || 0),
     };
   });
 }

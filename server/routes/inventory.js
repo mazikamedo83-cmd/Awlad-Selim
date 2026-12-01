@@ -67,8 +67,9 @@ router.post(
   '/transfer',
   requirePermission('canManageInventory'),
   asyncHandler(async (req, res) => {
-    await transferStock(req.body || {}, req.auth.user);
-    res.json({ ok: true });
+    const idemKey = String(req.get('Idempotency-Key') || req.body?.idempotencyKey || '').trim();
+    const result = await transferStock(req.body || {}, req.auth.user, idemKey);
+    res.json({ ok: true, ...(result || {}) });
   })
 );
 

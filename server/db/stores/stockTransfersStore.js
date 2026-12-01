@@ -6,6 +6,13 @@ import {
 } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, todayIso, round3 } from '../../utils/errors.js';
+import {
+  buildScopedIdemKey,
+  findPgIdempotency,
+  savePgIdempotency,
+  findJsonIdempotency,
+  saveJsonIdempotency,
+} from '../../utils/idempotency.js';
 import { isPgMode, isoDateOnly, isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
 import { resolveActorIdentityPgTx, resolveActorIdentityJsonTx } from '../identityManager.js';
@@ -70,7 +77,7 @@ export async function listStockTransferRequests() {
   return [...(db.stockTransferRequests || [])].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 
-export async function createStockTransferRequest(payload, actor) {
+export async function createStockTransferRequest(payload, actor, idempotencyKey = '') {
   const initialSourceWhId = String(payload.sourceWarehouseId || '').trim();
   const initialTargetWhId = String(payload.targetWarehouseId || '').trim();
 
@@ -89,6 +96,9 @@ export async function createStockTransferRequest(payload, actor) {
     throw new AppError(400, 'يجب إضافة صنف واحد على الأقل لطلب التحويل', 'EMPTY_ITEMS');
   }
 
+  const cleanIdem = String(idempotencyKey || payload?.idempotencyKey || '').trim();
+  const endpoint = 'POST /api/stock-transfers';
+  const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
   const dateStr = payload.date || todayIso();
   const reason = String(payload.reason || '').trim();
   const notes = String(payload.notes || '').trim();
@@ -101,6 +111,11 @@ export async function createStockTransferRequest(payload, actor) {
   if (await isPgMode()) {
     const { ensureRepVanWarehousePgTx } = await import('./inventoryAdminStore.js');
     const created = await withTransaction(async (client) => {
+      if (scopedIdem) {
+        const dup = await findPgIdempotency(client, scopedIdem);
+        if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
+      }
+
       let sourceWarehouseId = initialSourceWhId;
       let targetWarehouseId = initialTargetWhId;
 
@@ -136,9 +151,9 @@ export async function createStockTransferRequest(payload, actor) {
       const transferNumber = `STR-${String(seqRes.rows[0].n).padStart(5, '0')}`;
 
       await client.query(
-        `INSERT INTO stock_transfer_requests (id, transfer_number, date, source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name, transfer_type, status, reason, notes, created_by_user_id, created_by, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'draft',$9,$10,$11,$12,$13,$13)`,
-        [id, transferNumber, dateStr, srcWh.id, srcWh.name, dstWh.id, dstWh.name, transferType, reason, notes, actor.id, actor.fullName, now]
+        `INSERT INTO stock_transfer_requests (id, transfer_number, date, source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name, transfer_type, status, reason, notes, idempotency_key, created_by_user_id, created_by, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'draft',$9,$10,$11,$12,$13,$14,$14)`,
+        [id, transferNumber, dateStr, srcWh.id, srcWh.name, dstWh.id, dstWh.name, transferType, reason, notes, scopedIdem || null, actor.id, actor.fullName, now]
       );
 
       for (const item of rawItems) {
@@ -162,21 +177,32 @@ export async function createStockTransferRequest(payload, actor) {
 
       const row = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1', [id])).rows[0];
       const itRows = (await client.query('SELECT * FROM stock_transfer_request_items WHERE transfer_id = $1', [id])).rows;
-      return mapPgTransferRequest(row, itRows);
+      const transfer = mapPgTransferRequest(row, itRows);
+      if (scopedIdem) {
+        await savePgIdempotency(client, scopedIdem, actor, endpoint, { transfer });
+      }
+      return { transfer, deduplicated: false };
     });
 
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
-      action: `إنشاء مسودة طلب تحويل مخزني (${created.transferNumber})`,
-      module: 'تحويل الأصناف',
-      recordId: id,
-    });
+    if (!created.deduplicated) {
+      await recordAuditLog({
+        userId: actor.id,
+        userName: actor.fullName,
+        action: `إنشاء مسودة طلب تحويل مخزني (${created.transfer.transferNumber})`,
+        module: 'تحويل الأصناف',
+        recordId: created.transfer.id,
+      });
+    }
     return created;
   }
 
   const { ensureRepVanWarehouseJsonTx } = await import('./inventoryAdminStore.js');
   const created = await withJsonTransaction((db) => {
+    if (scopedIdem) {
+      const dup = findJsonIdempotency(scopedIdem);
+      if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
+    }
+
     let sourceWarehouseId = initialSourceWhId;
     let targetWarehouseId = initialTargetWhId;
 
@@ -242,6 +268,7 @@ export async function createStockTransferRequest(payload, actor) {
       status: 'draft',
       reason,
       notes,
+      idempotencyKey: scopedIdem || undefined,
       createdByUserId: actor.id,
       createdBy: actor.fullName,
       items,
@@ -249,55 +276,85 @@ export async function createStockTransferRequest(payload, actor) {
       updatedAt: now,
     };
     db.stockTransferRequests.unshift(record);
-    return record;
+    if (scopedIdem) {
+      saveJsonIdempotency(scopedIdem, { transfer: record });
+    }
+    return { transfer: record, deduplicated: false };
   });
 
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `إنشاء مسودة طلب تحويل مخزني (${created.transferNumber})`,
-    module: 'تحويل الأصناف',
-    recordId: id,
-  });
+  if (!created.deduplicated) {
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `إنشاء مسودة طلب تحويل مخزني (${created.transfer.transferNumber})`,
+      module: 'تحويل الأصناف',
+      recordId: created.transfer.id,
+    });
+  }
   return created;
 }
 
-export async function submitStockTransferRequest(id, actor) {
+export async function submitStockTransferRequest(id, actor, idempotencyKey = '') {
+  const cleanIdem = String(idempotencyKey || '').trim();
+  const endpoint = `POST /api/stock-transfers/${id}/submit`;
+  const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
   const now = nowIso();
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
+      if (scopedIdem) {
+        const dup = await findPgIdempotency(client, scopedIdem);
+        if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
+      }
       const row = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!row) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
       if (row.status !== 'draft') throw new AppError(409, 'الطلب مُرسل أو تم البت فيه مسبقاً', 'INVALID_STATE');
       await client.query(`UPDATE stock_transfer_requests SET status = 'submitted', submitted_at = $1, updated_at = $1 WHERE id = $2`, [now, id]);
       const next = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1', [id])).rows[0];
       const itRows = (await client.query('SELECT * FROM stock_transfer_request_items WHERE transfer_id = $1', [id])).rows;
-      return mapPgTransferRequest(next, itRows);
+      const transfer = mapPgTransferRequest(next, itRows);
+      if (scopedIdem) await savePgIdempotency(client, scopedIdem, actor, endpoint, { transfer });
+      return { transfer, deduplicated: false };
     });
-    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إرسال طلب تحويل للاعتماد (${out.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+    if (!out.deduplicated) {
+      await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إرسال طلب تحويل للاعتماد (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+    }
     return out;
   }
 
   const out = await withJsonTransaction((db) => {
+    if (scopedIdem) {
+      const dup = findJsonIdempotency(scopedIdem);
+      if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
+    }
     const cur = db.stockTransferRequests.find((t) => t.id === id);
     if (!cur) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
     if (cur.status !== 'draft') throw new AppError(409, 'الطلب مُرسل أو تم البت فيه مسبقاً', 'INVALID_STATE');
     cur.status = 'submitted';
     cur.submittedAt = now;
     cur.updatedAt = now;
-    return cur;
+    if (scopedIdem) saveJsonIdempotency(scopedIdem, { transfer: cur });
+    return { transfer: cur, deduplicated: false };
   });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إرسال طلب تحويل للاعتماد (${out.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+  if (!out.deduplicated) {
+    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إرسال طلب تحويل للاعتماد (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+  }
   return out;
 }
 
-export async function approveStockTransferRequest(id, { notes = '' } = {}, actor) {
+export async function approveStockTransferRequest(id, { notes = '' } = {}, actor, idempotencyKey = '') {
   if (!actor || !actor.id || !actor.role || actor.role === 'representative' || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للمندوبين أو العملاء باعتماد طلبات التحويل المخزني', 'FORBIDDEN_TRANSFER_APPROVE');
   }
+  const cleanIdem = String(idempotencyKey || '').trim();
+  const endpoint = `POST /api/stock-transfers/${id}/approve`;
+  const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
   const now = nowIso();
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
+      if (scopedIdem) {
+        const dup = await findPgIdempotency(client, scopedIdem);
+        if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
+      }
       const row = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!row) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
       if (row.status !== 'draft' && row.status !== 'submitted') {
@@ -310,13 +367,21 @@ export async function approveStockTransferRequest(id, { notes = '' } = {}, actor
       );
       const next = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1', [id])).rows[0];
       const itRows = (await client.query('SELECT * FROM stock_transfer_request_items WHERE transfer_id = $1', [id])).rows;
-      return mapPgTransferRequest(next, itRows);
+      const transfer = mapPgTransferRequest(next, itRows);
+      if (scopedIdem) await savePgIdempotency(client, scopedIdem, actor, endpoint, { transfer });
+      return { transfer, deduplicated: false };
     });
-    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `اعتماد طلب التحويل (${out.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+    if (!out.deduplicated) {
+      await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `اعتماد طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+    }
     return out;
   }
 
   const out = await withJsonTransaction((db) => {
+    if (scopedIdem) {
+      const dup = findJsonIdempotency(scopedIdem);
+      if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
+    }
     const cur = db.stockTransferRequests.find((t) => t.id === id);
     if (!cur) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
     if (cur.status !== 'draft' && cur.status !== 'submitted') {
@@ -328,22 +393,32 @@ export async function approveStockTransferRequest(id, { notes = '' } = {}, actor
     cur.approvedBy = actor.fullName;
     cur.approvedAt = now;
     cur.updatedAt = now;
-    return cur;
+    if (scopedIdem) saveJsonIdempotency(scopedIdem, { transfer: cur });
+    return { transfer: cur, deduplicated: false };
   });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `اعتماد طلب التحويل (${out.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+  if (!out.deduplicated) {
+    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `اعتماد طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+  }
   return out;
 }
 
-export async function rejectStockTransferRequest(id, { reason } = {}, actor) {
+export async function rejectStockTransferRequest(id, { reason } = {}, actor, idempotencyKey = '') {
   if (!actor || !actor.id || !actor.role || actor.role === 'representative' || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للمندوبين أو العملاء برفض طلبات التحويل المخزني', 'FORBIDDEN_TRANSFER_REJECT');
   }
   const cleanReason = String(reason || '').trim();
   if (!cleanReason) throw new AppError(400, 'يرجى كتابة سبب رفض التحويل', 'REASON_REQUIRED');
+  const cleanIdem = String(idempotencyKey || '').trim();
+  const endpoint = `POST /api/stock-transfers/${id}/reject`;
+  const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
   const now = nowIso();
 
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
+      if (scopedIdem) {
+        const dup = await findPgIdempotency(client, scopedIdem);
+        if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
+      }
       const row = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!row) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
       if (row.status === 'executed' || row.status === 'rejected') {
@@ -355,13 +430,21 @@ export async function rejectStockTransferRequest(id, { reason } = {}, actor) {
       );
       const next = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1', [id])).rows[0];
       const itRows = (await client.query('SELECT * FROM stock_transfer_request_items WHERE transfer_id = $1', [id])).rows;
-      return mapPgTransferRequest(next, itRows);
+      const transfer = mapPgTransferRequest(next, itRows);
+      if (scopedIdem) await savePgIdempotency(client, scopedIdem, actor, endpoint, { transfer });
+      return { transfer, deduplicated: false };
     });
-    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `رفض طلب التحويل (${out.transferNumber})`, module: 'تحويل الأصناف', recordId: id, notes: cleanReason });
+    if (!out.deduplicated) {
+      await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `رفض طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id, notes: cleanReason });
+    }
     return out;
   }
 
   const out = await withJsonTransaction((db) => {
+    if (scopedIdem) {
+      const dup = findJsonIdempotency(scopedIdem);
+      if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
+    }
     const cur = db.stockTransferRequests.find((t) => t.id === id);
     if (!cur) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
     if (cur.status === 'executed' || cur.status === 'rejected') {
@@ -373,21 +456,31 @@ export async function rejectStockTransferRequest(id, { reason } = {}, actor) {
     cur.approvedBy = actor.fullName;
     cur.approvedAt = now;
     cur.updatedAt = now;
-    return cur;
+    if (scopedIdem) saveJsonIdempotency(scopedIdem, { transfer: cur });
+    return { transfer: cur, deduplicated: false };
   });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `رفض طلب التحويل (${out.transferNumber})`, module: 'تحويل الأصناف', recordId: id, notes: cleanReason });
+  if (!out.deduplicated) {
+    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `رفض طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id, notes: cleanReason });
+  }
   return out;
 }
 
-export async function executeStockTransferRequest(id, actor) {
+export async function executeStockTransferRequest(id, actor, idempotencyKey = '') {
   if (!actor || !actor.id || !actor.role || actor.role === 'representative' || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للمندوبين أو العملاء بتنفيذ التحويلات المخزنية', 'FORBIDDEN_TRANSFER_EXECUTE');
   }
+  const cleanIdem = String(idempotencyKey || '').trim();
+  const endpoint = `POST /api/stock-transfers/${id}/execute`;
+  const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
   const now = nowIso();
   const dateStr = todayIso();
 
   if (await isPgMode()) {
     const executed = await withTransaction(async (client) => {
+      if (scopedIdem) {
+        const dup = await findPgIdempotency(client, scopedIdem);
+        if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
+      }
       const row = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!row) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
       if (row.status === 'executed') {
@@ -397,7 +490,7 @@ export async function executeStockTransferRequest(id, actor) {
         throw new AppError(409, 'يجب اعتماد طلب التحويل أولاً قبل التنفيذ المخزني', 'NOT_APPROVED');
       }
 
-      const items = (await client.query('SELECT * FROM stock_transfer_request_items WHERE transfer_id = $1', [id])).rows;
+      const items = (await client.query('SELECT * FROM stock_transfer_request_items WHERE transfer_id = $1 ORDER BY product_id ASC FOR UPDATE', [id])).rows;
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       for (const it of items) {
         const prod = (await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [it.product_id])).rows[0];
@@ -464,21 +557,29 @@ export async function executeStockTransferRequest(id, actor) {
       );
       const next = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1', [id])).rows[0];
       const itRows = (await client.query('SELECT * FROM stock_transfer_request_items WHERE transfer_id = $1', [id])).rows;
-      return mapPgTransferRequest(next, itRows);
+      const transfer = mapPgTransferRequest(next, itRows);
+      if (scopedIdem) await savePgIdempotency(client, scopedIdem, actor, endpoint, { transfer });
+      return { transfer, deduplicated: false };
     });
 
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
-      action: `تنفيذ تحويل الأصناف (${executed.transferNumber}) من ${executed.sourceWarehouseName} إلى ${executed.targetWarehouseName}`,
-      module: 'تحويل الأصناف',
-      recordId: id,
-    });
+    if (!executed.deduplicated) {
+      await recordAuditLog({
+        userId: actor.id,
+        userName: actor.fullName,
+        action: `تنفيذ تحويل الأصناف (${executed.transfer.transferNumber}) من ${executed.transfer.sourceWarehouseName} إلى ${executed.transfer.targetWarehouseName}`,
+        module: 'تحويل الأصناف',
+        recordId: id,
+      });
+    }
     return executed;
   }
 
   // JSON Ledger mode
   const executed = await withJsonTransaction((db) => {
+    if (scopedIdem) {
+      const dup = findJsonIdempotency(scopedIdem);
+      if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
+    }
     const cur = db.stockTransferRequests.find((t) => t.id === id);
     if (!cur) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
     if (cur.status === 'executed') {
@@ -488,7 +589,6 @@ export async function executeStockTransferRequest(id, actor) {
       throw new AppError(409, 'يجب اعتماد طلب التحويل أولاً قبل التنفيذ المخزني', 'NOT_APPROVED');
     }
 
-    // Pre-validate all items before modifying any balances
     const planned = cur.items.map((it) => {
       const prod = db.products.find((p) => p.id === it.productId);
       if (!prod) throw new AppError(404, `الصنف غير موجود (${it.productName})`, 'PRODUCT_NOT_FOUND');
@@ -575,15 +675,18 @@ export async function executeStockTransferRequest(id, actor) {
     cur.executedBy = actor.fullName;
     cur.executedAt = now;
     cur.updatedAt = now;
-    return cur;
+    if (scopedIdem) saveJsonIdempotency(scopedIdem, { transfer: cur });
+    return { transfer: cur, deduplicated: false };
   });
 
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `تنفيذ تحويل الأصناف (${executed.transferNumber}) من ${executed.sourceWarehouseName} إلى ${executed.targetWarehouseName}`,
-    module: 'تحويل الأصناف',
-    recordId: id,
-  });
+  if (!executed.deduplicated) {
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `تنفيذ تحويل الأصناف (${executed.transfer.transferNumber}) من ${executed.transfer.sourceWarehouseName} إلى ${executed.transfer.targetWarehouseName}`,
+      module: 'تحويل الأصناف',
+      recordId: id,
+    });
+  }
   return executed;
 }

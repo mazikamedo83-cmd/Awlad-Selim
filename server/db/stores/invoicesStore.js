@@ -38,10 +38,17 @@ import {
   syncCustomerPriceHistoryCachePgTx,
   syncCustomerPriceHistoryCacheJsonTx,
 } from './catalogStore.js';
-import {
-  resolveActorIdentityPgTx,
-  resolveActorIdentityJsonTx,
-} from '../identityManager.js';
+import { resolveActorIdentityPgTx, resolveActorIdentityJsonTx } from '../identityManager.js';
+
+async function nextFinTxNoPg(client) {
+  const seqRes = await client.query(`SELECT nextval('seq_fin_tx_no') AS n`);
+  return `TRX-${String(Number(seqRes.rows[0]?.n || 1)).padStart(6, '0')}`;
+}
+
+function nextFinTxNoJson(db) {
+  const seqNum = nextJsonSequence(db, 'finTxNo', db.financialTransactions, 'transactionNumber', /^TRX-(\d+)$/i);
+  return `TRX-${String(seqNum).padStart(6, '0')}`;
+}
 import { resolveProductImageInput } from '../../utils/productMedia.js';
 
 export { isRepOwnerOfInvoice };
@@ -246,7 +253,7 @@ export async function applyConfirmedEffectsPgTx(client, invoice, actor, options 
       await client.query(`UPDATE cashboxes SET current_balance = $1 WHERE id = $2`, [nextCb, invoice.cashboxId]);
 
       const txId = generateServerId('FT');
-      const txNo = `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
+      const txNo = await nextFinTxNoPg(client);
       await client.query(
         `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
          VALUES ($1, $2, $3, 'customer_payment', $4, $5, $6, $7, 'مبيعات نقدية', $8, $9, 'sales', $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
@@ -351,7 +358,7 @@ export async function applyConfirmedEffectsPgTx(client, invoice, actor, options 
       await client.query(`UPDATE cashboxes SET current_balance = $1 WHERE id = $2`, [nextCb, invoice.cashboxId]);
 
       const txId = generateServerId('FT');
-      const txNo = `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
+      const txNo = await nextFinTxNoPg(client);
       await client.query(
         `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
          VALUES ($1, $2, $3, 'supplier_payment', $4, $5, $6, $7, 'مشتريات نقدية', $8, $9, 'purchase', $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
@@ -468,7 +475,7 @@ export function applyConfirmedEffectsJsonTx(db, invoice, actor) {
       cb.currentBalance = round2(Number(cb.currentBalance || 0) + cashAtInvoice);
       db.financialTransactions.unshift({
         id: generateServerId('FT'),
-        transactionNumber: `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
+        transactionNumber: nextFinTxNoJson(db),
         date: invoice.date,
         type: 'customer_payment',
         cashboxId: cb.id,
@@ -555,7 +562,7 @@ export function applyConfirmedEffectsJsonTx(db, invoice, actor) {
       cb.currentBalance = round2(Number(cb.currentBalance || 0) - Number(invoice.paidAmount || 0));
       db.financialTransactions.unshift({
         id: generateServerId('FT'),
-        transactionNumber: `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
+        transactionNumber: nextFinTxNoJson(db),
         date: invoice.date,
         type: 'supplier_payment',
         cashboxId: cb.id,
@@ -4413,8 +4420,16 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
   );
 
   if (inv.status !== 'confirmed') throw new AppError(409, 'لا يمكن تسجيل دفعة إلا على فاتورة معتمدة', 'INVOICE_NOT_CONFIRMED');
-  if (amount > round2(inv.remaining_amount) + 0.01) {
+  const isSales = inv.type === 'sales';
+  const remNow = round2(Number(inv.remaining_amount || 0));
+  if (remNow <= 0.01) {
+    throw new AppError(409, 'تم سداد قيمة هذه الفاتورة بالكامل مسبقاً', 'INVOICE_ALREADY_PAID');
+  }
+  if (!isSales && amount > remNow + 0.01) {
     throw new AppError(400, `قيمة الدفعة (${amount}) تتجاوز المتبقي (${inv.remaining_amount})`, 'EXCEEDS_REMAINING');
+  }
+  if (isSales && amount > remNow + 0.01 && !inv.customer_id) {
+    throw new AppError(400, `قيمة الدفعة (${amount}) تتجاوز المتبقي (${inv.remaining_amount}) ولا يوجد عميل مسجل لإضافة الزيادة لرصيده الدائن`, 'EXCEEDS_REMAINING');
   }
 
   let cashboxId = actor?.role === 'representative' ? undefined : paymentData.cashboxId;
@@ -4426,9 +4441,12 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
   const cbRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [cashboxId]);
   if (!cbRes.rows[0]) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
 
-  const newPaid = round2(Number(inv.paid_amount || 0) + amount);
+  const invoiceApplied = isSales ? round2(Math.min(amount, remNow)) : amount;
+  const overpaymentSurplus = isSales && amount > remNow + 0.01 ? round2(amount - invoiceApplied) : 0;
+
+  const newPaid = round2(Number(inv.paid_amount || 0) + invoiceApplied);
   const newRem = round2(Math.max(0, Number(inv.grand_total || 0) - newPaid));
-  const newPayType = newRem <= 0 ? 'cash' : 'partial';
+  const newPayType = newRem <= 0.01 ? 'cash' : 'partial';
 
   const payActorCtx = await resolveActorIdentityPgTx(client, actor);
   await client.query(
@@ -4443,7 +4461,7 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
       payId,
       invoiceId,
       inv.invoice_number,
-      amount,
+      invoiceApplied,
       payDate,
       paymentData.paymentMethod || 'cash',
       cbRes.rows[0].id,
@@ -4459,12 +4477,12 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
     ]
   );
 
-  const isSales = inv.type === 'sales';
   if (isSales && inv.customer_id) {
     const cRes = await client.query(`SELECT current_balance FROM customers WHERE id = $1 FOR UPDATE`, [inv.customer_id]);
     if (cRes.rows[0]) {
-      await client.query(`UPDATE customers SET current_balance = $1 WHERE id = $2`, [
+      await client.query(`UPDATE customers SET current_balance = $1, updated_at = $2 WHERE id = $3`, [
         round2(Number(cRes.rows[0].current_balance || 0) - amount),
+        now,
         inv.customer_id,
       ]);
     }
@@ -4478,25 +4496,26 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
     }
   }
 
-  const nextCb = isSales
-    ? round2(Number(cbRes.rows[0].current_balance || 0) + amount)
-    : round2(Number(cbRes.rows[0].current_balance || 0) - amount);
+  const prevCb = round2(Number(cbRes.rows[0].current_balance || 0));
+  const afterAppliedCb = isSales ? round2(prevCb + invoiceApplied) : round2(prevCb - invoiceApplied);
+  const nextCb = isSales ? round2(prevCb + amount) : afterAppliedCb;
   await client.query(`UPDATE cashboxes SET current_balance = $1 WHERE id = $2`, [nextCb, cbRes.rows[0].id]);
 
-  const txId = generateServerId('TRX');
+  const txNo = await nextFinTxNoPg(client);
   await client.query(
-    `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+    `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
     [
       generateServerId('FT'),
-      txId,
+      txNo,
       payDate,
       isSales ? 'customer_payment' : 'supplier_payment',
-      amount,
+      invoiceApplied,
       cbRes.rows[0].id,
       cbRes.rows[0].name,
-      nextCb,
+      afterAppliedCb,
       isSales ? 'تحصيل دفعة مبيعات' : 'سداد دفعة مشتريات',
+      isSales ? 'customer' : 'supplier',
       isSales ? inv.customer_id : inv.supplier_id,
       isSales ? inv.customer_name : inv.supplier_name,
       inv.type,
@@ -4513,21 +4532,58 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
     ]
   );
 
+  if (overpaymentSurplus > 0.009) {
+    const surplusTxNo = await nextFinTxNoPg(client);
+    await client.query(
+      `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+       VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,$8,'customer',$9,$10,'customer_credit',$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+      [
+        generateServerId('FT'),
+        surplusTxNo,
+        payDate,
+        overpaymentSurplus,
+        cbRes.rows[0].id,
+        cbRes.rows[0].name,
+        nextCb,
+        'رصيد دائن للعميل (زيادة تحصيل)',
+        inv.customer_id,
+        inv.customer_name,
+        inv.id,
+        inv.invoice_number,
+        `إضافة زيادة التحصيل عن الفاتورة رقم ${inv.invoice_number} إلى رصيد العميل الدائن (${cbRes.rows[0].name})`,
+        paymentData.notes || '',
+        actorCreatedBy,
+        actor?.id || null,
+        payActorCtx.actorIdentityId || null,
+        payActorCtx.actorEmployeeId || null,
+        payActorCtx.actingRole || actor?.role || null,
+        now,
+      ]
+    );
+  }
+
   const updatedInv = await fetchFullInvoicePg(client, invoiceId);
   if (!options.skipAuditLog) {
     await recordAuditLog({
       userId: actor?.id || null,
       userName: actorName,
-      action: `تسجيل دفعة (${amount}) على فاتورة ${updatedInv.invoiceNumber}`,
+      action: overpaymentSurplus > 0.009
+        ? `تسجيل دفعة (${invoiceApplied}) على فاتورة ${updatedInv.invoiceNumber} + إضافة زيادة تحصيل (${overpaymentSurplus}) إلى رصيد العميل الدائن`
+        : `تسجيل دفعة (${invoiceApplied}) على فاتورة ${updatedInv.invoiceNumber}`,
       module: 'المالية',
       recordId: invoiceId,
       client,
     });
   }
+  const outResult = {
+    invoice: updatedInv,
+    overpaymentSurplus,
+    customerCreditAdded: overpaymentSurplus,
+  };
   if (scopedIdem) {
-    await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice: updatedInv });
+    await savePgIdempotency(client, scopedIdem, actor, endpoint, outResult);
   }
-  return { deduplicated: false, invoice: updatedInv };
+  return { deduplicated: false, ...outResult };
 }
 
 export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idempotencyKey = '') {
@@ -4572,14 +4628,26 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
     repProfile
   );
   if (inv.status !== 'confirmed') throw new AppError(409, 'لا يمكن تسجيل دفعة إلا على فاتورة معتمدة', 'INVOICE_NOT_CONFIRMED');
-  if (amount > round2(inv.remainingAmount) + 0.01) {
+  const isSales = inv.type === 'sales';
+  const remNow = round2(Number(inv.remainingAmount || 0));
+  if (remNow <= 0.01) {
+    throw new AppError(409, 'تم سداد قيمة هذه الفاتورة بالكامل مسبقاً', 'INVOICE_ALREADY_PAID');
+  }
+  if (!isSales && amount > remNow + 0.01) {
     throw new AppError(400, `قيمة الدفعة (${amount}) تتجاوز المتبقي (${inv.remainingAmount})`, 'EXCEEDS_REMAINING');
   }
+  if (isSales && amount > remNow + 0.01 && !inv.customerId) {
+    throw new AppError(400, `قيمة الدفعة (${amount}) تتجاوز المتبقي (${inv.remainingAmount}) ولا يوجد عميل مسجل لإضافة الزيادة لرصيده الدائن`, 'EXCEEDS_REMAINING');
+  }
+
   const cb =
     actor?.role !== 'representative' && paymentData.cashboxId
       ? db.cashboxes.find((c) => c.id === paymentData.cashboxId)
       : db.cashboxes.find((c) => c.isDefault) || db.cashboxes[0];
   if (!cb) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
+
+  const invoiceApplied = isSales ? round2(Math.min(amount, remNow)) : amount;
+  const overpaymentSurplus = isSales && amount > remNow + 0.01 ? round2(amount - invoiceApplied) : 0;
 
   const payActorCtxJson = resolveActorIdentityJsonTx(db, actor);
   const collectionLocation = actor?.role === 'representative' ? 'rep' : 'branch';
@@ -4587,7 +4655,7 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
     id: payId,
     invoiceId: inv.id,
     invoiceNumber: inv.invoiceNumber,
-    amount,
+    amount: invoiceApplied,
     date: payDate,
     paymentMethod: paymentData.paymentMethod || 'cash',
     cashboxId: cb.id,
@@ -4602,35 +4670,41 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
     createdAt: now,
   };
 
-  inv.paidAmount = round2(Number(inv.paidAmount || 0) + amount);
+  inv.paidAmount = round2(Number(inv.paidAmount || 0) + invoiceApplied);
   inv.remainingAmount = round2(Math.max(0, Number(inv.grandTotal || 0) - inv.paidAmount));
-  inv.paymentType = inv.remainingAmount <= 0 ? 'cash' : 'partial';
+  inv.paymentType = inv.remainingAmount <= 0.01 ? 'cash' : 'partial';
+  inv.updatedAt = now;
   inv.payments = [...(inv.payments || []), newPayment];
 
-  const isSales = inv.type === 'sales';
   if (isSales && inv.customerId) {
     const cust = db.customers.find((c) => c.id === inv.customerId);
-    if (cust) cust.currentBalance = round2(Number(cust.currentBalance || 0) - amount);
+    if (cust) {
+      cust.currentBalance = round2(Number(cust.currentBalance || 0) - amount);
+      cust.updatedAt = now;
+    }
   } else if (!isSales && inv.supplierId) {
     const supp = db.suppliers.find((s) => s.id === inv.supplierId);
     if (supp) supp.currentBalance = round2(Number(supp.currentBalance || 0) - amount);
   }
 
-  cb.currentBalance = isSales ? round2(Number(cb.currentBalance || 0) + amount) : round2(Number(cb.currentBalance || 0) - amount);
+  const prevCb = round2(Number(cb.currentBalance || 0));
+  const afterAppliedCb = isSales ? round2(prevCb + invoiceApplied) : round2(prevCb - invoiceApplied);
+  cb.currentBalance = isSales ? round2(prevCb + amount) : afterAppliedCb;
 
   db.financialTransactions.unshift({
     id: generateServerId('FT'),
-    transactionNumber: generateServerId('TRX'),
+    transactionNumber: nextFinTxNoJson(db),
     date: payDate,
     type: isSales ? 'customer_payment' : 'supplier_payment',
     cashboxId: cb.id,
     cashboxName: cb.name,
-    balanceAfter: cb.currentBalance,
-    amount,
+    balanceAfter: afterAppliedCb,
+    amount: invoiceApplied,
     category: isSales ? 'تحصيل دفعة مبيعات' : 'سداد دفعة مشتريات',
     relatedDocType: inv.type,
     relatedDocId: inv.id,
     relatedDocNumber: inv.invoiceNumber,
+    relatedEntityId: isSales ? inv.customerId : inv.supplierId,
     partyId: isSales ? inv.customerId : inv.supplierId,
     partyName: isSales ? inv.customerName : inv.supplierName,
     description: `دفعة مسجلة على الفاتورة رقم ${inv.invoiceNumber} (${cb.name})`,
@@ -4642,10 +4716,44 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
     actingRole: payActorCtxJson.actingRole,
     createdAt: now,
   });
-  if (scopedIdem) {
-    saveJsonIdempotency(scopedIdem, { invoice: inv });
+
+  if (overpaymentSurplus > 0.009) {
+    db.financialTransactions.unshift({
+      id: generateServerId('FT'),
+      transactionNumber: nextFinTxNoJson(db),
+      date: payDate,
+      type: 'customer_payment',
+      cashboxId: cb.id,
+      cashboxName: cb.name,
+      balanceAfter: cb.currentBalance,
+      amount: overpaymentSurplus,
+      category: 'رصيد دائن للعميل (زيادة تحصيل)',
+      relatedDocType: 'customer_credit',
+      relatedDocId: inv.id,
+      relatedDocNumber: inv.invoiceNumber,
+      relatedEntityId: inv.customerId,
+      partyId: inv.customerId,
+      partyName: inv.customerName,
+      description: `إضافة زيادة التحصيل عن الفاتورة رقم ${inv.invoiceNumber} إلى رصيد العميل الدائن (${cb.name})`,
+      notes: paymentData.notes || '',
+      createdBy: actorCreatedBy,
+      createdByUserId: actor?.id,
+      actorIdentityId: payActorCtxJson.actorIdentityId,
+      actorEmployeeId: payActorCtxJson.actorEmployeeId,
+      actingRole: payActorCtxJson.actingRole,
+      createdAt: now,
+    });
   }
-  return { deduplicated: false, invoice: inv };
+
+  const outResult = {
+    invoice: inv,
+    overpaymentSurplus,
+    customerCreditAdded: overpaymentSurplus,
+  };
+  if (scopedIdem) {
+    saveJsonIdempotency(scopedIdem, outResult);
+  }
+  return { deduplicated: false, ...outResult };
 }
 
 export async function addInvoicePayment(invoiceId, paymentData, actor, idempotencyKey = '') {
