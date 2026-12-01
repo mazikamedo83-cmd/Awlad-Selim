@@ -41,6 +41,7 @@ import {
   setCustomerFavorites,
   toggleCustomerFavorite,
 } from '../db/stores/storefrontStore.js';
+import { getPublishedMarketingCatalogForActor } from '../db/stores/marketingStore.js';
 import {
   createSalesInvoice,
   createPurchaseInvoice,
@@ -793,6 +794,7 @@ router.get(
         getPublishedStorefront(),
         cust ? getCustomerFavorites(cust.id) : Promise.resolve([]),
       ]);
+      const publishedMarketing = await getPublishedMarketingCatalogForActor(req.auth, { publishedStorefront });
 
       return res.json({
         ok: true,
@@ -802,6 +804,7 @@ router.get(
         customerProfile: sanitizedCustomer,
         mobileConfig: settings.mobileConfig,
         publishedStorefront,
+        publishedMarketing,
         customerFavorites,
         products,
         productGroups,

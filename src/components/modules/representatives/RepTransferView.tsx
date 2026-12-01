@@ -671,13 +671,27 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
       }
     }
 
+    const findRepVanWh = (rep?: { id: string; name: string; warehouseId?: string } | null) => {
+      if (!rep) return undefined;
+      if (rep.warehouseId) {
+        const byId = warehouses.find(w => w.id === rep.warehouseId);
+        if (byId) return byId;
+      }
+      return warehouses.find(
+        w =>
+          w.name === `سيارة المندوب - ${rep.name}` ||
+          w.name === `سيارة المندوب (${rep.name})` ||
+          w.name.includes(rep.name)
+      );
+    };
+
     const sourceWh =
       itemReqTransferMode === 'rep_to_rep' && senderRep
-        ? warehouses.find(w => w.id === senderRep.warehouseId) || { id: senderRep.warehouseId || `VAN-${senderRep.id}`, name: `سيارة ${senderRep.name}` }
+        ? findRepVanWh(senderRep)
         : warehouses.find(w => w.id === itemReqSourceWhId);
     const targetWh =
-      itemReqTransferMode === 'rep_to_rep'
-        ? warehouses.find(w => w.id === targetRep.warehouseId) || { id: targetRep.warehouseId || `VAN-${targetRep.id}`, name: `سيارة ${targetRep.name}` }
+      itemReqTransferMode === 'rep_to_rep' || itemReqTransferMode === 'custody_dispatch'
+        ? (findRepVanWh(targetRep) || warehouses.find(w => w.id === itemReqTargetWhId))
         : warehouses.find(w => w.id === itemReqTargetWhId);
 
     const linkedInv = invoices.find(i => i.id === itemReqInvoiceId);
@@ -709,9 +723,9 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
       invoiceId: linkedInv?.id,
       invoiceNumber: linkedInv?.invoiceNumber,
       sourceWarehouseId: sourceWh?.id || '',
-      sourceWarehouseName: sourceWh?.name || '',
-      targetWarehouseId: targetWh?.id || `VAN-${targetRep.id}`,
-      targetWarehouseName: targetWh?.name || `سيارة المندوب (${targetRep.name})`,
+      sourceWarehouseName: sourceWh?.name || (senderRep ? `سيارة المندوب - ${senderRep.name}` : ''),
+      targetWarehouseId: targetWh?.id || '',
+      targetWarehouseName: targetWh?.name || `سيارة المندوب - ${targetRep.name}`,
       transferMode: effectiveMode,
       autoDispatch: autoDispatchFlag,
       items: selectedItemsForReq.map(it => ({

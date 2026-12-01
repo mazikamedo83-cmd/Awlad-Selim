@@ -30,6 +30,7 @@ const REP_SAFE_PRESET_KEYS: Array<{ key: keyof UserPermissions; labelAr: string;
   { key: 'canSend', labelAr: 'إرسال البيانات والمزامنة (Send)', labelEn: 'Send Data & Sync (Send)' },
   { key: 'canReceive', labelAr: 'استلام المزامنة والبيانات فقط (Sync Receive — لا يمنح استلام مشتريات المخزن)', labelEn: 'Sync Receive Only (Does Not Grant Warehouse Purchase Receiving)' },
   { key: 'canViewReports', labelAr: 'عرض ملخصات مبيعات المندوب المسموحة (دون أرباح الشركة)', labelEn: 'View Allowed Rep Sales Summaries (Excluding Company Profits)' },
+  { key: 'canManageMarketing', labelAr: 'إدارة العروض والتسويق والأقسام (بإذن الإدارة)', labelEn: 'Manage Marketing, Offers & Collections (Admin Granted)' },
 ];
 
 const CUSTOMER_SAFE_PRESET_KEYS: Array<{ key: keyof UserPermissions; labelAr: string; labelEn: string; locked?: boolean }> = [
@@ -176,6 +177,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
     canApproveStockTransfer: false,
     canExecuteStockTransfer: false,
     canViewDeletedInvoices: false,
+    canManageMarketing: false,
   };
 
   const ROLE_PERMISSION_PRESETS: Record<UserRole, { jobTitle: string; department: string; perms: Partial<UserPermissions> }> = {
@@ -191,7 +193,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
         canViewPersonalAccounts: true, canCreatePersonalTx: true, canEditPersonalTx: true,
         canApprovePersonalAdjustment: true, canCreateStockCount: true, canApproveStockCount: true,
         canCreateStockTransfer: true, canApproveStockTransfer: true, canExecuteStockTransfer: true,
-        canViewDeletedInvoices: true,
+        canViewDeletedInvoices: true, canManageMarketing: true,
       },
     },
     manager: {
@@ -204,6 +206,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
         canManageTransfers: true, canApprove: true, canSend: true, canReceive: true, canReviewRepInvoices: true,
         canCreateStockCount: true, canApproveStockCount: true, canCreateStockTransfer: true,
         canApproveStockTransfer: true, canExecuteStockTransfer: true, canViewDeletedInvoices: true,
+        canManageMarketing: true,
       },
     },
     accountant: {
@@ -1750,6 +1753,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
                 { key: 'canApproveStockTransfer', ar: 'اعتماد أوامر تحويل الأصناف', en: 'Approve Stock Transfer Orders' },
                 { key: 'canExecuteStockTransfer', ar: 'تنفيذ وترحيل تحويلات الأصناف', en: 'Execute & Post Stock Transfers' },
                 { key: 'canViewDeletedInvoices', ar: 'الاطلاع على الفواتير المحذوفة والملغاة', en: 'View Deleted & Cancelled Invoices' },
+                { key: 'canManageMarketing', ar: 'إدارة العروض والتسويق والأقسام', en: 'Manage Offers, Collections & Marketing' },
               ].map((perm) => {
                 const permKey = perm.key as keyof UserPermissions;
                 const lockedForRole = isPermissionLockedForRole(permKey, role);

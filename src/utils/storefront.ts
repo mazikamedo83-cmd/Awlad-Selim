@@ -60,7 +60,7 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
 };
 
 export function isStorefrontWindowActive(
-  item: { isActive?: boolean; startsAt?: string; endsAt?: string } | null | undefined,
+  item: { isActive?: boolean; startsAt?: string | null; endsAt?: string | null } | null | undefined,
   nowMs = Date.now()
 ): boolean {
   if (!item || item.isActive === false) return false;
@@ -92,10 +92,12 @@ export function resolveUnitRegularPrice(product: Product, unitName?: string): nu
 export interface ResolvedProductPromo {
   hasPromo: boolean;
   offer?: StorefrontOffer;
+  offerId?: string;
   badgeText?: string;
   regularPrice: number;
   effectivePrice: number;
   discountPercent: number;
+  discountAmount?: number;
 }
 
 export function resolveActiveStorefrontOffer(

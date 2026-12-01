@@ -152,6 +152,7 @@ export const FULL_ADMIN_PERMISSIONS = {
   canSend: true,
   canReceive: true,
   canReviewRepInvoices: true,
+  canManageMarketing: true,
 };
 
 export const CUSTOMER_DEFAULT_PERMISSIONS = {
@@ -189,6 +190,7 @@ export const CUSTOMER_DEFAULT_PERMISSIONS = {
   canSend: false,
   canReceive: false,
   canReviewRepInvoices: false,
+  canManageMarketing: false,
 };
 
 export const REP_DEFAULT_PERMISSIONS = {
@@ -229,6 +231,7 @@ export const REP_PRESET_ALLOWED_KEYS = new Set([
   'canCreateStockTransfer',
   'canSend',
   'canReceive',
+  'canManageMarketing',
 ]);
 
 export const ADMIN_ONLY_PERMISSION_KEYS = new Set([

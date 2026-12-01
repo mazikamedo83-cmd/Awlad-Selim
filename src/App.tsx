@@ -109,7 +109,7 @@ const PAGE_PERMISSIONS: Partial<Record<NavItemKey, keyof UserPermissions | Array
   'online-sync-settings': 'canManageSettings',
   'services-settings': 'canManageSettings',
   'diagnostics-settings': 'canManageSettings',
-  'storefront-manager': 'canManageSettings',
+  'storefront-manager': ['canManageMarketing', 'canManageSettings'],
 };
 
 const ShortcutGlobalActions: React.FC<{ onOpenCashOp: (mode: CashOperationType) => void }> = ({ onOpenCashOp }) => {

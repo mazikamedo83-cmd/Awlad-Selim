@@ -60,11 +60,31 @@ function createPgMemPool() {
     },
     async connect() {
       const client = await memPool.connect();
+      let txBackup = null;
       return {
-        query(sql, params) {
+        async query(sql, params) {
+          const normalized = typeof sql === 'string' ? sql.trim().toUpperCase() : '';
+          if (normalized === 'BEGIN') {
+            txBackup = db.backup();
+            return client.query(sql, params);
+          }
+          if (normalized === 'COMMIT') {
+            const res = await client.query(sql, params);
+            txBackup = null;
+            return res;
+          }
+          if (normalized === 'ROLLBACK') {
+            const res = await client.query(sql, params);
+            if (txBackup) {
+              txBackup.restore();
+              txBackup = null;
+            }
+            return res;
+          }
           return client.query(sql, params);
         },
         release() {
+          txBackup = null;
           client.release();
         },
       };
@@ -742,6 +762,35 @@ async function runSuite(label, isPg) {
       assert.equal(Number(prodAfterTrf.stockPerWarehouse[rep1Row.warehouseId] || 0), 7, 'Rep van received exactly 7');
       const totalAllWh = Object.values(prodAfterTrf.stockPerWarehouse).reduce((s, v) => s + Number(v || 0), 0);
       assert.equal(totalAllWh, startTotal, 'Total physical goods across all warehouses is strictly conserved');
+
+      // Rep-to-rep transfer passing legacy synthetic VAN-* IDs -> auto-resolves real van warehouses cleanly (no 500 FK failure)
+      const rep2RepTrf = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+        token: adminToken,
+        body: {
+          representativeId: rep2Id,
+          senderRepresentativeId: rep1Id,
+          sourceWarehouseId: `VAN-${rep1Id}`,
+          targetWarehouseId: `VAN-${rep2Id}`,
+          transferMode: 'rep_to_rep',
+          autoDispatch: true,
+          items: [{ productId: prodId, requestedQty: 2 }],
+        },
+      });
+      assert.equal(rep2RepTrf.status, 201);
+      assert.ok(rep2RepTrf.json.request.targetWarehouseId && !rep2RepTrf.json.request.targetWarehouseId.startsWith('VAN-'));
+
+      // Missing non-VAN warehouse in transfer mode returns 404 (never 500 FK crash)
+      const missingWhRit = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+        token: adminToken,
+        body: {
+          representativeId: rep1Id,
+          sourceWarehouseId: 'WH-DOES-NOT-EXIST',
+          targetWarehouseId: wh2Id,
+          transferMode: 'transfer',
+          items: [{ productId: prodId, requestedQty: 1 }],
+        },
+      });
+      assert.equal(missingWhRit.status, 404);
     });
 
     // Scenario 7: Offline disconnect & /api/sync/push retry deduplication
@@ -913,10 +962,13 @@ async function testLegacyPgUpgrade() {
     let init1 = await initializeSchema();
     assert.equal(init1.success, true);
 
-    await legacyPool.query(`INSERT INTO stock_transfer_requests (id, transfer_number, source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name, status, date) VALUES ('LEG-STR-1', 'STR-LEG-1', 'W1', 'W1', 'W2', 'W2', 'draft', '2026-01-01')`);
+    await legacyPool.query(`INSERT INTO warehouses (id, code, name, is_default) VALUES ('W1', 'W1', 'W1', true), ('W2', 'W2', 'W2', false) ON CONFLICT (id) DO NOTHING`);
+    await legacyPool.query(`INSERT INTO stock_transfer_requests (id, transfer_number, source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name, status, date, created_by) VALUES ('LEG-STR-1', 'STR-LEG-1', 'W1', 'W1', 'W2', 'W2', 'draft', '2026-01-01', 'النظام')`);
     await legacyPool.query(`ALTER TABLE stock_transfer_requests DROP COLUMN IF EXISTS idempotency_key`);
     await legacyPool.query(`ALTER TABLE rep_item_transfer_items DROP COLUMN IF EXISTS received_qty`);
     await legacyPool.query(`ALTER TABLE rep_item_transfer_items DROP COLUMN IF EXISTS discrepancy_qty`);
+    await legacyPool.query(`ALTER TABLE order_advance_payments DROP CONSTRAINT IF EXISTS order_advance_payments_status_check`);
+    await legacyPool.query(`ALTER TABLE order_advance_payments ADD CONSTRAINT order_advance_payments_status_check CHECK (status IN ('active', 'applied', 'refunded'))`);
 
     const init2 = await initializeSchema();
     assert.equal(init2.success, true, `Re-running initializeSchema failed: ${init2.error}`);
@@ -931,10 +983,23 @@ async function testLegacyPgUpgrade() {
     assert.equal(preserved.rows.length, 1);
     assert.equal(preserved.rows[0].transfer_number, 'STR-LEG-1');
 
-    const seqTest = await legacyPool.query(`SELECT nextval('seq_fin_tx_no') AS f, nextval('seq_rep_transfer_no') AS rt, nextval('seq_rep_item_transfer_no') AS rit`);
+    // Verify order_advance_payments accepts 'credited' and customer_item_orders accepts all stage values after initializeSchema
+    await legacyPool.query(`INSERT INTO cashboxes (id, name, type, current_balance, is_default) VALUES ('CB-CHK', 'خزينة اختبار', 'cash', 0, true) ON CONFLICT (id) DO NOTHING`);
+    await legacyPool.query(`INSERT INTO customers (id, code, name, phone) VALUES ('C-CHK', 'C-CHK', 'عميل اختبار', '01000000999') ON CONFLICT (id) DO NOTHING`);
+    await legacyPool.query(
+      `INSERT INTO customer_item_orders (id, request_number, customer_id, customer_name, total_amount, advance_paid_amount, remaining_amount, status)
+       VALUES ('ORD-CHK-1', 'COR-CHK-1', 'C-CHK', 'عميل اختبار', 100, 50, 50, 'preparing')`
+    );
+    await legacyPool.query(
+      `INSERT INTO order_advance_payments (id, payment_number, order_id, customer_id, cashbox_id, cashbox_name, amount, date, status, created_by)
+       VALUES ('OAD-CHK-1', 'ADV-CHK-1', 'ORD-CHK-1', 'C-CHK', 'CB-CHK', 'خزينة اختبار', 50, '2026-01-01', 'credited', 'النظام')`
+    );
+
+    const seqTest = await legacyPool.query(`SELECT nextval('seq_fin_tx_no') AS f, nextval('seq_rep_transfer_no') AS rt, nextval('seq_rep_item_transfer_no') AS rit, nextval('seq_customer_order_no') AS co`);
     assert.ok(Number(seqTest.rows[0].f) >= 1);
     assert.ok(Number(seqTest.rows[0].rt) >= 1);
     assert.ok(Number(seqTest.rows[0].rit) >= 1);
+    assert.ok(Number(seqTest.rows[0].co) >= 1);
   });
 }
 

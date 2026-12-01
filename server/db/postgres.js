@@ -319,6 +319,7 @@ export async function initializeSchema(customPool = null) {
       "CREATE SEQUENCE IF NOT EXISTS seq_stock_count_no",
       "CREATE SEQUENCE IF NOT EXISTS seq_stock_transfer_no",
       "CREATE SEQUENCE IF NOT EXISTS seq_cash_op_no",
+      "CREATE SEQUENCE IF NOT EXISTS seq_customer_order_no",
       "CREATE SEQUENCE IF NOT EXISTS seq_order_advance_no",
       "CREATE SEQUENCE IF NOT EXISTS seq_quote_no",
       "CREATE SEQUENCE IF NOT EXISTS seq_rep_custody_op_no",
@@ -425,8 +426,22 @@ export async function initializeSchema(customPool = null) {
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''",
       "ALTER TABLE representatives ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''",
+      "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS reviewed_by VARCHAR(64)",
+      "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS reviewed_by_user_id VARCHAR(64)",
+      "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ",
+      "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS invoice_id VARCHAR(64)",
+      "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(64)",
+      "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
+      "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1",
+      "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+      "ALTER TABLE order_status_history ADD COLUMN IF NOT EXISTS changed_by_user_id VARCHAR(64)",
+      "ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS applied_invoice_id VARCHAR(64)",
+      "ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
+      "ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS origin_device_id VARCHAR(64)",
       "ALTER TABLE customer_item_orders DROP CONSTRAINT IF EXISTS customer_item_orders_status_check",
       "ALTER TABLE customer_item_orders ADD CONSTRAINT customer_item_orders_status_check CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled'))",
+      "ALTER TABLE order_advance_payments DROP CONSTRAINT IF EXISTS order_advance_payments_status_check",
+      "ALTER TABLE order_advance_payments ADD CONSTRAINT order_advance_payments_status_check CHECK (status IN ('active', 'applied', 'credited', 'refunded'))",
       "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
       "ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
       "ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
@@ -1555,6 +1570,182 @@ export async function initializeSchema(customPool = null) {
       }
       if (!hasColumn('rep_item_transfer_items', 'discrepancy_qty')) {
         await txClient.query('ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS discrepancy_qty NUMERIC(12, 3)');
+      }
+      // v21: Non-destructive upgrade of any legacy/system-named CHECK constraints on orders & advance payments
+      try {
+        await txClient.query(`UPDATE customer_item_orders SET status = 'pending' WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('', 'new')`);
+        await txClient.query(`UPDATE customer_item_orders SET status = 'cancelled' WHERE LOWER(TRIM(status)) = 'canceled'`);
+        await txClient.query(`UPDATE customer_item_orders SET status = 'under_review' WHERE LOWER(TRIM(status)) IN ('reviewed', 'in_review')`);
+        await txClient.query(`UPDATE customer_item_orders SET status = 'collected' WHERE LOWER(TRIM(status)) IN ('partially_collected', 'partial_collected')`);
+
+        const orderChecks = await txClient.query(`
+          SELECT c.conname AS name, pg_get_constraintdef(c.oid) AS def
+          FROM pg_constraint c
+          JOIN pg_class t ON t.oid = c.conrelid
+          JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = current_schema()
+            AND t.relname = 'customer_item_orders'
+            AND c.contype = 'c'
+        `);
+        let hasValidOrderCheck = false;
+        for (const r of orderChecks.rows || []) {
+          const def = String(r.def || '');
+          const name = String(r.name || '');
+          if (def.includes('status')) {
+            if (name === 'customer_item_orders_status_check' && def.includes('preparing') && def.includes('closed') && def.includes('cancelled')) {
+              hasValidOrderCheck = true;
+            } else if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) {
+              await txClient.query(`ALTER TABLE customer_item_orders DROP CONSTRAINT IF EXISTS "${name}"`);
+            }
+          }
+        }
+        if (!hasValidOrderCheck) {
+          await txClient.query(`ALTER TABLE customer_item_orders DROP CONSTRAINT IF EXISTS customer_item_orders_status_check`);
+          await txClient.query(
+            `ALTER TABLE customer_item_orders ADD CONSTRAINT customer_item_orders_status_check CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled'))`
+          );
+        }
+
+        const advChecks = await txClient.query(`
+          SELECT c.conname AS name, pg_get_constraintdef(c.oid) AS def
+          FROM pg_constraint c
+          JOIN pg_class t ON t.oid = c.conrelid
+          JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = current_schema()
+            AND t.relname = 'order_advance_payments'
+            AND c.contype = 'c'
+        `);
+        let hasValidAdvCheck = false;
+        for (const r of advChecks.rows || []) {
+          const def = String(r.def || '');
+          const name = String(r.name || '');
+          if (def.includes('status')) {
+            if (name === 'order_advance_payments_status_check' && def.includes('credited')) {
+              hasValidAdvCheck = true;
+            } else if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) {
+              await txClient.query(`ALTER TABLE order_advance_payments DROP CONSTRAINT IF EXISTS "${name}"`);
+            }
+          }
+        }
+        if (!hasValidAdvCheck) {
+          await txClient.query(`ALTER TABLE order_advance_payments DROP CONSTRAINT IF EXISTS order_advance_payments_status_check`);
+          await txClient.query(
+            `ALTER TABLE order_advance_payments ADD CONSTRAINT order_advance_payments_status_check CHECK (status IN ('active', 'applied', 'credited', 'refunded'))`
+          );
+        }
+      } catch {
+        // Lightweight engines (e.g., pg-mem) may omit pg_get_constraintdef; alterStatements above already handles named constraints
+      }
+
+      // v22: Relational Marketing Offers, Banners & Unlimited-Depth Collections Tree
+      if (!existingTableSet.has('marketing_collections')) {
+        await txClient.query(`
+          CREATE TABLE IF NOT EXISTS marketing_collections (
+            id VARCHAR(64) PRIMARY KEY,
+            parent_id VARCHAR(64),
+            name TEXT NOT NULL,
+            slug TEXT DEFAULT '',
+            description TEXT DEFAULT '',
+            image_url TEXT DEFAULT '',
+            sort_order INT NOT NULL DEFAULT 0,
+            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_by VARCHAR(64),
+            updated_by VARCHAR(64),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          )
+        `);
+      }
+      if (!existingTableSet.has('marketing_collection_products')) {
+        await txClient.query(`
+          CREATE TABLE IF NOT EXISTS marketing_collection_products (
+            id VARCHAR(64) PRIMARY KEY,
+            collection_id VARCHAR(64) NOT NULL REFERENCES marketing_collections(id) ON DELETE CASCADE,
+            product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+            sort_order INT NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (collection_id, product_id)
+          )
+        `);
+      }
+      if (!existingTableSet.has('marketing_offers')) {
+        await txClient.query(`
+          CREATE TABLE IF NOT EXISTS marketing_offers (
+            id VARCHAR(64) PRIMARY KEY,
+            title TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            offer_type VARCHAR(32) NOT NULL DEFAULT 'single_product',
+            badge_text TEXT DEFAULT 'عرض خاص',
+            collection_id VARCHAR(64),
+            discount_type VARCHAR(24) NOT NULL DEFAULT 'none',
+            discount_value NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+            offer_price NUMERIC(12, 2),
+            apply_to_pricing BOOLEAN NOT NULL DEFAULT FALSE,
+            unit VARCHAR(32) DEFAULT '',
+            target_product_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+            target_collection_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+            target_customer_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+            starts_at TIMESTAMPTZ,
+            ends_at TIMESTAMPTZ,
+            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            is_published BOOLEAN NOT NULL DEFAULT TRUE,
+            sort_order INT NOT NULL DEFAULT 0,
+            created_by VARCHAR(64),
+            updated_by VARCHAR(64),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          )
+        `);
+      }
+      if (!existingTableSet.has('marketing_offer_images')) {
+        await txClient.query(`
+          CREATE TABLE IF NOT EXISTS marketing_offer_images (
+            id VARCHAR(64) PRIMARY KEY,
+            offer_id VARCHAR(64) NOT NULL REFERENCES marketing_offers(id) ON DELETE CASCADE,
+            image_url TEXT NOT NULL,
+            alt_text TEXT DEFAULT '',
+            sort_order INT NOT NULL DEFAULT 0,
+            is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          )
+        `);
+      }
+      if (!existingTableSet.has('marketing_banners')) {
+        await txClient.query(`
+          CREATE TABLE IF NOT EXISTS marketing_banners (
+            id VARCHAR(64) PRIMARY KEY,
+            offer_id VARCHAR(64),
+            title TEXT DEFAULT '',
+            subtitle TEXT DEFAULT '',
+            image_url TEXT DEFAULT '',
+            target_type VARCHAR(32) NOT NULL DEFAULT 'none',
+            target_id VARCHAR(64) DEFAULT '',
+            target_label TEXT DEFAULT '',
+            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            is_static BOOLEAN NOT NULL DEFAULT FALSE,
+            duration_ms INT NOT NULL DEFAULT 4500,
+            sort_order INT NOT NULL DEFAULT 0,
+            starts_at TIMESTAMPTZ,
+            ends_at TIMESTAMPTZ,
+            created_by VARCHAR(64),
+            updated_by VARCHAR(64),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          )
+        `);
+      }
+      const mktIndexes = [
+        ['idx_mkt_collections_parent', 'CREATE INDEX IF NOT EXISTS idx_mkt_collections_parent ON marketing_collections(parent_id, sort_order ASC)'],
+        ['idx_mkt_col_prods_col', 'CREATE INDEX IF NOT EXISTS idx_mkt_col_prods_col ON marketing_collection_products(collection_id, sort_order ASC)'],
+        ['idx_mkt_col_prods_prod', 'CREATE INDEX IF NOT EXISTS idx_mkt_col_prods_prod ON marketing_collection_products(product_id)'],
+        ['idx_mkt_offers_active', 'CREATE INDEX IF NOT EXISTS idx_mkt_offers_active ON marketing_offers(is_active, is_published, sort_order ASC)'],
+        ['idx_mkt_offer_images_offer', 'CREATE INDEX IF NOT EXISTS idx_mkt_offer_images_offer ON marketing_offer_images(offer_id, sort_order ASC)'],
+        ['idx_mkt_banners_active', 'CREATE INDEX IF NOT EXISTS idx_mkt_banners_active ON marketing_banners(is_active, sort_order ASC)'],
+      ];
+      for (const [idxName, idxSql] of mktIndexes) {
+        if (!existingIndexNames.has(idxName)) {
+          await txClient.query(idxSql);
+        }
       }
     }, currentPool);
 

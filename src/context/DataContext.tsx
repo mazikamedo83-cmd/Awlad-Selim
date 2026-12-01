@@ -25,6 +25,8 @@ import {
   saveStorefrontDraftApi,
   publishStorefrontApi,
   toggleCustomerFavoriteApi,
+  fetchPublishedMarketingApi,
+  fetchAdminMarketingApi,
   fetchRepresentativeStatementApi,
   fetchSupplierPriceHistoryApi,
   createRepCustodyReturnRequestApi,
@@ -117,6 +119,8 @@ import {
   IdentityConflict,
   IdentityEntityType,
   StorefrontConfig,
+  MarketingCatalogSnapshot,
+  MarketingAdminSnapshot,
   SyncDispatchBatch,
   DispatchRecipientOption,
   ServerUserSyncState,
@@ -515,17 +519,30 @@ export interface DataContextType extends DatabaseState {
   rejectStockTransferRequest: (id: string, reason: string) => Promise<{ success: boolean; transfer?: StockTransferRequest; error?: string }>;
   executeStockTransferRequest: (id: string) => Promise<{ success: boolean; transfer?: StockTransferRequest; queuedOffline?: boolean; error?: string }>;
 
-  // Storefront CMS & Customer Favorites
+  // Storefront CMS & Marketing System
   publishedStorefront: StorefrontConfig;
   storefrontDraft: StorefrontConfig | null;
   storefrontPublishedAdmin: StorefrontConfig | null;
+  publishedMarketing: MarketingCatalogSnapshot;
+  marketingAdmin: MarketingAdminSnapshot | null;
   customerFavorites: string[];
   refreshStorefrontAdmin: () => Promise<{ success: boolean; draft?: StorefrontConfig; published?: StorefrontConfig; error?: string }>;
+  refreshMarketingAdmin: () => Promise<{ success: boolean; snapshot?: MarketingAdminSnapshot; error?: string }>;
+  refreshPublishedMarketing: () => Promise<{ success: boolean; marketing?: MarketingCatalogSnapshot; error?: string }>;
   saveStorefrontDraft: (config: Partial<StorefrontConfig>) => Promise<{ success: boolean; draft?: StorefrontConfig; error?: string }>;
   publishStorefront: (config?: Partial<StorefrontConfig>) => Promise<{ success: boolean; draft?: StorefrontConfig; published?: StorefrontConfig; error?: string }>;
   toggleCustomerFavorite: (productId: string) => Promise<{ success: boolean; favoriteProductIds: string[]; isFavorite: boolean; queuedOffline?: boolean; error?: string }>;
   resolveActiveOfferForProduct: (product: Product, unitName?: string) => ResolvedProductPromo;
 }
+
+const DEFAULT_MARKETING_CATALOG: MarketingCatalogSnapshot = {
+  version: 1,
+  allowPriceView: true,
+  collections: [],
+  offers: [],
+  banners: [],
+  productPricingById: {},
+};
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
@@ -1770,6 +1787,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [publishedStorefront, setPublishedStorefront] = useState<StorefrontConfig>(DEFAULT_STOREFRONT_CONFIG);
   const [storefrontDraft, setStorefrontDraft] = useState<StorefrontConfig | null>(null);
   const [storefrontPublishedAdmin, setStorefrontPublishedAdmin] = useState<StorefrontConfig | null>(null);
+  const [publishedMarketing, setPublishedMarketing] = useState<MarketingCatalogSnapshot>(DEFAULT_MARKETING_CATALOG);
+  const [marketingAdmin, setMarketingAdmin] = useState<MarketingAdminSnapshot | null>(null);
   const [customerFavorites, setCustomerFavorites] = useState<string[]>([]);
 
   const hydratedUserRef = useRef<string | null>(null);
@@ -1781,6 +1800,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     representativeProfile?: any;
     mobileConfig?: any;
     publishedStorefront?: any;
+    publishedMarketing?: any;
     customerFavorites?: string[];
   }>({});
   const isDbUnavailableRef = useRef<boolean>(false);
@@ -1972,6 +1992,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         DEFAULT_STOREFRONT_CONFIG;
       setPublishedStorefront(nextStorefront);
 
+      const nextMarketing: MarketingCatalogSnapshot =
+        pullData.publishedMarketing || DEFAULT_MARKETING_CATALOG;
+      setPublishedMarketing(nextMarketing);
+
       const favFromQueue = [...currentQueue]
         .reverse()
         .find((q) => q.status !== 'synced' && q.operationType === 'update_customer_favorites' && Array.isArray(q.payload?.favoriteProductIds));
@@ -2032,6 +2056,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         representativeProfile: pullData.representativeProfile || null,
         mobileConfig: pullData.mobileConfig,
         publishedStorefront: nextStorefront,
+        publishedMarketing: nextMarketing,
         customerFavorites: nextFavorites,
       };
       await localDb.saveSnapshot({
@@ -2049,6 +2074,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           dbState: nextStateBase,
           customerStatement: nextStmt,
           publishedStorefront: nextStorefront,
+          publishedMarketing: nextMarketing,
           customerFavorites: nextFavorites,
         },
       });
@@ -2144,6 +2170,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPublishedStorefront(DEFAULT_STOREFRONT_CONFIG);
         setStorefrontDraft(null);
         setStorefrontPublishedAdmin(null);
+        setPublishedMarketing(DEFAULT_MARKETING_CATALOG);
+        setMarketingAdmin(null);
         setCustomerFavorites([]);
         setSyncQueue([]);
         setSyncConflicts([]);
@@ -2170,6 +2198,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPublishedStorefront(DEFAULT_STOREFRONT_CONFIG);
         setStorefrontDraft(null);
         setStorefrontPublishedAdmin(null);
+        setPublishedMarketing(DEFAULT_MARKETING_CATALOG);
+        setMarketingAdmin(null);
         setCustomerFavorites([]);
         setMobileNotifications([]);
         setSyncQueue([]);
@@ -2215,6 +2245,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             representativeProfile: snap.representativeProfile ?? null,
             mobileConfig: snap.mobileConfig,
             publishedStorefront: snap.data.publishedStorefront,
+            publishedMarketing: snap.data.publishedMarketing,
             customerFavorites: snap.data.customerFavorites,
           };
           const effective = overlayPendingQueueOnState(snap.data.dbState, queue);
@@ -2232,6 +2263,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setPublishedStorefront(snap.data.publishedStorefront);
           } else if (snap.data.dbState.settings?.extraSettings?.storefrontPublished) {
             setPublishedStorefront(snap.data.dbState.settings.extraSettings.storefrontPublished);
+          }
+          if (snap.data.publishedMarketing) {
+            setPublishedMarketing(snap.data.publishedMarketing);
           }
           if (Array.isArray(snap.data.customerFavorites)) {
             setCustomerFavorites(snap.data.customerFavorites.map(String));
@@ -2411,6 +2445,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ...(snap?.data || {}),
           customerStatement: snap?.data?.customerStatement ?? customerStatement ?? null,
           publishedStorefront: snap?.data?.publishedStorefront ?? meta.publishedStorefront ?? publishedStorefront,
+          publishedMarketing: snap?.data?.publishedMarketing ?? meta.publishedMarketing ?? publishedMarketing,
           customerFavorites: snap?.data?.customerFavorites ?? meta.customerFavorites ?? customerFavorites,
           dbState: updatedBaseline,
         },
@@ -2420,7 +2455,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         migrationLogs: prev.migrationLogs || [],
       }));
     },
-    [currentUser, customerStatement, publishedStorefront, customerFavorites]
+    [currentUser, customerStatement, publishedStorefront, publishedMarketing, customerFavorites]
   );
 
   const sendSyncOperations = useCallback(
@@ -2714,6 +2749,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (n) => !readNotificationIds.includes(n.id)
   ).length;
 
+  const refreshPublishedMarketing = useCallback(async () => {
+    try {
+      const res = await fetchPublishedMarketingApi();
+      if (res?.marketing) {
+        setPublishedMarketing(res.marketing);
+        snapshotMetaRef.current.publishedMarketing = res.marketing;
+        return { success: true, marketing: res.marketing };
+      }
+      return { success: false };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message ? tr(err.message) : tr('تعذر تحديث العروض المنشورة', 'Could not refresh published marketing catalog'),
+      };
+    }
+  }, []);
+
   // Full Manual Control: only track network reachability indicator changes;
   // NEVER auto-send, auto-receive, auto-sync on reconnect/foreground, or run periodic/countdown timers.
   useEffect(() => {
@@ -2724,12 +2776,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setNetworkStatus('disconnected');
       } else {
         setNetworkStatus((prev) => (prev === 'disconnected' ? 'connected' : prev));
+        if (currentUser.role === 'customer') {
+          refreshPublishedMarketing().catch(() => {});
+        }
       }
     });
     return () => {
       unsubscribeNet();
     };
-  }, [isAuthenticated, currentUser?.id]);
+  }, [isAuthenticated, currentUser?.id, currentUser?.role, refreshPublishedMarketing]);
 
   const triggerMandatorySendNow = useCallback(async () => {
     return {
@@ -3364,6 +3419,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             customerStatement: customerStatement ?? existingSnap?.data?.customerStatement ?? null,
             publishedStorefront:
               existingSnap?.data?.publishedStorefront ?? meta.publishedStorefront ?? publishedStorefront,
+            publishedMarketing:
+              existingSnap?.data?.publishedMarketing ?? meta.publishedMarketing ?? publishedMarketing,
             customerFavorites:
               customerFavorites.length > 0
                 ? customerFavorites
@@ -3376,7 +3433,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsServerReachable(false);
       return queued;
     },
-    [currentUser, customerStatement, publishedStorefront, customerFavorites, data]
+    [currentUser, customerStatement, publishedStorefront, publishedMarketing, customerFavorites, data]
   );
 
   const refreshDispatches = useCallback(async () => {
@@ -6221,6 +6278,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const refreshMarketingAdmin = useCallback(async () => {
+    try {
+      const res = await fetchAdminMarketingApi();
+      const snapshot: MarketingAdminSnapshot = {
+        collections: res.collections || [],
+        collectionTree: res.collectionTree || [],
+        collectionProducts: res.collectionProducts || [],
+        offers: res.offers || [],
+        banners: res.banners || [],
+        updatedAt: res.updatedAt,
+      };
+      setMarketingAdmin(snapshot);
+      return { success: true, snapshot };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message ? tr(err.message) : tr('تعذر تحميل بيانات العروض والتسويق', 'Could not load marketing admin data'),
+      };
+    }
+  }, []);
+
   const saveStorefrontDraft = async (config: Partial<StorefrontConfig>) => {
     try {
       const res = await saveStorefrontDraftApi(config);
@@ -6290,8 +6368,34 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const resolveActiveOfferForProduct = useCallback(
-    (product: Product, unitName?: string) => resolveActiveStorefrontOffer(product, unitName, publishedStorefront),
-    [publishedStorefront]
+    (product: Product, unitName?: string): ResolvedProductPromo => {
+      const cleanUnit = String(unitName || product.baseUnit || '').trim();
+      const serverProdPricing = publishedMarketing?.productPricingById?.[product.id];
+      const serverUnitPromo = serverProdPricing?.units?.[cleanUnit] || (cleanUnit === product.baseUnit ? serverProdPricing : undefined);
+      const legacyPromo = resolveActiveStorefrontOffer(product, unitName, publishedStorefront);
+
+      if (serverUnitPromo && serverUnitPromo.hasPromo) {
+        if (!legacyPromo.hasPromo || serverUnitPromo.effectivePrice <= legacyPromo.effectivePrice) {
+          const regularPrice = Number(serverUnitPromo.regularPrice || 0);
+          const effectivePrice = Number(serverUnitPromo.effectivePrice || 0);
+          const discountPercent =
+            regularPrice > 0 && effectivePrice < regularPrice
+              ? Math.max(1, Math.round(((regularPrice - effectivePrice) / regularPrice) * 100))
+              : 0;
+          return {
+            hasPromo: true,
+            regularPrice,
+            effectivePrice,
+            offerId: serverUnitPromo.offerId,
+            badgeText: serverUnitPromo.badgeText || 'عرض خاص',
+            discountPercent,
+            discountAmount: serverUnitPromo.discountAmount || Math.max(0, regularPrice - effectivePrice),
+          };
+        }
+      }
+      return legacyPromo;
+    },
+    [publishedStorefront, publishedMarketing]
   );
 
   const pendingSyncCount = syncQueue.filter((q) =>
@@ -6576,8 +6680,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         publishedStorefront,
         storefrontDraft,
         storefrontPublishedAdmin,
+        publishedMarketing,
+        marketingAdmin,
         customerFavorites,
         refreshStorefrontAdmin,
+        refreshMarketingAdmin,
+        refreshPublishedMarketing,
         saveStorefrontDraft,
         publishStorefront,
         toggleCustomerFavorite,

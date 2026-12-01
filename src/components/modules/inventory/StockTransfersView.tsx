@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   ArrowLeftRight,
   Plus,
@@ -194,16 +194,30 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
     }
   }, [isOpen]);
 
+  // Resolve rep van warehouse cleanly (warehouseId first, then canonical van names)
+  const resolveRepVanWh = useCallback(
+    (rep?: { id: string; name: string; warehouseId?: string } | null) => {
+      if (!rep) return undefined;
+      if (rep.warehouseId) {
+        const byId = warehouses.find((w) => w.id === rep.warehouseId);
+        if (byId) return byId;
+      }
+      return warehouses.find(
+        (w) =>
+          w.name === `سيارة المندوب - ${rep.name}` ||
+          w.name === `سيارة المندوب (${rep.name})` ||
+          w.name.includes(rep.name)
+      );
+    },
+    [warehouses]
+  );
+
   // Resolve source warehouse id when in rep mode
   const effectiveSourceWarehouseId = useMemo(() => {
     if (sourceMode === 'warehouse') return sourceWarehouseId;
     const rep = representatives.find((r) => r.id === sourceRepId);
-    if (!rep) return '';
-    const vanWh = warehouses.find(
-      (w) => w.name === `سيارة المندوب (${rep.name})` || w.name.includes(rep.name)
-    );
-    return vanWh?.id || '';
-  }, [sourceMode, sourceWarehouseId, sourceRepId, representatives, warehouses]);
+    return resolveRepVanWh(rep)?.id || '';
+  }, [sourceMode, sourceWarehouseId, sourceRepId, representatives, resolveRepVanWh]);
 
   const filteredTransferProducts = useMemo(
     () =>
@@ -364,13 +378,11 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
     try {
       // Case 1 (Unified Single Document Identity): To a Rep -> create ONE RepItemTransferRequest ("أمر تحويل")
       if (targetMode === 'rep' && tRep) {
-        const targetVanWh = warehouses.find(
-          (w) => w.name === `سيارة المندوب (${tRep.name})` || w.name.includes(tRep.name)
-        );
+        const targetVanWh = resolveRepVanWh(tRep);
         const srcWh =
           sourceMode === 'warehouse'
             ? sWh
-            : warehouses.find((w) => w.id === effectiveSourceWarehouseId);
+            : resolveRepVanWh(sRep) || warehouses.find((w) => w.id === effectiveSourceWarehouseId);
 
         const combinedNotes = [reason.trim(), notes.trim()].filter(Boolean).join(' — ');
         const res = await createRepItemTransfer({

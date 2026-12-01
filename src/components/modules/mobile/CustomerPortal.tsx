@@ -27,14 +27,22 @@ import {
   ArrowRight,
   ArrowLeft,
   X,
+  FolderTree,
+  Clock,
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
-import { CustomerPriceHistoryEntry, Invoice, Product } from '../../../types';
+import {
+  CustomerPriceHistoryEntry,
+  Invoice,
+  MarketingCollection,
+  MarketingOffer,
+  Product,
+} from '../../../types';
 import { getCurrentLocationSafe, isNativeCapacitor } from '../../../services/native';
-import { resolveActiveStorefrontOffer, isZeroZeroLocation } from '../../../utils/storefront';
+import { isZeroZeroLocation } from '../../../utils/storefront';
 import { exportHtmlToPdf } from '../../common/PdfExporter';
 import { exportToExcel } from '../../common/ExcelExporter';
 import { QuantityInput } from '../../common/QuantityInput';
@@ -44,7 +52,15 @@ import { computeLineTotal, round3 } from '../../../utils/quantity';
 import { CustomerStorefrontHome, CustomerCartItem } from './CustomerStorefrontHome';
 import { CustomerMoreScreen } from './CustomerMoreScreen';
 import { filterProductsByGroupCategory } from '../../common/LinkedGroupCategoryFilter';
-import { getCachedProductImageMap, resolveProductMediaUrl, warmProductMediaCache } from '../../../services/mediaCache';
+import {
+  getCachedMarketingMediaMap,
+  getCachedProductImageMap,
+  resolveMarketingAssetUrl,
+  resolveProductMediaUrl,
+  warmMarketingMediaCache,
+  warmProductMediaCache,
+} from '../../../services/mediaCache';
+import { MarketingOfferDetailModal } from './MarketingOfferDetailModal';
 
 export type CustomerTabKey =
   | 'home'
@@ -131,12 +147,15 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const allowPriceView = mobileConfig.allowCustomerPriceView !== false;
   const isNative = isNativeCapacitor();
   const storefront = data.publishedStorefront;
+  const marketingCatalog = data.publishedMarketing;
 
-  // Search & group/category filter
+  // Search & group/category filter + marketing hierarchy drill-down
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedDisplayProductIds, setSelectedDisplayProductIds] = useState<string[] | null>(null);
+  const [selectedMarketingCollectionId, setSelectedMarketingCollectionId] = useState<string | null>(null);
+  const [selectedMarketingOffer, setSelectedMarketingOffer] = useState<MarketingOffer | null>(null);
   const [selectedUnitsByProd, setSelectedUnitsByProd] = useState<Record<string, string>>({});
   const [isBarcodeScannerOpen, setIsBarcodeScannerOpen] = useState(false);
 
@@ -162,6 +181,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [accountSubTab, setAccountSubTab] = useState<'invoices' | 'statement'>('invoices');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [cachedProductMedia, setCachedProductMedia] = useState<Record<string, string>>({});
+  const [cachedMarketingMedia, setCachedMarketingMedia] = useState<Record<string, string>>({});
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -180,6 +200,40 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       active = false;
     };
   }, [data.products]);
+
+  const marketingAssetUrls = useMemo(() => {
+    const urls: string[] = [];
+    for (const b of marketingCatalog?.banners || []) {
+      if (b.imageUrl) urls.push(b.imageUrl);
+    }
+    for (const c of marketingCatalog?.collections || []) {
+      if (c.imageUrl) urls.push(c.imageUrl);
+    }
+    for (const o of marketingCatalog?.offers || []) {
+      for (const img of o.images || []) {
+        if (img.imageUrl) urls.push(img.imageUrl);
+      }
+    }
+    return urls;
+  }, [marketingCatalog]);
+
+  useEffect(() => {
+    let active = true;
+    if (marketingAssetUrls.length === 0) return;
+    getCachedMarketingMediaMap(marketingAssetUrls).then((map) => {
+      if (active && Object.keys(map).length > 0) {
+        setCachedMarketingMedia((prev) => ({ ...prev, ...map }));
+      }
+    });
+    warmMarketingMediaCache(marketingAssetUrls, (rawUrl, dataUrl) => {
+      if (active) {
+        setCachedMarketingMedia((prev) => ({ ...prev, [rawUrl]: dataUrl }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [marketingAssetUrls]);
 
   const idempotencyKeyRef = useRef<string>(createClientIdempotencyKey());
   const rotateIdempotencyKey = () => {
@@ -298,7 +352,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const getEffectiveCustomerPrice = (prod: Product, unitName: string, factor: number): number | null => {
     if (!allowPriceView) return null;
-    const promo = resolveActiveStorefrontOffer(prod, unitName, storefront);
+    const promo = data.resolveActiveOfferForProduct(prod, unitName);
     if (promo.hasPromo) {
       return promo.effectivePrice;
     }
@@ -435,47 +489,109 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     );
   };
 
+  const marketingCollections = useMemo(
+    () =>
+      (marketingCatalog?.collections || [])
+        .filter((c) => c.isActive !== false)
+        .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
+    [marketingCatalog?.collections]
+  );
+
+  const marketingCollectionById = useMemo(
+    () => new Map(marketingCollections.map((c) => [c.id, c])),
+    [marketingCollections]
+  );
+
+  const selectedMarketingCollection = useMemo(
+    () => (selectedMarketingCollectionId ? marketingCollectionById.get(selectedMarketingCollectionId) || null : null),
+    [selectedMarketingCollectionId, marketingCollectionById]
+  );
+
+  const marketingBreadcrumb = useMemo(() => {
+    const trail: MarketingCollection[] = [];
+    let curr = selectedMarketingCollection;
+    const seen = new Set<string>();
+    while (curr && !seen.has(curr.id)) {
+      seen.add(curr.id);
+      trail.unshift(curr);
+      curr = curr.parentId ? marketingCollectionById.get(curr.parentId) || null : null;
+    }
+    return trail;
+  }, [selectedMarketingCollection, marketingCollectionById]);
+
+  const currentSubCollections = useMemo(() => {
+    const pid = selectedMarketingCollection?.id || null;
+    return marketingCollections.filter((c) => (c.parentId || null) === pid);
+  }, [marketingCollections, selectedMarketingCollection]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const groupCatPool = selectedDisplayProductIds
-      ? activeProducts
-      : filterProductsByGroupCategory(
-          activeProducts,
-          data.productGroups || [],
-          data.categories || [],
-          selectedGroupId,
-          selectedCategory === 'all' ? 'all' : selectedCategory
-        );
-    return groupCatPool.filter((p) => {
+    let pool = activeProducts;
+
+    if (selectedMarketingCollection) {
+      const linkedSet = new Set(
+        selectedMarketingCollection.recursiveProductIds ||
+          selectedMarketingCollection.directProductIds ||
+          selectedMarketingCollection.productIds ||
+          []
+      );
+      pool = activeProducts.filter((p) => linkedSet.has(p.id));
+    } else if (selectedDisplayProductIds) {
+      pool = activeProducts.filter((p) => selectedDisplayProductIds.includes(p.id));
+    } else {
+      pool = filterProductsByGroupCategory(
+        activeProducts,
+        data.productGroups || [],
+        data.categories || [],
+        selectedGroupId,
+        selectedCategory === 'all' ? 'all' : selectedCategory
+      );
+    }
+
+    return pool.filter((p) => {
       const unitBarcodes = (p.units || []).map((u) => u.barcode || '').join(' ').toLowerCase();
-      const matchSearch =
+      return (
         !q ||
         p.name.toLowerCase().includes(q) ||
         p.code.toLowerCase().includes(q) ||
         (p.barcode && p.barcode.toLowerCase().includes(q)) ||
-        unitBarcodes.includes(q);
-      if (selectedDisplayProductIds) {
-        return matchSearch && selectedDisplayProductIds.includes(p.id);
-      }
-      return matchSearch;
+        unitBarcodes.includes(q)
+      );
     });
-  }, [activeProducts, data.productGroups, data.categories, searchQuery, selectedGroupId, selectedCategory, selectedDisplayProductIds]);
+  }, [
+    activeProducts,
+    data.productGroups,
+    data.categories,
+    searchQuery,
+    selectedGroupId,
+    selectedCategory,
+    selectedDisplayProductIds,
+    selectedMarketingCollection,
+  ]);
 
   const offerItems = useMemo(() => {
     const list: Array<{ product: Product; unitName: string }> = [];
     for (const p of activeProducts) {
       const preferred = selectedUnitsByProd[p.id] || p.baseUnit;
-      if (resolveActiveStorefrontOffer(p, preferred, storefront).hasPromo) {
+      if (data.resolveActiveOfferForProduct(p, preferred).hasPromo) {
         list.push({ product: p, unitName: preferred });
         continue;
       }
-      const matchedUnit = (p.units || []).find((u) => resolveActiveStorefrontOffer(p, u.name, storefront).hasPromo);
+      const matchedUnit = (p.units || []).find((u) => data.resolveActiveOfferForProduct(p, u.name).hasPromo);
       if (matchedUnit) {
         list.push({ product: p, unitName: matchedUnit.name });
       }
     }
     return list;
-  }, [activeProducts, selectedUnitsByProd, storefront]);
+  }, [activeProducts, selectedUnitsByProd, storefront, marketingCatalog]);
+
+  const activeMarketingOffers = useMemo(
+    () =>
+      (marketingCatalog?.offers || [])
+        .filter((o) => o.isActive !== false && o.isPublished !== false)
+        .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
+    [marketingCatalog?.offers]
+  );
 
   const favoriteProducts = useMemo(() => {
     const favSet = new Set(data.customerFavorites || []);
@@ -754,7 +870,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const renderStoreProductCard = (prod: Product, forcedUnit?: string) => {
     const units = getProductUnits(prod);
     const activeUnit = forcedUnit || selectedUnitsByProd[prod.id] || prod.baseUnit;
-    const promo = resolveActiveStorefrontOffer(prod, activeUnit, storefront);
+    const promo = data.resolveActiveOfferForProduct(prod, activeUnit);
     const effectivePrice = getEffectiveCustomerPrice(prod, activeUnit, units.find((u) => u.name === activeUnit)?.factor || 1);
     const available = isProductAvailable(prod);
     const isFav = (data.customerFavorites || []).includes(prod.id);
@@ -985,6 +1101,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       {activeTab === 'home' && searchQuery.trim().length === 0 && (
         <CustomerStorefrontHome
           storefront={storefront}
+          marketingCatalog={marketingCatalog}
           products={activeProducts}
           categories={data.categories || []}
           currency={data.settings.currency}
@@ -1000,18 +1117,128 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           onToggleFavorite={(pid) => data.toggleCustomerFavorite(pid)}
           onNavigateTab={(tab) => onTabChange(tab)}
           onOpenCategory={(catName, displayProductIds) => {
+            setSelectedMarketingCollectionId(null);
             setSelectedGroupId('all');
             setSelectedCategory(catName);
             setSelectedDisplayProductIds(displayProductIds || null);
             onTabChange('categories');
           }}
+          onOpenMarketingCollection={(colId) => {
+            setSelectedMarketingCollectionId(colId);
+            setSelectedGroupId('all');
+            setSelectedCategory('all');
+            setSelectedDisplayProductIds(null);
+            onTabChange('categories');
+          }}
+          onOpenMarketingOffer={(offer) => setSelectedMarketingOffer(offer)}
+          resolveOfferForProduct={data.resolveActiveOfferForProduct}
         />
       )}
 
-      {/* TAB 2: CATEGORIES (المجموعات + الأقسام المصورة + المنتجات) */}
+      {/* TAB 2: CATEGORIES (تسوق حسب الأقسام المتداخلة + المجموعات + الأقسام المصورة + المنتجات) */}
       {activeTab === 'categories' && (
         <div className="space-y-2">
-          {activeGroups.length > 0 && (
+          {/* Marketing Hierarchical Collections Drill-Down */}
+          {marketingCollections.length > 0 && (
+            <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-2 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1 flex-wrap text-xs font-black">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMarketingCollectionId(null);
+                      setSelectedCategory('all');
+                      setSelectedDisplayProductIds(null);
+                    }}
+                    className={`px-2 py-1 rounded-md cursor-pointer ${
+                      !selectedMarketingCollection
+                        ? 'bg-[#003589] text-white'
+                        : 'bg-slate-100 dark:bg-[#132544] text-[#011E58] dark:text-[#85B8FF]'
+                    }`}
+                  >
+                    {t('الرئيسية', 'Home')}
+                  </button>
+                  {marketingBreadcrumb.map((node, i) => {
+                    const isLast = i === marketingBreadcrumb.length - 1;
+                    return (
+                      <React.Fragment key={node.id}>
+                        <span className="text-slate-400">{isRtl ? '←' : '→'}</span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMarketingCollectionId(node.id)}
+                          className={`px-2 py-1 rounded-md cursor-pointer ${
+                            isLast
+                              ? 'bg-[#003589] text-white'
+                              : 'bg-slate-100 dark:bg-[#132544] text-[#011E58] dark:text-[#85B8FF]'
+                          }`}
+                        >
+                          {node.name}
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+                {selectedMarketingCollection && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedMarketingCollectionId(selectedMarketingCollection.parentId || null)
+                    }
+                    className="text-[11px] font-black text-[#003589] dark:text-[#85B8FF] flex items-center gap-1 cursor-pointer"
+                  >
+                    <BackArrow className="w-3.5 h-3.5" />
+                    <span>{t('رجوع', 'Back')}</span>
+                  </button>
+                )}
+              </div>
+
+              {currentSubCollections.length > 0 && (
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                  {currentSubCollections.map((sub) => {
+                    const subImg = sub.imageUrl
+                      ? resolveMarketingAssetUrl(sub.imageUrl, cachedMarketingMedia)
+                      : '';
+                    const itemsTotal = (sub.recursiveProductIds || sub.directProductIds || sub.productIds || []).length;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedMarketingCollectionId(sub.id);
+                          setSelectedGroupId('all');
+                          setSelectedCategory('all');
+                          setSelectedDisplayProductIds(null);
+                        }}
+                        className="rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[#003589] bg-slate-50/70 dark:bg-[#10203D] p-1.5 flex flex-col items-center gap-1 text-center cursor-pointer transition-colors"
+                      >
+                        <div className="w-full aspect-[4/3] rounded bg-white dark:bg-[#132544] overflow-hidden flex items-center justify-center">
+                          {subImg ? (
+                            <img
+                              src={subImg}
+                              alt={sub.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <FolderTree className="w-5 h-5 text-[#003589]/75 dark:text-[#85B8FF]" />
+                          )}
+                        </div>
+                        <span className="text-[11px] font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-1">
+                          {sub.name}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE] awlad-tabular">
+                          {formatLocaleNumber(itemsTotal)} {t('صنف', 'items')}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {!selectedMarketingCollection && activeGroups.length > 0 && (
             <div className="space-y-1">
               <div className="flex items-center justify-between px-0.5">
                 <span className="text-[11px] font-black text-slate-700 dark:text-[#A9BCD9]">
@@ -1056,7 +1283,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             </div>
           )}
 
-          {imageCategoryTiles.length > 0 && (
+          {!selectedMarketingCollection && imageCategoryTiles.length > 0 && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between px-0.5">
                 <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
@@ -1070,7 +1297,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       setSelectedCategory('all');
                       setSelectedDisplayProductIds(null);
                     }}
-                      className="text-xs font-black text-[#003589] dark:text-[#85B8FF] cursor-pointer"
+                    className="text-xs font-black text-[#003589] dark:text-[#85B8FF] cursor-pointer"
                   >
                     {t('عرض جميع الأصناف', 'Show All Products')}
                   </button>
@@ -1119,7 +1346,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     >
                       <div className="w-full aspect-square rounded-md bg-slate-50 dark:bg-[#132544] overflow-hidden flex items-center justify-center">
                         {tile.imageUrl ? (
-                          <img src={tile.imageUrl} alt={tile.name} className="w-full h-full object-cover" loading="lazy" />
+                          <img
+                            src={tile.imageUrl}
+                            alt={tile.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                            loading="lazy"
+                          />
                         ) : (
                           <LayoutGrid className="w-5 h-5 text-[#003589]/75 dark:text-[#85B8FF]" />
                         )}
@@ -1136,7 +1369,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
           <div className="space-y-1.5">
             <h3 className="text-xs font-black text-slate-600 dark:text-[#A9BCD9] px-0.5">
-              {selectedCategory === 'all' ? t('جميع المنتجات', 'All Products') : selectedCategory} ({formatLocaleNumber(filteredProducts.length)})
+              {selectedMarketingCollection
+                ? selectedMarketingCollection.name
+                : selectedCategory === 'all'
+                ? t('جميع المنتجات', 'All Products')
+                : selectedCategory}{' '}
+              ({formatLocaleNumber(filteredProducts.length)})
             </h3>
             {filteredProducts.length === 0 ? (
               <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
@@ -1153,7 +1391,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
       {/* TAB 3: OFFERS */}
       {activeTab === 'offers' && (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="flex items-center gap-1.5 px-0.5">
             <Tag className="w-4 h-4 text-[#C81E1E]" />
             <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
@@ -1161,10 +1399,79 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             </h2>
           </div>
 
+          {activeMarketingOffers.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {activeMarketingOffers
+                .filter((o) => {
+                  const q = searchQuery.trim().toLowerCase();
+                  return (
+                    !q ||
+                    o.title.toLowerCase().includes(q) ||
+                    (o.description || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((offer) => {
+                  const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
+                  const coverSrc = cover?.imageUrl
+                    ? resolveMarketingAssetUrl(cover.imageUrl, cachedMarketingMedia)
+                    : '';
+                  return (
+                    <button
+                      key={offer.id}
+                      type="button"
+                      onClick={() => setSelectedMarketingOffer(offer)}
+                      className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[#003589] overflow-hidden text-start flex flex-col cursor-pointer transition-colors"
+                    >
+                      <div className="relative w-full aspect-[16/8] bg-[#EEF3FA] dark:bg-[#132544] overflow-hidden flex items-center justify-center">
+                        {coverSrc ? (
+                          <img
+                            src={coverSrc}
+                            alt={offer.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Tag className="w-7 h-7 text-[#003589] dark:text-[#85B8FF]" />
+                        )}
+                        {offer.badgeText && (
+                          <span className="absolute top-2 start-2 bg-[#C81E1E] text-white text-[10px] font-black px-2 py-0.5 rounded shadow-xs">
+                            {offer.badgeText}
+                          </span>
+                        )}
+                        {offer.images && offer.images.length > 1 && (
+                          <span className="absolute bottom-2 end-2 bg-black/65 text-white text-[10px] font-black px-2 py-0.5 rounded awlad-tabular">
+                            {formatLocaleNumber(offer.images.length)} {t('صور', 'imgs')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-2.5 space-y-1">
+                        <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC]">
+                          {offer.title}
+                        </h3>
+                        {offer.description && (
+                          <p className="text-[11px] text-slate-500 dark:text-[#97AECE] line-clamp-2">
+                            {offer.description}
+                          </p>
+                        )}
+                        {offer.endsAt && (
+                          <p className="text-[10px] font-bold text-[#003589] dark:text-[#85B8FF] flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            <span>
+                              {t('ينتهي:', 'Ends:')} {formatLocaleDateTime(offer.endsAt)}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+            </div>
+          )}
+
           {offerItems.filter(({ product }) => {
             const q = searchQuery.trim().toLowerCase();
             return !q || product.name.toLowerCase().includes(q) || product.code.toLowerCase().includes(q);
-          }).length === 0 ? (
+          }).length === 0 && activeMarketingOffers.length === 0 ? (
             <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center space-y-2 text-xs text-slate-500 dark:text-[#97AECE]">
               <Tag className="w-7 h-7 text-slate-300 dark:text-[#6E89B2] mx-auto" />
               <p className="font-bold">{t('لا توجد عروض نشطة حالياً — يمكنك تصفح الأقسام والمنتجات.', 'No active offers right now — browse categories and products.')}</p>
@@ -2008,6 +2315,27 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         initialAddress={checkoutAddress}
         title={t('تحديد موقع التوصيل على الخريطة', 'Select Delivery Location on Map')}
       />
+
+      {selectedMarketingOffer && (
+        <MarketingOfferDetailModal
+          offer={selectedMarketingOffer}
+          products={activeProducts}
+          currency={data.settings.currency}
+          allowPriceView={allowPriceView}
+          cachedMarketingMedia={cachedMarketingMedia}
+          cachedProductMedia={cachedProductMedia}
+          resolvePromo={data.resolveActiveOfferForProduct}
+          onAddToCart={(prod, unit, qty, rect) => handleAddToCart(prod, unit, qty, rect)}
+          onOpenCollection={(colId) => {
+            setSelectedMarketingCollectionId(colId);
+            setSelectedGroupId('all');
+            setSelectedCategory('all');
+            setSelectedDisplayProductIds(null);
+            onTabChange('categories');
+          }}
+          onClose={() => setSelectedMarketingOffer(null)}
+        />
+      )}
     </div>
   );
 };

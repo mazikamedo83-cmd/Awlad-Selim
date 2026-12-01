@@ -8,7 +8,7 @@ import {
   setCustomerFavorites,
   toggleCustomerFavorite,
 } from '../db/stores/storefrontStore.js';
-import { requireAuth, requireStaff, requirePermission, asyncHandler } from '../middleware/auth.js';
+import { requireAuth, requireStaff, requireAnyPermission, asyncHandler } from '../middleware/auth.js';
 import { AppError } from '../utils/errors.js';
 
 const router = Router();
@@ -26,7 +26,7 @@ router.get(
 router.get(
   '/admin',
   requireStaff,
-  requirePermission('canManageSettings'),
+  requireAnyPermission(['canManageMarketing', 'canManageSettings']),
   asyncHandler(async (_req, res) => {
     const data = await getAdminStorefront();
     res.json({ ok: true, ...data });
@@ -36,7 +36,7 @@ router.get(
 router.put(
   '/draft',
   requireStaff,
-  requirePermission('canManageSettings'),
+  requireAnyPermission(['canManageMarketing', 'canManageSettings']),
   asyncHandler(async (req, res) => {
     const result = await saveStorefrontDraft(req.body || {}, req.auth.user);
     res.json({ ok: true, ...result });
@@ -46,7 +46,7 @@ router.put(
 router.post(
   '/publish',
   requireStaff,
-  requirePermission('canManageSettings'),
+  requireAnyPermission(['canManageMarketing', 'canManageSettings']),
   asyncHandler(async (req, res) => {
     const result = await publishStorefront(req.body || {}, req.auth.user);
     res.json({ ok: true, ...result });

@@ -118,3 +118,83 @@ export async function warmProductMediaCache(
     }
   }
 }
+
+function getMarketingMediaCacheKey(rawUrl: string): string {
+  return `mkt_${hashString(rawUrl)}`;
+}
+
+export function resolveMarketingAssetUrl(
+  rawUrl?: string | null,
+  cachedMap?: Record<string, string>
+): string {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+  if (cachedMap?.[clean]) return cachedMap[clean];
+  if (/^(?:data:|blob:)/i.test(clean)) return clean;
+  return resolveAuthenticatedApiUrl(clean);
+}
+
+export async function getCachedMarketingMediaMap(urls: string[]): Promise<Record<string, string>> {
+  const map: Record<string, string> = {};
+  const uniqueUrls = Array.from(new Set((urls || []).map((u) => String(u || '').trim()).filter(Boolean)));
+  if (uniqueUrls.length === 0) return map;
+
+  await Promise.all(
+    uniqueUrls.map(async (rawUrl) => {
+      if (rawUrl.startsWith('data:')) {
+        map[rawUrl] = rawUrl;
+        return;
+      }
+      const cached = await localDb.readMedia(getMarketingMediaCacheKey(rawUrl)).catch(() => null);
+      if (cached) {
+        map[rawUrl] = cached;
+      }
+    })
+  );
+
+  return map;
+}
+
+export async function warmMarketingMediaCache(
+  urls: string[],
+  onItemCached?: (rawUrl: string, dataUrl: string) => void
+): Promise<void> {
+  const uniqueUrls = Array.from(new Set((urls || []).map((u) => String(u || '').trim()).filter(Boolean)));
+  if (uniqueUrls.length === 0) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+  const accessToken = getStoredTokens()?.accessToken;
+  for (const rawUrl of uniqueUrls) {
+    if (rawUrl.startsWith('data:')) {
+      await localDb.writeMedia(getMarketingMediaCacheKey(rawUrl), rawUrl).catch(() => {});
+      onItemCached?.(rawUrl, rawUrl);
+      continue;
+    }
+
+    const key = getMarketingMediaCacheKey(rawUrl);
+    const existing = await localDb.readMedia(key).catch(() => null);
+    if (existing) continue;
+
+    const fetchUrl = resolveMediaFetchUrl(rawUrl);
+    if (!fetchUrl) continue;
+
+    try {
+      const res = await fetch(fetchUrl, {
+        mode: 'cors',
+        credentials: 'include',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        cache: 'force-cache',
+      });
+      if (!res.ok) continue;
+      const blob = await res.blob();
+      if (!blob || blob.size === 0 || blob.size > MAX_CACHEABLE_BYTES) continue;
+      const dataUrl = await blobToDataUrl(blob);
+      if (!dataUrl.startsWith('data:')) continue;
+      await localDb.writeMedia(key, dataUrl);
+      onItemCached?.(rawUrl, dataUrl);
+    } catch {
+      // ignore offline or unreachable image
+    }
+  }
+}
+
