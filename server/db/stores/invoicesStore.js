@@ -4882,6 +4882,16 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
           resolvedCbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [defCb.id])).rows[0];
         }
         resolvedCashboxId = resolvedCbRow.id;
+        if (isSalesReturn) {
+          const currentCbBal = round2(Number(resolvedCbRow.current_balance || 0));
+          if (currentCbBal < grandTotal) {
+            throw new AppError(
+              409,
+              `رصيد الخزينة (${resolvedCbRow.name || resolvedCbRow.id}) الحالي (${currentCbBal}) لا يكفي لصرف مرتجع المبيعات النقدي بقيمة (${grandTotal})`,
+              'INSUFFICIENT_CASHBOX'
+            );
+          }
+        }
       }
 
       const whId = repActor ? orig.warehouseId : (returnData.warehouseId || orig.warehouseId);
@@ -5011,10 +5021,27 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
           }
         }
       } else if (refundType === 'cash' && resolvedCbRow) {
-        const nextCb = isSalesReturn
-          ? round2(Number(resolvedCbRow.current_balance || 0) - grandTotal)
-          : round2(Number(resolvedCbRow.current_balance || 0) + grandTotal);
-        await client.query(`UPDATE cashboxes SET current_balance = $1 WHERE id = $2`, [nextCb, resolvedCbRow.id]);
+        let nextCb;
+        if (isSalesReturn) {
+          const debitRes = await client.query(
+            `UPDATE cashboxes SET current_balance = current_balance - $1 WHERE id = $2 AND current_balance >= $1 RETURNING current_balance`,
+            [grandTotal, resolvedCbRow.id]
+          );
+          if (debitRes.rowCount === 0) {
+            throw new AppError(
+              409,
+              `رصيد الخزينة (${resolvedCbRow.name || resolvedCbRow.id}) لا يكفي لصرف مرتجع المبيعات النقدي بقيمة (${grandTotal})`,
+              'INSUFFICIENT_CASHBOX'
+            );
+          }
+          nextCb = round2(Number(debitRes.rows[0]?.current_balance || 0));
+        } else {
+          const creditRes = await client.query(
+            `UPDATE cashboxes SET current_balance = current_balance + $1 WHERE id = $2 RETURNING current_balance`,
+            [grandTotal, resolvedCbRow.id]
+          );
+          nextCb = round2(Number(creditRes.rows[0]?.current_balance || 0));
+        }
         const txId = generateServerId('FT');
         await client.query(
           `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
@@ -5211,6 +5238,16 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
         : db.cashboxes.find((c) => c.isDefault) || db.cashboxes[0];
       if (!cb) {
         throw new AppError(reqCbId ? 404 : 400, reqCbId ? 'الخزينة المحددة غير موجودة' : 'لا توجد خزينة متاحة للتسوية النقدية', reqCbId ? 'CASHBOX_NOT_FOUND' : 'CASHBOX_REQUIRED');
+      }
+      if (isSalesReturn) {
+        const currentCbBal = round2(Number(cb.currentBalance || 0));
+        if (currentCbBal < grandTotal) {
+          throw new AppError(
+            409,
+            `رصيد الخزينة (${cb.name || cb.id}) الحالي (${currentCbBal}) لا يكفي لصرف مرتجع المبيعات النقدي بقيمة (${grandTotal})`,
+            'INSUFFICIENT_CASHBOX'
+          );
+        }
       }
     }
 
@@ -6860,6 +6897,14 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
             cbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [defCb.id])).rows[0];
           }
           cashboxId = cbRow.id;
+          const currentCbBal = round2(Number(cbRow.current_balance || 0));
+          if (currentCbBal < grandTotal) {
+            throw new AppError(
+              409,
+              `رصيد الخزينة (${cbRow.name || cbRow.id}) الحالي (${currentCbBal}) لا يكفي لصرف مرتجع المبيعات النقدي بقيمة (${grandTotal})`,
+              'INSUFFICIENT_CASHBOX'
+            );
+          }
         }
 
         const retId = generateServerId('RET');
@@ -6964,8 +7009,18 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
             }
           }
         } else if (refundType === 'cash' && cbRow) {
-          const nextCb = round2(Number(cbRow.current_balance || 0) - grandTotal);
-          await client.query(`UPDATE cashboxes SET current_balance = $1 WHERE id = $2`, [nextCb, cbRow.id]);
+          const debitRes = await client.query(
+            `UPDATE cashboxes SET current_balance = current_balance - $1 WHERE id = $2 AND current_balance >= $1 RETURNING current_balance`,
+            [grandTotal, cbRow.id]
+          );
+          if (debitRes.rowCount === 0) {
+            throw new AppError(
+              409,
+              `رصيد الخزينة (${cbRow.name || cbRow.id}) لا يكفي لصرف مرتجع المبيعات النقدي بقيمة (${grandTotal})`,
+              'INSUFFICIENT_CASHBOX'
+            );
+          }
+          const nextCb = round2(Number(debitRes.rows[0]?.current_balance || 0));
           const txId = generateServerId('FT');
           await client.query(
             `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
@@ -7123,6 +7178,14 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
             ? db.cashboxes.find((c) => c.id === explicitCbId)
             : db.cashboxes.find((c) => c.isDefault) || db.cashboxes[0];
           if (!cb) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
+          const currentCbBal = round2(Number(cb.currentBalance || 0));
+          if (currentCbBal < grandTotal) {
+            throw new AppError(
+              409,
+              `رصيد الخزينة (${cb.name || cb.id}) الحالي (${currentCbBal}) لا يكفي لصرف مرتجع المبيعات النقدي بقيمة (${grandTotal})`,
+              'INSUFFICIENT_CASHBOX'
+            );
+          }
         }
 
         const whId = orig.warehouseId || reqObj.warehouseId;

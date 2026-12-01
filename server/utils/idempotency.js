@@ -1,10 +1,16 @@
+import crypto from 'node:crypto';
 import { readJsonIdempotency, writeJsonIdempotency } from '../db/jsonLedger.js';
 
 export function buildScopedIdemKey(endpoint, actor, rawKey) {
   const clean = String(rawKey || '').trim();
   if (!clean) return null;
   const actorPart = String(actor?.id || 'anon').trim();
-  return `${endpoint}::${actorPart}::${clean}`.slice(0, 128);
+  const full = `${endpoint}::${actorPart}::${clean}`;
+  if (full.length <= 128) return full;
+  const digest = crypto.createHash('sha256').update(full).digest('hex').slice(0, 48);
+  const shortEp = String(endpoint || '').slice(0, 48);
+  const shortActor = actorPart.slice(0, 24);
+  return `${shortEp}::${shortActor}::${digest}`.slice(0, 128);
 }
 
 export async function findPgIdempotency(client, scopedKey) {

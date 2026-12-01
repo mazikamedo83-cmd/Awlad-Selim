@@ -7,6 +7,7 @@ const {
   applyElectronRuntimeEnvironment,
   determineFreshDatabaseState,
   getWindowsProgramDataPaths,
+  resolveWindowsPackagedStartupPlan,
 } = require('./dataBootstrap.cjs');
 const {
   writeEncryptedOfflineFile: writeVaultEncryptedFile,
@@ -536,31 +537,20 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
     return;
   }
 
-  // If this is a packaged Windows install that has never completed Smart Setup and has no external PG config,
-  // automatically open the Smart Setup Wizard so PostgreSQL & DB get provisioned cleanly.
-  const isUnprovisionedPackagedWin =
-    !skipAutoSetupCheck &&
-    app.isPackaged &&
-    process.platform === 'win32' &&
-    !fs.existsSync(programDataPaths.credentialsVaultPath) &&
-    !hasExplicitPgEnvOrFile(prepResult.envFilePath);
-
-  if (isUnprovisionedPackagedWin) {
-    await openSmartSetupWindow({
-      appRoot,
-      installDir: path.dirname(process.execPath),
-      exePath: process.execPath,
-      port: Number(process.env.PORT || process.env.API_PORT || 3000),
-      appVersion: app.getVersion(),
-      autoLaunchOnComplete: true,
-      onCompletedLaunchMain: async () => {
-        await launchMainApplicationFlow(appRoot, { skipAutoSetupCheck: true });
-      },
-    });
-    return;
+  // Read optional non-secret PORT override from envFilePath if PORT is not yet in env
+  if (!process.env.PORT && !process.env.API_PORT && prepResult.envFilePath && fs.existsSync(prepResult.envFilePath)) {
+    try {
+      const rawEnv = fs.readFileSync(prepResult.envFilePath, 'utf8');
+      const portMatch = rawEnv.match(/^\s*(?:PORT|API_PORT)\s*=\s*(\d+)/m);
+      if (portMatch?.[1]) {
+        process.env.PORT = portMatch[1];
+      }
+    } catch {
+      // Ignore unreadable env file port
+    }
   }
 
-  // Always apply verified %APPDATA%\AWLAD SELIM\data & .env PostgreSQL config before importing server/index.js
+  // Always apply verified %APPDATA%\AWLAD SELIM\data & .env PostgreSQL config before server probes or startup
   applyElectronRuntimeEnvironment({
     isPackaged: app.isPackaged,
     targetDataDir: prepResult.targetDataDir,
@@ -581,6 +571,54 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
   let startUrl = devStartUrl;
 
   if (!devStartUrl) {
+    const targetPort = Number(process.env.PORT || process.env.API_PORT || 3000);
+    // Probe whether the Windows Background Central Service is already running on localhost:<port>
+    // BEFORE checking ProgramData credentialsVaultPath (which is ACL-restricted from Standard Users).
+    const existingHealth = await probeLocalHealth(targetPort, 1800);
+    const startupPlan = resolveWindowsPackagedStartupPlan({
+      isPackaged: app.isPackaged,
+      platform: process.platform,
+      skipAutoSetupCheck,
+      existingHealth,
+      hasCredentialsVault: fs.existsSync(programDataPaths.credentialsVaultPath),
+      hasRuntimeEnv: fs.existsSync(programDataPaths.runtimeEnvPath),
+      hasInstallManifest: fs.existsSync(programDataPaths.installManifestPath),
+      hasExplicitPgConfig: hasExplicitPgEnvOrFile(prepResult.envFilePath),
+    });
+
+    if (startupPlan.action === 'service_db_unavailable') {
+      dialog.showErrorBox(
+        'قاعدة البيانات المركزية PostgreSQL غير متاحة (503)',
+        `يعمل خادم AWLAD SELIM الخلفي على المنفذ ${targetPort}، ولكن قاعدة البيانات المركزية PostgreSQL غير متاحة حاليًا.\n\nتأكد من تشغيل خدمة PostgreSQL ثم أعد المحاولة. راجع السجلات في:\n${programDataPaths.logsDir}`
+      );
+      app.exit(1);
+      return;
+    }
+
+    if (startupPlan.action === 'service_stopped_needs_admin') {
+      dialog.showErrorBox(
+        'خدمة الخادم الخلفية متوقفة - AWLAD SELIM',
+        `البرنامج مُعد مسبقًا على هذا الجهاز، لكن خدمة الخادم المركزية (${programDataPaths.containerDir}) متوقفة حاليًا وحساب المستخدم الحالي لا يملك صلاحية قراءة خزنة الاتصال.\n\nيرجى إعادة تشغيل الجهاز أو تشغيل البرنامج كمسؤول (Run as Administrator) لبدء الخدمة.`
+      );
+      app.exit(1);
+      return;
+    }
+
+    if (startupPlan.action === 'open_smart_setup') {
+      await openSmartSetupWindow({
+        appRoot,
+        installDir: path.dirname(process.execPath),
+        exePath: process.execPath,
+        port: targetPort,
+        appVersion: app.getVersion(),
+        autoLaunchOnComplete: true,
+        onCompletedLaunchMain: async () => {
+          await launchMainApplicationFlow(appRoot, { skipAutoSetupCheck: true });
+        },
+      });
+      return;
+    }
+
     const distDir = path.join(appRoot, 'dist');
     const distIndexPath = path.join(distDir, 'index.html');
     if (!fs.existsSync(distIndexPath)) {
@@ -595,14 +633,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
     desktopState.distDir = distDir;
     desktopState.uiEntry = distIndexPath;
 
-    const targetPort = Number(process.env.PORT || process.env.API_PORT || 3000);
-    // Probe whether the Windows Background Central Service is already running on localhost:<port>
-    const existingHealth = await probeLocalHealth(targetPort, 1800);
-    if (
-      existingHealth.ok &&
-      existingHealth.payload?.service === 'AWLAD SELIM Enterprise Server' &&
-      (!app.isPackaged || existingHealth.payload?.databaseAvailable !== false)
-    ) {
+    if (startupPlan.action === 'attach_to_service') {
       serverInstance = null;
       desktopState.attachedToService = true;
       desktopState.port = targetPort;

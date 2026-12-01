@@ -1789,35 +1789,658 @@ export async function rejectRepTransfer(transferId, { reason = '' } = {}, actor,
   return out;
 }
 
-export async function ensureRepVanWarehouse(repName, actor, repId = null) {
+export async function ensureRepVanWarehousePgTx(client, repName, actor, repId = null) {
   const cleanName = String(repName || '').trim();
   const name = `سيارة المندوب - ${cleanName}`;
-  if (await isPgMode()) {
-    const existing = await getPool().query('SELECT * FROM warehouses WHERE name = $1 LIMIT 1', [name]);
-    let wh;
-    if (existing.rows[0]) {
-      const w = existing.rows[0];
-      wh = { id: w.id, name: w.name, code: w.code, location: w.location || '', isDefault: false, status: w.status };
-    } else {
-      wh = await createWarehouse({ name, code: `VAN-${Date.now().toString().slice(-4)}`, location: 'مخزون سيارة مندوب', managerName: cleanName, isDefault: false }, actor);
-    }
-    if (repId) {
-      await getPool().query('UPDATE representatives SET warehouse_id = $1 WHERE id = $2 AND (warehouse_id IS NULL OR warehouse_id = \'\')', [wh.id, repId]);
-    } else if (cleanName) {
-      await getPool().query('UPDATE representatives SET warehouse_id = $1 WHERE name = $2 AND (warehouse_id IS NULL OR warehouse_id = \'\')', [wh.id, cleanName]);
-    }
-    return wh;
+  const existing = await client.query('SELECT * FROM warehouses WHERE name = $1 LIMIT 1', [name]);
+  let wh;
+  let created = false;
+  if (existing.rows[0]) {
+    const w = existing.rows[0];
+    wh = { id: w.id, name: w.name, code: w.code, location: w.location || '', isDefault: false, status: w.status };
+  } else {
+    const id = generateServerId('WH');
+    const code = `VAN-${Date.now().toString().slice(-4)}-${Math.floor(Math.random() * 90 + 10)}`;
+    const now = nowIso();
+    await client.query(
+      `INSERT INTO warehouses (id, name, code, location, manager_name, phone, is_default, status, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [id, name, code, 'مخزون سيارة مندوب', cleanName || null, null, false, 'active', now]
+    );
+    wh = { id, name, code, location: 'مخزون سيارة مندوب', managerName: cleanName, phone: null, isDefault: false, status: 'active' };
+    created = true;
   }
-  const db = readJsonDatabase();
-  let wh = db.warehouses.find((w) => w.name === name);
+  if (repId) {
+    await client.query("UPDATE representatives SET warehouse_id = $1 WHERE id = $2 AND (warehouse_id IS NULL OR warehouse_id = '')", [wh.id, repId]);
+  } else if (cleanName) {
+    await client.query("UPDATE representatives SET warehouse_id = $1 WHERE name = $2 AND (warehouse_id IS NULL OR warehouse_id = '')", [wh.id, cleanName]);
+  }
+  return { warehouse: wh, created };
+}
+
+export function ensureRepVanWarehouseJsonTx(db, repName, actor, repId = null) {
+  const cleanName = String(repName || '').trim();
+  const name = `سيارة المندوب - ${cleanName}`;
+  let wh = (db.warehouses || []).find((w) => w.name === name);
+  let created = false;
   if (!wh) {
-    wh = await createWarehouse({ name, code: `VAN-${Date.now().toString().slice(-4)}`, location: 'مخزون سيارة مندوب', managerName: cleanName, isDefault: false }, actor);
+    const id = generateServerId('WH');
+    const code = `VAN-${Date.now().toString().slice(-4)}-${Math.floor(Math.random() * 90 + 10)}`;
+    wh = {
+      id,
+      name,
+      code,
+      location: 'مخزون سيارة مندوب',
+      managerName: cleanName,
+      phone: null,
+      isDefault: false,
+      status: 'active',
+    };
+    db.warehouses.push(wh);
+    created = true;
   }
-  await withJsonTransaction((ledger) => {
-    const rep = ledger.representatives.find((r) => (repId ? r.id === repId : r.name === cleanName));
-    if (rep && !rep.warehouseId) rep.warehouseId = wh.id;
-  });
-  return wh;
+  const rep = (db.representatives || []).find((r) => (repId ? r.id === repId : r.name === cleanName));
+  if (rep && !rep.warehouseId) rep.warehouseId = wh.id;
+  return { warehouse: wh, created };
+}
+
+export async function ensureRepVanWarehouse(repName, actor, repId = null) {
+  if (await isPgMode()) {
+    const out = await withTransaction((client) => ensureRepVanWarehousePgTx(client, repName, actor, repId));
+    if (out.created && actor) {
+      await recordAuditLog({
+        userId: actor.id,
+        userName: actor.fullName,
+        action: `إضافة مستودع (${out.warehouse.name})`,
+        module: 'المخزون والمستودعات',
+        recordId: out.warehouse.id,
+      });
+    }
+    return out.warehouse;
+  }
+  const out = await withJsonTransaction((db) => ensureRepVanWarehouseJsonTx(db, repName, actor, repId));
+  if (out.created && actor) {
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `إضافة مستودع (${out.warehouse.name})`,
+      module: 'المخزون والمستودعات',
+      recordId: out.warehouse.id,
+    });
+  }
+  return out.warehouse;
+}
+
+async function applyRepItemTransferStatusPgTx(
+  client,
+  requestId,
+  { status, approvedItems, notes },
+  actor,
+  { scopedIdem = null, endpoint = null, isRepActor = false, repActorProfile = null, now = nowIso(), dateStr = todayIso() } = {}
+) {
+  if (scopedIdem) {
+    const dup = await findPgIdempotency(client, scopedIdem);
+    if (dup) return { deduplicated: true, ...dup };
+  }
+
+  const rRes = await client.query('SELECT * FROM rep_item_transfers WHERE id = $1 FOR UPDATE', [requestId]);
+  const req = rRes.rows[0];
+  if (!req) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
+
+  const isCustodyDispatch = req.transfer_mode === 'custody_dispatch';
+  const isRepToRep = req.transfer_mode === 'rep_to_rep';
+  const isTwoStageDispatch = isCustodyDispatch || isRepToRep;
+
+  if (isRepActor) {
+    if (status === 'executed') {
+      if (!isRepToRep || req.sender_representative_id !== repActorProfile?.id || actor.permissions?.canManageTransfers === false) {
+        throw new AppError(403, 'غير مصرح للمندوب بتنفيذ هذا التحويل', 'FORBIDDEN_REP_TRANSFER_APPROVAL');
+      }
+    } else if (status === 'received') {
+      if (req.representative_id !== repActorProfile?.id || (isRepToRep && req.sender_representative_id === repActorProfile?.id)) {
+        throw new AppError(403, 'غير مصرح لك بتأكيد استلام تحويل يخص مندوباً آخر', 'FORBIDDEN_REP_TRANSFER_OWNER');
+      }
+      if (req.status !== 'executed') {
+        throw new AppError(409, 'لا يمكن تأكيد الاستلام قبل تنفيذ التحويل أولاً', 'TRANSFER_NOT_EXECUTED_YET');
+      }
+    }
+  } else {
+    if (req.status === 'received') {
+      throw new AppError(409, 'تم استلام هذا التحويل بالفعل ولا يمكن تعديله', 'TRANSFER_ALREADY_RECEIVED');
+    }
+  }
+
+  const itemsRes = await client.query('SELECT * FROM rep_item_transfer_items WHERE transfer_id = $1', [requestId]);
+  const stRes = await client.query('SELECT allow_negative_stock FROM system_settings LIMIT 1');
+  const allowNeg = Boolean(stRes.rows[0]?.allow_negative_stock);
+  const actorCtx = await resolveActorIdentityPgTx(client, actor);
+
+  if (status === 'executed' && req.status !== 'executed' && req.status !== 'received') {
+    const origByProduct = new Map(itemsRes.rows.map((r) => [r.product_id, r]));
+    const itemsToMove =
+      approvedItems ||
+      itemsRes.rows.map((r) => ({
+        productId: r.product_id,
+        productName: r.product_name,
+        unit: r.unit,
+        approvedQty: r.approved_qty,
+        requestedQty: r.requested_qty,
+      }));
+
+    for (const it of itemsToMove) {
+      const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [it.productId]);
+      const prod = pRes.rows[0];
+      if (!prod) continue;
+      const origRow = origByProduct.get(prod.id);
+      const qty = Number(it.approvedQty || it.requestedQty || 0);
+      if (qty <= 0) continue;
+      const uRes = await client.query('SELECT * FROM product_units WHERE product_id = $1', [prod.id]);
+      const unitName = String(it.unit || origRow?.unit || prod.base_unit || 'قطعة');
+      const unitObj = uRes.rows.find((u) => u.name === unitName);
+      const factor = unitObj ? Number(unitObj.conversion_factor || 1) : 1;
+      const baseQty = round3(qty * factor);
+
+      const stockMap = { ...(prod.stock_per_warehouse || {}) };
+      const srcQty = Number(stockMap[req.source_warehouse_id] || 0);
+      const dstQty = Number(stockMap[req.target_warehouse_id] || 0);
+      if (srcQty < baseQty && !allowNeg) {
+        throw new AppError(409, `الرصيد المتاح من (${prod.name}) بالمصدر (${srcQty}) أقل من (${baseQty})`, 'INSUFFICIENT_STOCK');
+      }
+      const nextSrcQty = round3(srcQty - baseQty);
+      const nextDstQty = !isTwoStageDispatch ? round3(dstQty + baseQty) : dstQty;
+      stockMap[req.source_warehouse_id] = nextSrcQty;
+      if (!isTwoStageDispatch) {
+        stockMap[req.target_warehouse_id] = nextDstQty;
+      }
+      await client.query('UPDATE products SET stock_per_warehouse = $1 WHERE id = $2', [JSON.stringify(stockMap), prod.id]);
+
+      if (approvedItems) {
+        await client.query(
+          `UPDATE rep_item_transfer_items SET approved_qty = $1, executed_qty = $1 WHERE transfer_id = $2 AND product_id = $3`,
+          [qty, requestId, prod.id]
+        );
+      } else {
+        await client.query(
+          `UPDATE rep_item_transfer_items SET executed_qty = COALESCE(executed_qty, $1) WHERE transfer_id = $2 AND product_id = $3`,
+          [qty, requestId, prod.id]
+        );
+      }
+
+      const mvOutId = generateServerId('SM');
+      await client.query(
+        `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, balance_before, balance_after, related_doc_type, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'transfer_out',$10,$11,$12,$13,$14,$15,'rep_item_transfer',$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+        [
+          mvOutId,
+          mvOutId,
+          dateStr,
+          prod.id,
+          prod.name,
+          req.source_warehouse_id,
+          req.source_warehouse_name,
+          req.target_warehouse_id,
+          req.target_warehouse_name,
+          baseQty,
+          unitName,
+          factor,
+          prod.purchase_price,
+          srcQty,
+          nextSrcQty,
+          req.id,
+          req.request_number,
+          isTwoStageDispatch
+            ? `صرف عهدة بضاعة مرسلة للمندوب ${req.representative_name} (بانتظار تأكيد الاستلام)`
+            : `تحويل عهدة بضاعة للمندوب ${req.representative_name}`,
+          actor.id,
+          actor.fullName,
+          actorCtx.actorIdentityId || null,
+          actorCtx.actorEmployeeId || null,
+          actorCtx.actingRole || actor.role || null,
+          now,
+        ]
+      );
+
+      if (!isTwoStageDispatch) {
+        const mvInId = generateServerId('SM');
+        await client.query(
+          `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, balance_before, balance_after, related_doc_type, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'transfer_in',$10,$11,$12,$13,$14,$15,'rep_item_transfer',$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+          [
+            mvInId,
+            mvInId,
+            dateStr,
+            prod.id,
+            prod.name,
+            req.target_warehouse_id,
+            req.target_warehouse_name,
+            req.source_warehouse_id,
+            req.source_warehouse_name,
+            baseQty,
+            unitName,
+            factor,
+            prod.purchase_price,
+            dstQty,
+            nextDstQty,
+            req.id,
+            req.request_number,
+            `استلام تحويل بضاعة من ${req.source_warehouse_name || ''} للمندوب ${req.representative_name}`,
+            actor.id,
+            actor.fullName,
+            actorCtx.actorIdentityId || null,
+            actorCtx.actorEmployeeId || null,
+            actorCtx.actingRole || actor.role || null,
+            now,
+          ]
+        );
+      }
+    }
+  }
+
+  if (status === 'rejected' && isTwoStageDispatch && req.status === 'executed') {
+    for (const r of itemsRes.rows) {
+      const qty = Number(r.executed_qty ?? r.approved_qty ?? r.requested_qty ?? 0);
+      if (qty <= 0) continue;
+      const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [r.product_id]);
+      const prod = pRes.rows[0];
+      if (!prod) continue;
+      const uRes = await client.query('SELECT * FROM product_units WHERE product_id = $1', [prod.id]);
+      const unitName = String(r.unit || prod.base_unit || 'قطعة');
+      const unitObj = uRes.rows.find((u) => u.name === unitName);
+      const factor = unitObj ? Number(unitObj.conversion_factor || 1) : 1;
+      const baseQty = round3(qty * factor);
+
+      const stockMap = { ...(prod.stock_per_warehouse || {}) };
+      const prevSrc = Number(stockMap[req.source_warehouse_id] || 0);
+      const nextSrc = round3(prevSrc + baseQty);
+      stockMap[req.source_warehouse_id] = nextSrc;
+      await client.query('UPDATE products SET stock_per_warehouse = $1 WHERE id = $2', [JSON.stringify(stockMap), prod.id]);
+      const mvId = generateServerId('SM');
+      await client.query(
+        `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, balance_before, balance_after, related_doc_type, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'transfer_in',$10,$11,$12,$13,$14,$15,'rep_item_transfer',$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+        [
+          mvId,
+          mvId,
+          dateStr,
+          prod.id,
+          prod.name,
+          req.source_warehouse_id,
+          req.source_warehouse_name,
+          req.target_warehouse_id,
+          req.target_warehouse_name,
+          baseQty,
+          unitName,
+          factor,
+          prod.purchase_price,
+          prevSrc,
+          nextSrc,
+          req.id,
+          req.request_number,
+          `رد عهدة مرفوضة للمندوب ${req.representative_name}`,
+          actor.id,
+          actor.fullName,
+          actorCtx.actorIdentityId || null,
+          actorCtx.actorEmployeeId || null,
+          actorCtx.actingRole || actor.role || null,
+          now,
+        ]
+      );
+    }
+  }
+
+  if (status === 'received') {
+    if (req.status === 'received') {
+      throw new AppError(409, 'تم تأكيد استلام هذه العهدة مسبقاً', 'ALREADY_RECEIVED');
+    }
+    if (isTwoStageDispatch) {
+      for (const r of itemsRes.rows) {
+        const qty = Number(r.executed_qty ?? r.approved_qty ?? r.requested_qty ?? 0);
+        if (qty <= 0) continue;
+        const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [r.product_id]);
+        const prod = pRes.rows[0];
+        if (!prod) continue;
+        const uRes = await client.query('SELECT * FROM product_units WHERE product_id = $1', [prod.id]);
+        const unitName = String(r.unit || prod.base_unit || 'قطعة');
+        const unitObj = uRes.rows.find((u) => u.name === unitName);
+        const factor = unitObj ? Number(unitObj.conversion_factor || 1) : 1;
+        const baseQty = round3(qty * factor);
+
+        const stockMap = { ...(prod.stock_per_warehouse || {}) };
+        const prevDst = Number(stockMap[req.target_warehouse_id] || 0);
+        const nextDst = round3(prevDst + baseQty);
+        stockMap[req.target_warehouse_id] = nextDst;
+        await client.query('UPDATE products SET stock_per_warehouse = $1 WHERE id = $2', [JSON.stringify(stockMap), prod.id]);
+
+        const mvId = generateServerId('SM');
+        await client.query(
+          `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, balance_before, balance_after, related_doc_type, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'transfer_in',$10,$11,$12,$13,$14,$15,'rep_item_transfer',$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+          [
+            mvId,
+            mvId,
+            dateStr,
+            prod.id,
+            prod.name,
+            req.target_warehouse_id,
+            req.target_warehouse_name,
+            req.source_warehouse_id,
+            req.source_warehouse_name,
+            baseQty,
+            unitName,
+            factor,
+            prod.purchase_price,
+            prevDst,
+            nextDst,
+            req.id,
+            req.request_number,
+            `تأكيد استلام عهدة المندوب ${req.representative_name}`,
+            actor.id,
+            actor.fullName,
+            actorCtx.actorIdentityId || null,
+            actorCtx.actorEmployeeId || null,
+            actorCtx.actingRole || actor.role || null,
+            now,
+          ]
+        );
+      }
+    }
+    const confirmNotes = String(notes || '').trim();
+    await client.query(
+      `UPDATE rep_item_transfers
+       SET status = 'received',
+           notes = CASE WHEN $1 <> '' THEN $1 ELSE notes END,
+           received_by = $2,
+           received_at = $3,
+           confirmed_by_user_id = $4,
+           confirmation_notes = CASE WHEN $1 <> '' THEN $1 ELSE confirmation_notes END
+       WHERE id = $5`,
+      [confirmNotes, actor.fullName, now, actor.id, requestId]
+    );
+  } else {
+    const calcDuration =
+      status === 'executed'
+        ? Math.max(0, new Date(now).getTime() - new Date(req.created_at || now).getTime())
+        : null;
+    await client.query(
+      `UPDATE rep_item_transfers
+       SET status = $1,
+           notes = CASE WHEN $2 <> '' THEN $2 ELSE notes END,
+           reviewed_by = $3,
+           reviewed_at = $4,
+           executed_at = CASE WHEN $1 = 'executed' THEN $4 ELSE executed_at END,
+           dispatched_by = CASE WHEN $1 = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $3 ELSE dispatched_by END,
+           dispatched_at = CASE WHEN $1 = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $4 ELSE dispatched_at END,
+           sent_by = CASE WHEN $1 = 'executed' THEN $3 ELSE sent_by END,
+           sent_at = CASE WHEN $1 = 'executed' THEN $4 ELSE sent_at END,
+           duration_ms = CASE WHEN $1 = 'executed' THEN $5 ELSE duration_ms END
+       WHERE id = $6`,
+      [status, String(notes || ''), actor.fullName, now, calcDuration, requestId]
+    );
+  }
+  const resPayload = { ok: true, requestId, status };
+  if (scopedIdem) {
+    await savePgIdempotency(client, scopedIdem, actor, endpoint, resPayload);
+  }
+  return { deduplicated: false, ...resPayload };
+}
+
+function applyRepItemTransferStatusJsonTx(
+  db,
+  requestId,
+  { status, approvedItems, notes },
+  actor,
+  { scopedIdem = null, isRepActor = false, repActorProfile = null, now = nowIso(), dateStr = todayIso() } = {}
+) {
+  if (scopedIdem) {
+    const dup = findJsonIdempotency(scopedIdem);
+    if (dup) return { deduplicated: true, ...dup };
+  }
+
+  const req = (db.repItemTransfers || []).find((r) => r.id === requestId);
+  if (!req) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
+  const isCustodyDispatch = req.transferMode === 'custody_dispatch';
+  const isRepToRep = req.transferMode === 'rep_to_rep';
+  const isTwoStageDispatch = isCustodyDispatch || isRepToRep;
+
+  if (isRepActor) {
+    if (status === 'executed') {
+      if (!isRepToRep || req.senderRepresentativeId !== repActorProfile?.id || actor.permissions?.canManageTransfers === false) {
+        throw new AppError(403, 'غير مصرح للمندوب بتنفيذ هذا التحويل', 'FORBIDDEN_REP_TRANSFER_APPROVAL');
+      }
+    } else if (status === 'received') {
+      if (req.representativeId !== repActorProfile?.id || (isRepToRep && req.senderRepresentativeId === repActorProfile?.id)) {
+        throw new AppError(403, 'غير مصرح لك بتأكيد استلام تحويل يخص مندوباً آخر', 'FORBIDDEN_REP_TRANSFER_OWNER');
+      }
+      if (req.status !== 'executed') {
+        throw new AppError(409, 'لا يمكن تأكيد الاستلام قبل تنفيذ التحويل أولاً', 'TRANSFER_NOT_EXECUTED_YET');
+      }
+    }
+  } else if (req.status === 'received') {
+    throw new AppError(409, 'تم استلام هذا التحويل بالفعل ولا يمكن تعديله', 'TRANSFER_ALREADY_RECEIVED');
+  }
+
+  const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
+  if (status === 'executed' && req.status !== 'executed' && req.status !== 'received') {
+    const origByProduct = new Map((req.items || []).map((r) => [r.productId, r]));
+    const itemsToMove = approvedItems || req.items;
+    for (const it of itemsToMove) {
+      const prod = db.products.find((p) => p.id === it.productId);
+      if (!prod) continue;
+      if (!prod.stockPerWarehouse || typeof prod.stockPerWarehouse !== 'object') {
+        prod.stockPerWarehouse = {};
+      }
+      const origRow = origByProduct.get(prod.id);
+      const qty = Number(it.approvedQty || it.requestedQty || 0);
+      if (qty <= 0) continue;
+      const unitName = String(it.unit || origRow?.unit || prod.baseUnit || 'قطعة');
+      const unitObj = (prod.units || []).find((u) => u.name === unitName);
+      const factor = unitObj ? Number(unitObj.conversionFactor || 1) : 1;
+      const baseQty = round3(qty * factor);
+
+      const src = Number(prod.stockPerWarehouse[req.sourceWarehouseId] || 0);
+      const dst = Number(prod.stockPerWarehouse[req.targetWarehouseId] || 0);
+      if (src < baseQty && !db.settings?.allowNegativeStock) {
+        throw new AppError(409, `الرصيد المتاح من (${prod.name}) بالمصدر (${src}) أقل من (${baseQty})`, 'INSUFFICIENT_STOCK');
+      }
+      const nextSrc = round3(src - baseQty);
+      const nextDst = !isTwoStageDispatch ? round3(dst + baseQty) : dst;
+      prod.stockPerWarehouse[req.sourceWarehouseId] = nextSrc;
+      if (!isTwoStageDispatch) {
+        prod.stockPerWarehouse[req.targetWarehouseId] = nextDst;
+      }
+      it.executedQty = qty;
+      const mvOutId = generateServerId('SM');
+      db.stockMovements.unshift({
+        id: mvOutId,
+        movementNumber: mvOutId,
+        date: dateStr,
+        type: 'transfer_out',
+        productId: prod.id,
+        productName: prod.name,
+        warehouseId: req.sourceWarehouseId,
+        warehouseName: req.sourceWarehouseName,
+        targetWarehouseId: req.targetWarehouseId,
+        targetWarehouseName: req.targetWarehouseName,
+        quantity: baseQty,
+        unit: unitName,
+        unitFactor: factor,
+        unitCost: prod.purchasePrice,
+        balanceBefore: src,
+        balanceAfter: nextSrc,
+        relatedDocType: 'rep_item_transfer',
+        referenceId: req.id,
+        referenceNumber: req.requestNumber,
+        notes: isTwoStageDispatch
+          ? `صرف عهدة بضاعة مرسلة للمندوب ${req.representativeName} (بانتظار تأكيد الاستلام)`
+          : `تحويل عهدة بضاعة للمندوب ${req.representativeName}`,
+        createdByUserId: actor.id,
+        createdBy: actor.fullName,
+        actorIdentityId: actorCtxJson.actorIdentityId,
+        actorEmployeeId: actorCtxJson.actorEmployeeId,
+        actingRole: actorCtxJson.actingRole,
+        createdAt: now,
+      });
+
+      if (!isTwoStageDispatch) {
+        const mvInId = generateServerId('SM');
+        db.stockMovements.unshift({
+          id: mvInId,
+          movementNumber: mvInId,
+          date: dateStr,
+          type: 'transfer_in',
+          productId: prod.id,
+          productName: prod.name,
+          warehouseId: req.targetWarehouseId,
+          warehouseName: req.targetWarehouseName,
+          targetWarehouseId: req.sourceWarehouseId,
+          targetWarehouseName: req.sourceWarehouseName,
+          quantity: baseQty,
+          unit: unitName,
+          unitFactor: factor,
+          unitCost: prod.purchasePrice,
+          balanceBefore: dst,
+          balanceAfter: nextDst,
+          relatedDocType: 'rep_item_transfer',
+          referenceId: req.id,
+          referenceNumber: req.requestNumber,
+          notes: `استلام تحويل بضاعة من ${req.sourceWarehouseName || ''} للمندوب ${req.representativeName}`,
+          createdByUserId: actor.id,
+          createdBy: actor.fullName,
+          actorIdentityId: actorCtxJson.actorIdentityId,
+          actorEmployeeId: actorCtxJson.actorEmployeeId,
+          actingRole: actorCtxJson.actingRole,
+          createdAt: now,
+        });
+      }
+    }
+  }
+
+  if (status === 'rejected' && isTwoStageDispatch && req.status === 'executed') {
+    for (const it of req.items || []) {
+      const qty = Number(it.executedQty ?? it.approvedQty ?? it.requestedQty ?? 0);
+      const prod = db.products.find((p) => p.id === it.productId);
+      if (!prod || qty <= 0) continue;
+      if (!prod.stockPerWarehouse || typeof prod.stockPerWarehouse !== 'object') {
+        prod.stockPerWarehouse = {};
+      }
+      const unitName = String(it.unit || prod.baseUnit || 'قطعة');
+      const unitObj = (prod.units || []).find((u) => u.name === unitName);
+      const factor = unitObj ? Number(unitObj.conversionFactor || 1) : 1;
+      const baseQty = round3(qty * factor);
+      const prevSrc = Number(prod.stockPerWarehouse[req.sourceWarehouseId] || 0);
+      const nextSrc = round3(prevSrc + baseQty);
+      prod.stockPerWarehouse[req.sourceWarehouseId] = nextSrc;
+      const mvId = generateServerId('SM');
+      db.stockMovements.unshift({
+        id: mvId,
+        movementNumber: mvId,
+        date: dateStr,
+        type: 'transfer_in',
+        productId: prod.id,
+        productName: prod.name,
+        warehouseId: req.sourceWarehouseId,
+        warehouseName: req.sourceWarehouseName,
+        targetWarehouseId: req.targetWarehouseId,
+        targetWarehouseName: req.targetWarehouseName,
+        quantity: baseQty,
+        unit: unitName,
+        unitFactor: factor,
+        unitCost: prod.purchasePrice,
+        balanceBefore: prevSrc,
+        balanceAfter: nextSrc,
+        relatedDocType: 'rep_item_transfer',
+        referenceId: req.id,
+        referenceNumber: req.requestNumber,
+        notes: `رد عهدة مرفوضة للمندوب ${req.representativeName}`,
+        createdByUserId: actor.id,
+        createdBy: actor.fullName,
+        actorIdentityId: actorCtxJson.actorIdentityId,
+        actorEmployeeId: actorCtxJson.actorEmployeeId,
+        actingRole: actorCtxJson.actingRole,
+        createdAt: now,
+      });
+    }
+  }
+
+  if (status === 'received') {
+    if (req.status === 'received') {
+      throw new AppError(409, 'تم تأكيد استلام هذه العهدة مسبقاً', 'ALREADY_RECEIVED');
+    }
+    if (isTwoStageDispatch) {
+      for (const it of req.items || []) {
+        const qty = Number(it.executedQty ?? it.approvedQty ?? it.requestedQty ?? 0);
+        const prod = db.products.find((p) => p.id === it.productId);
+        if (!prod || qty <= 0) continue;
+        if (!prod.stockPerWarehouse || typeof prod.stockPerWarehouse !== 'object') {
+          prod.stockPerWarehouse = {};
+        }
+        const unitName = String(it.unit || prod.baseUnit || 'قطعة');
+        const unitObj = (prod.units || []).find((u) => u.name === unitName);
+        const factor = unitObj ? Number(unitObj.conversionFactor || 1) : 1;
+        const baseQty = round3(qty * factor);
+        const prevDst = Number(prod.stockPerWarehouse[req.targetWarehouseId] || 0);
+        const nextDst = round3(prevDst + baseQty);
+        prod.stockPerWarehouse[req.targetWarehouseId] = nextDst;
+        const mvId = generateServerId('SM');
+        db.stockMovements.unshift({
+          id: mvId,
+          movementNumber: mvId,
+          date: dateStr,
+          type: 'transfer_in',
+          productId: prod.id,
+          productName: prod.name,
+          warehouseId: req.targetWarehouseId,
+          warehouseName: req.targetWarehouseName,
+          targetWarehouseId: req.sourceWarehouseId,
+          targetWarehouseName: req.sourceWarehouseName,
+          quantity: baseQty,
+          unit: unitName,
+          unitFactor: factor,
+          unitCost: prod.purchasePrice,
+          balanceBefore: prevDst,
+          balanceAfter: nextDst,
+          relatedDocType: 'rep_item_transfer',
+          referenceId: req.id,
+          referenceNumber: req.requestNumber,
+          notes: `تأكيد استلام عهدة المندوب ${req.representativeName}`,
+          createdByUserId: actor.id,
+          createdBy: actor.fullName,
+          actorIdentityId: actorCtxJson.actorIdentityId,
+          actorEmployeeId: actorCtxJson.actorEmployeeId,
+          actingRole: actorCtxJson.actingRole,
+          createdAt: now,
+        });
+      }
+    }
+  }
+
+  req.status = status;
+  if (notes) req.notes = notes;
+  if (status === 'received') {
+    req.receivedBy = actor.fullName;
+    req.receivedAt = now;
+    req.confirmedByUserId = actor.id;
+    if (notes) req.confirmationNotes = String(notes);
+  } else {
+    req.reviewedBy = actor.fullName;
+    req.reviewedAt = now;
+    if (status === 'executed') {
+      req.executedAt = now;
+      req.sentBy = actor.fullName;
+      req.sentAt = now;
+      req.durationMs = Math.max(0, new Date(now).getTime() - new Date(req.createdAt || now).getTime());
+      if (isTwoStageDispatch) {
+        req.dispatchedBy = actor.fullName;
+        req.dispatchedAt = now;
+      }
+    }
+    if (approvedItems) req.items = approvedItems;
+  }
+  const resPayload = { ok: true, requestId, status };
+  if (scopedIdem) {
+    saveJsonIdempotency(scopedIdem, resPayload);
+  }
+  return { deduplicated: false, ...resPayload };
 }
 
 export async function createRepItemTransfer(payload, actor, idempotencyKey = '') {
@@ -1825,18 +2448,6 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
   const endpoint = 'POST /api/inventory/rep-item-transfers';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, cleanIdem);
 
-  if (await isPgMode()) {
-    const existingDup = await withTransaction((c) => findPgIdempotency(c, scopedIdem));
-    if (existingDup) return { deduplicated: true, ...existingDup };
-  } else {
-    const existingDup = findJsonIdempotency(scopedIdem);
-    if (existingDup) return { deduplicated: true, ...existingDup };
-  }
-
-  const id = generateServerId('RTR');
-  const requestNumber = `RTR-${Date.now().toString().slice(-5)}-${Math.floor(Math.random() * 90 + 10)}`;
-  const now = nowIso();
-  const dateStr = payload.date || todayIso();
   const items = Array.isArray(payload.items) ? payload.items : [];
   if (!items.length) throw new AppError(400, 'يجب تحديد صنف واحد على الأقل للتحويل', 'EMPTY_ITEMS');
 
@@ -1847,17 +2458,14 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       ? 'rep_to_rep'
       : 'transfer';
 
-  let representativeId = payload.representativeId;
-  let representativeName = payload.representativeName;
-  let senderRepresentativeId = payload.senderRepresentativeId || undefined;
-  let senderRepresentativeName = payload.senderRepresentativeName || undefined;
-  let repTargetWhId = payload.targetWarehouseId;
-  let repTargetWhName = payload.targetWarehouseName;
-  let srcWhId = payload.sourceWarehouseId;
-  let srcWhName = payload.sourceWarehouseName;
+  const id = generateServerId('RTR');
+  const requestNumber = `RTR-${Date.now().toString().slice(-5)}-${Math.floor(Math.random() * 90 + 10)}`;
+  const now = nowIso();
+  const dateStr = payload.date || todayIso();
 
+  let repProfile = null;
   if (actor.role === 'representative') {
-    const repProfile = await getRepresentativeByUserId(actor.id);
+    repProfile = await getRepresentativeByUserId(actor.id);
     if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
     if (transferMode === 'custody_dispatch') {
       throw new AppError(403, 'صرف العهدة المباشر متاح للإدارة فقط', 'FORBIDDEN_CUSTODY_DISPATCH');
@@ -1866,82 +2474,92 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       if (actor.permissions?.canManageTransfers === false) {
         throw new AppError(403, 'ليس لديك صلاحية تحويل الأصناف بين المناديب', 'FORBIDDEN_PERMISSION');
       }
-      senderRepresentativeId = repProfile.id;
-      senderRepresentativeName = repProfile.name;
-      if (!srcWhId) {
-        srcWhId = repProfile.warehouseId || (await ensureRepVanWarehouse(repProfile.name, actor, repProfile.id)).id;
-      }
-      if (!representativeId) {
+      if (!payload.representativeId) {
         throw new AppError(400, 'يجب تحديد المندوب المستلم للبضاعة', 'REP_NOT_FOUND');
       }
-      if (representativeId === repProfile.id) {
+      if (payload.representativeId === repProfile.id) {
         throw new AppError(400, 'لا يمكن تحويل البضاعة لنفس المندوب', 'SAME_REP_TRANSFER');
       }
-    } else {
-      representativeId = repProfile.id;
-      representativeName = repProfile.name;
     }
   }
 
-  if ((transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') && representativeId) {
-    if (await isPgMode()) {
-      const rRow = (await getPool().query('SELECT * FROM representatives WHERE id = $1 LIMIT 1', [representativeId])).rows[0];
-      if (!rRow) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
-      representativeName = representativeName || rRow.name;
-      repTargetWhId = repTargetWhId || rRow.warehouse_id;
-    } else {
-      const db = readJsonDatabase();
-      const rRow = (db.representatives || []).find((r) => r.id === representativeId);
-      if (!rRow) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
-      representativeName = representativeName || rRow.name;
-      repTargetWhId = repTargetWhId || rRow.warehouseId;
-    }
-    if (!repTargetWhId) {
-      const van = await ensureRepVanWarehouse(representativeName, actor, representativeId);
-      repTargetWhId = van.id;
-      repTargetWhName = van.name;
-    }
-  }
-
-  if (transferMode === 'rep_to_rep') {
-    if (!senderRepresentativeId) {
-      throw new AppError(400, 'يجب تحديد المندوب المرسل للتحويل', 'SENDER_REP_REQUIRED');
-    }
-    if (senderRepresentativeId === representativeId) {
-      throw new AppError(400, 'لا يمكن تحويل العهدة لنفس المندوب', 'SAME_REP_TRANSFER');
-    }
-    if (await isPgMode()) {
-      const sRow = (await getPool().query('SELECT * FROM representatives WHERE id = $1 LIMIT 1', [senderRepresentativeId])).rows[0];
-      if (!sRow) throw new AppError(404, 'المندوب المرسل غير موجود', 'REP_NOT_FOUND');
-      senderRepresentativeName = senderRepresentativeName || sRow.name;
-      srcWhId = srcWhId || sRow.warehouse_id;
-    } else {
-      const db = readJsonDatabase();
-      const sRow = (db.representatives || []).find((r) => r.id === senderRepresentativeId);
-      if (!sRow) throw new AppError(404, 'المندوب المرسل غير موجود', 'REP_NOT_FOUND');
-      senderRepresentativeName = senderRepresentativeName || sRow.name;
-      srcWhId = srcWhId || sRow.warehouseId;
-    }
-    if (!srcWhId) {
-      const sVan = await ensureRepVanWarehouse(senderRepresentativeName, actor, senderRepresentativeId);
-      srcWhId = sVan.id;
-      srcWhName = sVan.name;
-    }
-    if (srcWhId === repTargetWhId) {
-      throw new AppError(400, 'مخزن المصدر ومخزن الوجهة متطابقان', 'SAME_WAREHOUSE');
-    }
-  }
+  const isAutoDisp = (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') && payload.autoDispatch === true;
 
   if (await isPgMode()) {
-    if (!srcWhName && srcWhId) {
-      const wRow = (await getPool().query('SELECT id, name FROM warehouses WHERE id = $1', [srcWhId])).rows[0];
-      if (wRow) srcWhName = wRow.name;
-    }
-    if (!repTargetWhName && repTargetWhId) {
-      const wRow = (await getPool().query('SELECT id, name FROM warehouses WHERE id = $1', [repTargetWhId])).rows[0];
-      if (wRow) repTargetWhName = wRow.name;
-    }
-    await withTransaction(async (client) => {
+    const txOut = await withTransaction(async (client) => {
+      const existingDup = await findPgIdempotency(client, scopedIdem);
+      if (existingDup) return { deduplicated: true, ...existingDup };
+
+      let representativeId = payload.representativeId;
+      let representativeName = payload.representativeName;
+      let senderRepresentativeId = payload.senderRepresentativeId || undefined;
+      let senderRepresentativeName = payload.senderRepresentativeName || undefined;
+      let repTargetWhId = payload.targetWarehouseId;
+      let repTargetWhName = payload.targetWarehouseName;
+      let srcWhId = payload.sourceWarehouseId;
+      let srcWhName = payload.sourceWarehouseName;
+
+      if (actor.role === 'representative') {
+        if (transferMode === 'rep_to_rep') {
+          senderRepresentativeId = repProfile.id;
+          senderRepresentativeName = repProfile.name;
+          if (!srcWhId) {
+            if (repProfile.warehouseId) {
+              srcWhId = repProfile.warehouseId;
+            } else {
+              const sVan = await ensureRepVanWarehousePgTx(client, repProfile.name, actor, repProfile.id);
+              srcWhId = sVan.warehouse.id;
+              srcWhName = sVan.warehouse.name;
+            }
+          }
+        } else {
+          representativeId = repProfile.id;
+          representativeName = repProfile.name;
+        }
+      }
+
+      if ((transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') && representativeId) {
+        const rRow = (await client.query('SELECT * FROM representatives WHERE id = $1 LIMIT 1', [representativeId])).rows[0];
+        if (!rRow) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
+        representativeName = representativeName || rRow.name;
+        repTargetWhId = repTargetWhId || rRow.warehouse_id;
+        if (!repTargetWhId) {
+          const van = await ensureRepVanWarehousePgTx(client, representativeName, actor, representativeId);
+          repTargetWhId = van.warehouse.id;
+          repTargetWhName = van.warehouse.name;
+        }
+      }
+
+      if (transferMode === 'rep_to_rep') {
+        if (!senderRepresentativeId) {
+          throw new AppError(400, 'يجب تحديد المندوب المرسل للتحويل', 'SENDER_REP_REQUIRED');
+        }
+        if (senderRepresentativeId === representativeId) {
+          throw new AppError(400, 'لا يمكن تحويل العهدة لنفس المندوب', 'SAME_REP_TRANSFER');
+        }
+        const sRow = (await client.query('SELECT * FROM representatives WHERE id = $1 LIMIT 1', [senderRepresentativeId])).rows[0];
+        if (!sRow) throw new AppError(404, 'المندوب المرسل غير موجود', 'REP_NOT_FOUND');
+        senderRepresentativeName = senderRepresentativeName || sRow.name;
+        srcWhId = srcWhId || sRow.warehouse_id;
+        if (!srcWhId) {
+          const sVan = await ensureRepVanWarehousePgTx(client, senderRepresentativeName, actor, senderRepresentativeId);
+          srcWhId = sVan.warehouse.id;
+          srcWhName = sVan.warehouse.name;
+        }
+        if (srcWhId === repTargetWhId) {
+          throw new AppError(400, 'مخزن المصدر ومخزن الوجهة متطابقان', 'SAME_WAREHOUSE');
+        }
+      }
+
+      if (!srcWhName && srcWhId) {
+        const wRow = (await client.query('SELECT id, name FROM warehouses WHERE id = $1', [srcWhId])).rows[0];
+        if (wRow) srcWhName = wRow.name;
+      }
+      if (!repTargetWhName && repTargetWhId) {
+        const wRow = (await client.query('SELECT id, name FROM warehouses WHERE id = $1', [repTargetWhId])).rows[0];
+        if (wRow) repTargetWhName = wRow.name;
+      }
+
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
         `INSERT INTO rep_item_transfers (id, request_number, date, representative_id, representative_name, sender_representative_id, sender_representative_name, invoice_id, invoice_number, source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name, transfer_mode, status, notes, idempotency_key, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
@@ -1996,22 +2614,32 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
           [id, requestNumber, now, payload.invoiceId]
         );
       }
-    });
-  } else {
-    await withJsonTransaction(async (db) => {
-      if (!srcWhName && srcWhId) {
-        srcWhName = db.warehouses.find((w) => w.id === srcWhId)?.name || '';
+
+      let dispatchDurationMs = undefined;
+      let dispatchedAtIso = undefined;
+      if (isAutoDisp) {
+        dispatchedAtIso = nowIso();
+        await applyRepItemTransferStatusPgTx(
+          client,
+          id,
+          { status: 'executed', notes: payload.notes || '' },
+          actor,
+          {
+            isRepActor: actor.role === 'representative',
+            repActorProfile: repProfile,
+            now: dispatchedAtIso,
+            dateStr,
+          }
+        );
+        dispatchDurationMs = Math.max(0, new Date(dispatchedAtIso).getTime() - new Date(now).getTime());
       }
-      if (!repTargetWhName && repTargetWhId) {
-        repTargetWhName = db.warehouses.find((w) => w.id === repTargetWhId)?.name || '';
-      }
-      const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
-      const reqObj = {
+
+      const outObj = {
         ...payload,
         representativeId,
         representativeName,
-        senderRepresentativeId: senderRepresentativeId || undefined,
-        senderRepresentativeName: senderRepresentativeName || undefined,
+        senderRepresentativeId,
+        senderRepresentativeName,
         sourceWarehouseId: srcWhId,
         sourceWarehouseName: srcWhName || '',
         targetWarehouseId: repTargetWhId,
@@ -2020,79 +2648,207 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
         id,
         requestNumber,
         date: dateStr,
-        status: 'pending',
-        idempotencyKey: cleanIdem || undefined,
+        status: isAutoDisp ? 'executed' : 'pending',
+        dispatchedBy: isAutoDisp ? actor.fullName : undefined,
+        dispatchedAt: isAutoDisp ? dispatchedAtIso : undefined,
+        sentBy: isAutoDisp ? actor.fullName : undefined,
+        sentAt: isAutoDisp ? dispatchedAtIso : undefined,
+        durationMs: isAutoDisp ? dispatchDurationMs : undefined,
         createdBy: actor.fullName,
-        actorIdentityId: actorCtxJson.actorIdentityId,
-        actorEmployeeId: actorCtxJson.actorEmployeeId,
-        actingRole: actorCtxJson.actingRole,
         createdAt: now,
       };
-      db.repItemTransfers.unshift(reqObj);
-      if (payload.invoiceId) {
-        const inv = db.invoices.find((i) => i.id === payload.invoiceId);
-        if (inv) {
-          inv.linkedRepTransferId = id;
-          inv.linkedRepTransferNumber = requestNumber;
-        }
+      if (scopedIdem) {
+        await savePgIdempotency(client, scopedIdem, actor, endpoint, outObj);
       }
+      return { deduplicated: false, ...outObj };
     });
+
+    if (!txOut.deduplicated) {
+      await recordAuditLog({
+        userId: actor.id,
+        userName: actor.fullName,
+        action:
+          transferMode === 'custody_dispatch'
+            ? `إنشاء إرسال عهدة بضاعة للمندوب ${txOut.representativeName} (${txOut.requestNumber})`
+            : transferMode === 'rep_to_rep'
+            ? `إنشاء تحويل عهدة بضاعة من المندوب ${txOut.senderRepresentativeName} إلى ${txOut.representativeName} (${txOut.requestNumber})`
+            : `إنشاء طلب تحويل أصناف للمندوب (${txOut.requestNumber})`,
+        module: 'المندوبون',
+        recordId: txOut.id,
+      });
+    }
+    return txOut;
   }
 
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action:
-      transferMode === 'custody_dispatch'
-        ? `إنشاء إرسال عهدة بضاعة للمندوب ${representativeName} (${requestNumber})`
-        : transferMode === 'rep_to_rep'
-        ? `إنشاء تحويل عهدة بضاعة من المندوب ${senderRepresentativeName} إلى ${representativeName} (${requestNumber})`
-        : `إنشاء طلب تحويل أصناف للمندوب (${requestNumber})`,
-    module: 'المندوبون',
-    recordId: id,
+  const txOut = await withJsonTransaction(async (db) => {
+    const existingDup = findJsonIdempotency(scopedIdem);
+    if (existingDup) return { deduplicated: true, ...existingDup };
+
+    let representativeId = payload.representativeId;
+    let representativeName = payload.representativeName;
+    let senderRepresentativeId = payload.senderRepresentativeId || undefined;
+    let senderRepresentativeName = payload.senderRepresentativeName || undefined;
+    let repTargetWhId = payload.targetWarehouseId;
+    let repTargetWhName = payload.targetWarehouseName;
+    let srcWhId = payload.sourceWarehouseId;
+    let srcWhName = payload.sourceWarehouseName;
+
+    if (actor.role === 'representative') {
+      if (transferMode === 'rep_to_rep') {
+        senderRepresentativeId = repProfile.id;
+        senderRepresentativeName = repProfile.name;
+        if (!srcWhId) {
+          if (repProfile.warehouseId) {
+            srcWhId = repProfile.warehouseId;
+          } else {
+            const sVan = ensureRepVanWarehouseJsonTx(db, repProfile.name, actor, repProfile.id);
+            srcWhId = sVan.warehouse.id;
+            srcWhName = sVan.warehouse.name;
+          }
+        }
+      } else {
+        representativeId = repProfile.id;
+        representativeName = repProfile.name;
+      }
+    }
+
+    if ((transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') && representativeId) {
+      const rRow = (db.representatives || []).find((r) => r.id === representativeId);
+      if (!rRow) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
+      representativeName = representativeName || rRow.name;
+      repTargetWhId = repTargetWhId || rRow.warehouseId;
+      if (!repTargetWhId) {
+        const van = ensureRepVanWarehouseJsonTx(db, representativeName, actor, representativeId);
+        repTargetWhId = van.warehouse.id;
+        repTargetWhName = van.warehouse.name;
+      }
+    }
+
+    if (transferMode === 'rep_to_rep') {
+      if (!senderRepresentativeId) {
+        throw new AppError(400, 'يجب تحديد المندوب المرسل للتحويل', 'SENDER_REP_REQUIRED');
+      }
+      if (senderRepresentativeId === representativeId) {
+        throw new AppError(400, 'لا يمكن تحويل العهدة لنفس المندوب', 'SAME_REP_TRANSFER');
+      }
+      const sRow = (db.representatives || []).find((r) => r.id === senderRepresentativeId);
+      if (!sRow) throw new AppError(404, 'المندوب المرسل غير موجود', 'REP_NOT_FOUND');
+      senderRepresentativeName = senderRepresentativeName || sRow.name;
+      srcWhId = srcWhId || sRow.warehouseId;
+      if (!srcWhId) {
+        const sVan = ensureRepVanWarehouseJsonTx(db, senderRepresentativeName, actor, senderRepresentativeId);
+        srcWhId = sVan.warehouse.id;
+        srcWhName = sVan.warehouse.name;
+      }
+      if (srcWhId === repTargetWhId) {
+        throw new AppError(400, 'مخزن المصدر ومخزن الوجهة متطابقان', 'SAME_WAREHOUSE');
+      }
+    }
+
+    if (!srcWhName && srcWhId) {
+      srcWhName = db.warehouses.find((w) => w.id === srcWhId)?.name || '';
+    }
+    if (!repTargetWhName && repTargetWhId) {
+      repTargetWhName = db.warehouses.find((w) => w.id === repTargetWhId)?.name || '';
+    }
+
+    const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
+    const clonedItems = items.map((it) => ({ ...it }));
+    const reqObj = {
+      ...payload,
+      items: clonedItems,
+      representativeId,
+      representativeName,
+      senderRepresentativeId: senderRepresentativeId || undefined,
+      senderRepresentativeName: senderRepresentativeName || undefined,
+      sourceWarehouseId: srcWhId,
+      sourceWarehouseName: srcWhName || '',
+      targetWarehouseId: repTargetWhId,
+      targetWarehouseName: repTargetWhName || '',
+      transferMode,
+      id,
+      requestNumber,
+      date: dateStr,
+      status: 'pending',
+      idempotencyKey: cleanIdem || undefined,
+      createdBy: actor.fullName,
+      actorIdentityId: actorCtxJson.actorIdentityId,
+      actorEmployeeId: actorCtxJson.actorEmployeeId,
+      actingRole: actorCtxJson.actingRole,
+      createdAt: now,
+    };
+    db.repItemTransfers.unshift(reqObj);
+    if (payload.invoiceId) {
+      const inv = db.invoices.find((i) => i.id === payload.invoiceId);
+      if (inv) {
+        inv.linkedRepTransferId = id;
+        inv.linkedRepTransferNumber = requestNumber;
+      }
+    }
+
+    let dispatchDurationMs = undefined;
+    let dispatchedAtIso = undefined;
+    if (isAutoDisp) {
+      dispatchedAtIso = nowIso();
+      applyRepItemTransferStatusJsonTx(
+        db,
+        id,
+        { status: 'executed', notes: payload.notes || '' },
+        actor,
+        {
+          isRepActor: actor.role === 'representative',
+          repActorProfile: repProfile,
+          now: dispatchedAtIso,
+          dateStr,
+        }
+      );
+      dispatchDurationMs = Math.max(0, new Date(dispatchedAtIso).getTime() - new Date(now).getTime());
+    }
+
+    const outObj = {
+      ...payload,
+      representativeId,
+      representativeName,
+      senderRepresentativeId,
+      senderRepresentativeName,
+      sourceWarehouseId: srcWhId,
+      sourceWarehouseName: srcWhName || '',
+      targetWarehouseId: repTargetWhId,
+      targetWarehouseName: repTargetWhName || '',
+      transferMode,
+      id,
+      requestNumber,
+      date: dateStr,
+      status: isAutoDisp ? 'executed' : 'pending',
+      dispatchedBy: isAutoDisp ? actor.fullName : undefined,
+      dispatchedAt: isAutoDisp ? dispatchedAtIso : undefined,
+      sentBy: isAutoDisp ? actor.fullName : undefined,
+      sentAt: isAutoDisp ? dispatchedAtIso : undefined,
+      durationMs: isAutoDisp ? dispatchDurationMs : undefined,
+      createdBy: actor.fullName,
+      createdAt: now,
+    };
+    if (scopedIdem) {
+      saveJsonIdempotency(scopedIdem, outObj);
+    }
+    return { deduplicated: false, ...outObj };
   });
 
-  let dispatchDurationMs = undefined;
-  let dispatchedAtIso = undefined;
-  if ((transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') && payload.autoDispatch === true) {
-    const t0 = new Date(now).getTime();
-    await updateRepItemTransferStatus(id, { status: 'executed', notes: payload.notes || '' }, actor);
-    dispatchedAtIso = nowIso();
-    dispatchDurationMs = Math.max(0, new Date(dispatchedAtIso).getTime() - t0);
+  if (!txOut.deduplicated) {
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action:
+        transferMode === 'custody_dispatch'
+          ? `إنشاء إرسال عهدة بضاعة للمندوب ${txOut.representativeName} (${txOut.requestNumber})`
+          : transferMode === 'rep_to_rep'
+          ? `إنشاء تحويل عهدة بضاعة من المندوب ${txOut.senderRepresentativeName} إلى ${txOut.representativeName} (${txOut.requestNumber})`
+          : `إنشاء طلب تحويل أصناف للمندوب (${txOut.requestNumber})`,
+      module: 'المندوبون',
+      recordId: txOut.id,
+    });
   }
-
-  const isAutoDisp = (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') && payload.autoDispatch === true;
-  const outObj = {
-    ...payload,
-    representativeId,
-    representativeName,
-    senderRepresentativeId,
-    senderRepresentativeName,
-    sourceWarehouseId: srcWhId,
-    sourceWarehouseName: srcWhName || '',
-    targetWarehouseId: repTargetWhId,
-    targetWarehouseName: repTargetWhName || '',
-    transferMode,
-    id,
-    requestNumber,
-    date: dateStr,
-    status: isAutoDisp ? 'executed' : 'pending',
-    dispatchedBy: isAutoDisp ? actor.fullName : undefined,
-    dispatchedAt: isAutoDisp ? dispatchedAtIso : undefined,
-    sentBy: isAutoDisp ? actor.fullName : undefined,
-    sentAt: isAutoDisp ? dispatchedAtIso : undefined,
-    durationMs: isAutoDisp ? dispatchDurationMs : undefined,
-    createdBy: actor.fullName,
-    createdAt: now,
-  };
-  if (cleanIdem) {
-    if (await isPgMode()) {
-      await withTransaction((c) => savePgIdempotency(c, scopedIdem, actor, endpoint, outObj));
-    } else {
-      await withJsonTransaction(() => saveJsonIdempotency(scopedIdem, outObj));
-    }
-  }
-  return outObj;
+  return txOut;
 }
 
 export async function updateRepItemTransferStatus(requestId, { status, approvedItems, notes }, actor, idempotencyKey = '') {
@@ -2130,239 +2886,15 @@ export async function updateRepItemTransferStatus(requestId, { status, approvedI
   const dateStr = todayIso();
 
   if (await isPgMode()) {
-    const out = await withTransaction(async (client) => {
-      const dup = await findPgIdempotency(client, scopedIdem);
-      if (dup) return { deduplicated: true, ...dup };
-
-      const rRes = await client.query('SELECT * FROM rep_item_transfers WHERE id = $1 FOR UPDATE', [requestId]);
-      const req = rRes.rows[0];
-      if (!req) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
-
-      const isCustodyDispatch = req.transfer_mode === 'custody_dispatch';
-      const isRepToRep = req.transfer_mode === 'rep_to_rep';
-      const isTwoStageDispatch = isCustodyDispatch || isRepToRep;
-
-      if (isRepActor) {
-        if (status === 'executed') {
-          if (!isRepToRep || req.sender_representative_id !== repActorProfile.id || actor.permissions?.canManageTransfers === false) {
-            throw new AppError(403, 'غير مصرح للمندوب بتنفيذ هذا التحويل', 'FORBIDDEN_REP_TRANSFER_APPROVAL');
-          }
-        } else if (status === 'received') {
-          if (req.representative_id !== repActorProfile.id || (isRepToRep && req.sender_representative_id === repActorProfile.id)) {
-            throw new AppError(403, 'غير مصرح لك بتأكيد استلام تحويل يخص مندوباً آخر', 'FORBIDDEN_REP_TRANSFER_OWNER');
-          }
-          if (req.status !== 'executed') {
-            throw new AppError(409, 'لا يمكن تأكيد الاستلام قبل تنفيذ التحويل أولاً', 'TRANSFER_NOT_EXECUTED_YET');
-          }
-        }
-      } else {
-        if (req.status === 'received') {
-          throw new AppError(409, 'تم استلام هذا التحويل بالفعل ولا يمكن تعديله', 'TRANSFER_ALREADY_RECEIVED');
-        }
-      }
-
-      const itemsRes = await client.query('SELECT * FROM rep_item_transfer_items WHERE transfer_id = $1', [requestId]);
-      const stRes = await client.query('SELECT allow_negative_stock FROM system_settings LIMIT 1');
-      const allowNeg = Boolean(stRes.rows[0]?.allow_negative_stock);
-      const actorCtx = await resolveActorIdentityPgTx(client, actor);
-
-      if (status === 'executed' && req.status !== 'executed' && req.status !== 'received') {
-        const origByProduct = new Map(itemsRes.rows.map((r) => [r.product_id, r]));
-        const itemsToMove =
-          approvedItems ||
-          itemsRes.rows.map((r) => ({
-            productId: r.product_id,
-            productName: r.product_name,
-            unit: r.unit,
-            approvedQty: r.approved_qty,
-            requestedQty: r.requested_qty,
-          }));
-
-        for (const it of itemsToMove) {
-          const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [it.productId]);
-          const prod = pRes.rows[0];
-          if (!prod) continue;
-          const origRow = origByProduct.get(prod.id);
-          const qty = Number(it.approvedQty || it.requestedQty || 0);
-          if (qty <= 0) continue;
-          const uRes = await client.query('SELECT * FROM product_units WHERE product_id = $1', [prod.id]);
-          const unitName = String(it.unit || origRow?.unit || prod.base_unit || 'قطعة');
-          const unitObj = uRes.rows.find((u) => u.name === unitName);
-          const factor = unitObj ? Number(unitObj.conversion_factor || 1) : 1;
-          const baseQty = round3(qty * factor);
-
-          const stockMap = { ...(prod.stock_per_warehouse || {}) };
-          const srcQty = Number(stockMap[req.source_warehouse_id] || 0);
-          const dstQty = Number(stockMap[req.target_warehouse_id] || 0);
-          if (srcQty < baseQty && !allowNeg) {
-            throw new AppError(409, `الرصيد المتاح من (${prod.name}) بالمصدر (${srcQty}) أقل من (${baseQty})`, 'INSUFFICIENT_STOCK');
-          }
-          stockMap[req.source_warehouse_id] = round3(srcQty - baseQty);
-          if (!isTwoStageDispatch) {
-            stockMap[req.target_warehouse_id] = round3(dstQty + baseQty);
-          }
-          await client.query('UPDATE products SET stock_per_warehouse = $1 WHERE id = $2', [JSON.stringify(stockMap), prod.id]);
-
-          if (approvedItems) {
-            await client.query(
-              `UPDATE rep_item_transfer_items SET approved_qty = $1, executed_qty = $1 WHERE transfer_id = $2 AND product_id = $3`,
-              [qty, requestId, prod.id]
-            );
-          } else {
-            await client.query(
-              `UPDATE rep_item_transfer_items SET executed_qty = COALESCE(executed_qty, $1) WHERE transfer_id = $2 AND product_id = $3`,
-              [qty, requestId, prod.id]
-            );
-          }
-
-          const mvId = generateServerId('SM');
-          await client.query(
-            `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, related_doc_type, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'transfer_out',$10,$11,$12,$13,'rep_item_transfer',$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
-            [
-              mvId,
-              mvId,
-              dateStr,
-              prod.id,
-              prod.name,
-              req.source_warehouse_id,
-              req.source_warehouse_name,
-              req.target_warehouse_id,
-              req.target_warehouse_name,
-              baseQty,
-              unitName,
-              factor,
-              prod.purchase_price,
-              req.id,
-              req.request_number,
-              isTwoStageDispatch
-                ? `صرف عهدة بضاعة مرسلة للمندوب ${req.representative_name} (بانتظار تأكيد الاستلام)`
-                : `تحويل عهدة بضاعة للمندوب ${req.representative_name}`,
-              actor.id,
-              actor.fullName,
-              actorCtx.actorIdentityId || null,
-              actorCtx.actorEmployeeId || null,
-              actorCtx.actingRole || actor.role || null,
-              now,
-            ]
-          );
-        }
-      }
-
-      if (status === 'rejected' && isTwoStageDispatch && req.status === 'executed') {
-        for (const r of itemsRes.rows) {
-          const qty = Number(r.executed_qty ?? r.approved_qty ?? r.requested_qty ?? 0);
-          if (qty <= 0) continue;
-          const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [r.product_id]);
-          const prod = pRes.rows[0];
-          if (!prod) continue;
-          const uRes = await client.query('SELECT * FROM product_units WHERE product_id = $1', [prod.id]);
-          const unitName = String(r.unit || prod.base_unit || 'قطعة');
-          const unitObj = uRes.rows.find((u) => u.name === unitName);
-          const factor = unitObj ? Number(unitObj.conversion_factor || 1) : 1;
-          const baseQty = round3(qty * factor);
-
-          const stockMap = { ...(prod.stock_per_warehouse || {}) };
-          stockMap[req.source_warehouse_id] = round3(Number(stockMap[req.source_warehouse_id] || 0) + baseQty);
-          await client.query('UPDATE products SET stock_per_warehouse = $1 WHERE id = $2', [JSON.stringify(stockMap), prod.id]);
-          const mvId = generateServerId('SM');
-          await client.query(
-            `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, related_doc_type, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,'transfer_in',$8,$9,$10,$11,'rep_item_transfer',$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-            [mvId, mvId, dateStr, prod.id, prod.name, req.source_warehouse_id, req.source_warehouse_name, baseQty, unitName, factor, prod.purchase_price, req.id, req.request_number, `رد عهدة مرفوضة للمندوب ${req.representative_name}`, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
-          );
-        }
-      }
-
-      if (status === 'received') {
-        if (req.status === 'received') {
-          throw new AppError(409, 'تم تأكيد استلام هذه العهدة مسبقاً', 'ALREADY_RECEIVED');
-        }
-        if (isTwoStageDispatch) {
-          for (const r of itemsRes.rows) {
-            const qty = Number(r.executed_qty ?? r.approved_qty ?? r.requested_qty ?? 0);
-            if (qty <= 0) continue;
-            const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [r.product_id]);
-            const prod = pRes.rows[0];
-            if (!prod) continue;
-            const uRes = await client.query('SELECT * FROM product_units WHERE product_id = $1', [prod.id]);
-            const unitName = String(r.unit || prod.base_unit || 'قطعة');
-            const unitObj = uRes.rows.find((u) => u.name === unitName);
-            const factor = unitObj ? Number(unitObj.conversion_factor || 1) : 1;
-            const baseQty = round3(qty * factor);
-
-            const stockMap = { ...(prod.stock_per_warehouse || {}) };
-            stockMap[req.target_warehouse_id] = round3(Number(stockMap[req.target_warehouse_id] || 0) + baseQty);
-            await client.query('UPDATE products SET stock_per_warehouse = $1 WHERE id = $2', [JSON.stringify(stockMap), prod.id]);
-
-            const mvId = generateServerId('SM');
-            await client.query(
-              `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, related_doc_type, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'transfer_in',$10,$11,$12,$13,'rep_item_transfer',$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
-              [
-                mvId,
-                mvId,
-                dateStr,
-                prod.id,
-                prod.name,
-                req.target_warehouse_id,
-                req.target_warehouse_name,
-                req.source_warehouse_id,
-                req.source_warehouse_name,
-                baseQty,
-                unitName,
-                factor,
-                prod.purchase_price,
-                req.id,
-                req.request_number,
-                `تأكيد استلام عهدة المندوب ${req.representative_name}`,
-                actor.id,
-                actor.fullName,
-                actorCtx.actorIdentityId || null,
-                actorCtx.actorEmployeeId || null,
-                actorCtx.actingRole || actor.role || null,
-                now,
-              ]
-            );
-          }
-        }
-        const confirmNotes = String(notes || '').trim();
-        await client.query(
-          `UPDATE rep_item_transfers
-           SET status = 'received',
-               notes = CASE WHEN $1 <> '' THEN $1 ELSE notes END,
-               received_by = $2,
-               received_at = $3,
-               confirmed_by_user_id = $4,
-               confirmation_notes = CASE WHEN $1 <> '' THEN $1 ELSE confirmation_notes END
-           WHERE id = $5`,
-          [confirmNotes, actor.fullName, now, actor.id, requestId]
-        );
-      } else {
-        const calcDuration =
-          status === 'executed'
-            ? Math.max(0, new Date(now).getTime() - new Date(req.created_at || now).getTime())
-            : null;
-        await client.query(
-          `UPDATE rep_item_transfers
-           SET status = $1,
-               notes = CASE WHEN $2 <> '' THEN $2 ELSE notes END,
-               reviewed_by = $3,
-               reviewed_at = $4,
-               executed_at = CASE WHEN $1 = 'executed' THEN $4 ELSE executed_at END,
-               dispatched_by = CASE WHEN $1 = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $3 ELSE dispatched_by END,
-               dispatched_at = CASE WHEN $1 = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $4 ELSE dispatched_at END,
-               sent_by = CASE WHEN $1 = 'executed' THEN $3 ELSE sent_by END,
-               sent_at = CASE WHEN $1 = 'executed' THEN $4 ELSE sent_at END,
-               duration_ms = CASE WHEN $1 = 'executed' THEN $5 ELSE duration_ms END
-           WHERE id = $6`,
-          [status, String(notes || ''), actor.fullName, now, calcDuration, requestId]
-        );
-      }
-      const resPayload = { ok: true, requestId, status };
-      await savePgIdempotency(client, scopedIdem, actor, endpoint, resPayload);
-      return { deduplicated: false, ...resPayload };
-    });
+    const out = await withTransaction((client) =>
+      applyRepItemTransferStatusPgTx(
+        client,
+        requestId,
+        { status, approvedItems, notes },
+        actor,
+        { scopedIdem, endpoint, isRepActor, repActorProfile, now, dateStr }
+      )
+    );
     if (!out.deduplicated) {
       await recordAuditLog({
         userId: actor.id,
@@ -2375,197 +2907,15 @@ export async function updateRepItemTransferStatus(requestId, { status, approvedI
     return out;
   }
 
-  const out = await withJsonTransaction(async (db) => {
-    const dup = findJsonIdempotency(scopedIdem);
-    if (dup) return { deduplicated: true, ...dup };
-
-    const req = db.repItemTransfers.find((r) => r.id === requestId);
-    if (!req) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
-    const isCustodyDispatch = req.transferMode === 'custody_dispatch';
-    const isRepToRep = req.transferMode === 'rep_to_rep';
-    const isTwoStageDispatch = isCustodyDispatch || isRepToRep;
-
-    if (isRepActor) {
-      if (status === 'executed') {
-        if (!isRepToRep || req.senderRepresentativeId !== repActorProfile.id || actor.permissions?.canManageTransfers === false) {
-          throw new AppError(403, 'غير مصرح للمندوب بتنفيذ هذا التحويل', 'FORBIDDEN_REP_TRANSFER_APPROVAL');
-        }
-      } else if (status === 'received') {
-        if (req.representativeId !== repActorProfile.id || (isRepToRep && req.senderRepresentativeId === repActorProfile.id)) {
-          throw new AppError(403, 'غير مصرح لك بتأكيد استلام تحويل يخص مندوباً آخر', 'FORBIDDEN_REP_TRANSFER_OWNER');
-        }
-        if (req.status !== 'executed') {
-          throw new AppError(409, 'لا يمكن تأكيد الاستلام قبل تنفيذ التحويل أولاً', 'TRANSFER_NOT_EXECUTED_YET');
-        }
-      }
-    } else if (req.status === 'received') {
-      throw new AppError(409, 'تم استلام هذا التحويل بالفعل ولا يمكن تعديله', 'TRANSFER_ALREADY_RECEIVED');
-    }
-
-    const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
-    if (status === 'executed' && req.status !== 'executed' && req.status !== 'received') {
-      const origByProduct = new Map((req.items || []).map((r) => [r.productId, r]));
-      const itemsToMove = approvedItems || req.items;
-      for (const it of itemsToMove) {
-        const prod = db.products.find((p) => p.id === it.productId);
-        if (!prod) continue;
-        const origRow = origByProduct.get(prod.id);
-        const qty = Number(it.approvedQty || it.requestedQty || 0);
-        if (qty <= 0) continue;
-        const unitName = String(it.unit || origRow?.unit || prod.baseUnit || 'قطعة');
-        const unitObj = (prod.units || []).find((u) => u.name === unitName);
-        const factor = unitObj ? Number(unitObj.conversionFactor || 1) : 1;
-        const baseQty = round3(qty * factor);
-
-        const src = Number(prod.stockPerWarehouse[req.sourceWarehouseId] || 0);
-        const dst = Number(prod.stockPerWarehouse[req.targetWarehouseId] || 0);
-        if (src < baseQty && !db.settings?.allowNegativeStock) {
-          throw new AppError(409, `الرصيد المتاح من (${prod.name}) بالمصدر (${src}) أقل من (${baseQty})`, 'INSUFFICIENT_STOCK');
-        }
-        prod.stockPerWarehouse[req.sourceWarehouseId] = round3(src - baseQty);
-        if (!isTwoStageDispatch) {
-          prod.stockPerWarehouse[req.targetWarehouseId] = round3(dst + baseQty);
-        }
-        it.executedQty = qty;
-        const mvId = generateServerId('SM');
-        db.stockMovements.unshift({
-          id: mvId,
-          movementNumber: mvId,
-          date: dateStr,
-          type: 'transfer_out',
-          productId: prod.id,
-          productName: prod.name,
-          warehouseId: req.sourceWarehouseId,
-          warehouseName: req.sourceWarehouseName,
-          targetWarehouseId: req.targetWarehouseId,
-          targetWarehouseName: req.targetWarehouseName,
-          quantity: baseQty,
-          unit: unitName,
-          unitFactor: factor,
-          unitCost: prod.purchasePrice,
-          relatedDocType: 'rep_item_transfer',
-          referenceId: req.id,
-          referenceNumber: req.requestNumber,
-          notes: isTwoStageDispatch
-            ? `صرف عهدة بضاعة مرسلة للمندوب ${req.representativeName} (بانتظار تأكيد الاستلام)`
-            : `تحويل عهدة بضاعة للمندوب ${req.representativeName}`,
-          createdByUserId: actor.id,
-          createdBy: actor.fullName,
-          actorIdentityId: actorCtxJson.actorIdentityId,
-          actorEmployeeId: actorCtxJson.actorEmployeeId,
-          actingRole: actorCtxJson.actingRole,
-          createdAt: now,
-        });
-      }
-    }
-
-    if (status === 'rejected' && isTwoStageDispatch && req.status === 'executed') {
-      for (const it of req.items || []) {
-        const qty = Number(it.executedQty ?? it.approvedQty ?? it.requestedQty ?? 0);
-        const prod = db.products.find((p) => p.id === it.productId);
-        if (!prod || qty <= 0) continue;
-        const unitName = String(it.unit || prod.baseUnit || 'قطعة');
-        const unitObj = (prod.units || []).find((u) => u.name === unitName);
-        const factor = unitObj ? Number(unitObj.conversionFactor || 1) : 1;
-        const baseQty = round3(qty * factor);
-        prod.stockPerWarehouse[req.sourceWarehouseId] = round3(Number(prod.stockPerWarehouse[req.sourceWarehouseId] || 0) + baseQty);
-        const mvId = generateServerId('SM');
-        db.stockMovements.unshift({
-          id: mvId,
-          movementNumber: mvId,
-          date: dateStr,
-          type: 'transfer_in',
-          productId: prod.id,
-          productName: prod.name,
-          warehouseId: req.sourceWarehouseId,
-          warehouseName: req.sourceWarehouseName,
-          quantity: baseQty,
-          unit: unitName,
-          unitFactor: factor,
-          unitCost: prod.purchasePrice,
-          relatedDocType: 'rep_item_transfer',
-          referenceId: req.id,
-          referenceNumber: req.requestNumber,
-          notes: `رد عهدة مرفوضة للمندوب ${req.representativeName}`,
-          createdByUserId: actor.id,
-          createdBy: actor.fullName,
-          actorIdentityId: actorCtxJson.actorIdentityId,
-          actorEmployeeId: actorCtxJson.actorEmployeeId,
-          actingRole: actorCtxJson.actingRole,
-          createdAt: now,
-        });
-      }
-    }
-
-    if (status === 'received' && isTwoStageDispatch) {
-      if (req.status === 'received') {
-        throw new AppError(409, 'تم تأكيد استلام هذه العهدة مسبقاً', 'ALREADY_RECEIVED');
-      }
-      for (const it of req.items || []) {
-        const qty = Number(it.executedQty ?? it.approvedQty ?? it.requestedQty ?? 0);
-        const prod = db.products.find((p) => p.id === it.productId);
-        if (!prod || qty <= 0) continue;
-        const unitName = String(it.unit || prod.baseUnit || 'قطعة');
-        const unitObj = (prod.units || []).find((u) => u.name === unitName);
-        const factor = unitObj ? Number(unitObj.conversionFactor || 1) : 1;
-        const baseQty = round3(qty * factor);
-        prod.stockPerWarehouse[req.targetWarehouseId] = round3(Number(prod.stockPerWarehouse[req.targetWarehouseId] || 0) + baseQty);
-        const mvId = generateServerId('SM');
-        db.stockMovements.unshift({
-          id: mvId,
-          movementNumber: mvId,
-          date: dateStr,
-          type: 'transfer_in',
-          productId: prod.id,
-          productName: prod.name,
-          warehouseId: req.targetWarehouseId,
-          warehouseName: req.targetWarehouseName,
-          targetWarehouseId: req.sourceWarehouseId,
-          targetWarehouseName: req.sourceWarehouseName,
-          quantity: baseQty,
-          unit: unitName,
-          unitFactor: factor,
-          unitCost: prod.purchasePrice,
-          relatedDocType: 'rep_item_transfer',
-          referenceId: req.id,
-          referenceNumber: req.requestNumber,
-          notes: `تأكيد استلام عهدة المندوب ${req.representativeName}`,
-          createdByUserId: actor.id,
-          createdBy: actor.fullName,
-          actorIdentityId: actorCtxJson.actorIdentityId,
-          actorEmployeeId: actorCtxJson.actorEmployeeId,
-          actingRole: actorCtxJson.actingRole,
-          createdAt: now,
-        });
-      }
-    }
-
-    req.status = status;
-    if (notes) req.notes = notes;
-    if (status === 'received') {
-      req.receivedBy = actor.fullName;
-      req.receivedAt = now;
-      req.confirmedByUserId = actor.id;
-      if (notes) req.confirmationNotes = String(notes);
-    } else {
-      req.reviewedBy = actor.fullName;
-      req.reviewedAt = now;
-      if (status === 'executed') {
-        req.executedAt = now;
-        req.sentBy = actor.fullName;
-        req.sentAt = now;
-        req.durationMs = Math.max(0, new Date(now).getTime() - new Date(req.createdAt || now).getTime());
-        if (isTwoStageDispatch) {
-          req.dispatchedBy = actor.fullName;
-          req.dispatchedAt = now;
-        }
-      }
-      if (approvedItems) req.items = approvedItems;
-    }
-    const resPayload = { ok: true, requestId, status };
-    saveJsonIdempotency(scopedIdem, resPayload);
-    return { deduplicated: false, ...resPayload };
-  });
+  const out = await withJsonTransaction((db) =>
+    applyRepItemTransferStatusJsonTx(
+      db,
+      requestId,
+      { status, approvedItems, notes },
+      actor,
+      { scopedIdem, isRepActor, repActorProfile, now, dateStr }
+    )
+  );
   if (!out.deduplicated) {
     await recordAuditLog({
       userId: actor.id,
@@ -5170,21 +5520,87 @@ export async function updateCashbox(id, updates, actor) {
   if (actor?.role === 'representative' || actor?.role === 'customer') {
     throw new AppError(403, 'العمليات الإدارية للخزائن غير متاحة للمندوبين', 'FORBIDDEN_REP_CASHBOX_OP');
   }
+  const cleanId = String(id || '').trim();
+  if (!cleanId) {
+    throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
+  }
+  const patch = updates && typeof updates === 'object' ? updates : {};
+  let nextName = undefined;
+  if (patch.name !== undefined) {
+    nextName = String(patch.name || '').trim();
+    if (!nextName) {
+      throw new AppError(400, 'اسم الخزينة أو الحساب مطلوب', 'INVALID_CASHBOX_NAME');
+    }
+  }
+  let nextType = undefined;
+  if (patch.type !== undefined) {
+    nextType = String(patch.type || '').trim();
+    if (nextType !== 'cashbox' && nextType !== 'bank') {
+      throw new AppError(400, 'نوع الخزينة غير صالح', 'INVALID_CASHBOX_TYPE');
+    }
+  }
+  const hasIsDefault = patch.isDefault !== undefined;
+  const nextIsDefault = hasIsDefault ? Boolean(patch.isDefault) : undefined;
+
+  let updatedCashbox = null;
   if (await isPgMode()) {
-    await withTransaction(async (client) => {
-      if (updates.isDefault) await client.query('UPDATE cashboxes SET is_default = FALSE WHERE id <> $1', [id]);
+    updatedCashbox = await withTransaction(async (client) => {
+      const existingRes = await client.query('SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE', [cleanId]);
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
+      }
+      if (nextIsDefault === true) {
+        await client.query('UPDATE cashboxes SET is_default = FALSE WHERE id <> $1', [cleanId]);
+      }
+      const resolvedName = nextName !== undefined ? nextName : existing.name;
+      const resolvedType = nextType !== undefined ? nextType : existing.type;
+      const resolvedDefault = hasIsDefault ? nextIsDefault : Boolean(existing.is_default);
       await client.query(
-        `UPDATE cashboxes SET name = COALESCE($1, name), type = COALESCE($2, type), is_default = COALESCE($3, is_default) WHERE id = $4`,
-        [updates.name ?? null, updates.type ?? null, updates.isDefault ?? null, id]
+        `UPDATE cashboxes SET name = $1, type = $2, is_default = $3 WHERE id = $4`,
+        [resolvedName, resolvedType, resolvedDefault, cleanId]
       );
+      return {
+        id: cleanId,
+        name: resolvedName,
+        type: resolvedType,
+        openingBalance: Number(existing.opening_balance || 0),
+        currentBalance: Number(existing.current_balance || 0),
+        isDefault: resolvedDefault,
+      };
     });
   } else {
-    await withJsonTransaction((db) => {
-      if (updates.isDefault) db.cashboxes.forEach((c) => { c.isDefault = false; });
-      db.cashboxes = db.cashboxes.map((c) => (c.id === id ? { ...c, ...updates, id, currentBalance: c.currentBalance } : c));
+    updatedCashbox = await withJsonTransaction((db) => {
+      const cb = (db.cashboxes || []).find((c) => c.id === cleanId);
+      if (!cb) {
+        throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
+      }
+      if (nextIsDefault === true) {
+        db.cashboxes.forEach((c) => {
+          c.isDefault = false;
+        });
+      }
+      if (nextName !== undefined) cb.name = nextName;
+      if (nextType !== undefined) cb.type = nextType;
+      if (hasIsDefault) cb.isDefault = nextIsDefault;
+      return {
+        id: cb.id,
+        name: cb.name,
+        type: cb.type,
+        openingBalance: Number(cb.openingBalance || 0),
+        currentBalance: Number(cb.currentBalance || 0),
+        isDefault: Boolean(cb.isDefault),
+      };
     });
   }
-  return { ok: true };
+  await recordAuditLog({
+    userId: actor.id,
+    userName: actor.fullName,
+    action: `تعديل بيانات الخزينة/الحساب (${updatedCashbox.name})`,
+    module: 'المالية',
+    recordId: cleanId,
+  });
+  return { ok: true, cashbox: updatedCashbox };
 }
 
 export async function transferCashbox({ fromId, toId, amount, notes = '' }, actor) {
@@ -5373,20 +5789,102 @@ export async function addCheque(payload, actor) {
   if (actor?.role === 'representative' || actor?.role === 'customer') {
     throw new AppError(403, 'العمليات الإدارية للشيكات والخزائن غير متاحة للمندوبين', 'FORBIDDEN_REP_CASHBOX_OP');
   }
+  const chequeNumber = String(payload?.chequeNumber || '').trim();
+  if (!chequeNumber) {
+    throw new AppError(400, 'رقم الشيك مطلوب', 'INVALID_CHEQUE_NUMBER');
+  }
+  const type = String(payload?.type || '').trim();
+  if (type !== 'incoming' && type !== 'outgoing') {
+    throw new AppError(400, 'نوع الشيك غير صالح (incoming أو outgoing)', 'INVALID_CHEQUE_TYPE');
+  }
+  const amt = round2(payload?.amount);
+  if (!Number.isFinite(amt) || amt <= 0) {
+    throw new AppError(400, 'مبلغ الشيك يجب أن يكون أكبر من صفر', 'INVALID_AMOUNT');
+  }
+  const bankName = String(payload?.bankName || '').trim();
+  if (!bankName) {
+    throw new AppError(400, 'اسم البنك مطلوب', 'INVALID_BANK_NAME');
+  }
+  const partyName = String(payload?.partyName || '').trim();
+  if (!partyName) {
+    throw new AppError(400, 'اسم الطرف (العميل أو المورد) مطلوب', 'INVALID_CHEQUE_PARTY');
+  }
+  const issueDate = String(payload?.issueDate || todayIso()).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(issueDate) || Number.isNaN(new Date(`${issueDate}T00:00:00Z`).getTime())) {
+    throw new AppError(400, 'تاريخ إصدار الشيك غير صالح', 'INVALID_ISSUE_DATE');
+  }
+  const dueDate = String(payload?.dueDate || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || Number.isNaN(new Date(`${dueDate}T00:00:00Z`).getTime())) {
+    throw new AppError(400, 'تاريخ استحقاق الشيك مطلوب وبصيغة صحيحة (YYYY-MM-DD)', 'INVALID_DUE_DATE');
+  }
+  const allowedStatuses = new Set(['new', 'pending', 'collected', 'rejected', 'returned']);
+  const status = payload?.status !== undefined && payload?.status !== null && String(payload.status).trim() !== ''
+    ? String(payload.status).trim()
+    : 'pending';
+  if (!allowedStatuses.has(status)) {
+    throw new AppError(400, 'حالة الشيك غير صالحة', 'INVALID_CHEQUE_STATUS');
+  }
+
+  const partyType = type === 'incoming' ? 'customer' : 'supplier';
+  const partyId = String(payload?.partyId || '').trim();
+  const cashboxId = payload?.cashboxId ? String(payload.cashboxId).trim() : undefined;
+  const notes = String(payload?.notes || '').trim();
   const id = generateServerId('CHQ');
   const now = nowIso();
+
+  const normalizedCheque = {
+    id,
+    chequeNumber,
+    type,
+    bankName,
+    amount: amt,
+    issueDate,
+    dueDate,
+    partyType,
+    partyId: partyId || undefined,
+    partyName,
+    status,
+    ...(cashboxId ? { cashboxId } : {}),
+    notes,
+    createdBy: actor.fullName,
+    createdAt: now,
+  };
+
   if (await isPgMode()) {
-    await getPool().query(
-      `INSERT INTO cheques (id, cheque_number, type, bank_name, amount, issue_date, due_date, party_type, party_id, party_name, status, cashbox_id, notes, created_by, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-      [id, payload.chequeNumber, payload.type, payload.bankName, round2(payload.amount), payload.issueDate, payload.dueDate, payload.type === 'incoming' ? 'customer' : 'supplier', payload.partyId || '', payload.partyName, payload.status || 'new', payload.cashboxId || null, payload.notes || '', actor.fullName, now]
-    );
+    await withTransaction(async (client) => {
+      if (cashboxId) {
+        const cbRes = await client.query('SELECT id FROM cashboxes WHERE id = $1 LIMIT 1', [cashboxId]);
+        if (!cbRes.rows[0]) {
+          throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
+        }
+      }
+      await client.query(
+        `INSERT INTO cheques (id, cheque_number, type, bank_name, amount, issue_date, due_date, party_type, party_id, party_name, status, cashbox_id, notes, created_by, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+        [id, chequeNumber, type, bankName, amt, issueDate, dueDate, partyType, partyId, partyName, status, cashboxId || null, notes, actor.fullName, now]
+      );
+    });
   } else {
     await withJsonTransaction((db) => {
-      db.cheques.unshift({ ...payload, id, createdAt: now });
+      if (cashboxId) {
+        const cb = (db.cashboxes || []).find((c) => c.id === cashboxId);
+        if (!cb) {
+          throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
+        }
+      }
+      if (!Array.isArray(db.cheques)) db.cheques = [];
+      db.cheques.unshift({ ...normalizedCheque });
     });
   }
-  return { ...payload, id, createdAt: now };
+
+  await recordAuditLog({
+    userId: actor.id,
+    userName: actor.fullName,
+    action: `تسجيل شيك رقم (${chequeNumber}) بقيمة (${amt})`,
+    module: 'الشيكات',
+    recordId: id,
+  });
+  return normalizedCheque;
 }
 
 export async function updateChequeStatus(id, { status, cashboxId }, actor) {
@@ -6179,7 +6677,38 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
         : 'مصروفات تشغيل')
   ).trim();
   const recipientOrPayer = String(payload.recipientOrPayer || '').trim();
-  const cleanIdem = idempotencyKey ? String(idempotencyKey).trim() : null;
+  const cleanIdem = String(idempotencyKey || payload?.idempotencyKey || '').trim();
+  const endpoint = 'POST /api/admin/cash-operations';
+  const scopedIdem = buildScopedIdemKey(endpoint, actor, cleanIdem);
+  const requestFingerprint = JSON.stringify({
+    type: opType,
+    cashboxId,
+    targetCashboxId: opType === 'cashbox_transfer' ? targetCashboxId : '',
+    amount: amt,
+    date: dateStr,
+  });
+  const requestMeta = { category, notes, recipientOrPayer };
+  const hasPayloadConflict = (existingDup) => {
+    if (!existingDup) return false;
+    if (existingDup.requestFingerprint && existingDup.requestFingerprint !== requestFingerprint) {
+      return true;
+    }
+    const prevMeta = existingDup.requestMeta || {};
+    if (payload.category !== undefined && prevMeta.category !== undefined && String(payload.category || '').trim() !== prevMeta.category) {
+      return true;
+    }
+    if (payload.notes !== undefined && prevMeta.notes !== undefined && String(payload.notes || '').trim() !== prevMeta.notes) {
+      return true;
+    }
+    if (
+      payload.recipientOrPayer !== undefined &&
+      prevMeta.recipientOrPayer !== undefined &&
+      String(payload.recipientOrPayer || '').trim() !== prevMeta.recipientOrPayer
+    ) {
+      return true;
+    }
+    return false;
+  };
   const now = nowIso();
   const ftId = generateServerId('FT');
 
@@ -6195,11 +6724,20 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
 
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
-      if (cleanIdem) {
-        const dup = await client.query('SELECT response_json FROM idempotency_keys WHERE key_id = $1 LIMIT 1', [cleanIdem]);
-        if (dup.rows[0]) {
-          return { deduplicated: true, ...dup.rows[0].response_json };
+      const existingDup = await findPgIdempotency(client, scopedIdem);
+      if (existingDup) {
+        if (hasPayloadConflict(existingDup)) {
+          throw new AppError(
+            409,
+            'تم استخدام مفتاح عدم التكرار مسبقًا لعملية نقدية ببيانات مختلفة',
+            'IDEMPOTENCY_KEY_CONFLICT'
+          );
         }
+        return {
+          deduplicated: true,
+          transaction: existingDup.transaction,
+          expenseIncomeRecord: existingDup.expenseIncomeRecord ?? null,
+        };
       }
 
       const cbRes = await client.query('SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE', [cashboxId]);
@@ -6302,11 +6840,13 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
       };
       const payloadOut = { deduplicated: false, transaction, expenseIncomeRecord };
 
-      if (cleanIdem) {
-        await client.query(
-          `INSERT INTO idempotency_keys (key_id, user_id, endpoint, response_json) VALUES ($1,$2,'POST /api/admin/cash-operations',$3) ON CONFLICT (key_id) DO NOTHING`,
-          [cleanIdem, actor.id, JSON.stringify({ transaction, expenseIncomeRecord })]
-        );
+      if (scopedIdem) {
+        await savePgIdempotency(client, scopedIdem, actor, endpoint, {
+          requestFingerprint,
+          requestMeta,
+          transaction,
+          expenseIncomeRecord,
+        });
       }
       return payloadOut;
     });
@@ -6326,11 +6866,20 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
 
   // JSON Ledger mode
   const out = await withJsonTransaction((db) => {
-    if (cleanIdem) {
-      const idemMap = readJsonIdempotency();
-      if (idemMap[cleanIdem]) {
-        return { deduplicated: true, ...idemMap[cleanIdem] };
+    const existingDup = findJsonIdempotency(scopedIdem);
+    if (existingDup) {
+      if (hasPayloadConflict(existingDup)) {
+        throw new AppError(
+          409,
+          'تم استخدام مفتاح عدم التكرار مسبقًا لعملية نقدية ببيانات مختلفة',
+          'IDEMPOTENCY_KEY_CONFLICT'
+        );
       }
+      return {
+        deduplicated: true,
+        transaction: existingDup.transaction,
+        expenseIncomeRecord: existingDup.expenseIncomeRecord ?? null,
+      };
     }
 
     const cb = db.cashboxes.find((c) => c.id === cashboxId);
@@ -6410,10 +6959,8 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
     };
     db.financialTransactions.unshift(transaction);
 
-    if (cleanIdem) {
-      const idemMap = readJsonIdempotency();
-      idemMap[cleanIdem] = { transaction, expenseIncomeRecord };
-      writeJsonIdempotency(idemMap);
+    if (scopedIdem) {
+      saveJsonIdempotency(scopedIdem, { requestFingerprint, requestMeta, transaction, expenseIncomeRecord });
     }
     return { deduplicated: false, transaction, expenseIncomeRecord };
   });
