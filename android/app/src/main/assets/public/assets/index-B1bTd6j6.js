@@ -7,12 +7,14 @@ var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod, mod.exports), cb = null), mod.exports);
 var __copyProps = (to, from, except, desc) => {
-	if (from && typeof from === "object" || typeof from === "function") for (var keys = __getOwnPropNames(from), i = 0, n = keys.length, key; i < n; i++) {
-		key = keys[i];
-		if (!__hasOwnProp.call(to, key) && key !== except) __defProp(to, key, {
-			get: ((k) => from[k]).bind(null, key),
-			enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable
-		});
+	if (from && typeof from === "object" || typeof from === "function") {
+		for (let key of __getOwnPropNames(from)) if (!__hasOwnProp.call(to, key) && key !== except) {
+			desc = __getOwnPropDesc(from, key);
+			__defProp(to, key, {
+				get: desc && desc.get && !desc.configurable ? desc.get : () => from[key],
+				enumerable: !desc || desc.enumerable
+			});
+		}
 	}
 	return to;
 };
@@ -271,7 +273,7 @@ var require_scheduler_production = /* @__PURE__ */ __commonJSMin(((exports) => {
 				timeout = 250;
 				break;
 			case 5:
-				timeout = 1073741823;
+				timeout = 0x3fffffff;
 				break;
 			case 4:
 				timeout = 1e4;
@@ -470,7 +472,7 @@ var require_react_production = /* @__PURE__ */ __commonJSMin(((exports) => {
 	}
 	function lazyInitializer(payload) {
 		if (-1 === payload._status) {
-			var ctor = payload._result, thenable = ctor();
+			var thenable = (0, payload._result)();
 			thenable.then(function(moduleObject) {
 				if (0 === payload._status || -1 === payload._status) payload._status = 1, payload._result = moduleObject, void 0 === thenable.status && (thenable.status = "fulfilled", thenable.value = moduleObject);
 			}, function(error) {
@@ -1375,10 +1377,10 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 			case 16777216:
 			case 33554432: return lanes & 62914560;
 			case 67108864: return 67108864;
-			case 134217728: return 134217728;
+			case 0x8000000: return 0x8000000;
 			case 268435456: return 268435456;
 			case 536870912: return 536870912;
-			case 1073741824: return 0;
+			case 0x40000000: return 0;
 			default: return lanes;
 		}
 	}
@@ -1387,7 +1389,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 		if (0 === pendingLanes) return 0;
 		var nextLanes = 0, suspendedLanes = root.suspendedLanes, pingedLanes = root.pingedLanes;
 		root = root.warmLanes;
-		var nonIdlePendingLanes = pendingLanes & 134217727;
+		var nonIdlePendingLanes = pendingLanes & 0x7ffffff;
 		0 !== nonIdlePendingLanes ? (pendingLanes = nonIdlePendingLanes & ~suspendedLanes, 0 !== pendingLanes ? nextLanes = getHighestPriorityLanes(pendingLanes) : (pingedLanes &= nonIdlePendingLanes, 0 !== pingedLanes ? nextLanes = getHighestPriorityLanes(pingedLanes) : rootHasPendingCommit || (rootHasPendingCommit = nonIdlePendingLanes & ~root, 0 !== rootHasPendingCommit && (nextLanes = getHighestPriorityLanes(rootHasPendingCommit))))) : (nonIdlePendingLanes = pendingLanes & ~suspendedLanes, 0 !== nonIdlePendingLanes ? nextLanes = getHighestPriorityLanes(nonIdlePendingLanes) : 0 !== pingedLanes ? nextLanes = getHighestPriorityLanes(pingedLanes) : rootHasPendingCommit || (rootHasPendingCommit = pendingLanes & ~root, 0 !== rootHasPendingCommit && (nextLanes = getHighestPriorityLanes(rootHasPendingCommit))));
 		return 0 === nextLanes ? 0 : 0 !== wipLanes && wipLanes !== nextLanes && 0 === (wipLanes & suspendedLanes) && (suspendedLanes = nextLanes & -nextLanes, rootHasPendingCommit = wipLanes & -wipLanes, suspendedLanes >= rootHasPendingCommit || 32 === suspendedLanes && 0 !== (rootHasPendingCommit & 4194048)) ? wipLanes : nextLanes;
 	}
@@ -1433,10 +1435,10 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 			case 16777216:
 			case 33554432: return -1;
 			case 67108864:
-			case 134217728:
+			case 0x8000000:
 			case 268435456:
 			case 536870912:
-			case 1073741824: return -1;
+			case 0x40000000: return -1;
 			default: return -1;
 		}
 	}
@@ -1484,7 +1486,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 		root.suspendedLanes &= ~spawnedLane;
 		var spawnedLaneIndex = 31 - clz32(spawnedLane);
 		root.entangledLanes |= spawnedLane;
-		root.entanglements[spawnedLaneIndex] = root.entanglements[spawnedLaneIndex] | 1073741824 | entangledLanes & 261930;
+		root.entanglements[spawnedLaneIndex] = root.entanglements[spawnedLaneIndex] | 0x40000000 | entangledLanes & 261930;
 	}
 	function markRootEntangled(root, entangledLanes) {
 		var rootEntangledLanes = root.entangledLanes |= entangledLanes;
@@ -1531,7 +1533,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 				lane = 128;
 				break;
 			case 268435456:
-				lane = 134217728;
+				lane = 0x8000000;
 				break;
 			default: lane = 0;
 		}
@@ -1539,7 +1541,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 	}
 	function lanesToEventPriority(lanes) {
 		lanes &= -lanes;
-		return 2 < lanes ? 8 < lanes ? 0 !== (lanes & 134217727) ? 32 : 268435456 : 8 : 2;
+		return 2 < lanes ? 8 < lanes ? 0 !== (lanes & 0x7ffffff) ? 32 : 268435456 : 8 : 2;
 	}
 	function resolveUpdatePriority() {
 		var updatePriority = ReactDOMSharedInternals.p;
@@ -2667,7 +2669,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 	function createWorkInProgress(current, pendingProps) {
 		var workInProgress = current.alternate;
 		null === workInProgress ? (workInProgress = createFiberImplClass(current.tag, pendingProps, current.key, current.mode), workInProgress.elementType = current.elementType, workInProgress.type = current.type, workInProgress.stateNode = current.stateNode, workInProgress.alternate = current, current.alternate = workInProgress) : (workInProgress.pendingProps = pendingProps, workInProgress.type = current.type, workInProgress.flags = 0, workInProgress.subtreeFlags = 0, workInProgress.deletions = null);
-		workInProgress.flags = current.flags & 1206910976;
+		workInProgress.flags = current.flags & 0x47f00000;
 		workInProgress.childLanes = current.childLanes;
 		workInProgress.lanes = current.lanes;
 		workInProgress.child = current.child;
@@ -2686,7 +2688,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 		return workInProgress;
 	}
 	function resetWorkInProgress(workInProgress, renderLanes) {
-		workInProgress.flags &= 1206910978;
+		workInProgress.flags &= 0x47f00002;
 		var current = workInProgress.alternate;
 		null === current ? (workInProgress.childLanes = 0, workInProgress.lanes = renderLanes, workInProgress.child = null, workInProgress.subtreeFlags = 0, workInProgress.memoizedProps = null, workInProgress.memoizedState = null, workInProgress.updateQueue = null, workInProgress.dependencies = null, workInProgress.stateNode = null) : (workInProgress.childLanes = current.childLanes, workInProgress.lanes = current.lanes, workInProgress.child = current.child, workInProgress.subtreeFlags = 0, workInProgress.deletions = null, workInProgress.memoizedProps = current.memoizedProps, workInProgress.memoizedState = current.memoizedState, workInProgress.updateQueue = current.updateQueue, workInProgress.type = current.type, renderLanes = current.dependencies, workInProgress.dependencies = null === renderLanes ? null : {
 			lanes: renderLanes.lanes,
@@ -3258,8 +3260,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 	}
 	function resolveLazy(lazyType) {
 		try {
-			var init = lazyType._init;
-			return init(lazyType._payload);
+			return (0, lazyType._init)(lazyType._payload);
 		} catch (x) {
 			if (null !== x && "object" === typeof x && "function" === typeof x.then) throw suspendedThenable = x, SuspenseException;
 			throw x;
@@ -3319,11 +3320,11 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 			if (!shouldTrackSideEffects) return newFiber.flags |= 1048576, lastPlacedIndex;
 			newIndex = newFiber.alternate;
 			if (null !== newIndex) return newIndex = newIndex.index, newIndex < lastPlacedIndex ? (newFiber.flags |= 2, lastPlacedIndex) : newIndex;
-			newFiber.flags |= 134217730;
+			newFiber.flags |= 0x8000002;
 			return lastPlacedIndex;
 		}
 		function placeSingleChild(newFiber) {
-			shouldTrackSideEffects && null === newFiber.alternate && (newFiber.flags |= 134217730);
+			shouldTrackSideEffects && null === newFiber.alternate && (newFiber.flags |= 0x8000002);
 			return newFiber;
 		}
 		function updateTextNode(returnFiber, current, textContent, lanes) {
@@ -4438,7 +4439,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 		return prevState;
 	}
 	function mountDeferredValueImpl(hook, value, initialValue) {
-		if (void 0 === initialValue || 0 !== (renderLanes & 1073741824) && 0 === (workInProgressRootRenderLanes & 261930)) return hook.memoizedState = value;
+		if (void 0 === initialValue || 0 !== (renderLanes & 0x40000000) && 0 === (workInProgressRootRenderLanes & 261930)) return hook.memoizedState = value;
 		hook.memoizedState = initialValue;
 		hook = requestDeferredLane();
 		currentlyRenderingFiber.lanes |= hook;
@@ -4448,7 +4449,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 	function updateDeferredValueImpl(hook, prevValue, value, initialValue) {
 		if (objectIs(value, prevValue)) return value;
 		if (null !== currentTreeHiddenStackCursor.current) return hook = mountDeferredValueImpl(hook, value, initialValue), objectIs(hook, prevValue) || (didReceiveUpdate = !0), hook;
-		if (0 === (renderLanes & 106) || 0 !== (renderLanes & 1073741824) && 0 === (workInProgressRootRenderLanes & 261930)) return didReceiveUpdate = !0, hook.memoizedState = value;
+		if (0 === (renderLanes & 106) || 0 !== (renderLanes & 0x40000000) && 0 === (workInProgressRootRenderLanes & 261930)) return didReceiveUpdate = !0, hook.memoizedState = value;
 		hook = requestDeferredLane();
 		currentlyRenderingFiber.lanes |= hook;
 		workInProgressRootSkippedLanes |= hook;
@@ -4479,8 +4480,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 	function noop() {}
 	function startHostTransition(formFiber, pendingState, action, formData) {
 		if (5 !== formFiber.tag) throw Error(formatProdErrorMessage(476));
-		var queue = ensureFormComponentIsStateful(formFiber).queue;
-		startTransition(formFiber, queue, pendingState, sharedNotPendingObject, null === action ? noop : function() {
+		startTransition(formFiber, ensureFormComponentIsStateful(formFiber).queue, pendingState, sharedNotPendingObject, null === action ? noop : function() {
 			requestFormReset$1(formFiber);
 			return action(formData);
 		});
@@ -4935,8 +4935,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 	}
 	function logUncaughtError(root, errorInfo) {
 		try {
-			var onUncaughtError = root.onUncaughtError;
-			onUncaughtError(errorInfo.value, { componentStack: errorInfo.stack });
+			(0, root.onUncaughtError)(errorInfo.value, { componentStack: errorInfo.stack });
 		} catch (e$78) {
 			setTimeout(function() {
 				throw e$78;
@@ -4945,8 +4944,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 	}
 	function logCaughtError(root, boundary, errorInfo) {
 		try {
-			var onCaughtError = root.onCaughtError;
-			onCaughtError(errorInfo.value, {
+			(0, root.onCaughtError)(errorInfo.value, {
 				componentStack: errorInfo.stack,
 				errorBoundary: 1 === boundary.tag ? boundary.stateNode : null
 			});
@@ -5195,7 +5193,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 					renderDidSuspendDelayIfPossible();
 				}
 				workInProgress = retryActivityComponentWithoutHydrating(current, workInProgress, renderLanes);
-			} else current = prevState.treeContext, nextHydratableInstance = getNextHydratable(dehydrated.nextSibling), hydrationParentFiber = workInProgress, isHydrating = !0, hydrationErrors = null, rootOrSingletonContext = !1, null !== current && restoreSuspendedTreeContext(workInProgress, current), workInProgress = mountActivityChildren(workInProgress, nextProps), workInProgress.flags |= 134221824;
+			} else current = prevState.treeContext, nextHydratableInstance = getNextHydratable(dehydrated.nextSibling), hydrationParentFiber = workInProgress, isHydrating = !0, hydrationErrors = null, rootOrSingletonContext = !1, null !== current && restoreSuspendedTreeContext(workInProgress, current), workInProgress = mountActivityChildren(workInProgress, nextProps), workInProgress.flags |= 0x8001000;
 			return workInProgress;
 		}
 		current = createWorkInProgress(current.child, {
@@ -5367,7 +5365,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 		if (showFallback) return reuseSuspenseHandlerOnStack(), showFallback = nextProps.fallback, didSuspend = workInProgress.mode, prevState = current.child, dehydrated$96 = prevState.sibling, nextProps = createWorkInProgress(prevState, {
 			mode: "hidden",
 			children: nextProps.children
-		}), nextProps.subtreeFlags = prevState.subtreeFlags & 1206910976, null !== dehydrated$96 ? showFallback = createWorkInProgress(dehydrated$96, showFallback) : (showFallback = createFiberFromFragment(showFallback, didSuspend, renderLanes, null), showFallback.flags |= 2), showFallback.return = workInProgress, nextProps.return = workInProgress, nextProps.sibling = showFallback, workInProgress.child = nextProps, bailoutOffscreenComponent(null, nextProps), nextProps = workInProgress.child, showFallback = current.child.memoizedState, null === showFallback ? showFallback = mountSuspenseOffscreenState(renderLanes) : (didSuspend = showFallback.cachePool, null !== didSuspend ? (prevState = CacheContext._currentValue, didSuspend = didSuspend.parent !== prevState ? {
+		}), nextProps.subtreeFlags = prevState.subtreeFlags & 0x47f00000, null !== dehydrated$96 ? showFallback = createWorkInProgress(dehydrated$96, showFallback) : (showFallback = createFiberFromFragment(showFallback, didSuspend, renderLanes, null), showFallback.flags |= 2), showFallback.return = workInProgress, nextProps.return = workInProgress, nextProps.sibling = showFallback, workInProgress.child = nextProps, bailoutOffscreenComponent(null, nextProps), nextProps = workInProgress.child, showFallback = current.child.memoizedState, null === showFallback ? showFallback = mountSuspenseOffscreenState(renderLanes) : (didSuspend = showFallback.cachePool, null !== didSuspend ? (prevState = CacheContext._currentValue, didSuspend = didSuspend.parent !== prevState ? {
 			parent: prevState,
 			pool: prevState
 		} : didSuspend) : didSuspend = getSuspendedCache(), showFallback = {
@@ -5462,7 +5460,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 		rootOrSingletonContext = !1;
 		null !== current && restoreSuspendedTreeContext(workInProgress, current);
 		workInProgress = mountSuspensePrimaryChildren(workInProgress, nextProps.children);
-		workInProgress.flags |= 134221824;
+		workInProgress.flags |= 0x8001000;
 		return workInProgress;
 	}
 	function scheduleSuspenseWorkOnFiber(fiber, renderLanes, propagationRoot) {
@@ -5718,7 +5716,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 						hydrationErrors = null;
 						rootOrSingletonContext = !0;
 						renderLanes = mountChildFibers(workInProgress, null, props, renderLanes);
-						for (workInProgress.child = renderLanes; renderLanes;) renderLanes.flags = renderLanes.flags & -3 | 134221824, renderLanes = renderLanes.sibling;
+						for (workInProgress.child = renderLanes; renderLanes;) renderLanes.flags = renderLanes.flags & -3 | 0x8001000, renderLanes = renderLanes.sibling;
 					}
 					else {
 						resetHydrationState();
@@ -5820,7 +5818,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 	}
 	function bubbleProperties(completedWork) {
 		var didBailout = null !== completedWork.alternate && completedWork.alternate.child === completedWork.child, newChildLanes = 0, subtreeFlags = 0;
-		if (didBailout) for (var child$113 = completedWork.child; null !== child$113;) newChildLanes |= child$113.lanes | child$113.childLanes, subtreeFlags |= child$113.subtreeFlags & 1206910976, subtreeFlags |= child$113.flags & 1206910976, child$113.return = completedWork, child$113 = child$113.sibling;
+		if (didBailout) for (var child$113 = completedWork.child; null !== child$113;) newChildLanes |= child$113.lanes | child$113.childLanes, subtreeFlags |= child$113.subtreeFlags & 0x47f00000, subtreeFlags |= child$113.flags & 0x47f00000, child$113.return = completedWork, child$113 = child$113.sibling;
 		else for (child$113 = completedWork.child; null !== child$113;) newChildLanes |= child$113.lanes | child$113.childLanes, subtreeFlags |= child$113.subtreeFlags, subtreeFlags |= child$113.flags, child$113.return = completedWork, child$113 = child$113.sibling;
 		completedWork.subtreeFlags |= subtreeFlags;
 		completedWork.childLanes = newChildLanes;
@@ -7746,7 +7744,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 	var workInProgressRootDidIncludeRecursiveRenderUpdate = !1;
 	var globalMostRecentFallbackTime = 0;
 	var globalMostRecentTransitionTime = 0;
-	var workInProgressRootRenderTargetTime = Infinity;
+	var workInProgressRootRenderTargetTime = 1e400;
 	var workInProgressTransitions = null;
 	var legacyErrorBoundariesThatAlreadyFailed = null;
 	var pendingEffectsStatus = 0;
@@ -7988,7 +7986,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 	function renderDidSuspendDelayIfPossible() {
 		workInProgressRootExitStatus = 4;
 		workInProgressRootDidSkipSuspendedSiblings || (workInProgressRootRenderLanes & 4194048) !== workInProgressRootRenderLanes && null !== suspenseHandlerStackCursor.current || (workInProgressRootIsPrerendering = !0);
-		0 === (workInProgressRootSkippedLanes & 134217727) && 0 === (workInProgressRootInterleavedUpdatedLanes & 134217727) || null === workInProgressRoot || markRootSuspended(workInProgressRoot, workInProgressRootRenderLanes, workInProgressDeferredLane, !1);
+		0 === (workInProgressRootSkippedLanes & 0x7ffffff) && 0 === (workInProgressRootInterleavedUpdatedLanes & 0x7ffffff) || null === workInProgressRoot || markRootSuspended(workInProgressRoot, workInProgressRootRenderLanes, workInProgressDeferredLane, !1);
 	}
 	function renderRootSync(root, lanes, shouldYieldForPrerendering) {
 		var prevExecutionContext = executionContext;
@@ -8274,10 +8272,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 		shouldStartViewTransition ? pendingViewTransition = startViewTransition(suspendedState, root.containerInfo, pendingTransitionTypes, flushMutationEffects, flushLayoutEffects, flushAfterMutationEffects, flushSpawnedWork, flushPassiveEffects, reportViewTransitionError, null, null) : (flushMutationEffects(), flushLayoutEffects(), flushSpawnedWork());
 	}
 	function reportViewTransitionError(error) {
-		if (0 !== pendingEffectsStatus) {
-			var onRecoverableError = pendingEffectsRoot.onRecoverableError;
-			onRecoverableError(error, { componentStack: null });
-		}
+		if (0 !== pendingEffectsStatus) (0, pendingEffectsRoot.onRecoverableError)(error, { componentStack: null });
 	}
 	function flushAfterMutationEffects() {
 		3 === pendingEffectsStatus && (pendingEffectsStatus = 0, commitAfterMutationEffectsOnFiber(pendingFinishedWork, pendingEffectsRoot), pendingEffectsStatus = 4);
@@ -8539,7 +8534,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 							var suspendedLanes = root$190.suspendedLanes, pingedLanes = root$190.pingedLanes;
 							JSCompiler_inline_result = (1 << 31 - clz32(42 | syncTransitionLanes) + 1) - 1;
 							JSCompiler_inline_result &= pendingLanes & ~(suspendedLanes & ~pingedLanes);
-							JSCompiler_inline_result = JSCompiler_inline_result & 201326741 ? JSCompiler_inline_result & 201326741 | 1 : JSCompiler_inline_result ? JSCompiler_inline_result | 2 : 0;
+							JSCompiler_inline_result = JSCompiler_inline_result & 0xc000095 ? JSCompiler_inline_result & 0xc000095 | 1 : JSCompiler_inline_result ? JSCompiler_inline_result | 2 : 0;
 						}
 						0 !== JSCompiler_inline_result && (didPerformSomeWork = !0, performSyncWorkOnRoot(root$190, JSCompiler_inline_result));
 					} else JSCompiler_inline_result = workInProgressRootRenderLanes, JSCompiler_inline_result = getNextLanes(root$190, root$190 === workInProgressRoot ? JSCompiler_inline_result : 0, null !== root$190.cancelPendingCommit || -1 !== root$190.timeoutHandle), 0 === (JSCompiler_inline_result & 3) || checkIfRootIsPrerendering(root$190, JSCompiler_inline_result) || (didPerformSomeWork = !0, performSyncWorkOnRoot(root$190, JSCompiler_inline_result));
@@ -11371,8 +11366,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 	ReactDOMHydrationRoot.prototype.render = ReactDOMRoot.prototype.render = function(children) {
 		var root = this._internalRoot;
 		if (null === root) throw Error(formatProdErrorMessage(409));
-		var current = root.current;
-		updateContainerImpl(current, requestUpdateLane(), children, root, null, null);
+		updateContainerImpl(root.current, requestUpdateLane(), children, root, null, null);
 	};
 	ReactDOMHydrationRoot.prototype.unmount = ReactDOMRoot.prototype.unmount = function() {
 		var root = this._internalRoot;
@@ -11966,6 +11960,7 @@ var assetsURL = function(dep) {
 	return "/" + dep;
 };
 var seen = {};
+var failedCssLinks = {};
 var isCssPreloadUrl = function isCssPreloadUrl(url) {
 	return url.pathname.endsWith(".css");
 };
@@ -11979,7 +11974,7 @@ var preloadOnce = function preloadOnce(seen, href, preload) {
 	const preloadPromise = promise.then(() => {
 		seen[href] = void 0;
 	}, (err) => {
-		seen[href] = void 0;
+		delete seen[href];
 		throw err;
 	});
 	seen[href] = preloadPromise;
@@ -12025,20 +12020,26 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 						if (link.rel === "stylesheet") preloadedHrefs.styles.add(link.href);
 					}
 				}
-				if ((isCss ? preloadedHrefs.styles : preloadedHrefs.all).has(dep.href)) return;
+				const preloadedHrefSet = isCss ? preloadedHrefs.styles : preloadedHrefs.all;
+				const failedCssLink = isCss ? failedCssLinks[dep.href] : void 0;
+				if (!failedCssLink && preloadedHrefSet.has(dep.href)) return;
 				const link = document.createElement("link");
 				link.rel = isCss ? "stylesheet" : scriptRel;
 				if (!isCss) link.as = "script";
 				link.crossOrigin = "";
 				link.href = dep.href;
 				if (cspNonce) link.setAttribute("nonce", cspNonce);
-				document.head.appendChild(link);
+				if (failedCssLink) delete failedCssLinks[dep.href];
+				if (failedCssLink?.isConnected) failedCssLink.replaceWith(link);
+				else document.head.appendChild(link);
 				if (isCss) return new Promise((res, rej) => {
 					const handleSettle = (e) => {
 						link.removeEventListener("load", handleSettle);
 						link.removeEventListener("error", handleSettle);
-						if (e.type === "error") rej(/* @__PURE__ */ new Error(`Unable to preload CSS for ${dep}`));
-						else res(e);
+						if (e.type === "error") {
+							failedCssLinks[dep.href] = link;
+							rej(/* @__PURE__ */ new Error(`Unable to preload CSS for ${dep}`));
+						} else res(e);
 					};
 					link.addEventListener("load", handleSettle);
 					link.addEventListener("error", handleSettle);
@@ -12061,7 +12062,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 	});
 };
 // node_modules/@capacitor/preferences/dist/esm/index.js
-var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-D4s8dTcs.js").then((m) => new m.PreferencesWeb()), []) });
+var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-an5C97-n.js").then((m) => new m.PreferencesWeb()), []) });
 // node_modules/@capacitor/synapse/dist/synapse.mjs
 function s(t) {
 	t.CapacitorUtils.Synapse = new Proxy({}, { get(e, n) {
@@ -12096,7 +12097,7 @@ function f(t = !1) {
 	typeof window > "u" || (window.CapacitorUtils = window.CapacitorUtils || {}, window.Capacitor !== void 0 && !t ? s(window) : window.cordova !== void 0 && u(window));
 }
 // node_modules/@capacitor/geolocation/dist/esm/index.js
-var Geolocation = registerPlugin("Geolocation", { web: () => __vitePreload(() => import("./web-BhdSJVHq.js").then((m) => new m.GeolocationWeb()), []) });
+var Geolocation = registerPlugin("Geolocation", { web: () => __vitePreload(() => import("./web-CLJJ1SJ0.js").then((m) => new m.GeolocationWeb()), []) });
 f();
 // node_modules/@capacitor/filesystem/dist/esm/definitions.js
 var Directory;
@@ -12213,10 +12214,10 @@ var Encoding;
 	Encoding["UTF16"] = "utf16";
 })(Encoding || (Encoding = {}));
 // node_modules/@capacitor/filesystem/dist/esm/index.js
-var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-DqIMMpdp.js").then((m) => new m.FilesystemWeb()), []) });
+var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-Cj_RD_-K.js").then((m) => new m.FilesystemWeb()), []) });
 f();
 // node_modules/@capacitor/share/dist/esm/index.js
-var Share = registerPlugin("Share", { web: () => __vitePreload(() => import("./web-2hccHGd9.js").then((m) => new m.ShareWeb()), []) });
+var Share = registerPlugin("Share", { web: () => __vitePreload(() => import("./web-BhlG3szz.js").then((m) => new m.ShareWeb()), []) });
 // node_modules/@capacitor/local-notifications/dist/esm/definitions.js
 /**
 * Day of the week. Used for scheduling notifications on a particular weekday.
@@ -12231,11 +12232,11 @@ var Weekday;
 	Weekday[Weekday["Friday"] = 6] = "Friday";
 	Weekday[Weekday["Saturday"] = 7] = "Saturday";
 })(Weekday || (Weekday = {}));
-registerPlugin("LocalNotifications", { web: () => __vitePreload(() => import("./web-D22V-2qf.js").then((m) => new m.LocalNotificationsWeb()), []) });
+registerPlugin("LocalNotifications", { web: () => __vitePreload(() => import("./web-DoWjhivl.js").then((m) => new m.LocalNotificationsWeb()), []) });
 // node_modules/@capacitor/network/dist/esm/index.js
-var Network = registerPlugin("Network", { web: () => __vitePreload(() => import("./web-Bbphaj0i.js").then((m) => new m.NetworkWeb()), []) });
+var Network = registerPlugin("Network", { web: () => __vitePreload(() => import("./web-CSzW0vPP.js").then((m) => new m.NetworkWeb()), []) });
 // node_modules/@capacitor/app/dist/esm/index.js
-var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-DZ1EmmbI.js").then((m) => new m.AppWeb()), []) });
+var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-BtsAIMc9.js").then((m) => new m.AppWeb()), []) });
 // src/i18n/dictionary.ts
 var AR_TO_EN_MAP = {
 	"أولاد سليم": "AWLAD SELIM",
@@ -14834,6 +14835,99 @@ async function toggleCustomerFavoriteApi(productId) {
 		body: { productId }
 	});
 }
+async function fetchPublishedMarketingApi() {
+	return apiRequest("/api/marketing/published");
+}
+async function fetchAdminMarketingApi() {
+	return apiRequest("/api/marketing/admin");
+}
+async function uploadMarketingMediaApi(payload) {
+	return apiRequest("/api/marketing/media/upload", {
+		method: "POST",
+		body: payload
+	});
+}
+async function publishMarketingCatalogApi() {
+	return apiRequest("/api/marketing/publish", {
+		method: "POST",
+		body: {}
+	});
+}
+async function createMarketingCollectionApi(payload) {
+	return apiRequest("/api/marketing/collections", {
+		method: "POST",
+		body: payload
+	});
+}
+async function updateMarketingCollectionApi(id, payload) {
+	return apiRequest(`/api/marketing/collections/${encodeURIComponent(id)}`, {
+		method: "PUT",
+		body: payload
+	});
+}
+async function reorderMarketingCollectionsApi(items) {
+	return apiRequest("/api/marketing/collections/reorder", {
+		method: "PUT",
+		body: { items }
+	});
+}
+async function setMarketingCollectionProductsApi(collectionId, productIds) {
+	return apiRequest(`/api/marketing/collections/${encodeURIComponent(collectionId)}/products`, {
+		method: "PUT",
+		body: { productIds }
+	});
+}
+async function assignProductsToCollectionsApi(payload) {
+	return apiRequest("/api/marketing/collections/assign-products", {
+		method: "POST",
+		body: payload
+	});
+}
+async function deleteMarketingCollectionApi(id, force = false) {
+	return apiRequest(`/api/marketing/collections/${encodeURIComponent(id)}${force ? "?force=true" : ""}`, { method: "DELETE" });
+}
+async function createMarketingOfferApi(payload) {
+	return apiRequest("/api/marketing/offers", {
+		method: "POST",
+		body: payload
+	});
+}
+async function updateMarketingOfferApi(id, payload) {
+	return apiRequest(`/api/marketing/offers/${encodeURIComponent(id)}`, {
+		method: "PUT",
+		body: payload
+	});
+}
+async function reorderMarketingOffersApi(items) {
+	return apiRequest("/api/marketing/offers/reorder", {
+		method: "PUT",
+		body: { items }
+	});
+}
+async function deleteMarketingOfferApi(id) {
+	return apiRequest(`/api/marketing/offers/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+async function createMarketingBannerApi(payload) {
+	return apiRequest("/api/marketing/banners", {
+		method: "POST",
+		body: payload
+	});
+}
+async function updateMarketingBannerApi(id, payload) {
+	return apiRequest(`/api/marketing/banners/${encodeURIComponent(id)}`, {
+		method: "PUT",
+		body: payload
+	});
+}
+async function reorderMarketingBannersApi(items) {
+	return apiRequest("/api/marketing/banners/reorder", {
+		method: "PUT",
+		body: { items }
+	});
+}
+async function deleteMarketingBannerApi(id) {
+	return apiRequest(`/api/marketing/banners/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
 async function fetchMapsClientConfigApi() {
 	return apiRequest("/api/maps/config", { skipAuth: true });
 }
@@ -15517,23 +15611,23 @@ var MAX_EXECUTION_TIME = 100;
 */
 var P_ORIG = [
 	608135816,
-	2242054355,
+	0x85a308d3,
 	320440878,
 	57701188,
-	2752067618,
+	0xa4093822,
 	698298832,
-	137296536,
-	3964562569,
-	1160258022,
+	0x82efa98,
+	0xec4e6c89,
+	0x452821e6,
 	953160567,
-	3193202383,
+	0xbe5466cf,
 	887688300,
-	3232508343,
-	3380367581,
-	1065670069,
-	3041331479,
-	2450970073,
-	2306472731
+	0xc0ac29b7,
+	0xc97c50dd,
+	0x3f84d5b5,
+	0xb5470917,
+	0x9216d5d9,
+	0x8979fb1b
 ];
 /**
 * @type {Array.<number>}
@@ -15541,1029 +15635,1029 @@ var P_ORIG = [
 * @inner
 */
 var S_ORIG = [
-	3509652390,
-	2564797868,
+	0xd1310ba6,
+	0x98dfb5ac,
 	805139163,
-	3491422135,
-	3101798381,
-	1780907670,
-	3128725573,
-	4046225305,
+	0xd01adfb7,
+	0xb8e1afed,
+	0x6a267e96,
+	0xba7c9045,
+	0xf12c7f99,
 	614570311,
-	3012652279,
-	134345442,
-	2240740374,
-	1667834072,
-	1901547113,
-	2757295779,
-	4103290238,
-	227898511,
-	1921955416,
-	1904987480,
-	2182433518,
-	2069144605,
-	3260701109,
-	2620446009,
+	0xb3916cf7,
+	0x801f2e2,
+	0x858efc16,
+	0x636920d8,
+	0x71574e69,
+	0xa458fea3,
+	0xf4933d7e,
+	0xd95748f,
+	0x728eb658,
+	0x718bcd58,
+	0x82154aee,
+	0x7b54a41d,
+	0xc25a59b5,
+	0x9c30d539,
 	720527379,
-	3318853667,
+	0xc5d1b023,
 	677414384,
-	3393288472,
-	3101374703,
-	2390351024,
-	1614419982,
-	1822297739,
-	2954791486,
-	3608508353,
-	3174124327,
-	2024746970,
-	1432378464,
-	3864339955,
-	2857741204,
-	1464375394,
-	1676153920,
-	1439316330,
+	0xca417918,
+	0xb8db38ef,
+	0x8e79dcb0,
+	0x603a180e,
+	0x6c9e0e8b,
+	0xb01e8a3e,
+	0xd71577c1,
+	0xbd314b27,
+	0x78af2fda,
+	0x55605c60,
+	0xe65525f3,
+	0xaa55ab94,
+	0x57489862,
+	0x63e81440,
+	0x55ca396a,
 	715854006,
-	3033291828,
+	0xb4cc5c34,
 	289532110,
-	2706671279,
-	2087905683,
-	3018724369,
-	1668267050,
+	0xa15486af,
+	0x7c72e993,
+	0xb3ee1411,
+	0x636fbc2a,
 	732546397,
-	1947742710,
-	3462151702,
-	2609353502,
-	2950085171,
-	1814351708,
-	2050118529,
+	0x741831f6,
+	0xce5c3e16,
+	0x9b87931e,
+	0xafd6ba33,
+	0x6c24cf5c,
+	0x7a325381,
 	680887927,
 	999245976,
-	1800124847,
-	3300911131,
-	1713906067,
-	1641548236,
-	4213287313,
-	1216130144,
-	1575780402,
-	4018429277,
-	3917837745,
-	3693486850,
-	3949271944,
+	0x6b4bb9af,
+	0xc4bfe81b,
+	0x66282193,
+	0x61d809cc,
+	0xfb21a991,
+	0x487cac60,
+	0x5dec8032,
+	0xef845d5d,
+	0xe98575b1,
+	0xdc262302,
+	0xeb651b88,
 	596196993,
-	3549867205,
-	258830323,
-	2213823033,
+	0xd396acc5,
+	0xf6d6ff3,
+	0x83f44239,
 	772490370,
-	2760122372,
-	1774776394,
-	2652871518,
+	0xa4842004,
+	0x69c8f04a,
+	0x9e1f9b5e,
 	566650946,
-	4142492826,
-	1728879713,
-	2882767088,
-	1783734482,
-	3629395816,
-	2517608232,
-	2874225571,
-	1861159788,
+	0xf6e96c9a,
+	0x670c9c61,
+	0xabd388f0,
+	0x6a51a0d2,
+	0xd8542f68,
+	0x960fa728,
+	0xab5133a3,
+	0x6eef0b6c,
 	326777828,
-	3124490320,
-	2130389656,
-	2716951837,
+	0xba3bf050,
+	0x7efb2a98,
+	0xa1f1651d,
 	967770486,
-	1724537150,
-	2185432712,
-	2364442137,
-	1164943284,
-	2105845187,
+	0x66ca593e,
+	0x82430e88,
+	0x8cee8619,
+	0x456f9fb4,
+	0x7d84a5c3,
 	998989502,
-	3765401048,
-	2244026483,
-	1075463327,
-	1455516326,
-	1322494562,
+	0xe06f75d8,
+	0x85c12073,
+	0x401a449f,
+	0x56c16aa6,
+	0x4ed3aa62,
 	910128902,
 	469688178,
-	1117454909,
+	0x429b023d,
 	936433444,
-	3490320968,
-	3675253459,
-	1240580251,
-	122909385,
-	2157517691,
+	0xd00a1248,
+	0xdb0fead3,
+	0x49f1c09b,
+	0x75372c9,
+	0x80991b7b,
 	634681816,
-	4142456567,
-	3825094682,
-	3061402683,
-	2540495037,
+	0xf6e8def7,
+	0xe3fe501a,
+	0xb6794c3b,
+	0x976ce0bd,
 	79693498,
-	3249098678,
-	1084186820,
-	1583128258,
+	0xc1a94fb6,
+	0x409f60c4,
+	0x5e5c9ec2,
 	426386531,
-	1761308591,
-	1047286709,
+	0x68fb6faf,
+	0x3e6c53b5,
 	322548459,
 	995290223,
-	1845252383,
-	2603652396,
-	3431023940,
-	2942221577,
-	3202600964,
-	3727903485,
-	1712269319,
+	0x6dfc511f,
+	0x9b30952c,
+	0xcc814544,
+	0xaf5ebd09,
+	0xbee3d004,
+	0xde334afd,
+	0x660f2807,
 	422464435,
-	3234572375,
-	1170764815,
-	3523960633,
-	3117677531,
-	1434042557,
+	0xc0cba857,
+	0x45c8740f,
+	0xd20b5f39,
+	0xb9d3fbdb,
+	0x5579c0bd,
 	442511882,
-	3600875718,
-	1076654713,
-	1738483198,
-	4213154764,
-	2393238008,
-	3677496056,
-	1014306527,
-	4251020053,
+	0xd6a100c6,
+	0x402c7279,
+	0x679f25fe,
+	0xfb1fa3cc,
+	0x8ea5e9f8,
+	0xdb3222f8,
+	0x3c7516df,
+	0xfd616b15,
 	793779912,
-	2902807211,
+	0xad0552ab,
 	842905082,
-	4246964064,
-	1395751752,
-	1040244610,
-	2656851899,
-	3396308128,
+	0xfd238760,
+	0x53317b48,
+	0x3e00df82,
+	0x9e5c57bb,
+	0xca6f8ca0,
 	445077038,
-	3742853595,
-	3577915638,
+	0xdf1769db,
+	0xd542a8f6,
 	679411651,
-	2892444358,
-	2354009459,
-	1767581616,
-	3150600392,
-	3791627101,
-	3102740896,
+	0xac6732c6,
+	0x8c4f5573,
+	0x695b27b0,
+	0xbbca58c8,
+	0xe1ffa35d,
+	0xb8f011a0,
 	284835224,
-	4246832056,
-	1258075500,
+	0xfd2183b8,
+	0x4afcb56c,
 	768725851,
-	2589189241,
-	3069724005,
-	3532540348,
-	1274779536,
-	3789419226,
-	2764799539,
-	1660621633,
-	3471099624,
-	4011903706,
+	0x9a53e479,
+	0xb6f84565,
+	0xd28e49bc,
+	0x4bfb9790,
+	0xe1ddf2da,
+	0xa4cb7e33,
+	0x62fb1341,
+	0xcee4c6e8,
+	0xef20cada,
 	913787905,
-	3497959166,
+	0xd07e9efe,
 	737222580,
-	2514213453,
-	2928710040,
-	3937242737,
-	1804850592,
-	3499020752,
-	2949064160,
-	2386320175,
-	2390070455,
-	2415321851,
-	4061277028,
-	2290661394,
-	2416832540,
-	1336762016,
-	1754252060,
-	3520065937,
-	3014181293,
+	0x95dbda4d,
+	0xae909198,
+	0xeaad8e71,
+	0x6b93d5a0,
+	0xd08ed1d0,
+	0xafc725e0,
+	0x8e3c5b2f,
+	0x8e7594b7,
+	0x8ff6e2fb,
+	0xf2122b64,
+	0x8888b812,
+	0x900df01c,
+	0x4fad5ea0,
+	0x688fc31c,
+	0xd1cff191,
+	0xb3a8c1ad,
 	791618072,
-	3188594551,
-	3933548030,
-	2332172193,
-	3852520463,
-	3043980520,
+	0xbe0e1777,
+	0xea752dfe,
+	0x8b021fa1,
+	0xe5a0cc0f,
+	0xb56f74e8,
 	413987798,
-	3465142937,
-	3030929376,
-	4245938359,
-	2093235073,
-	3534596313,
+	0xce89e299,
+	0xb4a84fe0,
+	0xfd13e0b7,
+	0x7cc43b81,
+	0xd2ada8d9,
 	375366246,
-	2157278981,
-	2479649556,
+	0x80957705,
+	0x93cc7314,
 	555357303,
-	3870105701,
-	2008414854,
-	3344188149,
-	4221384143,
-	3956125452,
-	2067696032,
-	3594591187,
-	2921233993,
+	0xe6ad2065,
+	0x77b5fa86,
+	0xc75442f5,
+	0xfb9d35cf,
+	0xebcdaf0c,
+	0x7b3e89a0,
+	0xd6411bd3,
+	0xae1e7e49,
 	2428461,
 	544322398,
 	577241275,
-	1471733935,
+	0x57b8e0af,
 	610547355,
-	4027169054,
-	1432588573,
-	1507829418,
-	2025931657,
-	3646575487,
+	0xf009b91e,
+	0x5563911d,
+	0x59dfa6aa,
+	0x78c14389,
+	0xd95a537f,
 	545086370,
 	48609733,
-	2200306550,
-	1653985193,
+	0x83260376,
+	0x6295cfa9,
 	298326376,
-	1316178497,
-	3007786442,
-	2064951626,
+	0x4e734a41,
+	0xb3472dca,
+	0x7b14a94a,
 	458293330,
-	2589141269,
-	3591329599,
-	3164325604,
+	0x9a532915,
+	0xd60f573f,
+	0xbc9bc6e4,
 	727753846,
-	2179363840,
-	146436021,
-	1461446943,
-	4069977195,
+	0x81e67400,
+	0x8ba6fb5,
+	0x571be91f,
+	0xf296ec6b,
 	705550613,
-	3059967265,
-	3887724982,
-	4281599278,
-	3313849956,
-	1404054877,
-	2845806497,
-	146425753,
-	1854211946,
-	1266315497,
-	3048417604,
-	3681880366,
-	3289982499,
+	0xb6636521,
+	0xe7b9f9b6,
+	0xff34052e,
+	0xc5855664,
+	0x53b02d5d,
+	0xa99f8fa1,
+	0x8ba4799,
+	0x6e85076a,
+	0x4b7a70e9,
+	0xb5b32944,
+	0xdb75092e,
+	0xc4192623,
 	290971e4,
-	1235738493,
-	2632868024,
-	2414719590,
-	3970600049,
-	1771706367,
-	1449415276,
-	3266420449,
+	0x49a7df7d,
+	0x9cee60b8,
+	0x8fedb266,
+	0xecaa8c71,
+	0x699a17ff,
+	0x5664526c,
+	0xc2b19ee1,
 	422970021,
-	1963543593,
-	2690192192,
-	3826793022,
-	1062508698,
-	1531092325,
-	1804592342,
-	2583117782,
-	2714934279,
-	4024971509,
-	1294809318,
-	4028980673,
-	1289560198,
-	2221992742,
-	1669523910,
+	0x75094c29,
+	0xa0591340,
+	0xe4183a3e,
+	0x3f54989a,
+	0x5b429d65,
+	0x6b8fe4d6,
+	0x99f73fd6,
+	0xa1d29c07,
+	0xefe830f5,
+	0x4d2d38e6,
+	0xf0255dc1,
+	0x4cdd2086,
+	0x8470eb26,
+	0x6382e9c6,
 	35572830,
-	157838143,
-	1052438473,
-	1016535060,
-	1802137761,
-	1753167236,
-	1386275462,
-	3080475397,
-	2857371447,
-	1040679964,
-	2145300060,
-	2390574316,
-	1461121720,
-	2956646967,
-	4031777805,
-	4028374788,
+	0x9686b3f,
+	0x3ebaefc9,
+	0x3c971814,
+	0x6b6a70a1,
+	0x687f3584,
+	0x52a0e286,
+	0xb79c5305,
+	0xaa500737,
+	0x3e07841c,
+	0x7fdeae5c,
+	0x8e7d44ec,
+	0x5716f2b8,
+	0xb03ada37,
+	0xf0500c0d,
+	0xf01c1f04,
 	33600511,
-	2920084762,
-	1018524850,
+	0xae0cf51a,
+	0x3cb574b2,
 	629373528,
-	3691585981,
-	3515945977,
-	2091462646,
-	2486323059,
+	0xdc0921bd,
+	0xd19113f9,
+	0x7ca92ff6,
+	0x94324773,
 	586499841,
 	988145025,
 	935516892,
-	3367335476,
-	2599673255,
-	2839830854,
-	265290510,
-	3972581182,
-	2759138881,
-	3795373465,
-	1005194799,
+	0xc8b57634,
+	0x9af3dda7,
+	0xa9446146,
+	0xfd0030e,
+	0xecc8c73e,
+	0xa4751e41,
+	0xe238cd99,
+	0x3bea0e2f,
 	847297441,
 	406762289,
-	1314163512,
-	1332590856,
-	1866599683,
-	4127851711,
+	0x4e548b38,
+	0x4f6db908,
+	0x6f420d03,
+	0xf60a04bf,
 	750260880,
 	613907577,
-	1450815602,
-	3165620655,
-	3734664991,
-	3650291728,
-	3012275730,
-	3704569646,
-	1427272223,
+	0x5679b072,
+	0xbcaf89af,
+	0xde9a771f,
+	0xd9930810,
+	0xb38bae12,
+	0xdccf3f2e,
+	0x5512721f,
 	778793252,
-	1343938022,
-	2676280711,
-	2052605720,
-	1946737175,
-	3164576444,
-	3914038668,
-	3967478842,
-	3682934266,
-	1661551462,
-	3294938066,
-	4011595847,
+	0x501adde6,
+	0x9f84cd87,
+	0x7a584718,
+	0x7408da17,
+	0xbc9f9abc,
+	0xe94b7d8c,
+	0xec7aec3a,
+	0xdb851dfa,
+	0x63094366,
+	0xc464c3d2,
+	0xef1c1847,
 	840292616,
-	3712170807,
+	0xdd433b37,
 	616741398,
 	312560963,
 	711312465,
-	1351876610,
+	0x50940002,
 	322626781,
-	1910503582,
+	0x71dff89e,
 	271666773,
-	2175563734,
-	1594956187,
+	0x81ac77d6,
+	0x5f11199b,
 	70604529,
-	3617834859,
-	1007753275,
-	1495573769,
-	4069517037,
-	2549218298,
-	2663038764,
+	0xd7a3c76b,
+	0x3c11183b,
+	0x5924a509,
+	0xf28fe6ed,
+	0x97f1fbfa,
+	0x9ebabf2c,
 	504708206,
-	2263041392,
-	3941167025,
-	2249088522,
-	1514023603,
-	1998579484,
-	1312622330,
+	0x86e34570,
+	0xeae96fb1,
+	0x860e5e0a,
+	0x5a3e2ab3,
+	0x771fe71c,
+	0x4e3d06fa,
 	694541497,
-	2582060303,
-	2151582166,
-	1382467621,
+	0x99e71d0f,
+	0x803e89d6,
+	0x5266c825,
 	776784248,
-	2618340202,
-	3323268794,
-	2497899128,
-	2784771155,
+	0x9c10b36a,
+	0xc6150eba,
+	0x94e2ea78,
+	0xa5fc3c53,
 	503983604,
-	4076293799,
+	0xf2f74ea7,
 	907881277,
 	423175695,
 	432175456,
-	1378068232,
-	4145222326,
-	3954048622,
-	3938656102,
-	3820766613,
-	2793130115,
-	2977904593,
+	0x5223a708,
+	0xf71312b6,
+	0xebadfe6e,
+	0xeac31f66,
+	0xe3bc4595,
+	0xa67bc883,
+	0xb17f37d1,
 	26017576,
-	3274890735,
-	3194772133,
-	1700274565,
-	1756076034,
-	4006520079,
-	3677328699,
+	0xc332ddef,
+	0xbe6c5aa5,
+	0x65582185,
+	0x68ab9802,
+	0xeecea50f,
+	0xdb2f953b,
 	720338349,
-	1533947780,
+	0x5b6e2f84,
 	354530856,
 	688349552,
-	3973924725,
-	1637815568,
+	0xecdd4775,
+	0x619f1510,
 	332179504,
-	3949051286,
+	0xeb61bd96,
 	53804574,
-	2852348879,
-	3044236432,
-	1282449977,
-	3583942155,
-	3416972820,
-	4006381244,
-	1617046695,
-	2628476075,
-	3002303598,
-	1686838959,
+	0xaa0363cf,
+	0xb5735c90,
+	0x4c70a239,
+	0xd59e9e0b,
+	0xcbaade14,
+	0xeecc86bc,
+	0x60622ca7,
+	0x9cab5cab,
+	0xb2f3846e,
+	0x648b1eaf,
 	431878346,
-	2686675385,
-	1700445008,
-	1080580658,
-	1009431731,
+	0xa02369b9,
+	0x655abb50,
+	0x40685a32,
+	0x3c2ab4b3,
 	832498133,
-	3223435511,
-	2605976345,
-	2271191193,
-	2516031870,
-	1648197032,
-	4164389018,
-	2548247927,
+	0xc021b8f7,
+	0x9b540b19,
+	0x875fa099,
+	0x95f7997e,
+	0x623d7da8,
+	0xf837889a,
+	0x97e32d77,
 	300782431,
 	375919233,
-	238389289,
-	3353747414,
-	2531188641,
-	2019080857,
-	1475708069,
+	0xe358829,
+	0xc7e61fd6,
+	0x96dedfa1,
+	0x7858ba99,
+	0x57f584a5,
 	455242339,
-	2609103871,
+	0x9b83c3ff,
 	448939670,
-	3451063019,
-	1395535956,
-	2413381860,
-	1841049896,
-	1491858159,
+	0xcdb30aeb,
+	0x532e3054,
+	0x8fd948e4,
+	0x6dbc3128,
+	0x58ebf2ef,
 	885456874,
-	4264095073,
-	4001119347,
-	1565136089,
-	3898914787,
-	1108368660,
+	0xfe28ed61,
+	0xee7c3c73,
+	0x5d4a14d9,
+	0xe864b7e3,
+	0x42105d14,
 	540939232,
-	1173283510,
-	2745871338,
-	3681308437,
-	4207628240,
-	3343053890,
-	4016749493,
-	1699691293,
-	1103962373,
-	3625875870,
-	2256883143,
-	3830138730,
-	1031889488,
-	3479347698,
-	1535977030,
-	4236805024,
-	3251091107,
-	2132092099,
-	1774941330,
-	1199868427,
-	1452454533,
-	157007616,
-	2904115357,
+	0x45eee2b6,
+	0xa3aaabea,
+	0xdb6c4f15,
+	0xfacb4fd0,
+	0xc742f442,
+	0xef6abbb5,
+	0x654f3b1d,
+	0x41cd2105,
+	0xd81e799e,
+	0x86854dc7,
+	0xe44b476a,
+	0x3d816250,
+	0xcf62a1f2,
+	0x5b8d2646,
+	0xfc8883a0,
+	0xc1c7b6a3,
+	0x7f1524c3,
+	0x69cb7492,
+	0x47848a0b,
+	0x5692b285,
+	0x95bbf00,
+	0xad19489d,
 	342012276,
 	595725824,
-	1480756522,
-	206960106,
+	0x58428d2a,
+	0xc55f5ea,
 	497939518,
 	591360097,
 	863170706,
-	2375253569,
-	3596610801,
-	1814182875,
-	2094937945,
-	3421402208,
-	1082520231,
-	3463918190,
-	2785509508,
+	0x8d937e41,
+	0xd65fecf1,
+	0x6c223bdb,
+	0x7cde3759,
+	0xcbee7460,
+	0x4085f2a7,
+	0xce77326e,
+	0xa6078084,
 	435703966,
-	3908032597,
-	1641649973,
-	2842273706,
-	3305899714,
-	1510255612,
-	2148256476,
-	2655287854,
-	3276092548,
-	4258621189,
-	236887753,
-	3681803219,
+	0xe8efd855,
+	0x61d99735,
+	0xa969a7aa,
+	0xc50c06c2,
+	0x5a04abfc,
+	0x800bcadc,
+	0x9e447a2e,
+	0xc3453484,
+	0xfdd56705,
+	0xe1e9ec9,
+	0xdb73dbd3,
 	274041037,
-	1734335097,
-	3815195456,
-	3317970021,
-	1899903192,
-	1026095262,
-	4050517792,
+	0x675fda79,
+	0xe3674340,
+	0xc5c43465,
+	0x713e38d8,
+	0x3d28f89e,
+	0xf16dff20,
 	356393447,
-	2410691914,
-	3873677099,
-	3682840055,
-	3913112168,
-	2491498743,
-	4132185628,
-	2489919796,
-	1091903735,
-	1979897079,
-	3170134830,
-	3567386728,
-	3557303409,
+	0x8fb03d4a,
+	0xe6e39f2b,
+	0xdb83adf7,
+	0xe93d5a68,
+	0x948140f7,
+	0xf64c261c,
+	0x94692934,
+	0x411520f7,
+	0x7602d4f7,
+	0xbcf46b2e,
+	0xd4a20068,
+	0xd4082471,
 	857797738,
-	1136121015,
-	1342202287,
+	0x43b7d4b7,
+	0x500061af,
 	507115054,
-	2535736646,
+	0x97244546,
 	337727348,
-	3213592640,
-	1301675037,
-	2528481711,
-	1895095763,
-	1721773893,
-	3216771564,
+	0xbf8b8840,
+	0x4d95fc1d,
+	0x96b591af,
+	0x70f4ddd3,
+	0x66a02f45,
+	0xbfbc09ec,
 	62756741,
-	2142006736,
+	0x7fac6dd0,
 	835421444,
-	2531993523,
-	1442658625,
-	3659876326,
-	2882144922,
+	0x96eb27b3,
+	0x55fd3941,
+	0xda2547e6,
+	0xabca0a9a,
 	676362277,
-	1392781812,
-	170690266,
-	3921047035,
-	1759253602,
-	3611846912,
-	1745797284,
+	0x530429f4,
+	0xa2c86da,
+	0xe9b66dfb,
+	0x68dc1462,
+	0xd7486900,
+	0x680ec0a4,
 	664899054,
-	1329594018,
-	3901205900,
-	3045908486,
-	2062866102,
-	2865634940,
-	3543621612,
-	3464012697,
-	1080764994,
+	0x4f3ffea2,
+	0xe887ad8c,
+	0xb58ce006,
+	0x7af4d6b6,
+	0xaace1e7c,
+	0xd3375fec,
+	0xce78a399,
+	0x406b2a42,
 	553557557,
-	3656615353,
-	3996768171,
+	0xd9f385b9,
+	0xee39d7ab,
 	991055499,
 	499776247,
-	1265440854,
+	0x4b6d1856,
 	648242737,
-	3940784050,
+	0xeae397b2,
 	980351604,
-	3713745714,
-	1749149687,
-	3396870395,
-	4211799374,
-	3640570775,
-	1161844396,
-	3125318951,
-	1431517754,
+	0xdd5b4332,
+	0x6841e7f7,
+	0xca7820fb,
+	0xfb0af54e,
+	0xd8feb397,
+	0x454056ac,
+	0xba489527,
+	0x55533a3a,
 	545492359,
-	4268468663,
-	3499529547,
-	1437099964,
-	2702547544,
-	3433638243,
-	2581715763,
-	2787789398,
-	1060185593,
-	1593081372,
-	2418618748,
-	4260947970,
+	0xfe6ba9b7,
+	0xd096954b,
+	0x55a867bc,
+	0xa1159a58,
+	0xcca92963,
+	0x99e1db33,
+	0xa62a4a56,
+	0x3f3125f9,
+	0x5ef47e1c,
+	0x9029317c,
+	0xfdf8e802,
 	69676912,
-	2159744348,
+	0x80bb155c,
 	86519011,
-	2512459080,
-	3838209314,
-	1220612927,
-	3339683548,
-	133810670,
-	1090789135,
-	1078426020,
-	1569222167,
+	0x95c11548,
+	0xe4c66d22,
+	0x48c1133f,
+	0xc70f86dc,
+	0x7f9c9ee,
+	0x41041f0f,
+	0x404779a4,
+	0x5d886e17,
 	845107691,
-	3583754449,
-	4072456591,
-	1091646820,
+	0xd59bc0d1,
+	0xf2bcc18f,
+	0x41113564,
 	628848692,
-	1613405280,
-	3757631651,
+	0x602a9c60,
+	0xdff8e8a3,
 	526609435,
-	236106946,
+	0xe12b4c2,
 	48312990,
-	2942717905,
-	3402727701,
-	1797494240,
+	0xaf664fd1,
+	0xcad18115,
+	0x6b2395e0,
 	859738849,
 	992217954,
-	4005476642,
-	2243076622,
-	3870952857,
-	3732016268,
+	0xeebeb922,
+	0x85b2a20e,
+	0xe6ba0d99,
+	0xde720c8c,
 	765654824,
-	3490871365,
-	2511836413,
-	1685915746,
-	3888969200,
-	1414112111,
-	2273134842,
-	3281911079,
-	4080962846,
-	172450625,
-	2569994100,
+	0xd0127845,
+	0x95b794fd,
+	0x647d0862,
+	0xe7ccf5f0,
+	0x5449a36f,
+	0x877d48fa,
+	0xc39dfd27,
+	0xf33e8d1e,
+	0xa476341,
+	0x992eff74,
 	980381355,
-	4109958455,
-	2819808352,
-	2716589560,
-	2568741196,
-	3681446669,
-	3329971472,
-	1835478071,
+	0xf4f8fd37,
+	0xa812dc60,
+	0xa1ebddf8,
+	0x991be14c,
+	0xdb6e6b0d,
+	0xc67b5510,
+	0x6d672c37,
 	660984891,
-	3704678404,
-	4045999559,
-	3422617507,
-	3040415634,
-	1762651403,
-	1719377915,
-	3470491036,
-	2693910283,
-	3642056355,
-	3138596744,
-	1364962596,
-	2073328063,
-	1983633131,
+	0xdcd0e804,
+	0xf1290dc7,
+	0xcc00ffa3,
+	0xb5390f92,
+	0x690fed0b,
+	0x667b9ffb,
+	0xcedb7d9c,
+	0xa091cf0b,
+	0xd9155ea3,
+	0xbb132f88,
+	0x515bad24,
+	0x7b9479bf,
+	0x763bd6eb,
 	926494387,
-	3423689081,
-	2150032023,
-	4096667949,
-	1749200295,
-	3328846651,
+	0xcc115979,
+	0x8026e297,
+	0xf42e312d,
+	0x6842ada7,
+	0xc66a2b3b,
 	309677260,
-	2016342300,
-	1779581495,
-	3079819751,
-	111262694,
-	1274766160,
+	0x782ef11c,
+	0x6a124237,
+	0xb79251e7,
+	0x6a1bbe6,
+	0x4bfb6350,
 	443224088,
 	298511866,
-	1025883608,
-	3806446537,
-	1145181785,
-	168956806,
-	3641502830,
-	3584813610,
-	1689216846,
-	3666258015,
-	3200248200,
-	1692713982,
-	2646376535,
-	4042768518,
-	1618508792,
-	1610833997,
-	3523052358,
-	4130873264,
-	2001055236,
-	3610705100,
-	2202168115,
-	4028541809,
-	2961195399,
-	1006657119,
-	2006996926,
-	3186142756,
-	1430667929,
-	3210227297,
-	1314452623,
-	4074634658,
-	4101304120,
-	2273951170,
-	1399257539,
-	3367210612,
-	3027628629,
-	1190975929,
-	2062231137,
-	2333990788,
-	2221543033,
-	2438960610,
-	1181637006,
+	0x3d25bdd8,
+	0xe2e1c3c9,
+	0x44421659,
+	0xa121386,
+	0xd90cec6e,
+	0xd5abea2a,
+	0x64af674e,
+	0xda86a85f,
+	0xbebfe988,
+	0x64e4c3fe,
+	0x9dbc8057,
+	0xf0f7c086,
+	0x60787bf8,
+	0x6003604d,
+	0xd1fd8346,
+	0xf6381fb0,
+	0x7745ae04,
+	0xd736fccc,
+	0x83426b33,
+	0xf01eab71,
+	0xb0804187,
+	0x3c005e5f,
+	0x77a057be,
+	0xbde8ae24,
+	0x55464299,
+	0xbf582e61,
+	0x4e58f48f,
+	0xf2ddfda2,
+	0xf474ef38,
+	0x8789bdc2,
+	0x5366f9c3,
+	0xc8b38e74,
+	0xb475f255,
+	0x46fcd9b9,
+	0x7aeb2661,
+	0x8b1ddf84,
+	0x846a0e79,
+	0x915f95e2,
+	0x466e598e,
 	548689776,
-	2362791313,
-	3372408396,
-	3104550113,
-	3145860560,
+	0x8cd55591,
+	0xc902de4c,
+	0xb90bace1,
+	0xbb8205d0,
 	296247880,
-	1970579870,
-	3078560182,
-	3769228297,
-	1714227617,
-	3291629107,
-	3898220290,
-	166772364,
-	1251581989,
+	0x7574a99e,
+	0xb77f19b6,
+	0xe0a9dc09,
+	0x662d09a1,
+	0xc4324633,
+	0xe85a1f02,
+	0x9f0be8c,
+	0x4a99a025,
 	493813264,
 	448347421,
-	195405023,
-	2709975567,
+	0xba5a4df,
+	0xa186f20f,
 	677966185,
-	3703036547,
-	1463355134,
-	2715995803,
-	1338867538,
-	1343315457,
-	2802222074,
-	2684532164,
-	233230375,
-	2599980071,
-	2000651841,
-	3277868038,
-	1638401717,
-	4028070440,
-	3237316320,
+	0xdcb7da83,
+	0x573906fe,
+	0xa1e2ce9b,
+	0x4fcd7f52,
+	0x50115e01,
+	0xa70683fa,
+	0xa002b5c4,
+	0xde6d027,
+	0x9af88c27,
+	0x773f8641,
+	0xc3604c06,
+	0x61a806b5,
+	0xf0177a28,
+	0xc0f586e0,
 	6314154,
 	819756386,
 	300326615,
 	590932579,
-	1405279636,
-	3267499572,
-	3150704214,
-	2428286686,
-	3959192993,
-	3461946742,
-	1862657033,
-	1266418056,
+	0x53c2dd94,
+	0xc2c21634,
+	0xbbcbee56,
+	0x90bcb6de,
+	0xebfc7da1,
+	0xce591d76,
+	0x6f05e409,
+	0x4b7c0188,
 	963775037,
-	2089974820,
-	2263052895,
-	1917689273,
+	0x7c927c24,
+	0x86e3725f,
+	0x724d9db9,
 	448879540,
-	3550394620,
-	3981727096,
-	150775221,
-	3627908307,
-	1303187396,
+	0xd39eb8fc,
+	0xed545578,
+	0x8fca5b5,
+	0xd83d7cd3,
+	0x4dad0fc4,
 	508620638,
-	2975983352,
-	2726630617,
-	1817252668,
-	1876281319,
-	1457606340,
+	0xb161e6f8,
+	0xa28514d9,
+	0x6c51133c,
+	0x6fd5c7e7,
+	0x56e14ec4,
 	908771278,
-	3720792119,
-	3617206836,
-	2455994898,
-	1729034894,
-	1080033504,
+	0xddc6c837,
+	0xd79a3234,
+	0x92638212,
+	0x670efa8e,
+	0x406000e0,
 	976866871,
-	3556439503,
-	2881648439,
-	1522871579,
-	1555064734,
-	1336096578,
-	3548522304,
-	2579274686,
-	3574697629,
-	3205460757,
-	3593280638,
-	3338716283,
-	3079412587,
+	0xd3faf5cf,
+	0xabc27737,
+	0x5ac52d1b,
+	0x5cb0679e,
+	0x4fa33742,
+	0xd3822740,
+	0x99bc9bbe,
+	0xd5118e9d,
+	0xbf0f7315,
+	0xd62d1c7e,
+	0xc700c47b,
+	0xb78c1b6b,
 	564236357,
-	2993598910,
-	1781952180,
-	1464380207,
-	3163844217,
-	3332601554,
-	1699332808,
-	1393555694,
-	1183702653,
-	3581086237,
-	1288719814,
+	0xb26eb1be,
+	0x6a366eb4,
+	0x5748ab2f,
+	0xbc946e79,
+	0xc6a376d2,
+	0x6549c2c8,
+	0x530ff8ee,
+	0x468dde7d,
+	0xd5730a1d,
+	0x4cd04dc6,
 	691649499,
-	2847557200,
-	2895455976,
-	3193889540,
-	2717570544,
-	1781354906,
-	1676643554,
-	2592534050,
-	3230253752,
-	1126444790,
-	2770207658,
-	2633158820,
-	2210423226,
-	2615765581,
-	2414155088,
-	3127139286,
+	0xa9ba4650,
+	0xac9526e8,
+	0xbe5ee304,
+	0xa1fad5f0,
+	0x6a2d519a,
+	0x63ef8ce2,
+	0x9a86ee22,
+	0xc089c2b8,
+	0x43242ef6,
+	0xa51e03aa,
+	0x9cf2d0a4,
+	0x83c061ba,
+	0x9be96a4d,
+	0x8fe51550,
+	0xba645bd6,
 	673620729,
-	2805611233,
-	1269405062,
-	4015350505,
-	3341807571,
-	4149409754,
-	1057255273,
-	2012875353,
-	2162469141,
-	2276492801,
-	2601117357,
+	0xa73a3ae1,
+	0x4ba99586,
+	0xef5562e9,
+	0xc72fefd3,
+	0xf752f7da,
+	0x3f046f69,
+	0x77fa0a59,
+	0x80e4a915,
+	0x87b08601,
+	0x9b09e6ad,
 	993977747,
-	3918593370,
-	2654263191,
+	0xe990fd5a,
+	0x9e34d797,
 	753973209,
 	36408145,
-	2530585658,
+	0x96d5ac3a,
 	25011837,
-	3520020182,
-	2088578344,
+	0xd1cf3ed6,
+	0x7c7d2d28,
 	530523599,
-	2918365339,
-	1524020338,
-	1518925132,
-	3760827505,
-	3759777254,
-	1202760957,
-	3985898139,
-	3906192525,
+	0xadf2b89b,
+	0x5ad6b472,
+	0x5a88f54c,
+	0xe029ac71,
+	0xe019a5e6,
+	0x47b0acfd,
+	0xed93fa9b,
+	0xe8d3c48d,
 	674977740,
-	4174734889,
-	2031300136,
-	2019492241,
-	3983892565,
-	4153806404,
-	3822280332,
+	0xf8d56629,
+	0x79132e28,
+	0x785f0191,
+	0xed756055,
+	0xf7960e44,
+	0xe3d35e8c,
 	352677332,
-	2297720250,
+	0x88f46dba,
 	60907813,
 	90501309,
-	3286998549,
-	1016092578,
-	2535922412,
-	2839152426,
+	0xc3eb9e15,
+	0x3c9057a2,
+	0x97271aec,
+	0xa93a072a,
 	457141659,
 	509813237,
-	4120667899,
+	0xf59c66fb,
 	652014361,
-	1966332200,
-	2975202805,
+	0x7533d928,
+	0xb155fdf5,
 	55981186,
-	2327461051,
+	0x8aba3cbb,
 	676427537,
-	3255491064,
-	2882294119,
-	3433927263,
-	1307055953,
+	0xc20ad9f8,
+	0xabcc5167,
+	0xccad925f,
+	0x4de81751,
 	942726286,
 	933058658,
-	2468411793,
-	3933900994,
-	4215176142,
-	1361170020,
-	2001714738,
-	2830558078,
-	3274259782,
-	1222529897,
-	1679025792,
-	2729314320,
-	3714953764,
-	1770335741,
-	151462246,
-	3013232138,
-	1682292957,
-	1483529935,
+	0x9320f991,
+	0xea7a90c2,
+	0xfb3e7bce,
+	0x5121ce64,
+	0x774fbe32,
+	0xa8b6e37e,
+	0xc3293d46,
+	0x48de5369,
+	0x6413e680,
+	0xa2ae0810,
+	0xdd6db224,
+	0x69852dfd,
+	0x9072166,
+	0xb39a460a,
+	0x6445c0dd,
+	0x586cdecf,
 	471910574,
-	1539241949,
+	0x5bbef7dd,
 	458788160,
-	3436315007,
-	1807016891,
-	3718408830,
+	0xccd2017f,
+	0x6bb4e3bb,
+	0xdda26a7e,
 	978976581,
-	1043663428,
-	3165965781,
-	1927990952,
-	4200891579,
-	2372276910,
-	3208408903,
-	3533431907,
-	1412390302,
-	2931980059,
-	4132332400,
-	1947078029,
-	3881505623,
-	4168226417,
-	2941484381,
-	1077988104,
-	1320477388,
+	0x3e350a44,
+	0xbcb4cdd5,
+	0x72eacea8,
+	0xfa6484bb,
+	0x8d6612ae,
+	0xbf3c6f47,
+	0xd29be463,
+	0x542f5d9e,
+	0xaec2771b,
+	0xf64e6370,
+	0x740e0d8d,
+	0xe75b1357,
+	0xf8721671,
+	0xaf537d5d,
+	0x4040cb08,
+	0x4eb4e2cc,
 	886195818,
 	18198404,
 	3786409e3,
-	2509781533,
-	112762804,
-	3463356488,
-	1866414978,
+	0x95983a1d,
+	0x6b89fb4,
+	0xce6ea048,
+	0x6f3f3b82,
 	891333506,
 	18488651,
 	661792760,
-	1628790961,
-	3885187036,
-	3141171499,
+	0x611560b1,
+	0xe7933fdc,
+	0xbb3a792b,
 	876946877,
-	2693282273,
-	1372485963,
+	0xa08839e1,
+	0x51ce794b,
 	791857591,
-	2686433993,
-	3759982718,
-	3167212022,
-	3472953795,
-	2716379847,
+	0xa01fbac9,
+	0xe01cc87e,
+	0xbcc7d1f6,
+	0xcf0111c3,
+	0xa1e8aac7,
 	445679433,
-	3561995674,
-	3504004811,
-	3574258232,
+	0xd44fbd9a,
+	0xd0dadecb,
+	0xd50ada38,
 	54117162,
-	3331405415,
-	2381918588,
-	3769707343,
-	4154350007,
-	1140177722,
-	4074052095,
+	0xc6913667,
+	0x8df9317c,
+	0xe0b12b4f,
+	0xf79e59b7,
+	0x43f5bb3a,
+	0xf2d519ff,
 	668550556,
-	3214352940,
+	0xbf97222c,
 	367459370,
-	261225585,
-	2610173221,
-	4209349473,
-	3468074219,
-	3265815641,
+	0xf91fc71,
+	0x9b941525,
+	0xfae59361,
+	0xceb69ceb,
+	0xc2a86459,
 	314222801,
-	3066103646,
-	3808782860,
+	0xb6c1075e,
+	0xe3056a0c,
 	282218597,
-	3406013506,
-	3773591054,
+	0xcb03a442,
+	0xe0ec6e0e,
 	379116347,
-	1285071038,
+	0x4c98a0be,
 	846784868,
-	2669647154,
-	3771962079,
-	3550491691,
-	2305946142,
+	0x9f1f9532,
+	0xe0d392df,
+	0xd3a0342b,
+	0x8971f21e,
 	453669953,
-	1268987020,
-	3317592352,
-	3279303384,
-	3744833421,
-	2610507566,
-	3859509063,
-	266596637,
-	3847019092,
+	0x4ba3348c,
+	0xc5be7120,
+	0xc37632d8,
+	0xdf359f8d,
+	0x9b992f2e,
+	0xe60b6f47,
+	0xfe3f11d,
+	0xe54cda54,
 	517658769,
-	3462560207,
-	3443424879,
+	0xce6279cf,
+	0xcd3e7e6f,
 	370717030,
-	4247526661,
-	2224018117,
-	4143653529,
-	4112773975,
-	2788324899,
-	2477274417,
-	1456262402,
-	2901442914,
-	1517677493,
-	1846949527,
-	2295493580,
-	3734397586,
-	2176403920,
-	1280348187,
-	1908823572,
-	3871786941,
+	0xfd2c1d05,
+	0x848fd2c5,
+	0xf6fb2299,
+	0xf523f357,
+	0xa6327623,
+	0x93a83531,
+	0x56cccd02,
+	0xacf08162,
+	0x5a75ebb5,
+	0x6e163697,
+	0x88d273cc,
+	0xde966292,
+	0x81b949d0,
+	0x4c50901b,
+	0x71c65614,
+	0xe6c6c7bd,
 	846861322,
-	1172426758,
-	3287448474,
-	3383383037,
-	1655181056,
-	3139813346,
+	0x45e1d006,
+	0xc3f27b9a,
+	0xc9aa53fd,
+	0x62a80f00,
+	0xbb25bfe2,
 	901632758,
-	1897031941,
-	2986607138,
-	3066810236,
-	3447102507,
-	1393639104,
+	0x71126905,
+	0xb2040222,
+	0xb6cbcf7c,
+	0xcd769c2b,
+	0x53113ec0,
 	373351379,
 	950779232,
 	625454576,
-	3124240540,
-	4148612726,
-	2007998917,
+	0xba38209c,
+	0xf746ce76,
+	0x77afa1c5,
 	544563296,
-	2244738638,
-	2330496472,
-	2058025392,
-	1291430526,
+	0x85cbfe4e,
+	0x8ae88dd8,
+	0x7aaaf9b0,
+	0x4cf9aa7e,
 	424198748,
 	50039436,
 	29584100,
-	3605783033,
-	2429876329,
-	2791104160,
-	1057563949,
-	3255363231,
-	3075367218,
-	3463963227,
-	1469046755,
+	0xd6ebe1f9,
+	0x90d4f869,
+	0xa65cdea0,
+	0x3f09252d,
+	0xc208e69f,
+	0xb74e6132,
+	0xce77e25b,
+	0x578fdfe3,
 	985887462
 ];
 /**
@@ -16572,12 +16666,12 @@ var S_ORIG = [
 * @inner
 */
 var C_ORIG = [
-	1332899944,
-	1700884034,
-	1701343084,
-	1684370003,
-	1668446532,
-	1869963892
+	0x4f727068,
+	0x65616e42,
+	0x65686f6c,
+	0x64657253,
+	0x63727944,
+	0x6f756274
 ];
 /**
 * @param {Array.<number>} lr
@@ -19006,6 +19100,7 @@ var DEFAULT_STOREFRONT_CONFIG = {
 	status: "published",
 	offersSectionTitle: "عروض مخصصة عشانك",
 	categoriesSectionTitle: "الأقسام المصورة",
+	newArrivalsSectionTitle: "المنتجات الجديدة",
 	featuredSectionTitle: "أصناف مقترحة لك",
 	banners: [],
 	shortcuts: [
@@ -19077,10 +19172,16 @@ var DEFAULT_STOREFRONT_CONFIG = {
 			sortOrder: 4
 		},
 		{
+			key: "new_arrivals",
+			title: "المنتجات الجديدة",
+			isVisible: true,
+			sortOrder: 5
+		},
+		{
 			key: "featured",
 			title: "الأصناف المميزة",
 			isVisible: true,
-			sortOrder: 5
+			sortOrder: 6
 		}
 	]
 };
@@ -20526,6 +20627,14 @@ async function sendDispatchBatchToServer(params) {
 	}
 }
 // src/context/DataContext.tsx
+var DEFAULT_MARKETING_CATALOG = {
+	version: 1,
+	allowPriceView: true,
+	collections: [],
+	offers: [],
+	banners: [],
+	productPricingById: {}
+};
 var DataContext = (0, import_react.createContext)(void 0);
 function isNetworkFailure(err) {
 	if (err?.status === 503 || String(err?.code || "") === "DATABASE_UNAVAILABLE") return false;
@@ -20563,6 +20672,10 @@ function overlayPendingQueueOnState(base, queue, includeAll = false) {
 	const repTransfers = (base.repTransfers || []).map((t) => ({ ...t }));
 	const repItemTransfers = (base.repItemTransfers || []).map((t) => ({ ...t }));
 	const repCustodyOperations = [...base.repCustodyOperations || []];
+	const stockTransferRequests = (base.stockTransferRequests || []).map((t) => ({
+		...t,
+		items: (t.items || []).map((it) => ({ ...it }))
+	}));
 	for (const op of pending) {
 		const p = op.payload || {};
 		if (op.operationType === "create_order") {
@@ -21610,6 +21723,119 @@ function overlayPendingQueueOnState(base, queue, includeAll = false) {
 					}
 				}
 			}
+		} else if (op.operationType === "advance_order_stage") {
+			const targetOrderId = p.orderId || op.entityId;
+			const ord = orders.find((o) => o.id === targetOrderId || o.localId === targetOrderId);
+			if (ord) {
+				const appliedOps = ord.__appliedStageOps || [];
+				if (!appliedOps.includes(op.operationId)) {
+					const rawStage = String(p.status ?? p.stage ?? "").trim().toLowerCase();
+					const normalizedStage = rawStage === "not_collected" || rawStage === "uncollected" || rawStage === "لم يتم التحصيل" ? "delivered" : rawStage === "canceled" || rawStage === "ملغي" || rawStage === "إلغاء" ? "cancelled" : rawStage === "partially_collected" || rawStage === "partial_collected" || rawStage === "partial" ? "collected" : rawStage || ord.status;
+					ord.status = normalizedStage;
+					if (normalizedStage === "delivered" && !ord.deliveredAt) ord.deliveredAt = op.createdAt;
+					if (p.deliveryRepId) {
+						ord.deliveryRepId = p.deliveryRepId;
+						const repMatch = representatives.find((r) => r.id === p.deliveryRepId);
+						if (repMatch) ord.deliveryRepName = repMatch.name;
+					}
+					const noteText = String(p.notes || p.deliveryNotes || "").trim();
+					if (noteText) ord.deliveryNotes = noteText;
+					const collected = Math.max(0, Number(p.collectedAmount || 0));
+					if (collected > 0) {
+						const linkedInv = ord.invoiceId ? invoices.find((i) => i.id === ord.invoiceId || i.localId === ord.invoiceId) : void 0;
+						if (linkedInv) {
+							const invTotal = Number(linkedInv.grandTotal || 0);
+							const invPrevPaid = Number(linkedInv.paidAmount || 0);
+							const invRemNow = Math.max(0, invTotal - invPrevPaid);
+							linkedInv.paidAmount = invPrevPaid + (invTotal > 0 ? Math.min(collected, invRemNow) : collected);
+							linkedInv.remainingAmount = Math.max(0, invTotal - linkedInv.paidAmount);
+							linkedInv.paymentType = linkedInv.remainingAmount <= .01 ? "cash" : "partial";
+							ord.collectedAmount = linkedInv.paidAmount;
+							ord.remainingAmount = linkedInv.remainingAmount;
+							ord.invoicePaidAmount = linkedInv.paidAmount;
+							ord.invoiceRemainingAmount = linkedInv.remainingAmount;
+						} else {
+							const ordTotal = Number(ord.totalAmount ?? ord.totalEstimatedAmount ?? 0);
+							const prevAdv = Number(ord.advancePaidAmount || 0);
+							const remOrder = ordTotal > 0 ? Math.max(0, ordTotal - prevAdv) : 0;
+							ord.advancePaidAmount = prevAdv + (ordTotal > 0 ? Math.min(collected, remOrder) : collected);
+							ord.collectedAmount = ord.advancePaidAmount;
+							ord.remainingAmount = ordTotal > 0 ? Math.max(0, ordTotal - ord.advancePaidAmount) : 0;
+							ord.invoicePaidAmount = ord.advancePaidAmount;
+							ord.invoiceRemainingAmount = ord.remainingAmount;
+						}
+						ord.paymentStatus = Number(ord.invoiceRemainingAmount ?? ord.remainingAmount ?? 0) <= .01 ? "paid" : Number(ord.invoicePaidAmount ?? ord.advancePaidAmount ?? 0) > .01 ? "partial" : "unpaid";
+						const cust = customers.find((c) => c.id === ord.customerId);
+						if (cust) cust.currentBalance = Number(cust.currentBalance || 0) - collected;
+						const cb = (p.cashboxId ? cashboxes.find((c) => c.id === p.cashboxId) : void 0) || cashboxes.find((c) => c.isDefault) || cashboxes[0];
+						if (cb) cb.currentBalance = Number(cb.currentBalance || 0) + collected;
+					}
+					ord.updatedAt = op.createdAt;
+					ord.syncStatus = op.status;
+					ord.__appliedStageOps = [...appliedOps, op.operationId];
+				}
+			}
+		} else if (op.operationType === "stock_transfer_create") {
+			const targetId = op.localId || op.entityId || op.operationId;
+			if (!stockTransferRequests.some((r) => r.id === targetId)) {
+				const srcWh = base.warehouses?.find((w) => w.id === p.sourceWarehouseId);
+				const dstWh = base.warehouses?.find((w) => w.id === p.targetWarehouseId);
+				stockTransferRequests.unshift({
+					id: targetId,
+					transferNumber: `LOC-STR-${op.operationId.slice(-5)}`,
+					date: p.date || op.createdAt.slice(0, 10),
+					sourceWarehouseId: p.sourceWarehouseId || "",
+					sourceWarehouseName: srcWh?.name || p.sourceWarehouseName || "",
+					targetWarehouseId: p.targetWarehouseId || "",
+					targetWarehouseName: dstWh?.name || p.targetWarehouseName || "",
+					transferType: p.transferType || "warehouse_transfer",
+					status: p.autoSubmit ? "submitted" : "draft",
+					reason: p.reason || "",
+					notes: p.notes || "",
+					createdBy: op.userId,
+					createdAt: op.createdAt,
+					updatedAt: op.createdAt,
+					items: (Array.isArray(p.items) ? p.items : []).map((it, idx) => {
+						const prod = products.find((pr) => pr.id === it.productId);
+						return {
+							id: it.id || `${targetId}-${idx}`,
+							productId: it.productId,
+							productCode: prod?.code || "",
+							productBarcode: prod?.barcode || "",
+							productName: prod?.name || it.productName || "",
+							unit: it.unit || prod?.baseUnit || "قطعة",
+							unitFactor: Number(it.unitFactor || 1),
+							requestedQty: Number(it.requestedQty || 0),
+							availableQtySnapshot: Number(prod?.stockPerWarehouse?.[p.sourceWarehouseId] || 0),
+							notes: it.notes || ""
+						};
+					})
+				});
+			}
+		} else if (op.operationType === "stock_transfer_execute") {
+			const targetId = p.transferId || p.id || op.entityId;
+			const tr = stockTransferRequests.find((r) => r.id === targetId);
+			if (tr && tr.status !== "executed") {
+				const appliedOps = tr.__appliedStockTransferOps || [];
+				if (!appliedOps.includes(op.operationId)) {
+					for (const it of tr.items || []) {
+						const prod = products.find((pr) => pr.id === it.productId);
+						const qtyBase = Number(it.requestedQty || 0) * Number(it.unitFactor || 1);
+						if (prod && qtyBase > 0) {
+							if (tr.sourceWarehouseId) {
+								const curSrc = Number(prod.stockPerWarehouse[tr.sourceWarehouseId] || 0);
+								prod.stockPerWarehouse[tr.sourceWarehouseId] = allowNegativeStock ? curSrc - qtyBase : Math.max(0, curSrc - qtyBase);
+							}
+							if (tr.targetWarehouseId) prod.stockPerWarehouse[tr.targetWarehouseId] = Number(prod.stockPerWarehouse[tr.targetWarehouseId] || 0) + qtyBase;
+						}
+						it.executedQty = Number(it.requestedQty || 0);
+					}
+					tr.status = "executed";
+					tr.executedAt = op.createdAt;
+					tr.updatedAt = op.createdAt;
+					tr.__appliedStockTransferOps = [...appliedOps, op.operationId];
+				}
+			}
 		}
 	}
 	return {
@@ -21629,7 +21855,8 @@ function overlayPendingQueueOnState(base, queue, includeAll = false) {
 		expenseIncomes,
 		repTransfers,
 		repItemTransfers,
-		repCustodyOperations
+		repCustodyOperations,
+		stockTransferRequests
 	};
 }
 var DataProvider = ({ children }) => {
@@ -21671,6 +21898,8 @@ var DataProvider = ({ children }) => {
 	const [publishedStorefront, setPublishedStorefront] = (0, import_react.useState)(DEFAULT_STOREFRONT_CONFIG);
 	const [storefrontDraft, setStorefrontDraft] = (0, import_react.useState)(null);
 	const [storefrontPublishedAdmin, setStorefrontPublishedAdmin] = (0, import_react.useState)(null);
+	const [publishedMarketing, setPublishedMarketing] = (0, import_react.useState)(DEFAULT_MARKETING_CATALOG);
+	const [marketingAdmin, setMarketingAdmin] = (0, import_react.useState)(null);
 	const [customerFavorites, setCustomerFavorites] = (0, import_react.useState)([]);
 	const hydratedUserRef = (0, import_react.useRef)(null);
 	const baselineDbStateRef = (0, import_react.useRef)(null);
@@ -21833,6 +22062,8 @@ var DataProvider = ({ children }) => {
 		}));
 		const nextStorefront = pullData.publishedStorefront || pullData.settings?.extraSettings?.storefrontPublished || DEFAULT_STOREFRONT_CONFIG;
 		setPublishedStorefront(nextStorefront);
+		const nextMarketing = pullData.publishedMarketing || DEFAULT_MARKETING_CATALOG;
+		setPublishedMarketing(nextMarketing);
 		const favFromQueue = [...currentQueue].reverse().find((q) => q.status !== "synced" && q.operationType === "update_customer_favorites" && Array.isArray(q.payload?.favoriteProductIds));
 		const nextFavorites = favFromQueue ? favFromQueue.payload.favoriteProductIds.map(String) : Array.isArray(pullData.customerFavorites) ? pullData.customerFavorites.map(String) : Array.isArray(pullData.customerProfile?.favoriteProductIds) ? pullData.customerProfile.favoriteProductIds.map(String) : [];
 		setCustomerFavorites(nextFavorites);
@@ -21869,6 +22100,7 @@ var DataProvider = ({ children }) => {
 			representativeProfile: pullData.representativeProfile || null,
 			mobileConfig: pullData.mobileConfig,
 			publishedStorefront: nextStorefront,
+			publishedMarketing: nextMarketing,
 			customerFavorites: nextFavorites
 		};
 		await localDb.saveSnapshot({
@@ -21886,6 +22118,7 @@ var DataProvider = ({ children }) => {
 				dbState: nextStateBase,
 				customerStatement: nextStmt,
 				publishedStorefront: nextStorefront,
+				publishedMarketing: nextMarketing,
 				customerFavorites: nextFavorites
 			}
 		});
@@ -21979,6 +22212,8 @@ var DataProvider = ({ children }) => {
 				setPublishedStorefront(DEFAULT_STOREFRONT_CONFIG);
 				setStorefrontDraft(null);
 				setStorefrontPublishedAdmin(null);
+				setPublishedMarketing(DEFAULT_MARKETING_CATALOG);
+				setMarketingAdmin(null);
 				setCustomerFavorites([]);
 				setSyncQueue([]);
 				setSyncConflicts([]);
@@ -22004,6 +22239,8 @@ var DataProvider = ({ children }) => {
 				setPublishedStorefront(DEFAULT_STOREFRONT_CONFIG);
 				setStorefrontDraft(null);
 				setStorefrontPublishedAdmin(null);
+				setPublishedMarketing(DEFAULT_MARKETING_CATALOG);
+				setMarketingAdmin(null);
 				setCustomerFavorites([]);
 				setMobileNotifications([]);
 				setSyncQueue([]);
@@ -22041,6 +22278,7 @@ var DataProvider = ({ children }) => {
 						representativeProfile: snap.representativeProfile ?? null,
 						mobileConfig: snap.mobileConfig,
 						publishedStorefront: snap.data.publishedStorefront,
+						publishedMarketing: snap.data.publishedMarketing,
 						customerFavorites: snap.data.customerFavorites
 					};
 					const effective = overlayPendingQueueOnState(snap.data.dbState, queue);
@@ -22050,6 +22288,7 @@ var DataProvider = ({ children }) => {
 					if (snap.data.customerStatement) setCustomerStatement(snap.data.customerStatement);
 					if (snap.data.publishedStorefront) setPublishedStorefront(snap.data.publishedStorefront);
 					else if (snap.data.dbState.settings?.extraSettings?.storefrontPublished) setPublishedStorefront(snap.data.dbState.settings.extraSettings.storefrontPublished);
+					if (snap.data.publishedMarketing) setPublishedMarketing(snap.data.publishedMarketing);
 					if (Array.isArray(snap.data.customerFavorites)) setCustomerFavorites(snap.data.customerFavorites.map(String));
 					const onlineNow = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
 					const hasPendingOps = queue.some((q) => q.status !== "synced");
@@ -22261,6 +22500,7 @@ var DataProvider = ({ children }) => {
 				...snap?.data || {},
 				customerStatement: snap?.data?.customerStatement ?? customerStatement ?? null,
 				publishedStorefront: snap?.data?.publishedStorefront ?? meta.publishedStorefront ?? publishedStorefront,
+				publishedMarketing: snap?.data?.publishedMarketing ?? meta.publishedMarketing ?? publishedMarketing,
 				customerFavorites: snap?.data?.customerFavorites ?? meta.customerFavorites ?? customerFavorites,
 				dbState: updatedBaseline
 			}
@@ -22273,6 +22513,7 @@ var DataProvider = ({ children }) => {
 		currentUser,
 		customerStatement,
 		publishedStorefront,
+		publishedMarketing,
 		customerFavorites
 	]);
 	const sendSyncOperations = (0, import_react.useCallback)(async (operationIds) => {
@@ -22563,17 +22804,55 @@ var DataProvider = ({ children }) => {
 		} catch {}
 	}, [currentUser, mobileNotifications]);
 	const unreadNotificationCount = mobileNotifications.filter((n) => !readNotificationIds.includes(n.id)).length;
+	const refreshPublishedMarketing = (0, import_react.useCallback)(async () => {
+		try {
+			const res = await fetchPublishedMarketingApi();
+			if (res?.marketing) {
+				setPublishedMarketing(res.marketing);
+				snapshotMetaRef.current.publishedMarketing = res.marketing;
+				if (currentUser?.id) {
+					const existingSnap = await localDb.getSnapshot(currentUser.id).catch(() => null);
+					if (existingSnap) await localDb.saveSnapshot({
+						...existingSnap,
+						cachedAt: (/* @__PURE__ */ new Date()).toISOString(),
+						data: {
+							...existingSnap.data,
+							publishedMarketing: res.marketing
+						}
+					}).catch(() => {});
+				}
+				return {
+					success: true,
+					marketing: res.marketing
+				};
+			}
+			return { success: false };
+		} catch (err) {
+			return {
+				success: false,
+				error: err?.message ? tr(err.message) : tr("تعذر تحديث العروض المنشورة", "Could not refresh published marketing catalog")
+			};
+		}
+	}, [currentUser?.id]);
 	(0, import_react.useEffect)(() => {
 		if (!isAuthenticated || !currentUser) return;
 		const unsubscribeNet = subscribeNetworkStatus((connected) => {
 			setIsServerReachable(connected);
 			if (!connected) setNetworkStatus("disconnected");
-			else setNetworkStatus((prev) => prev === "disconnected" ? "connected" : prev);
+			else {
+				setNetworkStatus((prev) => prev === "disconnected" ? "connected" : prev);
+				if (currentUser.role === "customer") refreshPublishedMarketing().catch(() => {});
+			}
 		});
 		return () => {
 			unsubscribeNet();
 		};
-	}, [isAuthenticated, currentUser?.id]);
+	}, [
+		isAuthenticated,
+		currentUser?.id,
+		currentUser?.role,
+		refreshPublishedMarketing
+	]);
 	const triggerMandatorySendNow = (0, import_react.useCallback)(async () => {
 		return {
 			ok: false,
@@ -23084,6 +23363,7 @@ var DataProvider = ({ children }) => {
 				dbState: cleanBaseline,
 				customerStatement: customerStatement ?? existingSnap?.data?.customerStatement ?? null,
 				publishedStorefront: existingSnap?.data?.publishedStorefront ?? meta.publishedStorefront ?? publishedStorefront,
+				publishedMarketing: existingSnap?.data?.publishedMarketing ?? meta.publishedMarketing ?? publishedMarketing,
 				customerFavorites: customerFavorites.length > 0 ? customerFavorites : existingSnap?.data?.customerFavorites ?? meta.customerFavorites
 			}
 		}).catch(() => {});
@@ -23094,6 +23374,7 @@ var DataProvider = ({ children }) => {
 		currentUser,
 		customerStatement,
 		publishedStorefront,
+		publishedMarketing,
 		customerFavorites,
 		data
 	]);
@@ -23416,6 +23697,7 @@ var DataProvider = ({ children }) => {
 		}
 	};
 	const transferStock = async (productId, fromWarehouseId, toWarehouseId, quantity, notes) => {
+		const idempotencyKey = generateId("STKTR");
 		try {
 			await apiRequest("/api/inventory/transfer", {
 				method: "POST",
@@ -23425,7 +23707,8 @@ var DataProvider = ({ children }) => {
 					toWarehouseId,
 					quantity,
 					notes
-				}
+				},
+				idempotencyKey
 			});
 			await loadRoleScopedData();
 			return { success: true };
@@ -23436,13 +23719,15 @@ var DataProvider = ({ children }) => {
 					operationType: "transfer_stock",
 					entityType: "stock_transfer",
 					entityId: productId,
+					localId: idempotencyKey,
 					summaryAr: `تحويل مخزني محلي (${prod?.name || productId})`,
 					payload: {
 						productId,
 						fromWarehouseId,
 						toWarehouseId,
 						quantity,
-						notes
+						notes,
+						idempotencyKey
 					}
 				});
 				return {
@@ -25072,18 +25357,24 @@ var DataProvider = ({ children }) => {
 			};
 		}
 	};
-	const updateRepItemTransferStatus = async (requestId, newStatus, approvedItems, notes) => {
+	const updateRepItemTransferStatus = async (requestId, newStatus, approvedItems, notes, receivedItems) => {
+		const idempotencyKey = generateId("RITS");
 		try {
-			await apiRequest(`/api/inventory/rep-item-transfers/${requestId}/status`, {
+			const res = await apiRequest(`/api/inventory/rep-item-transfers/${requestId}/status`, {
 				method: "POST",
 				body: {
 					status: newStatus,
 					approvedItems,
+					receivedItems,
 					notes
-				}
+				},
+				idempotencyKey
 			});
 			await loadRoleScopedData();
-			return { success: true };
+			return {
+				success: true,
+				discrepancies: res?.discrepancies
+			};
 		} catch (err) {
 			if (newStatus === "received" && isNetworkFailure(err) && currentUser) {
 				const req = (data.repItemTransfers || []).find((r) => r.id === requestId);
@@ -25091,10 +25382,13 @@ var DataProvider = ({ children }) => {
 					operationType: "confirm_custody_receipt",
 					entityType: "rep_item_transfer",
 					entityId: requestId,
+					localId: idempotencyKey,
 					summaryAr: `تأكيد استلام عهدة محلياً (${req?.requestNumber || requestId})`,
 					payload: {
 						requestId,
-						notes
+						notes,
+						receivedItems,
+						idempotencyKey
 					}
 				});
 				return {
@@ -25480,18 +25774,43 @@ var DataProvider = ({ children }) => {
 		}
 	};
 	const advanceOrderStage = async (orderId, payload) => {
+		const idempotencyKey = payload.idempotencyKey || generateId("ORDSTG");
 		try {
 			const res = await apiRequest(`/api/orders/${orderId}/stage`, {
 				method: "POST",
-				body: payload,
-				idempotencyKey: generateId("ORDSTG")
+				body: {
+					...payload,
+					idempotencyKey
+				},
+				idempotencyKey
 			});
 			await loadRoleScopedData();
 			return {
 				success: true,
-				order: res.order
+				order: res.order,
+				overpaymentSurplus: Number(res.overpaymentSurplus || 0),
+				customerCreditAdded: Number(res.customerCreditAdded || 0)
 			};
 		} catch (err) {
+			if (isNetworkFailure(err) && currentUser) {
+				const ord = data.customerItemOrders?.find((o) => o.id === orderId);
+				await queueOfflineOp({
+					operationType: "advance_order_stage",
+					entityType: "order",
+					entityId: orderId,
+					localId: idempotencyKey,
+					summaryAr: `تحديث مرحلة طلب (${ord?.requestNumber || orderId}) -> ${payload.status}`,
+					payload: {
+						orderId,
+						...payload,
+						idempotencyKey
+					}
+				});
+				return {
+					success: true,
+					queuedOffline: true
+				};
+			}
 			return {
 				success: false,
 				error: err?.message ? tr(err.message) : tr("تعذر تحديث مرحلة الطلب", "Could not update order stage")
@@ -25589,7 +25908,8 @@ var DataProvider = ({ children }) => {
 		try {
 			const res = await apiRequest(`/api/orders/${orderId}/cancel`, {
 				method: "POST",
-				body: { reason }
+				body: { reason },
+				idempotencyKey: generateId("ORDCXL")
 			});
 			await loadRoleScopedData();
 			return {
@@ -26119,10 +26439,12 @@ var DataProvider = ({ children }) => {
 		}
 	};
 	const createStockTransferRequest = async (payload) => {
+		const idempotencyKey = generateId("STRC");
 		try {
 			const res = await apiRequest("/api/stock-transfers", {
 				method: "POST",
-				body: payload
+				body: payload,
+				idempotencyKey
 			});
 			await loadRoleScopedData();
 			return {
@@ -26138,7 +26460,10 @@ var DataProvider = ({ children }) => {
 	};
 	const submitStockTransferRequest = async (id) => {
 		try {
-			const res = await apiRequest(`/api/stock-transfers/${id}/submit`, { method: "POST" });
+			const res = await apiRequest(`/api/stock-transfers/${id}/submit`, {
+				method: "POST",
+				idempotencyKey: generateId("STRS")
+			});
 			await loadRoleScopedData();
 			return {
 				success: true,
@@ -26155,7 +26480,8 @@ var DataProvider = ({ children }) => {
 		try {
 			const res = await apiRequest(`/api/stock-transfers/${id}/approve`, {
 				method: "POST",
-				body: { notes }
+				body: { notes },
+				idempotencyKey: generateId("STRA")
 			});
 			await loadRoleScopedData();
 			return {
@@ -26173,7 +26499,8 @@ var DataProvider = ({ children }) => {
 		try {
 			const res = await apiRequest(`/api/stock-transfers/${id}/reject`, {
 				method: "POST",
-				body: { reason }
+				body: { reason },
+				idempotencyKey: generateId("STRR")
 			});
 			await loadRoleScopedData();
 			return {
@@ -26188,14 +26515,36 @@ var DataProvider = ({ children }) => {
 		}
 	};
 	const executeStockTransferRequest = async (id) => {
+		const idempotencyKey = generateId("STRE");
 		try {
-			const res = await apiRequest(`/api/stock-transfers/${id}/execute`, { method: "POST" });
+			const res = await apiRequest(`/api/stock-transfers/${id}/execute`, {
+				method: "POST",
+				idempotencyKey
+			});
 			await loadRoleScopedData();
 			return {
 				success: true,
 				transfer: res.transfer
 			};
 		} catch (err) {
+			if (isNetworkFailure(err) && currentUser) {
+				const trReq = (data.stockTransferRequests || []).find((r) => r.id === id);
+				await queueOfflineOp({
+					operationType: "stock_transfer_execute",
+					entityType: "stock_transfer_request",
+					entityId: id,
+					localId: idempotencyKey,
+					summaryAr: `تنفيذ أمر تحويل مخزني محلي (${trReq?.transferNumber || id})`,
+					payload: {
+						transferId: id,
+						idempotencyKey
+					}
+				});
+				return {
+					success: true,
+					queuedOffline: true
+				};
+			}
 			return {
 				success: false,
 				error: err?.message ? tr(err.message) : tr("تعذر تنفيذ التحويل المخزني", "Could not execute stock transfer")
@@ -26217,6 +26566,29 @@ var DataProvider = ({ children }) => {
 			return {
 				success: false,
 				error: err?.message ? tr(err.message) : tr("تعذر تحميل إعدادات واجهة المتجر", "Could not load storefront settings")
+			};
+		}
+	}, []);
+	const refreshMarketingAdmin = (0, import_react.useCallback)(async () => {
+		try {
+			const res = await fetchAdminMarketingApi();
+			const snapshot = {
+				collections: res.collections || [],
+				collectionTree: res.collectionTree || [],
+				collectionProducts: res.collectionProducts || [],
+				offers: res.offers || [],
+				banners: res.banners || [],
+				updatedAt: res.updatedAt
+			};
+			setMarketingAdmin(snapshot);
+			return {
+				success: true,
+				snapshot
+			};
+		} catch (err) {
+			return {
+				success: false,
+				error: err?.message ? tr(err.message) : tr("تعذر تحميل بيانات العروض والتسويق", "Could not load marketing admin data")
 			};
 		}
 	}, []);
@@ -26300,7 +26672,60 @@ var DataProvider = ({ children }) => {
 			};
 		}
 	};
-	const resolveActiveOfferForProduct = (0, import_react.useCallback)((product, unitName) => resolveActiveStorefrontOffer(product, unitName, publishedStorefront), [publishedStorefront]);
+	const resolveActiveOfferForProduct = (0, import_react.useCallback)((product, unitName) => {
+		if (currentUser?.role === "customer" && publishedMarketing?.allowPriceView === false) return {
+			hasPromo: false,
+			regularPrice: 0,
+			effectivePrice: 0,
+			discountPercent: 0
+		};
+		const cleanUnit = String(unitName || product.baseUnit || "").trim();
+		const serverProdPricing = publishedMarketing?.productPricingById?.[product.id];
+		const serverUnitPromo = serverProdPricing?.units?.[cleanUnit] || (cleanUnit === product.baseUnit ? serverProdPricing : void 0);
+		const legacyPromo = resolveActiveStorefrontOffer(product, unitName, publishedStorefront);
+		if (serverUnitPromo && serverUnitPromo.hasPromo) {
+			if (!legacyPromo.hasPromo || serverUnitPromo.effectivePrice <= legacyPromo.effectivePrice) {
+				const regularPrice = Number(serverUnitPromo.regularPrice || 0);
+				const effectivePrice = Number(serverUnitPromo.effectivePrice || 0);
+				const discountPercent = regularPrice > 0 && effectivePrice < regularPrice ? Math.max(1, Math.round((regularPrice - effectivePrice) / regularPrice * 100)) : 0;
+				return {
+					hasPromo: true,
+					regularPrice,
+					effectivePrice,
+					offerId: serverUnitPromo.offerId,
+					badgeText: serverUnitPromo.badgeText || "عرض خاص",
+					discountPercent,
+					discountAmount: serverUnitPromo.discountAmount || Math.max(0, regularPrice - effectivePrice)
+				};
+			}
+		}
+		if (!legacyPromo.hasPromo && serverUnitPromo && Number(serverUnitPromo.effectivePrice || 0) > 0) return {
+			hasPromo: false,
+			regularPrice: Number(serverUnitPromo.regularPrice || serverUnitPromo.effectivePrice),
+			effectivePrice: Number(serverUnitPromo.effectivePrice),
+			discountPercent: 0
+		};
+		if (!legacyPromo.hasPromo && currentUser?.role === "customer") {
+			const hist = data.customers[0]?.priceHistory?.[product.id];
+			if (Array.isArray(hist) && hist.length > 0) {
+				const latest = hist[hist.length - 1];
+				const val = typeof latest === "number" ? Number(latest) : Number(latest?.price || 0);
+				const entryUnit = typeof latest === "number" ? void 0 : latest?.unit;
+				if (val > 0 && (!entryUnit || entryUnit === cleanUnit)) return {
+					hasPromo: false,
+					regularPrice: val,
+					effectivePrice: val,
+					discountPercent: 0
+				};
+			}
+		}
+		return legacyPromo;
+	}, [
+		publishedStorefront,
+		publishedMarketing,
+		currentUser?.role,
+		data.customers
+	]);
 	const pendingSyncCount = syncQueue.filter((q) => q.status === "local" || q.status === "pending" || q.status === "syncing" || q.status === "failed").length;
 	const failedSyncCount = syncQueue.filter((q) => q.status === "failed").length;
 	const conflictsCount = syncConflicts.filter((c) => c.status === "needs_review").length;
@@ -26560,8 +26985,12 @@ var DataProvider = ({ children }) => {
 			publishedStorefront,
 			storefrontDraft,
 			storefrontPublishedAdmin,
+			publishedMarketing,
+			marketingAdmin,
 			customerFavorites,
 			refreshStorefrontAdmin,
+			refreshMarketingAdmin,
+			refreshPublishedMarketing,
 			saveStorefrontDraft,
 			publishStorefront,
 			toggleCustomerFavorite,
@@ -27277,8 +27706,7 @@ var ShortcutsProvider = ({ children, onNavigate }) => {
 		}
 		if (handlers && handlers.size > 0) {
 			const list = Array.from(handlers);
-			const lastHandler = list[list.length - 1];
-			lastHandler();
+			(0, list[list.length - 1])();
 			return;
 		}
 		if (def?.navigateTo) {
@@ -28488,6 +28916,50 @@ var FileText = createLucideIcon("file-text", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var FolderPlus = createLucideIcon("folder-plus", [
+	["path", {
+		d: "M12 10v6",
+		key: "1bos4e"
+	}],
+	["path", {
+		d: "M9 13h6",
+		key: "1uhe8q"
+	}],
+	["path", {
+		d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
+		key: "1kt360"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var FolderTree = createLucideIcon("folder-tree", [
+	["path", {
+		d: "M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z",
+		key: "hod4my"
+	}],
+	["path", {
+		d: "M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z",
+		key: "w4yl2u"
+	}],
+	["path", {
+		d: "M3 5a2 2 0 0 0 2 2h3",
+		key: "f2jnh7"
+	}],
+	["path", {
+		d: "M3 3v13a2 2 0 0 0 2 2h3",
+		key: "k8epm1"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Funnel = createLucideIcon("funnel", [["path", {
 	d: "M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z",
 	key: "sc7q7i"
@@ -28567,6 +29039,50 @@ var Globe = createLucideIcon("globe", [
 	["path", {
 		d: "M2 12h20",
 		key: "9i4pu4"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var GripVertical = createLucideIcon("grip-vertical", [
+	["circle", {
+		cx: "9",
+		cy: "12",
+		r: "1",
+		key: "1vctgf"
+	}],
+	["circle", {
+		cx: "9",
+		cy: "5",
+		r: "1",
+		key: "hp0tcf"
+	}],
+	["circle", {
+		cx: "9",
+		cy: "19",
+		r: "1",
+		key: "fkjjf6"
+	}],
+	["circle", {
+		cx: "15",
+		cy: "12",
+		r: "1",
+		key: "1tmaij"
+	}],
+	["circle", {
+		cx: "15",
+		cy: "5",
+		r: "1",
+		key: "19l28e"
+	}],
+	["circle", {
+		cx: "15",
+		cy: "19",
+		r: "1",
+		key: "f4zoj3"
 	}]
 ]);
 /**
@@ -29788,6 +30304,16 @@ var SquarePen = createLucideIcon("square-pen", [["path", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var Star = createLucideIcon("star", [["path", {
+	d: "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z",
+	key: "r04s7s"
+}]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Store = createLucideIcon("store", [
 	["path", {
 		d: "M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5",
@@ -30511,6 +31037,7 @@ async function claimPairingInvitation(rawInput, options = {}) {
 }
 // src/components/common/QrScannerModal.tsx
 var import_jsQR = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(((exports, module, this$1) => {
+	var define;
 	(function webpackUniversalModuleDefinition(root, factory) {
 		if (typeof exports === "object" && typeof module === "object") module.exports = factory();
 		else if (typeof define === "function" && define.amd) define([], factory);
@@ -30802,7 +31329,7 @@ var import_jsQR = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(((expor
 					var blackPoints = new Matrix(horizontalRegionCount, verticalRegionCount);
 					for (var verticalRegion = 0; verticalRegion < verticalRegionCount; verticalRegion++) for (var hortizontalRegion = 0; hortizontalRegion < horizontalRegionCount; hortizontalRegion++) {
 						var sum = 0;
-						var min = Infinity;
+						var min = 1e400;
 						var max = 0;
 						for (var y = 0; y < REGION_SIZE; y++) for (var x = 0; x < REGION_SIZE; x++) {
 							var pixelLumosity = greyscalePixels.get(hortizontalRegion * REGION_SIZE + x, verticalRegion * REGION_SIZE + y);
@@ -31179,7 +31706,7 @@ var import_jsQR = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(((expor
 					for (var y = 5; y >= 0; y--) for (var x = dimension - 9; x >= dimension - 11; x--) topRightVersionBits = pushBit(matrix.get(x, y), topRightVersionBits);
 					var bottomLeftVersionBits = 0;
 					for (var x = 5; x >= 0; x--) for (var y = dimension - 9; y >= dimension - 11; y--) bottomLeftVersionBits = pushBit(matrix.get(x, y), bottomLeftVersionBits);
-					var bestDifference = Infinity;
+					var bestDifference = 1e400;
 					var bestVersion;
 					for (var _i = 0, VERSIONS_1 = version_1.VERSIONS; _i < VERSIONS_1.length; _i++) {
 						var version = VERSIONS_1[_i];
@@ -31205,7 +31732,7 @@ var import_jsQR = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(((expor
 					var topRightBottomRightFormatInfoBits = 0;
 					for (var y = dimension - 1; y >= dimension - 7; y--) topRightBottomRightFormatInfoBits = pushBit(matrix.get(8, y), topRightBottomRightFormatInfoBits);
 					for (var x = dimension - 8; x < dimension; x++) topRightBottomRightFormatInfoBits = pushBit(matrix.get(x, 8), topRightBottomRightFormatInfoBits);
-					var bestDifference = Infinity;
+					var bestDifference = 1e400;
 					var bestFormatInfo = null;
 					for (var _i = 0, FORMAT_INFO_TABLE_1 = FORMAT_INFO_TABLE; _i < FORMAT_INFO_TABLE_1.length; _i++) {
 						var _a = FORMAT_INFO_TABLE_1[_i], bits = _a.bits, formatInfo = _a.formatInfo;
@@ -40970,7 +41497,7 @@ var import_jsQR = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(((expor
 						var avgSize = (horzError.averageSize + vertError.averageSize + diagDownError.averageSize + diagUpError.averageSize) / 4;
 						return ratioError + (Math.pow(horzError.averageSize - avgSize, 2) + Math.pow(vertError.averageSize - avgSize, 2) + Math.pow(diagDownError.averageSize - avgSize, 2) + Math.pow(diagUpError.averageSize - avgSize, 2)) / avgSize;
 					} catch (_a) {
-						return Infinity;
+						return 1e400;
 					}
 				}
 				function recenterLocation(matrix, p) {
@@ -53148,6 +53675,19 @@ var Sidebar = ({ currentPage, onNavigate, isOpen, onClose, isCollapsed = false, 
 			}]
 		},
 		{
+			id: "marketing",
+			title: t("العروض والتسويق", "Offers & Marketing"),
+			icon: Tag,
+			headerGradient: "bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]",
+			iconAccent: "bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]",
+			permission: "canManageMarketing",
+			items: [{
+				key: "storefront-manager",
+				label: t("إدارة العروض والأقسام والبانرات", "Offers, Collections & Banners"),
+				permission: "canManageMarketing"
+			}]
+		},
+		{
 			id: "settings",
 			title: t("الإعدادات والنسخ الاحتياطي", "Settings & Backup"),
 			icon: SettingsTwinGearsIcon,
@@ -53175,10 +53715,6 @@ var Sidebar = ({ currentPage, onNavigate, isOpen, onClose, isCollapsed = false, 
 				{
 					key: "invoice-settings",
 					label: t("تصميم وإعدادات الفاتورة", "Invoice Design & Settings")
-				},
-				{
-					key: "storefront-manager",
-					label: t("إدارة واجهة المتجر والعروض", "Storefront & Offers Manager")
 				},
 				{
 					key: "mobile-settings",
@@ -54858,6 +55394,8 @@ var CustomerRepOrdersView = () => {
 	const [isPrintModalOpen, setIsPrintModalOpen] = (0, import_react.useState)(false);
 	const [rejectModalOrder, setRejectModalOrder] = (0, import_react.useState)(null);
 	const [rejectReason, setRejectReason] = (0, import_react.useState)("");
+	const [cancelModalOrder, setCancelModalOrder] = (0, import_react.useState)(null);
+	const [cancelReason, setCancelReason] = (0, import_react.useState)("");
 	const [assignModalOrder, setAssignModalOrder] = (0, import_react.useState)(null);
 	const [assignRepId, setAssignRepId] = (0, import_react.useState)("");
 	const [assignNotes, setAssignNotes] = (0, import_react.useState)("");
@@ -55222,6 +55760,7 @@ var CustomerRepOrdersView = () => {
 						sortable: false,
 						render: (ord) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "flex items-center justify-center gap-1 flex-wrap",
+							onClick: (e) => e.stopPropagation(),
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
@@ -55350,7 +55889,22 @@ var CustomerRepOrdersView = () => {
 										},
 										className: "px-2 py-1 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-bold flex items-center gap-1 cursor-pointer",
 										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("تحويل لفاتورة", "Convert to Invoice") })]
-									})] })
+									})] }),
+									!ord.invoiceId && [
+										"approved",
+										"preparing",
+										"rep_assigned",
+										"out_for_delivery"
+									].includes(ord.status) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										disabled: busy,
+										onClick: () => {
+											setCancelModalOrder(ord);
+											setCancelReason("");
+										},
+										className: "px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-700 font-bold cursor-pointer",
+										children: t("إلغاء الطلب", "Cancel Order")
+									})
 								] })
 							]
 						})
@@ -55627,7 +56181,8 @@ var CustomerRepOrdersView = () => {
 									[
 										"preparing",
 										"rep_assigned",
-										"approved"
+										"approved",
+										"invoiced"
 									].includes(selectedOrder.status) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 										type: "button",
 										disabled: busy,
@@ -55660,6 +56215,21 @@ var CustomerRepOrdersView = () => {
 										onClick: () => runAction(() => advanceOrderStage(selectedOrder.id, { status: "closed" }), t("تم إغلاق الطلب", "Order closed")),
 										className: "px-2.5 py-1 rounded-md bg-slate-800 hover:bg-black text-white font-bold cursor-pointer disabled:opacity-50",
 										children: t("إغلاق الطلب", "Close Order")
+									}),
+									!selectedOrder.invoiceId && [
+										"approved",
+										"preparing",
+										"rep_assigned",
+										"out_for_delivery"
+									].includes(selectedOrder.status) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										disabled: busy,
+										onClick: () => {
+											setCancelModalOrder(selectedOrder);
+											setCancelReason("");
+										},
+										className: "h-8 px-2.5 rounded-md bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold cursor-pointer disabled:opacity-50",
+										children: t("إلغاء الطلب", "Cancel Order")
 									})
 								]
 							})]
@@ -55694,7 +56264,7 @@ var CustomerRepOrdersView = () => {
 							min: 0,
 							step: "0.01",
 							required: true,
-							value: collectAmount || "",
+							value: Number.isFinite(collectAmount) ? collectAmount : 0,
 							onChange: (e) => setCollectAmount(e.target.value === "" ? 0 : Number(e.target.value)),
 							className: "w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold"
 						})] }),
@@ -55834,6 +56404,57 @@ var CustomerRepOrdersView = () => {
 				})
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Modal, {
+				isOpen: Boolean(cancelModalOrder),
+				onClose: () => setCancelModalOrder(null),
+				title: cancelModalOrder ? t(`إلغاء الطلب ${cancelModalOrder.requestNumber}`, `Cancel Order ${cancelModalOrder.requestNumber}`) : "",
+				maxWidth: "md",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+					onSubmit: async (e) => {
+						e.preventDefault();
+						if (!cancelModalOrder) return;
+						if (await runAction(() => advanceOrderStage(cancelModalOrder.id, {
+							status: "cancelled",
+							notes: cancelReason.trim() || t("إلغاء الطلب من الإدارة", "Order cancelled by management")
+						}), t("تم إلغاء الطلب بنجاح", "Order cancelled successfully"))) setCancelModalOrder(null);
+					},
+					className: "space-y-2 text-xs",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-[11px] text-slate-600",
+							children: t("سيتم إلغاء الطلب وتحويل أي دفعات مقدمة مسجلة عليه إلى رصيد دائن للعميل تلقائياً.", "The order will be cancelled and any active advance payments will be preserved as customer credit.")
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "block font-bold text-slate-700",
+							children: t("سبب الإلغاء:", "Cancellation Reason:")
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+							rows: 3,
+							value: cancelReason,
+							onChange: (e) => setCancelReason(e.target.value),
+							className: "w-full py-1.5 px-2 rounded-md border border-slate-300"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex justify-end gap-2 pt-2 border-t",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setCancelModalOrder(null),
+								className: "px-2.5 py-1 rounded-md bg-slate-100 font-bold cursor-pointer",
+								children: t("تراجع", "Back")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "submit",
+								disabled: busy,
+								className: "px-3 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleX, { className: "w-3.5 h-3.5" }),
+									" ",
+									busy ? t("جاري الإلغاء...", "Cancelling...") : t("تأكيد الإلغاء", "Confirm Cancellation")
+								]
+							})]
+						})
+					]
+				})
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Modal, {
 				isOpen: Boolean(assignModalOrder),
 				onClose: () => setAssignModalOrder(null),
 				title: t("إسناد مندوب توصيل", "Assign Delivery Representative"),
@@ -55899,7 +56520,7 @@ var CustomerRepOrdersView = () => {
 						if (!advanceModalOrder || advanceAmount <= 0) return;
 						if (await runAction(() => recordOrderAdvancePayment(advanceModalOrder.id, {
 							amount: advanceAmount,
-							cashboxId: hasTreasuryAccess ? advanceCashboxId : defaultCashboxId,
+							...hasTreasuryAccess ? { cashboxId: advanceCashboxId } : {},
 							paymentMethod: advanceMethod,
 							notes: advanceNotes
 						}), t("تم تسجيل الدفعة المقدمة بنجاح", "Advance payment recorded successfully"))) setAdvanceModalOrder(null);
@@ -55986,7 +56607,7 @@ var CustomerRepOrdersView = () => {
 										const target = advanceModalOrder;
 										if (await runAction(() => recordOrderAdvancePayment(target.id, {
 											amount: advanceAmount,
-											cashboxId: hasTreasuryAccess ? advanceCashboxId : defaultCashboxId,
+											...hasTreasuryAccess ? { cashboxId: advanceCashboxId } : {},
 											paymentMethod: advanceMethod,
 											notes: advanceNotes
 										}), t("تم تسجيل الدفعة المقدمة بنجاح", "Advance payment recorded successfully"))) {
@@ -56284,6 +56905,62 @@ async function warmProductMediaCache(products, onItemCached) {
 			if (!dataUrl.startsWith("data:")) continue;
 			await localDb.writeMedia(key, dataUrl);
 			onItemCached?.(prod.id, dataUrl);
+		} catch {}
+	}
+}
+function getMarketingMediaCacheKey(rawUrl) {
+	return `mkt_${hashString(rawUrl)}`;
+}
+function resolveMarketingAssetUrl(rawUrl, cachedMap) {
+	const clean = String(rawUrl || "").trim();
+	if (!clean) return "";
+	if (cachedMap?.[clean]) return cachedMap[clean];
+	if (/^(?:data:|blob:)/i.test(clean)) return clean;
+	return resolveAuthenticatedApiUrl(clean);
+}
+async function getCachedMarketingMediaMap(urls) {
+	const map = {};
+	const uniqueUrls = Array.from(new Set((urls || []).map((u) => String(u || "").trim()).filter(Boolean)));
+	if (uniqueUrls.length === 0) return map;
+	await Promise.all(uniqueUrls.map(async (rawUrl) => {
+		if (rawUrl.startsWith("data:")) {
+			map[rawUrl] = rawUrl;
+			return;
+		}
+		const cached = await localDb.readMedia(getMarketingMediaCacheKey(rawUrl)).catch(() => null);
+		if (cached) map[rawUrl] = cached;
+	}));
+	return map;
+}
+async function warmMarketingMediaCache(urls, onItemCached) {
+	const uniqueUrls = Array.from(new Set((urls || []).map((u) => String(u || "").trim()).filter(Boolean)));
+	if (uniqueUrls.length === 0) return;
+	if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+	const accessToken = getStoredTokens()?.accessToken;
+	for (const rawUrl of uniqueUrls) {
+		if (rawUrl.startsWith("data:")) {
+			await localDb.writeMedia(getMarketingMediaCacheKey(rawUrl), rawUrl).catch(() => {});
+			onItemCached?.(rawUrl, rawUrl);
+			continue;
+		}
+		const key = getMarketingMediaCacheKey(rawUrl);
+		if (await localDb.readMedia(key).catch(() => null)) continue;
+		const fetchUrl = resolveMediaFetchUrl(rawUrl);
+		if (!fetchUrl) continue;
+		try {
+			const res = await fetch(fetchUrl, {
+				mode: "cors",
+				credentials: "include",
+				headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : void 0,
+				cache: "force-cache"
+			});
+			if (!res.ok) continue;
+			const blob = await res.blob();
+			if (!blob || blob.size === 0 || blob.size > MAX_CACHEABLE_BYTES) continue;
+			const dataUrl = await blobToDataUrl(blob);
+			if (!dataUrl.startsWith("data:")) continue;
+			await localDb.writeMedia(key, dataUrl);
+			onItemCached?.(rawUrl, dataUrl);
 		} catch {}
 	}
 }
@@ -61910,7 +62587,7 @@ var DeletedInvoicesView = () => {
 	});
 };
 // src/utils/image.ts
-function compressImageFileToDataUrl(file, maxDimension = 640, quality = .76) {
+function compressImageFileToDataUrl$1(file, maxDimension = 640, quality = .76) {
 	return new Promise((resolve, reject) => {
 		if (!file || !file.type.startsWith("image/")) {
 			reject(new Error(tr("الملف المختار ليس صورة صالحة", "Selected file is not a valid image")));
@@ -62507,7 +63184,7 @@ var CustomersView = ({ onNavigate }) => {
 		try {
 			setCustomerFormError(null);
 			setIsUploadingPhoto(true);
-			const base64 = await compressImageFileToDataUrl(file);
+			const base64 = await compressImageFileToDataUrl$1(file);
 			setFormData((prev) => ({
 				...prev,
 				photo: base64,
@@ -67663,7 +68340,7 @@ var PurchaseInvoicesView = ({ initialStatusFilter = "all", initialOpenNew = fals
 															if (!file) return;
 															try {
 																setIsUploadingNewProdImg(true);
-																const dataUrl = await compressImageFileToDataUrl(file);
+																const dataUrl = await compressImageFileToDataUrl$1(file);
 																setNewProdImage(dataUrl);
 															} catch (err) {
 																setError(err?.message || t("تعذر معالجة الصورة", "Failed to process image"));
@@ -67683,7 +68360,7 @@ var PurchaseInvoicesView = ({ initialStatusFilter = "all", initialOpenNew = fals
 															if (!file) return;
 															try {
 																setIsUploadingNewProdImg(true);
-																const dataUrl = await compressImageFileToDataUrl(file);
+																const dataUrl = await compressImageFileToDataUrl$1(file);
 																setNewProdImage(dataUrl);
 															} catch (err) {
 																setError(err?.message || t("تعذر معالجة الصورة", "Failed to process image"));
@@ -73804,17 +74481,24 @@ var CreateStockTransferModal = ({ isOpen, onClose, onCreated }) => {
 			window.setTimeout(() => searchInputRef.current?.focus(), 60);
 		}
 	}, [isOpen]);
+	const resolveRepVanWh = (0, import_react.useCallback)((rep) => {
+		if (!rep) return void 0;
+		if (rep.warehouseId) {
+			const byId = warehouses.find((w) => w.id === rep.warehouseId);
+			if (byId) return byId;
+		}
+		return warehouses.find((w) => w.name === `سيارة المندوب - ${rep.name}` || w.name === `سيارة المندوب (${rep.name})` || w.name.includes(rep.name));
+	}, [warehouses]);
 	const effectiveSourceWarehouseId = (0, import_react.useMemo)(() => {
 		if (sourceMode === "warehouse") return sourceWarehouseId;
 		const rep = representatives.find((r) => r.id === sourceRepId);
-		if (!rep) return "";
-		return warehouses.find((w) => w.name === `سيارة المندوب (${rep.name})` || w.name.includes(rep.name))?.id || "";
+		return resolveRepVanWh(rep)?.id || "";
 	}, [
 		sourceMode,
 		sourceWarehouseId,
 		sourceRepId,
 		representatives,
-		warehouses
+		resolveRepVanWh
 	]);
 	const filteredTransferProducts = (0, import_react.useMemo)(() => filterProductsByGroupCategory(products, productGroups, categories, transferGroupFilter, transferCatFilter), [
 		products,
@@ -73926,8 +74610,8 @@ var CreateStockTransferModal = ({ isOpen, onClose, onCreated }) => {
 		setIsSubmitting(true);
 		try {
 			if (targetMode === "rep" && tRep) {
-				const targetVanWh = warehouses.find((w) => w.name === `سيارة المندوب (${tRep.name})` || w.name.includes(tRep.name));
-				const srcWh = sourceMode === "warehouse" ? sWh : warehouses.find((w) => w.id === effectiveSourceWarehouseId);
+				const targetVanWh = resolveRepVanWh(tRep);
+				const srcWh = sourceMode === "warehouse" ? sWh : resolveRepVanWh(sRep) || warehouses.find((w) => w.id === effectiveSourceWarehouseId);
 				const combinedNotes = [reason.trim(), notes.trim()].filter(Boolean).join(" — ");
 				const res = await createRepItemTransfer({
 					date,
@@ -76335,7 +77019,7 @@ var InventoryView = ({ initialTab = "products", onOpenItemMovementReport, onNavi
 		if (!file) return;
 		setProductModalError(null);
 		try {
-			const dataUrl = await compressImageFileToDataUrl(file, 720, .78);
+			const dataUrl = await compressImageFileToDataUrl$1(file, 720, .78);
 			setFormData((prev) => ({
 				...prev,
 				image: dataUrl,
@@ -86269,14 +86953,16 @@ var RepTransferView = ({ initialTab = "cash-transfers", embeddedMode = false }) 
 			setItemReqError(t("يرجى اختيار المستودع المصدر والمستودع الوجهة.", "Please select source and target warehouses."));
 			return;
 		}
-		const sourceWh = itemReqTransferMode === "rep_to_rep" && senderRep ? warehouses.find((w) => w.id === senderRep.warehouseId) || {
-			id: senderRep.warehouseId || `VAN-${senderRep.id}`,
-			name: `سيارة ${senderRep.name}`
-		} : warehouses.find((w) => w.id === itemReqSourceWhId);
-		const targetWh = itemReqTransferMode === "rep_to_rep" ? warehouses.find((w) => w.id === targetRep.warehouseId) || {
-			id: targetRep.warehouseId || `VAN-${targetRep.id}`,
-			name: `سيارة ${targetRep.name}`
-		} : warehouses.find((w) => w.id === itemReqTargetWhId);
+		const findRepVanWh = (rep) => {
+			if (!rep) return void 0;
+			if (rep.warehouseId) {
+				const byId = warehouses.find((w) => w.id === rep.warehouseId);
+				if (byId) return byId;
+			}
+			return warehouses.find((w) => w.name === `سيارة المندوب - ${rep.name}` || w.name === `سيارة المندوب (${rep.name})` || w.name.includes(rep.name));
+		};
+		const sourceWh = itemReqTransferMode === "rep_to_rep" && senderRep ? findRepVanWh(senderRep) : warehouses.find((w) => w.id === itemReqSourceWhId);
+		const targetWh = itemReqTransferMode === "rep_to_rep" || itemReqTransferMode === "custody_dispatch" ? findRepVanWh(targetRep) || warehouses.find((w) => w.id === itemReqTargetWhId) : warehouses.find((w) => w.id === itemReqTargetWhId);
 		const linkedInv = invoices.find((i) => i.id === itemReqInvoiceId);
 		const autoDispatchFlag = itemReqTransferMode === "rep_to_rep" ? true : itemReqTransferMode === "custody_dispatch" ? itemReqAutoDispatch : false;
 		const effectiveMode = itemReqTransferMode;
@@ -86302,9 +86988,9 @@ var RepTransferView = ({ initialTab = "cash-transfers", embeddedMode = false }) 
 			invoiceId: linkedInv?.id,
 			invoiceNumber: linkedInv?.invoiceNumber,
 			sourceWarehouseId: sourceWh?.id || "",
-			sourceWarehouseName: sourceWh?.name || "",
-			targetWarehouseId: targetWh?.id || `VAN-${targetRep.id}`,
-			targetWarehouseName: targetWh?.name || `سيارة المندوب (${targetRep.name})`,
+			sourceWarehouseName: sourceWh?.name || (senderRep ? `سيارة المندوب - ${senderRep.name}` : ""),
+			targetWarehouseId: targetWh?.id || "",
+			targetWarehouseName: targetWh?.name || `سيارة المندوب - ${targetRep.name}`,
 			transferMode: effectiveMode,
 			autoDispatch: autoDispatchFlag,
 			items: selectedItemsForReq.map((it) => ({
@@ -93084,6 +93770,11 @@ var REP_SAFE_PRESET_KEYS = [
 		key: "canViewReports",
 		labelAr: "عرض ملخصات مبيعات المندوب المسموحة (دون أرباح الشركة)",
 		labelEn: "View Allowed Rep Sales Summaries (Excluding Company Profits)"
+	},
+	{
+		key: "canManageMarketing",
+		labelAr: "إدارة العروض والتسويق والأقسام (بإذن الإدارة)",
+		labelEn: "Manage Marketing, Offers & Collections (Admin Granted)"
 	}
 ];
 var CUSTOMER_SAFE_PRESET_KEYS = [
@@ -93216,7 +93907,8 @@ var UsersManagementView = ({ initialTab }) => {
 		canCreateStockTransfer: false,
 		canApproveStockTransfer: false,
 		canExecuteStockTransfer: false,
-		canViewDeletedInvoices: false
+		canViewDeletedInvoices: false,
+		canManageMarketing: false
 	};
 	const ROLE_PERMISSION_PRESETS = {
 		admin: {
@@ -93255,7 +93947,8 @@ var UsersManagementView = ({ initialTab }) => {
 				canCreateStockTransfer: true,
 				canApproveStockTransfer: true,
 				canExecuteStockTransfer: true,
-				canViewDeletedInvoices: true
+				canViewDeletedInvoices: true,
+				canManageMarketing: true
 			}
 		},
 		manager: {
@@ -93287,7 +93980,8 @@ var UsersManagementView = ({ initialTab }) => {
 				canCreateStockTransfer: true,
 				canApproveStockTransfer: true,
 				canExecuteStockTransfer: true,
-				canViewDeletedInvoices: true
+				canViewDeletedInvoices: true,
+				canManageMarketing: true
 			}
 		},
 		accountant: {
@@ -95026,6 +95720,11 @@ var UsersManagementView = ({ initialTab }) => {
 											key: "canViewDeletedInvoices",
 											ar: "الاطلاع على الفواتير المحذوفة والملغاة",
 											en: "View Deleted & Cancelled Invoices"
+										},
+										{
+											key: "canManageMarketing",
+											ar: "إدارة العروض والتسويق والأقسام",
+											en: "Manage Offers, Collections & Marketing"
 										}
 									].map((perm) => {
 										const permKey = perm.key;
@@ -95723,7 +96422,7 @@ var require_mask_pattern = /* @__PURE__ */ __commonJSMin(((exports) => {
 	exports.getBestMask = function getBestMask(data, setupFormatFunc) {
 		const numPatterns = Object.keys(exports.Patterns).length;
 		let bestPattern = 0;
-		let lowerPenalty = Infinity;
+		let lowerPenalty = 1e400;
 		for (let p = 0; p < numPatterns; p++) {
 			setupFormatFunc(p);
 			exports.applyMask(p, data);
@@ -103567,6 +104266,229 @@ var SettingsView = ({ initialTab = "general" }) => {
 		]
 	});
 };
+// src/components/modules/mobile/MarketingOfferDetailModal.tsx
+var MarketingOfferDetailModal = ({ offer, products, currency, allowPriceView, cachedMarketingMedia, cachedProductMedia, resolvePromo, onAddToCart, onOpenCollection, onClose, isAdminPreview = false, isDraftOffer = false, onPublishNow }) => {
+	const { t, isRtl } = usePreferences();
+	const [activeImageIdx, setActiveImageIdx] = (0, import_react.useState)(0);
+	const [selectedUnits, setSelectedUnits] = (0, import_react.useState)({});
+	const images = (0, import_react.useMemo)(() => {
+		const raw = Array.isArray(offer.images) ? [...offer.images] : [];
+		raw.sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || (a.sortOrder || 0) - (b.sortOrder || 0));
+		return raw;
+	}, [offer.images]);
+	const linkedProducts = (0, import_react.useMemo)(() => {
+		const idSet = /* @__PURE__ */ new Set([...offer.resolvedProductIds || [], ...offer.targetProductIds || []]);
+		return products.filter((p) => p.status === "active" && idSet.has(p.id));
+	}, [
+		offer.resolvedProductIds,
+		offer.targetProductIds,
+		products
+	]);
+	const activeImg = images[activeImageIdx] || images[0];
+	const PrevIcon = isRtl ? ChevronRight : ChevronLeft;
+	const NextIcon = isRtl ? ChevronLeft : ChevronRight;
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: "fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-3",
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "bg-white dark:bg-[#0E1C36] w-full sm:max-w-lg rounded-t-xl sm:rounded-lg border border-slate-200 dark:border-[#21375C] max-h-[90vh] flex flex-col overflow-hidden shadow-2xl",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "px-3.5 py-2.5 border-b border-slate-100 dark:border-[#21375C] flex items-center justify-between gap-2 bg-[#011E58] text-white",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2 min-w-0",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, { className: "w-4 h-4 shrink-0 text-amber-300" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+							className: "text-xs sm:text-sm font-black truncate",
+							children: offer.title
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: onClose,
+						className: "w-8 h-8 rounded-md bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer",
+						"aria-label": t("إغلاق", "Close"),
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
+					})]
+				}),
+				isAdminPreview && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "px-3.5 py-2 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "font-black text-amber-900 dark:text-amber-200",
+						children: isDraftOffer ? t("معاينة العرض قبل النشر (مسودة — غير ظاهر للعملاء بعد)", "Pre-Publish Preview (Draft — Not Visible Yet)") : t("معاينة العرض كما يظهر للعملاء على الموبايل", "Customer Mobile Preview")
+					}), isDraftOffer && onPublishNow && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: onPublishNow,
+						className: "h-7 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer",
+						children: t("نشر ومزامنة العرض الآن", "Publish & Sync Now")
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "p-3 space-y-3 overflow-y-auto flex-1",
+					children: [
+						images.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "space-y-1.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "relative w-full aspect-[16/9] rounded-lg bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+										src: resolveMarketingAssetUrl(activeImg?.imageUrl, cachedMarketingMedia),
+										alt: activeImg?.altText || offer.title,
+										referrerPolicy: "no-referrer",
+										className: "w-full h-full object-cover"
+									}),
+									offer.badgeText && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "absolute top-2 start-2 bg-[#C81E1E] text-white text-[11px] font-black px-2 py-0.5 rounded shadow-xs",
+										children: offer.badgeText
+									}),
+									images.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => setActiveImageIdx((prev) => (prev - 1 + images.length) % images.length),
+											className: "absolute start-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-md bg-black/55 text-white flex items-center justify-center cursor-pointer",
+											"aria-label": t("الصورة السابقة", "Previous image"),
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PrevIcon, { className: "w-4 h-4" })
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => setActiveImageIdx((prev) => (prev + 1) % images.length),
+											className: "absolute end-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-md bg-black/55 text-white flex items-center justify-center cursor-pointer",
+											"aria-label": t("الصورة التالية", "Next image"),
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NextIcon, { className: "w-4 h-4" })
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "absolute bottom-2 end-2 bg-black/65 text-white text-[10px] font-black px-2 py-0.5 rounded awlad-tabular",
+											children: [
+												formatLocaleNumber(activeImageIdx + 1),
+												" / ",
+												formatLocaleNumber(images.length)
+											]
+										})
+									] })
+								]
+							}), images.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "flex items-center gap-1.5 overflow-x-auto pb-0.5",
+								children: images.map((img, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => setActiveImageIdx(i),
+									className: `w-14 h-11 rounded border overflow-hidden shrink-0 cursor-pointer ${i === activeImageIdx ? "border-[#003589] ring-2 ring-[#003589]/35" : "border-slate-200 dark:border-[#21375C] opacity-75"}`,
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+										src: resolveMarketingAssetUrl(img.imageUrl, cachedMarketingMedia),
+										alt: "",
+										referrerPolicy: "no-referrer",
+										className: "w-full h-full object-cover"
+									})
+								}, img.id || i))
+							})]
+						}),
+						(offer.description || offer.startsAt || offer.endsAt) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-slate-50 dark:bg-[#10203D] rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-1.5",
+							children: [offer.description && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs text-slate-800 dark:text-[#DCE6F5] leading-relaxed font-bold",
+								children: offer.description
+							}), (offer.startsAt || offer.endsAt) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[11px] text-slate-500 dark:text-[#97AECE] flex items-center gap-1.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: offer.endsAt ? `${t("ساري حتى:", "Valid until:")} ${formatLocaleDateTime(offer.endsAt)}` : `${t("بدأ في:", "Started:")} ${formatLocaleDateTime(offer.startsAt || "")}` })]
+							})]
+						}),
+						(offer.collectionId || offer.targetCollectionIds && offer.targetCollectionIds.length > 0) && onOpenCollection && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => {
+								const colId = offer.collectionId || offer.targetCollectionIds[0];
+								if (colId) {
+									onClose();
+									onOpenCollection(colId);
+								}
+							},
+							className: "w-full h-9 rounded-lg bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FolderTree, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("استعراض القسم الكامل للعرض", "Browse Full Offer Collection") })]
+						}),
+						linkedProducts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "space-y-1.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h4", {
+								className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
+								children: [
+									t("الأصناف المشمولة في العرض", "Included Products"),
+									" (",
+									formatLocaleNumber(linkedProducts.length),
+									")"
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "space-y-1.5",
+								children: linkedProducts.map((prod) => {
+									const unitName = selectedUnits[prod.id] || offer.unit || prod.baseUnit;
+									const units = [prod.baseUnit, ...(prod.units || []).map((u) => u.name).filter((n) => n && n !== prod.baseUnit)];
+									const promo = resolvePromo(prod, unitName);
+									const prodImg = resolveProductMediaUrl(prod, cachedProductMedia);
+									const available = typeof prod.inStock === "boolean" ? prod.inStock : typeof prod.availableQty === "number" ? prod.availableQty > 0 : Object.values(prod.stockPerWarehouse || {}).reduce((s, v) => s + Number(v || 0), 0) > 0;
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "rounded-lg border border-slate-200 dark:border-[#21375C] p-2 flex items-center justify-between gap-2 bg-white dark:bg-[#0E1C36]",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-2 min-w-0 flex-1",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "w-11 h-11 rounded bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0",
+												children: prodImg ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+													src: prodImg,
+													alt: prod.name,
+													referrerPolicy: "no-referrer",
+													className: "w-full h-full object-cover"
+												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Package, { className: "w-5 h-5 text-slate-300" })
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "min-w-0 flex-1",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+													className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC] truncate",
+													children: prod.name
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex items-center gap-1.5 flex-wrap mt-0.5",
+													children: [
+														units.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
+															value: unitName,
+															onChange: (e) => setSelectedUnits((prev) => ({
+																...prev,
+																[prod.id]: e.target.value
+															})),
+															className: "text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D]",
+															children: units.map((u) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+																value: u,
+																children: t(u)
+															}, u))
+														}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "text-[10px] font-bold text-slate-500",
+															children: t(unitName)
+														}),
+														allowPriceView && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+															className: "text-xs font-black text-[#003589] dark:text-[#85B8FF] awlad-tabular",
+															children: [
+																formatLocaleNumber(promo.effectivePrice),
+																" ",
+																t(currency)
+															]
+														}),
+														allowPriceView && promo.hasPromo && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "text-[10px] text-slate-400 line-through awlad-tabular",
+															children: formatLocaleNumber(promo.regularPrice)
+														})
+													]
+												})]
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											disabled: !available || isAdminPreview,
+											onClick: (e) => {
+												if (isAdminPreview) return;
+												const rect = e.currentTarget.getBoundingClientRect();
+												onAddToCart(prod, unitName, 1, rect);
+											},
+											className: "h-9 px-2.5 rounded-md bg-[#003589] hover:bg-[#011E58] disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-black flex items-center gap-1 shrink-0 cursor-pointer",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShoppingCart, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isAdminPreview ? t("زر الطلب للعميل", "Customer CTA") : available ? t("أضف للسلة", "Add") : t("نفد", "Out") })]
+										})]
+									}, prod.id);
+								})
+							})]
+						})
+					]
+				})
+			]
+		})
+	});
+};
 // src/components/modules/mobile/CustomerStorefrontHome.tsx
 var getShortcutIcon = (iconKey) => {
 	switch (iconKey) {
@@ -103579,16 +104501,23 @@ var getShortcutIcon = (iconKey) => {
 		default: return Sparkles;
 	}
 };
-var CustomerStorefrontHome = ({ storefront, products, categories, currency, allowPriceView, favoriteIds, cartItems, selectedUnitsByProd, onSelectUnit, onAddToCart, onUpdateCartItemQty, onToggleFavorite, onNavigateTab, onOpenCategory }) => {
+var CustomerStorefrontHome = ({ storefront, marketingCatalog, products, categories, currency, allowPriceView, favoriteIds, cartItems, selectedUnitsByProd, onSelectUnit, onAddToCart, onUpdateCartItemQty, onToggleFavorite, onNavigateTab, onOpenCategory, onOpenMarketingCollection, onOpenMarketingOffer, resolveOfferForProduct }) => {
 	const { t, isRtl } = usePreferences();
 	const NavChevron = isRtl ? ChevronLeft : ChevronRight;
 	const [activeBannerIdx, setActiveBannerIdx] = (0, import_react.useState)(0);
 	const [quickProduct, setQuickProduct] = (0, import_react.useState)(null);
 	const [quickQty, setQuickQty] = (0, import_react.useState)(1);
+	const [localPreviewOffer, setLocalPreviewOffer] = (0, import_react.useState)(null);
 	const touchStartXRef = (0, import_react.useRef)(null);
 	const [bannerTick, setBannerTick] = (0, import_react.useState)(0);
 	const [cachedProductMedia, setCachedProductMedia] = (0, import_react.useState)({});
+	const [cachedMarketingMedia, setCachedMarketingMedia] = (0, import_react.useState)({});
 	const [failedImageIds, setFailedImageIds] = (0, import_react.useState)({});
+	const [failedBannerIds, setFailedBannerIds] = (0, import_react.useState)({});
+	const resolvePromo = (prod, unitName) => {
+		if (resolveOfferForProduct) return resolveOfferForProduct(prod, unitName);
+		return resolveActiveStorefrontOffer(prod, unitName, storefront);
+	};
 	(0, import_react.useEffect)(() => {
 		let active = true;
 		getCachedProductImageMap(products).then((map) => {
@@ -103607,29 +104536,87 @@ var CustomerStorefrontHome = ({ storefront, products, categories, currency, allo
 			active = false;
 		};
 	}, [products]);
+	const marketingAssetUrls = (0, import_react.useMemo)(() => {
+		const urls = [];
+		for (const b of marketingCatalog?.banners || []) if (b.imageUrl) urls.push(b.imageUrl);
+		for (const c of marketingCatalog?.collections || []) if (c.imageUrl) urls.push(c.imageUrl);
+		for (const o of marketingCatalog?.offers || []) for (const img of o.images || []) if (img.imageUrl) urls.push(img.imageUrl);
+		return urls;
+	}, [marketingCatalog]);
+	(0, import_react.useEffect)(() => {
+		let active = true;
+		if (marketingAssetUrls.length === 0) return;
+		getCachedMarketingMediaMap(marketingAssetUrls).then((map) => {
+			if (active && Object.keys(map).length > 0) setCachedMarketingMedia((prev) => ({
+				...prev,
+				...map
+			}));
+		});
+		warmMarketingMediaCache(marketingAssetUrls, (rawUrl, dataUrl) => {
+			if (active) setCachedMarketingMedia((prev) => ({
+				...prev,
+				[rawUrl]: dataUrl
+			}));
+		});
+		return () => {
+			active = false;
+		};
+	}, [marketingAssetUrls]);
 	const hiddenSet = (0, import_react.useMemo)(() => new Set((storefront.hiddenProductIds || []).map(String)), [storefront.hiddenProductIds]);
 	const visibleProducts = (0, import_react.useMemo)(() => products.filter((p) => p.status === "active" && !hiddenSet.has(p.id)), [products, hiddenSet]);
-	const activeBanners = (0, import_react.useMemo)(() => (storefront.banners || []).filter((b) => isStorefrontWindowActive(b) && (b.imageUrl || b.title)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), [storefront.banners]);
+	const activeBanners = (0, import_react.useMemo)(() => {
+		const mktBanners = (marketingCatalog?.banners || []).filter((b) => isStorefrontWindowActive(b) && (b.imageUrl || b.title)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map((b) => ({
+			id: b.id,
+			title: b.title,
+			subtitle: b.subtitle,
+			imageUrl: b.imageUrl,
+			targetType: b.targetType,
+			targetId: b.targetId || b.offerId || "",
+			offerId: b.offerId || void 0,
+			isStatic: Boolean(b.isStatic),
+			durationMs: Math.max(1500, Number(b.durationMs || 4500))
+		}));
+		if (mktBanners.length > 0) return mktBanners;
+		return (storefront.banners || []).filter((b) => isStorefrontWindowActive(b) && (b.imageUrl || b.title)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map((b) => ({
+			id: b.id,
+			title: b.title,
+			subtitle: b.subtitle,
+			imageUrl: b.imageUrl,
+			targetType: b.targetType,
+			targetId: b.targetId || "",
+			offerId: void 0,
+			isStatic: false,
+			durationMs: 4500
+		}));
+	}, [marketingCatalog?.banners, storefront.banners]);
 	(0, import_react.useEffect)(() => {
 		if (activeBannerIdx >= activeBanners.length && activeBanners.length > 0) setActiveBannerIdx(0);
 	}, [activeBanners.length, activeBannerIdx]);
 	(0, import_react.useEffect)(() => {
 		if (activeBanners.length <= 1) return;
+		const currentBanner = activeBanners[activeBannerIdx];
+		if (!currentBanner || currentBanner.isStatic) return;
 		if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-		const timer = window.setInterval(() => {
+		const timer = window.setTimeout(() => {
 			setActiveBannerIdx((prev) => (prev + 1) % activeBanners.length);
-		}, 4500);
-		return () => window.clearInterval(timer);
-	}, [activeBanners.length, bannerTick]);
+		}, currentBanner.durationMs || 4500);
+		return () => window.clearTimeout(timer);
+	}, [
+		activeBanners,
+		activeBannerIdx,
+		bannerTick
+	]);
 	const activeShortcuts = (0, import_react.useMemo)(() => (storefront.shortcuts || []).filter((s) => s.isActive !== false && s.label).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), [storefront.shortcuts]);
+	const activeMarketingOffers = (0, import_react.useMemo)(() => (marketingCatalog?.offers || []).filter((o) => o.isActive !== false && o.isPublished !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), [marketingCatalog?.offers]);
+	const rootMarketingCollections = (0, import_react.useMemo)(() => (marketingCatalog?.collections || []).filter((c) => c.isActive !== false && !c.parentId).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), [marketingCatalog?.collections]);
 	const offerProductPairs = (0, import_react.useMemo)(() => {
 		const out = [];
 		for (const prod of visibleProducts) {
 			const preferredUnit = selectedUnitsByProd[prod.id] || prod.baseUnit;
-			let promo = resolveActiveStorefrontOffer(prod, preferredUnit, storefront);
+			let promo = resolvePromo(prod, preferredUnit);
 			let matchedUnit = preferredUnit;
 			if (!promo.hasPromo && Array.isArray(prod.units)) for (const u of prod.units) {
-				const check = resolveActiveStorefrontOffer(prod, u.name, storefront);
+				const check = resolvePromo(prod, u.name);
 				if (check.hasPromo) {
 					promo = check;
 					matchedUnit = u.name;
@@ -103646,8 +104633,12 @@ var CustomerStorefrontHome = ({ storefront, products, categories, currency, allo
 	}, [
 		visibleProducts,
 		selectedUnitsByProd,
-		storefront
+		storefront,
+		marketingCatalog
 	]);
+	const newArrivalsProducts = (0, import_react.useMemo)(() => {
+		return [...visibleProducts].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""))).slice(0, 8);
+	}, [visibleProducts]);
 	const featuredProducts = (0, import_react.useMemo)(() => {
 		const idOrder = storefront.featuredProductIds || [];
 		if (idOrder.length > 0) {
@@ -103703,8 +104694,24 @@ var CustomerStorefrontHome = ({ storefront, products, categories, currency, allo
 		});
 		return list;
 	};
-	const handleNavigationTarget = (targetType, targetId) => {
+	const handleOpenOffer = (offer) => {
+		if (onOpenMarketingOffer) onOpenMarketingOffer(offer);
+		else setLocalPreviewOffer(offer);
+	};
+	const handleNavigationTarget = (targetType, targetId, offerId) => {
 		if (!targetType || targetType === "none") return;
+		if (targetType === "offer") {
+			const lookupId = targetId || offerId;
+			const found = activeMarketingOffers.find((o) => o.id === lookupId);
+			if (found) handleOpenOffer(found);
+			else onNavigateTab("offers");
+			return;
+		}
+		if ((targetType === "collection" || targetType === "section") && targetId) {
+			if (onOpenMarketingCollection) onOpenMarketingCollection(targetId);
+			else onNavigateTab("categories");
+			return;
+		}
 		if (targetType === "offers") {
 			onNavigateTab("offers");
 			return;
@@ -103736,7 +104743,7 @@ var CustomerStorefrontHome = ({ storefront, products, categories, currency, allo
 	const renderProductCard = (prod, forcedUnit) => {
 		const units = getProductUnits(prod);
 		const activeUnit = forcedUnit || selectedUnitsByProd[prod.id] || prod.baseUnit;
-		const promo = resolveActiveStorefrontOffer(prod, activeUnit, storefront);
+		const promo = resolvePromo(prod, activeUnit);
 		const available = isProductInStock(prod);
 		const isFav = favoriteIds.includes(prod.id);
 		const cartEntry = cartItems.find((c) => c.product.id === prod.id && c.unitName === activeUnit);
@@ -103862,7 +104869,7 @@ var CustomerStorefrontHome = ({ storefront, products, categories, currency, allo
 		}, `${prod.id}-${activeUnit}`);
 	};
 	const orderedSections = (0, import_react.useMemo)(() => {
-		return [...Array.isArray(storefront.sections) && storefront.sections.length > 0 ? storefront.sections : [
+		const base = Array.isArray(storefront.sections) && storefront.sections.length > 0 ? [...storefront.sections] : [
 			{
 				key: "banners",
 				title: t("البانرات الإعلانية", "Promotional Banners"),
@@ -103888,307 +104895,3028 @@ var CustomerStorefrontHome = ({ storefront, products, categories, currency, allo
 				sortOrder: 4
 			},
 			{
+				key: "new_arrivals",
+				title: t("المنتجات الجديدة", "New Arrivals"),
+				isVisible: true,
+				sortOrder: 5
+			},
+			{
 				key: "featured",
 				title: t("أصناف مقترحة لك", "Featured Products"),
 				isVisible: true,
-				sortOrder: 5
+				sortOrder: 6
 			}
-		]].filter((s) => s.isVisible !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
-	}, [storefront.sections, t]);
+		];
+		if (!base.some((s) => s.key === "new_arrivals")) {
+			const feat = base.find((s) => s.key === "featured");
+			const orderVal = feat ? (feat.sortOrder || 6) - .5 : base.length + 1;
+			base.push({
+				key: "new_arrivals",
+				title: storefront.newArrivalsSectionTitle || t("المنتجات الجديدة", "New Arrivals"),
+				isVisible: true,
+				sortOrder: orderVal
+			});
+		}
+		return base.filter((s) => s.isVisible !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+	}, [
+		storefront.sections,
+		storefront.newArrivalsSectionTitle,
+		t
+	]);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "space-y-2",
-		children: [orderedSections.map((sec) => {
-			if (sec.key === "banners") {
-				if (activeBanners.length === 0) return null;
-				const activeBanner = activeBanners[activeBannerIdx];
-				if (!activeBanner) return null;
-				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-					"aria-label": sec.title,
-					className: "space-y-1.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						onTouchStart: (e) => {
-							touchStartXRef.current = e.touches[0]?.clientX ?? null;
-						},
-						onTouchEnd: (e) => {
-							if (touchStartXRef.current === null || activeBanners.length <= 1) return;
-							const diff = (e.changedTouches[0]?.clientX ?? touchStartXRef.current) - touchStartXRef.current;
-							touchStartXRef.current = null;
-							if (Math.abs(diff) > 35) {
-								setBannerTick((n) => n + 1);
-								setActiveBannerIdx((prev) => diff > 0 ? (prev + 1) % activeBanners.length : (prev - 1 + activeBanners.length) % activeBanners.length);
-							}
-						},
-						onClick: () => handleNavigationTarget(activeBanner.targetType, activeBanner.targetId),
-						className: "relative w-full aspect-[16/7] sm:aspect-[16/5] rounded-lg overflow-hidden border border-slate-200 dark:border-[#21375C] bg-[var(--awlad-navy-900)] cursor-pointer",
-						children: [activeBanner.imageUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-							src: activeBanner.imageUrl,
-							alt: activeBanner.title,
-							className: "w-full h-full object-cover"
-						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "w-full h-full flex flex-col justify-center px-4 awlad-brand-gradient text-white",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-								className: "text-base sm:text-lg font-black",
-								children: activeBanner.title
-							}), activeBanner.subtitle && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "text-[11px] text-blue-100 mt-0.5",
-								children: activeBanner.subtitle
-							})]
-						}), activeBanner.imageUrl && (activeBanner.title || activeBanner.subtitle) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white",
-							children: [activeBanner.title && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "text-xs sm:text-sm font-black",
-								children: activeBanner.title
-							}), activeBanner.subtitle && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "text-[10px] text-white/90 line-clamp-1",
-								children: activeBanner.subtitle
-							})]
-						})]
-					}), activeBanners.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "flex items-center justify-center gap-1.5",
-						children: activeBanners.map((b, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: () => {
-								setBannerTick((n) => n + 1);
-								setActiveBannerIdx(idx);
+		children: [
+			orderedSections.map((sec) => {
+				if (sec.key === "banners") {
+					if (activeBanners.length === 0) return null;
+					return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						"aria-label": sec.title,
+						className: "space-y-1.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							dir: "ltr",
+							onTouchStart: (e) => {
+								touchStartXRef.current = e.touches[0]?.clientX ?? null;
 							},
-							"aria-label": `${t("بانر", "Banner")} ${idx + 1}`,
-							className: `h-1.5 rounded transition-all cursor-pointer ${idx === activeBannerIdx ? "w-5 bg-[var(--awlad-royal-700)] dark:bg-[#60A5FA]" : "w-2 bg-slate-300 dark:bg-[#2A436E]"}`
-						}, b.id))
-					})]
-				}, "banners");
-			}
-			if (sec.key === "shortcuts") {
-				if (activeShortcuts.length === 0) return null;
-				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-					"aria-label": t("اختصاراتك", "Your Shortcuts"),
-					className: "space-y-1.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-						className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC] px-0.5",
-						children: sec.title ? t(sec.title) : t("اختصاراتك", "Your Shortcuts")
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "flex items-stretch gap-1.5 overflow-x-auto no-scrollbar pb-0.5",
-						children: activeShortcuts.map((sc) => {
-							const Icon = getShortcutIcon(sc.iconKey);
-							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => handleNavigationTarget(sc.targetType, sc.targetId),
-								className: "min-w-[72px] flex-1 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] rounded-lg p-1.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer transition-colors",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "w-7 h-7 rounded-md bg-[#EEF3FA] dark:bg-[#172E56] text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center justify-center",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { className: "w-4 h-4" })
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] whitespace-nowrap",
-									children: t(sc.label)
-								})]
-							}, sc.id);
-						})
-					})]
-				}, "shortcuts");
-			}
-			if (sec.key === "offers") {
-				if (offerProductPairs.length === 0) return null;
-				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-					"aria-label": t("عروض عشانك", "Offers For You"),
-					className: "space-y-1.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center justify-between px-0.5",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-							className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
-							children: storefront.offersSectionTitle ? t(storefront.offersSectionTitle) : sec.title ? t(sec.title) : t("عروض مخصصة عشانك", "Offers For You")
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							onClick: () => onNavigateTab("offers"),
-							className: "text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("عرض الكل", "View all") }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NavChevron, { className: "w-3.5 h-3.5" })]
-						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5",
-						children: offerProductPairs.slice(0, 6).map(({ product, unitName }) => renderProductCard(product, unitName))
-					})]
-				}, "offers");
-			}
-			if (sec.key === "categories") {
-				if (imageCategoryTiles.length === 0) return null;
-				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-					"aria-label": t("الأقسام المصورة", "Categories"),
-					className: "space-y-1.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center justify-between px-0.5",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-							className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
-							children: storefront.categoriesSectionTitle ? t(storefront.categoriesSectionTitle) : sec.title ? t(sec.title) : t("الأقسام المصورة", "Categories")
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							onClick: () => onNavigateTab("categories"),
-							className: "text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("عرض الكل", "View all") }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NavChevron, { className: "w-3.5 h-3.5" })]
-						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "grid grid-cols-4 sm:grid-cols-6 gap-1.5",
-						children: imageCategoryTiles.slice(0, 9).map((tile) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							onClick: () => onOpenCategory(tile.rawCategoryName, tile.productIds),
-							className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] p-1.5 flex flex-col items-center justify-between gap-1 text-center cursor-pointer transition-colors",
+							onTouchEnd: (e) => {
+								if (touchStartXRef.current === null || activeBanners.length <= 1) return;
+								const diff = (e.changedTouches[0]?.clientX ?? touchStartXRef.current) - touchStartXRef.current;
+								touchStartXRef.current = null;
+								if (Math.abs(diff) > 35) {
+									setBannerTick((n) => n + 1);
+									setActiveBannerIdx((prev) => diff < 0 ? (prev + 1) % activeBanners.length : (prev - 1 + activeBanners.length) % activeBanners.length);
+								}
+							},
+							className: "relative w-full aspect-[16/7] sm:aspect-[16/5] rounded-lg overflow-hidden border border-slate-200 dark:border-[#21375C] bg-[var(--awlad-navy-900)]",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "w-full aspect-square rounded-md bg-slate-50 dark:bg-[#132544] overflow-hidden flex items-center justify-center",
-								children: tile.imageUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-									src: tile.imageUrl,
-									alt: tile.name,
-									className: "w-full h-full object-cover",
-									loading: "lazy"
-								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutGrid, { className: "w-5 h-5 text-[var(--awlad-royal-700)]/70 dark:text-[#85B8FF]" })
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight",
-								children: tile.name
-							})]
-						}, tile.id))
-					})]
-				}, "categories");
-			}
-			if (sec.key === "featured") {
-				if (featuredProducts.length === 0) return null;
-				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-					"aria-label": t("الأصناف المميزة", "Featured Products"),
-					className: "space-y-1.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center justify-between px-0.5",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-							className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
-							children: storefront.featuredSectionTitle ? t(storefront.featuredSectionTitle) : sec.title ? t(sec.title) : t("أصناف مقترحة لك", "Featured Products")
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							onClick: () => onNavigateTab("categories"),
-							className: "text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("تصفح الكل", "Browse all") }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NavChevron, { className: "w-3.5 h-3.5" })]
+								className: "flex w-full h-full transition-transform duration-500 ease-out",
+								style: { transform: `translateX(-${activeBannerIdx * 100}%)` },
+								children: activeBanners.map((bnr) => {
+									const bnrImg = bnr.imageUrl && !failedBannerIds[bnr.id] ? resolveMarketingAssetUrl(bnr.imageUrl, cachedMarketingMedia) : "";
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										dir: isRtl ? "rtl" : "ltr",
+										onClick: () => handleNavigationTarget(bnr.targetType, bnr.targetId, bnr.offerId),
+										className: "relative w-full h-full shrink-0 cursor-pointer",
+										children: [bnrImg ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+											src: bnrImg,
+											alt: bnr.title,
+											referrerPolicy: "no-referrer",
+											onError: () => setFailedBannerIds((prev) => ({
+												...prev,
+												[bnr.id]: true
+											})),
+											className: "w-full h-full object-cover"
+										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "w-full h-full flex flex-col justify-center px-4 awlad-brand-gradient text-white",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+												className: "text-base sm:text-lg font-black",
+												children: bnr.title
+											}), bnr.subtitle && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-[11px] text-blue-100 mt-0.5",
+												children: bnr.subtitle
+											})]
+										}), bnrImg && (bnr.title || bnr.subtitle) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white",
+											children: [bnr.title && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-xs sm:text-sm font-black",
+												children: bnr.title
+											}), bnr.subtitle && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-[10px] text-white/90 line-clamp-1",
+												children: bnr.subtitle
+											})]
+										})]
+									}, bnr.id);
+								})
+							}), activeBanners.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: (e) => {
+									e.stopPropagation();
+									setBannerTick((n) => n + 1);
+									setActiveBannerIdx((prev) => (prev - 1 + activeBanners.length) % activeBanners.length);
+								},
+								"aria-label": t("البانر السابق", "Previous banner"),
+								className: "absolute left-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronLeft, { className: "w-3.5 h-3.5" })
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: (e) => {
+									e.stopPropagation();
+									setBannerTick((n) => n + 1);
+									setActiveBannerIdx((prev) => (prev + 1) % activeBanners.length);
+								},
+								"aria-label": t("البانر التالي", "Next banner"),
+								className: "absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronRight, { className: "w-3.5 h-3.5" })
+							})] })]
+						}), activeBanners.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "flex items-center justify-center gap-1.5",
+							children: activeBanners.map((b, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => {
+									setBannerTick((n) => n + 1);
+									setActiveBannerIdx(idx);
+								},
+								"aria-label": `${t("بانر", "Banner")} ${idx + 1}`,
+								className: `h-1.5 rounded transition-all cursor-pointer ${idx === activeBannerIdx ? "w-5 bg-[var(--awlad-royal-700)] dark:bg-[#60A5FA]" : "w-2 bg-slate-300 dark:bg-[#2A436E]"}`
+							}, b.id))
 						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5",
-						children: featuredProducts.map((p) => renderProductCard(p))
-					})]
-				}, "featured");
+					}, "banners");
+				}
+				if (sec.key === "shortcuts") {
+					if (activeShortcuts.length === 0) return null;
+					return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						"aria-label": t("اختصاراتك", "Your Shortcuts"),
+						className: "space-y-1.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+							className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC] px-0.5",
+							children: sec.title ? t(sec.title) : t("اختصاراتك", "Your Shortcuts")
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "flex items-stretch gap-1.5 overflow-x-auto no-scrollbar pb-0.5",
+							children: activeShortcuts.map((sc) => {
+								const Icon = getShortcutIcon(sc.iconKey);
+								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => handleNavigationTarget(sc.targetType, sc.targetId),
+									className: "min-w-[72px] flex-1 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] rounded-lg p-1.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer transition-colors",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "w-7 h-7 rounded-md bg-[#EEF3FA] dark:bg-[#172E56] text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center justify-center",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { className: "w-4 h-4" })
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] whitespace-nowrap",
+										children: t(sc.label)
+									})]
+								}, sc.id);
+							})
+						})]
+					}, "shortcuts");
+				}
+				if (sec.key === "offers") {
+					if (activeMarketingOffers.length === 0 && offerProductPairs.length === 0) return null;
+					return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						"aria-label": t("عروض عشانك", "Offers For You"),
+						className: "space-y-1.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between px-0.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+									className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
+									children: storefront.offersSectionTitle ? t(storefront.offersSectionTitle) : sec.title ? t(sec.title) : t("عروض مخصصة عشانك", "Offers For You")
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => onNavigateTab("offers"),
+									className: "text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("عرض الكل", "View all") }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NavChevron, { className: "w-3.5 h-3.5" })]
+								})]
+							}),
+							activeMarketingOffers.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-1",
+								children: activeMarketingOffers.slice(0, 8).map((offer) => {
+									const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
+									const coverSrc = cover?.imageUrl ? resolveMarketingAssetUrl(cover.imageUrl, cachedMarketingMedia) : "";
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => handleOpenOffer(offer),
+										className: "min-w-[205px] max-w-[225px] shrink-0 bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-hidden text-start flex flex-col cursor-pointer hover:border-[#003589] transition-colors",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "relative w-full aspect-[16/9] bg-[#EEF3FA] dark:bg-[#132544] overflow-hidden flex items-center justify-center",
+											children: [
+												coverSrc ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+													src: coverSrc,
+													alt: offer.title,
+													referrerPolicy: "no-referrer",
+													className: "w-full h-full object-cover"
+												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, { className: "w-6 h-6 text-[#003589] dark:text-[#85B8FF]" }),
+												offer.badgeText && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "absolute top-1.5 start-1.5 bg-[#C81E1E] text-white text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs",
+													children: offer.badgeText
+												}),
+												offer.images && offer.images.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "absolute bottom-1.5 end-1.5 bg-black/65 text-white text-[10px] font-black px-1.5 py-0.5 rounded awlad-tabular",
+													children: [
+														formatLocaleNumber(offer.images.length),
+														" ",
+														t("صور", "imgs")
+													]
+												})
+											]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "p-2 space-y-0.5 flex-1",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+												className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-1",
+												children: offer.title
+											}), offer.description && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-[10px] text-slate-500 dark:text-[#97AECE] line-clamp-1",
+												children: offer.description
+											})]
+										})]
+									}, offer.id);
+								})
+							}),
+							offerProductPairs.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5",
+								children: offerProductPairs.slice(0, 6).map(({ product, unitName }) => renderProductCard(product, unitName))
+							})
+						]
+					}, "offers");
+				}
+				if (sec.key === "categories") {
+					if (rootMarketingCollections.length === 0 && imageCategoryTiles.length === 0) return null;
+					return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						"aria-label": t("تسوق حسب الأقسام", "Shop by Categories"),
+						className: "space-y-1.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between px-0.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+								className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
+								children: t("تسوق حسب الأقسام", "Shop by Categories")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => onNavigateTab("categories"),
+								className: "text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("عرض الكل", "View all") }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NavChevron, { className: "w-3.5 h-3.5" })]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-4 sm:grid-cols-6 gap-1.5",
+							children: [rootMarketingCollections.map((col) => {
+								const colImg = col.imageUrl ? resolveMarketingAssetUrl(col.imageUrl, cachedMarketingMedia) : "";
+								const countVal = (col.recursiveProductIds || col.directProductIds || col.productIds || []).length;
+								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => {
+										if (onOpenMarketingCollection) onOpenMarketingCollection(col.id);
+										else onNavigateTab("categories");
+									},
+									className: "relative bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] p-1.5 flex flex-col items-center justify-between gap-1 text-center cursor-pointer transition-colors",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "relative w-full aspect-square rounded-md bg-slate-50 dark:bg-[#132544] overflow-hidden flex items-center justify-center",
+										children: [colImg ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+											src: colImg,
+											alt: col.name,
+											referrerPolicy: "no-referrer",
+											className: "w-full h-full object-cover",
+											loading: "lazy"
+										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutGrid, { className: "w-5 h-5 text-[var(--awlad-royal-700)]/70 dark:text-[#85B8FF]" }), countVal > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "absolute bottom-1 end-1 px-1 py-0.5 rounded bg-black/65 text-white text-[9px] font-black leading-none awlad-tabular",
+											children: formatLocaleNumber(countVal)
+										})]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight",
+										children: col.name
+									})]
+								}, `col-${col.id}`);
+							}), imageCategoryTiles.slice(0, Math.max(0, 12 - rootMarketingCollections.length)).map((tile) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => onOpenCategory(tile.rawCategoryName, tile.productIds),
+								className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] p-1.5 flex flex-col items-center justify-between gap-1 text-center cursor-pointer transition-colors",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "w-full aspect-square rounded-md bg-slate-50 dark:bg-[#132544] overflow-hidden flex items-center justify-center",
+									children: tile.imageUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+										src: tile.imageUrl,
+										alt: tile.name,
+										referrerPolicy: "no-referrer",
+										className: "w-full h-full object-cover",
+										loading: "lazy"
+									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutGrid, { className: "w-5 h-5 text-[var(--awlad-royal-700)]/70 dark:text-[#85B8FF]" })
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight",
+									children: tile.name
+								})]
+							}, tile.id))]
+						})]
+					}, "categories");
+				}
+				if (sec.key === "new_arrivals") {
+					if (newArrivalsProducts.length === 0) return null;
+					return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						"aria-label": t("المنتجات الجديدة", "New Arrivals"),
+						className: "space-y-1.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between px-0.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
+								className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: storefront.newArrivalsSectionTitle ? t(storefront.newArrivalsSectionTitle) : sec.title ? t(sec.title) : t("المنتجات الجديدة", "New Arrivals") })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => onNavigateTab("categories"),
+								className: "text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("عرض الكل", "View all") }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NavChevron, { className: "w-3.5 h-3.5" })]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5",
+							children: newArrivalsProducts.map((p) => renderProductCard(p))
+						})]
+					}, "new_arrivals");
+				}
+				if (sec.key === "featured") {
+					if (featuredProducts.length === 0) return null;
+					return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						"aria-label": t("الأصناف المميزة", "Featured Products"),
+						className: "space-y-1.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between px-0.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+								className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
+								children: storefront.featuredSectionTitle ? t(storefront.featuredSectionTitle) : sec.title ? t(sec.title) : t("أصناف مقترحة لك", "Featured Products")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => onNavigateTab("categories"),
+								className: "text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("تصفح الكل", "Browse all") }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NavChevron, { className: "w-3.5 h-3.5" })]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5",
+							children: featuredProducts.map((p) => renderProductCard(p))
+						})]
+					}, "featured");
+				}
+				return null;
+			}),
+			quickProduct && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-3",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-white dark:bg-[#0E1C36] w-full sm:max-w-md rounded-t-xl sm:rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-2 shadow-xl pb-safe",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-start justify-between gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+								className: "text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC]",
+								children: quickProduct.name
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[11px] text-slate-500 dark:text-[#97AECE]",
+								children: [
+									quickProduct.category,
+									" · ",
+									quickProduct.code
+								]
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setQuickProduct(null),
+								className: "p-1 rounded-md bg-slate-100 dark:bg-[#132544] text-slate-600 dark:text-[#DCE6F5] cursor-pointer",
+								"aria-label": t("إغلاق", "Close"),
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "w-full h-44 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden",
+							children: (() => {
+								const imgSrc = !failedImageIds[quickProduct.id] ? resolveProductMediaUrl(quickProduct, cachedProductMedia) : "";
+								return imgSrc ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+									src: imgSrc,
+									alt: quickProduct.name,
+									className: "w-full h-full object-contain",
+									onError: () => setFailedImageIds((prev) => ({
+										...prev,
+										[quickProduct.id]: true
+									}))
+								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Package, { className: "w-10 h-10 text-slate-300 dark:text-[#6E89B2]" });
+							})()
+						}),
+						(() => {
+							const units = getProductUnits(quickProduct);
+							const unitName = selectedUnitsByProd[quickProduct.id] || quickProduct.baseUnit;
+							const promo = resolvePromo(quickProduct, unitName);
+							const available = isProductInStock(quickProduct);
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "space-y-2",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
+											value: unitName,
+											onChange: (e) => onSelectUnit(quickProduct.id, e.target.value),
+											className: "h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#DCE6F5]",
+											children: units.map((u) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+												value: u.name,
+												children: t(u.name)
+											}, u.name))
+										}), allowPriceView && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "text-end awlad-tabular",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+												className: "text-sm font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF]",
+												children: [
+													formatLocaleNumber(promo.effectivePrice),
+													" ",
+													t(currency)
+												]
+											}), promo.hasPromo && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "block text-[11px] text-slate-400 line-through",
+												children: [
+													formatLocaleNumber(promo.regularPrice),
+													" ",
+													t(currency)
+												]
+											})]
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-xs font-bold text-slate-600 dark:text-[#A9BCD9]",
+											children: t("الكمية:", "Quantity:")
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-1.5",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													type: "button",
+													onClick: () => setQuickQty((q) => q + 1),
+													className: "w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-transparent dark:border-[#21375C] text-slate-800 dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer",
+													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4" })
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "w-9 text-center text-sm font-black text-slate-900 dark:text-[#F3F7FC] awlad-tabular",
+													children: formatLocaleNumber(quickQty)
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													type: "button",
+													onClick: () => setQuickQty((q) => Math.max(1, q - 1)),
+													className: "w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-transparent dark:border-[#21375C] text-slate-800 dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer",
+													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minus, { className: "w-4 h-4" })
+												})
+											]
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										disabled: !available,
+										onClick: (e) => {
+											const rect = e.currentTarget.getBoundingClientRect();
+											onAddToCart(quickProduct, unitName, quickQty, rect);
+											setQuickProduct(null);
+										},
+										className: "w-full h-9 rounded-lg bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] disabled:bg-slate-300 dark:disabled:bg-[#132544] dark:disabled:text-[#849BBF] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: available ? t("إضافة الكمية للسلة", "Add quantity to cart") : t("غير متوفر حالياً", "Currently unavailable") })]
+									})
+								]
+							});
+						})()
+					]
+				})
+			}),
+			localPreviewOffer && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MarketingOfferDetailModal, {
+				offer: localPreviewOffer,
+				products,
+				currency,
+				allowPriceView,
+				cachedMarketingMedia,
+				cachedProductMedia,
+				resolvePromo,
+				onAddToCart,
+				onOpenCollection: onOpenMarketingCollection,
+				onClose: () => setLocalPreviewOffer(null)
+			})
+		]
+	});
+};
+// src/components/modules/settings/marketing/marketingUiUtils.ts
+var OFFER_TYPE_META = [
+	{
+		value: "single_product",
+		labelAr: "عرض على منتج واحد",
+		labelEn: "Single Product Offer",
+		hintAr: "سعر عرض أو خصم على صنف ووحدة محددة"
+	},
+	{
+		value: "group",
+		labelAr: "عرض على مجموعة كاملة",
+		labelEn: "Full Group Offer",
+		hintAr: "يطبق على كل أصناف المجموعة المختارة وفروعها"
+	},
+	{
+		value: "section",
+		labelAr: "عرض على قسم كامل",
+		labelEn: "Full Section Offer",
+		hintAr: "يطبق على قسم/فئة فرعية محددة وأصنافها"
+	},
+	{
+		value: "selected_products",
+		labelAr: "عرض على منتجات محددة",
+		labelEn: "Selected Products Offer",
+		hintAr: "قائمة أصناف مختارة يدوياً"
+	},
+	{
+		value: "time_limited",
+		labelAr: "عرض لفترة محددة",
+		labelEn: "Time-Limited Offer",
+		hintAr: "صالح بين تاريخ بداية ونهاية محددين"
+	},
+	{
+		value: "new_arrivals",
+		labelAr: "منتجات وصلت حديثاً",
+		labelEn: "New Arrivals",
+		hintAr: "إبراز الأصناف المضافة حديثاً للعملاء"
+	},
+	{
+		value: "flash_deal",
+		labelAr: "عرض فلاش / مؤقت سريع",
+		labelEn: "Flash Deal",
+		hintAr: "عرض ترويجي عاجل لفترة محدودة"
+	},
+	{
+		value: "image_banner",
+		labelAr: "بانر عرض مصور فقط",
+		labelEn: "Visual Banner Offer",
+		hintAr: "عرض بصري بـ صور متعددة دون تعديل سعر"
+	},
+	{
+		value: "multi_product",
+		labelAr: "عرض مجمع لعدة منتجات",
+		labelEn: "Multi-Product Showcase",
+		hintAr: "تشكيلة منتجات بصورها وأسعارها داخل عرض واحد"
+	}
+];
+var DISCOUNT_TYPE_META = [
+	{
+		value: "none",
+		labelAr: "عرض ترويجي بدون خصم سعري",
+		labelEn: "Promotional Showcase Only (No Discount)"
+	},
+	{
+		value: "percent",
+		labelAr: "نسبة خصم مئوية (%)",
+		labelEn: "Percentage Discount (%)"
+	},
+	{
+		value: "fixed_amount",
+		labelAr: "خصم مبلغ ثابت",
+		labelEn: "Fixed Amount Off"
+	},
+	{
+		value: "fixed_price",
+		labelAr: "تحديد سعر عرض نهائي",
+		labelEn: "Fixed Promo Price"
+	}
+];
+var BANNER_TARGET_OPTIONS = [
+	{
+		value: "offer",
+		labelAr: "فتح عرض محدد",
+		labelEn: "Open Specific Offer"
+	},
+	{
+		value: "collection",
+		labelAr: "فتح مجموعة رئيسية",
+		labelEn: "Open Collection / Group"
+	},
+	{
+		value: "section",
+		labelAr: "فتح قسم فرعي",
+		labelEn: "Open Sub-Section"
+	},
+	{
+		value: "product",
+		labelAr: "فتح منتج محدد",
+		labelEn: "Open Specific Product"
+	},
+	{
+		value: "offers",
+		labelAr: "شاشة كل العروض",
+		labelEn: "All Offers Screen"
+	},
+	{
+		value: "none",
+		labelAr: "عرض بصري فقط (بدون انتقال)",
+		labelEn: "Visual Only (No Link)"
+	}
+];
+function toDatetimeLocalValue(iso) {
+	if (!iso) return "";
+	const d = new Date(iso);
+	if (Number.isNaN(d.getTime())) return "";
+	const pad = (n) => String(n).padStart(2, "0");
+	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+async function compressImageFileToDataUrl(file, maxDim = 1280) {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onerror = () => reject(new Error(tr("تعذر قراءة ملف الصورة", "Could not read image file")));
+		reader.onload = () => {
+			const src = String(reader.result || "");
+			if (!src.startsWith("data:image/")) {
+				resolve(src);
+				return;
 			}
-			return null;
-		}), quickProduct && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-			className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-3",
-			children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "bg-white dark:bg-[#0E1C36] w-full sm:max-w-md rounded-t-xl sm:rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-2 shadow-xl pb-safe",
+			const img = new Image();
+			img.onload = () => {
+				try {
+					const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+					const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+					const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+					const canvas = document.createElement("canvas");
+					canvas.width = w;
+					canvas.height = h;
+					const ctx = canvas.getContext("2d");
+					if (!ctx) {
+						resolve(src);
+						return;
+					}
+					ctx.drawImage(img, 0, 0, w, h);
+					const webp = canvas.toDataURL("image/webp", .85);
+					if (webp.startsWith("data:image/webp") || webp.startsWith("data:image/png")) {
+						resolve(webp);
+						return;
+					}
+					resolve(canvas.toDataURL("image/jpeg", .86));
+				} catch {
+					resolve(src);
+				}
+			};
+			img.onerror = () => resolve(src);
+			img.src = src;
+		};
+		reader.readAsDataURL(file);
+	});
+}
+async function uploadCompressedMarketingFile(file, scope, entityId, maxDim = 1280) {
+	return (await uploadMarketingMediaApi({
+		dataUrl: await compressImageFileToDataUrl(file, maxDim),
+		scope,
+		entityId
+	})).imageUrl;
+}
+// src/components/modules/settings/marketing/MarketingOffersPanel.tsx
+var MarketingOffersPanel = ({ snapshot, products, customers, currency, onSnapshotChange, onFeedback }) => {
+	const { t, language } = usePreferences();
+	const offers = (0, import_react.useMemo)(() => [...snapshot.offers || []].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), [snapshot.offers]);
+	const collections = snapshot.collections || [];
+	const activeProducts = (0, import_react.useMemo)(() => products.filter((p) => p.status === "active"), [products]);
+	const activeCustomers = (0, import_react.useMemo)(() => customers.filter((c) => c.status !== "blocked"), [customers]);
+	const [searchTerm, setSearchTerm] = (0, import_react.useState)("");
+	const [busy, setBusy] = (0, import_react.useState)(false);
+	const [previewOffer, setPreviewOffer] = (0, import_react.useState)(null);
+	const [formOpen, setFormOpen] = (0, import_react.useState)(false);
+	const [editingId, setEditingId] = (0, import_react.useState)(null);
+	const [title, setTitle] = (0, import_react.useState)("");
+	const [description, setDescription] = (0, import_react.useState)("");
+	const [offerType, setOfferType] = (0, import_react.useState)("single_product");
+	const [badgeText, setBadgeText] = (0, import_react.useState)("");
+	const [discountType, setDiscountType] = (0, import_react.useState)("fixed_price");
+	const [discountValue, setDiscountValue] = (0, import_react.useState)("");
+	const [offerPrice, setOfferPrice] = (0, import_react.useState)("");
+	const [applyToPricing, setApplyToPricing] = (0, import_react.useState)(true);
+	const [unit, setUnit] = (0, import_react.useState)("");
+	const [targetProductIds, setTargetProductIds] = (0, import_react.useState)([]);
+	const [targetCollectionIds, setTargetCollectionIds] = (0, import_react.useState)([]);
+	const [targetCustomerIds, setTargetCustomerIds] = (0, import_react.useState)([]);
+	const [startsAt, setStartsAt] = (0, import_react.useState)("");
+	const [endsAt, setEndsAt] = (0, import_react.useState)("");
+	const [isActive, setIsActive] = (0, import_react.useState)(true);
+	const [isPublished, setIsPublished] = (0, import_react.useState)(true);
+	const [images, setImages] = (0, import_react.useState)([]);
+	const [prodPickerSearch, setProdPickerSearch] = (0, import_react.useState)("");
+	const [custPickerSearch, setCustPickerSearch] = (0, import_react.useState)("");
+	const resetForm = () => {
+		setEditingId(null);
+		setTitle("");
+		setDescription("");
+		setOfferType("single_product");
+		setBadgeText("عرض مميز");
+		setDiscountType("fixed_price");
+		setDiscountValue("");
+		setOfferPrice("");
+		setApplyToPricing(true);
+		setUnit("");
+		setTargetProductIds([]);
+		setTargetCollectionIds([]);
+		setTargetCustomerIds([]);
+		setStartsAt("");
+		setEndsAt("");
+		setIsActive(true);
+		setIsPublished(true);
+		setImages([]);
+		setProdPickerSearch("");
+		setCustPickerSearch("");
+	};
+	const openCreateForm = () => {
+		resetForm();
+		setFormOpen(true);
+	};
+	const openEditForm = (offer) => {
+		setEditingId(offer.id);
+		setTitle(offer.title || "");
+		setDescription(offer.description || "");
+		setOfferType(offer.offerType || "selected_products");
+		setBadgeText(offer.badgeText || "");
+		setDiscountType(offer.discountType || "none");
+		setDiscountValue(offer.discountValue !== void 0 && offer.discountValue !== null && offer.discountValue > 0 ? String(offer.discountValue) : "");
+		setOfferPrice(offer.offerPrice !== void 0 && offer.offerPrice !== null && offer.offerPrice > 0 ? String(offer.offerPrice) : "");
+		setApplyToPricing(offer.applyToPricing !== false);
+		setUnit(offer.unit || "");
+		setTargetProductIds([...offer.targetProductIds || []]);
+		setTargetCollectionIds(offer.targetCollectionIds?.length ? [...offer.targetCollectionIds] : offer.collectionId ? [offer.collectionId] : []);
+		setTargetCustomerIds([...offer.targetCustomerIds || []]);
+		setStartsAt(toDatetimeLocalValue(offer.startsAt));
+		setEndsAt(toDatetimeLocalValue(offer.endsAt));
+		setIsActive(offer.isActive !== false);
+		setIsPublished(offer.isPublished !== false);
+		setImages((offer.images || []).map((img, i) => ({
+			...img,
+			sortOrder: img.sortOrder ?? i + 1
+		})));
+		setFormOpen(true);
+	};
+	const singleSelectedProduct = (0, import_react.useMemo)(() => {
+		if (offerType !== "single_product" || targetProductIds.length === 0) return null;
+		return activeProducts.find((p) => p.id === targetProductIds[0]) || null;
+	}, [
+		offerType,
+		targetProductIds,
+		activeProducts
+	]);
+	const singleProductUnits = (0, import_react.useMemo)(() => {
+		if (!singleSelectedProduct) return [];
+		const list = [singleSelectedProduct.baseUnit];
+		for (const u of singleSelectedProduct.units || []) if (u.name && !list.includes(u.name)) list.push(u.name);
+		return list;
+	}, [singleSelectedProduct]);
+	const handleMultiImageUpload = async (fileList) => {
+		if (!fileList || fileList.length === 0) return;
+		setBusy(true);
+		try {
+			const uploaded = [];
+			for (let i = 0; i < fileList.length; i += 1) {
+				const file = fileList[i];
+				const url = await uploadCompressedMarketingFile(file, "offer", editingId || "new", 1280);
+				uploaded.push({
+					id: `tmp-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+					imageUrl: url,
+					altText: title || file.name,
+					sortOrder: images.length + uploaded.length + 1,
+					isPrimary: images.length === 0 && uploaded.length === 0
+				});
+			}
+			setImages((prev) => [...prev, ...uploaded]);
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر رفع صور العرض", "Failed to upload offer images")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const moveImage = (index, delta) => {
+		setImages((prev) => {
+			const target = index + delta;
+			if (target < 0 || target >= prev.length) return prev;
+			const copy = [...prev];
+			const temp = copy[index];
+			copy[index] = copy[target];
+			copy[target] = temp;
+			return copy.map((img, i) => ({
+				...img,
+				sortOrder: i + 1
+			}));
+		});
+	};
+	const markPrimaryImage = (index) => {
+		setImages((prev) => prev.map((img, i) => ({
+			...img,
+			isPrimary: i === index
+		})));
+	};
+	const handleSubmitOffer = async (e) => {
+		e.preventDefault();
+		if (!title.trim()) {
+			onFeedback({
+				type: "error",
+				text: t("يرجى إدخال عنوان العرض.", "Please enter offer title.")
+			});
+			return;
+		}
+		const effectiveDiscountType = offerType === "image_banner" ? "none" : discountType;
+		if (offerType === "single_product" && targetProductIds.length === 0) {
+			onFeedback({
+				type: "error",
+				text: t("اختر الصنف المستهدف لعرض المنتج الواحد.", "Select the target product for single product offer.")
+			});
+			return;
+		}
+		if ((offerType === "group" || offerType === "section") && targetCollectionIds.length === 0) {
+			onFeedback({
+				type: "error",
+				text: t("اختر المجموعة أو القسم المستهدف للعرض.", "Select at least one target collection or section.")
+			});
+			return;
+		}
+		const parsedOfferPrice = effectiveDiscountType === "fixed_price" && offerPrice.trim() ? Number(offerPrice) : null;
+		const parsedDiscountVal = (effectiveDiscountType === "percent" || effectiveDiscountType === "fixed_amount") && discountValue.trim() ? Number(discountValue) : 0;
+		if (effectiveDiscountType === "fixed_price" && applyToPricing && (!parsedOfferPrice || parsedOfferPrice <= 0)) {
+			onFeedback({
+				type: "error",
+				text: t("يرجى إدخال سعر عرض نهائي أكبر من صفر.", "Please enter a valid offer price greater than 0.")
+			});
+			return;
+		}
+		const payload = {
+			title: title.trim(),
+			description: description.trim() || void 0,
+			offerType,
+			badgeText: badgeText.trim() || void 0,
+			collectionId: targetCollectionIds[0] || null,
+			discountType: effectiveDiscountType,
+			discountValue: Number.isFinite(parsedDiscountVal) ? parsedDiscountVal : 0,
+			offerPrice: parsedOfferPrice,
+			applyToPricing: effectiveDiscountType !== "none" && applyToPricing,
+			unit: offerType === "single_product" ? unit || singleSelectedProduct?.baseUnit : void 0,
+			targetProductIds,
+			targetCollectionIds,
+			targetCustomerIds,
+			startsAt: startsAt ? new Date(startsAt).toISOString() : null,
+			endsAt: endsAt ? new Date(endsAt).toISOString() : null,
+			isActive,
+			isPublished,
+			sortOrder: editingId ? void 0 : offers.length + 1,
+			images: images.map((img, i) => ({
+				...img,
+				sortOrder: i + 1
+			}))
+		};
+		setBusy(true);
+		try {
+			onSnapshotChange((editingId ? await updateMarketingOfferApi(editingId, payload) : await createMarketingOfferApi(payload)).snapshot);
+			setFormOpen(false);
+			resetForm();
+			onFeedback({
+				type: "success",
+				text: editingId ? t("تم تحديث العرض ومزامنته مع تطبيق العملاء فوراً.", "Offer updated and synced to customer app.") : t("تم إنشاء العرض وحفظه في قاعدة البيانات ومزامنته للعملاء.", "Offer created and synced to customer app.")
+			});
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر حفظ العرض", "Failed to save offer")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleToggleOfferActive = async (offer) => {
+		setBusy(true);
+		try {
+			onSnapshotChange((await updateMarketingOfferApi(offer.id, { isActive: offer.isActive === false })).snapshot);
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر تحديث حالة العرض", "Failed to toggle offer")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleReorderOffer = async (index, delta) => {
+		const targetIdx = index + delta;
+		if (targetIdx < 0 || targetIdx >= offers.length) return;
+		const copy = [...offers];
+		const tmp = copy[index];
+		copy[index] = copy[targetIdx];
+		copy[targetIdx] = tmp;
+		setBusy(true);
+		try {
+			onSnapshotChange((await reorderMarketingOffersApi(copy.map((o, i) => ({
+				id: o.id,
+				sortOrder: i + 1
+			})))).snapshot);
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر إعادة الترتيب", "Failed to reorder")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleDeleteOffer = async (offer) => {
+		setBusy(true);
+		try {
+			onSnapshotChange((await deleteMarketingOfferApi(offer.id)).snapshot);
+			onFeedback({
+				type: "success",
+				text: t("تم حذف العرض دون التأثير على أسعار الأصناف أو الفواتير.", "Offer deleted safely.")
+			});
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر حذف العرض", "Failed to delete offer")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const resolveOfferProductIds = (colIds, prodIds, type) => {
+		const out = new Set(prodIds);
+		const colMap = new Map(collections.map((c) => [c.id, c]));
+		for (const cid of colIds) {
+			const col = colMap.get(cid);
+			if (!col) continue;
+			for (const pid of col.recursiveProductIds || col.directProductIds || col.productIds || []) out.add(pid);
+		}
+		if (type === "new_arrivals" && out.size === 0) [...activeProducts].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""))).slice(0, 12).forEach((p) => out.add(p.id));
+		return Array.from(out);
+	};
+	const openDraftFormPreview = () => {
+		const effDiscount = offerType === "image_banner" ? "none" : discountType;
+		const parsedPrice = effDiscount === "fixed_price" && offerPrice.trim() ? Number(offerPrice) : null;
+		const parsedVal = (effDiscount === "percent" || effDiscount === "fixed_amount") && discountValue.trim() ? Number(discountValue) : 0;
+		setPreviewOffer({
+			id: editingId || "preview-draft-offer",
+			title: title.trim() || t("معاينة مسودة العرض", "Offer Draft Preview"),
+			description: description.trim() || void 0,
+			offerType,
+			badgeText: badgeText.trim() || void 0,
+			collectionId: targetCollectionIds[0] || null,
+			discountType: effDiscount,
+			discountValue: Number.isFinite(parsedVal) ? parsedVal : 0,
+			offerPrice: parsedPrice,
+			applyToPricing: effDiscount !== "none" && applyToPricing,
+			unit: offerType === "single_product" ? unit || singleSelectedProduct?.baseUnit : void 0,
+			targetProductIds,
+			targetCollectionIds,
+			targetCustomerIds,
+			resolvedProductIds: resolveOfferProductIds(targetCollectionIds, targetProductIds, offerType),
+			startsAt: startsAt ? new Date(startsAt).toISOString() : null,
+			endsAt: endsAt ? new Date(endsAt).toISOString() : null,
+			isActive,
+			isPublished: false,
+			sortOrder: 1,
+			images: images.map((img, i) => ({
+				...img,
+				sortOrder: i + 1
+			}))
+		});
+	};
+	const resolvePreviewPromo = (prod, unitName) => {
+		const regularPrice = resolveUnitRegularPrice(prod, unitName);
+		if (!previewOffer || previewOffer.discountType === "none" || previewOffer.applyToPricing === false) return {
+			hasPromo: false,
+			regularPrice,
+			effectivePrice: regularPrice,
+			discountPercent: 0
+		};
+		const cleanUnit = String(unitName || prod.baseUnit || "").trim();
+		if (previewOffer.offerType === "single_product" && previewOffer.unit && previewOffer.unit !== cleanUnit) return {
+			hasPromo: false,
+			regularPrice,
+			effectivePrice: regularPrice,
+			discountPercent: 0
+		};
+		let effective = regularPrice;
+		if (previewOffer.discountType === "fixed_price" && previewOffer.offerPrice && previewOffer.offerPrice > 0) effective = previewOffer.offerPrice;
+		else if (previewOffer.discountType === "percent" && previewOffer.discountValue > 0) effective = Math.max(.01, Math.round(regularPrice * (1 - previewOffer.discountValue / 100) * 100) / 100);
+		else if (previewOffer.discountType === "fixed_amount" && previewOffer.discountValue > 0) effective = Math.max(.01, Math.round((regularPrice - previewOffer.discountValue) * 100) / 100);
+		if (effective >= regularPrice) return {
+			hasPromo: false,
+			regularPrice,
+			effectivePrice: regularPrice,
+			discountPercent: 0
+		};
+		return {
+			hasPromo: true,
+			offerId: previewOffer.id,
+			badgeText: previewOffer.badgeText || t("عرض مميز", "Special Offer"),
+			regularPrice,
+			effectivePrice: effective,
+			discountPercent: Math.max(1, Math.round((regularPrice - effective) / regularPrice * 100))
+		};
+	};
+	const handlePublishPreviewOffer = async (offer) => {
+		if (!offer.id || offer.id === "preview-draft-offer") {
+			setIsActive(true);
+			setIsPublished(true);
+			setPreviewOffer(null);
+			return;
+		}
+		setBusy(true);
+		try {
+			onSnapshotChange((await updateMarketingOfferApi(offer.id, {
+				isActive: true,
+				isPublished: true
+			})).snapshot);
+			setPreviewOffer(null);
+			onFeedback({
+				type: "success",
+				text: t("تم نشر العرض ومزامنته مباشرة مع تطبيق العملاء.", "Offer published and synced live to customer app.")
+			});
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر نشر العرض", "Failed to publish offer")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const filteredOffers = (0, import_react.useMemo)(() => {
+		const q = searchTerm.trim().toLowerCase();
+		if (!q) return offers;
+		return offers.filter((o) => o.title.toLowerCase().includes(q) || (o.description || "").toLowerCase().includes(q) || (o.badgeText || "").toLowerCase().includes(q) || o.offerType.toLowerCase().includes(q));
+	}, [offers, searchTerm]);
+	const pickerProducts = (0, import_react.useMemo)(() => {
+		const q = prodPickerSearch.trim().toLowerCase();
+		return (!q ? activeProducts : activeProducts.filter((p) => p.name.toLowerCase().includes(q) || (p.code || "").toLowerCase().includes(q) || (p.barcode || "").toLowerCase().includes(q))).slice(0, 80);
+	}, [activeProducts, prodPickerSearch]);
+	const pickerCustomers = (0, import_react.useMemo)(() => {
+		const q = custPickerSearch.trim().toLowerCase();
+		return (!q ? activeCustomers : activeCustomers.filter((c) => c.name.toLowerCase().includes(q) || (c.shopName || "").toLowerCase().includes(q) || (c.phone || "").toLowerCase().includes(q))).slice(0, 60);
+	}, [activeCustomers, custPickerSearch]);
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "space-y-3",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
+					className: "text-sm font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, { className: "w-4 h-4 text-[#C81E1E]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("إدارة العروض التسويقية المتكاملة (9 أنواع)", "Full Marketing Offers Manager (9 Types)") })]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-[11px] text-slate-500 dark:text-[#97AECE] mt-0.5",
+					children: t("أنشئ عروضاً على منتج، مجموعة، قسم، منتجات محددة، فلاش، وصول حديث، أو عروض مصورة متعددة الصور مع تحديد العملاء والمدة الزمنية دون المساس بأسعار المخزون أو الفواتير.", "Create single, group, section, flash, new-arrival, and multi-image offers with optional customer targeting without altering base ERP prices.")
+				})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+					type: "button",
+					disabled: busy,
+					onClick: openCreateForm,
+					className: "h-9 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("إنشاء عرض جديد", "Create Offer") })]
+				})]
+			}),
+			formOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+				onSubmit: handleSubmitOffer,
+				className: "bg-white dark:bg-[#0E1C36] rounded-lg border-2 border-[#003589]/40 dark:border-[#3B82F6]/50 p-3.5 space-y-3 shadow-sm",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-start justify-between gap-2",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-							className: "text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC]",
-							children: quickProduct.name
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-[11px] text-slate-500 dark:text-[#97AECE]",
-							children: [
-								quickProduct.category,
-								" · ",
-								quickProduct.code
-							]
-						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						className: "flex items-center justify-between border-b border-slate-100 dark:border-[#21375C] pb-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+							className: "text-sm font-black text-[#011E58] dark:text-[#85B8FF]",
+							children: editingId ? t("تعديل العرض الحالي", "Edit Offer") : t("إنشاء عرض تسويقي جديد", "Create New Marketing Offer")
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							type: "button",
-							onClick: () => setQuickProduct(null),
-							className: "p-1 rounded-md bg-slate-100 dark:bg-[#132544] text-slate-600 dark:text-[#DCE6F5] cursor-pointer",
-							"aria-label": t("إغلاق", "Close"),
+							onClick: () => {
+								setFormOpen(false);
+								resetForm();
+							},
+							className: "p-1 rounded text-slate-500 hover:text-slate-800 cursor-pointer",
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
 						})]
 					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "w-full h-44 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden",
-						children: (() => {
-							const imgSrc = !failedImageIds[quickProduct.id] ? resolveProductMediaUrl(quickProduct, cachedProductMedia) : "";
-							return imgSrc ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-								src: imgSrc,
-								alt: quickProduct.name,
-								className: "w-full h-full object-contain",
-								onError: () => setFailedImageIds((prev) => ({
-									...prev,
-									[quickProduct.id]: true
-								}))
-							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Package, { className: "w-10 h-10 text-slate-300 dark:text-[#6E89B2]" });
-						})()
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-1 sm:grid-cols-3 gap-2.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: [t("نوع العرض", "Offer Type"), " *"]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
+								value: offerType,
+								onChange: (e) => setOfferType(e.target.value),
+								className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]",
+								children: OFFER_TYPE_META.map((opt) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: opt.value,
+									children: language === "en" ? opt.labelEn : opt.labelAr
+								}, opt.value))
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: [t("عنوان العرض", "Offer Title"), " *"]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								required: true,
+								value: title,
+								onChange: (e) => setTitle(e.target.value),
+								placeholder: t("مثال: مهرجان سناكس نهاية الأسبوع", "e.g. Weekend Snacks Offer"),
+								className: "w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]"
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: t("الشارة المختصرة على الكارت", "Card Badge Label")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								value: badgeText,
+								onChange: (e) => setBadgeText(e.target.value),
+								placeholder: t("مثال: خصم 15% أو عرض فلاش", "e.g. 15% OFF"),
+								className: "w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]"
+							})] })
+						]
 					}),
-					(() => {
-						const units = getProductUnits(quickProduct);
-						const unitName = selectedUnitsByProd[quickProduct.id] || quickProduct.baseUnit;
-						const promo = resolveActiveStorefrontOffer(quickProduct, unitName, storefront);
-						const available = isProductInStock(quickProduct);
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+						className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+						children: t("الوصف التفصيلي للعرض (يظهر في تفاصيل العرض للعميل)", "Offer Description")
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+						rows: 2,
+						value: description,
+						onChange: (e) => setDescription(e.target.value),
+						placeholder: t("تفاصيل العرض وشروطه للعملاء...", "Offer terms and highlights for customers..."),
+						className: "w-full p-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs text-slate-900 dark:text-[#F3F7FC]"
+					})] }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-1 sm:grid-cols-4 gap-2.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: t("آلية التسعير / الخصم", "Discount Mode")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
+								value: offerType === "image_banner" ? "none" : discountType,
+								disabled: offerType === "image_banner",
+								onChange: (e) => setDiscountType(e.target.value),
+								className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]",
+								children: DISCOUNT_TYPE_META.map((opt) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: opt.value,
+									children: language === "en" ? opt.labelEn : opt.labelAr
+								}, opt.value))
+							})] }),
+							offerType !== "image_banner" && discountType === "fixed_price" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: [
+									t("سعر العرض النهائي", "Final Promo Price"),
+									" (",
+									t(currency),
+									")"
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "number",
+								min: "0",
+								step: "any",
+								value: offerPrice,
+								onChange: (e) => setOfferPrice(e.target.value),
+								className: "w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-black awlad-tabular"
+							})] }),
+							offerType !== "image_banner" && (discountType === "percent" || discountType === "fixed_amount") && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: discountType === "percent" ? t("نسبة الخصم (%)", "Discount %") : `${t("قيمة الخصم الثابت", "Fixed Discount")} (${t(currency)})`
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "number",
+								min: "0",
+								max: discountType === "percent" ? 99 : void 0,
+								step: "any",
+								value: discountValue,
+								onChange: (e) => setDiscountValue(e.target.value),
+								className: "w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-black awlad-tabular"
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: t("تاريخ البداية (اختياري)", "Starts At (Optional)")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "datetime-local",
+								value: startsAt,
+								onChange: (e) => setStartsAt(e.target.value),
+								className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs"
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: t("تاريخ الانتهاء (اختياري)", "Ends At (Optional)")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "datetime-local",
+								value: endsAt,
+								onChange: (e) => setEndsAt(e.target.value),
+								className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs"
+							})] })
+						]
+					}),
+					offerType === "single_product" && singleSelectedProduct && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+							children: t("الوحدة المشمولة بالعرض", "Offer Unit")
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
+							value: unit || singleSelectedProduct.baseUnit,
+							onChange: (e) => setUnit(e.target.value),
+							className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-bold",
+							children: singleProductUnits.map((u) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+								value: u,
+								children: t(u)
+							}, u))
+						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "flex items-center text-[11px] text-slate-600 dark:text-[#A9BCD9] font-bold",
+							children: t(`السعر الأساسي الحالي للكرت/الصنف يبقى ثابتاً في المخزون (${formatLocaleNumber(singleSelectedProduct.sellingPrice)} ${t(currency)}).`, `Base inventory selling price (${singleSelectedProduct.sellingPrice}) stays untouched.`)
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C] space-y-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between gap-2 flex-wrap",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
+								children: t("صور العرض الترويجي (يدعم رفع صور متعددة من الكمبيوتر)", "Offer Gallery Images (Multiple Uploads)")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[10px] text-slate-500 dark:text-[#97AECE]",
+								children: t("اختر أكثر من صورة مع إمكانية الترتيب وتحديد الصورة الرئيسية للعرض.", "Select one or multiple images, reorder, or set a primary cover.")
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "h-8 px-3 rounded-md bg-[#011E58] hover:bg-[#003589] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Upload, { className: "w-3.5 h-3.5" }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("اختيار صور من الجهاز", "Upload Images") }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "file",
+										accept: "image/*",
+										multiple: true,
+										className: "hidden",
+										onChange: (e) => {
+											handleMultiImageUpload(e.target.files);
+											e.target.value = "";
+										}
+									})
+								]
+							})]
+						}), images.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2",
+							children: images.map((img, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `rounded-lg border p-1.5 bg-white dark:bg-[#0E1C36] space-y-1 ${img.isPrimary ? "border-[#003589] ring-1 ring-[#003589]/40" : "border-slate-200 dark:border-[#21375C]"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "w-full aspect-[4/3] rounded bg-slate-100 dark:bg-[#132544] overflow-hidden",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+										src: resolveMarketingAssetUrl(img.imageUrl),
+										alt: img.altText || "",
+										referrerPolicy: "no-referrer",
+										className: "w-full h-full object-cover"
+									})
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between gap-1",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => markPrimaryImage(idx),
+											title: t("تعيين كصورة رئيسية", "Set Primary"),
+											className: `p-1 rounded cursor-pointer ${img.isPrimary ? "text-amber-500" : "text-slate-400 hover:text-amber-500"}`,
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Star, { className: `w-3.5 h-3.5 ${img.isPrimary ? "fill-current" : ""}` })
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											disabled: idx === 0,
+											onClick: () => moveImage(idx, -1),
+											className: "p-1 rounded text-slate-500 disabled:opacity-30 cursor-pointer",
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { className: "w-3 h-3" })
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											disabled: idx === images.length - 1,
+											onClick: () => moveImage(idx, 1),
+											className: "p-1 rounded text-slate-500 disabled:opacity-30 cursor-pointer",
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDown, { className: "w-3 h-3" })
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => setImages((prev) => prev.filter((_, i) => i !== idx)),
+											className: "p-1 rounded text-red-500 hover:bg-red-50 cursor-pointer",
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" })
+										})
+									]
+								})]
+							}, img.id))
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-1 lg:grid-cols-2 gap-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "border border-slate-200 dark:border-[#21375C] rounded-lg p-2.5 space-y-1.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
+								children: [
+									t("المجموعات والأقسام المشمولة بالعرض", "Target Collections / Sections"),
+									" (",
+									formatLocaleNumber(targetCollectionIds.length),
+									")"
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "max-h-40 overflow-y-auto space-y-1",
+								children: [collections.map((c) => {
+									const checked = targetCollectionIds.includes(c.id);
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+										className: "flex items-center gap-2 text-xs px-1.5 py-1 rounded hover:bg-slate-50 dark:hover:bg-[#10203D] cursor-pointer",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											type: "checkbox",
+											checked,
+											onChange: (e) => setTargetCollectionIds((prev) => e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id))
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "font-bold text-slate-800 dark:text-[#DCE6F5]",
+											children: c.name
+										})]
+									}, c.id);
+								}), collections.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-[11px] text-slate-400",
+									children: t("لا توجد مجموعات مسجلة بعد.", "No collections yet.")
+								})]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "border border-slate-200 dark:border-[#21375C] rounded-lg p-2.5 space-y-1.5",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "flex items-center justify-between gap-2",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+										className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
+										children: [
+											t("الأصناف المختارة في العرض", "Selected Products"),
+											" (",
+											formatLocaleNumber(targetProductIds.length),
+											")"
+										]
+									})
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "text",
+									value: prodPickerSearch,
+									onChange: (e) => setProdPickerSearch(e.target.value),
+									placeholder: t("بحث باسم الصنف أو الكود...", "Search products..."),
+									className: "w-full h-7 px-2 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-[11px]"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "max-h-32 overflow-y-auto space-y-1",
+									children: pickerProducts.map((p) => {
+										const checked = targetProductIds.includes(p.id);
+										return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+											className: "flex items-center justify-between gap-2 text-xs px-1.5 py-1 rounded hover:bg-slate-50 dark:hover:bg-[#10203D] cursor-pointer",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex items-center gap-2 min-w-0",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+													type: offerType === "single_product" ? "radio" : "checkbox",
+													name: "offerSingleProd",
+													checked,
+													onChange: (e) => {
+														if (offerType === "single_product") {
+															setTargetProductIds([p.id]);
+															setUnit(p.baseUnit);
+														} else setTargetProductIds((prev) => e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id));
+													}
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "truncate font-bold text-slate-800 dark:text-[#DCE6F5]",
+													children: p.name
+												})]
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "text-[10px] font-bold text-slate-500 awlad-tabular shrink-0",
+												children: [
+													formatLocaleNumber(p.sellingPrice),
+													" ",
+													t(currency)
+												]
+											})]
+										}, p.id);
+									})
+								})
+							]
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "border border-slate-200 dark:border-[#21375C] rounded-lg p-2.5 space-y-1.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between gap-2 flex-wrap",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
+									children: [t("تخصيص العملاء (اتركه فارغاً ليظهر العرض لجميع العملاء)", "Target Customers (Leave empty for All Customers)"), targetCustomerIds.length > 0 ? ` (${formatLocaleNumber(targetCustomerIds.length)})` : ""]
+								}), targetCustomerIds.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => setTargetCustomerIds([]),
+									className: "text-[11px] font-bold text-[#003589] cursor-pointer",
+									children: t("تعميم لجميع العملاء", "Reset to All Customers")
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								value: custPickerSearch,
+								onChange: (e) => setCustPickerSearch(e.target.value),
+								placeholder: t("بحث باسم العميل أو المحل أو الهاتف...", "Filter customers..."),
+								className: "w-full h-7 px-2 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-[11px]"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-1",
+								children: pickerCustomers.map((c) => {
+									const picked = targetCustomerIds.includes(c.id);
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+										className: `px-2 py-0.5 rounded border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${picked ? "bg-[#EEF3FA] dark:bg-[#16366B] border-[#003589] text-[#011E58] dark:text-[#85B8FF]" : "bg-slate-50 dark:bg-[#10203D] border-slate-200 dark:border-[#21375C] text-slate-700 dark:text-[#DCE6F5]"}`,
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											type: "checkbox",
+											checked: picked,
+											onChange: (e) => setTargetCustomerIds((prev) => e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id))
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: c.shopName || c.name })]
+									}, c.id);
+								})
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex flex-wrap items-center justify-between gap-3 pt-1",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex flex-wrap items-center gap-4 text-xs font-bold text-slate-700 dark:text-[#DCE6F5]",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "flex items-center gap-1.5 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "checkbox",
+										checked: isActive,
+										onChange: (e) => setIsActive(e.target.checked)
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("العرض مفعل", "Active") })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "flex items-center gap-1.5 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "checkbox",
+										checked: isPublished,
+										onChange: (e) => setIsPublished(e.target.checked)
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("منشور مباشرة في التطبيق", "Published Immediately") })]
+								}),
+								offerType !== "image_banner" && discountType !== "none" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "flex items-center gap-1.5 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "checkbox",
+										checked: applyToPricing,
+										onChange: (e) => setApplyToPricing(e.target.checked)
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("تطبيق الخصم تلقائياً على الطلبات", "Apply Promo Discount to Orders") })]
+								})
+							]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex flex-wrap items-center gap-2",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: openDraftFormPreview,
+									className: "h-8 px-3 rounded-md bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-black flex items-center gap-1.5 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("معاينة العرض قبل النشر", "Preview Offer") })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => {
+										setFormOpen(false);
+										resetForm();
+									},
+									className: "h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] text-xs font-bold text-slate-600 dark:text-[#A9BCD9] cursor-pointer",
+									children: t("إلغاء", "Cancel")
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "submit",
+									disabled: busy,
+									className: "h-8 px-4 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Save, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: editingId ? t("حفظ التعديلات", "Update Offer") : isPublished ? t("حفظ ونشر العرض", "Save & Publish Offer") : t("حفظ كمسودة", "Save Draft") })]
+								})
+							]
+						})]
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 space-y-2.5",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center justify-between gap-2 flex-wrap",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "relative flex-1 min-w-[220px]",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-2.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "text",
+							value: searchTerm,
+							onChange: (e) => setSearchTerm(e.target.value),
+							placeholder: t("ابحث في العروض الحالية...", "Search current offers..."),
+							className: "w-full h-8 ps-8 pe-2.5 rounded-md border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-xs"
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						className: "text-xs font-bold text-slate-500 dark:text-[#97AECE] awlad-tabular",
+						children: [
+							t("إجمالي العروض:", "Total Offers:"),
+							" ",
+							formatLocaleNumber(offers.length)
+						]
+					})]
+				}), filteredOffers.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "py-8 text-center text-xs text-slate-400 space-y-2",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-7 h-7 mx-auto text-slate-300 dark:text-[#4F6B96]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "font-bold",
+						children: t("لا توجد عروض مسجلة بعد.", "No offers created yet.")
+					})]
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "space-y-2",
+					children: filteredOffers.map((offer, idx) => {
+						const typeMeta = OFFER_TYPE_META.find((m) => m.value === offer.offerType);
+						const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
+						const isEnabled = offer.isActive !== false && offer.isPublished !== false;
 						return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "space-y-2",
+							className: "rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-50/40 dark:bg-[#10203D]/50",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-start gap-2.5 min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "w-16 h-12 rounded-md bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0",
+									children: cover?.imageUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+										src: resolveMarketingAssetUrl(cover.imageUrl),
+										alt: offer.title,
+										referrerPolicy: "no-referrer",
+										className: "w-full h-full object-cover"
+									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Image$1, { className: "w-5 h-5 text-slate-400" })
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0 space-y-0.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-1.5 flex-wrap",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", {
+												className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
+												children: offer.title
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#EEF3FA] dark:bg-[#16366B] text-[#011E58] dark:text-[#85B8FF]",
+												children: language === "en" ? typeMeta?.labelEn || offer.offerType : typeMeta?.labelAr || offer.offerType
+											}),
+											offer.badgeText && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-[10px] font-black px-1.5 py-0.5 rounded bg-[#C81E1E] text-white",
+												children: offer.badgeText
+											})
+										]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+										className: "text-[11px] text-slate-500 dark:text-[#97AECE] awlad-tabular",
+										children: [
+											offer.discountType === "fixed_price" && offer.offerPrice ? `${t("سعر العرض:", "Promo Price:")} ${formatLocaleNumber(offer.offerPrice)} ${t(currency)}` : offer.discountType === "percent" && offer.discountValue > 0 ? `${t("خصم:", "Discount:")} ${formatLocaleNumber(offer.discountValue)}%` : offer.discountType === "fixed_amount" && offer.discountValue > 0 ? `${t("خصم:", "Discount:")} ${formatLocaleNumber(offer.discountValue)} ${t(currency)}` : t("عرض بصري / ترويجي", "Showcase Offer"),
+											` · ${formatLocaleNumber(offer.images?.length || 0)} ${t("صورة", "images")}`,
+											offer.startsAt || offer.endsAt ? ` · ${offer.startsAt ? formatLocaleDateTime(offer.startsAt) : ""} → ${offer.endsAt ? formatLocaleDateTime(offer.endsAt) : ""}` : ""
+										]
+									})]
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1.5 shrink-0",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										disabled: busy || idx === 0,
+										onClick: () => handleReorderOffer(idx, -1),
+										className: "w-7 h-7 rounded bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-slate-600 dark:text-[#A9BCD9] disabled:opacity-30 flex items-center justify-center cursor-pointer",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { className: "w-3.5 h-3.5" })
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										disabled: busy || idx === filteredOffers.length - 1,
+										onClick: () => handleReorderOffer(idx, 1),
+										className: "w-7 h-7 rounded bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-slate-600 dark:text-[#A9BCD9] disabled:opacity-30 flex items-center justify-center cursor-pointer",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDown, { className: "w-3.5 h-3.5" })
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										disabled: busy,
+										onClick: () => handleToggleOfferActive(offer),
+										title: isEnabled ? t("إيقاف العرض", "Pause") : t("تفعيل العرض", "Activate"),
+										className: `h-7 px-2 rounded border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${isEnabled ? "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300" : "bg-slate-100 dark:bg-[#132544] border-slate-200 dark:border-[#2A436E] text-slate-500"}`,
+										children: [isEnabled ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-3 h-3" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isEnabled ? t("مفعل", "Active") : t("موقوف", "Paused") })]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										disabled: busy,
+										onClick: () => setPreviewOffer({
+											...offer,
+											resolvedProductIds: offer.resolvedProductIds || resolveOfferProductIds(offer.targetCollectionIds || (offer.collectionId ? [offer.collectionId] : []), offer.targetProductIds || [], offer.offerType)
+										}),
+										title: t("معاينة العرض كما يظهر للعملاء", "Preview offer"),
+										className: "h-7 px-2 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] font-black flex items-center gap-1 cursor-pointer",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("معاينة", "Preview") })]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										disabled: busy,
+										onClick: () => openEditForm(offer),
+										className: "h-7 px-2 rounded bg-[#EEF3FA] dark:bg-[#132544] text-[#011E58] dark:text-[#85B8FF] text-[11px] font-black flex items-center gap-1 cursor-pointer",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pencil, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("تعديل", "Edit") })]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										disabled: busy,
+										onClick: () => handleDeleteOffer(offer),
+										className: "w-7 h-7 rounded bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center cursor-pointer",
+										"aria-label": t("حذف العرض", "Delete Offer"),
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" })
+									})
+								]
+							})]
+						}, offer.id);
+					})
+				})]
+			}),
+			previewOffer && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MarketingOfferDetailModal, {
+				offer: previewOffer,
+				products: activeProducts,
+				currency,
+				allowPriceView: true,
+				resolvePromo: resolvePreviewPromo,
+				onAddToCart: () => {},
+				isAdminPreview: true,
+				isDraftOffer: previewOffer.isPublished === false || previewOffer.isActive === false,
+				onPublishNow: () => void handlePublishPreviewOffer(previewOffer),
+				onClose: () => setPreviewOffer(null)
+			})
+		]
+	});
+};
+// src/components/modules/settings/marketing/MarketingCollectionsPanel.tsx
+function getDescendantIds(collections, rootId) {
+	const blocked = /* @__PURE__ */ new Set([rootId]);
+	let added = true;
+	while (added) {
+		added = false;
+		for (const c of collections) if (c.parentId && blocked.has(c.parentId) && !blocked.has(c.id)) {
+			blocked.add(c.id);
+			added = true;
+		}
+	}
+	return blocked;
+}
+function buildCollectionDepthLabel(col, byId) {
+	const parts = [col.name];
+	let curr = col.parentId ? byId.get(col.parentId) : void 0;
+	const seen = /* @__PURE__ */ new Set([col.id]);
+	while (curr && !seen.has(curr.id)) {
+		seen.add(curr.id);
+		parts.unshift(curr.name);
+		curr = curr.parentId ? byId.get(curr.parentId) : void 0;
+	}
+	return parts.join(" ← ");
+}
+var MarketingCollectionsPanel = ({ snapshot, products, currency, onSnapshotChange, onFeedback }) => {
+	const { t, isRtl } = usePreferences();
+	const BranchChevron = isRtl ? ChevronLeft : ChevronRight;
+	const collections = snapshot.collections || [];
+	const collectionProducts = snapshot.collectionProducts || [];
+	const activeProducts = (0, import_react.useMemo)(() => products.filter((p) => p.status === "active"), [products]);
+	const byId = (0, import_react.useMemo)(() => new Map(collections.map((c) => [c.id, c])), [collections]);
+	const directProductsByCollection = (0, import_react.useMemo)(() => {
+		const map = /* @__PURE__ */ new Map();
+		for (const link of collectionProducts) {
+			const list = map.get(link.collectionId) || [];
+			list.push(link.productId);
+			map.set(link.collectionId, list);
+		}
+		return map;
+	}, [collectionProducts]);
+	const collectionsPerProduct = (0, import_react.useMemo)(() => {
+		const map = /* @__PURE__ */ new Map();
+		for (const link of collectionProducts) {
+			const list = map.get(link.productId) || [];
+			if (!list.includes(link.collectionId)) list.push(link.collectionId);
+			map.set(link.productId, list);
+		}
+		return map;
+	}, [collectionProducts]);
+	const [selectedId, setSelectedId] = (0, import_react.useState)(() => collections.find((c) => !c.parentId)?.id || collections[0]?.id || null);
+	const [expandedIds, setExpandedIds] = (0, import_react.useState)({});
+	const [treeSearch, setTreeSearch] = (0, import_react.useState)("");
+	const [busy, setBusy] = (0, import_react.useState)(false);
+	const [createOpen, setCreateOpen] = (0, import_react.useState)(false);
+	const [createParentId, setCreateParentId] = (0, import_react.useState)(null);
+	const [createName, setCreateName] = (0, import_react.useState)("");
+	const [createDesc, setCreateDesc] = (0, import_react.useState)("");
+	const [createImageUrl, setCreateImageUrl] = (0, import_react.useState)("");
+	const [createActive, setCreateActive] = (0, import_react.useState)(true);
+	const selectedCollection = (0, import_react.useMemo)(() => selectedId ? byId.get(selectedId) || null : null, [selectedId, byId]);
+	const [editModeId, setEditModeId] = (0, import_react.useState)(null);
+	const [editName, setEditName] = (0, import_react.useState)("");
+	const [editDesc, setEditDesc] = (0, import_react.useState)("");
+	const [editParentId, setEditParentId] = (0, import_react.useState)("");
+	const [editImageUrl, setEditImageUrl] = (0, import_react.useState)("");
+	const [editActive, setEditActive] = (0, import_react.useState)(true);
+	const [pendingDelete, setPendingDelete] = (0, import_react.useState)(null);
+	const [productSearch, setProductSearch] = (0, import_react.useState)("");
+	const [draftProductIds, setDraftProductIds] = (0, import_react.useState)(null);
+	const [bulkTargetCollectionIds, setBulkTargetCollectionIds] = (0, import_react.useState)([]);
+	const selectedLinkedIds = (0, import_react.useMemo)(() => {
+		if (!selectedCollection) return [];
+		if (draftProductIds !== null) return draftProductIds;
+		return selectedCollection.directProductIds || directProductsByCollection.get(selectedCollection.id) || [];
+	}, [
+		selectedCollection,
+		draftProductIds,
+		directProductsByCollection
+	]);
+	const childrenByParent = (0, import_react.useMemo)(() => {
+		const map = /* @__PURE__ */ new Map();
+		const sorted = [...collections].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+		for (const c of sorted) {
+			const key = c.parentId || "__ROOT__";
+			const arr = map.get(key) || [];
+			arr.push(c);
+			map.set(key, arr);
+		}
+		return map;
+	}, [collections]);
+	const openCreateModal = (parentId) => {
+		setCreateParentId(parentId);
+		setCreateName("");
+		setCreateDesc("");
+		setCreateImageUrl("");
+		setCreateActive(true);
+		setCreateOpen(true);
+	};
+	const startEditingNode = (col) => {
+		setSelectedId(col.id);
+		setDraftProductIds(null);
+		setEditModeId(col.id);
+		setEditName(col.name || "");
+		setEditDesc(col.description || "");
+		setEditParentId(col.parentId || "");
+		setEditImageUrl(col.imageUrl || "");
+		setEditActive(col.isActive !== false);
+	};
+	const handleSelectNode = (col) => {
+		setSelectedId(col.id);
+		setDraftProductIds(null);
+		if (editModeId && editModeId !== col.id) setEditModeId(null);
+	};
+	const handleCreateSubmit = async (e) => {
+		e.preventDefault();
+		if (!createName.trim()) {
+			onFeedback({
+				type: "error",
+				text: t("يرجى إدخال اسم المجموعة أو القسم.", "Please enter collection name.")
+			});
+			return;
+		}
+		setBusy(true);
+		try {
+			const siblings = childrenByParent.get(createParentId || "__ROOT__") || [];
+			const res = await createMarketingCollectionApi({
+				name: createName.trim(),
+				parentId: createParentId || null,
+				description: createDesc.trim() || void 0,
+				imageUrl: createImageUrl.trim() || void 0,
+				sortOrder: siblings.length + 1,
+				isActive: createActive
+			});
+			onSnapshotChange(res.snapshot);
+			if (createParentId) setExpandedIds((prev) => ({
+				...prev,
+				[createParentId]: true
+			}));
+			setSelectedId(res.collection.id);
+			setDraftProductIds(null);
+			setCreateOpen(false);
+			onFeedback({
+				type: "success",
+				text: t(`تمت إضافة القسم "${res.collection.name}" ومزامنته مع قاعدة البيانات.`, `Collection "${res.collection.name}" created.`)
+			});
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر إنشاء القسم", "Failed to create collection")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleSaveEdit = async (e) => {
+		e.preventDefault();
+		if (!editModeId || !editName.trim()) return;
+		setBusy(true);
+		try {
+			onSnapshotChange((await updateMarketingCollectionApi(editModeId, {
+				name: editName.trim(),
+				description: editDesc.trim(),
+				parentId: editParentId || null,
+				imageUrl: editImageUrl.trim(),
+				isActive: editActive
+			})).snapshot);
+			setEditModeId(null);
+			onFeedback({
+				type: "success",
+				text: t("تم حفظ تعديلات المجموعة وتحديث الشجرة.", "Collection updated successfully.")
+			});
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر تحديث المجموعة", "Failed to update collection")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleToggleActive = async (col) => {
+		setBusy(true);
+		try {
+			onSnapshotChange((await updateMarketingCollectionApi(col.id, { isActive: col.isActive === false })).snapshot);
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر تغيير حالة الظهور", "Failed to toggle visibility")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleMoveSibling = async (col, direction) => {
+		const key = col.parentId || "__ROOT__";
+		const siblings = [...childrenByParent.get(key) || []];
+		const idx = siblings.findIndex((s) => s.id === col.id);
+		if (idx < 0) return;
+		const targetIdx = idx + direction;
+		if (targetIdx < 0 || targetIdx >= siblings.length) return;
+		const temp = siblings[idx];
+		siblings[idx] = siblings[targetIdx];
+		siblings[targetIdx] = temp;
+		setBusy(true);
+		try {
+			onSnapshotChange((await reorderMarketingCollectionsApi(siblings.map((s, i) => ({
+				id: s.id,
+				parentId: s.parentId ?? null,
+				sortOrder: i + 1
+			})))).snapshot);
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر إعادة ترتيب الأقسام", "Failed to reorder collections")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleConfirmDelete = async (force) => {
+		if (!pendingDelete) return;
+		setBusy(true);
+		try {
+			onSnapshotChange((await deleteMarketingCollectionApi(pendingDelete.col.id, force)).snapshot);
+			if (selectedId === pendingDelete.col.id) {
+				setSelectedId(null);
+				setDraftProductIds(null);
+			}
+			setPendingDelete(null);
+			onFeedback({
+				type: "success",
+				text: t("تم حذف القسم بنجاح دون المساس بالمنتجات الأساسية أو الفواتير.", "Collection deleted without affecting base products or invoices.")
+			});
+		} catch (err) {
+			const errMsg = String(err?.message || "");
+			if (!force && (err?.code === "COLLECTION_HAS_DEPENDENCIES" || errMsg.includes("مرتبط") || err?.status === 409)) setPendingDelete({
+				col: pendingDelete.col,
+				requiresForce: true,
+				errorMessage: errMsg
+			});
+			else {
+				onFeedback({
+					type: "error",
+					text: errMsg || t("تعذر حذف القسم", "Failed to delete collection")
+				});
+				setPendingDelete(null);
+			}
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleSaveSelectedCollectionProducts = async () => {
+		if (!selectedCollection) return;
+		setBusy(true);
+		try {
+			onSnapshotChange((await setMarketingCollectionProductsApi(selectedCollection.id, selectedLinkedIds)).snapshot);
+			setDraftProductIds(null);
+			onFeedback({
+				type: "success",
+				text: t(`تم حفظ ربط (${formatLocaleNumber(selectedLinkedIds.length)}) صنف بالقسم "${selectedCollection.name}" دون تكرار الأصناف في قاعدة البيانات.`, `Saved ${selectedLinkedIds.length} linked products to "${selectedCollection.name}" with zero database duplication.`)
+			});
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر حفظ ربط المنتجات", "Failed to save product links")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleAssignToMultipleCollections = async () => {
+		const targetCols = Array.from(/* @__PURE__ */ new Set([...selectedCollection ? [selectedCollection.id] : [], ...bulkTargetCollectionIds]));
+		if (targetCols.length === 0 || selectedLinkedIds.length === 0) {
+			onFeedback({
+				type: "error",
+				text: t("اختر قسماً واحداً وصنفاً واحداً على الأقل.", "Select at least one collection and one product.")
+			});
+			return;
+		}
+		setBusy(true);
+		try {
+			onSnapshotChange((await assignProductsToCollectionsApi({
+				collectionIds: targetCols,
+				productIds: selectedLinkedIds
+			})).snapshot);
+			setBulkTargetCollectionIds([]);
+			onFeedback({
+				type: "success",
+				text: t(`تم ربط (${formatLocaleNumber(selectedLinkedIds.length)}) صنف بـ (${formatLocaleNumber(targetCols.length)}) مجموعة/قسم بنجاح دون تكرار المنتج.`, `Linked ${selectedLinkedIds.length} products across ${targetCols.length} collections without duplicating products.`)
+			});
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر الربط المتعدد", "Failed multi-collection link")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const filteredProducts = (0, import_react.useMemo)(() => {
+		const q = productSearch.trim().toLowerCase();
+		const list = !q ? activeProducts : activeProducts.filter((p) => p.name.toLowerCase().includes(q) || (p.code || "").toLowerCase().includes(q) || (p.barcode || "").toLowerCase().includes(q) || (p.category || "").toLowerCase().includes(q));
+		if (!q && selectedLinkedIds.length > 0) {
+			const linkedSet = new Set(selectedLinkedIds);
+			return [...list].sort((a, b) => Number(linkedSet.has(b.id)) - Number(linkedSet.has(a.id)));
+		}
+		return list;
+	}, [
+		activeProducts,
+		productSearch,
+		selectedLinkedIds
+	]);
+	const blockedParentIds = (0, import_react.useMemo)(() => editModeId ? getDescendantIds(collections, editModeId) : /* @__PURE__ */ new Set(), [collections, editModeId]);
+	const treeMatchingIds = (0, import_react.useMemo)(() => {
+		const q = treeSearch.trim().toLowerCase();
+		if (!q) return null;
+		const matchSet = /* @__PURE__ */ new Set();
+		for (const c of collections) if (c.name.toLowerCase().includes(q)) {
+			matchSet.add(c.id);
+			let pid = c.parentId;
+			while (pid) {
+				matchSet.add(pid);
+				pid = byId.get(pid)?.parentId || null;
+			}
+		}
+		return matchSet;
+	}, [
+		collections,
+		treeSearch,
+		byId
+	]);
+	const renderTreeNodes = (parentId, depth = 0) => {
+		const siblings = childrenByParent.get(parentId || "__ROOT__") || [];
+		const visibleSiblings = treeMatchingIds ? siblings.filter((s) => treeMatchingIds.has(s.id)) : siblings;
+		if (visibleSiblings.length === 0) return null;
+		return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: depth > 0 ? "ms-4 ps-2.5 border-s border-slate-200 dark:border-[#21375C] space-y-1 mt-1" : "space-y-1.5",
+			children: visibleSiblings.map((col, idx) => {
+				const children = childrenByParent.get(col.id) || [];
+				const hasChildren = children.length > 0;
+				const isExpanded = treeMatchingIds ? true : expandedIds[col.id] ?? depth === 0;
+				const isSelected = selectedId === col.id;
+				const directCount = (directProductsByCollection.get(col.id) || []).length;
+				const imgSrc = resolveMarketingAssetUrl(col.imageUrl);
+				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: `group rounded-lg border px-2 py-1.5 flex items-center justify-between gap-1.5 transition-colors ${isSelected ? "bg-[#EEF3FA] dark:bg-[#16366B] border-[#003589] dark:border-[#3B82F6]" : "bg-white dark:bg-[#0E1C36] border-slate-200 dark:border-[#21375C] hover:border-slate-300 dark:hover:border-[#2F4D7D]"}`,
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-1.5 min-w-0 flex-1",
+						children: [hasChildren ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => setExpandedIds((prev) => ({
+								...prev,
+								[col.id]: !isExpanded
+							})),
+							className: "w-6 h-6 rounded bg-slate-100 dark:bg-[#132544] text-slate-600 dark:text-[#A9BCD9] flex items-center justify-center shrink-0 cursor-pointer",
+							"aria-label": isExpanded ? t("طي الفرع", "Collapse") : t("توسيع الفرع", "Expand"),
+							children: isExpanded ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BranchChevron, { className: "w-3.5 h-3.5" })
+						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "w-6 h-6 flex items-center justify-center text-slate-300 dark:text-[#4F6B96] shrink-0",
+							children: "•"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => handleSelectNode(col),
+							className: "flex items-center gap-2 min-w-0 flex-1 text-start cursor-pointer",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0",
+								children: imgSrc ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+									src: imgSrc,
+									alt: col.name,
+									referrerPolicy: "no-referrer",
+									className: "w-full h-full object-cover"
+								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(FolderTree, { className: "w-4 h-4 text-[#003589] dark:text-[#85B8FF]" })
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "min-w-0 flex-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-1.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC] truncate",
+										children: col.name
+									}), col.isActive === false && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-[#1C3359] text-slate-600 dark:text-[#A9BCD9]",
+										children: t("مخفي", "Hidden")
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-[10px] text-slate-500 dark:text-[#8CA4C8] awlad-tabular",
+									children: [
+										formatLocaleNumber(directCount),
+										" ",
+										t("صنف", "products"),
+										hasChildren ? ` · ${formatLocaleNumber(children.length)} ${t("فرعي", "sub")}` : ""
+									]
+								})]
+							})]
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-1 shrink-0",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: busy,
+								onClick: () => openCreateModal(col.id),
+								title: t("إضافة قسم فرعي داخل هذا القسم", "Add Sub-Section"),
+								className: "w-7 h-7 rounded-md bg-[#EEF3FA] dark:bg-[#132544] hover:bg-[#DCE6F5] text-[#003589] dark:text-[#85B8FF] flex items-center justify-center cursor-pointer",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(FolderPlus, { className: "w-3.5 h-3.5" })
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: busy || idx === 0,
+								onClick: () => handleMoveSibling(col, -1),
+								title: t("نقل للأعلى", "Move up"),
+								className: "w-6 h-7 rounded bg-slate-50 dark:bg-[#10203D] text-slate-600 dark:text-[#A9BCD9] disabled:opacity-30 flex items-center justify-center cursor-pointer",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { className: "w-3 h-3" })
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: busy || idx === siblings.length - 1,
+								onClick: () => handleMoveSibling(col, 1),
+								title: t("نقل للأسفل", "Move down"),
+								className: "w-6 h-7 rounded bg-slate-50 dark:bg-[#10203D] text-slate-600 dark:text-[#A9BCD9] disabled:opacity-30 flex items-center justify-center cursor-pointer",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDown, { className: "w-3 h-3" })
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: busy,
+								onClick: () => handleToggleActive(col),
+								title: col.isActive !== false ? t("إخفاء القسم", "Hide") : t("إظهار القسم", "Show"),
+								className: "w-7 h-7 rounded-md bg-slate-50 dark:bg-[#10203D] text-slate-600 dark:text-[#A9BCD9] flex items-center justify-center cursor-pointer",
+								children: col.isActive !== false ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-3.5 h-3.5 text-amber-600" })
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: busy,
+								onClick: () => startEditingNode(col),
+								title: t("تعديل القسم", "Edit"),
+								className: "w-7 h-7 rounded-md bg-slate-50 dark:bg-[#10203D] text-[#011E58] dark:text-[#85B8FF] flex items-center justify-center cursor-pointer",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pencil, { className: "w-3.5 h-3.5" })
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: busy,
+								onClick: () => setPendingDelete({
+									col,
+									requiresForce: false
+								}),
+								title: t("حذف القسم", "Delete"),
+								className: "w-7 h-7 rounded-md bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center cursor-pointer",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" })
+							})
+						]
+					})]
+				}), hasChildren && isExpanded && renderTreeNodes(col.id, depth + 1)] }, col.id);
+			})
+		});
+	};
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "space-y-3",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
+					className: "text-sm font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FolderTree, { className: "w-4 h-4 text-[#003589] dark:text-[#85B8FF]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("شجرة المجموعات والأقسام التسويقية (عمق غير محدود)", "Marketing Collections & Sub-Sections Tree") })]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-[11px] text-slate-500 dark:text-[#97AECE] mt-0.5",
+					children: t("أنشئ مجموعات رئيسية وأقسام فرعية متداخلة (مثل: سناكس ← شيبسي ← تايجر)، واربط أي منتج بمجموعة أو أكثر دون تكراره في قاعدة البيانات.", "Build unlimited nested groups and sub-sections, and link any product to one or multiple collections without duplicating DB rows.")
+				})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+					type: "button",
+					disabled: busy,
+					onClick: () => openCreateModal(null),
+					className: "h-9 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("إضافة مجموعة رئيسية", "Add Root Group") })]
+				})]
+			}),
+			createOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+				onSubmit: handleCreateSubmit,
+				className: "bg-[#EEF3FA]/70 dark:bg-[#10203D] rounded-lg border border-[#003589]/30 dark:border-[#2A436E] p-3 space-y-2.5",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-between",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+							className: "text-xs font-black text-[#011E58] dark:text-[#85B8FF]",
+							children: createParentId ? t(`إضافة قسم فرعي داخل: ${byId.get(createParentId)?.name || ""}`, `New Sub-Section inside: ${byId.get(createParentId)?.name || ""}`) : t("إنشاء مجموعة رئيسية جديدة", "New Root Marketing Group")
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => setCreateOpen(false),
+							className: "p-1 rounded text-slate-500 hover:text-slate-800 cursor-pointer",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-1 sm:grid-cols-3 gap-2.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: [t("الاسم (بالعربية)", "Collection Name"), " *"]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								required: true,
+								value: createName,
+								onChange: (e) => setCreateName(e.target.value),
+								placeholder: t("مثال: سناكس أو شيبسي أو تايجر", "e.g. Snacks or Chipsy"),
+								className: "w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]"
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: t("المجموعة الأب", "Parent Group")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
+								value: createParentId || "",
+								onChange: (e) => setCreateParentId(e.target.value || null),
+								className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: "",
+									children: t("-- مجموعة رئيسية (المستوى الأول) --", "-- Root Level Group --")
+								}), collections.map((c) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: c.id,
+									children: buildCollectionDepthLabel(c, byId)
+								}, c.id))]
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: t("صورة القسم من الكمبيوتر", "Collection Image")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "h-8 px-2.5 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1.5 cursor-pointer",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Upload, { className: "w-3.5 h-3.5" }),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("رفع صورة", "Upload") }),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											type: "file",
+											accept: "image/*",
+											className: "hidden",
+											onChange: async (e) => {
+												const file = e.target.files?.[0];
+												if (!file) return;
+												try {
+													setBusy(true);
+													const url = await uploadCompressedMarketingFile(file, "collection", createParentId || "root", 900);
+													setCreateImageUrl(url);
+												} catch (err) {
+													onFeedback({
+														type: "error",
+														text: err?.message || t("فشل رفع الصورة", "Upload failed")
+													});
+												} finally {
+													setBusy(false);
+												}
+											}
+										})
+									]
+								}), createImageUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+									src: resolveMarketingAssetUrl(createImageUrl),
+									alt: "",
+									referrerPolicy: "no-referrer",
+									className: "w-8 h-8 rounded object-cover border border-slate-300"
+								})]
+							})] })
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "sm:col-span-2",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								value: createDesc,
+								onChange: (e) => setCreateDesc(e.target.value),
+								placeholder: t("وصف قصير للقسم (اختياري)", "Short description (optional)"),
+								className: "w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs text-slate-900 dark:text-[#F3F7FC]"
+							})
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-[#DCE6F5] cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "checkbox",
+									checked: createActive,
+									onChange: (e) => setCreateActive(e.target.checked)
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("ظاهر للعملاء", "Visible") })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "submit",
+								disabled: busy,
+								className: "h-8 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Save, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("حفظ القسم", "Save Group") })]
+							})]
+						})]
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "grid grid-cols-1 lg:grid-cols-12 gap-3 items-start",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "lg:col-span-5 bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-2",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "relative",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-2.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "text",
+							value: treeSearch,
+							onChange: (e) => setTreeSearch(e.target.value),
+							placeholder: t("بحث في شجرة المجموعات والأقسام...", "Search groups and sub-sections..."),
+							className: "w-full h-8 ps-8 pe-2.5 rounded-md border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-xs text-slate-900 dark:text-[#F3F7FC]"
+						})]
+					}), collections.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "py-8 text-center space-y-2 text-xs text-slate-500 dark:text-[#97AECE]",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FolderTree, { className: "w-8 h-8 text-slate-300 dark:text-[#4F6B96] mx-auto" }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "font-bold",
+								children: t("لا توجد مجموعات تسويقية بعد.", "No marketing collections yet.")
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => openCreateModal(null),
+								className: "h-8 px-3 rounded-md bg-[#003589] text-white font-black inline-flex items-center gap-1 cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("ابدأ بإنشاء أول مجموعة", "Create First Group") })]
+							})
+						]
+					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "max-h-[540px] overflow-y-auto pe-0.5",
+						children: renderTreeNodes(null, 0)
+					})]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "lg:col-span-7 space-y-3",
+					children: !selectedCollection ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-6 text-center text-xs text-slate-500 dark:text-[#97AECE]",
+						children: t("اختر أي مجموعة أو قسم من الشجرة لعرض وتعديل بياناته وربط الأصناف به.", "Select any collection from the tree to edit details and link products.")
+					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 space-y-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-start justify-between gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "w-12 h-12 rounded-lg bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0",
+									children: selectedCollection.imageUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+										src: resolveMarketingAssetUrl(selectedCollection.imageUrl),
+										alt: selectedCollection.name,
+										referrerPolicy: "no-referrer",
+										className: "w-full h-full object-cover"
+									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Image$1, { className: "w-5 h-5 text-slate-400" })
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+										className: "text-[10px] font-bold text-[#003589] dark:text-[#85B8FF]",
+										children: buildCollectionDepthLabel(selectedCollection, byId)
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+										className: "text-sm font-black text-slate-900 dark:text-[#F3F7FC]",
+										children: selectedCollection.name
+									}),
+									selectedCollection.description && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+										className: "text-[11px] text-slate-500 dark:text-[#97AECE]",
+										children: selectedCollection.description
+									})
+								] })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => openCreateModal(selectedCollection.id),
+									className: "h-8 px-2.5 rounded-md bg-[#EEF3FA] dark:bg-[#132544] text-[#003589] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FolderPlus, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("+ فرع داخلي", "+ Sub-Section") })]
+								}), editModeId !== selectedCollection.id && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => startEditingNode(selectedCollection),
+									className: "h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] text-xs font-black text-slate-700 dark:text-[#DCE6F5] flex items-center gap-1 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pencil, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("تعديل / نقل", "Edit / Move") })]
+								})]
+							})]
+						}), editModeId === selectedCollection.id && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+							onSubmit: handleSaveEdit,
+							className: "pt-2.5 border-t border-slate-100 dark:border-[#21375C] space-y-2.5",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center justify-between gap-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
-										value: unitName,
-										onChange: (e) => onSelectUnit(quickProduct.id, e.target.value),
-										className: "h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#DCE6F5]",
-										children: units.map((u) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
-											value: u.name,
-											children: t(u.name)
-										}, u.name))
-									}), allowPriceView && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "text-end awlad-tabular",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
-											className: "text-sm font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF]",
+									className: "grid grid-cols-1 sm:grid-cols-2 gap-2.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+										className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+										children: t("تعديل الاسم", "Rename")
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "text",
+										required: true,
+										value: editName,
+										onChange: (e) => setEditName(e.target.value),
+										className: "w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]"
+									})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+										className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+										children: t("نقل إلى مجموعة أب أخرى", "Move to Parent Group")
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
+										value: editParentId,
+										onChange: (e) => setEditParentId(e.target.value),
+										className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+											value: "",
+											children: t("-- مستوى رئيسي (بدون أب) --", "-- Root Level --")
+										}), collections.filter((c) => !blockedParentIds.has(c.id)).map((c) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+											value: c.id,
+											children: buildCollectionDepthLabel(c, byId)
+										}, c.id))]
+									})] })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+										className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+										children: t("تغيير الوصف", "Description")
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "text",
+										value: editDesc,
+										onChange: (e) => setEditDesc(e.target.value),
+										className: "w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs text-slate-900 dark:text-[#F3F7FC]"
+									})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-2 flex-wrap",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+											className: "h-8 px-2.5 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1.5 cursor-pointer",
 											children: [
-												formatLocaleNumber(promo.effectivePrice),
-												" ",
-												t(currency)
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Upload, { className: "w-3.5 h-3.5" }),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("تغيير الصورة", "Replace Image") }),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+													type: "file",
+													accept: "image/*",
+													className: "hidden",
+													onChange: async (e) => {
+														const file = e.target.files?.[0];
+														if (!file) return;
+														try {
+															setBusy(true);
+															const url = await uploadCompressedMarketingFile(file, "collection", editModeId, 900);
+															setEditImageUrl(url);
+														} catch (err) {
+															onFeedback({
+																type: "error",
+																text: err?.message || t("فشل رفع الصورة", "Upload failed")
+															});
+														} finally {
+															setBusy(false);
+														}
+													}
+												})
 											]
-										}), promo.hasPromo && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: "block text-[11px] text-slate-400 line-through",
-											children: [
-												formatLocaleNumber(promo.regularPrice),
-												" ",
-												t(currency)
-											]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+											className: "flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-[#DCE6F5] cursor-pointer",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+												type: "checkbox",
+												checked: editActive,
+												onChange: (e) => setEditActive(e.target.checked)
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("نشط", "Active") })]
 										})]
 									})]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center justify-between gap-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-xs font-bold text-slate-600 dark:text-[#A9BCD9]",
-										children: t("الكمية:", "Quantity:")
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex items-center gap-1.5",
-										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-												type: "button",
-												onClick: () => setQuickQty((q) => q + 1),
-												className: "w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-transparent dark:border-[#21375C] text-slate-800 dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer",
-												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4" })
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "w-9 text-center text-sm font-black text-slate-900 dark:text-[#F3F7FC] awlad-tabular",
-												children: formatLocaleNumber(quickQty)
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-												type: "button",
-												onClick: () => setQuickQty((q) => Math.max(1, q - 1)),
-												className: "w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-transparent dark:border-[#21375C] text-slate-800 dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer",
-												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minus, { className: "w-4 h-4" })
-											})
-										]
+									className: "flex items-center justify-end gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => setEditModeId(null),
+										className: "h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] text-xs font-bold text-slate-600 dark:text-[#A9BCD9] cursor-pointer",
+										children: t("إلغاء", "Cancel")
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "submit",
+										disabled: busy,
+										className: "h-8 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Save, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("حفظ التعديلات", "Save Changes") })]
 									})]
+								})
+							]
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 space-y-2.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex flex-col sm:flex-row sm:items-center justify-between gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+									className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Link2, { className: "w-4 h-4 text-[#003589] dark:text-[#85B8FF]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+										t("المنتجات المرتبطة بالقسم:", "Linked Products in:"),
+										" ",
+										selectedCollection.name,
+										" (",
+										formatLocaleNumber(selectedLinkedIds.length),
+										")"
+									] })]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-[11px] text-slate-500 dark:text-[#97AECE]",
+									children: t("الربط يتم عبر جدول العلاقات دون تكرار المنتج أو تعديل سعره الأساسي.", "Products are linked by reference only with zero product duplication or base price changes.")
+								})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									disabled: busy || draftProductIds === null,
+									onClick: handleSaveSelectedCollectionProducts,
+									className: "h-8 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-400 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("حفظ ربط المنتجات", "Save Product Links") })]
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "flex items-center gap-2",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "relative flex-1",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-2.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "text",
+										value: productSearch,
+										onChange: (e) => setProductSearch(e.target.value),
+										placeholder: t("ابحث باسم الصنف أو الكود أو الباركود أو القسم الأساسي...", "Search by name, code, barcode..."),
+										className: "w-full h-8 ps-8 pe-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-xs text-slate-900 dark:text-[#F3F7FC]"
+									})]
+								})
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "max-h-72 overflow-y-auto border border-slate-200 dark:border-[#21375C] rounded-lg divide-y divide-slate-100 dark:divide-[#21375C]",
+								children: [filteredProducts.slice(0, 100).map((prod) => {
+									const checked = selectedLinkedIds.includes(prod.id);
+									const memberCollections = collectionsPerProduct.get(prod.id) || [];
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+										className: `px-2.5 py-1.5 flex items-center justify-between gap-2 cursor-pointer text-xs ${checked ? "bg-[#EEF3FA]/70 dark:bg-[#16366B]/60" : "hover:bg-slate-50 dark:hover:bg-[#10203D]"}`,
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-2 min-w-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+												type: "checkbox",
+												checked,
+												onChange: (e) => {
+													const current = selectedLinkedIds;
+													const next = e.target.checked ? [...current, prod.id] : current.filter((id) => id !== prod.id);
+													setDraftProductIds(next);
+												}
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "min-w-0",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+													className: "font-bold text-slate-900 dark:text-[#F3F7FC] truncate",
+													children: prod.name
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+													className: "text-[10px] text-slate-500 dark:text-[#97AECE]",
+													children: [
+														prod.code,
+														" · ",
+														prod.category,
+														memberCollections.length > 0 ? ` · ${t("مرتبط بـ", "In")} ${formatLocaleNumber(memberCollections.length)} ${t("مجموعة", "groups")}` : ""
+													]
+												})]
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-[11px] font-black text-[#011E58] dark:text-[#85B8FF] awlad-tabular shrink-0",
+											children: [
+												formatLocaleNumber(prod.sellingPrice),
+												" ",
+												t(currency)
+											]
+										})]
+									}, prod.id);
+								}), filteredProducts.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "p-4 text-center text-xs text-slate-400",
+									children: t("لا توجد أصناف مطابقة للبحث.", "No matching products.")
+								})]
+							}),
+							collections.length > 1 && selectedLinkedIds.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "pt-2 border-t border-slate-100 dark:border-[#21375C] space-y-1.5",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+										className: "text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9]",
+										children: t("توزيع الأصناف المختارة على مجموعات/أقسام إضافية بنفس الوقت (بدون تكرار المنتج):", "Also assign selected products to additional collections (no duplication):")
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "flex flex-wrap gap-1.5",
+										children: collections.filter((c) => c.id !== selectedCollection.id).map((c) => {
+											const picked = bulkTargetCollectionIds.includes(c.id);
+											return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+												className: `px-2 py-1 rounded border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${picked ? "bg-[#EEF3FA] dark:bg-[#16366B] border-[#003589] text-[#011E58] dark:text-[#85B8FF]" : "bg-slate-50 dark:bg-[#10203D] border-slate-200 dark:border-[#21375C] text-slate-700 dark:text-[#DCE6F5]"}`,
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+													type: "checkbox",
+													checked: picked,
+													onChange: (e) => setBulkTargetCollectionIds((prev) => e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id))
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: c.name })]
+											}, c.id);
+										})
+									}),
+									bulkTargetCollectionIds.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										disabled: busy,
+										onClick: handleAssignToMultipleCollections,
+										className: "h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-900 text-white text-xs font-black cursor-pointer",
+										children: t("تطبيق الربط المتعدد الآن", "Apply Multi-Collection Link")
+									})
+								]
+							})
+						]
+					})] })
+				})]
+			}),
+			pendingDelete && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] max-w-md w-full p-4 space-y-3 shadow-xl",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-2 text-red-600 dark:text-red-400",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-5 h-5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+								className: "text-sm font-black",
+								children: pendingDelete.requiresForce ? t("تنبيه: القسم يحتوي على ارتباطات نشطة", "Warning: Collection Has Active Dependencies") : t("تأكيد حذف المجموعة / القسم", "Confirm Collection Deletion")
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-xs text-slate-600 dark:text-[#DCE6F5] leading-relaxed",
+							children: pendingDelete.requiresForce ? pendingDelete.errorMessage || t(`القسم "${pendingDelete.col.name}" مرتبط بأقسام فرعية أو أصناف أو عروض. هل تريد بالتأكيد حذفه مع فك ارتباطاته فقط (دون حذف أي منتج من المخزون)؟`, `Collection "${pendingDelete.col.name}" has linked sub-sections, products, or offers. Delete anyway and unlink safely?`) : t(`هل تريد حذف "${pendingDelete.col.name}"؟ سيتم فحص الارتباطات أولاً ولن يتأثر أي صنف أو فاتورة.`, `Delete "${pendingDelete.col.name}"? Dependencies will be verified safely without touching products or invoices.`)
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-end gap-2 pt-1",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: busy,
+								onClick: () => setPendingDelete(null),
+								className: "h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] text-xs font-bold text-slate-700 dark:text-[#DCE6F5] cursor-pointer",
+								children: t("إلغاء", "Cancel")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: busy,
+								onClick: () => handleConfirmDelete(pendingDelete.requiresForce),
+								className: "h-8 px-3 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs font-black cursor-pointer",
+								children: pendingDelete.requiresForce ? t("تأكيد الحذف القسري الآمن", "Confirm Cascade Unlink & Delete") : t("حذف الآن", "Delete Now")
+							})]
+						})
+					]
+				})
+			})
+		]
+	});
+};
+// src/components/modules/settings/marketing/MarketingBannersPanel.tsx
+var MarketingBannersPanel = ({ snapshot, products, onSnapshotChange, onFeedback }) => {
+	const { t, language } = usePreferences();
+	const banners = (0, import_react.useMemo)(() => [...snapshot.banners || []].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), [snapshot.banners]);
+	const offers = snapshot.offers || [];
+	const collections = snapshot.collections || [];
+	const activeProducts = (0, import_react.useMemo)(() => products.filter((p) => p.status === "active"), [products]);
+	const [busy, setBusy] = (0, import_react.useState)(false);
+	const [draggedBannerId, setDraggedBannerId] = (0, import_react.useState)(null);
+	const [formOpen, setFormOpen] = (0, import_react.useState)(false);
+	const [editingId, setEditingId] = (0, import_react.useState)(null);
+	const [title, setTitle] = (0, import_react.useState)("");
+	const [subtitle, setSubtitle] = (0, import_react.useState)("");
+	const [imageUrl, setImageUrl] = (0, import_react.useState)("");
+	const [targetType, setTargetType] = (0, import_react.useState)("offer");
+	const [targetId, setTargetId] = (0, import_react.useState)("");
+	const [offerId, setOfferId] = (0, import_react.useState)("");
+	const [isStatic, setIsStatic] = (0, import_react.useState)(false);
+	const [durationSeconds, setDurationSeconds] = (0, import_react.useState)("4.5");
+	const [startsAt, setStartsAt] = (0, import_react.useState)("");
+	const [endsAt, setEndsAt] = (0, import_react.useState)("");
+	const [isActive, setIsActive] = (0, import_react.useState)(true);
+	const resetForm = () => {
+		setEditingId(null);
+		setTitle("");
+		setSubtitle("");
+		setImageUrl("");
+		setTargetType("offer");
+		setTargetId("");
+		setOfferId("");
+		setIsStatic(false);
+		setDurationSeconds("4.5");
+		setStartsAt("");
+		setEndsAt("");
+		setIsActive(true);
+	};
+	const openEdit = (bnr) => {
+		setEditingId(bnr.id);
+		setTitle(bnr.title || "");
+		setSubtitle(bnr.subtitle || "");
+		setImageUrl(bnr.imageUrl || "");
+		setTargetType(bnr.targetType || "none");
+		setTargetId(bnr.targetId || "");
+		setOfferId(bnr.offerId || "");
+		setIsStatic(Boolean(bnr.isStatic));
+		setDurationSeconds(String(Math.max(1.5, Math.round((bnr.durationMs || 4500) / 1e3 * 10) / 10)));
+		setStartsAt(toDatetimeLocalValue(bnr.startsAt));
+		setEndsAt(toDatetimeLocalValue(bnr.endsAt));
+		setIsActive(bnr.isActive !== false);
+		setFormOpen(true);
+	};
+	const handleSubmit = async (e) => {
+		e.preventDefault();
+		if (!title.trim() && !imageUrl.trim()) {
+			onFeedback({
+				type: "error",
+				text: t("يرجى إدخال عنوان البانر أو رفع صورة.", "Please enter banner title or upload an image.")
+			});
+			return;
+		}
+		const durationMs = Math.max(1500, Math.min(3e4, Math.round((Number(durationSeconds) || 4.5) * 1e3)));
+		const payload = {
+			title: title.trim() || t("بانر إعلاني", "Promo Banner"),
+			subtitle: subtitle.trim() || void 0,
+			imageUrl: imageUrl.trim(),
+			targetType,
+			targetId: targetType === "none" || targetType === "offers" ? "" : targetId,
+			offerId: targetType === "offer" ? targetId || offerId || null : offerId || null,
+			isStatic,
+			durationMs,
+			isActive,
+			startsAt: startsAt ? new Date(startsAt).toISOString() : null,
+			endsAt: endsAt ? new Date(endsAt).toISOString() : null,
+			sortOrder: editingId ? void 0 : banners.length + 1
+		};
+		setBusy(true);
+		try {
+			onSnapshotChange((editingId ? await updateMarketingBannerApi(editingId, payload) : await createMarketingBannerApi(payload)).snapshot);
+			setFormOpen(false);
+			resetForm();
+			onFeedback({
+				type: "success",
+				text: editingId ? t("تم تحديث البانر ومزامنته مع تطبيق العملاء.", "Banner updated.") : t("تمت إضافة البانر ومزامنته مع تطبيق العملاء.", "Banner added.")
+			});
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر حفظ البانر", "Failed to save banner")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const persistBannerOrder = async (nextList) => {
+		setBusy(true);
+		try {
+			onSnapshotChange((await reorderMarketingBannersApi(nextList.map((b, i) => ({
+				id: b.id,
+				sortOrder: i + 1
+			})))).snapshot);
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر حفظ ترتيب البانرات", "Failed to reorder banners")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleDropOnBanner = async (targetBannerId) => {
+		if (!draggedBannerId || draggedBannerId === targetBannerId) {
+			setDraggedBannerId(null);
+			return;
+		}
+		const fromIdx = banners.findIndex((b) => b.id === draggedBannerId);
+		const toIdx = banners.findIndex((b) => b.id === targetBannerId);
+		setDraggedBannerId(null);
+		if (fromIdx < 0 || toIdx < 0) return;
+		const copy = [...banners];
+		const [moved] = copy.splice(fromIdx, 1);
+		copy.splice(toIdx, 0, moved);
+		await persistBannerOrder(copy);
+	};
+	const handleToggleBanner = async (bnr) => {
+		setBusy(true);
+		try {
+			onSnapshotChange((await updateMarketingBannerApi(bnr.id, { isActive: bnr.isActive === false })).snapshot);
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر تحديث حالة البانر", "Failed to toggle banner")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleDeleteBanner = async (bnr) => {
+		setBusy(true);
+		try {
+			onSnapshotChange((await deleteMarketingBannerApi(bnr.id)).snapshot);
+			onFeedback({
+				type: "success",
+				text: t("تم حذف البانر بنجاح.", "Banner deleted.")
+			});
+		} catch (err) {
+			onFeedback({
+				type: "error",
+				text: err?.message || t("تعذر حذف البانر", "Failed to delete banner")
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "space-y-3",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
+					className: "text-sm font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Image$1, { className: "w-4 h-4 text-[#003589] dark:text-[#85B8FF]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("إدارة البانرات الإعلانية المتحركة والثابتة", "Promotional Banners Manager (Slider & Static)") })]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-[11px] text-slate-500 dark:text-[#97AECE] mt-0.5",
+					children: t("ارفع صور البانرات، اختر وضع التمرير التلقائي أو الثابت، حدد مدة العرض بالثواني، ورتّب بالسحب والإفلات مع ربطها بالعرض أو القسم المناسب.", "Upload banner images, configure slider vs static mode and duration, drag-and-drop reorder, and link to offers or collections.")
+				})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+					type: "button",
+					disabled: busy,
+					onClick: () => {
+						resetForm();
+						setFormOpen(true);
+					},
+					className: "h-9 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("إضافة بانر جديد", "Add Banner") })]
+				})]
+			}),
+			formOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+				onSubmit: handleSubmit,
+				className: "bg-white dark:bg-[#0E1C36] rounded-lg border-2 border-[#003589]/40 dark:border-[#3B82F6]/50 p-3.5 space-y-2.5 shadow-sm",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-between border-b border-slate-100 dark:border-[#21375C] pb-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+							className: "text-sm font-black text-[#011E58] dark:text-[#85B8FF]",
+							children: editingId ? t("تعديل البانر الإعلاني", "Edit Promotional Banner") : t("إضافة بانر إعلاني جديد", "New Promotional Banner")
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => {
+								setFormOpen(false);
+								resetForm();
+							},
+							className: "p-1 rounded text-slate-500 hover:text-slate-800 cursor-pointer",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-1 sm:grid-cols-2 gap-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+							children: t("عنوان البانر", "Banner Title")
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "text",
+							value: title,
+							onChange: (e) => setTitle(e.target.value),
+							placeholder: t("مثال: عروض أولاد سليم القوية", "e.g. Big Weekly Deals"),
+							className: "w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold"
+						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+							children: t("وصف فرعي (اختياري)", "Subtitle (Optional)")
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "text",
+							value: subtitle,
+							onChange: (e) => setSubtitle(e.target.value),
+							className: "w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs"
+						})] })]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+							children: t("صورة البانر (رفع من الكمبيوتر)", "Banner Image")
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "h-8 px-3 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1.5 cursor-pointer",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Upload, { className: "w-3.5 h-3.5" }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("رفع صورة البانر", "Upload Image") }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "file",
+										accept: "image/*",
+										className: "hidden",
+										onChange: async (e) => {
+											const file = e.target.files?.[0];
+											if (!file) return;
+											try {
+												setBusy(true);
+												const url = await uploadCompressedMarketingFile(file, "banner", editingId || "new", 1440);
+												setImageUrl(url);
+											} catch (err) {
+												onFeedback({
+													type: "error",
+													text: err?.message || t("فشل رفع الصورة", "Upload failed")
+												});
+											} finally {
+												setBusy(false);
+											}
+										}
+									})
+								]
+							}), imageUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+								src: resolveMarketingAssetUrl(imageUrl),
+								alt: "",
+								referrerPolicy: "no-referrer",
+								className: "h-9 w-20 rounded object-cover border border-slate-300"
+							})]
+						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-2 gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: t("الانتقال عند النقر", "On Tap Target")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
+								value: targetType,
+								onChange: (e) => {
+									setTargetType(e.target.value);
+									setTargetId("");
+								},
+								className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold",
+								children: BANNER_TARGET_OPTIONS.map((opt) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: opt.value,
+									children: language === "en" ? opt.labelEn : opt.labelAr
+								}, opt.value))
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: t("الهدف المرتبط", "Linked Target")
+							}), targetType === "offer" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
+								value: targetId,
+								onChange: (e) => setTargetId(e.target.value),
+								className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: "",
+									children: t("-- اختر العرض --", "-- Select Offer --")
+								}), offers.map((o) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: o.id,
+									children: o.title
+								}, o.id))]
+							}) : targetType === "collection" || targetType === "section" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
+								value: targetId,
+								onChange: (e) => setTargetId(e.target.value),
+								className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: "",
+									children: t("-- اختر المجموعة / القسم --", "-- Select Collection --")
+								}), collections.map((c) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: c.id,
+									children: c.name
+								}, c.id))]
+							}) : targetType === "product" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
+								value: targetId,
+								onChange: (e) => setTargetId(e.target.value),
+								className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: "",
+									children: t("-- اختر الصنف --", "-- Select Product --")
+								}), activeProducts.map((p) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", {
+									value: p.id,
+									children: [
+										p.name,
+										" (",
+										p.code,
+										")"
+									]
+								}, p.id))]
+							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								disabled: true,
+								value: targetType === "offers" ? t("شاشة كل العروض", "Offers Screen") : t("بدون انتقال", "No Link"),
+								className: "w-full h-8 px-2 rounded-md border border-slate-200 dark:border-[#21375C] bg-slate-100 dark:bg-[#132544] text-xs text-slate-400"
+							})] })]
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: t("مدة العرض (بالثواني)", "Slide Duration (sec)")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "number",
+								min: "1.5",
+								max: "30",
+								step: "0.5",
+								disabled: isStatic,
+								value: durationSeconds,
+								onChange: (e) => setDurationSeconds(e.target.value),
+								className: "w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-black awlad-tabular disabled:opacity-50"
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: t("بداية الظهور", "Starts At")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "datetime-local",
+								value: startsAt,
+								onChange: (e) => setStartsAt(e.target.value),
+								className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs"
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1",
+								children: t("نهاية الظهور", "Ends At")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "datetime-local",
+								value: endsAt,
+								onChange: (e) => setEndsAt(e.target.value),
+								className: "w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs"
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex flex-col gap-1 text-xs font-bold text-slate-700 dark:text-[#DCE6F5]",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "flex items-center gap-1.5 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "checkbox",
+										checked: isStatic,
+										onChange: (e) => setIsStatic(e.target.checked)
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("بانر ثابت (إيقاف التمرير عند ظهوره)", "Static Banner (Pause Auto-Slide)") })]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "flex items-center gap-1.5 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "checkbox",
+										checked: isActive,
+										onChange: (e) => setIsActive(e.target.checked)
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("ظاهر للعملاء", "Active") })]
+								})]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex justify-end gap-2 pt-1",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => {
+								setFormOpen(false);
+								resetForm();
+							},
+							className: "h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] text-xs font-bold text-slate-600 dark:text-[#A9BCD9] cursor-pointer",
+							children: t("إلغاء", "Cancel")
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "submit",
+							disabled: busy,
+							className: "h-8 px-4 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Save, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: editingId ? t("حفظ تعديلات البانر", "Save Banner") : t("حفظ البانر", "Create Banner") })]
+						})]
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 space-y-2",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center justify-between text-xs font-bold text-slate-500 dark:text-[#97AECE]",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("اسحب وأفلت أو استخدم الأسهم لتغيير ترتيب البانرات في التطبيق:", "Drag & drop or use arrows to reorder banners:") }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						className: "awlad-tabular",
+						children: [
+							formatLocaleNumber(banners.length),
+							" ",
+							t("بانر", "banners")
+						]
+					})]
+				}), banners.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "py-8 text-center text-xs text-slate-400",
+					children: t("لا توجد بانرات إعلانية بعد.", "No promotional banners yet.")
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "space-y-2",
+					children: banners.map((bnr, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						draggable: !busy,
+						onDragStart: () => setDraggedBannerId(bnr.id),
+						onDragOver: (e) => e.preventDefault(),
+						onDrop: () => void handleDropOnBanner(bnr.id),
+						className: `rounded-lg border p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-colors ${draggedBannerId === bnr.id ? "border-[#003589] bg-[#EEF3FA]/80 dark:bg-[#16366B]/60 opacity-75" : "border-slate-200 dark:border-[#21375C] bg-slate-50/40 dark:bg-[#10203D]/40"}`,
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-2.5 min-w-0",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-slate-400 cursor-grab active:cursor-grabbing shrink-0",
+									title: t("اسحب لإعادة الترتيب", "Drag to reorder"),
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GripVertical, { className: "w-4 h-4" })
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "w-24 h-12 rounded-md bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0",
+									children: bnr.imageUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+										src: resolveMarketingAssetUrl(bnr.imageUrl),
+										alt: bnr.title,
+										referrerPolicy: "no-referrer",
+										className: "w-full h-full object-cover"
+									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Image$1, { className: "w-4 h-4 text-slate-400" })
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-1.5 flex-wrap",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", {
+											className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC] truncate",
+											children: bnr.title
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#132544] text-slate-600 dark:text-[#A9BCD9]",
+											children: bnr.isStatic ? t("ثابت", "Static") : `${formatLocaleNumber(Math.round((bnr.durationMs || 4500) / 1e3 * 10) / 10)}ث`
+										})]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+										className: "text-[11px] text-slate-500 dark:text-[#97AECE] truncate",
+										children: bnr.subtitle || bnr.targetLabel || bnr.targetType
+									})]
+								})
+							]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-1.5 shrink-0",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									disabled: busy || idx === 0,
+									onClick: () => {
+										const copy = [...banners];
+										const tmp = copy[idx];
+										copy[idx] = copy[idx - 1];
+										copy[idx - 1] = tmp;
+										persistBannerOrder(copy);
+									},
+									className: "w-7 h-7 rounded bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-slate-600 dark:text-[#A9BCD9] disabled:opacity-30 flex items-center justify-center cursor-pointer",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { className: "w-3.5 h-3.5" })
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									disabled: busy || idx === banners.length - 1,
+									onClick: () => {
+										const copy = [...banners];
+										const tmp = copy[idx];
+										copy[idx] = copy[idx + 1];
+										copy[idx + 1] = tmp;
+										persistBannerOrder(copy);
+									},
+									className: "w-7 h-7 rounded bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-slate-600 dark:text-[#A9BCD9] disabled:opacity-30 flex items-center justify-center cursor-pointer",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDown, { className: "w-3.5 h-3.5" })
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
-									disabled: !available,
-									onClick: (e) => {
-										const rect = e.currentTarget.getBoundingClientRect();
-										onAddToCart(quickProduct, unitName, quickQty, rect);
-										setQuickProduct(null);
-									},
-									className: "w-full h-9 rounded-lg bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] disabled:bg-slate-300 dark:disabled:bg-[#132544] dark:disabled:text-[#849BBF] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: available ? t("إضافة الكمية للسلة", "Add quantity to cart") : t("غير متوفر حالياً", "Currently unavailable") })]
+									disabled: busy,
+									onClick: () => handleToggleBanner(bnr),
+									className: `h-7 px-2 rounded border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${bnr.isActive !== false ? "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300" : "bg-slate-100 dark:bg-[#132544] border-slate-200 dark:border-[#2A436E] text-slate-500"}`,
+									children: [bnr.isActive !== false ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-3 h-3" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: bnr.isActive !== false ? t("نشط", "Active") : t("مخفي", "Hidden") })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									disabled: busy,
+									onClick: () => openEdit(bnr),
+									className: "h-7 px-2 rounded bg-[#EEF3FA] dark:bg-[#132544] text-[#011E58] dark:text-[#85B8FF] text-[11px] font-black flex items-center gap-1 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pencil, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("تعديل", "Edit") })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									disabled: busy,
+									onClick: () => handleDeleteBanner(bnr),
+									className: "w-7 h-7 rounded bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center cursor-pointer",
+									"aria-label": t("حذف البانر", "Delete Banner"),
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" })
 								})
 							]
-						});
-					})()
-				]
+						})]
+					}, bnr.id))
+				})]
 			})
-		})]
+		]
 	});
 };
 // src/components/modules/settings/StorefrontManagerView.tsx
@@ -104360,14 +108088,23 @@ function cloneStorefront(src) {
 }
 var StorefrontManagerView = () => {
 	const { t, language } = usePreferences();
-	const { products, categories, settings, publishedStorefront, storefrontDraft, storefrontPublishedAdmin, refreshStorefrontAdmin, saveStorefrontDraft, publishStorefront } = useData();
-	const [activeTab, setActiveTab] = (0, import_react.useState)("banners");
+	const { products, customers, categories, settings, publishedStorefront, storefrontDraft, storefrontPublishedAdmin, publishedMarketing, marketingAdmin, refreshStorefrontAdmin, refreshMarketingAdmin, refreshPublishedMarketing, saveStorefrontDraft, publishStorefront } = useData();
+	const [activeTab, setActiveTab] = (0, import_react.useState)("marketing_offers");
+	const [localMarketingAdmin, setLocalMarketingAdmin] = (0, import_react.useState)(() => ({
+		collections: marketingAdmin?.collections || [],
+		collectionTree: marketingAdmin?.collectionTree || [],
+		collectionProducts: marketingAdmin?.collectionProducts || [],
+		offers: marketingAdmin?.offers || [],
+		banners: marketingAdmin?.banners || [],
+		updatedAt: marketingAdmin?.updatedAt
+	}));
 	const [draft, setDraft] = (0, import_react.useState)(() => cloneStorefront(storefrontDraft || storefrontPublishedAdmin || publishedStorefront));
 	const [hasUnsavedEdits, setHasUnsavedEdits] = (0, import_react.useState)(false);
 	const [isLoadingCms, setIsLoadingCms] = (0, import_react.useState)(false);
 	const [isSavingDraft, setIsSavingDraft] = (0, import_react.useState)(false);
 	const [isPublishing, setIsPublishing] = (0, import_react.useState)(false);
 	const [showMobilePreview, setShowMobilePreview] = (0, import_react.useState)(true);
+	const [previewIncludeDrafts, setPreviewIncludeDrafts] = (0, import_react.useState)(true);
 	const [feedback, setFeedback] = (0, import_react.useState)(null);
 	const [bannerTitle, setBannerTitle] = (0, import_react.useState)("");
 	const [bannerSubtitle, setBannerSubtitle] = (0, import_react.useState)("");
@@ -104415,13 +108152,14 @@ var StorefrontManagerView = () => {
 		let active = true;
 		(async () => {
 			setIsLoadingCms(true);
-			const res = await refreshStorefrontAdmin();
+			const [sfRes, mktRes] = await Promise.all([refreshStorefrontAdmin(), refreshMarketingAdmin()]);
 			if (!active) return;
 			setIsLoadingCms(false);
-			if (res.success && res.draft) {
-				setDraft(cloneStorefront(res.draft));
+			if (sfRes.success && sfRes.draft) {
+				setDraft(cloneStorefront(sfRes.draft));
 				setHasUnsavedEdits(false);
 			}
+			if (mktRes.success && mktRes.snapshot) setLocalMarketingAdmin(mktRes.snapshot);
 		})();
 		return () => {
 			active = false;
@@ -104454,14 +108192,15 @@ var StorefrontManagerView = () => {
 		if (isPublishing || isSavingDraft) return;
 		setIsPublishing(true);
 		setFeedback(null);
-		const res = await publishStorefront(draft);
+		const [res] = await Promise.all([publishStorefront(draft), publishMarketingCatalogApi().catch(() => null)]);
+		await refreshPublishedMarketing();
 		setIsPublishing(false);
 		if (res.success) {
 			if (res.draft) setDraft(cloneStorefront(res.draft));
 			setHasUnsavedEdits(false);
 			setFeedback({
 				type: "success",
-				text: t("تم نشر واجهة المتجر والعروض وتطبيقها مباشرة على تطبيق العملاء.", "Storefront and offers published live to customer app.")
+				text: t("تم نشر العروض والأقسام والبانرات وبثها مباشرة لتطبيق العملاء.", "Offers, collections, banners, and storefront published live to customer app.")
 			});
 		} else setFeedback({
 			type: "error",
@@ -104471,7 +108210,8 @@ var StorefrontManagerView = () => {
 	const handleRefresh = async () => {
 		setIsLoadingCms(true);
 		setFeedback(null);
-		const res = await refreshStorefrontAdmin();
+		const [res, mktRes] = await Promise.all([refreshStorefrontAdmin(), refreshMarketingAdmin()]);
+		await refreshPublishedMarketing();
 		setIsLoadingCms(false);
 		if (res.success && res.draft) {
 			setDraft(cloneStorefront(res.draft));
@@ -104480,7 +108220,26 @@ var StorefrontManagerView = () => {
 			type: "error",
 			text: res.error ? t(res.error) : t("تعذر تحميل بيانات واجهة المتجر", "Could not load storefront data")
 		});
+		if (mktRes.success && mktRes.snapshot) setLocalMarketingAdmin(mktRes.snapshot);
 	};
+	const handleMarketingSnapshotChange = (next) => {
+		setLocalMarketingAdmin(next);
+		refreshPublishedMarketing();
+	};
+	const previewMarketingCatalog = (0, import_react.useMemo)(() => {
+		return {
+			version: publishedMarketing?.version || 1,
+			allowPriceView: true,
+			collections: (localMarketingAdmin.collections || []).filter((c) => previewIncludeDrafts || c.isActive !== false),
+			offers: (localMarketingAdmin.offers || []).filter((o) => previewIncludeDrafts ? o.isActive !== false : o.isActive !== false && o.isPublished !== false),
+			banners: (localMarketingAdmin.banners || []).filter((b) => b.isActive !== false),
+			productPricingById: publishedMarketing?.productPricingById || {}
+		};
+	}, [
+		localMarketingAdmin,
+		publishedMarketing,
+		previewIncludeDrafts
+	]);
 	const handleAddBanner = (e) => {
 		e.preventDefault();
 		if (!bannerTitle.trim() && !bannerImageUrl.trim()) {
@@ -104743,45 +108502,51 @@ var StorefrontManagerView = () => {
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { className: "w-4 h-4" })
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", {
 							className: "text-sm font-black text-slate-900",
-							children: t("إدارة واجهة المتجر والعروض (تطبيق العملاء)", "Storefront & Offers CMS (Customer App)")
+							children: t("العروض والتسويق وواجهة المتجر (Windows ← Android)", "Offers, Marketing & Storefront CMS")
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 							className: "text-[11px] text-slate-500",
-							children: t("تحكم في البانرات، العروض والأسعار المخفضة، الاختصارات، والأقسام المصورة عبر مسودة قابلة للمعاينة قبل النشر.", "Manage banners, discounted offers, shortcuts, and visual categories in a previewable draft before publishing.")
+							children: t("إدارة العروض المتعددة، شجرة المجموعات والأقسام المتداخلة، والبانرات الإعلانية مع المزامنة الفورية لتطبيق العملاء.", "Manage multi-type offers, unlimited collection trees, and promotional banners synced live to the customer app.")
 						})] })]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] font-bold",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200",
+								className: "px-2 py-0.5 rounded bg-[#EEF3FA] text-[#011E58] border border-[#DCE6F5] awlad-tabular",
 								children: [
-									t("إصدار المسودة:", "Draft Version:"),
+									t("العروض:", "Offers:"),
 									" ",
-									draft.version || 1
+									formatLocaleNumber(localMarketingAdmin.offers.length),
+									" · ",
+									t("المجموعات والأقسام:", "Collections:"),
+									" ",
+									formatLocaleNumber(localMarketingAdmin.collections.length),
+									" · ",
+									t("البانرات:", "Banners:"),
+									" ",
+									formatLocaleNumber(localMarketingAdmin.banners.length)
 								]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "px-2 py-0.5 rounded bg-[#EEF3FA] text-[#011E58] border border-[#DCE6F5]",
-								children: [
-									t("المنشور حالياً:", "Currently Published:"),
-									" ",
-									publishedSource.publishedAt ? formatLocaleDateTime(publishedSource.publishedAt) : t("الافتراضي", "Default")
-								]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 								className: "px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200",
 								children: [
-									t("بانرات نشطة:", "Active Banners:"),
+									t("المنشور حالياً:", "Published:"),
+									" ",
+									publishedSource.publishedAt ? formatLocaleDateTime(publishedSource.publishedAt) : t("مباشر", "Live")
+								]
+							}),
+							(activeBannerCount > 0 || activeOfferCount > 0) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 awlad-tabular",
+								children: [
+									t("واجهة مسودة:", "Draft:"),
 									" ",
 									activeBannerCount,
 									" · ",
-									t("عروض نشطة:", "Active Offers:"),
-									" ",
 									activeOfferCount
 								]
 							}),
 							hasUnsavedEdits && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: "px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300",
-								children: t("يوجد تعديلات غير محفوظة في المسودة", "Unsaved edits in draft")
+								children: t("يوجد تعديلات مسودة غير منشورة", "Unsaved draft edits")
 							})
 						]
 					})]
@@ -104806,14 +108571,14 @@ var StorefrontManagerView = () => {
 							disabled: isSavingDraft || isPublishing,
 							onClick: handleSaveDraft,
 							className: "min-h-[32px] px-3 rounded-md bg-slate-800 hover:bg-slate-900 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Save, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isSavingDraft ? t("جاري الحفظ...", "Saving...") : t("حفظ المسودة", "Save Draft") })]
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Save, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isSavingDraft ? t("جاري الحفظ...", "Saving...") : t("حفظ مسودة الواجهة", "Save Storefront Draft") })]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
 							disabled: isPublishing || isSavingDraft,
 							onClick: handlePublish,
 							className: "min-h-[32px] px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Send, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isPublishing ? t("جاري النشر...", "Publishing...") : t("نشر للتطبيق الآن", "Publish to App Now") })]
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Send, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isPublishing ? t("جاري النشر...", "Publishing...") : t("نشر ومزامنة للتطبيق الآن", "Publish & Sync Live") })]
 						})
 					]
 				})]
@@ -104826,14 +108591,19 @@ var StorefrontManagerView = () => {
 				className: "bg-white rounded-lg border border-slate-200 p-1 flex flex-wrap gap-1 shadow-2xs",
 				children: [
 					{
-						key: "banners",
-						label: `${t("البانرات الإعلانية", "Promotional Banners")} (${draft.banners.length})`,
-						icon: Image$1
+						key: "marketing_offers",
+						label: `${t("إدارة العروض", "Offers Manager")} (${localMarketingAdmin.offers.length})`,
+						icon: Tag
 					},
 					{
-						key: "offers",
-						label: `${t("العروض والخصومات", "Offers & Discounts")} (${draft.offers.length})`,
-						icon: Tag
+						key: "marketing_collections",
+						label: `${t("شجرة المجموعات والأقسام", "Collections Tree")} (${localMarketingAdmin.collections.length})`,
+						icon: FolderTree
+					},
+					{
+						key: "marketing_banners",
+						label: `${t("البانرات الإعلانية", "Banners Slider")} (${localMarketingAdmin.banners.length})`,
+						icon: Image$1
 					},
 					{
 						key: "shortcuts",
@@ -104841,14 +108611,24 @@ var StorefrontManagerView = () => {
 						icon: Sparkles
 					},
 					{
-						key: "categories",
-						label: t("الأقسام المصورة والتصنيفات", "Visual Categories & Groups"),
-						icon: LayoutGrid
+						key: "products_sections",
+						label: t("ترتيب الشاشة والمميزة", "Featured & Layout"),
+						icon: Layers
 					},
 					{
-						key: "products_sections",
-						label: t("المنتجات المميزة وترتيب الشاشة", "Featured Items & Section Order"),
-						icon: Layers
+						key: "banners",
+						label: `${t("بانرات الواجهة السريعة", "Legacy Banners")} (${draft.banners.length})`,
+						icon: Image$1
+					},
+					{
+						key: "offers",
+						label: `${t("خصومات سريعة", "Legacy Offers")} (${draft.offers.length})`,
+						icon: Tag
+					},
+					{
+						key: "categories",
+						label: t("تصنيفات الواجهة القديمة", "Legacy Categories"),
+						icon: LayoutGrid
 					}
 				].map((tab) => {
 					const Icon = tab.icon;
@@ -104866,6 +108646,27 @@ var StorefrontManagerView = () => {
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: showMobilePreview ? "xl:col-span-7 space-y-2.5" : "xl:col-span-12 space-y-2.5",
 					children: [
+						activeTab === "marketing_offers" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MarketingOffersPanel, {
+							snapshot: localMarketingAdmin,
+							products,
+							customers,
+							currency: settings.currency || "ج.م",
+							onSnapshotChange: handleMarketingSnapshotChange,
+							onFeedback: setFeedback
+						}),
+						activeTab === "marketing_collections" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MarketingCollectionsPanel, {
+							snapshot: localMarketingAdmin,
+							products,
+							currency: settings.currency || "ج.م",
+							onSnapshotChange: handleMarketingSnapshotChange,
+							onFeedback: setFeedback
+						}),
+						activeTab === "marketing_banners" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MarketingBannersPanel, {
+							snapshot: localMarketingAdmin,
+							products,
+							onSnapshotChange: handleMarketingSnapshotChange,
+							onFeedback: setFeedback
+						}),
 						activeTab === "banners" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "space-y-2.5",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
@@ -105931,14 +109732,17 @@ var StorefrontManagerView = () => {
 									className: "text-[10px] text-[#DCE6F5] mt-0.5",
 									children: t("معاينة المسودة المباشرة", "Live Draft Preview")
 								})] })]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "px-2 py-0.5 rounded bg-white/15 text-[10px] font-bold",
-								children: hasUnsavedEdits ? t("مسودة معدلة", "Modified Draft") : t("محدث", "Up to Date")
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setPreviewIncludeDrafts((v) => !v),
+								className: "px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[10px] font-bold cursor-pointer",
+								children: previewIncludeDrafts ? t("شامل المسودات", "With Drafts") : t("المنشور فقط", "Published Only")
 							})]
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: "bg-[#F4F6FA] rounded-b-[1.6rem] p-3 max-h-[640px] overflow-y-auto",
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CustomerStorefrontHome, {
 								storefront: draft,
+								marketingCatalog: previewMarketingCatalog,
 								products: activeProducts,
 								categories,
 								currency: t(settings.currency || "ج.م"),
@@ -106619,13 +110423,16 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 	const { t, dir, isRtl } = usePreferences();
 	const BackArrow = isRtl ? ArrowRight : ArrowLeft;
 	const customer = data.customers[0] || customerProfile || null;
-	const allowPriceView = mobileConfig.allowCustomerPriceView !== false;
+	const marketingCatalog = data.publishedMarketing;
+	const allowPriceView = mobileConfig.allowCustomerPriceView !== false && marketingCatalog?.allowPriceView !== false && data.customerStatement?.allowPriceView !== false;
 	const isNative = isNativeCapacitor();
 	const storefront = data.publishedStorefront;
 	const [searchQuery, setSearchQuery] = (0, import_react.useState)("");
 	const [selectedGroupId, setSelectedGroupId] = (0, import_react.useState)("all");
 	const [selectedCategory, setSelectedCategory] = (0, import_react.useState)("all");
 	const [selectedDisplayProductIds, setSelectedDisplayProductIds] = (0, import_react.useState)(null);
+	const [selectedMarketingCollectionId, setSelectedMarketingCollectionId] = (0, import_react.useState)(null);
+	const [selectedMarketingOffer, setSelectedMarketingOffer] = (0, import_react.useState)(null);
 	const [selectedUnitsByProd, setSelectedUnitsByProd] = (0, import_react.useState)({});
 	const [isBarcodeScannerOpen, setIsBarcodeScannerOpen] = (0, import_react.useState)(false);
 	const [cartItems, setCartItems] = (0, import_react.useState)([]);
@@ -106645,6 +110452,7 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 	const [accountSubTab, setAccountSubTab] = (0, import_react.useState)("invoices");
 	const [selectedInvoice, setSelectedInvoice] = (0, import_react.useState)(null);
 	const [cachedProductMedia, setCachedProductMedia] = (0, import_react.useState)({});
+	const [cachedMarketingMedia, setCachedMarketingMedia] = (0, import_react.useState)({});
 	const [failedImageIds, setFailedImageIds] = (0, import_react.useState)({});
 	(0, import_react.useEffect)(() => {
 		let active = true;
@@ -106664,6 +110472,32 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 			active = false;
 		};
 	}, [data.products]);
+	const marketingAssetUrls = (0, import_react.useMemo)(() => {
+		const urls = [];
+		for (const b of marketingCatalog?.banners || []) if (b.imageUrl) urls.push(b.imageUrl);
+		for (const c of marketingCatalog?.collections || []) if (c.imageUrl) urls.push(c.imageUrl);
+		for (const o of marketingCatalog?.offers || []) for (const img of o.images || []) if (img.imageUrl) urls.push(img.imageUrl);
+		return urls;
+	}, [marketingCatalog]);
+	(0, import_react.useEffect)(() => {
+		let active = true;
+		if (marketingAssetUrls.length === 0) return;
+		getCachedMarketingMediaMap(marketingAssetUrls).then((map) => {
+			if (active && Object.keys(map).length > 0) setCachedMarketingMedia((prev) => ({
+				...prev,
+				...map
+			}));
+		});
+		warmMarketingMediaCache(marketingAssetUrls, (rawUrl, dataUrl) => {
+			if (active) setCachedMarketingMedia((prev) => ({
+				...prev,
+				[rawUrl]: dataUrl
+			}));
+		});
+		return () => {
+			active = false;
+		};
+	}, [marketingAssetUrls]);
 	const idempotencyKeyRef = (0, import_react.useRef)(createClientIdempotencyKey());
 	const rotateIdempotencyKey = () => {
 		idempotencyKeyRef.current = createClientIdempotencyKey();
@@ -106739,7 +110573,7 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 	};
 	const getEffectiveCustomerPrice = (prod, unitName, factor) => {
 		if (!allowPriceView) return null;
-		const promo = resolveActiveStorefrontOffer(prod, unitName, storefront);
+		const promo = data.resolveActiveOfferForProduct(prod, unitName);
 		if (promo.hasPromo) return promo.effectivePrice;
 		const hist = customer?.priceHistory?.[prod.id];
 		if (Array.isArray(hist) && hist.length > 0) {
@@ -106836,13 +110670,35 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 			};
 		}));
 	};
+	const marketingCollections = (0, import_react.useMemo)(() => (marketingCatalog?.collections || []).filter((c) => c.isActive !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), [marketingCatalog?.collections]);
+	const marketingCollectionById = (0, import_react.useMemo)(() => new Map(marketingCollections.map((c) => [c.id, c])), [marketingCollections]);
+	const selectedMarketingCollection = (0, import_react.useMemo)(() => selectedMarketingCollectionId ? marketingCollectionById.get(selectedMarketingCollectionId) || null : null, [selectedMarketingCollectionId, marketingCollectionById]);
+	const marketingBreadcrumb = (0, import_react.useMemo)(() => {
+		const trail = [];
+		let curr = selectedMarketingCollection;
+		const seen = /* @__PURE__ */ new Set();
+		while (curr && !seen.has(curr.id)) {
+			seen.add(curr.id);
+			trail.unshift(curr);
+			curr = curr.parentId ? marketingCollectionById.get(curr.parentId) || null : null;
+		}
+		return trail;
+	}, [selectedMarketingCollection, marketingCollectionById]);
+	const currentSubCollections = (0, import_react.useMemo)(() => {
+		const pid = selectedMarketingCollection?.id || null;
+		return marketingCollections.filter((c) => (c.parentId || null) === pid);
+	}, [marketingCollections, selectedMarketingCollection]);
 	const filteredProducts = (0, import_react.useMemo)(() => {
 		const q = searchQuery.trim().toLowerCase();
-		return (selectedDisplayProductIds ? activeProducts : filterProductsByGroupCategory(activeProducts, data.productGroups || [], data.categories || [], selectedGroupId, selectedCategory === "all" ? "all" : selectedCategory)).filter((p) => {
+		let pool = activeProducts;
+		if (selectedMarketingCollection) {
+			const linkedSet = new Set(selectedMarketingCollection.recursiveProductIds || selectedMarketingCollection.directProductIds || selectedMarketingCollection.productIds || []);
+			pool = activeProducts.filter((p) => linkedSet.has(p.id));
+		} else if (selectedDisplayProductIds) pool = activeProducts.filter((p) => selectedDisplayProductIds.includes(p.id));
+		else pool = filterProductsByGroupCategory(activeProducts, data.productGroups || [], data.categories || [], selectedGroupId, selectedCategory === "all" ? "all" : selectedCategory);
+		return pool.filter((p) => {
 			const unitBarcodes = (p.units || []).map((u) => u.barcode || "").join(" ").toLowerCase();
-			const matchSearch = !q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || p.barcode && p.barcode.toLowerCase().includes(q) || unitBarcodes.includes(q);
-			if (selectedDisplayProductIds) return matchSearch && selectedDisplayProductIds.includes(p.id);
-			return matchSearch;
+			return !q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || p.barcode && p.barcode.toLowerCase().includes(q) || unitBarcodes.includes(q);
 		});
 	}, [
 		activeProducts,
@@ -106851,20 +110707,21 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 		searchQuery,
 		selectedGroupId,
 		selectedCategory,
-		selectedDisplayProductIds
+		selectedDisplayProductIds,
+		selectedMarketingCollection
 	]);
 	const offerItems = (0, import_react.useMemo)(() => {
 		const list = [];
 		for (const p of activeProducts) {
 			const preferred = selectedUnitsByProd[p.id] || p.baseUnit;
-			if (resolveActiveStorefrontOffer(p, preferred, storefront).hasPromo) {
+			if (data.resolveActiveOfferForProduct(p, preferred).hasPromo) {
 				list.push({
 					product: p,
 					unitName: preferred
 				});
 				continue;
 			}
-			const matchedUnit = (p.units || []).find((u) => resolveActiveStorefrontOffer(p, u.name, storefront).hasPromo);
+			const matchedUnit = (p.units || []).find((u) => data.resolveActiveOfferForProduct(p, u.name).hasPromo);
 			if (matchedUnit) list.push({
 				product: p,
 				unitName: matchedUnit.name
@@ -106874,8 +110731,10 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 	}, [
 		activeProducts,
 		selectedUnitsByProd,
-		storefront
+		storefront,
+		marketingCatalog
 	]);
+	const activeMarketingOffers = (0, import_react.useMemo)(() => (marketingCatalog?.offers || []).filter((o) => o.isActive !== false && o.isPublished !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), [marketingCatalog?.offers]);
 	const favoriteProducts = (0, import_react.useMemo)(() => {
 		const favSet = new Set(data.customerFavorites || []);
 		return activeProducts.filter((p) => favSet.has(p.id));
@@ -107174,7 +111033,7 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 	const renderStoreProductCard = (prod, forcedUnit) => {
 		const units = getProductUnits(prod);
 		const activeUnit = forcedUnit || selectedUnitsByProd[prod.id] || prod.baseUnit;
-		const promo = resolveActiveStorefrontOffer(prod, activeUnit, storefront);
+		const promo = data.resolveActiveOfferForProduct(prod, activeUnit);
 		const effectivePrice = getEffectiveCustomerPrice(prod, activeUnit, units.find((u) => u.name === activeUnit)?.factor || 1);
 		const available = isProductAvailable(prod);
 		const isFav = (data.customerFavorites || []).includes(prod.id);
@@ -107366,6 +111225,7 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 			}) : null,
 			activeTab === "home" && searchQuery.trim().length === 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CustomerStorefrontHome, {
 				storefront,
+				marketingCatalog,
 				products: activeProducts,
 				categories: data.categories || [],
 				currency: data.settings.currency,
@@ -107382,16 +111242,141 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 				onToggleFavorite: (pid) => data.toggleCustomerFavorite(pid),
 				onNavigateTab: (tab) => onTabChange(tab),
 				onOpenCategory: (catName, displayProductIds) => {
+					setSelectedMarketingCollectionId(null);
 					setSelectedGroupId("all");
 					setSelectedCategory(catName);
 					setSelectedDisplayProductIds(displayProductIds || null);
 					onTabChange("categories");
-				}
+				},
+				onOpenMarketingCollection: (colId) => {
+					setSelectedMarketingCollectionId(colId);
+					setSelectedGroupId("all");
+					setSelectedCategory("all");
+					setSelectedDisplayProductIds(null);
+					onTabChange("categories");
+				},
+				onOpenMarketingOffer: (offer) => setSelectedMarketingOffer(offer),
+				resolveOfferForProduct: data.resolveActiveOfferForProduct
 			}),
 			activeTab === "categories" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "space-y-2",
 				children: [
-					activeGroups.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					marketingCollections.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-2 space-y-2",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between gap-2 flex-wrap",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-1 flex-wrap text-xs font-black",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => {
+											setSelectedMarketingCollectionId(null);
+											setSelectedCategory("all");
+											setSelectedDisplayProductIds(null);
+										},
+										className: `px-2 py-1 rounded-md cursor-pointer ${!selectedMarketingCollection ? "bg-[#003589] text-white" : "bg-slate-100 dark:bg-[#132544] text-[#011E58] dark:text-[#85B8FF]"}`,
+										children: t("الرئيسية", "Home")
+									}), marketingBreadcrumb.map((node, i) => {
+										const isLast = i === marketingBreadcrumb.length - 1;
+										return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_react.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-slate-400",
+											children: isRtl ? "←" : "→"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => setSelectedMarketingCollectionId(node.id),
+											className: `px-2 py-1 rounded-md cursor-pointer ${isLast ? "bg-[#003589] text-white" : "bg-slate-100 dark:bg-[#132544] text-[#011E58] dark:text-[#85B8FF]"}`,
+											children: node.name
+										})] }, node.id);
+									})]
+								}), selectedMarketingCollection && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => setSelectedMarketingCollectionId(selectedMarketingCollection.parentId || null),
+									className: "text-[11px] font-black text-[#003589] dark:text-[#85B8FF] flex items-center gap-1 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(BackArrow, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("رجوع", "Back") })]
+								})]
+							}),
+							selectedMarketingCollection && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2.5 p-2 rounded-lg bg-[#EEF3FA]/70 dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E]",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "w-14 h-14 rounded-lg bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0",
+									children: selectedMarketingCollection.imageUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+										src: resolveMarketingAssetUrl(selectedMarketingCollection.imageUrl, cachedMarketingMedia),
+										alt: selectedMarketingCollection.name,
+										referrerPolicy: "no-referrer",
+										className: "w-full h-full object-cover"
+									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(FolderTree, { className: "w-6 h-6 text-[#003589] dark:text-[#85B8FF]" })
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0 flex-1 space-y-0.5",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+											className: "text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC] truncate",
+											children: selectedMarketingCollection.name
+										}),
+										selectedMarketingCollection.description && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "text-[11px] text-slate-600 dark:text-[#A9BCD9] line-clamp-2",
+											children: selectedMarketingCollection.description
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex flex-wrap items-center gap-2 text-[10px] font-bold text-[#011E58] dark:text-[#85B8FF] awlad-tabular",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+												formatLocaleNumber(filteredProducts.length),
+												" ",
+												t("منتج", "products")
+											] }), currentSubCollections.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+												"· ",
+												formatLocaleNumber(currentSubCollections.length),
+												" ",
+												t("أقسام فرعية", "sub-sections")
+											] })]
+										})
+									]
+								})]
+							}),
+							currentSubCollections.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "grid grid-cols-3 sm:grid-cols-5 gap-1.5",
+								children: currentSubCollections.map((sub) => {
+									const subImg = sub.imageUrl ? resolveMarketingAssetUrl(sub.imageUrl, cachedMarketingMedia) : "";
+									const itemsTotal = (sub.recursiveProductIds || sub.directProductIds || sub.productIds || []).length;
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => {
+											setSelectedMarketingCollectionId(sub.id);
+											setSelectedGroupId("all");
+											setSelectedCategory("all");
+											setSelectedDisplayProductIds(null);
+										},
+										className: "rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[#003589] bg-slate-50/70 dark:bg-[#10203D] p-1.5 flex flex-col items-center gap-1 text-center cursor-pointer transition-colors",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "w-full aspect-[4/3] rounded bg-white dark:bg-[#132544] overflow-hidden flex items-center justify-center",
+												children: subImg ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+													src: subImg,
+													alt: sub.name,
+													referrerPolicy: "no-referrer",
+													className: "w-full h-full object-cover",
+													loading: "lazy"
+												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(FolderTree, { className: "w-5 h-5 text-[#003589]/75 dark:text-[#85B8FF]" })
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-[11px] font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-1",
+												children: sub.name
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "text-[10px] font-bold text-slate-500 dark:text-[#97AECE] awlad-tabular",
+												children: [
+													formatLocaleNumber(itemsTotal),
+													" ",
+													t("صنف", "items")
+												]
+											})
+										]
+									}, sub.id);
+								})
+							})
+						]
+					}),
+					!selectedMarketingCollection && activeGroups.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "space-y-1",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: "flex items-center justify-between px-0.5",
@@ -107422,7 +111407,7 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 							}, g.id))]
 						})]
 					}),
-					imageCategoryTiles.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					!selectedMarketingCollection && imageCategoryTiles.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "space-y-1.5",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "flex items-center justify-between px-0.5",
@@ -107476,6 +111461,7 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 										children: tile.imageUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
 											src: tile.imageUrl,
 											alt: tile.name,
+											referrerPolicy: "no-referrer",
 											className: "w-full h-full object-cover",
 											loading: "lazy"
 										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutGrid, { className: "w-5 h-5 text-[#003589]/75 dark:text-[#85B8FF]" })
@@ -107492,8 +111478,9 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
 							className: "text-xs font-black text-slate-600 dark:text-[#A9BCD9] px-0.5",
 							children: [
-								selectedCategory === "all" ? t("جميع المنتجات", "All Products") : selectedCategory,
-								" (",
+								selectedMarketingCollection ? selectedMarketingCollection.name : selectedCategory === "all" ? t("جميع المنتجات", "All Products") : selectedCategory,
+								" ",
+								"(",
 								formatLocaleNumber(filteredProducts.length),
 								")"
 							]
@@ -107508,38 +111495,99 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 				]
 			}),
 			activeTab === "offers" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "space-y-2",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center gap-1.5 px-0.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, { className: "w-4 h-4 text-[#C81E1E]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-						className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
-						children: storefront?.offersSectionTitle || t("العروض والخصومات الحالية", "Active Offers")
-					})]
-				}), offerItems.filter(({ product }) => {
-					const q = searchQuery.trim().toLowerCase();
-					return !q || product.name.toLowerCase().includes(q) || product.code.toLowerCase().includes(q);
-				}).length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center space-y-2 text-xs text-slate-500 dark:text-[#97AECE]",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, { className: "w-7 h-7 text-slate-300 dark:text-[#6E89B2] mx-auto" }),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							className: "font-bold",
-							children: t("لا توجد عروض نشطة حالياً — يمكنك تصفح الأقسام والمنتجات.", "No active offers right now — browse categories and products.")
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: () => onTabChange("categories"),
-							className: "h-8 px-3 rounded-md bg-[#003589] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-bold cursor-pointer",
-							children: t("تصفح الأقسام", "Browse Categories")
+				className: "space-y-2.5",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-1.5 px-0.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, { className: "w-4 h-4 text-[#C81E1E]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+							className: "text-xs font-black text-slate-900 dark:text-[#F3F7FC]",
+							children: storefront?.offersSectionTitle || t("العروض والخصومات الحالية", "Active Offers")
+						})]
+					}),
+					activeMarketingOffers.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "grid grid-cols-1 sm:grid-cols-2 gap-2",
+						children: activeMarketingOffers.filter((o) => {
+							const q = searchQuery.trim().toLowerCase();
+							return !q || o.title.toLowerCase().includes(q) || (o.description || "").toLowerCase().includes(q);
+						}).map((offer) => {
+							const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
+							const coverSrc = cover?.imageUrl ? resolveMarketingAssetUrl(cover.imageUrl, cachedMarketingMedia) : "";
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => setSelectedMarketingOffer(offer),
+								className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[#003589] overflow-hidden text-start flex flex-col cursor-pointer transition-colors",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "relative w-full aspect-[16/8] bg-[#EEF3FA] dark:bg-[#132544] overflow-hidden flex items-center justify-center",
+									children: [
+										coverSrc ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+											src: coverSrc,
+											alt: offer.title,
+											referrerPolicy: "no-referrer",
+											className: "w-full h-full object-cover"
+										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, { className: "w-7 h-7 text-[#003589] dark:text-[#85B8FF]" }),
+										offer.badgeText && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "absolute top-2 start-2 bg-[#C81E1E] text-white text-[10px] font-black px-2 py-0.5 rounded shadow-xs",
+											children: offer.badgeText
+										}),
+										offer.images && offer.images.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "absolute bottom-2 end-2 bg-black/65 text-white text-[10px] font-black px-2 py-0.5 rounded awlad-tabular",
+											children: [
+												formatLocaleNumber(offer.images.length),
+												" ",
+												t("صور", "imgs")
+											]
+										})
+									]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "p-2.5 space-y-1",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+											className: "text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC]",
+											children: offer.title
+										}),
+										offer.description && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "text-[11px] text-slate-500 dark:text-[#97AECE] line-clamp-2",
+											children: offer.description
+										}),
+										offer.endsAt && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+											className: "text-[10px] font-bold text-[#003589] dark:text-[#85B8FF] flex items-center gap-1",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+												t("ينتهي:", "Ends:"),
+												" ",
+												formatLocaleDateTime(offer.endsAt)
+											] })]
+										})
+									]
+								})]
+							}, offer.id);
 						})
-					]
-				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5",
-					children: offerItems.filter(({ product }) => {
+					}),
+					offerItems.filter(({ product }) => {
 						const q = searchQuery.trim().toLowerCase();
 						return !q || product.name.toLowerCase().includes(q) || product.code.toLowerCase().includes(q);
-					}).map(({ product, unitName }) => renderStoreProductCard(product, unitName))
-				})]
+					}).length === 0 && activeMarketingOffers.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center space-y-2 text-xs text-slate-500 dark:text-[#97AECE]",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, { className: "w-7 h-7 text-slate-300 dark:text-[#6E89B2] mx-auto" }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "font-bold",
+								children: t("لا توجد عروض نشطة حالياً — يمكنك تصفح الأقسام والمنتجات.", "No active offers right now — browse categories and products.")
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => onTabChange("categories"),
+								className: "h-8 px-3 rounded-md bg-[#003589] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-bold cursor-pointer",
+								children: t("تصفح الأقسام", "Browse Categories")
+							})
+						]
+					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5",
+						children: offerItems.filter(({ product }) => {
+							const q = searchQuery.trim().toLowerCase();
+							return !q || product.name.toLowerCase().includes(q) || product.code.toLowerCase().includes(q);
+						}).map(({ product, unitName }) => renderStoreProductCard(product, unitName))
+					})
+				]
 			}),
 			activeTab === "favorites" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "space-y-2",
@@ -108486,6 +112534,24 @@ var CustomerPortal = ({ activeTab, onTabChange, onCartCountChange, onOpenNotific
 				initialGeoCoordinates: checkoutGeo,
 				initialAddress: checkoutAddress,
 				title: t("تحديد موقع التوصيل على الخريطة", "Select Delivery Location on Map")
+			}),
+			selectedMarketingOffer && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MarketingOfferDetailModal, {
+				offer: selectedMarketingOffer,
+				products: activeProducts,
+				currency: data.settings.currency,
+				allowPriceView,
+				cachedMarketingMedia,
+				cachedProductMedia,
+				resolvePromo: data.resolveActiveOfferForProduct,
+				onAddToCart: (prod, unit, qty, rect) => handleAddToCart(prod, unit, qty, rect),
+				onOpenCollection: (colId) => {
+					setSelectedMarketingCollectionId(colId);
+					setSelectedGroupId("all");
+					setSelectedCategory("all");
+					setSelectedDisplayProductIds(null);
+					onTabChange("categories");
+				},
+				onClose: () => setSelectedMarketingOffer(null)
 			})
 		]
 	});
@@ -111324,7 +115390,7 @@ var RepPortal = ({ activeTab, onTabChange, onOpenServerModal, onLogout, onUnsave
 		if (!file) return;
 		try {
 			setIsUploadingCustPhoto(true);
-			const dataUrl = await compressImageFileToDataUrl(file);
+			const dataUrl = await compressImageFileToDataUrl$1(file);
 			setNewCustShopPhoto(dataUrl);
 		} catch (err) {
 			setFeedback({
@@ -111508,7 +115574,7 @@ var RepPortal = ({ activeTab, onTabChange, onOpenServerModal, onLogout, onUnsave
 		if (!file) return;
 		try {
 			setIsUploadingEditCustPhoto(true);
-			const dataUrl = await compressImageFileToDataUrl(file);
+			const dataUrl = await compressImageFileToDataUrl$1(file);
 			setEditCustShopPhoto(dataUrl);
 			setEditCustPhotoChanged(true);
 			setEditCustClearPhoto(false);
@@ -112567,8 +116633,7 @@ var RepPortal = ({ activeTab, onTabChange, onOpenServerModal, onLogout, onUnsave
 		const matchedOpt = reqUnitOptions.find((u) => u.name === reqUnitName) || reqUnitOptions[0];
 		const effectiveUnit = matchedOpt?.name || prod.baseUnit;
 		const unitFactor = matchedOpt?.factor || 1;
-		const uObj = prod.units?.find((u) => u.name === effectiveUnit);
-		const refPrice = roundCurrency(uObj?.purchasePrice || prod.purchasePrice * unitFactor);
+		const refPrice = roundCurrency((prod.units?.find((u) => u.name === effectiveUnit))?.purchasePrice || prod.purchasePrice * unitFactor);
 		const vanQty = prod.stockPerWarehouse?.[effectiveVanId] || 0;
 		const reqBase = rq * unitFactor;
 		setReqItems((prev) => {
@@ -115356,7 +119421,7 @@ var RepPortal = ({ activeTab, onTabChange, onOpenServerModal, onLogout, onUnsave
 												e.target.value = "";
 												if (!file) return;
 												try {
-													const dataUrl = await compressImageFileToDataUrl(file, 720, .78);
+													const dataUrl = await compressImageFileToDataUrl$1(file, 720, .78);
 													setNewPurProdImage(dataUrl);
 												} catch (err) {
 													setFeedback({
@@ -115377,7 +119442,7 @@ var RepPortal = ({ activeTab, onTabChange, onOpenServerModal, onLogout, onUnsave
 												e.target.value = "";
 												if (!file) return;
 												try {
-													const dataUrl = await compressImageFileToDataUrl(file, 720, .78);
+													const dataUrl = await compressImageFileToDataUrl$1(file, 720, .78);
 													setNewPurProdImage(dataUrl);
 												} catch (err) {
 													setFeedback({
@@ -121661,7 +125726,7 @@ var RepPortal = ({ activeTab, onTabChange, onOpenServerModal, onLogout, onUnsave
 										const file = e.target.files?.[0];
 										if (!file) return;
 										try {
-											const img = await compressImageFileToDataUrl(file);
+											const img = await compressImageFileToDataUrl$1(file);
 											setDeliveryProof(img);
 										} catch {}
 									}
@@ -124988,7 +129053,7 @@ var MobileAddProductModal = ({ isOpen, onClose, onSaved }) => {
 		if (!file) return;
 		setError(null);
 		try {
-			const dataUrl = await compressImageFileToDataUrl(file, 720, .78);
+			const dataUrl = await compressImageFileToDataUrl$1(file, 720, .78);
 			setImage(dataUrl);
 		} catch (err) {
 			setError(err?.message ? t(err.message) : t("تعذر معالجة صورة الصنف", "Unable to process product photo"));
@@ -125872,8 +129937,8 @@ var StaffMobileShell = ({ currentPage, onNavigate, onOpenCashOp, children }) => 
 				},
 				{
 					key: "storefront-manager",
-					label: t("إدارة واجهة المتجر والعروض", "Storefront & Offers Manager"),
-					permission: "canManageSettings"
+					label: t("العروض والتسويق والمتجر", "Offers, Marketing & Storefront"),
+					permission: ["canManageMarketing", "canManageSettings"]
 				},
 				{
 					key: "mobile-settings",
@@ -126768,7 +130833,7 @@ var PAGE_PERMISSIONS = {
 	"online-sync-settings": "canManageSettings",
 	"services-settings": "canManageSettings",
 	"diagnostics-settings": "canManageSettings",
-	"storefront-manager": "canManageSettings"
+	"storefront-manager": "canManageMarketing"
 };
 var ShortcutGlobalActions = ({ onOpenCashOp }) => {
 	const { registerHandler } = useShortcuts();
