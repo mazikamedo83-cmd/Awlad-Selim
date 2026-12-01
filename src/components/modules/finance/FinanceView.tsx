@@ -947,11 +947,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             pdfTitle={t('حسابات العملاء التفصيلية', 'Detailed Customer Accounts')}
             emptyTitle={t('لا يوجد عملاء مطابقون لمعايير البحث أو التصفية', 'No customers match the search or filter criteria')}
             toolbarFilters={
-              <div className="flex flex-nowrap items-center gap-1.5 text-xs shrink-0">
+              <div className="awlad-filter-row w-full text-xs">
                 <select
                   value={custDirFilter}
                   onChange={(e) => setCustDirFilter(e.target.value as any)}
-                  className="h-8 shrink-0 bg-slate-50 border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-700"
+                  className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
                 >
                   <option value="all">{t('جميع الأرصدة', 'All Balances')} ({customers.length})</option>
                   <option value="debt">{t('مدينون لنا فقط', 'Debtors Only')} ({customerKpis.debtorsCount})</option>
@@ -961,7 +961,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 <select
                   value={custSort}
                   onChange={(e) => setCustSort(e.target.value as any)}
-                  className="h-8 shrink-0 bg-slate-50 border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-700"
+                  className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
                 >
                   <option value="balance_desc">{t('الأعلى مديونية', 'Highest Receivable')}</option>
                   <option value="balance_asc">{t('الأعلى رصيداً مقدماً', 'Highest Advance Credit')}</option>
@@ -985,12 +985,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 sortValue: (c) => c.shopName || c.name,
                 exportValue: (c) => (c.shopName ? `${c.shopName} (${c.name})` : c.name),
                 render: (c) => (
-                  <div>
-                    <div className="font-black text-slate-900">{c.shopName || c.name}</div>
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                    <span className="font-black text-slate-900">{c.shopName || c.name}</span>
                     {c.shopName && c.shopName !== c.name && (
-                      <div className="text-[11px] text-slate-500">{c.name}</div>
+                      <span className="text-[10.5px] text-slate-500">({c.name})</span>
                     )}
-                  </div>
+                  </span>
                 ),
               },
               {
@@ -1105,11 +1105,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             pdfTitle={t('حسابات الموردين التفصيلية', 'Detailed Supplier Accounts')}
             emptyTitle={t('لا يوجد موردون مطابقون لمعايير البحث أو التصفية', 'No suppliers match the search or filter criteria')}
             toolbarFilters={
-              <div className="flex flex-nowrap items-center gap-1.5 text-xs shrink-0">
+              <div className="awlad-filter-row w-full text-xs">
                 <select
                   value={suppDirFilter}
                   onChange={(e) => setSuppDirFilter(e.target.value as any)}
-                  className="h-8 shrink-0 bg-slate-50 border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-700"
+                  className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
                 >
                   <option value="all">{t('جميع الموردين', 'All Suppliers')} ({suppliers.length})</option>
                   <option value="payable">{t('مستحق للمورد (علينا)', 'Payable to Supplier')} ({supplierKpis.payablesCount})</option>
@@ -1119,7 +1119,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 <select
                   value={suppSort}
                   onChange={(e) => setSuppSort(e.target.value as any)}
-                  className="h-8 shrink-0 bg-slate-50 border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-700"
+                  className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
                 >
                   <option value="balance_desc">{t('الأعلى مستحقات علينا', 'Highest Payable')}</option>
                   <option value="balance_asc">{t('الأعلى دفعات مقدمة لنا', 'Highest Advance Credit')}</option>
@@ -1143,10 +1143,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 sortValue: (s) => s.name,
                 exportValue: (s) => s.name,
                 render: (s) => (
-                  <div>
-                    <div className="font-black text-slate-900">{s.name}</div>
-                    {s.address && <div className="text-[11px] text-slate-500">{s.address}</div>}
-                  </div>
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                    <span className="font-black text-slate-900">{s.name}</span>
+                    {s.address && <span className="text-[10.5px] text-slate-500">· {s.address}</span>}
+                  </span>
                 ),
               },
               {
@@ -1389,7 +1389,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             <select
               value={expenseTypeFilter}
               onChange={(e) => setExpenseTypeFilter(e.target.value as any)}
-              className="h-8 shrink-0 bg-slate-50 border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-700 outline-hidden"
+              className="h-7 bg-slate-50 border border-slate-300 rounded-md px-2 text-[11px] font-bold text-slate-700 outline-hidden"
             >
               <option value="all">{t('الكل (مصروفات وإيرادات)', 'All (Expenses & Income)')}</option>
               <option value="expense">{t('المصروفات فقط', 'Expenses Only')}</option>

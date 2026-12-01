@@ -2381,11 +2381,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
         pdfTitle={t('دليل العملاء والأرصدة', 'Customers & Balances Directory')}
         onRowClick={(cust) => setSelectedCustomerId(cust.id)}
         toolbarFilters={
-          <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap md:flex-nowrap items-center gap-1.5 flex-1 min-w-0">
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="h-8 shrink-0 bg-slate-50 border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-700 outline-hidden focus:border-blue-600"
+              className="h-7 flex-1 min-w-[95px] bg-slate-50 border border-slate-300 rounded-md px-2 text-[11px] font-bold text-slate-700 outline-hidden focus:border-blue-600"
             >
               <option value="all">{t('جميع الحالات', 'All Statuses')} ({customers.length})</option>
               <option value="active">{t('نشط فقط', 'Active Only')}</option>
@@ -2394,7 +2394,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
             <select
               value={classificationFilter}
               onChange={(e) => setClassificationFilter(e.target.value as any)}
-              className="h-8 shrink-0 bg-slate-50 border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-700 outline-hidden focus:border-blue-600"
+              className="h-7 flex-1 min-w-[110px] bg-slate-50 border border-slate-300 rounded-md px-2 text-[11px] font-bold text-slate-700 outline-hidden focus:border-blue-600"
             >
               <option value="all">{t('جميع التصنيفات', 'All Classifications')}</option>
               <option value="app_and_direct">{t('عميل تطبيق ومبيعات مباشرة', 'App & Direct Sales Customer')}</option>
@@ -2439,30 +2439,27 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
             exportValue: (c) => (c.shopName ? `${c.shopName} (${c.name})` : c.name),
             render: (cust) => {
               const cls = customerClassificationMap.get(cust.id);
+              const subInfo = [
+                cust.shopName && cust.shopName !== cust.name ? cust.name : '',
+                [cust.governorate, cust.area].filter(Boolean).join(' · '),
+              ]
+                .filter(Boolean)
+                .join(' — ');
               return (
-                <div className="space-y-0.5 min-w-[170px]">
-                  <div className="font-black text-slate-900 whitespace-normal break-words">{cust.shopName || cust.name}</div>
-                  {cust.shopName && cust.shopName !== cust.name && (
-                    <div className="text-[10px] text-slate-500 whitespace-normal break-words">{cust.name}</div>
+                <div className="inline-flex items-center gap-1.5 whitespace-nowrap" title={subInfo || cust.shopName || cust.name}>
+                  <span className="font-black text-slate-900 dark:text-[#EEF4FC]">{cust.shopName || cust.name}</span>
+                  {subInfo && <span className="text-[10.5px] text-slate-500 dark:text-[#97AECE]">({subInfo})</span>}
+                  {cls && (
+                    <span className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded shrink-0 ${cls.badgeClass}`}>
+                      {cls.label}
+                    </span>
                   )}
-                  {(cust.governorate || cust.area) && (
-                    <div className="text-[10px] text-slate-500 whitespace-normal break-words">
-                      {[cust.governorate, cust.area].filter(Boolean).join(' · ')}
-                    </div>
+                  {tentativeCustomerIds.has(cust.id) && (
+                    <span className="inline-flex items-center gap-1 text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
+                      <CloudOff className="w-2.5 h-2.5" />
+                      <span>{t('مبدئي', 'Pending')}</span>
+                    </span>
                   )}
-                  <div className="flex flex-wrap items-center gap-1">
-                    {cls && (
-                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${cls.badgeClass}`}>
-                        {cls.label}
-                      </span>
-                    )}
-                    {tentativeCustomerIds.has(cust.id) && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
-                        <CloudOff className="w-2.5 h-2.5" />
-                        <span>{t('مبدئي لحين المزامنة', 'Tentative pending sync')}</span>
-                      </span>
-                    )}
-                  </div>
                 </div>
               );
             },
@@ -2494,11 +2491,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                 <button
                   type="button"
                   onClick={() => setLocationViewerCustomer(cust)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] font-bold border border-[#DCE6F5] min-w-[140px] max-w-[240px] text-start cursor-pointer"
-                  title={t('عرض الموقع المسجل', 'View Registered Location')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] font-bold border border-[#DCE6F5] max-w-[200px] text-start cursor-pointer"
+                  title={cust.address || t('عرض الموقع المسجل', 'View Registered Location')}
                 >
                   <MapPin className="w-3 h-3 text-[#003589] shrink-0" />
-                  <span className="whitespace-normal break-words">{cust.address || t('عرض الموقع', 'View Location')}</span>
+                  <span className="truncate">{cust.address || t('عرض الموقع', 'View Location')}</span>
                 </button>
               </div>
             ),

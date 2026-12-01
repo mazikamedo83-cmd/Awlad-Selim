@@ -22,7 +22,10 @@ import {
 } from '../../common/LinkedGroupCategoryFilter';
 import { EditableItemGrid } from '../../common/EditableItemGrid';
 import { QuantityInput } from '../../common/QuantityInput';
+import { CustomerLastPricesBar } from '../../common/CustomerLastPricesBar';
 import { computeLineTotal, roundCurrency } from '../../../utils/quantity';
+import { formatCustomerPriceHistoryForDisplay } from '../../../utils/customerPriceHistory';
+import { handleDocumentKeyDown } from '../../../utils/keyboardForm';
 
 interface NewSaleInvoiceModalProps {
   isOpen: boolean;
@@ -191,19 +194,37 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     [products, selectedProductId]
   );
 
-  const [fetchedPriceHistory, setFetchedPriceHistory] = useState<
-    Record<string, Array<CustomerPriceHistoryEntry | number>>
-  >({});
+  const [priceHistoryState, setPriceHistoryState] = useState<{
+    customerId: string;
+    map: Record<string, Array<CustomerPriceHistoryEntry | number>>;
+  }>({ customerId: '', map: {} });
+  const [isLoadingPriceHistory, setIsLoadingPriceHistory] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     if (!isOpen || !selectedCustomerId) {
-      setFetchedPriceHistory({});
+      setPriceHistoryState({ customerId: '', map: {} });
+      setIsLoadingPriceHistory(false);
       return;
     }
-    getCustomerPriceHistory(selectedCustomerId).then((hist) => {
-      if (!cancelled) setFetchedPriceHistory(hist || {});
-    });
+    const targetCustomerId = selectedCustomerId;
+    setPriceHistoryState((prev) =>
+      prev.customerId === targetCustomerId ? prev : { customerId: '', map: {} }
+    );
+    setIsLoadingPriceHistory(true);
+    getCustomerPriceHistory(targetCustomerId)
+      .then((hist) => {
+        if (!cancelled) {
+          setPriceHistoryState({ customerId: targetCustomerId, map: hist || {} });
+          setIsLoadingPriceHistory(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPriceHistoryState({ customerId: targetCustomerId, map: {} });
+          setIsLoadingPriceHistory(false);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -229,32 +250,29 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
 
   const customerProductHistoryEntries = useMemo(() => {
     if (!selectedCustomerId || !selectedProduct) return [];
+    const activeMap =
+      priceHistoryState.customerId === selectedCustomerId
+        ? priceHistoryState.map
+        : {};
     const raw =
-      fetchedPriceHistory[selectedProduct.id] ||
-      selectedCustomer?.priceHistory?.[selectedProduct.id] ||
+      activeMap[selectedProduct.id] ||
+      (priceHistoryState.customerId !== selectedCustomerId && !isLoadingPriceHistory
+        ? selectedCustomer?.priceHistory?.[selectedProduct.id]
+        : undefined) ||
       [];
-    const currentUnitOpt = productUnitOptions.find(
-      (u) => u.name === (selectedUnitName || selectedProduct.baseUnit)
-    );
-    const curFactor = Number(currentUnitOpt?.conversionFactor || 1);
-    return [...raw]
-      .reverse()
-      .slice(0, 3)
-      .map((entry) => {
-        if (typeof entry === 'number') {
-          const adj = Math.round(entry * curFactor * 100) / 100;
-          return { unitPrice: adj, date: '', invoiceNumber: '' };
-        }
-        const histFactor = Number((entry as any).unitFactor || 1) || 1;
-        const adj = Math.round(((Number(entry.price || 0) / histFactor) * curFactor) * 100) / 100;
-        return {
-          unitPrice: adj,
-          date: entry.date || '',
-          invoiceNumber: entry.invoiceNumber || '',
-        };
-      })
-      .filter((e) => e.unitPrice > 0);
-  }, [selectedCustomerId, selectedCustomer, selectedProduct, fetchedPriceHistory, productUnitOptions, selectedUnitName]);
+    return formatCustomerPriceHistoryForDisplay({
+      entries: raw,
+      product: selectedProduct,
+      selectedUnitName,
+    });
+  }, [
+    selectedCustomerId,
+    selectedCustomer,
+    selectedProduct,
+    priceHistoryState,
+    isLoadingPriceHistory,
+    selectedUnitName,
+  ]);
 
   const handleProductSelect = (prodId: string) => {
     setSelectedProductId(prodId);
@@ -751,7 +769,24 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       }
       maxWidth="4xl"
     >
-      <div className="space-y-2.5 text-xs">
+      <div
+        data-document-hotkey-scope="true"
+        onKeyDown={(e) =>
+          handleDocumentKeyDown(e, {
+            onSave: () => {
+              if (!isSubmitting && items.length > 0) {
+                handleSubmitInvoice(false);
+              }
+            },
+            onFocusProductSearch: () => productSearchRef.current?.focus(),
+            onFocusPartySelect: () => {
+              const btn = e.currentTarget.querySelector<HTMLElement>('[data-doc-party-select="true"]');
+              btn?.focus();
+            },
+          })
+        }
+        className="space-y-2.5 text-xs"
+      >
         {error && (
           <div className="p-2 bg-red-50 border border-red-200 text-red-700 rounded-md font-bold flex items-center gap-1.5">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -764,6 +799,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           <div>
             <SearchableFilterSelect
               id="sale-modal-customer"
+              isDocPartySelect
               label={t('العميل', 'Customer')}
               disabled={Boolean(sourceOrder)}
               value={selectedCustomerId}
@@ -930,6 +966,14 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                 disabled={!selectedProduct}
                 value={selectedUnitName}
                 onChange={(e) => handleUnitChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    qtyInputRef.current?.focus();
+                    qtyInputRef.current?.select();
+                  }
+                }}
                 className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 text-xs font-bold disabled:bg-slate-100"
               >
                 {productUnitOptions.length === 0 ? (
@@ -1013,29 +1057,17 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           </div>
 
           {selectedCustomerId && selectedProduct && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-              <span className="font-bold text-slate-700">
-                {t('آخر ثلاثة أسعار لهذا العميل:', 'Last 3 prices for this customer:')}
-              </span>
-              {customerProductHistoryEntries.length > 0 ? (
-                customerProductHistoryEntries.map((entry, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setInputUnitPrice(entry.unitPrice)}
-                    className="px-2 py-0.5 rounded bg-white border border-blue-300 hover:bg-blue-100 text-blue-900 font-bold cursor-pointer inline-flex items-center gap-1.5"
-                  >
-                    <span className="font-mono font-black">{formatLocaleNumber(entry.unitPrice)} {currencyLabel}</span>
-                    {entry.date && <span className="text-[10px] text-slate-500 font-mono">({entry.date})</span>}
-                    {entry.invoiceNumber && <span className="text-[10px] text-blue-700 font-mono">{entry.invoiceNumber}</span>}
-                  </button>
-                ))
-              ) : (
-                <span className="text-slate-500 font-semibold">
-                  {t('لا توجد أسعار سابقة', 'No previous prices')}
-                </span>
-              )}
-            </div>
+            <CustomerLastPricesBar
+              entries={customerProductHistoryEntries}
+              currencyLabel={currencyLabel}
+              loading={isLoadingPriceHistory && priceHistoryState.customerId !== selectedCustomerId}
+              allowSelect={Boolean(selectedProduct)}
+              onSelectPrice={(unitPrice) => {
+                setInputUnitPrice(unitPrice);
+                window.setTimeout(() => unitPriceInputRef.current?.focus(), 15);
+              }}
+              compact
+            />
           )}
         </div>
 
@@ -1408,6 +1440,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           </button>
           <button
             type="button"
+            data-doc-save-btn="true"
             disabled={isSubmitting || items.length === 0}
             onClick={() => handleSubmitInvoice(false)}
             className={`h-8 flex items-center gap-1.5 px-3.5 rounded-md text-white font-black transition-all disabled:opacity-50 cursor-pointer ${

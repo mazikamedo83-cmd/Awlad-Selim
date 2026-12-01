@@ -17,6 +17,8 @@ export interface QuantityInputProps {
   className?: string;
   inputRef?: React.RefObject<HTMLInputElement | null>;
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  onFocus?: (e: React.FocusEvent<HTMLInputElement>) => void;
+  dataGridCol?: string;
   disabled?: boolean;
   placeholder?: string;
 }
@@ -35,6 +37,8 @@ export const QuantityInput: React.FC<QuantityInputProps> = ({
   className = '',
   inputRef,
   onKeyDown,
+  onFocus,
+  dataGridCol,
   disabled = false,
   placeholder,
 }) => {
@@ -117,6 +121,7 @@ export const QuantityInput: React.FC<QuantityInputProps> = ({
       <input
         ref={inputRef}
         type="text"
+        data-grid-col={dataGridCol}
         inputMode={allowDecimals ? 'decimal' : 'numeric'}
         dir="ltr"
         value={text}
@@ -124,6 +129,7 @@ export const QuantityInput: React.FC<QuantityInputProps> = ({
         onFocus={(e) => {
           setIsFocused(true);
           e.currentTarget.select();
+          onFocus?.(e);
         }}
         onBlur={() => {
           setIsFocused(false);
@@ -153,6 +159,7 @@ export const QuantityInput: React.FC<QuantityInputProps> = ({
       <input
         ref={inputRef}
         type="text"
+        data-grid-col={dataGridCol}
         inputMode={allowDecimals ? 'decimal' : 'numeric'}
         dir="ltr"
         value={text}
@@ -160,6 +167,7 @@ export const QuantityInput: React.FC<QuantityInputProps> = ({
         onFocus={(e) => {
           setIsFocused(true);
           e.currentTarget.select();
+          onFocus?.(e);
         }}
         onBlur={() => {
           setIsFocused(false);

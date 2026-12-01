@@ -20,24 +20,27 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth = '2xl',
 }) => {
   const { dir, t } = usePreferences();
+  const dialogRef = React.useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (typeof e.stopImmediatePropagation === 'function') {
-          e.stopImmediatePropagation();
-        }
-        onClose();
-      }
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      // Do not close the modal if an inner dropdown, context menu, or row-edit layer is active
+      if (document.querySelector('[data-escape-layer="true"]')) return;
+      // Only close the topmost open modal when modals are stacked
+      const dialogs = Array.from(document.querySelectorAll('[data-modal-dialog="true"]'));
+      if (dialogs.length > 0 && dialogs[dialogs.length - 1] !== dialogRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
     };
     if (isOpen) {
       document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown, true);
+      window.addEventListener('keydown', handleKeyDown, false);
     }
     return () => {
       document.body.style.overflow = 'unset';
-      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('keydown', handleKeyDown, false);
     };
   }, [isOpen, onClose]);
 
@@ -65,6 +68,8 @@ export const Modal: React.FC<ModalProps> = ({
 
       <div className="flex min-h-full items-center justify-center p-2 text-start">
         <div
+          ref={dialogRef}
+          data-modal-dialog="true"
           role="dialog"
           aria-modal="true"
           className={`relative w-full ${maxWidthClass} transform rounded-lg bg-white dark:bg-[#0E1C36] shadow-2xl transition-all border border-slate-200 dark:border-[#21375C] overflow-hidden`}

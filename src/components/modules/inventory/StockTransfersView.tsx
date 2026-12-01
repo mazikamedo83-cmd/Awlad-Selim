@@ -43,6 +43,7 @@ import {
   OriginalSourceDocumentModal,
   OriginalSourceDocumentTarget,
 } from '../../common/OriginalSourceDocumentModal';
+import { handleDocumentKeyDown } from '../../../utils/keyboardForm';
 import { exportToExcel } from '../../common/ExcelExporter';
 import { exportTableToPdf } from '../../common/PdfExporter';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
@@ -497,7 +498,24 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
       )}
       maxWidth="4xl"
     >
-      <div className="space-y-2 text-xs">
+      <div
+        data-document-hotkey-scope="true"
+        onKeyDown={(e) =>
+          handleDocumentKeyDown(e, {
+            onSave: () => {
+              if (!isSubmitting && items.length > 0) {
+                handleSubmit(true);
+              }
+            },
+            onFocusProductSearch: () => searchInputRef.current?.focus(),
+            onFocusPartySelect: () => {
+              const btn = e.currentTarget.querySelector<HTMLElement>('[data-doc-party-select="true"]');
+              btn?.focus();
+            },
+          })
+        }
+        className="space-y-2 text-xs"
+      >
         {error && (
           <div className="px-2.5 py-1.5 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold flex items-center gap-1.5">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -577,6 +595,7 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
             </div>
             {targetMode === 'warehouse' ? (
               <SearchableFilterSelect
+                isDocPartySelect
                 value={targetWarehouseId}
                 onChange={setTargetWarehouseId}
                 options={warehouseOptions}
@@ -587,6 +606,7 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
               />
             ) : (
               <SearchableFilterSelect
+                isDocPartySelect
                 value={targetRepId}
                 onChange={setTargetRepId}
                 options={repOptions}
@@ -669,6 +689,14 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
                   const u = availableUnitsForPicked.find((x) => x.name === e.target.value);
                   setPickedUnitName(e.target.value);
                   setPickedUnitFactor(u?.factor || 1);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    qtyInputRef.current?.focus();
+                    qtyInputRef.current?.select();
+                  }
                 }}
                 className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-bold disabled:bg-slate-100"
               >
@@ -843,6 +871,7 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
           )}
           <button
             type="button"
+            data-doc-save-btn="true"
             disabled={isSubmitting}
             onClick={() => handleSubmit(true)}
             className="flex items-center gap-1 h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50"

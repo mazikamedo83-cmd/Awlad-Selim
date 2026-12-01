@@ -86,34 +86,34 @@ export const DeletedInvoicesView: React.FC = () => {
         }}
         emptyTitle={t('لا توجد فواتير محذوفة أو ملغاة مطابقة', 'No matching deleted or cancelled invoices')}
         toolbarFilters={
-          <div className="flex flex-nowrap items-center gap-1.5 text-xs shrink-0">
+          <div className="awlad-filter-row w-full text-xs">
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as any)}
-              className="h-8 shrink-0 bg-white border border-slate-300 rounded-md px-2 font-bold"
+              className="h-7 flex-1 min-w-0 bg-white border border-slate-300 rounded-md px-1.5 text-[11px] font-bold"
             >
               <option value="all">{t('كل الفواتير الملغاة', 'All Cancelled Invoices')}</option>
               <option value="sales">{t('فواتير البيع الملغاة فقط', 'Cancelled Sales Only')}</option>
               <option value="purchase">{t('فواتير الشراء الملغاة فقط', 'Cancelled Purchases Only')}</option>
             </select>
-            <label className="inline-flex items-center gap-1 h-8 px-2 bg-white border border-slate-300 rounded-md shrink-0">
-              <span className="text-[10.5px] font-bold text-slate-500">{t('من:', 'From:')}</span>
+            <label className="inline-flex items-center gap-1 h-7 px-1.5 bg-white border border-slate-300 rounded-md flex-1 min-w-0 max-w-[140px]">
+              <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('من:', 'From:')}</span>
               <input
                 type="date"
                 aria-label={t('من تاريخ', 'From date')}
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className="bg-transparent text-xs font-mono font-semibold outline-hidden"
+                className="w-full min-w-0 bg-transparent text-[11px] font-mono font-semibold outline-hidden"
               />
             </label>
-            <label className="inline-flex items-center gap-1 h-8 px-2 bg-white border border-slate-300 rounded-md shrink-0">
-              <span className="text-[10.5px] font-bold text-slate-500">{t('إلى:', 'To:')}</span>
+            <label className="inline-flex items-center gap-1 h-7 px-1.5 bg-white border border-slate-300 rounded-md flex-1 min-w-0 max-w-[140px]">
+              <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('إلى:', 'To:')}</span>
               <input
                 type="date"
                 aria-label={t('إلى تاريخ', 'To date')}
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                className="bg-transparent text-xs font-mono font-semibold outline-hidden"
+                className="w-full min-w-0 bg-transparent text-[11px] font-mono font-semibold outline-hidden"
               />
             </label>
           </div>

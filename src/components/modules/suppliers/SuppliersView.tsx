@@ -529,12 +529,12 @@ export const SuppliersView: React.FC = () => {
         emptyTitle={t('لا يوجد موردون مسجلون حالياً', 'No Suppliers Registered Yet')}
         emptySubtitle={t('انقر على زر "إضافة مورد جديد" لإضافة أول شركة توريد أو مورد للمنظومة.', 'Click "Add New Supplier" to add your first supplier or vendor.')}
         toolbarFilters={
-          <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+          <div className="awlad-filter-row w-full">
             <select
               aria-label={t('تصفية رصيد المورد', 'Filter Supplier Balance')}
               value={balanceFilter}
               onChange={(e) => setBalanceFilter(e.target.value as any)}
-              className="h-8 shrink-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-bold text-slate-800 dark:text-[#EEF4FC] outline-hidden focus:border-[var(--awlad-royal-700)]"
+              className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] outline-hidden focus:border-[var(--awlad-royal-700)]"
             >
               <option value="all">{t(`كل الأرصدة (${formatLocaleNumber(suppliers.length)})`, `All Balances (${formatLocaleNumber(suppliers.length)})`)}</option>
               <option value="payable">{t('مستحق للمورد (علينا)', 'Payable (We Owe)')}</option>
@@ -545,7 +545,7 @@ export const SuppliersView: React.FC = () => {
               aria-label={t('ترتيب الموردين', 'Sort Suppliers')}
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
-              className="h-8 shrink-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-bold text-slate-800 dark:text-[#EEF4FC] outline-hidden focus:border-[var(--awlad-royal-700)]"
+              className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] outline-hidden focus:border-[var(--awlad-royal-700)]"
             >
               <option value="default">{t('الترتيب الافتراضي', 'Default Order')}</option>
               <option value="balance_desc">{t('الأعلى مديونية', 'Highest Payable')}</option>
@@ -598,8 +598,8 @@ export const SuppliersView: React.FC = () => {
             sortValue: (s) => Number(s.currentBalance || 0),
             exportValue: (s) => Number(s.currentBalance || 0),
             render: (supp) => (
-              <div className="space-y-0.5 text-center">
-                <div
+              <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                <span
                   className={`font-mono font-black text-xs tabular-nums ${
                     supp.currentBalance < 0
                       ? 'text-emerald-700'
@@ -609,7 +609,7 @@ export const SuppliersView: React.FC = () => {
                   }`}
                 >
                   {formatLocaleNumber(Math.abs(Number(supp.currentBalance || 0)))} {t(settings.currency)}
-                </div>
+                </span>
                 <span
                   className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-bold ${
                     supp.currentBalance < 0

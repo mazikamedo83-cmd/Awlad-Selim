@@ -245,11 +245,11 @@ export const CustomerRepOrdersView: React.FC = () => {
         emptyTitle={t('لا توجد طلبات مطابقة لخيارات البحث الحالية', 'No orders match the current filters')}
         emptySubtitle={t('جرّب تغيير فلاتر الحالة أو المصدر.', 'Try changing the status or source filters.')}
         toolbarFilters={
-          <div className="flex flex-nowrap items-center gap-1.5 text-xs shrink-0">
+          <div className="awlad-filter-row w-full text-xs">
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-8 shrink-0 px-2 rounded-md border border-slate-300 font-bold bg-white text-xs"
+              className="h-7 flex-1 min-w-0 px-1.5 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
             >
               <option value="all">{t('كل الحالات', 'All Statuses')}</option>
               {Object.entries(STATUS_META).map(([key, meta]) => (
@@ -261,7 +261,7 @@ export const CustomerRepOrdersView: React.FC = () => {
             <select
               value={requesterFilter}
               onChange={(e) => setRequesterFilter(e.target.value as any)}
-              className="h-8 shrink-0 px-2 rounded-md border border-slate-300 font-bold bg-white text-xs"
+              className="h-7 flex-1 min-w-0 px-1.5 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
             >
               <option value="all">{t('كل المصادر', 'All Sources')}</option>
               <option value="customer">{t('طلبات العملاء', 'Customer Orders')}</option>
@@ -276,12 +276,12 @@ export const CustomerRepOrdersView: React.FC = () => {
             sortValue: (o) => o.createdAt,
             exportValue: (o) => o.requestNumber,
             render: (ord) => (
-              <div className="font-mono font-bold text-slate-900">
-                <div>{ord.requestNumber}</div>
-                <div className="text-[10px] text-slate-400 tabular-nums">
+              <span className="font-mono font-bold text-slate-900 inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span>{ord.requestNumber}</span>
+                <span className="text-[10px] font-normal text-slate-400 tabular-nums">
                   {formatLocaleDate(ord.createdAt)}
-                </div>
-              </div>
+                </span>
+              </span>
             ),
           },
           {
@@ -290,14 +290,14 @@ export const CustomerRepOrdersView: React.FC = () => {
             sortValue: (o) => o.customerName,
             exportValue: (o) => o.customerName,
             render: (ord) => (
-              <div>
-                <p className="font-bold text-slate-900">{ord.customerName}</p>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="font-bold text-slate-900">{ord.customerName}</span>
                 {(ord.shopName || ord.customerPhone) && (
-                  <p className="text-[11px] text-slate-500">
-                    {[ord.shopName, ord.customerPhone].filter(Boolean).join(' · ')}
-                  </p>
+                  <span className="text-[10.5px] text-slate-500">
+                    · {[ord.shopName, ord.customerPhone].filter(Boolean).join(' · ')}
+                  </span>
                 )}
-              </div>
+              </span>
             ),
           },
           {
@@ -339,16 +339,14 @@ export const CustomerRepOrdersView: React.FC = () => {
             render: (ord) => {
               const total = getOrderTotal(ord);
               return (
-                <div className="font-mono font-black text-blue-950 tabular-nums">
-                  <div>
-                    {formatLocaleNumber(ord.invoiceTotal ?? total)} {t(settings.currency)}
-                  </div>
+                <span className="font-mono font-black text-blue-950 tabular-nums inline-flex items-center gap-1 whitespace-nowrap">
+                  <span>{formatLocaleNumber(ord.invoiceTotal ?? total)} {t(settings.currency)}</span>
                   {ord.invoiceNumber && (
-                    <div className="text-[10px] font-normal text-blue-700">
-                      {t('فاتورة:', 'Invoice:')} {ord.invoiceNumber}
-                    </div>
+                    <span className="text-[10px] font-normal text-blue-700">
+                      ({ord.invoiceNumber})
+                    </span>
                   )}
-                </div>
+                </span>
               );
             },
           },

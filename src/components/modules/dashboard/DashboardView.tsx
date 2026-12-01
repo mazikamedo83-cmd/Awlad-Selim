@@ -663,14 +663,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               sortValue: (cb) => cb.name,
               exportValue: (cb) => cb.name,
               render: (cb) => (
-                <div>
-                  <div className="font-bold text-slate-800 dark:text-[#F3F7FC]">{cb.name}</div>
-                  <div className="text-[10px] text-slate-500 dark:text-[#97AECE]">
-                    {cb.type === 'bank'
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="font-bold text-slate-800 dark:text-[#F3F7FC]">{cb.name}</span>
+                  <span className="text-[10px] text-slate-500 dark:text-[#97AECE]">
+                    · {cb.type === 'bank'
                       ? `${t('بنك:', 'Bank:')} ${cb.accountNumber || t('جاري', 'Current')}`
                       : t('خزينة نقدية', 'Cash Treasury')}
-                  </div>
-                </div>
+                  </span>
+                </span>
               ),
             },
             {

@@ -1076,13 +1076,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
   return (
     <div className="flex-1 flex flex-col min-h-0 text-slate-900 dark:text-[#EEF4FC] select-none sm:select-text" dir={dir}>
-      {/* Slim Top Mode + Quick Period Presets + Export Strip (Single Horizontal Row) */}
-      <div className="bg-[#EEF3FA] dark:bg-[#132544] border border-slate-300 dark:border-[#21375C] border-b-slate-300/80 rounded-t-md px-2 py-1 awlad-filter-row justify-between">
-        <div className="flex flex-nowrap items-center gap-1 shrink-0">
+      {/* Slim Top Mode + Quick Period Presets + Export Strip (Single Horizontal Row, No Offscreen Clipping) */}
+      <div className="bg-[#EEF3FA] dark:bg-[#132544] border border-slate-300 dark:border-[#21375C] border-b-slate-300/80 rounded-t-md px-1.5 py-1 awlad-filter-row justify-between">
+        <div className="flex flex-wrap md:flex-nowrap items-center gap-1 flex-1 min-w-0">
           <button
             type="button"
             onClick={() => setViewMode('unified_grid')}
-            className={`flex items-center gap-1 h-7 px-2.5 rounded-sm text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`flex items-center gap-1 h-7 px-2 rounded-sm text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               viewMode === 'unified_grid'
                 ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white'
                 : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border border-slate-300 dark:border-[#2A436E] hover:bg-slate-100 dark:hover:bg-[#1A3461]'
@@ -1095,7 +1095,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           <button
             type="button"
             onClick={() => setViewMode('item_lifecycle')}
-            className={`flex items-center gap-1 h-7 px-2.5 rounded-sm text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`flex items-center gap-1 h-7 px-2 rounded-sm text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               viewMode === 'item_lifecycle'
                 ? 'bg-[var(--awlad-navy-900)] dark:bg-[#173C7E] text-white'
                 : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border border-slate-300 dark:border-[#2A436E] hover:bg-slate-100 dark:hover:bg-[#1A3461]'
@@ -1105,10 +1105,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             <span>{t('تاريخ الصنف والأرباح والخسائر', 'Item History & Profit/Loss')}</span>
           </button>
 
-          <div className="h-4 w-px bg-slate-300 dark:bg-[#2A436E] mx-0.5 shrink-0" />
+          <div className="hidden md:block h-4 w-px bg-slate-300 dark:bg-[#2A436E] mx-0.5 shrink-0" />
 
           {/* Quick Period Presets */}
-          <div className="flex flex-nowrap items-center gap-1 text-[11px] shrink-0">
+          <div className="flex flex-wrap md:flex-nowrap items-center gap-1 text-[10.5px] min-w-0">
             {[
               { id: 'today', label: t('تقرير اليوم', "Today's Report") },
               { id: 'this_month', label: t('الشهر الحالي', 'This Month') },
@@ -1121,7 +1121,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 key={p.id}
                 type="button"
                 onClick={() => applyPeriodPreset(p.id as any)}
-                className={`h-7 px-2 rounded-sm font-bold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`h-7 px-1.5 rounded-sm font-bold border whitespace-nowrap transition-colors cursor-pointer ${
                   periodPreset === p.id
                     ? 'bg-[var(--awlad-navy-900)] dark:bg-[#1659C8] text-white border-[var(--awlad-navy-900)] dark:border-[#3B82F6]'
                     : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border-slate-300 dark:border-[#2A436E] hover:bg-[#DCE6F5] dark:hover:bg-[#1A3461]'
@@ -1139,7 +1139,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             value={exportScope}
             onChange={(e) => setExportScope(e.target.value as 'filtered' | 'all')}
             aria-label={t('نطاق التصدير', 'Export Scope')}
-            className="h-7 px-1.5 text-[11px] font-bold bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-sm text-slate-700 dark:text-[#EEF4FC] focus:border-[var(--awlad-royal-700)] focus:outline-none"
+            className="h-7 px-1.5 text-[10.5px] font-bold bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-sm text-slate-700 dark:text-[#EEF4FC] focus:border-[var(--awlad-royal-700)] focus:outline-none"
           >
             <option value="filtered">{t('تصدير المعروض المفلتر', 'Export Filtered View')}</option>
             <option value="all">{t('تصدير كامل التقرير', 'Export Full Report')}</option>
@@ -1150,7 +1150,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               <button
                 type="button"
                 onClick={handleOpenThermalOrA4Print}
-                className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--awlad-silver-600)] hover:bg-slate-700 text-white text-[11px] font-bold cursor-pointer"
+                className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--awlad-silver-600)] hover:bg-slate-700 text-white text-[10.5px] font-bold cursor-pointer"
                 title={t('طباعة A4 أو حراري 80/58 مم', 'Print A4 or Thermal 80/58mm')}
               >
                 <Printer className="w-3 h-3" />
@@ -1159,7 +1159,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               <button
                 type="button"
                 onClick={handleExportPdf}
-                className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] text-white text-[11px] font-bold cursor-pointer"
+                className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] text-white text-[10.5px] font-bold cursor-pointer"
               >
                 <FileText className="w-3 h-3" />
                 <span>PDF</span>
@@ -1170,7 +1170,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             <button
               type="button"
               onClick={handleExportExcel}
-              className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--awlad-navy-900)] hover:bg-[var(--awlad-navy-950)] text-white text-[11px] font-bold cursor-pointer"
+              className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--awlad-navy-900)] hover:bg-[var(--awlad-navy-950)] text-white text-[10.5px] font-bold cursor-pointer"
             >
               <FileSpreadsheet className="w-3 h-3" />
               <span>Excel</span>
@@ -1179,24 +1179,24 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         </div>
       </div>
 
-      {/* Unified Single-Row Horizontal Filters Strip (All filters in ONE level, zero wrapping) */}
+      {/* Unified Single-Row Horizontal Filters Strip (All visible filters fit proportionally on screen with zero horizontal scroll clipping) */}
       <form
         onSubmit={handleApplySearchSubmit}
         aria-label={t('فلاتر البحث والتصفية للتقارير', 'Report Search & Filter Controls')}
-        className="w-full bg-[#F8FAFC] dark:bg-[#0E1C36] border-x border-b border-slate-300 dark:border-[#21375C] px-2 py-1.5 text-xs"
+        className="w-full bg-[#F8FAFC] dark:bg-[#0E1C36] border-x border-b border-slate-300 dark:border-[#21375C] px-1.5 py-1 text-xs"
       >
-        <div className="awlad-filter-row pb-0.5" data-testid="reports-single-filter-row">
+        <div className="awlad-filter-row" data-testid="reports-single-filter-row">
           {/* بحث عام */}
-          <div className="relative w-[165px] shrink-0">
-            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-[#8CA3C7] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative flex-[1.2] min-w-[95px]">
+            <Search className="w-3 h-3 text-slate-400 dark:text-[#8CA3C7] absolute start-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="rpt-filter-search"
               type="text"
               aria-label={t('بحث عام', 'Global Search')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('بحث عام (اسم / مستند / ملاحظات)...', 'Search (name / document / notes)...')}
-              className="w-full h-8 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md ps-7 pe-2 text-xs text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 dark:placeholder:text-[#8CA3C7] focus:border-[var(--awlad-royal-700)] focus:outline-none"
+              placeholder={t('بحث عام...', 'Search...')}
+              className="w-full h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md ps-6 pe-1.5 text-[11px] text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 dark:placeholder:text-[#8CA3C7] focus:border-[var(--awlad-royal-700)] focus:outline-none"
             />
           </div>
 
@@ -1204,26 +1204,26 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           <button
             type="submit"
             disabled={isLoading}
-            className="h-8 px-2.5 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] disabled:opacity-60 text-white font-extrabold text-xs flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            className="h-7 px-2 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] disabled:opacity-60 text-white font-extrabold text-[11px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
-            <Search className="w-3.5 h-3.5 shrink-0" />
+            <Search className="w-3 h-3 shrink-0" />
             <span>{t('بحث', 'Search')}</span>
           </button>
 
           <button
             type="button"
             onClick={handleResetFilters}
-            className="h-8 px-2 rounded-md bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-700 dark:hover:text-rose-300 hover:border-rose-300 text-slate-700 dark:text-[#DCE6F5] font-bold text-xs flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            className="h-7 px-1.5 rounded-md bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-700 dark:hover:text-rose-300 hover:border-rose-300 text-slate-700 dark:text-[#DCE6F5] font-bold text-[11px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             title={t('إعادة ضبط الفلاتر (الافتراضي: فواتير بيع)', 'Reset Filters (Default: Sales Invoices)')}
           >
-            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-            <span>{t('إعادة ضبط', 'Reset')}</span>
+            <RotateCcw className="w-3 h-3 shrink-0" />
+            <span className="hidden xl:inline">{t('إعادة ضبط', 'Reset')}</span>
           </button>
 
-          {/* من تاريخ (صف واحد موحد الارتفاع h-8) */}
-          <div className="h-8 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
-            <Calendar className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF] shrink-0" />
-            <span className="text-[10.5px] font-bold text-slate-500 dark:text-[#8CA3C7] whitespace-nowrap">{t('من', 'From')}</span>
+          {/* من تاريخ */}
+          <div className="h-7 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
+            <Calendar className="w-3 h-3 text-[var(--awlad-royal-700)] dark:text-[#85B8FF] shrink-0" />
+            <span className="text-[10px] font-bold text-slate-500 dark:text-[#8CA3C7] whitespace-nowrap">{t('من', 'From')}</span>
             <button
               type="button"
               onClick={() => {
@@ -1231,7 +1231,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 setPage(1);
                 setDateFrom((prev) => addDaysYmd(prev || todayYmd(), -1));
               }}
-              className="h-6 w-5 shrink-0 bg-slate-100 dark:bg-[#132544] rounded hover:bg-[#EEF3FA] dark:hover:bg-[#1A3461] text-slate-700 dark:text-[#DCE6F5] font-bold leading-none cursor-pointer"
+              className="h-5 w-4 shrink-0 bg-slate-100 dark:bg-[#132544] rounded hover:bg-[#EEF3FA] dark:hover:bg-[#1A3461] text-slate-700 dark:text-[#DCE6F5] font-bold leading-none cursor-pointer"
               title={t('يوم سابق', 'Previous Day')}
               aria-label={t('يوم سابق', 'Previous Day')}
             >
@@ -1247,7 +1247,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 setPage(1);
                 setDateFrom(e.target.value);
               }}
-              className="h-6 w-[112px] bg-transparent border-0 px-0.5 text-[11px] font-mono tabular-nums text-slate-800 dark:text-[#EEF4FC] focus:outline-none"
+              className="h-5 w-[98px] bg-transparent border-0 px-0 text-[10.5px] font-mono tabular-nums text-slate-800 dark:text-[#EEF4FC] focus:outline-none"
             />
             <button
               type="button"
@@ -1256,7 +1256,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 setPage(1);
                 setDateFrom((prev) => addDaysYmd(prev || todayYmd(), 1));
               }}
-              className="h-6 w-5 shrink-0 bg-slate-100 dark:bg-[#132544] rounded hover:bg-[#EEF3FA] dark:hover:bg-[#1A3461] text-slate-700 dark:text-[#DCE6F5] font-bold leading-none cursor-pointer"
+              className="h-5 w-4 shrink-0 bg-slate-100 dark:bg-[#132544] rounded hover:bg-[#EEF3FA] dark:hover:bg-[#1A3461] text-slate-700 dark:text-[#DCE6F5] font-bold leading-none cursor-pointer"
               title={t('يوم تالٍ', 'Next Day')}
               aria-label={t('يوم تالٍ', 'Next Day')}
             >
@@ -1264,9 +1264,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             </button>
           </div>
 
-          {/* إلى تاريخ (صف واحد موحد الارتفاع h-8) */}
-          <div className="h-8 flex items-center gap-1 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 shrink-0">
-            <label htmlFor="rpt-filter-use-date-to" className="flex items-center gap-1 text-[10.5px] font-bold text-slate-600 dark:text-[#A9BCD9] cursor-pointer whitespace-nowrap">
+          {/* إلى تاريخ */}
+          <div className="h-7 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
+            <label htmlFor="rpt-filter-use-date-to" className="flex items-center gap-0.5 text-[10px] font-bold text-slate-600 dark:text-[#A9BCD9] cursor-pointer whitespace-nowrap">
               <input
                 id="rpt-filter-use-date-to"
                 type="checkbox"
@@ -1276,7 +1276,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                   setPage(1);
                   setUseDateTo(e.target.checked);
                 }}
-                className="accent-[var(--awlad-royal-700)] w-3.5 h-3.5 shrink-0"
+                className="accent-[var(--awlad-royal-700)] w-3 h-3 shrink-0"
               />
               <span>{t('إلى', 'To')}</span>
             </label>
@@ -1291,7 +1291,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 setDateTo(e.target.value);
               }}
               aria-label={t('إلى تاريخ', 'To Date')}
-              className="h-6 w-[112px] bg-transparent border-0 px-0.5 text-[11px] font-mono tabular-nums text-slate-800 dark:text-[#EEF4FC] disabled:opacity-45 focus:outline-none"
+              className="h-5 w-[98px] bg-transparent border-0 px-0 text-[10.5px] font-mono tabular-nums text-slate-800 dark:text-[#EEF4FC] disabled:opacity-45 focus:outline-none"
             />
           </div>
 
@@ -1305,7 +1305,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               setPage(1);
               setViewMode('unified_grid');
             }}
-            className="h-8 w-[145px] shrink-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-extrabold text-[var(--awlad-navy-950)] dark:text-[#EEF4FC] focus:border-[var(--awlad-royal-700)] focus:outline-none"
+            className="h-7 flex-[1.1] min-w-[92px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-extrabold text-[var(--awlad-navy-950)] dark:text-[#EEF4FC] focus:border-[var(--awlad-royal-700)] focus:outline-none"
           >
             {REPORT_TYPE_OPTIONS.map((opt) => (
               <option key={opt.key} value={opt.key}>
@@ -1315,7 +1315,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           </select>
 
           {/* الفرع */}
-          <div className="w-[125px] shrink-0">
+          <div className="flex-1 min-w-0">
             <SearchableFilterSelect
               id="rpt-filter-branch"
               inlinePrefix={t('الفرع', 'Branch')}
@@ -1327,12 +1327,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               options={branchOptions}
               allOptionLabel={t('كل الفروع', 'All Branches')}
               allowClear
+              buttonClassName="h-7 text-[11px]"
             />
           </div>
 
           {/* العميل / المورد */}
           {filterVisibility.showParty && (
-            <div className="w-[155px] shrink-0">
+            <div className="flex-[1.15] min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-party"
                 inlinePrefix={filterVisibility.showSupplier ? t('الطرف', 'Party') : t('العميل', 'Customer')}
@@ -1346,13 +1347,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 searchPlaceholder={t('ابحث باسم العميل أو المورد أو الهاتف...', 'Search by customer, supplier, or phone...')}
                 allowClear
                 minPanelWidth={280}
+                buttonClassName="h-7 text-[11px]"
               />
             </div>
           )}
 
           {/* نوع الحركة */}
           {filterVisibility.showMovementType && (
-            <div className="w-[130px] shrink-0">
+            <div className="flex-1 min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-movement-type"
                 inlinePrefix={t('الحركة', 'Movement')}
@@ -1364,12 +1366,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 options={movementTypeOptions}
                 allOptionLabel={t('كل الحركات', 'All Movements')}
                 allowClear
+                buttonClassName="h-7 text-[11px]"
               />
             </div>
           )}
 
           {filterVisibility.showWarehouse && (
-            <div className="w-[130px] shrink-0">
+            <div className="flex-1 min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-warehouse"
                 inlinePrefix={t('المخزن', 'Warehouse')}
@@ -1381,12 +1384,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 options={warehouseOptions}
                 allOptionLabel={t('كل المخازن', 'All Warehouses')}
                 allowClear
+                buttonClassName="h-7 text-[11px]"
               />
             </div>
           )}
 
           {filterVisibility.showCashbox && (
-            <div className="w-[130px] shrink-0">
+            <div className="flex-1 min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-cashbox"
                 inlinePrefix={t('الخزنة', 'Cashbox')}
@@ -1398,12 +1402,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 options={cashboxOptions}
                 allOptionLabel={t('كل الخزائن', 'All Cashboxes')}
                 allowClear
+                buttonClassName="h-7 text-[11px]"
               />
             </div>
           )}
 
           {filterVisibility.showRepresentative && (
-            <div className="w-[130px] shrink-0">
+            <div className="flex-1 min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-rep"
                 inlinePrefix={t('المندوب', 'Rep')}
@@ -1415,12 +1420,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 options={representativeOptions}
                 allOptionLabel={t('كل المندوبين', 'All Representatives')}
                 allowClear
+                buttonClassName="h-7 text-[11px]"
               />
             </div>
           )}
 
           {filterVisibility.showEmployee && (
-            <div className="w-[130px] shrink-0">
+            <div className="flex-1 min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-employee"
                 inlinePrefix={t('الموظف', 'Employee')}
@@ -1433,12 +1439,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 allOptionLabel={t('كل الموظفين', 'All Employees')}
                 searchPlaceholder={t('بحث في الموظفين...', 'Search employees...')}
                 allowClear
+                buttonClassName="h-7 text-[11px]"
               />
             </div>
           )}
 
           {filterVisibility.showUser && (
-            <div className="w-[135px] shrink-0">
+            <div className="flex-1 min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-user"
                 inlinePrefix={t('المستخدم', 'User')}
@@ -1451,13 +1458,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 allOptionLabel={t('كل المستخدمين', 'All Users')}
                 searchPlaceholder={t('بحث في حسابات المستخدمين...', 'Search user accounts...')}
                 allowClear
+                buttonClassName="h-7 text-[11px]"
               />
             </div>
           )}
 
           {filterVisibility.showProductFilters && (
             <>
-              <div className="w-[140px] shrink-0">
+              <div className="flex-1 min-w-0">
                 <SearchableFilterSelect
                   id="rpt-filter-product"
                   inlinePrefix={t('الصنف', 'Product')}
@@ -1471,6 +1479,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                   searchPlaceholder={t('ابحث بالاسم أو الكود أو الباركود...', 'Search by name, code, or barcode...')}
                   allowClear
                   minPanelWidth={290}
+                  buttonClassName="h-7 text-[11px]"
                 />
               </div>
 
@@ -1478,7 +1487,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 <button
                   type="button"
                   onClick={() => setViewMode('item_lifecycle')}
-                  className="h-8 px-2 rounded-md border border-[#DCE6F5] bg-[#EEF3FA] text-[11px] font-bold text-[var(--awlad-royal-700)] hover:bg-[#DCE6F5] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="h-7 px-1.5 rounded-md border border-[#DCE6F5] bg-[#EEF3FA] text-[10.5px] font-bold text-[var(--awlad-royal-700)] hover:bg-[#DCE6F5] whitespace-nowrap shrink-0 cursor-pointer"
                   title={t('عرض تاريخ وربح الصنف', 'View Item History & Profit')}
                 >
                   {t('تاريخ الصنف', 'Item History')}
@@ -1491,8 +1500,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 aria-label={t('اسم الصنف', 'Product Name')}
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
-                placeholder={t('اسم الصنف...', 'Product name...')}
-                className="w-[110px] shrink-0 h-8 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
+                placeholder={t('اسم الصنف...', 'Item...')}
+                className="flex-[0.85] min-w-[60px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
               />
 
               <input
@@ -1502,10 +1511,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 value={barcode}
                 onChange={(e) => setBarcode(e.target.value)}
                 placeholder={t('الباركود...', 'Barcode...')}
-                className="w-[100px] shrink-0 h-8 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
+                className="flex-[0.75] min-w-[55px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
               />
 
-              <div className="w-[125px] shrink-0">
+              <div className="flex-1 min-w-0">
                 <SearchableFilterSelect
                   id="rpt-filter-class1"
                   inlinePrefix={t('تصنيف 1', 'Class 1')}
@@ -1518,10 +1527,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                   allOptionLabel={t('كل تصنيف 1', 'All Class 1')}
                   allOptionValue="all"
                   allowClear
+                  buttonClassName="h-7 text-[11px]"
                 />
               </div>
 
-              <div className="w-[125px] shrink-0">
+              <div className="flex-1 min-w-0">
                 <SearchableFilterSelect
                   id="rpt-filter-class2"
                   inlinePrefix={t('تصنيف 2', 'Class 2')}
@@ -1534,6 +1544,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                   allOptionLabel={t('كل تصنيف 2', 'All Class 2')}
                   allOptionValue="all"
                   allowClear
+                  buttonClassName="h-7 text-[11px]"
                 />
               </div>
             </>
@@ -1546,8 +1557,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               aria-label={t('رقم الفاتورة', 'Invoice No.')}
               value={invoiceNumber}
               onChange={(e) => setInvoiceNumber(e.target.value)}
-              placeholder={t('رقم الفاتورة...', 'Invoice No...')}
-              className="w-[100px] shrink-0 h-8 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
+              placeholder={t('رقم الفاتورة...', 'Inv #...')}
+              className="flex-[0.8] min-w-[58px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
             />
           )}
 
@@ -1558,8 +1569,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               aria-label={t('كود السجل', 'Record ID')}
               value={recordId}
               onChange={(e) => setRecordId(e.target.value)}
-              placeholder={t('كود السجل...', 'Record ID...')}
-              className="w-[95px] shrink-0 h-8 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
+              placeholder={t('كود السجل...', 'ID...')}
+              className="flex-[0.75] min-w-[52px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
             />
           )}
         </div>
@@ -1588,13 +1599,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       ) : (
         <div className="flex-1 flex flex-col min-h-[260px] bg-white dark:bg-[#0E1C36] border border-t-0 border-slate-300 dark:border-[#21375C] rounded-b-lg overflow-hidden">
           {/* Unified Logo Navy Header Strip: عرض + in-table search */}
-          <div className="bg-[var(--awlad-navy-900)] text-white px-2.5 py-1 flex flex-nowrap items-center justify-between gap-2 text-xs font-extrabold overflow-x-auto">
-            <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
-              <span>{t('عرض', 'View')} — {t(activeReportOption.label, REPORT_TYPE_EN_LABELS[activeReportOption.key] || activeReportOption.label)}</span>
-              <span className="bg-white/15 px-1.5 py-0.5 rounded font-mono text-[11px] tabular-nums">
+          <div className="bg-[var(--awlad-navy-900)] text-white px-2.5 py-1 flex flex-nowrap items-center justify-between gap-2 text-xs font-extrabold">
+            <div className="flex items-center gap-2 min-w-0 whitespace-nowrap">
+              <span className="truncate">{t('عرض', 'View')} — {t(activeReportOption.label, REPORT_TYPE_EN_LABELS[activeReportOption.key] || activeReportOption.label)}</span>
+              <span className="bg-white/15 px-1.5 py-0.5 rounded font-mono text-[11px] tabular-nums shrink-0">
                 {formatLocaleNumber(processedSections.reduce((s, sec) => s + sec.rows.length, 0))} {t('حركة', 'entries')}
               </span>
-              {isLoading && <span className="text-[11px] opacity-90">{t('جاري التحديث...', 'Updating...')}</span>}
+              {isLoading && <span className="text-[11px] opacity-90 shrink-0">{t('جاري التحديث...', 'Updating...')}</span>}
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <input
@@ -1602,27 +1613,27 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 value={inlineTableSearch}
                 onChange={(e) => setInlineTableSearch(e.target.value)}
                 placeholder={t('تصفية سريعة داخل الجدول...', 'Quick filter in table...')}
-                className="h-7 px-2 rounded-md bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] placeholder-slate-400 dark:placeholder-[#849BBF] border border-transparent dark:border-[#2A436E] text-[11px] font-normal w-40 sm:w-48 shrink-0 focus:outline-none"
+                className="h-7 px-2 rounded-md bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] placeholder-slate-400 dark:placeholder-[#849BBF] border border-transparent dark:border-[#2A436E] text-[11px] font-normal w-36 sm:w-44 shrink-0 focus:outline-none"
               />
             </div>
           </div>
 
-          {/* Scrollable 19-Column Table Container (flex-1 eliminates artificial height cap / dead void) */}
-          <div className="flex-1 overflow-auto bg-white dark:bg-[#0E1C36]">
-            <table className="w-full border-collapse text-[11.5px] min-w-[1680px]">
+          {/* Scrollable Compact Single-Row Table Container (vertical scroll with sticky column headers; zero artificial 1680px horizontal blowup) */}
+          <div className="flex-1 overflow-y-auto overflow-x-auto bg-white dark:bg-[#0E1C36]">
+            <table className="w-full border-collapse text-[10.5px] awlad-tabular awlad-single-row-table">
               <thead className="sticky top-0 z-20 bg-[var(--awlad-navy-950)] text-white border-b border-[var(--awlad-blue-800)]">
                 <tr>
                   {visibleColumns.map((col, idx) => (
                     <th
                       key={col.key}
                       onClick={() => handleSort(col.key)}
-                      className={`px-2 py-1.5 border-e border-[var(--awlad-blue-800)] font-extrabold whitespace-nowrap cursor-pointer hover:bg-[var(--awlad-navy-900)] transition-colors ${
+                      className={`px-1.5 py-1 border-e border-[var(--awlad-blue-800)] font-extrabold whitespace-nowrap cursor-pointer hover:bg-[var(--awlad-navy-900)] transition-colors ${
                         col.align === 'center' ? 'text-center' : 'text-start'
                       } ${idx === 0 ? `sticky ${isRtl ? 'right-0' : 'left-0'} z-30 bg-[var(--awlad-navy-950)]` : ''}`}
                     >
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex items-center gap-0.5">
                         <span>{t(col.label, col.labelEn)}</span>
-                        <ArrowUpDown className={`w-3 h-3 ${sortCol === col.key ? 'text-blue-200' : 'text-blue-200/70'}`} />
+                        <ArrowUpDown className={`w-2.5 h-2.5 ${sortCol === col.key ? 'text-blue-200' : 'text-blue-200/70'}`} />
                       </span>
                     </th>
                   ))}
@@ -1704,34 +1715,34 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               className={`${rowBg} border-b border-slate-200 dark:border-[#21375C] transition-colors cursor-pointer`}
                             >
                               {/* 1. العملية (مثبت أفقياً على الشاشات الصغيرة) */}
-                              <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 ${stickyCellBg} px-2 py-1.5 border-e border-slate-200 dark:border-[#21375C] font-bold text-slate-900 dark:text-[#EEF4FC] whitespace-nowrap`}>
+                              <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 ${stickyCellBg} px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] font-bold text-slate-900 dark:text-[#EEF4FC] whitespace-nowrap`}>
                                 <span className="inline-flex items-center gap-1">
                                   <Receipt className="w-3 h-3 text-[var(--awlad-silver-600)] shrink-0" />
                                   <span>{t(r.operationLabel)}</span>
                                 </span>
                               </td>
                               {/* 2. الكمية */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 dark:border-[#21375C] text-center font-mono font-bold whitespace-nowrap">
+                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] text-center font-mono font-bold whitespace-nowrap">
                                 {fmtNum(r.quantity)}
                               </td>
                               {/* 3. الوحدة */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 dark:border-[#21375C] text-center whitespace-nowrap">
+                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] text-center whitespace-nowrap">
                                 {r.unit ? t(r.unit) : ''}
                               </td>
                               {/* 4. التاريخ الفعلي */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 dark:border-[#21375C] text-center font-mono text-[11px] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">
+                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] text-center font-mono text-[10.5px] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">
                                 {r.actualDateTime}
                               </td>
                               {/* 5. السعر / اجمالى */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 text-center font-mono whitespace-nowrap">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">
                                 {fmtMoney(r.priceOrTotal)}
                               </td>
                               {/* 6. القيمة / مدفوع */}
-                              <td className={`px-2 py-1.5 border-e border-slate-200 text-center font-mono whitespace-nowrap ${valueCellHighlight}`}>
+                              <td className={`px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap ${valueCellHighlight}`}>
                                 {fmtMoney(r.valueOrPaid)}
                               </td>
                               {/* 7. الحركة / آجل */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 whitespace-nowrap text-slate-700">
+                              <td className="px-1.5 py-1 border-e border-slate-200 whitespace-nowrap text-slate-700">
                                 {typeof r.movementOrRemaining === 'number'
                                   ? fmtMoney(r.movementOrRemaining)
                                   : typeof r.movementOrRemaining === 'string'
@@ -1739,21 +1750,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                   : r.movementOrRemaining}
                               </td>
                               {/* 8. الموظف */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 text-center whitespace-nowrap">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
                                 {r.employeeName || '-'}
                               </td>
                               {/* 9. المستخدم */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 text-center whitespace-nowrap">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
                                 {r.userName || '-'}
                               </td>
                               {/* 10. اليومية */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 text-center font-mono whitespace-nowrap">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">
                                 {r.businessDate}
                               </td>
                               {/* 11. الربح (لون دلالي للقيمة الموجبة/السايبة) */}
                               {!isRepRole && (
                                 <td
-                                  className={`px-2 py-1.5 border-e border-slate-200 text-center font-mono font-bold whitespace-nowrap ${
+                                  className={`px-1.5 py-1 border-e border-slate-200 text-center font-mono font-bold whitespace-nowrap ${
                                     r.profit > 0
                                       ? 'text-emerald-700'
                                       : r.profit < 0
@@ -1765,46 +1776,46 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                 </td>
                               )}
                               {/* 12. الباركود */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 text-center font-mono whitespace-nowrap text-slate-600">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap text-slate-600">
                                 {r.barcode || '-'}
                               </td>
                               {/* 13. تصنيف 1 */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 text-center whitespace-nowrap text-slate-600">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap text-slate-600">
                                 {r.class1 || '-'}
                               </td>
                               {/* 14. تصنيف 2 */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 text-center whitespace-nowrap text-slate-600">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap text-slate-600">
                                 {r.class2 || '-'}
                               </td>
                               {/* 15. ID */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 text-center font-mono whitespace-nowrap text-slate-600">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap text-slate-600">
                                 {r.displayId}
                               </td>
                               {/* 16. رقم الفاتورة */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 text-center font-mono font-bold text-[var(--awlad-royal-700)] whitespace-nowrap">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono font-bold text-[var(--awlad-royal-700)] whitespace-nowrap">
                                 {r.invoiceNumber || '-'}
                               </td>
                               {/* 17. الفرع */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 text-center whitespace-nowrap">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
                                 {r.branchName ? t(r.branchName) : '-'}
                               </td>
                               {/* 18. الخزنة */}
                               {!isRepRole && (
-                                <td className="px-2 py-1.5 border-e border-slate-200 text-center whitespace-nowrap">
+                                <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
                                   {r.cashboxName ? t(r.cashboxName) : '-'}
                                 </td>
                               )}
                               {/* 19. ملاحظات */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 whitespace-nowrap text-slate-600">
+                              <td className="px-1.5 py-1 border-e border-slate-200 whitespace-nowrap text-slate-600">
                                 {r.notes ? t(r.notes) : ''}
                               </td>
                               {/* 20. الخصم */}
-                              <td className="px-2 py-1.5 border-e border-slate-200 text-center font-mono whitespace-nowrap text-amber-800">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap text-amber-800">
                                 {r.discount ? fmtMoney(r.discount) : '0'}
                               </td>
                               {/* 21. نسبة الربح */}
                               {!isRepRole && (
-                                <td className="px-2 py-1.5 text-center font-mono whitespace-nowrap font-bold text-slate-700">
+                                <td className="px-1.5 py-1 text-center font-mono whitespace-nowrap font-bold text-slate-700">
                                   {r.profitPercent !== 0 ? `(${r.profitPercent}%)` : '(0%)'}
                                 </td>
                               )}
@@ -1815,31 +1826,31 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
                       {/* Section Total Row (الإجمالي) */}
                       <tr className="bg-[#EEF3FA] dark:bg-[#132544] border-y-2 border-slate-300 dark:border-[#2A436E] font-black text-[var(--awlad-navy-950)] dark:text-[#EEF4FC]">
-                        <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 bg-[#EEF3FA] dark:bg-[#132544] px-2 py-1.5 border-e border-slate-300 dark:border-[#2A436E]`}>
+                        <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 bg-[#EEF3FA] dark:bg-[#132544] px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]`}>
                           {t('الإجمالي', 'Total')} ({formatLocaleNumber(section.totals.count)})
                         </td>
-                        <td className="px-2 py-1.5 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">{fmtNum(section.totals.quantity)}</td>
-                        <td className="px-2 py-1.5 border-e border-slate-300 dark:border-[#2A436E]" />
-                        <td className="px-2 py-1.5 border-e border-slate-300 dark:border-[#2A436E]" />
-                        <td className="px-2 py-1.5 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">
+                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">{fmtNum(section.totals.quantity)}</td>
+                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
+                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
+                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">
                           {section.totals.priceOrTotal !== null ? fmtMoney(section.totals.priceOrTotal) : ''}
                         </td>
-                        <td className="px-2 py-1.5 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono bg-[#DCE6F5] dark:bg-[#1A3461] text-[var(--awlad-navy-950)] dark:text-[#EEF4FC]">
+                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono bg-[#DCE6F5] dark:bg-[#1A3461] text-[var(--awlad-navy-950)] dark:text-[#EEF4FC]">
                           {fmtMoney(section.totals.valueOrPaid)}
                         </td>
-                        <td className="px-2 py-1.5 border-e border-slate-300 text-center font-mono">
+                        <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">
                           {section.totals.remaining !== null ? fmtMoney(section.totals.remaining) : ''}
                         </td>
-                        <td colSpan={3} className="px-2 py-1.5 border-e border-slate-300" />
+                        <td colSpan={3} className="px-1.5 py-1 border-e border-slate-300" />
                         {!isRepRole && (
-                          <td className={`px-2 py-1.5 border-e border-slate-300 text-center font-mono ${section.totals.profit >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
+                          <td className={`px-1.5 py-1 border-e border-slate-300 text-center font-mono ${section.totals.profit >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
                             {fmtMoney(section.totals.profit)}
                           </td>
                         )}
-                        <td colSpan={isRepRole ? 7 : 8} className="px-2 py-1.5 border-e border-slate-300" />
-                        <td className="px-2 py-1.5 border-e border-slate-300 text-center font-mono">{fmtMoney(section.totals.discount)}</td>
+                        <td colSpan={isRepRole ? 7 : 8} className="px-1.5 py-1 border-e border-slate-300" />
+                        <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">{fmtMoney(section.totals.discount)}</td>
                         {!isRepRole && (
-                          <td className="px-2 py-1.5 text-center font-mono">({section.totals.profitPercent}%)</td>
+                          <td className="px-1.5 py-1 text-center font-mono">({section.totals.profitPercent}%)</td>
                         )}
                       </tr>
                     </React.Fragment>

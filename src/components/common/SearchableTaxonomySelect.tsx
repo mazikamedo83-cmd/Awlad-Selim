@@ -28,6 +28,8 @@ interface SearchableTaxonomySelectProps {
   disabled?: boolean;
   compact?: boolean;
   triggerClassName?: string;
+  triggerRef?: React.RefObject<HTMLButtonElement | null>;
+  onAfterSelect?: (next: { id?: string; name: string }) => void;
 }
 
 export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> = ({
@@ -48,9 +50,12 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
   disabled = false,
   compact = false,
   triggerClassName = '',
+  triggerRef: externalTriggerRef,
+  onAfterSelect,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [highlightedIdx, setHighlightedIdx] = useState(0);
   const [coords, setCoords] = useState({ top: 0, left: 0, width: 260, maxHeight: 320 });
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -60,6 +65,8 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
   const [actionError, setActionError] = useState('');
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const internalTriggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = externalTriggerRef || internalTriggerRef;
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -151,12 +158,32 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
       setEditingId(null);
       setEditingName('');
       setActionError('');
+      setHighlightedIdx(0);
+    } else {
+      const selIdx = filteredItems.findIndex((it) => (valueId && it.id === valueId) || (valueText && normalizeArabicSearchText(it.name) === normalizeArabicSearchText(valueText)));
+      setHighlightedIdx(selIdx >= 0 ? selIdx : 0);
     }
   }, [isOpen]);
 
+  useEffect(() => {
+    setHighlightedIdx(0);
+  }, [search]);
+
+  useEffect(() => {
+    if (!isOpen || !dropdownRef.current) return;
+    const itemEl = dropdownRef.current.querySelector<HTMLElement>(`[data-tax-idx="${highlightedIdx}"]`);
+    if (itemEl) {
+      itemEl.scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlightedIdx, isOpen]);
+
   const handleSelectItem = (item: TaxonomyOptionItem) => {
-    onChange({ id: item.id, name: item.name });
+    const next = { id: item.id, name: item.name };
+    onChange(next);
     setIsOpen(false);
+    if (onAfterSelect) {
+      window.setTimeout(() => onAfterSelect(next), 20);
+    }
   };
 
   const handleCreateSubmit = async (candidateRaw?: string) => {
@@ -223,8 +250,21 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
         </label>
       )}
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
+        onKeyDown={(e) => {
+          if (disabled) return;
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsOpen(true);
+          } else if (e.key === 'Enter' && !isOpen) {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsOpen(true);
+          }
+        }}
         onClick={() => !disabled && setIsOpen((v) => !v)}
         className={`w-full flex items-center justify-between gap-2 text-right border border-gray-300 rounded-lg bg-white text-gray-900 transition-colors ${
           compact ? 'px-2.5 py-1.5 text-xs min-h-[32px]' : 'px-3 py-2 text-sm min-h-[38px]'
@@ -248,6 +288,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
         ReactDOM.createPortal(
           <div
             ref={dropdownRef}
+            data-escape-layer="true"
             dir="rtl"
             style={{
               position: 'fixed',
@@ -270,14 +311,37 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                   onChange={(e) => setSearch(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
                       setIsOpen(false);
+                      triggerRef.current?.focus();
+                    } else if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      if (filteredItems.length > 0) {
+                        setHighlightedIdx((prev) => (prev + 1) % filteredItems.length);
+                      }
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      if (filteredItems.length > 0) {
+                        setHighlightedIdx((prev) => (prev - 1 + filteredItems.length) % filteredItems.length);
+                      }
                     } else if (e.key === 'Enter') {
                       e.preventDefault();
-                      if (filteredItems.length === 1 && !editingId && !isCreating) {
-                        handleSelectItem(filteredItems[0]);
-                      } else if (trimmedSearch && !exactMatchExists && allowManualText && !onCreate) {
-                        onChange({ id: undefined, name: trimmedSearch });
-                        setIsOpen(false);
+                      e.stopPropagation();
+                      if (!editingId && !isCreating) {
+                        const target = filteredItems[Math.min(highlightedIdx, Math.max(0, filteredItems.length - 1))];
+                        if (target) {
+                          handleSelectItem(target);
+                          return;
+                        }
+                        if (trimmedSearch && !exactMatchExists && allowManualText && !onCreate) {
+                          const next = { id: undefined, name: trimmedSearch };
+                          onChange(next);
+                          setIsOpen(false);
+                          if (onAfterSelect) {
+                            window.setTimeout(() => onAfterSelect(next), 20);
+                          }
+                        }
                       }
                     }
                   }}
@@ -356,10 +420,11 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                   {items.length === 0 ? 'لا توجد عناصر مسجلة بعد' : 'لا توجد نتائج مطابقة'}
                 </div>
               ) : (
-                filteredItems.map((item) => {
+                filteredItems.map((item, idx) => {
                   const isSelected =
                     (valueId && item.id === valueId) ||
                     (!valueId && valueText.trim() && normalizeArabicSearchText(item.name) === normalizeArabicSearchText(valueText));
+                  const isHighlighted = idx === highlightedIdx;
 
                   if (editingId === item.id) {
                     return (
@@ -374,6 +439,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                               e.preventDefault();
                               void handleRenameSubmit();
                             } else if (e.key === 'Escape') {
+                              e.stopPropagation();
                               setEditingId(null);
                             }
                           }}
@@ -401,8 +467,14 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                   return (
                     <div
                       key={item.id}
+                      data-tax-idx={idx}
+                      onMouseEnter={() => setHighlightedIdx(idx)}
                       className={`flex items-center justify-between gap-1.5 px-2.5 py-1.5 text-xs transition-colors ${
-                        isSelected ? 'bg-blue-50 text-[#003589] font-semibold' : 'text-gray-800 hover:bg-gray-50'
+                        isSelected
+                          ? 'bg-blue-50 text-[#003589] font-semibold'
+                          : isHighlighted
+                          ? 'bg-slate-100 text-slate-900 font-medium'
+                          : 'text-gray-800 hover:bg-gray-50'
                       }`}
                     >
                       <button

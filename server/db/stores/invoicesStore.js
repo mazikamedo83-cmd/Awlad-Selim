@@ -35,6 +35,8 @@ import {
   findProductDuplicateMatchInList,
   resolveProductUnitPgTx,
   resolveProductUnitJsonTx,
+  syncCustomerPriceHistoryCachePgTx,
+  syncCustomerPriceHistoryCacheJsonTx,
 } from './catalogStore.js';
 import {
   resolveActorIdentityPgTx,
@@ -1131,6 +1133,9 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
 
   if (status === 'confirmed') {
     await applyConfirmedEffectsPgTx(client, invoiceObj, actor);
+    if (type === 'sales' && invoiceObj.customerId) {
+      await syncCustomerPriceHistoryCachePgTx(client, invoiceObj.customerId, now);
+    }
   }
 
   return invoiceObj;
@@ -1308,6 +1313,9 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
   }
 
   db.invoices.unshift(newInvoice);
+  if (status === 'confirmed' && type === 'sales' && newInvoice.customerId) {
+    syncCustomerPriceHistoryCacheJsonTx(db, newInvoice.customerId);
+  }
   return newInvoice;
 }
 
@@ -2356,6 +2364,9 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
           [nextReviewStatus, now, invoiceId, overrideCashboxId || null]
         );
       }
+      if (inv.type === 'sales' && inv.customerId) {
+        await syncCustomerPriceHistoryCachePgTx(client, inv.customerId, now);
+      }
       if (inv.linkedCustomerOrderId && Number(inv.appliedAdvanceAmount || 0) > 0) {
         await client.query(
           `UPDATE order_advance_payments SET status = 'applied', applied_invoice_id = $1 WHERE order_id = $2 AND status = 'active'`,
@@ -2445,6 +2456,9 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
         inv.reviewStatus = 'needs_review';
       }
       inv.updatedAt = now;
+      if (inv.type === 'sales' && inv.customerId) {
+        syncCustomerPriceHistoryCacheJsonTx(db, inv.customerId);
+      }
       if (inv.linkedCustomerOrderId && Number(inv.appliedAdvanceAmount || 0) > 0) {
         for (const adv of db.orderAdvancePayments || []) {
           if (adv.orderId === inv.linkedCustomerOrderId && adv.status === 'active') {
@@ -2714,6 +2728,9 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
         );
       }
 
+      if (inv.customerId && inv.status === 'confirmed') {
+        await syncCustomerPriceHistoryCachePgTx(client, inv.customerId, now);
+      }
       const updatedInv = await fetchFullInvoicePg(client, invoiceId);
       return { updatedInv, beforeSnapshot, afterSnapshot };
     });
@@ -2941,6 +2958,9 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
     inv.version = Number(inv.version || 1) + 1;
     inv.updatedAt = now;
     inv.notes = afterSnapshot.notes;
+    if (inv.customerId && inv.status === 'confirmed') {
+      syncCustomerPriceHistoryCacheJsonTx(db, inv.customerId);
+    }
     return { updatedInv: inv, beforeSnapshot, afterSnapshot };
   });
 
@@ -4077,6 +4097,9 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
         `UPDATE invoices SET status = 'cancelled', notes = $1, cancelled_by = $2, cancelled_at = $3, cancel_reason = $4, version = COALESCE(version, 1) + 1, updated_at = $3 WHERE id = $5`,
         [nextNotes, actor.fullName, now, cleanReason, invoiceId]
       );
+      if (cur.type === 'sales' && cur.customerId) {
+        await syncCustomerPriceHistoryCachePgTx(client, cur.customerId, now);
+      }
       const updatedInv = await fetchFullInvoicePg(client, invoiceId);
       return {
         updatedInv,
@@ -4257,6 +4280,9 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
     cur.version = Number(cur.version || 1) + 1;
     cur.updatedAt = now;
     cur.notes = `${cur.notes || ''} [تم الإلغاء: ${cleanReason}]`.trim();
+    if (cur.type === 'sales' && cur.customerId) {
+      syncCustomerPriceHistoryCacheJsonTx(db, cur.customerId);
+    }
     return {
       updatedInv: cur,
       beforeSnapshot,
@@ -5040,6 +5066,9 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
         now,
         orig.id,
       ]);
+      if (isSalesReturn && orig.customerId) {
+        await syncCustomerPriceHistoryCachePgTx(client, orig.customerId, now);
+      }
 
       const createdReturn = {
         id: retId,
@@ -5323,6 +5352,9 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
       createdAt: now,
     };
     db.invoiceReturns.unshift(newRet);
+    if (isSalesReturn && orig.customerId) {
+      syncCustomerPriceHistoryCacheJsonTx(db, orig.customerId);
+    }
     saveJsonIdempotency(scopedIdem, { invoiceReturn: newRet });
     return { deduplicated: false, invoiceReturn: newRet };
   });
@@ -6982,6 +7014,9 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           now,
           orig.id,
         ]);
+        if (orig.customerId) {
+          await syncCustomerPriceHistoryCachePgTx(client, orig.customerId, now);
+        }
 
         await client.query(
           `UPDATE sales_return_requests SET
@@ -7213,6 +7248,9 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           createdAt: now,
         };
         db.invoiceReturns.unshift(createdReturn);
+        if (orig.customerId) {
+          syncCustomerPriceHistoryCacheJsonTx(db, orig.customerId);
+        }
 
         reqObj.status = 'approved';
         reqObj.refundType = refundType;

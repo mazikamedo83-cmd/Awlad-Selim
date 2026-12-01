@@ -59,6 +59,9 @@ import {
 } from '../../common/LinkedGroupCategoryFilter';
 import { SearchableFilterSelect, type SearchableFilterOption } from '../../common/SearchableFilterSelect';
 import { SearchableTaxonomySelect } from '../../common/SearchableTaxonomySelect';
+import { CustomerLastPricesBar } from '../../common/CustomerLastPricesBar';
+import { formatCustomerPriceHistoryForDisplay } from '../../../utils/customerPriceHistory';
+import { handleDocumentKeyDown } from '../../../utils/keyboardForm';
 
 const roundQty3 = (val: number): number => Math.round((Number(val || 0) + Number.EPSILON) * 1000) / 1000;
 import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../common/CustomerLocationPickerModal';
@@ -249,6 +252,18 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const ordQtyRef = useRef<HTMLInputElement | null>(null);
   const ordPriceRef = useRef<HTMLInputElement | null>(null);
 
+  const sRetGroupTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const sRetCatTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const sRetProductSearchRef = useRef<HTMLInputElement | null>(null);
+  const sRetQtyRef = useRef<HTMLInputElement | null>(null);
+  const sRetPriceRef = useRef<HTMLInputElement | null>(null);
+
+  const pRetGroupTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const pRetCatTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const pRetProductSearchRef = useRef<HTMLInputElement | null>(null);
+  const pRetQtyRef = useRef<HTMLInputElement | null>(null);
+  const pRetPriceRef = useRef<HTMLInputElement | null>(null);
+
   const repNotifStorageKey = `awlad_selim_notif_prefs_${currentUser?.id || 'guest'}`;
   const [repNotifPrefs, setRepNotifPrefs] = useState<{
     soundEnabled: boolean;
@@ -394,7 +409,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     categoryName?: string;
     notes?: string;
   }>>([]);
-  const [priceHistoryMap, setPriceHistoryMap] = useState<Record<string, CustomerPriceHistoryEntry[]>>({});
+  const [priceHistoryState, setPriceHistoryState] = useState<{
+    customerId: string;
+    map: Record<string, CustomerPriceHistoryEntry[]>;
+  }>({ customerId: '', map: {} });
+  const [isLoadingCustPriceHistory, setIsLoadingCustPriceHistory] = useState(false);
   const [isSubmittingInvoice, setIsSubmittingInvoice] = useState(false);
   const [pendingLeaveTab, setPendingLeaveTab] = useState<RepTabKey | null>(null);
   const [selectedCustomerDetail, setSelectedCustomerDetail] = useState<Customer | null>(null);
@@ -850,12 +869,28 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   useEffect(() => {
     let active = true;
     if (!invCustomerId) {
-      setPriceHistoryMap({});
+      setPriceHistoryState({ customerId: '', map: {} });
+      setIsLoadingCustPriceHistory(false);
       return;
     }
-    data.getCustomerPriceHistory(invCustomerId).then((res) => {
-      if (active) setPriceHistoryMap(res);
-    });
+    const targetCustomerId = invCustomerId;
+    setPriceHistoryState((prev) =>
+      prev.customerId === targetCustomerId ? prev : { customerId: '', map: {} }
+    );
+    setIsLoadingCustPriceHistory(true);
+    data.getCustomerPriceHistory(targetCustomerId)
+      .then((res) => {
+        if (active) {
+          setPriceHistoryState({ customerId: targetCustomerId, map: res || {} });
+          setIsLoadingCustPriceHistory(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setPriceHistoryState({ customerId: targetCustomerId, map: {} });
+          setIsLoadingCustPriceHistory(false);
+        }
+      });
     return () => {
       active = false;
     };
@@ -5233,26 +5268,26 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
             {/* Search, Filter Chips & Sort */}
             <div className="awlad-filter-row" data-testid="rep-customers-filter-row">
-              <div className="relative flex-1 min-w-[165px] shrink-0">
+              <div className="relative flex-[1.5] min-w-[110px]">
                 <input
                   type="text"
                   value={customerSearch}
                   onChange={(e) => setCustomerSearch(e.target.value)}
                   placeholder={t('ابحث بالاسم أو المحل أو الكود أو الهاتف...', 'Search by name, shop, code or phone...')}
-                  className="w-full h-8 rounded-md border border-slate-300 ps-7 pe-2 text-xs font-semibold outline-hidden focus:border-blue-600"
+                  className="w-full h-7 rounded-md border border-slate-300 ps-7 pe-2 text-[11px] font-semibold outline-hidden focus:border-blue-600"
                 />
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2 top-2" />
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2 top-1.5" />
               </div>
               <select
                 value={customerSortMode}
                 onChange={(e) => setCustomerSortMode(e.target.value as any)}
-                className="h-8 shrink-0 rounded-md border border-slate-300 px-2 text-xs font-bold bg-white"
+                className="h-7 flex-1 min-w-0 max-w-[165px] rounded-md border border-slate-300 px-1.5 text-[11px] font-bold bg-white"
               >
                 <option value="debt_desc">{t('ترتيب: الأعلى مديونية', 'Sort: Highest Debt')}</option>
                 <option value="credit_desc">{t('ترتيب: الأعلى رصيداً دائناً', 'Sort: Highest Credit')}</option>
                 <option value="name">{t('ترتيب: أبجدياً', 'Sort: Alphabetical')}</option>
               </select>
-              <div className="flex flex-nowrap items-center gap-1 text-[11px] font-bold shrink-0">
+              <div className="flex flex-nowrap items-center gap-1 text-[10.5px] font-bold shrink-0">
                 {[
                   { id: 'all', label: `${t('الكل', 'All')} (${formatLocaleNumber(repCustomersStats.total)})` },
                   { id: 'current', label: t('الحاليين', 'Active') },
@@ -5273,7 +5308,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setCustomerFilterMode(tab.id as any)}
-                    className={`h-8 inline-flex items-center px-2 rounded-md border transition-colors cursor-pointer shrink-0 ${
+                    className={`h-7 inline-flex items-center px-2 rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
                       customerFilterMode === tab.id
                         ? 'bg-blue-900 text-white border-blue-900 font-black'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -5509,7 +5544,19 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
       {/* ==================== NEW SALES INVOICE (Classic Stacked Form + Editable Items Table) ==================== */}
       {activeTab === 'new-invoice' && (
-        <div className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2.5 text-xs">
+        <div
+          data-document-hotkey-scope="true"
+          onKeyDown={(e) =>
+            handleDocumentKeyDown(e, {
+              onSave: () => {
+                if (invItems.length > 0 && !isSubmittingInvoice) {
+                  handleCreateInvoice(shortageItems.length > 0 ? 'draft_with_transfer' : 'confirmed');
+                }
+              },
+            })
+          }
+          className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2.5 text-xs"
+        >
           <div className="flex items-center justify-between gap-2 flex-wrap pb-1.5 border-b border-slate-100">
             <h3 className="text-xs sm:text-sm font-black text-slate-900">
               {t('إنشاء فاتورة مبيعات (مقيد بمخزون عهدة السيارة)', 'Create Sales Invoice (Van Custody Stock Restricted)')}
@@ -5531,6 +5578,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             <div>
               <SearchableFilterSelect
                 id="rep-sale-customer"
+                isDocPartySelect
                 label={t('العميل', 'Customer')}
                 value={invCustomerId}
                 onChange={setInvCustomerId}
@@ -5659,6 +5707,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     <select
                       value={invUnitName || selectedProduct.baseUnit}
                       onChange={(e) => handleUnitChange(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          window.setTimeout(() => {
+                            invQtyRef.current?.focus();
+                            invQtyRef.current?.select();
+                          }, 10);
+                        }
+                      }}
                       className="w-full h-8 rounded-md border border-slate-300 px-1.5 bg-white font-bold text-xs"
                     >
                       <option value={selectedProduct.baseUnit}>{t(selectedProduct.baseUnit)}</option>
@@ -5729,43 +5787,27 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 </div>
 
                 {invCustomerId && (() => {
-                  const curFactor =
-                    invUnitName === selectedProduct.baseUnit
-                      ? 1
-                      : Number(selectedProduct.units?.find((x) => x.name === invUnitName)?.conversionFactor || 1) || 1;
-                  const entries = [...(priceHistoryMap[selectedProduct.id] || [])]
-                    .reverse()
-                    .slice(0, 3)
-                    .map((ph) => {
-                      const histFactor = Number(ph.unitFactor || 1) || 1;
-                      const adjPrice = Math.round(((Number(ph.price || 0) / histFactor) * curFactor) * 100) / 100;
-                      return {
-                        unitPrice: adjPrice,
-                        date: ph.date || '',
-                        invoiceNumber: ph.invoiceNumber || '',
-                      };
-                    })
-                    .filter((e) => e.unitPrice > 0);
+                  const activeMap =
+                    priceHistoryState.customerId === invCustomerId
+                      ? priceHistoryState.map
+                      : {};
+                  const entries = formatCustomerPriceHistoryForDisplay({
+                    entries: activeMap[selectedProduct.id] || [],
+                    product: selectedProduct,
+                    selectedUnitName: invUnitName || selectedProduct.baseUnit,
+                  });
                   return (
-                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
-                      <span className="font-bold text-slate-600">{t('آخر ثلاثة أسعار لهذا العميل:', 'Last 3 prices for this customer:')}</span>
-                      {entries.length > 0 ? (
-                        entries.map((ph, pIdx) => (
-                          <button
-                            key={`${ph.invoiceNumber || pIdx}-${ph.unitPrice}`}
-                            type="button"
-                            onClick={() => setInvPrice(roundCurrency(ph.unitPrice))}
-                            className="px-2 py-0.5 rounded bg-white border border-blue-300 hover:bg-blue-100 text-[#011E58] font-mono font-bold cursor-pointer inline-flex items-center gap-1"
-                          >
-                            <span>{formatLocaleNumber(ph.unitPrice)} {t(data.settings.currency)}</span>
-                            {ph.date && <span className="text-[9px] text-slate-500">({ph.date})</span>}
-                            {ph.invoiceNumber && <span className="text-[9px] text-blue-700">{ph.invoiceNumber}</span>}
-                          </button>
-                        ))
-                      ) : (
-                        <span className="text-slate-500 font-semibold">{t('لا توجد أسعار سابقة', 'No previous prices')}</span>
-                      )}
-                    </div>
+                    <CustomerLastPricesBar
+                      entries={entries}
+                      currencyLabel={t(data.settings.currency)}
+                      loading={isLoadingCustPriceHistory && priceHistoryState.customerId !== invCustomerId}
+                      allowSelect
+                      onSelectPrice={(unitPrice) => {
+                        setInvPrice(roundCurrency(unitPrice));
+                        window.setTimeout(() => invPriceRef.current?.focus(), 15);
+                      }}
+                      compact
+                    />
                   );
                 })()}
               </div>
@@ -5962,6 +6004,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 <button
                   type="button"
+                  data-doc-save-btn="true"
                   disabled={isSubmittingInvoice}
                   onClick={() => handleCreateInvoice('draft_with_transfer')}
                   className="w-full h-9 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black cursor-pointer disabled:opacity-50"
@@ -5989,6 +6032,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 </button>
                 <button
                   type="button"
+                  data-doc-save-btn="true"
                   disabled={isSubmittingInvoice}
                   onClick={() => handleCreateInvoice('confirmed')}
                   className="h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
@@ -6007,7 +6051,19 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
       {/* ==================== NEW PURCHASE INVOICE (Classic Stacked Form + Editable Items Table) ==================== */}
       {activeTab === 'new-purchase' && (
-        <div className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2.5 text-xs">
+        <div
+          data-document-hotkey-scope="true"
+          onKeyDown={(e) =>
+            handleDocumentKeyDown(e, {
+              onSave: () => {
+                if (purItems.length > 0 && !isSubmittingPurchase) {
+                  handleOpenPurchaseReview();
+                }
+              },
+            })
+          }
+          className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2.5 text-xs"
+        >
           <div className="flex items-center justify-between gap-2 flex-wrap pb-1.5 border-b border-slate-100">
             <div>
               <h3 className="text-xs sm:text-sm font-black text-slate-900">
@@ -6047,6 +6103,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             <div>
               <SearchableFilterSelect
                 id="rep-purchase-supplier"
+                isDocPartySelect
                 label={t('المورد', 'Supplier')}
                 value={purSupplierId}
                 onChange={setPurSupplierId}
@@ -6063,6 +6120,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 searchPlaceholder={t('ابحث باسم المورد أو الهاتف...', 'Search by supplier name or phone...')}
                 allowClear
                 buttonClassName="h-8 rounded-md"
+                onAfterSelect={() => window.setTimeout(() => purGroupTriggerRef.current?.focus(), 20)}
               />
             </div>
             <div>
@@ -6533,6 +6591,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       <select
                         value={purUnitName || selectedPurProduct.baseUnit}
                         onChange={(e) => handleSelectPurUnit(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            window.setTimeout(() => {
+                              purQtyRef.current?.focus();
+                              purQtyRef.current?.select();
+                            }, 10);
+                          }
+                        }}
                         className="w-full h-8 rounded-md border border-slate-300 px-1.5 bg-white font-bold text-xs"
                       >
                         {purUnitOptions.map((u) => (
@@ -6813,6 +6881,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
           <button
             type="button"
+            data-doc-save-btn="true"
             disabled={isSubmittingPurchase || purItems.length === 0}
             onClick={() => handleOpenPurchaseReview()}
             className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
@@ -6825,19 +6894,33 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
       {/* ==================== SALES RETURN ==================== */}
       {activeTab === 'sales-return' && (
-        <form onSubmit={handleSubmitSalesReturn} className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2 text-xs">
+        <form
+          data-document-hotkey-scope="true"
+          onKeyDown={(e) => handleDocumentKeyDown(e)}
+          onSubmit={handleSubmitSalesReturn}
+          className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2 text-xs"
+        >
           <h3 className="text-xs sm:text-sm font-black text-rose-900">{t('تسجيل مرتجع مبيعات', 'Record Sales Return')}</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            <select
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 items-end">
+            <SearchableFilterSelect
+              id="rep-sret-customer"
+              isDocPartySelect
               value={sRetCustomerId}
-              onChange={(e) => setSRetCustomerId(e.target.value)}
-              className="h-8 rounded-md border border-slate-300 px-2 font-bold bg-white"
-            >
-              <option value="">{t('-- اختر العميل --', '-- Select Customer --')}</option>
-              {data.customers.map((c) => (
-                <option key={c.id} value={c.id}>{c.shopName || c.name}</option>
-              ))}
-            </select>
+              onChange={setSRetCustomerId}
+              options={data.customers.map((c) => ({
+                value: c.id,
+                label: c.shopName ? `${c.shopName} (${c.name})` : c.name,
+                subtitle: c.phone || c.address,
+                searchText: `${c.name} ${c.shopName || ''} ${c.phone || ''}`,
+              }))}
+              includeAllOption={false}
+              minSearchChars={1}
+              placeholder={t('-- اختر العميل (اكتب حرفاً) --', '-- Select Customer (1+ char) --')}
+              searchPlaceholder={t('ابحث باسم العميل أو المحل...', 'Search customer or shop...')}
+              allowClear
+              buttonClassName="h-8 rounded-md"
+              onAfterSelect={() => window.setTimeout(() => sRetGroupTriggerRef.current?.focus(), 20)}
+            />
             <select
               value={sRetInvoiceId}
               onChange={(e) => {
@@ -6869,6 +6952,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               categories={productCategories}
               selectedGroupId={sRetGroupFilter}
               selectedCategoryId={sRetCatFilter}
+              groupTriggerRef={sRetGroupTriggerRef}
+              categoryTriggerRef={sRetCatTriggerRef}
+              allowAll={false}
+              minSearchChars={1}
+              autoAdvanceOnSelect
+              onCategoryAfterSelect={() => window.setTimeout(() => sRetProductSearchRef.current?.focus(), 20)}
               onFilterChange={(nextGroupId, nextCategoryId) => {
                 const res = resolveGroupCategoryCascade(
                   activeProducts,
@@ -6887,29 +6976,42 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 }
               }}
             />
-            <select
-              value={sRetProductId}
-              onChange={(e) => {
-                setSRetProductId(e.target.value);
-                const p = activeProducts.find((x) => x.id === e.target.value);
-                if (p) setSRetPrice(p.sellingPrice > 0 ? p.sellingPrice : '');
+            <ProductSearchSelect
+              inputRef={sRetProductSearchRef}
+              products={scopedSRetProducts}
+              selectedProductId={sRetProductId}
+              onSelect={(p) => {
+                setSRetProductId(p.id);
+                setSRetPrice(p.sellingPrice > 0 ? p.sellingPrice : '');
               }}
-              className="w-full h-8 rounded-md border border-rose-300 px-2 font-bold bg-white"
-            >
-              <option value="">{t('-- اختر الصنف المرتجع --', '-- Select Return Item --')}</option>
-              {scopedSRetProducts.map((p) => (
-                <option key={p.id} value={p.id}>{p.name} ({t(p.baseUnit)})</option>
-              ))}
-            </select>
+              onAfterSelect={() => window.setTimeout(() => { sRetQtyRef.current?.focus(); sRetQtyRef.current?.select(); }, 20)}
+              warehouseId={sRetWarehouseId || effectiveVanId || mainWarehouse?.id || ''}
+              warehouses={data.warehouses}
+              priceMode="selling"
+              currency={data.settings.currency}
+              minSearchChars={1}
+              placeholder={t('-- ابحث واختر الصنف المرتجع (اكتب حرفاً) --', '-- Search & select return item (1+ char) --')}
+            />
             {sRetProductId && (
               <div className="grid grid-cols-2 gap-1.5">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{t('الكمية', 'Quantity')}</label>
                   <QuantityInput
+                    inputRef={sRetQtyRef}
                     allowDecimals
                     min={0.001}
                     value={sRetQty}
                     onChange={setSRetQty}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        window.setTimeout(() => {
+                          sRetPriceRef.current?.focus();
+                          sRetPriceRef.current?.select();
+                        }, 10);
+                      }
+                    }}
                     ariaLabel={t('كمية المرتجع', 'Return quantity')}
                     inputClassName="w-full h-8 rounded-md border border-slate-300 text-center font-mono font-bold bg-white"
                   />
@@ -6917,11 +7019,42 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 <div>
                   <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{t('سعر الوحدة', 'Unit Price')}</label>
                   <input
+                    ref={sRetPriceRef}
                     type="number"
                     min={0}
                     step="0.5"
                     value={sRetPrice}
                     onChange={(e) => setSRetPrice(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const p = activeProducts.find((x) => x.id === sRetProductId);
+                        const rq = Number(sRetQty || 0);
+                        const rp = Math.max(0, Number(sRetPrice || 0));
+                        if (!p || rq <= 0) return;
+                        setSRetItems((prev) => [
+                          ...prev,
+                          {
+                            productId: p.id,
+                            productName: p.name,
+                            unit: p.baseUnit,
+                            unitFactor: 1,
+                            quantity: rq,
+                            unitPrice: rp,
+                            total: computeLineTotal(rq, rp),
+                            groupId: p.groupId,
+                            groupName: p.groupName,
+                            categoryId: p.categoryId,
+                            categoryName: p.category,
+                          },
+                        ]);
+                        setSRetProductId('');
+                        setSRetQty('');
+                        setSRetPrice('');
+                        window.setTimeout(() => sRetProductSearchRef.current?.focus(), 20);
+                      }
+                    }}
                     className="w-full h-8 rounded-md border border-slate-300 text-center font-mono font-bold bg-white"
                   />
                 </div>
@@ -7069,6 +7202,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
           <button
             type="submit"
+            data-doc-save-btn="true"
             disabled={isSubmittingSRet || sRetItems.length === 0}
             className="w-full h-9 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-black disabled:opacity-50 cursor-pointer"
           >
@@ -7089,7 +7223,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
       {/* ==================== PURCHASE RETURN / REQUEST ==================== */}
       {activeTab === 'purchase-return' && (
-        <form onSubmit={handleSubmitPurchaseReturn} className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2 text-xs">
+        <form
+          data-document-hotkey-scope="true"
+          onKeyDown={(e) => handleDocumentKeyDown(e)}
+          onSubmit={handleSubmitPurchaseReturn}
+          className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2 text-xs"
+        >
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs sm:text-sm font-black text-[#011E58]">
               {isRepRoleAccount || !canPurchases ? t('طلب مرتجع مشتريات (يعتمد من الإدارة)', 'Purchase Return Request (Admin Approval)') : t('تسجيل مرتجع مشتريات', 'Record Purchase Return')}
@@ -7112,27 +7251,36 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            <select
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 items-end">
+            <SearchableFilterSelect
+              id="rep-pret-supplier"
+              isDocPartySelect
               value={pRetSupplierId}
-              onChange={(e) => {
-                setPRetSupplierId(e.target.value);
+              onChange={(val) => {
+                setPRetSupplierId(val);
                 if (pRetInvoiceId) {
                   const inv = confirmedOwnPurchases.find((i) => i.id === pRetInvoiceId);
-                  if (inv && e.target.value && inv.supplierId !== e.target.value) {
+                  if (inv && val && inv.supplierId !== val) {
                     setPRetInvoiceId('');
                     setPRetProductId('');
                     setPRetItems([]);
                   }
                 }
               }}
-              className="h-8 rounded-md border border-slate-300 px-2 font-bold bg-white"
-            >
-              <option value="">{t('-- اختر المورد --', '-- Select Supplier --')}</option>
-              {data.suppliers.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
+              options={data.suppliers.map((s) => ({
+                value: s.id,
+                label: s.name,
+                subtitle: s.phone || s.companyName,
+                searchText: `${s.name} ${s.companyName || ''} ${s.phone || ''}`,
+              }))}
+              includeAllOption={false}
+              minSearchChars={1}
+              placeholder={t('-- اختر المورد (اكتب حرفاً) --', '-- Select Supplier (1+ char) --')}
+              searchPlaceholder={t('ابحث باسم المورد...', 'Search supplier name...')}
+              allowClear
+              buttonClassName="h-8 rounded-md"
+              onAfterSelect={() => window.setTimeout(() => pRetGroupTriggerRef.current?.focus(), 20)}
+            />
             <select
               value={pRetInvoiceId}
               onChange={(e) => {
@@ -7278,6 +7426,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   categories={productCategories}
                   selectedGroupId={pRetGroupFilter}
                   selectedCategoryId={pRetCatFilter}
+                  groupTriggerRef={pRetGroupTriggerRef}
+                  categoryTriggerRef={pRetCatTriggerRef}
+                  allowAll={false}
+                  minSearchChars={1}
+                  autoAdvanceOnSelect
+                  onCategoryAfterSelect={() => window.setTimeout(() => pRetProductSearchRef.current?.focus(), 20)}
                   onFilterChange={(nextGroupId, nextCategoryId) => {
                     const res = resolveGroupCategoryCascade(
                       activeProducts,
@@ -7296,29 +7450,42 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     }
                   }}
                 />
-                <select
-                  value={pRetProductId}
-                  onChange={(e) => {
-                    setPRetProductId(e.target.value);
-                    const p = activeProducts.find((x) => x.id === e.target.value);
-                    if (p) setPRetPrice(p.purchasePrice > 0 ? p.purchasePrice : '');
+                <ProductSearchSelect
+                  inputRef={pRetProductSearchRef}
+                  products={scopedPRetProducts}
+                  selectedProductId={pRetProductId}
+                  onSelect={(p) => {
+                    setPRetProductId(p.id);
+                    setPRetPrice(p.purchasePrice > 0 ? p.purchasePrice : '');
                   }}
-                  className="w-full h-8 rounded-md border border-[#DCE6F5] px-2 font-bold bg-white"
-                >
-                  <option value="">{t('-- اختر الصنف المرتجع للمورد --', '-- Select Supplier Return Item --')}</option>
-                  {scopedPRetProducts.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name} ({t(p.baseUnit)})</option>
-                  ))}
-                </select>
+                  onAfterSelect={() => window.setTimeout(() => { pRetQtyRef.current?.focus(); pRetQtyRef.current?.select(); }, 20)}
+                  warehouseId={pRetWarehouseId || mainWarehouse?.id || ''}
+                  warehouses={data.warehouses}
+                  priceMode="purchase"
+                  currency={data.settings.currency}
+                  minSearchChars={1}
+                  placeholder={t('-- ابحث واختر الصنف المرتجع للمورد (اكتب حرفاً) --', '-- Search & select supplier return item (1+ char) --')}
+                />
                 {pRetProductId && (
                   <div className="grid grid-cols-2 gap-1.5">
                     <div>
                       <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{t('الكمية', 'Quantity')}</label>
                       <QuantityInput
+                        inputRef={pRetQtyRef}
                         allowDecimals
                         min={0.001}
                         value={pRetQty}
                         onChange={setPRetQty}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            window.setTimeout(() => {
+                              pRetPriceRef.current?.focus();
+                              pRetPriceRef.current?.select();
+                            }, 10);
+                          }
+                        }}
                         ariaLabel={t('كمية مرتجع الشراء', 'Purchase return quantity')}
                         inputClassName="w-full h-8 rounded-md border border-slate-300 text-center font-mono font-bold bg-white"
                       />
@@ -7326,11 +7493,42 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     <div>
                       <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{t('سعر الوحدة', 'Unit Price')}</label>
                       <input
+                        ref={pRetPriceRef}
                         type="number"
                         min={0}
                         step="0.5"
                         value={pRetPrice}
                         onChange={(e) => setPRetPrice(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const p = activeProducts.find((x) => x.id === pRetProductId);
+                            const rq = Number(pRetQty || 0);
+                            const rp = Math.max(0, Number(pRetPrice || 0));
+                            if (!p || rq <= 0) return;
+                            setPRetItems((prev) => [
+                              ...prev,
+                              {
+                                productId: p.id,
+                                productName: p.name,
+                                unit: p.baseUnit,
+                                unitFactor: 1,
+                                quantity: rq,
+                                unitPrice: rp,
+                                total: computeLineTotal(rq, rp),
+                                groupId: p.groupId,
+                                groupName: p.groupName,
+                                categoryId: p.categoryId,
+                                categoryName: p.category,
+                              },
+                            ]);
+                            setPRetProductId('');
+                            setPRetQty('');
+                            setPRetPrice('');
+                            window.setTimeout(() => pRetProductSearchRef.current?.focus(), 20);
+                          }
+                        }}
                         className="w-full h-8 rounded-md border border-slate-300 text-center font-mono font-bold bg-white"
                       />
                     </div>
@@ -8448,12 +8646,18 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       {/* ==================== PRICE QUOTES (عرض سعر - Zero Stock/Balance Impact) ==================== */}
       {activeTab === 'new-quote' && (
         <div className="space-y-2 text-xs">
-          <form onSubmit={handleCreateQuote} className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-1.5">
+          <form
+            data-document-hotkey-scope="true"
+            onKeyDown={(e) => handleDocumentKeyDown(e)}
+            onSubmit={handleCreateQuote}
+            className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-1.5"
+          >
             <div>
               <h3 className="text-xs sm:text-sm font-black text-blue-950">{t('إنشاء عرض سعر (بدون خصم مخزني أو قيد مالي)', 'Create Price Quote (Zero Stock / Ledger Impact)')}</h3>
               <p className="text-[10px] text-slate-500">{t('يمكن تحويل عرض السعر لاحقاً لفاتورة مبيعات معتمدة بضغطة واحدة.', 'Price quotes can later be converted into a confirmed sales invoice in one click.')}</p>
             </div>
             <SearchableFilterSelect
+              isDocPartySelect
               value={quoteCustomerId}
               onChange={setQuoteCustomerId}
               options={data.customers.map((c) => ({
@@ -8641,6 +8845,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
             <button
               type="submit"
+              data-doc-save-btn="true"
               disabled={isSubmittingQuote || quoteItems.length === 0}
               className="w-full h-9 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-black disabled:opacity-50 cursor-pointer"
             >
@@ -9591,7 +9796,19 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
           {custodySubTab === 'items' && (
             <div className="space-y-2 text-xs">
-              <div className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2">
+              <div
+                data-document-hotkey-scope="true"
+                onKeyDown={(e) =>
+                  handleDocumentKeyDown(e, {
+                    onSave: () => {
+                      if (reqItems.length > 0 && !isSendingTransfer) {
+                        handleSendDirectItemTransfer();
+                      }
+                    },
+                  })
+                }
+                className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2"
+              >
                 <h4 className="text-xs sm:text-sm font-black text-slate-900">
                   {t('طلب تحويل أصناف من المخزن الرئيسي إلى السيارة', 'Request Stock Transfer from Main Warehouse to Van')}
                 </h4>
@@ -9698,6 +9915,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         <select
                           value={reqUnitName || activeReqProduct.baseUnit}
                           onChange={(e) => setReqUnitName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              window.setTimeout(() => {
+                                reqQtyRef.current?.focus();
+                                reqQtyRef.current?.select();
+                              }, 10);
+                            }
+                          }}
                           className="w-full h-8 rounded-md border border-slate-300 px-1.5 bg-white font-bold text-xs"
                         >
                           {reqUnitOptions.map((u) => (
@@ -9829,6 +10056,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
                 <button
                   type="button"
+                  data-doc-save-btn="true"
                   disabled={isSendingTransfer || reqItems.length === 0}
                   onClick={() => handleSendDirectItemTransfer()}
                   className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black disabled:opacity-50 cursor-pointer"
@@ -10121,11 +10349,14 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           </div>
 
           <form
+            data-document-hotkey-scope="true"
+            onKeyDown={(e) => handleDocumentKeyDown(e)}
             onSubmit={handleSubmitRepOrder}
             className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-1.5"
           >
             <h3 className="text-xs sm:text-sm font-black text-slate-900">{t('إرسال طلب شراء للإدارة', 'Submit Purchase Order to Management')}</h3>
             <SearchableFilterSelect
+              isDocPartySelect
               value={ordCustomerId}
               onChange={setOrdCustomerId}
               options={data.customers.map((c) => ({
@@ -10195,6 +10426,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     <select
                       value={ordUnitName}
                       onChange={(e) => handleOrderUnitChange(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          window.setTimeout(() => {
+                            ordQtyRef.current?.focus();
+                            ordQtyRef.current?.select();
+                          }, 10);
+                        }
+                      }}
                       className="w-full h-8 rounded-md border border-slate-300 px-1.5 bg-white font-bold"
                     >
                       {selectedOrderProduct.units.map((u) => (
@@ -10330,6 +10571,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
             <button
               type="submit"
+              data-doc-save-btn="true"
               disabled={isSubmittingOrder || !ordItems.length}
               className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black disabled:opacity-50 cursor-pointer"
             >
@@ -10552,17 +10794,17 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               </div>
 
               <div className="awlad-filter-row" data-testid="rep-accounts-filter-row">
-                <div className="relative flex-1 min-w-[170px] shrink-0">
+                <div className="relative flex-1 min-w-[120px]">
                   <input
                     type="text"
                     value={repDirectorySearch}
                     onChange={(e) => setRepDirectorySearch(e.target.value)}
                     placeholder={t('ابحث باسم المندوب أو رقم الهاتف أو الكود...', 'Search representative by name, phone or code...')}
-                    className="w-full h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] ps-7 pe-2 text-xs font-semibold outline-hidden focus:border-[#003589]"
+                    className="w-full h-7 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] ps-7 pe-2 text-[11px] font-semibold outline-hidden focus:border-[#003589]"
                   />
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2 top-2" />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2 top-1.5" />
                 </div>
-                <div className="flex flex-nowrap items-center gap-1 text-[11px] font-bold shrink-0">
+                <div className="flex flex-nowrap items-center gap-1 text-[10.5px] font-bold shrink-0">
                   {[
                     { id: 'all', label: t('الكل', 'All') },
                     { id: 'owed_by', label: t('عليه', 'Owed By Rep') },
@@ -10573,7 +10815,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => setRepBalanceFilter(tab.id as any)}
-                      className={`h-8 inline-flex items-center px-2.5 rounded-md border cursor-pointer shrink-0 ${
+                      className={`h-7 inline-flex items-center px-2 rounded-md border cursor-pointer whitespace-nowrap ${
                         repBalanceFilter === tab.id
                           ? 'bg-[#003589] text-white border-[#003589] font-black'
                           : 'bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C]'
@@ -10707,8 +10949,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             {/* Single-Row Unified Compact Filters */}
             <div className="pt-1.5 border-t border-slate-200">
               <div className="awlad-filter-row" data-testid="rep-reports-filter-row">
-                <label className="inline-flex items-center gap-1 h-8 px-2 rounded-md border border-slate-300 bg-white shrink-0">
-                  <span className="text-[10.5px] font-bold text-slate-500">{t('من:', 'From:')}</span>
+                <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-white flex-1 min-w-0 max-w-[140px]">
+                  <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('من:', 'From:')}</span>
                   <input
                     type="date"
                     dir="ltr"
@@ -10718,11 +10960,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       setRptDateFrom(e.target.value);
                       setRptPage(1);
                     }}
-                    className="bg-transparent font-mono text-xs outline-hidden"
+                    className="w-full min-w-0 bg-transparent font-mono text-[11px] outline-hidden"
                   />
                 </label>
-                <label className="inline-flex items-center gap-1 h-8 px-2 rounded-md border border-slate-300 bg-white shrink-0">
-                  <span className="text-[10.5px] font-bold text-slate-500">{t('إلى:', 'To:')}</span>
+                <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-white flex-1 min-w-0 max-w-[140px]">
+                  <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('إلى:', 'To:')}</span>
                   <input
                     type="date"
                     dir="ltr"
@@ -10732,7 +10974,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       setRptDateTo(e.target.value);
                       setRptPage(1);
                     }}
-                    className="bg-transparent font-mono text-xs outline-hidden"
+                    className="w-full min-w-0 bg-transparent font-mono text-[11px] outline-hidden"
                   />
                 </label>
                 <input
@@ -10745,9 +10987,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     setRptPage(1);
                   }}
                   placeholder={t('رقم الفاتورة...', 'Invoice #...')}
-                  className="w-[125px] shrink-0 h-8 rounded-md border border-slate-300 px-2 font-mono text-xs bg-white outline-hidden focus:border-blue-600 text-start"
+                  className="flex-1 min-w-[75px] max-w-[115px] h-7 rounded-md border border-slate-300 px-1.5 font-mono text-[11px] bg-white outline-hidden focus:border-blue-600 text-start"
                 />
-                <div className="w-[140px] shrink-0">
+                <div className="flex-1 min-w-0">
                   <SearchableFilterSelect
                     id="rep-rpt-optype"
                     inlinePrefix={t('العملية', 'Operation')}
@@ -10769,10 +11011,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     ]}
                     allOptionLabel={t('الكل', 'All')}
                     allOptionValue="all"
-                    buttonClassName="h-8 min-h-[32px] rounded-md"
+                    buttonClassName="h-7 min-h-[28px] rounded-md text-[11px]"
                   />
                 </div>
-                <div className="w-[165px] shrink-0">
+                <div className="flex-1 min-w-0">
                   <SearchableFilterSelect
                     id="rep-rpt-party"
                     inlinePrefix={canCreatePurchase ? t('العميل/المورد', 'Customer/Supplier') : t('العميل', 'Customer')}
@@ -10805,10 +11047,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     allOptionValue="all"
                     searchPlaceholder={t('ابحث باسم العميل أو المحل أو المورد...', 'Search customer, shop, or supplier...')}
                     allowClear
-                    buttonClassName="h-8 min-h-[32px] rounded-md"
+                    buttonClassName="h-7 min-h-[28px] rounded-md text-[11px]"
                   />
                 </div>
-                <div className="w-[155px] shrink-0">
+                <div className="flex-1 min-w-0">
                   <SearchableFilterSelect
                     id="rep-rpt-product"
                     inlinePrefix={t('الصنف', 'Item')}
@@ -10828,10 +11070,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     allOptionValue="all"
                     searchPlaceholder={t('ابحث باسم الصنف أو الكود أو الباركود...', 'Search item name, code, or barcode...')}
                     allowClear
-                    buttonClassName="h-8 min-h-[32px] rounded-md"
+                    buttonClassName="h-7 min-h-[28px] rounded-md text-[11px]"
                   />
                 </div>
-                <div className="w-[130px] shrink-0">
+                <div className="flex-1 min-w-0">
                   <SearchableFilterSelect
                     id="rep-rpt-payment-status"
                     inlinePrefix={t('السداد', 'Payment')}
@@ -10847,10 +11089,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     ]}
                     allOptionLabel={t('الكل', 'All')}
                     allOptionValue="all"
-                    buttonClassName="h-8 min-h-[32px] rounded-md"
+                    buttonClassName="h-7 min-h-[28px] rounded-md text-[11px]"
                   />
                 </div>
-                <div className="w-[135px] shrink-0">
+                <div className="flex-1 min-w-0">
                   <SearchableFilterSelect
                     id="rep-rpt-invoice-status"
                     inlinePrefix={t('الحالة', 'Status')}
@@ -10866,7 +11108,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     ]}
                     allOptionLabel={t('الكل', 'All')}
                     allOptionValue="all"
-                    buttonClassName="h-8 min-h-[32px] rounded-md"
+                    buttonClassName="h-7 min-h-[28px] rounded-md text-[11px]"
                   />
                 </div>
                 <button
@@ -10882,10 +11124,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     setRptInvoiceStatus('all');
                     setRptPage(1);
                   }}
-                  className="h-8 px-2.5 rounded-md border border-slate-300 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0"
+                  className="h-7 px-2 rounded-md border border-slate-300 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 text-slate-700 font-bold text-[11px] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{t('إعادة ضبط', 'Reset')}</span>
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{t('ضبط', 'Reset')}</span>
                 </button>
               </div>
             </div>
@@ -11907,7 +12149,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                             }
                           }}
                           aria-label={t('تبديل العميل', 'Switch Customer')}
-                          className="w-[175px] h-8 rounded-md border border-slate-300 px-2 text-xs font-bold bg-slate-50 shrink-0"
+                          className="flex-1 min-w-0 max-w-[180px] h-7 rounded-md border border-slate-300 px-1.5 text-[11px] font-bold bg-slate-50"
                         >
                           {data.customers.map((x) => (
                             <option key={x.id} value={x.id}>
@@ -11923,31 +12165,31 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                               if (res) setCustomerDetailStatement(res);
                             }).finally(() => setIsLoadingCustomerStatement(false));
                           }}
-                          className="h-8 w-8 rounded-md bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
+                          className="h-7 w-7 rounded-md bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
                           title={t('تحديث كشف الحساب', 'Refresh Statement')}
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCustomerStatement ? 'animate-spin' : ''}`} />
                         </button>
-                        <label className="inline-flex items-center gap-1 h-8 px-2 rounded-md border border-slate-300 bg-slate-50 shrink-0">
-                          <span className="text-[10.5px] font-bold text-slate-500">{t('من:', 'From:')}</span>
+                        <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-slate-50 flex-1 min-w-0 max-w-[140px]">
+                          <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('من:', 'From:')}</span>
                           <input
                             type="date"
                             aria-label={t('من تاريخ', 'From Date')}
                             value={stmtDateFrom}
                             onChange={(e) => setStmtDateFrom(e.target.value)}
                             title={t('من تاريخ', 'From Date')}
-                            className="bg-transparent font-mono text-xs outline-hidden"
+                            className="w-full min-w-0 bg-transparent font-mono text-[11px] outline-hidden"
                           />
                         </label>
-                        <label className="inline-flex items-center gap-1 h-8 px-2 rounded-md border border-slate-300 bg-slate-50 shrink-0">
-                          <span className="text-[10.5px] font-bold text-slate-500">{t('إلى:', 'To:')}</span>
+                        <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-slate-50 flex-1 min-w-0 max-w-[140px]">
+                          <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('إلى:', 'To:')}</span>
                           <input
                             type="date"
                             aria-label={t('إلى تاريخ', 'To Date')}
                             value={stmtDateTo}
                             onChange={(e) => setStmtDateTo(e.target.value)}
                             title={t('إلى تاريخ', 'To Date')}
-                            className="bg-transparent font-mono text-xs outline-hidden"
+                            className="w-full min-w-0 bg-transparent font-mono text-[11px] outline-hidden"
                           />
                         </label>
                         <input
@@ -11955,7 +12197,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                           value={stmtSearch}
                           onChange={(e) => setStmtSearch(e.target.value)}
                           placeholder={t('بحث برقم المستند أو العملية...', 'Search by doc # or operation...')}
-                          className="flex-1 min-w-[140px] h-8 rounded-md border border-slate-300 px-2 text-xs bg-slate-50 shrink-0"
+                          className="flex-1 min-w-[90px] h-7 rounded-md border border-slate-300 px-2 text-[11px] bg-slate-50"
                         />
                       </div>
                     </div>

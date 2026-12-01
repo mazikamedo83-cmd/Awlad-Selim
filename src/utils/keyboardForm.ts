@@ -100,3 +100,31 @@ export function handleFormEnterAdvance(
     focusNextFormField(e.currentTarget, target);
   }
 }
+
+/**
+ * Keyboard handler for invoice/document containers (div or section):
+ * - Ctrl+S / Cmd+S saves without page save prompt.
+ * - Enter inside standard inputs/selects never triggers accidental submission.
+ */
+export function handleDocumentKeyDown(
+  e: React.KeyboardEvent<HTMLElement>,
+  options?: { onSave?: () => void; onFocusProductSearch?: () => void; onFocusPartySelect?: () => void }
+): void {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    e.stopPropagation();
+    options?.onSave?.();
+    return;
+  }
+  if (e.key === 'F2' && options?.onFocusProductSearch) {
+    e.preventDefault();
+    e.stopPropagation();
+    options.onFocusProductSearch();
+    return;
+  }
+  if (e.key === 'F4' && options?.onFocusPartySelect) {
+    e.preventDefault();
+    e.stopPropagation();
+    options.onFocusPartySelect();
+  }
+}

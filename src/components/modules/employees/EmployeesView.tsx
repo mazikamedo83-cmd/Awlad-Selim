@@ -271,12 +271,12 @@ export const EmployeesView: React.FC = () => {
         emptyTitle={t('لا يوجد موظفون مطابقون', 'No Matching Employees')}
         emptySubtitle={t('انقر على زر "+ إضافة موظف" للبدء بتسجيل بيانات الكادر الوظيفي والربط مع الحسابات.', 'Click "+ Add Employee" to start registering staff records and linking user accounts.')}
         toolbarFilters={
-          <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+          <div className="awlad-filter-row w-full">
             <select
               aria-label={t('تصفية بالقسم', 'Filter by Department')}
               value={empDeptFilter}
               onChange={(e) => setEmpDeptFilter(e.target.value)}
-              className="h-8 shrink-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-bold text-slate-800 dark:text-[#EEF4FC]"
+              className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
             >
               <option value="all">{t('كل الأقسام', 'All Departments')}</option>
               {employeeDepartments.map((d) => (
@@ -287,7 +287,7 @@ export const EmployeesView: React.FC = () => {
               aria-label={t('تصفية بالحالة', 'Filter by Status')}
               value={empStatusFilter}
               onChange={(e) => setEmpStatusFilter(e.target.value as 'all' | 'active' | 'suspended')}
-              className="h-8 shrink-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-bold text-slate-800 dark:text-[#EEF4FC]"
+              className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
             >
               <option value="all">{t('كل الحالات', 'All Statuses')}</option>
               <option value="active">{t('نشط فقط', 'Active Only')}</option>
@@ -320,20 +320,18 @@ export const EmployeesView: React.FC = () => {
                   (linkedUsr && r.userId === linkedUsr.id)
               );
               return (
-                <div className="space-y-0.5">
-                  <div className="font-black text-slate-900">{emp.name}</div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    {linkedUsr && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#EEF3FA] text-[#011E58] border border-[#DCE6F5]">
-                        @{linkedUsr.username}
-                      </span>
-                    )}
-                    {linkedRep && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#DCE6F5] text-[#002160] border border-[#B8CAE8]">
-                        {t('مندوب ميداني', 'Field Representative')}
-                      </span>
-                    )}
-                  </div>
+                <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="font-black text-slate-900">{emp.name}</span>
+                  {linkedUsr && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#EEF3FA] text-[#011E58] border border-[#DCE6F5]">
+                      @{linkedUsr.username}
+                    </span>
+                  )}
+                  {linkedRep && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#DCE6F5] text-[#002160] border border-[#B8CAE8]">
+                      {t('مندوب ميداني', 'Field Representative')}
+                    </span>
+                  )}
                 </div>
               );
             },
@@ -344,10 +342,10 @@ export const EmployeesView: React.FC = () => {
             sortValue: (e) => `${e.jobTitle} ${e.department}`,
             exportValue: (e) => `${t(e.jobTitle)} - ${t(e.department)}`,
             render: (emp) => (
-              <div>
-                <div className="font-bold text-slate-800">{emp.jobTitle ? t(emp.jobTitle) : '—'}</div>
-                <div className="text-[11px] text-slate-500">{emp.department ? t(emp.department) : '—'}</div>
-              </div>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="font-bold text-slate-800">{emp.jobTitle ? t(emp.jobTitle) : '—'}</span>
+                {emp.department && <span className="text-[10.5px] text-slate-500">· {t(emp.department)}</span>}
+              </span>
             ),
           },
           {

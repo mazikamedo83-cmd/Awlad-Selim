@@ -462,11 +462,11 @@ export const StockCountView: React.FC = () => {
         defaultPageSize={25}
         emptyTitle={t('لا توجد جلسات جرد مخزن مسجلة حتى الآن', 'No stock count sessions recorded yet')}
         toolbarFilters={
-          <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+          <div className="awlad-filter-row w-full">
             <select
               value={warehouseFilter}
               onChange={(e) => setWarehouseFilter(e.target.value)}
-              className="h-8 shrink-0 bg-slate-50 border border-slate-300 rounded-md px-2 text-xs font-bold"
+              className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold"
             >
               <option value="all">{t('كل المستودعات', 'All Warehouses')}</option>
               {warehouses.map((w) => (
@@ -476,7 +476,7 @@ export const StockCountView: React.FC = () => {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-8 shrink-0 bg-slate-50 border border-slate-300 rounded-md px-2 text-xs font-bold"
+              className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold"
             >
               <option value="all">{t('كل حالات الجرد', 'All Count Statuses')}</option>
               <option value="draft">{t('مسودة', 'Draft')}</option>
@@ -658,34 +658,36 @@ export const StockCountView: React.FC = () => {
             </div>
           </div>
 
-          <div className="awlad-filter-row justify-between gap-2" data-testid="stockcount-modal-filter-row">
-            <div className="relative flex-1 min-w-[180px] shrink-0">
+          <div className="awlad-filter-row justify-between gap-1.5" data-testid="stockcount-modal-filter-row">
+            <div className="relative flex-1 min-w-[100px]">
               <input
                 type="text"
                 placeholder={t('تصفية الأصناف بالاسم أو الكود أو الباركود...', 'Filter items by name, code, or barcode...')}
                 value={itemSearch}
                 onChange={(e) => setItemSearch(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md ps-7 pe-2 text-xs"
+                className="w-full h-7 border border-slate-300 rounded-md ps-7 pe-2 text-[11px]"
               />
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2 top-2" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2 top-1.5" />
             </div>
-            <LinkedGroupCategoryFilter
-              productGroups={productGroups}
-              categories={categories}
-              selectedGroupId={countGroupFilter}
-              selectedCategoryId={countCatFilter}
-              onGroupChange={setCountGroupFilter}
-              onCategoryChange={setCountCatFilter}
-              compact
-            />
-            <label className="flex items-center gap-1.5 h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-md cursor-pointer font-bold text-xs whitespace-nowrap shrink-0">
+            <div className="flex-1 min-w-0">
+              <LinkedGroupCategoryFilter
+                productGroups={productGroups}
+                categories={categories}
+                selectedGroupId={countGroupFilter}
+                selectedCategoryId={countCatFilter}
+                onGroupChange={setCountGroupFilter}
+                onCategoryChange={setCountCatFilter}
+                compact
+              />
+            </div>
+            <label className="flex items-center gap-1 h-7 px-2 bg-slate-50 border border-slate-200 rounded-md cursor-pointer font-bold text-[11px] whitespace-nowrap shrink-0">
               <input
                 type="checkbox"
                 checked={onlyVarianceFilter}
                 onChange={(e) => setOnlyVarianceFilter(e.target.checked)}
                 className="w-3.5 h-3.5 rounded text-blue-900"
               />
-              <span>{t('إظهار الأصناف ذات الفروقات فقط', 'Show variance items only')}</span>
+              <span>{t('الفروقات فقط', 'Variances only')}</span>
             </label>
           </div>
 

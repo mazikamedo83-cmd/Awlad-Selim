@@ -20,6 +20,8 @@ import {
 import { EditableItemGrid } from '../../common/EditableItemGrid';
 import { QuantityInput } from '../../common/QuantityInput';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
+import { SearchableFilterSelect } from '../../common/SearchableFilterSelect';
+import { handleDocumentKeyDown } from '../../../utils/keyboardForm';
 
 const roundQty3 = (val: number) => Math.round((Number(val || 0) + Number.EPSILON) * 1000) / 1000;
 import { exportToExcel } from '../../common/ExcelExporter';
@@ -1684,17 +1686,17 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
       {activeTab === 'rep-custody-statement' && (
         <div className="space-y-3">
           {/* Controls Strip */}
-          <div className="bg-white dark:bg-[#0D1A32] p-2 rounded-lg border border-slate-200 dark:border-[#233961] shadow-xs text-xs">
+          <div className="bg-white dark:bg-[#0D1A32] p-1.5 rounded-lg border border-slate-200 dark:border-[#233961] shadow-xs text-xs">
             <div className="awlad-filter-row justify-between" data-testid="rep-custody-filter-row">
-              <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
-                <label className="inline-flex items-center gap-1 h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] shrink-0">
-                  <span className="text-[10.5px] font-bold text-slate-500 dark:text-[#9CB0D4]">{t('المندوب:', 'Rep:')}</span>
+              <div className="flex flex-wrap md:flex-nowrap items-center gap-1 flex-1 min-w-0">
+                <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] flex-1 min-w-[100px]">
+                  <span className="text-[10px] font-bold text-slate-500 dark:text-[#9CB0D4] shrink-0">{t('المندوب:', 'Rep:')}</span>
                   <select
                     aria-label={t('المندوب', 'Representative')}
                     value={custodyRepId}
                     disabled={isRepUser}
                     onChange={(e) => setCustodyRepId(e.target.value)}
-                    className="bg-transparent font-bold text-xs min-w-[140px] outline-hidden text-slate-800 dark:text-[#EEF4FC]"
+                    className="bg-transparent font-bold text-[11px] w-full min-w-0 outline-hidden text-slate-800 dark:text-[#EEF4FC]"
                   >
                     {!isRepUser && <option value="">{t('-- اختر المندوب --', '-- Select Rep --')}</option>}
                     {representatives.map((r) => (
@@ -1702,34 +1704,34 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                     ))}
                   </select>
                 </label>
-                <label className="inline-flex items-center gap-1 h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] shrink-0">
-                  <span className="text-[10.5px] font-bold text-slate-500 dark:text-[#9CB0D4]">{t('من:', 'From:')}</span>
+                <label className="inline-flex items-center gap-0.5 h-7 px-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] shrink-0">
+                  <span className="text-[10px] font-bold text-slate-500 dark:text-[#9CB0D4]">{t('من:', 'From:')}</span>
                   <input
                     type="date"
                     aria-label={t('من تاريخ', 'From date')}
                     value={custodyDateFrom}
                     onChange={(e) => setCustodyDateFrom(e.target.value)}
-                    className="bg-transparent font-mono text-xs outline-hidden text-slate-800 dark:text-[#EEF4FC]"
+                    className="bg-transparent font-mono text-[11px] w-[98px] outline-hidden text-slate-800 dark:text-[#EEF4FC]"
                   />
                 </label>
-                <label className="inline-flex items-center gap-1 h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] shrink-0">
-                  <span className="text-[10.5px] font-bold text-slate-500 dark:text-[#9CB0D4]">{t('إلى:', 'To:')}</span>
+                <label className="inline-flex items-center gap-0.5 h-7 px-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] shrink-0">
+                  <span className="text-[10px] font-bold text-slate-500 dark:text-[#9CB0D4]">{t('إلى:', 'To:')}</span>
                   <input
                     type="date"
                     aria-label={t('إلى تاريخ', 'To date')}
                     value={custodyDateTo}
                     onChange={(e) => setCustodyDateTo(e.target.value)}
-                    className="bg-transparent font-mono text-xs outline-hidden text-slate-800 dark:text-[#EEF4FC]"
+                    className="bg-transparent font-mono text-[11px] w-[98px] outline-hidden text-slate-800 dark:text-[#EEF4FC]"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={() => loadCustodyStatement(custodyRepId)}
                   disabled={isCustodyLoading}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-blue-900 hover:bg-blue-950 text-white font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md bg-blue-900 hover:bg-blue-950 text-white font-bold text-[11px] cursor-pointer disabled:opacity-50 shrink-0"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isCustodyLoading ? 'animate-spin' : ''}`} />
-                  <span>{t('تحديث الكشف', 'Refresh Statement')}</span>
+                  <RefreshCw className={`w-3 h-3 ${isCustodyLoading ? 'animate-spin' : ''}`} />
+                  <span>{t('تحديث الكشف', 'Refresh')}</span>
                 </button>
               </div>
 
@@ -2201,7 +2203,16 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           title={t('تحويل بضائع من الإدارة إلى المندوب / طلب تحويل مخزني', 'Goods Transfer from Management to Rep / Stock Transfer')}
           maxWidth="4xl"
         >
-          <form onSubmit={handleSubmitItemTransferRequest} className="space-y-2.5 text-xs">
+          <form
+            data-document-hotkey-scope="true"
+            onSubmit={handleSubmitItemTransferRequest}
+            onKeyDown={(e) =>
+              handleDocumentKeyDown(e, {
+                onFocusProductSearch: () => repProdSearchRef.current?.focus(),
+              })
+            }
+            className="space-y-2.5 text-xs"
+          >
             {itemReqError && (
               <div className="p-2 bg-red-50 border border-red-200 text-red-700 rounded-md font-bold flex items-center gap-1.5">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -2419,6 +2430,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                     minSearchChars={1}
                     placeholder={t('ابحث باسم الصنف أو الكود (حرف واحد فأكثر)...', 'Search item by name or code (min 1 char)...')}
                     onSelect={(prod) => handleSelectTempReqProduct(prod.id)}
+                    onAfterSelect={() => window.setTimeout(() => repProdQtyRef.current?.focus(), 20)}
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -2427,6 +2439,14 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                     disabled={!activeTempReqProduct}
                     value={tempUnitName}
                     onChange={(e) => setTempUnitName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        repProdQtyRef.current?.focus();
+                        repProdQtyRef.current?.select();
+                      }
+                    }}
                     className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 text-xs font-bold disabled:bg-slate-100"
                   >
                     {tempReqUnitOptions.length === 0 ? (
@@ -2565,6 +2585,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
               </button>
               <button
                 type="submit"
+                data-doc-save-btn="true"
                 disabled={isSubmittingItemReq || selectedItemsForReq.length === 0}
                 className="h-8 px-4 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black text-xs cursor-pointer disabled:opacity-50"
               >
@@ -2682,36 +2703,42 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
         >
           <form onSubmit={handleSubmitCustodyOp} className="space-y-3 text-xs">
             <div>
-              <label className="block font-bold mb-1">{t('الصنف:', 'Item:')}</label>
-              <select
-                required
+              <SearchableFilterSelect
+                label={t('الصنف:', 'Item:')}
                 value={custodyOpProductId}
-                onChange={(e) => setCustodyOpProductId(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold"
-              >
-                <option value="">{t('-- اختر الصنف --', '-- Select Item --')}</option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.code})
-                  </option>
-                ))}
-              </select>
+                onChange={setCustodyOpProductId}
+                includeAllOption={false}
+                minSearchChars={1}
+                placeholder={t('-- ابحث عن الصنف --', '-- Search Item --')}
+                searchPlaceholder={t('اكتب حرفاً واحداً على الأقل...', 'Type at least 1 char...')}
+                options={products.map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                  subtitle: `${p.code}${p.barcode ? ` · ${p.barcode}` : ''}`,
+                  searchText: `${p.name} ${p.code} ${p.barcode || ''}`,
+                }))}
+              />
             </div>
 
             {custodyActionModal === 'deliver' && (
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-bold mb-1">{t('العميل (من الدليل):', 'Customer (Directory):')}</label>
-                  <select
+                  <SearchableFilterSelect
+                    label={t('العميل (من الدليل):', 'Customer (Directory):')}
                     value={custodyOpCustomerId}
-                    onChange={(e) => setCustodyOpCustomerId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold"
-                  >
-                    <option value="">{t('-- عميل نقدي / إدخال يدوي --', '-- Cash Customer / Manual Entry --')}</option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
+                    onChange={setCustodyOpCustomerId}
+                    includeAllOption={false}
+                    allowClear
+                    minSearchChars={1}
+                    placeholder={t('-- عميل نقدي / إدخال يدوي --', '-- Cash Customer / Manual --')}
+                    searchPlaceholder={t('اكتب حرفاً واحداً على الأقل...', 'Type at least 1 char...')}
+                    options={customers.map((c) => ({
+                      value: c.id,
+                      label: c.shopName || c.name,
+                      subtitle: c.phone || undefined,
+                      searchText: `${c.name} ${c.shopName || ''} ${c.phone || ''}`,
+                    }))}
+                  />
                 </div>
                 <div>
                   <label className="block font-bold mb-1">{t('أو اسم العميل:', 'Or Customer Name:')}</label>

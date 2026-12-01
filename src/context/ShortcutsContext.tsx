@@ -379,10 +379,70 @@ export const ShortcutsProvider: React.FC<ShortcutsProviderProps> = ({ children, 
     return false;
   }, []);
 
+  const findTopDocumentScope = useCallback((): HTMLElement | null => {
+    if (typeof document === 'undefined') return null;
+    const scopes = Array.from(document.querySelectorAll<HTMLElement>('[data-document-hotkey-scope="true"]')).filter(
+      (el) => el.offsetParent !== null || el.getClientRects().length > 0
+    );
+    return scopes.length > 0 ? scopes[scopes.length - 1] : null;
+  }, []);
+
+  const focusScopeTarget = useCallback((scope: HTMLElement | null, selector: string): boolean => {
+    if (!scope) return false;
+    const target = scope.querySelector<HTMLElement>(selector);
+    if (!target) return false;
+    if ((target as HTMLButtonElement | HTMLInputElement).disabled) return false;
+    target.focus();
+    if (target instanceof HTMLInputElement && typeof target.select === 'function') {
+      target.select();
+    }
+    return true;
+  }, []);
+
   const triggerAction = useCallback(
     (actionId: string) => {
       const def = SHORTCUT_CATALOG.find((d) => d.actionId === actionId);
       const handlers = handlersRef.current.get(actionId);
+      const activeScope = findTopDocumentScope();
+
+      // Context-aware document composer shortcuts: F2 -> Product Search, F4 -> Customer/Supplier Selector
+      if (actionId === 'nav:new-sale' && activeScope) {
+        const docProdHandlers = handlersRef.current.get('action:focus_product_search');
+        if (docProdHandlers && docProdHandlers.size > 0) {
+          const list = Array.from(docProdHandlers);
+          list[list.length - 1]();
+          return;
+        }
+        if (focusScopeTarget(activeScope, '[data-doc-product-search="true"]')) {
+          return;
+        }
+      }
+
+      if (actionId === 'nav:new-purchase' && activeScope) {
+        const docPartyHandlers = handlersRef.current.get('doc:focus_party_select');
+        if (docPartyHandlers && docPartyHandlers.size > 0) {
+          const list = Array.from(docPartyHandlers);
+          list[list.length - 1]();
+          return;
+        }
+        if (focusScopeTarget(activeScope, '[data-doc-party-select="true"]')) {
+          return;
+        }
+      }
+
+      if (actionId === 'action:focus_product_search' && (!handlers || handlers.size === 0) && activeScope) {
+        if (focusScopeTarget(activeScope, '[data-doc-product-search="true"]')) {
+          return;
+        }
+      }
+
+      if (actionId === 'action:save_invoice' && (!handlers || handlers.size === 0) && activeScope) {
+        const saveBtn = activeScope.querySelector<HTMLButtonElement>('[data-doc-save-btn="true"]:not(:disabled)');
+        if (saveBtn) {
+          saveBtn.click();
+          return;
+        }
+      }
 
       if (actionId.startsWith('nav:')) {
         const targetPage = def?.navigateTo || actionId.slice(4);
@@ -404,7 +464,7 @@ export const ShortcutsProvider: React.FC<ShortcutsProviderProps> = ({ children, 
         onNavigate(def.navigateTo);
       }
     },
-    [onNavigate]
+    [onNavigate, findTopDocumentScope, focusScopeTarget]
   );
 
   useEffect(() => {
