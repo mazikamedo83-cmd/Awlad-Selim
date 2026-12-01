@@ -46,8 +46,10 @@ jobs:
         with:
           bun-version: '1.4.4'
 
-      - name: Install dependencies with frozen lockfile
-        run: bun install --frozen-lockfile
+      - name: Verify bun.lock exists & install dependencies with frozen lockfile
+        run: |
+          test -f bun.lock
+          bun install --frozen-lockfile
 
       - name: TypeScript & type check
         run: bun run lint
