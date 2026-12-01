@@ -2083,6 +2083,14 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
             <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
               <button
                 type="button"
+                onClick={() => handlePrintCustodyReturn(activeReturnReview)}
+                className="flex items-center gap-1 h-8 px-3 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-md font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('طباعة', 'Print')}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveReturnReview(null)}
                 className="h-8 px-3 border border-slate-300 rounded-md font-bold cursor-pointer"
               >
@@ -2355,6 +2363,66 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
                 },
               ]}
             />
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => {
+                  const inv = previewInvoice;
+                  setPrintData({
+                    title:
+                      inv.type === 'purchase'
+                        ? t('فاتورة مشتريات', 'Purchase Invoice')
+                        : inv.type === 'quote'
+                        ? t('عرض سعر', 'Price Quote')
+                        : t('فاتورة مبيعات', 'Sales Invoice'),
+                    docNumber: inv.invoiceNumber,
+                    docType:
+                      inv.type === 'purchase'
+                        ? t('فاتورة شراء', 'Purchase Invoice')
+                        : inv.type === 'quote'
+                        ? t('عرض سعر', 'Price Quote')
+                        : t('فاتورة بيع', 'Sales Invoice'),
+                    date: inv.date,
+                    isDraft: inv.status !== 'confirmed' || inv.type === 'quote',
+                    partyName: inv.customerName || inv.supplierName || t('عام', 'General'),
+                    warehouseName: t(inv.warehouseName),
+                    representativeName: inv.representativeName,
+                    paymentType:
+                      inv.paymentType === 'cash'
+                        ? t('نقدي', 'Cash')
+                        : inv.paymentType === 'credit'
+                        ? t('آجل', 'Credit')
+                        : t('سداد جزئي', 'Partial Payment'),
+                    items: (inv.items || []).map((it) => ({
+                      name: it.productName,
+                      unit: t(it.unit),
+                      quantity: it.quantity,
+                      price: it.unitPrice,
+                      discount: it.discount,
+                      total: it.total,
+                    })),
+                    subtotal: inv.subtotal,
+                    discountTotal: inv.discountTotal,
+                    taxTotal: inv.taxTotal,
+                    grandTotal: inv.grandTotal,
+                    paidAmount: inv.paidAmount,
+                    remainingAmount: inv.remainingAmount,
+                    notes: inv.notes,
+                  });
+                }}
+                className="flex items-center gap-1 h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('طباعة', 'Print')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewInvoice(null)}
+                className="h-8 px-3 border border-slate-300 rounded-md font-bold cursor-pointer"
+              >
+                {t('إغلاق', 'Close')}
+              </button>
+            </div>
           </div>
         </Modal>
       )}

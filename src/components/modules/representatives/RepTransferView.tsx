@@ -636,8 +636,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
     setSelectedItemsForReq(prev => prev.filter((_, i) => i !== idx));
   };
 
-  const handleSubmitItemTransferRequest = async (e?: React.FormEvent) => {
-    e?.preventDefault();
+  const submitItemTransferRequest = async (andPrint = false) => {
     if (isSubmittingItemReq) return;
     setItemReqError(null);
     if (selectedItemsForReq.length === 0) {
@@ -683,15 +682,26 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
 
     const linkedInv = invoices.find(i => i.id === itemReqInvoiceId);
     const autoDispatchFlag = itemReqTransferMode === 'rep_to_rep' ? true : itemReqTransferMode === 'custody_dispatch' ? itemReqAutoDispatch : false;
+    const effectiveMode = itemReqTransferMode;
+    const effectiveDate = itemReqDate || new Date().toISOString().split('T')[0];
     const itemNotesSummary = selectedItemsForReq
       .filter((it) => it.notes && it.notes.trim())
       .map((it) => `${it.productName}: ${it.notes!.trim()}`)
       .join(' | ');
     const combinedNotes = [itemReqNotes.trim(), itemNotesSummary].filter(Boolean).join(' — ');
+    const snapshotPrintItems = selectedItemsForReq.map((it) => ({
+      name: it.productName,
+      unit: t(it.unit),
+      quantity: it.requestedQty,
+      price: it.availableInVanQty || 0,
+      discount: it.shortageQty || 0,
+      total: it.requestedQty,
+    }));
+    const snapshotGrandTotal = selectedItemsForReq.reduce((s, it) => s + Number(it.requestedQty || 0), 0);
 
     setIsSubmittingItemReq(true);
     const res = await createRepItemTransfer({
-      date: itemReqDate || new Date().toISOString().split('T')[0],
+      date: effectiveDate,
       representativeId: targetRep.id,
       representativeName: targetRep.name,
       senderRepresentativeId: senderRep?.id,
@@ -702,7 +712,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
       sourceWarehouseName: sourceWh?.name || '',
       targetWarehouseId: targetWh?.id || `VAN-${targetRep.id}`,
       targetWarehouseName: targetWh?.name || `سيارة المندوب (${targetRep.name})`,
-      transferMode: itemReqTransferMode,
+      transferMode: effectiveMode,
       autoDispatch: autoDispatchFlag,
       items: selectedItemsForReq.map(it => ({
         productId: it.productId,
@@ -726,15 +736,56 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
         type: 'success',
         text: res.queuedOffline
           ? t('تم حفظ طلب تحويل الأصناف محلياً وسيتم إرساله عند المزامنة.', 'Item transfer saved locally and will sync when sent.')
-          : itemReqTransferMode === 'rep_to_rep'
+          : effectiveMode === 'rep_to_rep'
           ? t('تم شحن تحويل البضاعة بين المناديب — بانتظار تأكيد استلام المندوب المستلم.', 'Rep-to-rep goods transfer dispatched — awaiting receiving rep confirmation.')
-          : itemReqTransferMode === 'custody_dispatch' && autoDispatchFlag
+          : effectiveMode === 'custody_dispatch' && autoDispatchFlag
           ? t('تم صرف العهدة من المخزن الرئيسي — بانتظار تأكيد استلام المندوب.', 'Custody dispatched from main warehouse — awaiting representative confirmation.')
           : t('تم إرسال طلب تحويل الأصناف للمراجعة بنجاح.', 'Item transfer request submitted for review.'),
       });
+      if (andPrint) {
+        if (res.request) {
+          handlePrintItemTransfer(res.request);
+        } else {
+          setPrintData({
+            title:
+              effectiveMode === 'rep_to_rep'
+                ? t('أمر تحويل بضاعة بين المناديب', 'Rep-to-Rep Goods Transfer')
+                : effectiveMode === 'custody_dispatch' && autoDispatchFlag
+                ? t('إذن صرف عهدة للمندوب', 'Custody Dispatch Voucher')
+                : t('طلب تحويل أصناف للمندوب', 'Representative Stock Transfer Request'),
+            docNumber: `TR-${Date.now().toString().slice(-6)}`,
+            docType: t('تحويل بضاعة', 'Stock Transfer'),
+            date: effectiveDate,
+            isDraft: !autoDispatchFlag,
+            partyName: senderRep
+              ? `${senderRep.name} ← ${targetRep.name}`
+              : `${targetRep.name} (${t(sourceWh?.name || '')} ← ${t(targetWh?.name || '')})`,
+            warehouseName: `${t(sourceWh?.name || '')} -> ${t(targetWh?.name || '')}`,
+            representativeName: targetRep.name,
+            tableHeaders: [
+              t('م', '#'),
+              t('الصنف', 'Item'),
+              t('الوحدة', 'Unit'),
+              t('الكمية المطلوبة', 'Requested Qty'),
+              t('المتاح بالسيارة', 'Available in Van'),
+              t('العجز', 'Shortage'),
+              t('المعتمد', 'Approved'),
+            ],
+            items: snapshotPrintItems,
+            grandTotal: snapshotGrandTotal,
+            notes: combinedNotes || undefined,
+          });
+          setIsPrintModalOpen(true);
+        }
+      }
     } else {
       setItemReqError(t(res.error || 'فشل إرسال طلب التحويل', res.error || 'Failed to submit transfer request'));
     }
+  };
+
+  const handleSubmitItemTransferRequest = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    await submitItemTransferRequest(false);
   };
 
   const handleConfirmCustodyReceipt = (req: RepItemTransferRequest) => {
@@ -2690,13 +2741,22 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200">
               <button
                 type="button"
                 onClick={() => setIsNewItemReqModalOpen(false)}
                 className="h-8 px-3 rounded-md border border-slate-300 bg-white text-slate-700 font-bold text-xs cursor-pointer"
               >
                 {t('إلغاء', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingItemReq || selectedItemsForReq.length === 0}
+                onClick={() => submitItemTransferRequest(true)}
+                className="h-8 px-3.5 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-black text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
               </button>
               <button
                 type="submit"
