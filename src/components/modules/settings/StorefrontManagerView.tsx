@@ -40,10 +40,24 @@ import {
   isStorefrontWindowActive,
   resolveUnitRegularPrice,
 } from '../../../utils/storefront';
+import { FolderTree } from 'lucide-react';
 import { CustomerStorefrontHome } from '../mobile/CustomerStorefrontHome';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
+import { MarketingOffersPanel } from './marketing/MarketingOffersPanel';
+import { MarketingCollectionsPanel } from './marketing/MarketingCollectionsPanel';
+import { MarketingBannersPanel } from './marketing/MarketingBannersPanel';
+import { publishMarketingCatalogApi } from '../../../services/api';
+import { MarketingAdminSnapshot, MarketingCatalogSnapshot } from '../../../types';
 
-type CmsTabKey = 'banners' | 'offers' | 'shortcuts' | 'categories' | 'products_sections';
+type CmsTabKey =
+  | 'marketing_offers'
+  | 'marketing_collections'
+  | 'marketing_banners'
+  | 'banners'
+  | 'offers'
+  | 'shortcuts'
+  | 'categories'
+  | 'products_sections';
 
 const ICON_OPTIONS = [
   { value: 'tag', labelAr: 'عرض / خصم', labelEn: 'Offer / Discount' },
@@ -151,17 +165,30 @@ export const StorefrontManagerView: React.FC = () => {
   const { t, language } = usePreferences();
   const {
     products,
+    customers,
     categories,
     settings,
     publishedStorefront,
     storefrontDraft,
     storefrontPublishedAdmin,
+    publishedMarketing,
+    marketingAdmin,
     refreshStorefrontAdmin,
+    refreshMarketingAdmin,
+    refreshPublishedMarketing,
     saveStorefrontDraft,
     publishStorefront,
   } = useData();
 
-  const [activeTab, setActiveTab] = useState<CmsTabKey>('banners');
+  const [activeTab, setActiveTab] = useState<CmsTabKey>('marketing_offers');
+  const [localMarketingAdmin, setLocalMarketingAdmin] = useState<MarketingAdminSnapshot>(() => ({
+    collections: marketingAdmin?.collections || [],
+    collectionTree: marketingAdmin?.collectionTree || [],
+    collectionProducts: marketingAdmin?.collectionProducts || [],
+    offers: marketingAdmin?.offers || [],
+    banners: marketingAdmin?.banners || [],
+    updatedAt: marketingAdmin?.updatedAt,
+  }));
   const [draft, setDraft] = useState<StorefrontConfig>(() =>
     cloneStorefront(storefrontDraft || storefrontPublishedAdmin || publishedStorefront)
   );
@@ -249,12 +276,18 @@ export const StorefrontManagerView: React.FC = () => {
     let active = true;
     (async () => {
       setIsLoadingCms(true);
-      const res = await refreshStorefrontAdmin();
+      const [sfRes, mktRes] = await Promise.all([
+        refreshStorefrontAdmin(),
+        refreshMarketingAdmin(),
+      ]);
       if (!active) return;
       setIsLoadingCms(false);
-      if (res.success && res.draft) {
-        setDraft(cloneStorefront(res.draft));
+      if (sfRes.success && sfRes.draft) {
+        setDraft(cloneStorefront(sfRes.draft));
         setHasUnsavedEdits(false);
+      }
+      if (mktRes.success && mktRes.snapshot) {
+        setLocalMarketingAdmin(mktRes.snapshot);
       }
     })();
     return () => {
@@ -287,12 +320,16 @@ export const StorefrontManagerView: React.FC = () => {
     if (isPublishing || isSavingDraft) return;
     setIsPublishing(true);
     setFeedback(null);
-    const res = await publishStorefront(draft);
+    const [res] = await Promise.all([
+      publishStorefront(draft),
+      publishMarketingCatalogApi().catch(() => null),
+    ]);
+    await refreshPublishedMarketing();
     setIsPublishing(false);
     if (res.success) {
       if (res.draft) setDraft(cloneStorefront(res.draft));
       setHasUnsavedEdits(false);
-      setFeedback({ type: 'success', text: t('تم نشر واجهة المتجر والعروض وتطبيقها مباشرة على تطبيق العملاء.', 'Storefront and offers published live to customer app.') });
+      setFeedback({ type: 'success', text: t('تم نشر العروض والأقسام والبانرات وبثها مباشرة لتطبيق العملاء.', 'Offers, collections, banners, and storefront published live to customer app.') });
     } else {
       setFeedback({ type: 'error', text: res.error ? t(res.error) : t('تعذر نشر واجهة المتجر', 'Could not publish storefront') });
     }
@@ -301,7 +338,11 @@ export const StorefrontManagerView: React.FC = () => {
   const handleRefresh = async () => {
     setIsLoadingCms(true);
     setFeedback(null);
-    const res = await refreshStorefrontAdmin();
+    const [res, mktRes] = await Promise.all([
+      refreshStorefrontAdmin(),
+      refreshMarketingAdmin(),
+    ]);
+    await refreshPublishedMarketing();
     setIsLoadingCms(false);
     if (res.success && res.draft) {
       setDraft(cloneStorefront(res.draft));
@@ -309,7 +350,26 @@ export const StorefrontManagerView: React.FC = () => {
     } else if (!res.success) {
       setFeedback({ type: 'error', text: res.error ? t(res.error) : t('تعذر تحميل بيانات واجهة المتجر', 'Could not load storefront data') });
     }
+    if (mktRes.success && mktRes.snapshot) {
+      setLocalMarketingAdmin(mktRes.snapshot);
+    }
   };
+
+  const handleMarketingSnapshotChange = (next: MarketingAdminSnapshot) => {
+    setLocalMarketingAdmin(next);
+    void refreshPublishedMarketing();
+  };
+
+  const previewMarketingCatalog = useMemo<MarketingCatalogSnapshot>(() => {
+    return {
+      version: publishedMarketing?.version || 1,
+      allowPriceView: true,
+      collections: localMarketingAdmin.collections || [],
+      offers: (localMarketingAdmin.offers || []).filter((o) => o.isActive !== false && o.isPublished !== false),
+      banners: (localMarketingAdmin.banners || []).filter((b) => b.isActive !== false),
+      productPricingById: publishedMarketing?.productPricingById || {},
+    };
+  }, [localMarketingAdmin, publishedMarketing]);
 
   const handleAddBanner = (e: React.FormEvent) => {
     e.preventDefault();
@@ -568,29 +628,31 @@ export const StorefrontManagerView: React.FC = () => {
             </div>
             <div>
               <h1 className="text-sm font-black text-slate-900">
-                {t('إدارة واجهة المتجر والعروض (تطبيق العملاء)', 'Storefront & Offers CMS (Customer App)')}
+                {t('العروض والتسويق وواجهة المتجر (Windows ← Android)', 'Offers, Marketing & Storefront CMS')}
               </h1>
               <p className="text-[11px] text-slate-500">
                 {t(
-                  'تحكم في البانرات، العروض والأسعار المخفضة، الاختصارات، والأقسام المصورة عبر مسودة قابلة للمعاينة قبل النشر.',
-                  'Manage banners, discounted offers, shortcuts, and visual categories in a previewable draft before publishing.'
+                  'إدارة العروض المتعددة، شجرة المجموعات والأقسام المتداخلة، والبانرات الإعلانية مع المزامنة الفورية لتطبيق العملاء.',
+                  'Manage multi-type offers, unlimited collection trees, and promotional banners synced live to the customer app.'
                 )}
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] font-bold">
-            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-              {t('إصدار المسودة:', 'Draft Version:')} {draft.version || 1}
-            </span>
-            <span className="px-2 py-0.5 rounded bg-[#EEF3FA] text-[#011E58] border border-[#DCE6F5]">
-              {t('المنشور حالياً:', 'Currently Published:')} {publishedSource.publishedAt ? formatLocaleDateTime(publishedSource.publishedAt) : t('الافتراضي', 'Default')}
+            <span className="px-2 py-0.5 rounded bg-[#EEF3FA] text-[#011E58] border border-[#DCE6F5] awlad-tabular">
+              {t('العروض:', 'Offers:')} {formatLocaleNumber(localMarketingAdmin.offers.length)} · {t('المجموعات والأقسام:', 'Collections:')} {formatLocaleNumber(localMarketingAdmin.collections.length)} · {t('البانرات:', 'Banners:')} {formatLocaleNumber(localMarketingAdmin.banners.length)}
             </span>
             <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-              {t('بانرات نشطة:', 'Active Banners:')} {activeBannerCount} · {t('عروض نشطة:', 'Active Offers:')} {activeOfferCount}
+              {t('المنشور حالياً:', 'Published:')} {publishedSource.publishedAt ? formatLocaleDateTime(publishedSource.publishedAt) : t('مباشر', 'Live')}
             </span>
+            {(activeBannerCount > 0 || activeOfferCount > 0) && (
+              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 awlad-tabular">
+                {t('واجهة مسودة:', 'Draft:')} {activeBannerCount} · {activeOfferCount}
+              </span>
+            )}
             {hasUnsavedEdits && (
               <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300">
-                {t('يوجد تعديلات غير محفوظة في المسودة', 'Unsaved edits in draft')}
+                {t('يوجد تعديلات مسودة غير منشورة', 'Unsaved draft edits')}
               </span>
             )}
           </div>
@@ -621,7 +683,7 @@ export const StorefrontManagerView: React.FC = () => {
             className="min-h-[32px] px-3 rounded-md bg-slate-800 hover:bg-slate-900 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>{isSavingDraft ? t('جاري الحفظ...', 'Saving...') : t('حفظ المسودة', 'Save Draft')}</span>
+            <span>{isSavingDraft ? t('جاري الحفظ...', 'Saving...') : t('حفظ مسودة الواجهة', 'Save Storefront Draft')}</span>
           </button>
           <button
             type="button"
@@ -630,7 +692,7 @@ export const StorefrontManagerView: React.FC = () => {
             className="min-h-[32px] px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>{isPublishing ? t('جاري النشر...', 'Publishing...') : t('نشر للتطبيق الآن', 'Publish to App Now')}</span>
+            <span>{isPublishing ? t('جاري النشر...', 'Publishing...') : t('نشر ومزامنة للتطبيق الآن', 'Publish & Sync Live')}</span>
           </button>
         </div>
       </div>
@@ -656,11 +718,14 @@ export const StorefrontManagerView: React.FC = () => {
       <div className="bg-white rounded-lg border border-slate-200 p-1 flex flex-wrap gap-1 shadow-2xs">
         {(
           [
-            { key: 'banners', label: `${t('البانرات الإعلانية', 'Promotional Banners')} (${draft.banners.length})`, icon: ImageIcon },
-            { key: 'offers', label: `${t('العروض والخصومات', 'Offers & Discounts')} (${draft.offers.length})`, icon: Tag },
+            { key: 'marketing_offers', label: `${t('إدارة العروض', 'Offers Manager')} (${localMarketingAdmin.offers.length})`, icon: Tag },
+            { key: 'marketing_collections', label: `${t('شجرة المجموعات والأقسام', 'Collections Tree')} (${localMarketingAdmin.collections.length})`, icon: FolderTree },
+            { key: 'marketing_banners', label: `${t('البانرات الإعلانية', 'Banners Slider')} (${localMarketingAdmin.banners.length})`, icon: ImageIcon },
             { key: 'shortcuts', label: `${t('الاختصارات', 'Shortcuts')} (${draft.shortcuts.length})`, icon: Sparkles },
-            { key: 'categories', label: t('الأقسام المصورة والتصنيفات', 'Visual Categories & Groups'), icon: LayoutGrid },
-            { key: 'products_sections', label: t('المنتجات المميزة وترتيب الشاشة', 'Featured Items & Section Order'), icon: Layers },
+            { key: 'products_sections', label: t('ترتيب الشاشة والمميزة', 'Featured & Layout'), icon: Layers },
+            { key: 'banners', label: `${t('بانرات الواجهة السريعة', 'Legacy Banners')} (${draft.banners.length})`, icon: ImageIcon },
+            { key: 'offers', label: `${t('خصومات سريعة', 'Legacy Offers')} (${draft.offers.length})`, icon: Tag },
+            { key: 'categories', label: t('تصنيفات الواجهة القديمة', 'Legacy Categories'), icon: LayoutGrid },
           ] as Array<{ key: CmsTabKey; label: string; icon: React.ComponentType<any> }>
         ).map((tab) => {
           const Icon = tab.icon;
@@ -686,7 +751,37 @@ export const StorefrontManagerView: React.FC = () => {
       {/* Main Editor + Optional Live Mobile Preview */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
         <div className={showMobilePreview ? 'xl:col-span-7 space-y-2.5' : 'xl:col-span-12 space-y-2.5'}>
-          {/* TAB 1: BANNERS */}
+          {activeTab === 'marketing_offers' && (
+            <MarketingOffersPanel
+              snapshot={localMarketingAdmin}
+              products={products}
+              customers={customers}
+              currency={settings.currency || 'ج.م'}
+              onSnapshotChange={handleMarketingSnapshotChange}
+              onFeedback={setFeedback}
+            />
+          )}
+
+          {activeTab === 'marketing_collections' && (
+            <MarketingCollectionsPanel
+              snapshot={localMarketingAdmin}
+              products={products}
+              currency={settings.currency || 'ج.م'}
+              onSnapshotChange={handleMarketingSnapshotChange}
+              onFeedback={setFeedback}
+            />
+          )}
+
+          {activeTab === 'marketing_banners' && (
+            <MarketingBannersPanel
+              snapshot={localMarketingAdmin}
+              products={products}
+              onSnapshotChange={handleMarketingSnapshotChange}
+              onFeedback={setFeedback}
+            />
+          )}
+
+          {/* TAB 1 LEGACY: BANNERS */}
           {activeTab === 'banners' && (
             <div className="space-y-2.5">
               <form onSubmit={handleAddBanner} className="bg-white rounded-lg border border-slate-200 p-2.5 sm:p-3 space-y-2 shadow-xs">
@@ -1614,6 +1709,7 @@ export const StorefrontManagerView: React.FC = () => {
               <div className="bg-[#F4F6FA] rounded-b-[1.6rem] p-3 max-h-[640px] overflow-y-auto">
                 <CustomerStorefrontHome
                   storefront={draft}
+                  marketingCatalog={previewMarketingCatalog}
                   products={activeProducts}
                   categories={categories}
                   currency={t(settings.currency || 'ج.م')}

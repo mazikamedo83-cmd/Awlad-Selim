@@ -1,0 +1,638 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { newDb } from 'pg-mem';
+
+const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awlad_selim_marketing_test_'));
+process.env.AWLAD_DATA_DIR = tempDataDir;
+process.env.JWT_SECRET = 'test_jwt_secret_key_for_marketing_offers_collections_2026_secure';
+for (const pgEnvKey of [
+  'DATABASE_URL',
+  'PG_CONNECTION_STRING',
+  'PGHOST',
+  'PGPORT',
+  'PGUSER',
+  'PGPASSWORD',
+  'PGDATABASE',
+  'DB_HOST',
+  'DB_PORT',
+  'DB_USER',
+  'DB_PASSWORD',
+  'DB_NAME',
+]) {
+  delete process.env[pgEnvKey];
+}
+
+const VALID_PNG_DATA_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+const { createApiApp } = await import('../app.js');
+const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
+const { resetPgModeCache } = await import('../db/stores/mode.js');
+
+let passed = 0;
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  [PASS] ${name}`);
+  } catch (err) {
+    console.error(`  [FAIL] ${name}`);
+    console.error(err);
+    throw err;
+  }
+}
+
+async function req(baseUrl, method, urlPath, { token, body } = {}) {
+  const res = await fetch(`${baseUrl}${urlPath}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const contentType = res.headers.get('content-type') || '';
+  const json = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
+  return { status: res.status, json, res };
+}
+
+function createPgMemPool() {
+  const db = newDb({ autoCreateForeignKeyIndices: true });
+  const pgAdapter = db.adapters.createPg();
+  const MemPool = pgAdapter.Pool;
+  const memPool = new MemPool();
+  return {
+    async query(sql, params) {
+      return memPool.query(sql, params);
+    },
+    async connect() {
+      const client = await memPool.connect();
+      return {
+        query(sql, params) {
+          return client.query(sql, params);
+        },
+        release() {
+          client.release();
+        },
+      };
+    },
+  };
+}
+
+async function runSuite(modeLabel, pgPool = null) {
+  console.log(`\n=== Marketing Offers, Hierarchical Collections & Banners Tests (${modeLabel}) ===`);
+  if (pgPool) {
+    setInjectedPool(pgPool);
+    resetPgModeCache();
+    const init = await initializeSchema();
+    assert.equal(init.success, true, init.error || 'PG-mem schema init failed');
+  } else {
+    setInjectedPool(null);
+    resetPgModeCache();
+  }
+
+  const app = createApiApp();
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const bootRes = await req(baseUrl, 'POST', '/api/auth/bootstrap-admin', {
+      body: { fullName: 'مدير النظام والعروض', username: 'mkt_admin', password: 'StrongPassword!2026' },
+    });
+    assert.equal(bootRes.status, 201);
+
+    const adminLogin = await req(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 'mkt_admin', password: 'StrongPassword!2026' },
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminToken = adminLogin.json.accessToken;
+
+    const bootData = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+    const whMainId = bootData.warehouses[0].id;
+
+    // Create 3 products
+    const p1 = (
+      await req(baseUrl, 'POST', '/api/products', {
+        token: adminToken,
+        body: {
+          code: 'MKT-001',
+          name: 'شيبسي عائلي بالملح والخل',
+          category: 'سناكس',
+          baseUnit: 'كيس',
+          units: [{ id: 'u-ctn1', name: 'كرتونة', conversionFactor: 12, sellingPrice: 120, purchasePrice: 95 }],
+          purchasePrice: 8,
+          sellingPrice: 12,
+          stockPerWarehouse: { [whMainId]: 500 },
+        },
+      })
+    ).json.product;
+    const p2 = (
+      await req(baseUrl, 'POST', '/api/products', {
+        token: adminToken,
+        body: {
+          code: 'MKT-002',
+          name: 'تايجر بالجبنة المتبلة',
+          category: 'سناكس',
+          baseUnit: 'كيس',
+          purchasePrice: 7,
+          sellingPrice: 10,
+          stockPerWarehouse: { [whMainId]: 400 },
+        },
+      })
+    ).json.product;
+    const p3 = (
+      await req(baseUrl, 'POST', '/api/products', {
+        token: adminToken,
+        body: {
+          code: 'MKT-003',
+          name: 'كرانشي شطة وليمون',
+          category: 'سناكس',
+          baseUnit: 'كيس',
+          purchasePrice: 6,
+          sellingPrice: 100,
+          stockPerWarehouse: { [whMainId]: 300 },
+        },
+      })
+    ).json.product;
+
+    // Create representative (default no canManageMarketing), unauthorized staff, authorized marketing staff, and 2 customers
+    await req(baseUrl, 'POST', '/api/admin/users', {
+      token: adminToken,
+      body: {
+        username: 'mkt_rep',
+        fullName: 'مندوب مبيعات',
+        password: 'StrongPassword!2026',
+        role: 'representative',
+      },
+    });
+    const repToken = (
+      await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'mkt_rep', password: 'StrongPassword!2026' },
+      })
+    ).json.accessToken;
+
+    await req(baseUrl, 'POST', '/api/admin/users', {
+      token: adminToken,
+      body: {
+        username: 'mkt_staff_no_perm',
+        fullName: 'موظف بدون صلاحية تسويق',
+        password: 'StrongPassword!2026',
+        role: 'sales',
+        permissions: { canView: true, canManageSales: true, canManageMarketing: false, canManageSettings: true },
+      },
+    });
+    const staffNoPermToken = (
+      await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'mkt_staff_no_perm', password: 'StrongPassword!2026' },
+      })
+    ).json.accessToken;
+
+    await req(baseUrl, 'POST', '/api/admin/users', {
+      token: adminToken,
+      body: {
+        username: 'mkt_staff_allowed',
+        fullName: 'مدير تسويق مفوض',
+        password: 'StrongPassword!2026',
+        role: 'sales',
+        permissions: { canView: true, canManageMarketing: true },
+      },
+    });
+    const staffAllowedToken = (
+      await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'mkt_staff_allowed', password: 'StrongPassword!2026' },
+      })
+    ).json.accessToken;
+
+    const custAReg = await req(baseUrl, 'POST', '/api/auth/register', {
+      body: {
+        role: 'customer',
+        fullName: 'عميل جملة النصر',
+        username: 'mkt_cust_a',
+        password: 'StrongPassword!2026',
+        phone: '01033311101',
+      },
+    });
+    assert.equal(custAReg.status, 201);
+    const custAToken = custAReg.json.accessToken;
+    const custAId = (await req(baseUrl, 'GET', '/api/customers/me', { token: custAToken })).json.customer.id;
+
+    const custBReg = await req(baseUrl, 'POST', '/api/auth/register', {
+      body: {
+        role: 'customer',
+        fullName: 'عميل تجزئة السلام',
+        username: 'mkt_cust_b',
+        password: 'StrongPassword!2026',
+        phone: '01033311102',
+      },
+    });
+    assert.equal(custBReg.status, 201);
+    const custBToken = custBReg.json.accessToken;
+
+    let snacksId;
+    let chipsyId;
+    let tigerId;
+    let uploadedMediaUrl;
+
+    await test(`[${modeLabel}] 1. RBAC blocks rep, customer & staff without canManageMarketing; grants authorized marketing staff`, async () => {
+      for (const tk of [repToken, staffNoPermToken, custAToken]) {
+        const g = await req(baseUrl, 'GET', '/api/marketing/admin', { token: tk });
+        assert.equal(g.status, 403);
+        const c = await req(baseUrl, 'POST', '/api/marketing/collections', { token: tk, body: { name: 'غير مصرح' } });
+        assert.equal(c.status, 403);
+        const o = await req(baseUrl, 'POST', '/api/marketing/offers', { token: tk, body: { title: 'غير مصرح' } });
+        assert.equal(o.status, 403);
+        const b = await req(baseUrl, 'POST', '/api/marketing/banners', { token: tk, body: { title: 'غير مصرح' } });
+        assert.equal(b.status, 403);
+        const u = await req(baseUrl, 'POST', '/api/marketing/media/upload', { token: tk, body: { dataUrl: VALID_PNG_DATA_URL } });
+        assert.equal(u.status, 403);
+      }
+
+      const okAdmin = await req(baseUrl, 'GET', '/api/marketing/admin', { token: staffAllowedToken });
+      assert.equal(okAdmin.status, 200);
+      assert.equal(okAdmin.json.ok, true);
+    });
+
+    await test(`[${modeLabel}] 2. Disk media upload validates MIME/magic bytes, enforces auth & blocks path traversal`, async () => {
+      // Malicious XSS / fake dataUrl rejected
+      const badUpload = await req(baseUrl, 'POST', '/api/marketing/media/upload', {
+        token: adminToken,
+        body: { dataUrl: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==' },
+      });
+      assert.equal(badUpload.status, 400);
+
+      const jsUpload = await req(baseUrl, 'POST', '/api/marketing/media/upload', {
+        token: adminToken,
+        body: { dataUrl: 'javascript:alert(1)' },
+      });
+      assert.equal(jsUpload.status, 400);
+
+      // Valid PNG upload saves file on disk & returns lightweight URL
+      const up = await req(baseUrl, 'POST', '/api/marketing/media/upload', {
+        token: adminToken,
+        body: { dataUrl: VALID_PNG_DATA_URL, scope: 'collection', entityId: 'snacks' },
+      });
+      assert.equal(up.status, 200);
+      uploadedMediaUrl = up.json.imageUrl;
+      assert.ok(uploadedMediaUrl.startsWith('/api/marketing/media/'), `Unexpected media URL: ${uploadedMediaUrl}`);
+
+      // Unauthenticated GET blocked
+      const unauthImg = await req(baseUrl, 'GET', uploadedMediaUrl);
+      assert.equal(unauthImg.status, 401);
+
+      // Authenticated customer GET with ?token= succeeds and returns image/png
+      const cleanPath = uploadedMediaUrl.split('?')[0];
+      const okImg = await req(baseUrl, 'GET', `${cleanPath}?token=${encodeURIComponent(custAToken)}`);
+      assert.equal(okImg.status, 200);
+      assert.equal(okImg.res.headers.get('content-type'), 'image/png');
+
+      // Traversal attempt blocked
+      const trav = await req(baseUrl, 'GET', `/api/marketing/media/..%2F..%2Fpackage.json?token=${encodeURIComponent(adminToken)}`);
+      assert.ok(trav.status === 400 || trav.status === 404);
+    });
+
+    await test(`[${modeLabel}] 3. Unlimited collections tree CRUD, cycle rejection, visibility propagation & dependency-checked delete`, async () => {
+      const rootRes = await req(baseUrl, 'POST', '/api/marketing/collections', {
+        token: staffAllowedToken,
+        body: { name: 'سناكس', imageUrl: uploadedMediaUrl, sortOrder: 1, isActive: true },
+      });
+      assert.equal(rootRes.status, 201);
+      snacksId = rootRes.json.collection.id;
+
+      const childRes = await req(baseUrl, 'POST', '/api/marketing/collections', {
+        token: adminToken,
+        body: { name: 'شيبسي', parentId: snacksId, sortOrder: 1, isActive: true },
+      });
+      assert.equal(childRes.status, 201);
+      chipsyId = childRes.json.collection.id;
+
+      const grandChildRes = await req(baseUrl, 'POST', '/api/marketing/collections', {
+        token: adminToken,
+        body: { name: 'تايجر عائلي', parentId: chipsyId, sortOrder: 1, isActive: true },
+      });
+      assert.equal(grandChildRes.status, 201);
+      tigerId = grandChildRes.json.collection.id;
+
+      // Cycle detection: cannot move root 'سناكس' under its own grandchild 'تايجر عائلي'
+      const cycleRes = await req(baseUrl, 'PUT', `/api/marketing/collections/${snacksId}`, {
+        token: adminToken,
+        body: { parentId: tigerId },
+      });
+      assert.ok(cycleRes.status === 400 || cycleRes.status === 409);
+
+      // Hide parent -> hides parent, child, and grandchild from customer /published
+      await req(baseUrl, 'PUT', `/api/marketing/collections/${snacksId}`, {
+        token: adminToken,
+        body: { isActive: false },
+      });
+      const hiddenPub = await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken });
+      assert.equal(hiddenPub.status, 200);
+      assert.equal(hiddenPub.json.marketing.collections.length, 0);
+
+      // Restore visibility & rename grandchild
+      await req(baseUrl, 'PUT', `/api/marketing/collections/${snacksId}`, {
+        token: adminToken,
+        body: { isActive: true },
+      });
+      await req(baseUrl, 'PUT', `/api/marketing/collections/${tigerId}`, {
+        token: adminToken,
+        body: { name: 'تايجر ومقرمشات' },
+      });
+
+      const visPub = await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken });
+      assert.equal(visPub.json.marketing.collections.length, 3);
+      assert.ok(visPub.json.marketing.collections.some((c) => c.name === 'تايجر ومقرمشات'));
+
+      // Safe delete check: deleting 'شيبسي' (which has child 'تايجر ومقرمشات') without force=true fails 409
+      const blockedDel = await req(baseUrl, 'DELETE', `/api/marketing/collections/${chipsyId}`, {
+        token: adminToken,
+      });
+      assert.equal(blockedDel.status, 409);
+      assert.equal(blockedDel.json.code, 'COLLECTION_HAS_DEPENDENCIES');
+
+      // Delete a temporary leaf with force=true after linking p1 -> succeeds and leaves p1 intact in /api/products
+      const tempCol = (
+        await req(baseUrl, 'POST', '/api/marketing/collections', {
+          token: adminToken,
+          body: { name: 'قسم مؤقت', productIds: [p1.id] },
+        })
+      ).json.collection;
+
+      const blockedTempDel = await req(baseUrl, 'DELETE', `/api/marketing/collections/${tempCol.id}`, {
+        token: adminToken,
+      });
+      assert.equal(blockedTempDel.status, 409);
+
+      const forceTempDel = await req(baseUrl, 'DELETE', `/api/marketing/collections/${tempCol.id}?force=true`, {
+        token: adminToken,
+      });
+      assert.equal(forceTempDel.status, 200);
+    });
+
+    await test(`[${modeLabel}] 4. Multi-collection product assignment produces ZERO product duplication in DB`, async () => {
+      const beforeProds = (await req(baseUrl, 'GET', '/api/products', { token: adminToken })).json.products;
+      const beforeCount = beforeProds.length;
+
+      // Assign p1 to all 3 collections simultaneously
+      const assignRes = await req(baseUrl, 'POST', '/api/marketing/collections/assign-products', {
+        token: adminToken,
+        body: { collectionIds: [snacksId, chipsyId, tigerId], productIds: [p1.id, p2.id] },
+      });
+      assert.equal(assignRes.status, 200);
+
+      const afterProds = (await req(baseUrl, 'GET', '/api/products', { token: adminToken })).json.products;
+      assert.equal(afterProds.length, beforeCount, 'Assigning products to multiple collections must NEVER duplicate DB products');
+
+      const pub = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
+      for (const cid of [snacksId, chipsyId, tigerId]) {
+        const col = pub.collections.find((c) => c.id === cid);
+        assert.ok(col && col.directProductIds.includes(p1.id));
+        assert.ok(col.directProductIds.includes(p2.id));
+      }
+    });
+
+    let createdOffers = [];
+    await test(`[${modeLabel}] 5. All 9 offer types, multi-image gallery, time window, customer targeting, base price immutability & order enforcement`, async () => {
+      const enablePriceView = await req(baseUrl, 'PUT', '/api/admin/settings', {
+        token: adminToken,
+        body: { mobileConfig: { allowCustomerPriceView: true, enableCustomerApp: true } },
+      });
+      assert.equal(enablePriceView.status, 200);
+
+      const typesToCreate = [
+        { offerType: 'single_product', title: 'عرض منتج واحد', discountType: 'fixed_price', offerPrice: 9.5, targetProductIds: [p1.id], unit: 'كيس', applyToPricing: true },
+        { offerType: 'group', title: 'عرض مجموعة سناكس', discountType: 'percent', discountValue: 10, targetCollectionIds: [snacksId], applyToPricing: true },
+        { offerType: 'section', title: 'عرض قسم تايجر', discountType: 'fixed_amount', discountValue: 2, targetCollectionIds: [tigerId], applyToPricing: true },
+        { offerType: 'selected_products', title: 'عرض أصناف مختارة', discountType: 'fixed_price', offerPrice: 80, targetProductIds: [p3.id], targetCustomerIds: [custAId], applyToPricing: true, badgeText: 'خصم VIP' },
+        { offerType: 'time_limited', title: 'عرض محدود منتهي', discountType: 'fixed_price', offerPrice: 5, targetProductIds: [p2.id], endsAt: new Date(Date.now() - 3600 * 1000).toISOString(), applyToPricing: true },
+        { offerType: 'new_arrivals', title: 'وصل حديثاً', discountType: 'none', targetProductIds: [p1.id, p2.id], applyToPricing: false },
+        { offerType: 'flash_deal', title: 'عرض فلاش 24 ساعة', discountType: 'percent', discountValue: 5, targetProductIds: [p2.id], endsAt: new Date(Date.now() + 3600 * 1000).toISOString(), applyToPricing: true },
+        { offerType: 'image_banner', title: 'بانر عرض مصور', discountType: 'none', applyToPricing: false },
+        {
+          offerType: 'multi_product',
+          title: 'تشكيلة مقرمشات متعددة',
+          discountType: 'none',
+          targetProductIds: [p1.id, p2.id, p3.id],
+          applyToPricing: false,
+          images: [
+            { imageUrl: VALID_PNG_DATA_URL, altText: 'صورة 1', sortOrder: 1, isPrimary: true },
+            { imageUrl: uploadedMediaUrl, altText: 'صورة 2', sortOrder: 2, isPrimary: false },
+          ],
+        },
+      ];
+
+      for (let i = 0; i < typesToCreate.length; i += 1) {
+        const res = await req(baseUrl, 'POST', '/api/marketing/offers', {
+          token: staffAllowedToken,
+          body: { ...typesToCreate[i], sortOrder: i + 1 },
+        });
+        assert.equal(res.status, 201, `Failed creating offer type ${typesToCreate[i].offerType}`);
+        createdOffers.push(res.json.offer);
+      }
+
+      // Check multi-image persistence on multi_product offer
+      const multiOffer = createdOffers.find((o) => o.offerType === 'multi_product');
+      assert.equal(multiOffer.images.length, 2);
+      assert.equal(multiOffer.images[0].isPrimary, true);
+      assert.ok(multiOffer.images[0].imageUrl.startsWith('/api/marketing/media/'), 'Data URL on offer image must be saved to disk');
+
+      // Base selling price of p3 MUST remain 100 in /api/products (never altered by offerPrice 80!)
+      const p3Db = (await req(baseUrl, 'GET', '/api/products', { token: adminToken })).json.products.find((p) => p.id === p3.id);
+      assert.equal(p3Db.sellingPrice, 100, 'Base product sellingPrice MUST remain 100');
+
+      // Customer A sees VIP offer on p3 (price 80) AND does NOT see expired time_limited offer
+      const pubA = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
+      assert.ok(!pubA.offers.some((o) => o.title === 'عرض محدود منتهي'), 'Expired offer must be filtered');
+      assert.ok(pubA.offers.some((o) => o.title === 'خصم VIP' || o.badgeText === 'خصم VIP'));
+      assert.equal(pubA.productPricingById[p3.id]?.effectivePrice, 80);
+
+      // Customer B does NOT see Cust A targeted offer -> pays regular 100 (or group 10% = 90 if in snacks, p3 wasn't linked to snacks!)
+      const pubB = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custBToken })).json.marketing;
+      assert.ok(!pubB.offers.some((o) => o.badgeText === 'خصم VIP'), 'Targeted offer must NOT leak to Customer B');
+      assert.equal(pubB.productPricingById[p3.id]?.hasPromo, false);
+
+      // Order placement server-side enforcement:
+      const ordA = await req(baseUrl, 'POST', '/api/orders', {
+        token: custAToken,
+        body: {
+          items: [{ productId: p3.id, unit: 'كيس', quantity: 2, unitPrice: 1 }],
+          notes: 'اختبار تطبيق عرض عميل محدد',
+        },
+      });
+      assert.equal(ordA.status, 201);
+      assert.equal(ordA.json.order.items[0].unitPrice, 80);
+      assert.equal(ordA.json.order.totalAmount, 160);
+
+      const ordB = await req(baseUrl, 'POST', '/api/orders', {
+        token: custBToken,
+        body: {
+          items: [{ productId: p3.id, unit: 'كيس', quantity: 2, unitPrice: 80 }],
+          notes: 'اختبار رفض خصم لغير المستهدفين',
+        },
+      });
+      assert.equal(ordB.status, 201);
+      assert.equal(ordB.json.order.items[0].unitPrice, 100);
+      assert.equal(ordB.json.order.totalAmount, 200);
+    });
+
+    await test(`[${modeLabel}] 6. allowCustomerPriceView=false hides prices from /api/marketing/published and bootstrap`, async () => {
+      const updOff = await req(baseUrl, 'PUT', '/api/admin/settings', {
+        token: adminToken,
+        body: { mobileConfig: { allowCustomerPriceView: false, enableCustomerApp: true } },
+      });
+      assert.equal(updOff.status, 200);
+
+      const hiddenPub = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
+      assert.equal(hiddenPub.allowPriceView, false);
+      assert.deepEqual(hiddenPub.productPricingById, {});
+
+      const bootHidden = (await req(baseUrl, 'GET', '/api/sync/pull', { token: custAToken })).json;
+      assert.equal(bootHidden.publishedMarketing.allowPriceView, false);
+      assert.deepEqual(bootHidden.publishedMarketing.productPricingById, {});
+
+      // Restore
+      await req(baseUrl, 'PUT', '/api/admin/settings', {
+        token: adminToken,
+        body: { mobileConfig: { allowCustomerPriceView: true, enableCustomerApp: true } },
+      });
+    });
+
+    await test(`[${modeLabel}] 7. Banners isStatic, durationMs, reorder & inactive-target filtering`, async () => {
+      const targetOffer = createdOffers[0];
+      const b1 = (
+        await req(baseUrl, 'POST', '/api/marketing/banners', {
+          token: adminToken,
+          body: {
+            title: 'بانر أول متحرك',
+            imageUrl: uploadedMediaUrl,
+            targetType: 'offer',
+            targetId: targetOffer.id,
+            offerId: targetOffer.id,
+            isStatic: false,
+            durationMs: 6000,
+            sortOrder: 1,
+          },
+        })
+      ).json.banner;
+
+      const b2 = (
+        await req(baseUrl, 'POST', '/api/marketing/banners', {
+          token: adminToken,
+          body: {
+            title: 'بانر ثاني ثابت',
+            imageUrl: uploadedMediaUrl,
+            targetType: 'collection',
+            targetId: snacksId,
+            isStatic: true,
+            durationMs: 4500,
+            sortOrder: 2,
+          },
+        })
+      ).json.banner;
+
+      // Hidden target banner should NOT appear when target collection does not exist/inactive
+      const hiddenCol = (
+        await req(baseUrl, 'POST', '/api/marketing/collections', {
+          token: adminToken,
+          body: { name: 'قسم مخفي للبانر', isActive: false },
+        })
+      ).json.collection;
+
+      await req(baseUrl, 'POST', '/api/marketing/banners', {
+        token: adminToken,
+        body: {
+          title: 'بانر مرتبط بقسم مخفي',
+          imageUrl: uploadedMediaUrl,
+          targetType: 'collection',
+          targetId: hiddenCol.id,
+          isStatic: false,
+          durationMs: 4500,
+          sortOrder: 3,
+        },
+      });
+
+      // Reorder b2 before b1
+      const reord = await req(baseUrl, 'PUT', '/api/marketing/banners/reorder', {
+        token: adminToken,
+        body: {
+          items: [
+            { id: b2.id, sortOrder: 1 },
+            { id: b1.id, sortOrder: 2 },
+          ],
+        },
+      });
+      assert.equal(reord.status, 200);
+
+      const pub = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
+      assert.equal(pub.banners.length, 2, 'Banner pointing to inactive collection must be excluded');
+      assert.equal(pub.banners[0].id, b2.id);
+      assert.equal(pub.banners[0].isStatic, true);
+      assert.equal(pub.banners[1].id, b1.id);
+      assert.equal(pub.banners[1].durationMs, 6000);
+    });
+
+    await test(`[${modeLabel}] 8. Real-time SSE broadcasts entity="marketing" to customer app on admin publish/mutation`, async () => {
+      const controller = new AbortController();
+      let receivedEvent = null;
+
+      const streamRes = await fetch(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(custAToken)}`, {
+        signal: controller.signal,
+      });
+      assert.equal(streamRes.status, 200);
+
+      const reader = streamRes.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      const readLoop = (async () => {
+        try {
+          while (!receivedEvent) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const frames = buffer.split('\n\n');
+            buffer = frames.pop() || '';
+            for (const frame of frames) {
+              if (!frame.includes('event: data_changed')) continue;
+              const dataLine = frame.split('\n').find((l) => l.startsWith('data:'));
+              if (!dataLine) continue;
+              const parsed = JSON.parse(dataLine.slice(5).trim());
+              if (parsed.entity === 'marketing') {
+                receivedEvent = parsed;
+                break;
+              }
+            }
+          }
+        } catch {
+          // aborted intentionally after assertion
+        }
+      })();
+
+      // Trigger admin publish
+      await new Promise((r) => setTimeout(r, 80));
+      const pubTrigger = await req(baseUrl, 'POST', '/api/marketing/publish', { token: adminToken, body: {} });
+      assert.equal(pubTrigger.status, 200);
+
+      await Promise.race([
+        readLoop,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out waiting for SSE marketing event')), 3000)),
+      ]);
+      controller.abort();
+      assert.ok(receivedEvent && receivedEvent.entity === 'marketing');
+    });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+try {
+  await runSuite('JSON_LEDGER');
+  await runSuite('POSTGRES_PG_MEM', createPgMemPool());
+  console.log(`\nALL MARKETING OFFERS & COLLECTIONS TESTS PASSED (${passed} checks)\n`);
+} finally {
+  fs.rmSync(tempDataDir, { recursive: true, force: true });
+}

@@ -82,6 +82,7 @@ import { listPersonalAccountsData } from './personalAccountsStore.js';
 import { listStockCounts } from './stockCountsStore.js';
 import { listStockTransferRequests } from './stockTransfersStore.js';
 import { getPublishedStorefront } from './storefrontStore.js';
+import { getPublishedMarketingCatalogForActor } from './marketingStore.js';
 import {
   attachRecordToIdentityPgTx,
   attachRecordToIdentityJsonTx,
@@ -372,6 +373,7 @@ export async function getStaffBootstrapData(actor) {
         : Promise.resolve({ identities: [], identityRoles: [], conflicts: [] }),
       getPublishedStorefront(),
     ]);
+    const publishedMarketing = await getPublishedMarketingCatalogForActor({ user: actor }, { publishedStorefront });
 
     const allowedCustIdSet = isRep ? new Set(custs.map((c) => c.id)) : null;
     const visibleInvIdSet = isRep ? new Set(invs.map((i) => i.id)) : null;
@@ -756,6 +758,7 @@ export async function getStaffBootstrapData(actor) {
       syncDispatchBatches: await listDispatchBatches(actor),
       dispatchRecipients: await listDispatchRecipients(actor),
       publishedStorefront,
+      publishedMarketing,
       settings,
       auditLogs: audits,
     };
@@ -929,6 +932,7 @@ export async function getStaffBootstrapData(actor) {
     syncDispatchBatches: await listDispatchBatches(actor),
     dispatchRecipients: await listDispatchRecipients(actor),
     publishedStorefront: await getPublishedStorefront(),
+    publishedMarketing: await getPublishedMarketingCatalogForActor({ user: actor }),
     settings: {
       ...(db.settings || {}),
       extraSettings: {
@@ -2697,6 +2701,15 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       let srcWhId = payload.sourceWarehouseId;
       let srcWhName = payload.sourceWarehouseName;
 
+      if (String(srcWhId || '').startsWith('VAN-')) {
+        const wExists = (await client.query('SELECT id FROM warehouses WHERE id = $1 LIMIT 1', [srcWhId])).rows[0];
+        if (!wExists) srcWhId = '';
+      }
+      if (String(repTargetWhId || '').startsWith('VAN-')) {
+        const wExists = (await client.query('SELECT id FROM warehouses WHERE id = $1 LIMIT 1', [repTargetWhId])).rows[0];
+        if (!wExists) repTargetWhId = '';
+      }
+
       if (actor.role === 'representative') {
         if (transferMode === 'rep_to_rep') {
           senderRepresentativeId = repProfile.id;
@@ -2720,7 +2733,7 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
         const rRow = (await client.query('SELECT * FROM representatives WHERE id = $1 LIMIT 1', [representativeId])).rows[0];
         if (!rRow) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
         representativeName = representativeName || rRow.name || '';
-        if (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') {
+        if (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep' || !repTargetWhId) {
           repTargetWhId = repTargetWhId || rRow.warehouse_id;
           if (!repTargetWhId) {
             const van = await ensureRepVanWarehousePgTx(client, representativeName, actor, representativeId);
@@ -2751,17 +2764,18 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
         }
       }
 
-      if (srcWhId && repTargetWhId && srcWhId === repTargetWhId) {
+      if (!srcWhId || !repTargetWhId) {
+        throw new AppError(400, 'يجب تحديد مخزن المصدر ومخزن الوجهة للتحويل', 'INVALID_WAREHOUSES');
+      }
+      if (srcWhId === repTargetWhId) {
         throw new AppError(400, 'مخزن المصدر ومخزن الوجهة متطابقان', 'SAME_WAREHOUSE');
       }
-      if (!srcWhName && srcWhId) {
-        const wRow = (await client.query('SELECT id, name FROM warehouses WHERE id = $1', [srcWhId])).rows[0];
-        if (wRow) srcWhName = wRow.name;
-      }
-      if (!repTargetWhName && repTargetWhId) {
-        const wRow = (await client.query('SELECT id, name FROM warehouses WHERE id = $1', [repTargetWhId])).rows[0];
-        if (wRow) repTargetWhName = wRow.name;
-      }
+      const srcWhRow = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [srcWhId])).rows[0];
+      if (!srcWhRow) throw new AppError(404, 'المستودع المصدر غير موجود', 'WAREHOUSE_NOT_FOUND');
+      const dstWhRow = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [repTargetWhId])).rows[0];
+      if (!dstWhRow) throw new AppError(404, 'المستودع الوجهة غير موجود', 'WAREHOUSE_NOT_FOUND');
+      if (!srcWhName) srcWhName = srcWhRow.name;
+      if (!repTargetWhName) repTargetWhName = dstWhRow.name;
 
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
@@ -2909,6 +2923,13 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
     let srcWhId = payload.sourceWarehouseId;
     let srcWhName = payload.sourceWarehouseName;
 
+    if (String(srcWhId || '').startsWith('VAN-') && !(db.warehouses || []).some((w) => w.id === srcWhId)) {
+      srcWhId = '';
+    }
+    if (String(repTargetWhId || '').startsWith('VAN-') && !(db.warehouses || []).some((w) => w.id === repTargetWhId)) {
+      repTargetWhId = '';
+    }
+
     if (actor.role === 'representative') {
       if (transferMode === 'rep_to_rep') {
         senderRepresentativeId = repProfile.id;
@@ -2932,7 +2953,7 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       const rRow = (db.representatives || []).find((r) => r.id === representativeId);
       if (!rRow) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
       representativeName = representativeName || rRow.name || '';
-      if (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') {
+      if (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep' || !repTargetWhId) {
         repTargetWhId = repTargetWhId || rRow.warehouseId;
         if (!repTargetWhId) {
           const van = ensureRepVanWarehouseJsonTx(db, representativeName, actor, representativeId);
@@ -2963,15 +2984,18 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       }
     }
 
-    if (srcWhId && repTargetWhId && srcWhId === repTargetWhId) {
+    if (!srcWhId || !repTargetWhId) {
+      throw new AppError(400, 'يجب تحديد مخزن المصدر ومخزن الوجهة للتحويل', 'INVALID_WAREHOUSES');
+    }
+    if (srcWhId === repTargetWhId) {
       throw new AppError(400, 'مخزن المصدر ومخزن الوجهة متطابقان', 'SAME_WAREHOUSE');
     }
-    if (!srcWhName && srcWhId) {
-      srcWhName = db.warehouses.find((w) => w.id === srcWhId)?.name || '';
-    }
-    if (!repTargetWhName && repTargetWhId) {
-      repTargetWhName = db.warehouses.find((w) => w.id === repTargetWhId)?.name || '';
-    }
+    const srcWhRow = (db.warehouses || []).find((w) => w.id === srcWhId);
+    if (!srcWhRow) throw new AppError(404, 'المستودع المصدر غير موجود', 'WAREHOUSE_NOT_FOUND');
+    const dstWhRow = (db.warehouses || []).find((w) => w.id === repTargetWhId);
+    if (!dstWhRow) throw new AppError(404, 'المستودع الوجهة غير موجود', 'WAREHOUSE_NOT_FOUND');
+    if (!srcWhName) srcWhName = srcWhRow.name;
+    if (!repTargetWhName) repTargetWhName = dstWhRow.name;
 
     const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
     const rtrSeqJson = nextJsonSequence(db, 'repItemTransferNo', db.repItemTransfers || [], 'requestNumber', /^RTR-(\d+)$/i);

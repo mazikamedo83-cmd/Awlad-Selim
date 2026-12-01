@@ -44,6 +44,7 @@ export interface UserPermissions {
   canExecuteStockTransfer?: boolean;
   canApproveRepCustody?: boolean;
   canViewDeletedInvoices?: boolean;
+  canManageMarketing?: boolean;
 }
 
 export type ShortcutCategory = 'التنقل' | 'المبيعات والمشتريات' | 'المخزون' | 'العملاء والمالية' | 'عام';
@@ -1028,6 +1029,138 @@ export interface StorefrontConfig {
   sections: StorefrontSectionConfig[];
 }
 
+export type MarketingOfferType =
+  | 'single_product'
+  | 'group'
+  | 'section'
+  | 'selected_products'
+  | 'time_limited'
+  | 'new_arrivals'
+  | 'flash_deal'
+  | 'image_banner'
+  | 'multi_product';
+
+export type MarketingDiscountType = 'none' | 'percent' | 'fixed_amount' | 'fixed_price';
+
+export type MarketingBannerTargetType =
+  | 'none'
+  | 'offer'
+  | 'collection'
+  | 'section'
+  | 'product'
+  | 'offers'
+  | 'internal_page';
+
+export interface MarketingOfferImage {
+  id: string;
+  offerId?: string;
+  imageUrl: string;
+  altText?: string;
+  sortOrder: number;
+  isPrimary: boolean;
+  createdAt?: string;
+}
+
+export interface MarketingCollection {
+  id: string;
+  parentId: string | null;
+  name: string;
+  slug?: string;
+  description?: string;
+  imageUrl?: string;
+  sortOrder: number;
+  isActive: boolean;
+  productIds?: string[];
+  directProductIds?: string[];
+  recursiveProductIds?: string[];
+  childCount?: number;
+  children?: MarketingCollection[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface MarketingOffer {
+  id: string;
+  title: string;
+  description?: string;
+  offerType: MarketingOfferType;
+  badgeText?: string;
+  collectionId?: string | null;
+  discountType: MarketingDiscountType;
+  discountValue: number;
+  offerPrice?: number | null;
+  applyToPricing: boolean;
+  unit?: string;
+  targetProductIds: string[];
+  targetCollectionIds: string[];
+  targetCustomerIds?: string[];
+  resolvedProductIds?: string[];
+  startsAt?: string | null;
+  endsAt?: string | null;
+  isActive?: boolean;
+  isPublished?: boolean;
+  sortOrder: number;
+  images: MarketingOfferImage[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface MarketingBanner {
+  id: string;
+  offerId?: string | null;
+  title: string;
+  subtitle?: string;
+  imageUrl: string;
+  targetType: MarketingBannerTargetType;
+  targetId?: string;
+  targetLabel?: string;
+  isActive?: boolean;
+  isStatic: boolean;
+  durationMs: number;
+  sortOrder: number;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface MarketingProductUnitPricing {
+  hasPromo: boolean;
+  source?: 'marketing' | 'storefront';
+  offerId?: string;
+  badgeText?: string;
+  regularPrice: number;
+  effectivePrice: number;
+  discountAmount?: number;
+}
+
+export interface MarketingCatalogSnapshot {
+  version: number;
+  generatedAt?: string;
+  allowPriceView: boolean;
+  collections: MarketingCollection[];
+  offers: MarketingOffer[];
+  banners: MarketingBanner[];
+  productPricingById?: Record<
+    string,
+    MarketingProductUnitPricing & { units?: Record<string, MarketingProductUnitPricing> }
+  >;
+}
+
+export interface MarketingAdminSnapshot {
+  collections: MarketingCollection[];
+  collectionTree: MarketingCollection[];
+  collectionProducts: Array<{
+    id: string;
+    collectionId: string;
+    productId: string;
+    sortOrder: number;
+  }>;
+  offers: MarketingOffer[];
+  banners: MarketingBanner[];
+  updatedAt?: string;
+}
+
 export interface RoleDefaultPermissionPresets {
   representative: Partial<UserPermissions>;
   customer: Partial<UserPermissions>;
@@ -1868,6 +2001,7 @@ export type SyncOperationType =
   | 'record_customer_payment'
   | 'record_order_advance'
   | 'update_order_delivery'
+  | 'advance_order_stage'
   | 'execute_cash_operation'
   | 'create_customer'
   | 'update_customer'
@@ -1878,6 +2012,7 @@ export type SyncOperationType =
   | 'update_product'
   | 'record_damaged_stock'
   | 'transfer_stock'
+  | 'stock_transfer_execute'
   | 'create_rep_transfer'
   | 'confirm_rep_transfer'
   | 'reject_rep_transfer'

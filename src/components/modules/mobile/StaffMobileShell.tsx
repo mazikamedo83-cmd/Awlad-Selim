@@ -314,7 +314,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
           { key: 'barcode-settings', label: t('إعدادات الباركود', 'Barcode Settings'), permission: 'canManageSettings' },
           { key: 'printers-settings', label: t('الطابعات المتعددة', 'Multiple Printers'), permission: 'canManageSettings' },
           { key: 'invoice-settings', label: t('تصميم الفاتورة', 'Invoice Design'), permission: 'canManageSettings' },
-          { key: 'storefront-manager', label: t('إدارة واجهة المتجر والعروض', 'Storefront & Offers Manager'), permission: 'canManageSettings' },
+          { key: 'storefront-manager', label: t('العروض والتسويق والمتجر', 'Offers, Marketing & Storefront'), permission: ['canManageMarketing', 'canManageSettings'] },
           { key: 'mobile-settings', label: t('إعدادات تطبيق العملاء والمناديب', 'Customer & Rep App Settings'), permission: 'canManageSettings' },
           { key: 'online-sync-settings', label: t('المزامنة أونلاين', 'Online Sync'), permission: 'canManageSettings' },
           { key: 'services-settings', label: t('الخدمات والتنبيهات', 'Services & Alerts'), permission: 'canManageSettings' },

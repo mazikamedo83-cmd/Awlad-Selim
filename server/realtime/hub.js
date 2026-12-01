@@ -44,10 +44,11 @@ function closeSubscriber(client, reason = 'closed') {
   }
 }
 
-const CUSTOMER_ALLOWED_ENTITIES = new Set(['products', 'storefront', 'orders']);
+const CUSTOMER_ALLOWED_ENTITIES = new Set(['products', 'storefront', 'marketing', 'orders']);
 const REP_ALLOWED_ENTITIES = new Set([
   'products',
   'storefront',
+  'marketing',
   'orders',
   'customers',
   'invoices',

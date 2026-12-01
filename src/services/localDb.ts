@@ -1,5 +1,6 @@
 import type {
   Customer,
+  MarketingCatalogSnapshot,
   MobileConfig,
   Representative,
   SendReceiveHistoryEntry,
@@ -26,6 +27,7 @@ export interface LocalDbSnapshot {
     dbState: DatabaseState;
     customerStatement: any | null;
     publishedStorefront?: StorefrontConfig | null;
+    publishedMarketing?: MarketingCatalogSnapshot | null;
     customerFavorites?: string[];
   };
 }

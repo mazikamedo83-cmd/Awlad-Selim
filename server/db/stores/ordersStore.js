@@ -30,6 +30,10 @@ import {
   resolveActiveStorefrontPromo,
 } from './storefrontStore.js';
 import {
+  getRawPublishedMarketingData,
+  resolveActiveMarketingPromoForProduct,
+} from './marketingStore.js';
+import {
   resolveActorIdentityPgTx,
   resolveActorIdentityJsonTx,
 } from '../identityManager.js';
@@ -488,7 +492,14 @@ export async function createCustomerOrder(payload, authContext) {
         }
       }
 
-      const publishedStorefront = await getPublishedStorefront();
+      const [publishedStorefront, publishedMarketingLookup] = await Promise.all([
+        getPublishedStorefront(),
+        getRawPublishedMarketingData(),
+      ]);
+      const customerPriceCtx = {
+        id: cust.id,
+        priceHistory: cust.price_history && typeof cust.price_history === 'object' ? cust.price_history : {},
+      };
       const resolvedItems = [];
       for (const item of rawItems) {
         const qty = round3(item.quantity);
@@ -513,10 +524,15 @@ export async function createCustomerOrder(payload, authContext) {
         };
         const unitName = String(item.unit || prod.base_unit);
         const unitFactor = getUnitFactor(prodObj, unitName);
-        const promoInfo = resolveActiveStorefrontPromo(prodObj, unitName, publishedStorefront);
+        const promoInfo = resolveActiveMarketingPromoForProduct(
+          prodObj,
+          unitName,
+          publishedMarketingLookup,
+          { customerId: cust.id, customer: customerPriceCtx, publishedStorefront }
+        );
         const referenceUnitPrice = promoInfo.hasPromo
           ? round2(promoInfo.effectivePrice)
-          : round2(getUnitSellingPrice(prodObj, unitName));
+          : round2(promoInfo.regularPrice || getUnitSellingPrice(prodObj, unitName));
 
         resolvedItems.push({
           id: generateServerId('OITM'),
@@ -647,7 +663,10 @@ export async function createCustomerOrder(payload, authContext) {
       }
     }
 
-    const publishedStorefront = await getPublishedStorefront();
+    const [publishedStorefront, publishedMarketingLookup] = await Promise.all([
+      getPublishedStorefront(),
+      getRawPublishedMarketingData(),
+    ]);
     const resolvedItems = [];
     for (const item of rawItems) {
       const qty = round3(item.quantity);
@@ -659,10 +678,15 @@ export async function createCustomerOrder(payload, authContext) {
         throw new AppError(404, `الصنف غير متاح أو غير نشط (${item.productName || item.productId})`, 'PRODUCT_UNAVAILABLE');
       }
       const unitName = String(item.unit || prod.baseUnit);
-      const promoInfo = resolveActiveStorefrontPromo(prod, unitName, publishedStorefront);
+      const promoInfo = resolveActiveMarketingPromoForProduct(
+        prod,
+        unitName,
+        publishedMarketingLookup,
+        { customerId: cust.id, customer: cust, publishedStorefront }
+      );
       const referenceUnitPrice = promoInfo.hasPromo
         ? round2(promoInfo.effectivePrice)
-        : round2(getUnitSellingPrice(prod, unitName));
+        : round2(promoInfo.regularPrice || getUnitSellingPrice(prod, unitName));
       resolvedItems.push({
         productId: prod.id,
         productCode: prod.code,
@@ -1790,46 +1814,6 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
   };
 }
 
-export async function recordOrderAdvancePayment(orderId, payload, actor, idempotencyKey = '') {
-  const endpoint = `POST /api/orders/${orderId}/advance-payment`;
-  const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
-
-  const out = (await isPgMode())
-    ? await withTransaction(async (client) => {
-        const dup = await findPgIdempotency(client, scopedIdem);
-        if (dup) return { ...dup, deduplicated: true };
-        const res = await recordOrderAdvancePaymentPgTx(client, orderId, payload, actor, idempotencyKey);
-        await savePgIdempotency(client, scopedIdem, actor, endpoint, res);
-        return res;
-      })
-    : await withJsonTransaction(async (db) => {
-        const dup = findJsonIdempotency(scopedIdem);
-        if (dup) return { ...dup, deduplicated: true };
-        const res = recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, idempotencyKey);
-        saveJsonIdempotency(scopedIdem, res);
-        return res;
-      });
-
-  if (!out.deduplicated) {
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
-      action: `تسجيل دفعة مقدمة (${payload.amount}) على الطلب (${out.order?.requestNumber || orderId})`,
-      module: 'المالية',
-      recordId: orderId,
-    });
-  }
-  if (!canViewCashboxBalances(actor)) {
-    const sanitized = { ...out };
-    delete sanitized.cashboxBalance;
-    if (sanitized.advancePayment) {
-      sanitized.advancePayment = sanitizeAdvancePaymentForViewer(sanitized.advancePayment, actor);
-    }
-    return sanitized;
-  }
-  return out;
-}
-
 const orderMutationQueues = new Map();
 async function withOrderLock(orderId, fn) {
   const key = String(orderId || '__default__');
@@ -1849,6 +1833,48 @@ async function withOrderLock(orderId, fn) {
       orderMutationQueues.delete(key);
     }
   }
+}
+
+export async function recordOrderAdvancePayment(orderId, payload, actor, idempotencyKey = '') {
+  return withOrderLock(orderId, async () => {
+    const endpoint = `POST /api/orders/${orderId}/advance-payment`;
+    const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
+
+    const out = (await isPgMode())
+      ? await withTransaction(async (client) => {
+          const dup = await findPgIdempotency(client, scopedIdem);
+          if (dup) return { ...dup, deduplicated: true };
+          const res = await recordOrderAdvancePaymentPgTx(client, orderId, payload, actor, idempotencyKey);
+          await savePgIdempotency(client, scopedIdem, actor, endpoint, res);
+          return res;
+        })
+      : await withJsonTransaction(async (db) => {
+          const dup = findJsonIdempotency(scopedIdem);
+          if (dup) return { ...dup, deduplicated: true };
+          const res = recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, idempotencyKey);
+          saveJsonIdempotency(scopedIdem, res);
+          return res;
+        });
+
+    if (!out.deduplicated) {
+      await recordAuditLog({
+        userId: actor.id,
+        userName: actor.fullName,
+        action: `تسجيل دفعة مقدمة (${payload.amount}) على الطلب (${out.order?.requestNumber || orderId})`,
+        module: 'المالية',
+        recordId: orderId,
+      });
+    }
+    if (!canViewCashboxBalances(actor)) {
+      const sanitized = { ...out };
+      delete sanitized.cashboxBalance;
+      if (sanitized.advancePayment) {
+        sanitized.advancePayment = sanitizeAdvancePaymentForViewer(sanitized.advancePayment, actor);
+      }
+      return sanitized;
+    }
+    return out;
+  });
 }
 
 export async function updateOrderDeliveryStatus(orderId, payload, authContext) {
@@ -2817,7 +2843,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         }
         const allowedNext = ORDER_STAGE_TRANSITIONS[currentStatus];
         const allowSameUncollected = isUncollectedMarker && currentStatus === 'delivered';
-        if (!allowSameUncollected && (!allowedNext || !allowedNext.has(targetStage))) {
+        const allowRepReassign = currentStatus === 'rep_assigned' && targetStage === 'rep_assigned' && Boolean(deliveryRepIdInput);
+        if (!allowSameUncollected && !allowRepReassign && (!allowedNext || !allowedNext.has(targetStage))) {
           throw new AppError(
             409,
             `لا يمكن الانتقال مباشرة من مرحلة (${row.status || currentStatus}) إلى (${targetStage})`,
@@ -2956,6 +2983,7 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
             ? (freshOrd.reviewed_at || now)
             : freshOrd.reviewed_at || null;
 
+        const nextRejectionReason = targetStage === 'cancelled' ? reasonText : (freshOrd.rejection_reason ?? null);
         await client.query(
           `UPDATE customer_item_orders
            SET status = $1,
@@ -2968,9 +2996,10 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
                reviewed_by = $8,
                reviewed_by_user_id = $9,
                reviewed_at = $10,
+               rejection_reason = $11,
                version = COALESCE(version, 1) + 1,
-               updated_at = $11
-           WHERE id = $12`,
+               updated_at = $12
+           WHERE id = $13`,
           [
             targetStage,
             nextDeliveredAt,
@@ -2982,6 +3011,7 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
             nextReviewedBy,
             nextReviewedByUserId,
             nextReviewedAt,
+            nextRejectionReason,
             now,
             cleanOrderId,
           ]
@@ -3103,7 +3133,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       }
       const allowedNext = ORDER_STAGE_TRANSITIONS[currentStatus];
       const allowSameUncollected = isUncollectedMarker && currentStatus === 'delivered';
-      if (!allowSameUncollected && (!allowedNext || !allowedNext.has(targetStage))) {
+      const allowRepReassign = currentStatus === 'rep_assigned' && targetStage === 'rep_assigned' && Boolean(deliveryRepIdInput);
+      if (!allowSameUncollected && !allowRepReassign && (!allowedNext || !allowedNext.has(targetStage))) {
         throw new AppError(
           409,
           `لا يمكن الانتقال مباشرة من مرحلة (${ord.status || currentStatus}) إلى (${targetStage})`,

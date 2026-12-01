@@ -1,0 +1,291 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  FolderTree,
+  Package,
+  ShoppingCart,
+  Tag,
+  X,
+} from 'lucide-react';
+import { MarketingOffer, Product } from '../../../types';
+import { usePreferences } from '../../../context/PreferencesContext';
+import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
+import { ResolvedProductPromo } from '../../../utils/storefront';
+import { resolveMarketingAssetUrl, resolveProductMediaUrl } from '../../../services/mediaCache';
+
+interface MarketingOfferDetailModalProps {
+  offer: MarketingOffer;
+  products: Product[];
+  currency: string;
+  allowPriceView: boolean;
+  cachedMarketingMedia?: Record<string, string>;
+  cachedProductMedia?: Record<string, string>;
+  resolvePromo: (product: Product, unitName?: string) => ResolvedProductPromo;
+  onAddToCart: (product: Product, unitName?: string, qty?: number, rect?: DOMRect | null) => void;
+  onOpenCollection?: (collectionId: string) => void;
+  onClose: () => void;
+}
+
+export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps> = ({
+  offer,
+  products,
+  currency,
+  allowPriceView,
+  cachedMarketingMedia,
+  cachedProductMedia,
+  resolvePromo,
+  onAddToCart,
+  onOpenCollection,
+  onClose,
+}) => {
+  const { t, isRtl } = usePreferences();
+  const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [selectedUnits, setSelectedUnits] = useState<Record<string, string>>({});
+
+  const images = useMemo(() => {
+    const raw = Array.isArray(offer.images) ? [...offer.images] : [];
+    raw.sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || (a.sortOrder || 0) - (b.sortOrder || 0));
+    return raw;
+  }, [offer.images]);
+
+  const linkedProducts = useMemo(() => {
+    const idSet = new Set([
+      ...(offer.resolvedProductIds || []),
+      ...(offer.targetProductIds || []),
+    ]);
+    return products.filter((p) => p.status === 'active' && idSet.has(p.id));
+  }, [offer.resolvedProductIds, offer.targetProductIds, products]);
+
+  const activeImg = images[activeImageIdx] || images[0];
+  const PrevIcon = isRtl ? ChevronRight : ChevronLeft;
+  const NextIcon = isRtl ? ChevronLeft : ChevronRight;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-3">
+      <div className="bg-white dark:bg-[#0E1C36] w-full sm:max-w-lg rounded-t-xl sm:rounded-lg border border-slate-200 dark:border-[#21375C] max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+        {/* Header */}
+        <div className="px-3.5 py-2.5 border-b border-slate-100 dark:border-[#21375C] flex items-center justify-between gap-2 bg-[#011E58] text-white">
+          <div className="flex items-center gap-2 min-w-0">
+            <Tag className="w-4 h-4 shrink-0 text-amber-300" />
+            <h3 className="text-xs sm:text-sm font-black truncate">{offer.title}</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-md bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label={t('إغلاق', 'Close')}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-3 space-y-3 overflow-y-auto flex-1">
+          {/* Multi-Image Gallery */}
+          {images.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="relative w-full aspect-[16/9] rounded-lg bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden">
+                <img
+                  src={resolveMarketingAssetUrl(activeImg?.imageUrl, cachedMarketingMedia)}
+                  alt={activeImg?.altText || offer.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+                {offer.badgeText && (
+                  <div className="absolute top-2 start-2 bg-[#C81E1E] text-white text-[11px] font-black px-2 py-0.5 rounded shadow-xs">
+                    {offer.badgeText}
+                  </div>
+                )}
+                {images.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveImageIdx((prev) => (prev - 1 + images.length) % images.length)
+                      }
+                      className="absolute start-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-md bg-black/55 text-white flex items-center justify-center cursor-pointer"
+                      aria-label={t('الصورة السابقة', 'Previous image')}
+                    >
+                      <PrevIcon className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveImageIdx((prev) => (prev + 1) % images.length)}
+                      className="absolute end-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-md bg-black/55 text-white flex items-center justify-center cursor-pointer"
+                      aria-label={t('الصورة التالية', 'Next image')}
+                    >
+                      <NextIcon className="w-4 h-4" />
+                    </button>
+                    <span className="absolute bottom-2 end-2 bg-black/65 text-white text-[10px] font-black px-2 py-0.5 rounded awlad-tabular">
+                      {formatLocaleNumber(activeImageIdx + 1)} / {formatLocaleNumber(images.length)}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {images.length > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {images.map((img, i) => (
+                    <button
+                      key={img.id || i}
+                      type="button"
+                      onClick={() => setActiveImageIdx(i)}
+                      className={`w-14 h-11 rounded border overflow-hidden shrink-0 cursor-pointer ${
+                        i === activeImageIdx
+                          ? 'border-[#003589] ring-2 ring-[#003589]/35'
+                          : 'border-slate-200 dark:border-[#21375C] opacity-75'
+                      }`}
+                    >
+                      <img
+                        src={resolveMarketingAssetUrl(img.imageUrl, cachedMarketingMedia)}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Description & Schedule */}
+          {(offer.description || offer.startsAt || offer.endsAt) && (
+            <div className="bg-slate-50 dark:bg-[#10203D] rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-1.5">
+              {offer.description && (
+                <p className="text-xs text-slate-800 dark:text-[#DCE6F5] leading-relaxed font-bold">
+                  {offer.description}
+                </p>
+              )}
+              {(offer.startsAt || offer.endsAt) && (
+                <p className="text-[11px] text-slate-500 dark:text-[#97AECE] flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" />
+                  <span>
+                    {offer.endsAt
+                      ? `${t('ساري حتى:', 'Valid until:')} ${formatLocaleDateTime(offer.endsAt)}`
+                      : `${t('بدأ في:', 'Started:')} ${formatLocaleDateTime(offer.startsAt || '')}`}
+                  </span>
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Browse Linked Collection CTA if present */}
+          {(offer.collectionId || (offer.targetCollectionIds && offer.targetCollectionIds.length > 0)) && onOpenCollection && (
+            <button
+              type="button"
+              onClick={() => {
+                const colId = offer.collectionId || offer.targetCollectionIds[0];
+                if (colId) {
+                  onClose();
+                  onOpenCollection(colId);
+                }
+              }}
+              className="w-full h-9 rounded-lg bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <FolderTree className="w-4 h-4" />
+              <span>{t('استعراض القسم الكامل للعرض', 'Browse Full Offer Collection')}</span>
+            </button>
+          )}
+
+          {/* Offer Products List */}
+          {linkedProducts.length > 0 && (
+            <div className="space-y-1.5">
+              <h4 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
+                {t('الأصناف المشمولة في العرض', 'Included Products')} ({formatLocaleNumber(linkedProducts.length)})
+              </h4>
+              <div className="space-y-1.5">
+                {linkedProducts.map((prod) => {
+                  const unitName = selectedUnits[prod.id] || offer.unit || prod.baseUnit;
+                  const units = [
+                    prod.baseUnit,
+                    ...(prod.units || []).map((u) => u.name).filter((n) => n && n !== prod.baseUnit),
+                  ];
+                  const promo = resolvePromo(prod, unitName);
+                  const prodImg = resolveProductMediaUrl(prod, cachedProductMedia);
+                  const available =
+                    typeof prod.inStock === 'boolean'
+                      ? prod.inStock
+                      : typeof prod.availableQty === 'number'
+                      ? prod.availableQty > 0
+                      : Object.values(prod.stockPerWarehouse || {}).reduce((s, v) => s + Number(v || 0), 0) > 0;
+
+                  return (
+                    <div
+                      key={prod.id}
+                      className="rounded-lg border border-slate-200 dark:border-[#21375C] p-2 flex items-center justify-between gap-2 bg-white dark:bg-[#0E1C36]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <div className="w-11 h-11 rounded bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0">
+                          {prodImg ? (
+                            <img
+                              src={prodImg}
+                              alt={prod.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Package className="w-5 h-5 text-slate-300" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] truncate">
+                            {prod.name}
+                          </p>
+                          <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                            {units.length > 1 ? (
+                              <select
+                                value={unitName}
+                                onChange={(e) =>
+                                  setSelectedUnits((prev) => ({ ...prev, [prod.id]: e.target.value }))
+                                }
+                                className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D]"
+                              >
+                                {units.map((u) => (
+                                  <option key={u} value={u}>
+                                    {t(u)}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="text-[10px] font-bold text-slate-500">{t(unitName)}</span>
+                            )}
+                            {allowPriceView && (
+                              <span className="text-xs font-black text-[#003589] dark:text-[#85B8FF] awlad-tabular">
+                                {formatLocaleNumber(promo.effectivePrice)} {t(currency)}
+                              </span>
+                            )}
+                            {allowPriceView && promo.hasPromo && (
+                              <span className="text-[10px] text-slate-400 line-through awlad-tabular">
+                                {formatLocaleNumber(promo.regularPrice)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!available}
+                        onClick={(e) => {
+                          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                          onAddToCart(prod, unitName, 1, rect);
+                        }}
+                        className="h-9 px-2.5 rounded-md bg-[#003589] hover:bg-[#011E58] disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <ShoppingCart className="w-3.5 h-3.5" />
+                        <span>{available ? t('أضف للسلة', 'Add') : t('نفد', 'Out')}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

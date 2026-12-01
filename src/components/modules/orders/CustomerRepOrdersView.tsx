@@ -805,7 +805,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                         {t('بدء التجهيز', 'Start Preparing')}
                       </button>
                     )}
-                    {['preparing', 'rep_assigned', 'approved'].includes(selectedOrder.status) && (
+                    {['preparing', 'rep_assigned', 'approved', 'invoiced'].includes(selectedOrder.status) && (
                       <button
                         type="button"
                         disabled={busy}

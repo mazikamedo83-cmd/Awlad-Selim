@@ -1298,6 +1298,201 @@ export async function toggleCustomerFavoriteApi(productId: string): Promise<{
   });
 }
 
+export async function fetchPublishedMarketingApi(): Promise<{
+  ok: boolean;
+  marketing: import('../types').MarketingCatalogSnapshot;
+}> {
+  return apiRequest('/api/marketing/published');
+}
+
+export async function fetchAdminMarketingApi(): Promise<{
+  ok: boolean;
+} & import('../types').MarketingAdminSnapshot> {
+  return apiRequest('/api/marketing/admin');
+}
+
+export async function uploadMarketingMediaApi(payload: {
+  dataUrl: string;
+  scope?: string;
+  entityId?: string;
+}): Promise<{ ok: boolean; imageUrl: string }> {
+  return apiRequest('/api/marketing/media/upload', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function publishMarketingCatalogApi(): Promise<{
+  ok: boolean;
+  publishedAt?: string;
+} & import('../types').MarketingAdminSnapshot> {
+  return apiRequest('/api/marketing/publish', { method: 'POST', body: {} });
+}
+
+export async function createMarketingCollectionApi(payload: {
+  name: string;
+  parentId?: string | null;
+  description?: string;
+  imageUrl?: string;
+  sortOrder?: number;
+  isActive?: boolean;
+  productIds?: string[];
+}): Promise<{
+  ok: boolean;
+  collection: import('../types').MarketingCollection;
+  snapshot: import('../types').MarketingAdminSnapshot;
+}> {
+  return apiRequest('/api/marketing/collections', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function updateMarketingCollectionApi(
+  id: string,
+  payload: Partial<import('../types').MarketingCollection> & { productIds?: string[] }
+): Promise<{
+  ok: boolean;
+  collection: import('../types').MarketingCollection;
+  snapshot: import('../types').MarketingAdminSnapshot;
+}> {
+  return apiRequest(`/api/marketing/collections/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export async function reorderMarketingCollectionsApi(
+  items: Array<{ id: string; parentId?: string | null; sortOrder: number }>
+): Promise<{ ok: boolean; snapshot: import('../types').MarketingAdminSnapshot }> {
+  return apiRequest('/api/marketing/collections/reorder', {
+    method: 'PUT',
+    body: { items },
+  });
+}
+
+export async function setMarketingCollectionProductsApi(
+  collectionId: string,
+  productIds: string[]
+): Promise<{
+  ok: boolean;
+  collectionId: string;
+  productIds: string[];
+  snapshot: import('../types').MarketingAdminSnapshot;
+}> {
+  return apiRequest(`/api/marketing/collections/${encodeURIComponent(collectionId)}/products`, {
+    method: 'PUT',
+    body: { productIds },
+  });
+}
+
+export async function assignProductsToCollectionsApi(payload: {
+  collectionIds: string[];
+  productIds: string[];
+}): Promise<{ ok: boolean; snapshot: import('../types').MarketingAdminSnapshot }> {
+  return apiRequest('/api/marketing/collections/assign-products', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function deleteMarketingCollectionApi(
+  id: string,
+  force = false
+): Promise<{ ok: boolean; snapshot: import('../types').MarketingAdminSnapshot }> {
+  return apiRequest(`/api/marketing/collections/${encodeURIComponent(id)}${force ? '?force=true' : ''}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function createMarketingOfferApi(
+  payload: Partial<import('../types').MarketingOffer> & { title: string }
+): Promise<{
+  ok: boolean;
+  offer: import('../types').MarketingOffer;
+  snapshot: import('../types').MarketingAdminSnapshot;
+}> {
+  return apiRequest('/api/marketing/offers', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function updateMarketingOfferApi(
+  id: string,
+  payload: Partial<import('../types').MarketingOffer>
+): Promise<{
+  ok: boolean;
+  offer: import('../types').MarketingOffer;
+  snapshot: import('../types').MarketingAdminSnapshot;
+}> {
+  return apiRequest(`/api/marketing/offers/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export async function reorderMarketingOffersApi(
+  items: Array<{ id: string; sortOrder: number }>
+): Promise<{ ok: boolean; snapshot: import('../types').MarketingAdminSnapshot }> {
+  return apiRequest('/api/marketing/offers/reorder', {
+    method: 'PUT',
+    body: { items },
+  });
+}
+
+export async function deleteMarketingOfferApi(
+  id: string
+): Promise<{ ok: boolean; snapshot: import('../types').MarketingAdminSnapshot }> {
+  return apiRequest(`/api/marketing/offers/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function createMarketingBannerApi(
+  payload: Partial<import('../types').MarketingBanner>
+): Promise<{
+  ok: boolean;
+  banner: import('../types').MarketingBanner;
+  snapshot: import('../types').MarketingAdminSnapshot;
+}> {
+  return apiRequest('/api/marketing/banners', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function updateMarketingBannerApi(
+  id: string,
+  payload: Partial<import('../types').MarketingBanner>
+): Promise<{
+  ok: boolean;
+  banner: import('../types').MarketingBanner;
+  snapshot: import('../types').MarketingAdminSnapshot;
+}> {
+  return apiRequest(`/api/marketing/banners/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export async function reorderMarketingBannersApi(
+  items: Array<{ id: string; sortOrder: number }>
+): Promise<{ ok: boolean; snapshot: import('../types').MarketingAdminSnapshot }> {
+  return apiRequest('/api/marketing/banners/reorder', {
+    method: 'PUT',
+    body: { items },
+  });
+}
+
+export async function deleteMarketingBannerApi(
+  id: string
+): Promise<{ ok: boolean; snapshot: import('../types').MarketingAdminSnapshot }> {
+  return apiRequest(`/api/marketing/banners/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function fetchMapsClientConfigApi(): Promise<{
   ok: boolean;
   configured: boolean;

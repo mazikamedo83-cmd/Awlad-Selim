@@ -101,6 +101,11 @@ export function createEmptyDatabaseState() {
     identities: [],
     identityRoles: [],
     identityConflicts: [],
+    marketingCollections: [],
+    marketingCollectionProducts: [],
+    marketingOffers: [],
+    marketingOfferImages: [],
+    marketingBanners: [],
     settings: {
       companyName: 'مؤسسة أولاد سليم للتجارة والتوزيع',
       companySubtitle: 'نظام المحاسبة وإدارة الأعمال المتكامل',
@@ -203,6 +208,11 @@ export function normalizeDbState(raw) {
     'identities',
     'identityRoles',
     'identityConflicts',
+    'marketingCollections',
+    'marketingCollectionProducts',
+    'marketingOffers',
+    'marketingOfferImages',
+    'marketingBanners',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(db[key])) db[key] = [];

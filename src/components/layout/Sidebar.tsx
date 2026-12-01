@@ -7,6 +7,7 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
   TrendingUp,
+  Tag,
   X,
 } from 'lucide-react';
 import {
@@ -297,6 +298,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ],
       },
       {
+        id: 'marketing',
+        title: t('العروض والتسويق', 'Offers & Marketing'),
+        icon: Tag,
+        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
+        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
+        permission: ['canManageMarketing', 'canManageSettings'],
+        items: [
+          {
+            key: 'storefront-manager',
+            label: t('إدارة العروض والأقسام والبانرات', 'Offers, Collections & Banners'),
+            permission: ['canManageMarketing', 'canManageSettings'],
+          },
+        ],
+      },
+      {
         id: 'settings',
         title: t('الإعدادات والنسخ الاحتياطي', 'Settings & Backup'),
         icon: SettingsTwinGearsIcon,
@@ -309,7 +325,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           { key: 'barcode-settings', label: t('إعدادات الباركود', 'Barcode Settings') },
           { key: 'printers-settings', label: t('الطابعات المتعددة', 'Multiple Printers') },
           { key: 'invoice-settings', label: t('تصميم وإعدادات الفاتورة', 'Invoice Design & Settings') },
-          { key: 'storefront-manager', label: t('إدارة واجهة المتجر والعروض', 'Storefront & Offers Manager') },
           { key: 'mobile-settings', label: t('إعدادات تطبيق الهاتف', 'Mobile App Settings') },
           { key: 'online-sync-settings', label: t('مزامنة أونلاين', 'Online Sync') },
           { key: 'services-settings', label: t('الخدمات والتنبيهات', 'Services & Alerts') },

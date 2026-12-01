@@ -18,6 +18,7 @@ import mobileRoutes from './routes/mobile.js';
 import syncRoutes from './routes/sync.js';
 import reportsRoutes from './routes/reports.js';
 import storefrontRoutes from './routes/storefront.js';
+import marketingRoutes from './routes/marketing.js';
 import mapsRoutes from './routes/maps.js';
 import { pairingApiRouter, pairingPublicPagesRouter } from './routes/pairing.js';
 import { getTunnelRuntimeStatus } from './db/stores/connectionPairingStore.js';
@@ -358,6 +359,7 @@ export function createApiApp() {
   app.use('/api/orders', largeJsonParser);
   app.use('/api/inventory', largeJsonParser);
   app.use('/api/storefront', largeJsonParser);
+  app.use('/api/marketing', largeJsonParser);
   app.use('/api/sync', largeJsonParser);
   app.use(express.json({ limit: '5mb' }));
 
@@ -522,6 +524,7 @@ export function createApiApp() {
   app.use('/api/sync', syncRoutes);
   app.use('/api/reports', reportsRoutes);
   app.use('/api/storefront', storefrontRoutes);
+  app.use('/api/marketing', marketingRoutes);
   app.use('/api/maps', mapsRoutes);
 
   // Legacy full-database endpoints strictly locked to Admin only (401 unauth, 403 non-admin)

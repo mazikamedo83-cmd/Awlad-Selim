@@ -941,7 +941,7 @@ CREATE TABLE IF NOT EXISTS order_advance_payments (
   amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
   date DATE NOT NULL,
   notes TEXT DEFAULT '',
-  status VARCHAR(24) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'applied', 'refunded')),
+  status VARCHAR(24) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'applied', 'credited', 'refunded')),
   applied_invoice_id VARCHAR(64),
   idempotency_key VARCHAR(128) UNIQUE,
   origin_device_id VARCHAR(64),
@@ -1480,4 +1480,98 @@ ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS confirmation_notes TEXT 
 CREATE INDEX IF NOT EXISTS idx_rcr_req_status ON rep_custody_return_requests(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_rcr_req_rep ON rep_custody_return_requests(representative_id);
 CREATE INDEX IF NOT EXISTS idx_rcr_req_items_req ON rep_custody_return_request_items(request_id);
+
+-- 53. المجموعات والأقسام التسويقية الهرمية غير المحدودة العمق (Marketing Collections Tree)
+CREATE TABLE IF NOT EXISTS marketing_collections (
+  id VARCHAR(64) PRIMARY KEY,
+  parent_id VARCHAR(64),
+  name TEXT NOT NULL,
+  slug TEXT DEFAULT '',
+  description TEXT DEFAULT '',
+  image_url TEXT DEFAULT '',
+  sort_order INT NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by VARCHAR(64),
+  updated_by VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 54. ربط المنتجات بالمجموعات والأقسام بدون تكرار المنتج في قاعدة البيانات (Marketing Collection Products)
+CREATE TABLE IF NOT EXISTS marketing_collection_products (
+  id VARCHAR(64) PRIMARY KEY,
+  collection_id VARCHAR(64) NOT NULL REFERENCES marketing_collections(id) ON DELETE CASCADE,
+  product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (collection_id, product_id)
+);
+
+-- 55. العروض التسويقية المتكاملة (Marketing Offers)
+CREATE TABLE IF NOT EXISTS marketing_offers (
+  id VARCHAR(64) PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  offer_type VARCHAR(32) NOT NULL DEFAULT 'single_product',
+  badge_text TEXT DEFAULT 'عرض خاص',
+  collection_id VARCHAR(64),
+  discount_type VARCHAR(24) NOT NULL DEFAULT 'none',
+  discount_value NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+  offer_price NUMERIC(12, 2),
+  apply_to_pricing BOOLEAN NOT NULL DEFAULT FALSE,
+  unit VARCHAR(32) DEFAULT '',
+  target_product_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  target_collection_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  target_customer_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  starts_at TIMESTAMPTZ,
+  ends_at TIMESTAMPTZ,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  is_published BOOLEAN NOT NULL DEFAULT TRUE,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_by VARCHAR(64),
+  updated_by VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 56. صور العروض المتعددة مع الترتيب (Marketing Offer Images)
+CREATE TABLE IF NOT EXISTS marketing_offer_images (
+  id VARCHAR(64) PRIMARY KEY,
+  offer_id VARCHAR(64) NOT NULL REFERENCES marketing_offers(id) ON DELETE CASCADE,
+  image_url TEXT NOT NULL,
+  alt_text TEXT DEFAULT '',
+  sort_order INT NOT NULL DEFAULT 0,
+  is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 57. البانرات الإعلانية المرتبطة بالعروض والأقسام والمنتجات (Marketing Banners)
+CREATE TABLE IF NOT EXISTS marketing_banners (
+  id VARCHAR(64) PRIMARY KEY,
+  offer_id VARCHAR(64),
+  title TEXT DEFAULT '',
+  subtitle TEXT DEFAULT '',
+  image_url TEXT DEFAULT '',
+  target_type VARCHAR(32) NOT NULL DEFAULT 'none',
+  target_id VARCHAR(64) DEFAULT '',
+  target_label TEXT DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  is_static BOOLEAN NOT NULL DEFAULT FALSE,
+  duration_ms INT NOT NULL DEFAULT 4500,
+  sort_order INT NOT NULL DEFAULT 0,
+  starts_at TIMESTAMPTZ,
+  ends_at TIMESTAMPTZ,
+  created_by VARCHAR(64),
+  updated_by VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mkt_collections_parent ON marketing_collections(parent_id, sort_order ASC);
+CREATE INDEX IF NOT EXISTS idx_mkt_col_prods_col ON marketing_collection_products(collection_id, sort_order ASC);
+CREATE INDEX IF NOT EXISTS idx_mkt_col_prods_prod ON marketing_collection_products(product_id);
+CREATE INDEX IF NOT EXISTS idx_mkt_offers_active ON marketing_offers(is_active, is_published, sort_order ASC);
+CREATE INDEX IF NOT EXISTS idx_mkt_offer_images_offer ON marketing_offer_images(offer_id, sort_order ASC);
+CREATE INDEX IF NOT EXISTS idx_mkt_banners_active ON marketing_banners(is_active, sort_order ASC);
+
 
