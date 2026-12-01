@@ -7,6 +7,7 @@ import {
   Eye,
   FileText,
   MapPin,
+  Printer,
   RefreshCw,
   Truck,
   UserCheck,
@@ -18,6 +19,7 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDate, formatLocaleNumber } from '../../../i18n/translator';
 import { CustomerItemOrderRequest } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 
 const STATUS_META: Record<string, { labelAr: string; labelEn: string; cls: string }> = {
@@ -78,6 +80,8 @@ export const CustomerRepOrdersView: React.FC = () => {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [printData, setPrintData] = useState<PrintData | null>(null);
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
   // Action sub-modals
   const [rejectModalOrder, setRejectModalOrder] = useState<CustomerItemOrderRequest | null>(null);
@@ -147,6 +151,7 @@ export const CustomerRepOrdersView: React.FC = () => {
   }, [customerItemOrders]);
 
   const runAction = async (fn: () => Promise<{ success: boolean; error?: string }>, okText: string) => {
+    if (busy) return false;
     setBusy(true);
     setFeedback(null);
     const res = await fn();
@@ -166,6 +171,37 @@ export const CustomerRepOrdersView: React.FC = () => {
       (s, it) => s + Number(it.unitPrice ?? 0) * Number(it.quantity || 0),
       0
     );
+  };
+
+  const handlePrintOrder = (ord: CustomerItemOrderRequest) => {
+    const total = Number(ord.invoiceTotal ?? getOrderTotal(ord));
+    const paid = Number(ord.invoicePaidAmount ?? ord.advancePaidAmount ?? 0);
+    const remaining = Number(ord.invoiceRemainingAmount ?? ord.remainingAmount ?? Math.max(0, total - paid));
+    const isFinalized = ['invoiced', 'delivered', 'collected', 'closed'].includes(ord.status);
+    setPrintData({
+      title: t('بيان طلب عميل / مندوب', 'Customer / Representative Order Sheet'),
+      docNumber: ord.invoiceNumber || ord.requestNumber,
+      docType: ord.invoiceNumber ? t('طلب مفوتر', 'Invoiced Order') : t('طلب عميل / مندوب', 'Customer / Rep Order'),
+      date: formatLocaleDate(ord.createdAt),
+      isDraft: !isFinalized,
+      partyName: ord.shopName ? `${ord.customerName} (${ord.shopName})` : ord.customerName,
+      representativeName: ord.deliveryRepName || ord.representativeName || ord.submittedByName,
+      items: (ord.items || []).map((it) => ({
+        name: it.productName,
+        unit: t(it.unit),
+        quantity: Number(it.quantity || 0),
+        price: Number(it.unitPrice ?? 0),
+        total: Number(it.unitPrice ?? 0) * Number(it.quantity || 0),
+      })),
+      grandTotal: total,
+      paidAmount: paid,
+      remainingAmount: remaining,
+      notes: [
+        ord.deliveryAddress ? `${t('العنوان:', 'Address:')} ${ord.deliveryAddress}` : '',
+        ord.notes || '',
+      ].filter(Boolean).join(' | ') || undefined,
+    });
+    setIsPrintModalOpen(true);
   };
 
   return (
@@ -393,6 +429,14 @@ export const CustomerRepOrdersView: React.FC = () => {
             sortable: false,
             render: (ord) => (
               <div className="flex items-center justify-center gap-1 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => handlePrintOrder(ord)}
+                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-900 cursor-pointer"
+                  title={t('طباعة الطلب', 'Print Order')}
+                >
+                  <Printer className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => setSelectedOrderId(ord.id)}
@@ -733,86 +777,96 @@ export const CustomerRepOrdersView: React.FC = () => {
               </div>
             )}
 
-            {canManageSales &&
-              ['approved', 'invoiced', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected'].includes(selectedOrder.status) && (
-                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-200">
-                  {['approved', 'invoiced'].includes(selectedOrder.status) && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        runAction(
-                          () => advanceOrderStage(selectedOrder.id, { status: 'preparing' }),
-                          t('تم تحديث الحالة إلى قيد التجهيز', 'Status updated to preparing')
-                        )
-                      }
-                      className="h-8 px-2.5 rounded-md bg-[#0049B0] hover:bg-[#003589] text-white font-bold cursor-pointer"
-                    >
-                      {t('بدء التجهيز', 'Start Preparing')}
-                    </button>
-                  )}
-                  {['preparing', 'rep_assigned', 'approved'].includes(selectedOrder.status) && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        runAction(
-                          () => advanceOrderStage(selectedOrder.id, { status: 'out_for_delivery' }),
-                          t('تم تحديث الحالة إلى خرج للتوصيل', 'Status updated to out for delivery')
-                        )
-                      }
-                      className="h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
-                    >
-                      {t('خروج للتوصيل', 'Out for Delivery')}
-                    </button>
-                  )}
-                  {['out_for_delivery', 'rep_assigned'].includes(selectedOrder.status) && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        runAction(
-                          () => advanceOrderStage(selectedOrder.id, { status: 'delivered' }),
-                          t('تم تأكيد تسليم الطلب', 'Order delivery confirmed')
-                        )
-                      }
-                      className="h-8 px-2.5 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-bold cursor-pointer"
-                    >
-                      {t('تم التسليم', 'Mark Delivered')}
-                    </button>
-                  )}
-                  {selectedOrder.status === 'delivered' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCollectStageOrder(selectedOrder);
-                        setCollectAmount(Number(selectedOrder.invoiceRemainingAmount ?? selectedOrder.remainingAmount ?? 0));
-                        setCollectCashboxId(cashboxes[0]?.id || 'cb-main');
-                        setCollectMethod('cash');
-                        setCollectNotes('');
-                      }}
-                      className="h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
-                    >
-                      {t('تحصيل الدفعة', 'Collect Payment')}
-                    </button>
-                  )}
-                  {['delivered', 'collected'].includes(selectedOrder.status) && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        runAction(
-                          () => advanceOrderStage(selectedOrder.id, { status: 'closed' }),
-                          t('تم إغلاق الطلب', 'Order closed')
-                        )
-                      }
-                      className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-black text-white font-bold cursor-pointer"
-                    >
-                      {t('إغلاق الطلب', 'Close Order')}
-                    </button>
-                  )}
-                </div>
-              )}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => handlePrintOrder(selectedOrder)}
+                className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('طباعة الطلب', 'Print Order')}</span>
+              </button>
+              {canManageSales &&
+                ['approved', 'invoiced', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected'].includes(selectedOrder.status) && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {['approved', 'invoiced'].includes(selectedOrder.status) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            () => advanceOrderStage(selectedOrder.id, { status: 'preparing' }),
+                            t('تم تحديث الحالة إلى قيد التجهيز', 'Status updated to preparing')
+                          )
+                        }
+                        className="h-8 px-2.5 rounded-md bg-[#0049B0] hover:bg-[#003589] text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('بدء التجهيز', 'Start Preparing')}
+                      </button>
+                    )}
+                    {['preparing', 'rep_assigned', 'approved'].includes(selectedOrder.status) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            () => advanceOrderStage(selectedOrder.id, { status: 'out_for_delivery' }),
+                            t('تم تحديث الحالة إلى خرج للتوصيل', 'Status updated to out for delivery')
+                          )
+                        }
+                        className="h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('خروج للتوصيل', 'Out for Delivery')}
+                      </button>
+                    )}
+                    {['out_for_delivery', 'rep_assigned'].includes(selectedOrder.status) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            () => advanceOrderStage(selectedOrder.id, { status: 'delivered' }),
+                            t('تم تأكيد تسليم الطلب', 'Order delivery confirmed')
+                          )
+                        }
+                        className="h-8 px-2.5 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('تم التسليم', 'Mark Delivered')}
+                      </button>
+                    )}
+                    {selectedOrder.status === 'delivered' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCollectStageOrder(selectedOrder);
+                          setCollectAmount(Number(selectedOrder.invoiceRemainingAmount ?? selectedOrder.remainingAmount ?? 0));
+                          setCollectCashboxId(cashboxes[0]?.id || 'cb-main');
+                          setCollectMethod('cash');
+                          setCollectNotes('');
+                        }}
+                        className="h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
+                      >
+                        {t('تحصيل الدفعة', 'Collect Payment')}
+                      </button>
+                    )}
+                    {['delivered', 'collected'].includes(selectedOrder.status) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            () => advanceOrderStage(selectedOrder.id, { status: 'closed' }),
+                            t('تم إغلاق الطلب', 'Order closed')
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-black text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('إغلاق الطلب', 'Close Order')}
+                      </button>
+                    )}
+                  </div>
+                )}
+            </div>
           </div>
         )}
       </Modal>
@@ -892,12 +946,44 @@ export const CustomerRepOrdersView: React.FC = () => {
               className="w-full h-8 py-1 px-2 rounded-md border border-slate-300"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-2 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
             <button type="button" onClick={() => setCollectStageOrder(null)} className="px-2.5 py-1 rounded-md bg-slate-100 font-bold cursor-pointer">
               {t('إلغاء', 'Cancel')}
             </button>
-            <button type="submit" disabled={busy} className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer">
-              {t('تأكيد التحصيل', 'Confirm Collection')}
+            <button type="submit" disabled={busy} className="h-8 px-3 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-bold cursor-pointer disabled:opacity-50">
+              {busy ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                if (!collectStageOrder) return;
+                const target = collectStageOrder;
+                const ok = await runAction(
+                  () =>
+                    advanceOrderStage(target.id, {
+                      status: 'collected',
+                      collectedAmount: collectAmount,
+                      ...(hasTreasuryAccess ? { cashboxId: collectCashboxId } : {}),
+                      paymentMethod: collectMethod,
+                      notes: collectNotes,
+                    }),
+                  t('تم تسجيل التحصيل وتحديث مرحلة الطلب', 'Collection recorded and order stage updated')
+                );
+                if (ok) {
+                  setCollectStageOrder(null);
+                  handlePrintOrder({
+                    ...target,
+                    status: 'collected',
+                    invoicePaidAmount: Number(target.invoicePaidAmount ?? target.advancePaidAmount ?? 0) + Number(collectAmount || 0),
+                    invoiceRemainingAmount: Math.max(0, Number(target.invoiceRemainingAmount ?? target.remainingAmount ?? 0) - Number(collectAmount || 0)),
+                  });
+                }
+              }}
+              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
             </button>
           </div>
         </form>
@@ -1004,9 +1090,9 @@ export const CustomerRepOrdersView: React.FC = () => {
             <button
               type="submit"
               disabled={busy || !assignRepId}
-              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
+              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer disabled:opacity-50"
             >
-              {t('حفظ الإسناد', 'Save Assignment')}
+              {busy ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>
@@ -1088,7 +1174,7 @@ export const CustomerRepOrdersView: React.FC = () => {
               className="w-full h-8 py-1 px-2 rounded-md border border-slate-300"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-2 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
             <button
               type="button"
               onClick={() => setAdvanceModalOrder(null)}
@@ -1099,9 +1185,38 @@ export const CustomerRepOrdersView: React.FC = () => {
             <button
               type="submit"
               disabled={busy || advanceAmount <= 0}
-              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
+              className="h-8 px-3 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-bold cursor-pointer disabled:opacity-50"
             >
-              {t('تسجيل الدفعة', 'Record Payment')}
+              {busy ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+            </button>
+            <button
+              type="button"
+              disabled={busy || advanceAmount <= 0}
+              onClick={async () => {
+                if (!advanceModalOrder || advanceAmount <= 0) return;
+                const target = advanceModalOrder;
+                const ok = await runAction(
+                  () =>
+                    recordOrderAdvancePayment(target.id, {
+                      amount: advanceAmount,
+                      cashboxId: hasTreasuryAccess ? advanceCashboxId : defaultCashboxId,
+                      paymentMethod: advanceMethod,
+                      notes: advanceNotes,
+                    }),
+                  t('تم تسجيل الدفعة المقدمة بنجاح', 'Advance payment recorded successfully')
+                );
+                if (ok) {
+                  setAdvanceModalOrder(null);
+                  handlePrintOrder({
+                    ...target,
+                    advancePaidAmount: Number(target.advancePaidAmount || 0) + Number(advanceAmount || 0),
+                  });
+                }
+              }}
+              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
             </button>
           </div>
         </form>
@@ -1222,7 +1337,7 @@ export const CustomerRepOrdersView: React.FC = () => {
               className="w-full h-8 py-1 px-2 rounded-md border border-slate-300"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-2 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
             <button
               type="button"
               onClick={() => setConvertModalOrder(null)}
@@ -1233,13 +1348,83 @@ export const CustomerRepOrdersView: React.FC = () => {
             <button
               type="submit"
               disabled={busy}
-              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
+              className="h-8 px-3 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-bold cursor-pointer disabled:opacity-50"
             >
-              {t('اعتماد وتحويل لفاتورة', 'Approve & Convert to Invoice')}
+              {busy ? t('جاري الحفظ...', 'Saving...') : t('حفظ وتحويل لفاتورة', 'Save & Convert')}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                if (!convertModalOrder || busy) return;
+                const target = convertModalOrder;
+                setBusy(true);
+                setFeedback(null);
+                const res = await convertOrderToInvoice(target.id, {
+                  warehouseId: convertWarehouseId,
+                  ...(hasTreasuryAccess
+                    ? {
+                        cashboxId: convertCashboxId,
+                        paymentType: convertPaymentType,
+                        paidAtInvoice: convertPaid,
+                      }
+                    : {
+                        paymentType: 'credit',
+                        paidAtInvoice: 0,
+                      }),
+                  discountTotal: convertDiscount,
+                  notes: convertNotes,
+                });
+                setBusy(false);
+                if (res.success) {
+                  setFeedback({ type: 'ok', text: t('تم تحويل الطلب إلى فاتورة مبيعات معتمدة بنجاح', 'Order converted to confirmed sales invoice successfully') });
+                  setConvertModalOrder(null);
+                  if (res.invoice) {
+                    const inv = res.invoice;
+                    setPrintData({
+                      title: t('فاتورة مبيعات أولاد سليم', 'Awlad Selim Sales Invoice'),
+                      docNumber: inv.invoiceNumber,
+                      docType: t('فاتورة مبيعات', 'Sales Invoice'),
+                      date: inv.date,
+                      isDraft: inv.status === 'draft',
+                      partyName: inv.customerName,
+                      warehouseName: inv.warehouseName,
+                      representativeName: inv.representativeName,
+                      items: inv.items.map((it) => ({
+                        name: it.productName,
+                        unit: t(it.unit),
+                        quantity: it.quantity,
+                        price: it.unitPrice,
+                        discount: it.discount,
+                        total: it.total,
+                      })),
+                      subtotal: inv.subtotal,
+                      discountTotal: inv.discountTotal,
+                      grandTotal: inv.grandTotal,
+                      paidAmount: inv.paidAmount,
+                      remainingAmount: inv.remainingAmount,
+                      notes: inv.notes,
+                    });
+                    setIsPrintModalOpen(true);
+                  }
+                } else {
+                  setFeedback({ type: 'err', text: res.error ? t(res.error) : t('تعذر تنفيذ العملية', 'Failed to execute action') });
+                }
+              }}
+              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
             </button>
           </div>
         </form>
       </Modal>
+
+      <PrintDocumentModal
+        isOpen={isPrintModalOpen}
+        onClose={() => setIsPrintModalOpen(false)}
+        data={printData}
+      />
     </div>
   );
 };

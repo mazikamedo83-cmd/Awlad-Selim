@@ -1694,6 +1694,7 @@ export interface CustomerPriceHistoryEntry {
   unit?: string;
   quantity?: number;
   unitFactor?: number;
+  createdAt?: string;
 }
 
 export type SupplierPriceHistoryEntry = CustomerPriceHistoryEntry;

@@ -111,6 +111,7 @@ export function deriveCustomerPriceHistoryFromLocalData({
         invoiceNumber: inv.invoiceNumber || '',
         unit: it.unit || '',
         unitFactor: Number(it.unitFactor || 1) || 1,
+        createdAt: inv.createdAt,
       });
     }
   }
@@ -207,21 +208,48 @@ export function mergeServerAndLocalPendingPriceHistory({
   });
 
   const merged: Record<string, CustomerPriceHistoryEntry[]> = { ...(serverMap || {}) };
-  for (const [pid, localEntries] of Object.entries(localMap)) {
+  const localInvIds = new Set(
+    (invoices || [])
+      .filter((i) => i.customerId === customerId && Boolean(i.syncStatus) && i.syncStatus !== 'synced')
+      .map((i) => i.id)
+  );
+  const offlineReturnedInvIds = new Set(
+    (invoiceReturns || [])
+      .filter(
+        (r) =>
+          r.type === 'sales_return' &&
+          (!r.partyId || r.partyId === customerId) &&
+          Boolean((r as any).syncStatus) &&
+          (r as any).syncStatus !== 'synced' &&
+          Boolean(r.originalInvoiceId)
+      )
+      .map((r) => String(r.originalInvoiceId))
+  );
+
+  const allPids = new Set<string>([
+    ...Object.keys(localMap),
+    ...Object.keys(serverMap || {}),
+  ]);
+  for (const pid of allPids) {
+    if (productId && pid !== productId) continue;
+    const localEntries = localMap[pid] || [];
     const serverEntries = merged[pid] || [];
     // Combine newest-first, deduplicate by invoiceId/invoiceNumber+price, cap at 3, store [oldest..newest]
-    const localInvIds = new Set(
-      (invoices || [])
-        .filter((i) => i.customerId === customerId && Boolean(i.syncStatus) && i.syncStatus !== 'synced')
-        .map((i) => i.id)
-    );
+    // Exclude any server entry whose invoice has pending local edits or offline sales returns (already computed in localEntries)
     const combinedNewestFirst = [
       ...[...localEntries].reverse(),
-      ...[...serverEntries].reverse().filter((se) => !se.invoiceId || !localInvIds.has(se.invoiceId)),
+      ...[...serverEntries]
+        .reverse()
+        .filter(
+          (se) =>
+            !se.invoiceId ||
+            (!localInvIds.has(se.invoiceId) && !offlineReturnedInvIds.has(se.invoiceId))
+        ),
     ].sort(
       (a, b) =>
         String(b.date || '').localeCompare(String(a.date || '')) ||
-        String(b.invoiceNumber || '').localeCompare(String(a.invoiceNumber || ''))
+        String(b.createdAt || '').localeCompare(String(a.createdAt || '')) ||
+        String(b.invoiceId || b.invoiceNumber || '').localeCompare(String(a.invoiceId || a.invoiceNumber || ''))
     );
 
     const outOldestFirst: CustomerPriceHistoryEntry[] = [];
@@ -236,7 +264,11 @@ export function mergeServerAndLocalPendingPriceHistory({
       outOldestFirst.unshift(entry);
       if (outOldestFirst.length >= 3) break;
     }
-    merged[pid] = outOldestFirst;
+    if (outOldestFirst.length > 0) {
+      merged[pid] = outOldestFirst;
+    } else {
+      delete merged[pid];
+    }
   }
 
   return merged;

@@ -375,8 +375,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     }
   };
 
-  const handleSubmitCustomerPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCustomerPayment = async (shouldPrint: boolean) => {
     if (!custPaymentTarget || isSubmittingCustPay) return;
     setCustPayError(null);
     if (custPayAmount <= 0) {
@@ -389,45 +388,76 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     }
     setIsSubmittingCustPay(true);
     try {
+      const target = custPaymentTarget;
+      const paidAmt = custPayAmount;
+      const method = custPayMethod;
+      const notesVal = custPayNotes.trim();
+      const cbName = cashboxes.find((c) => c.id === custPayCashboxId)?.name || '';
       const res = await recordCustomerPayment(
-        custPaymentTarget.id,
-        custPayAmount,
+        target.id,
+        paidAmt,
         custPayCashboxId,
-        custPayNotes || t(`تحصيل دفعة حساب من ${custPaymentTarget.name}`, `Account payment collection from ${custPaymentTarget.name}`),
-        custPayMethod
+        notesVal || t(`تحصيل دفعة حساب من ${target.name}`, `Account payment collection from ${target.name}`),
+        method
       );
       if (!res.success) {
         setCustPayError(res.error ? t(res.error) : t('تعذر تسجيل التحصيل', 'Failed to record collection'));
         return;
       }
-      const nextBal = Number((Number(custPaymentTarget.currentBalance || 0) - custPayAmount).toFixed(2));
+      const prevBal = Number(target.currentBalance || 0);
+      const nextBal = Number((prevBal - paidAmt).toFixed(2));
       const currLabel = t(settings.currency);
       setStatusBanner({
         type: 'success',
         text:
           nextBal < 0
             ? t(
-                `تم تحصيل ${formatLocaleNumber(custPayAmount)} ${currLabel} من (${custPaymentTarget.name}) — تم قيد الزيادة كرصيد دائن / دفعة مقدمة للعميل (${formatLocaleNumber(Math.abs(nextBal))} ${currLabel}).`,
-                `Collected ${formatLocaleNumber(custPayAmount)} ${currLabel} from (${custPaymentTarget.name}) — excess recorded as customer credit / advance (${formatLocaleNumber(Math.abs(nextBal))} ${currLabel}).`
+                `تم تحصيل ${formatLocaleNumber(paidAmt)} ${currLabel} من (${target.name}) — تم قيد الزيادة كرصيد دائن / دفعة مقدمة للعميل (${formatLocaleNumber(Math.abs(nextBal))} ${currLabel}).`,
+                `Collected ${formatLocaleNumber(paidAmt)} ${currLabel} from (${target.name}) — excess recorded as customer credit / advance (${formatLocaleNumber(Math.abs(nextBal))} ${currLabel}).`
               )
             : t(
-                `تم تحصيل ${formatLocaleNumber(custPayAmount)} ${currLabel} من العميل (${custPaymentTarget.name}) بنجاح.`,
-                `Successfully collected ${formatLocaleNumber(custPayAmount)} ${currLabel} from customer (${custPaymentTarget.name}).`
+                `تم تحصيل ${formatLocaleNumber(paidAmt)} ${currLabel} من العميل (${target.name}) بنجاح.`,
+                `Successfully collected ${formatLocaleNumber(paidAmt)} ${currLabel} from customer (${target.name}).`
               ),
       });
-      if (custStatementTarget?.id === custPaymentTarget.id) {
-        handleOpenCustomerStatement({ ...custPaymentTarget, currentBalance: nextBal });
+      if (custStatementTarget?.id === target.id) {
+        handleOpenCustomerStatement({ ...target, currentBalance: nextBal });
       }
       setCustPaymentTarget(null);
       setCustPayAmount(0);
       setCustPayNotes('');
+      if (shouldPrint) {
+        const methodLabel =
+          method === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : method === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
+        setPrintData({
+          title: t('سند قبض وتحصيل عميل', 'Customer Collection Receipt Voucher'),
+          docNumber: `RCV-${Date.now().toString().slice(-6)}`,
+          docType: t('سند قبض', 'Receipt Voucher'),
+          date: new Date().toISOString().split('T')[0],
+          partyName: target.shopName || target.name,
+          partyPhone: target.phone,
+          partyAddress: target.address,
+          warehouseName: cbName ? t(cbName) : undefined,
+          paymentType: methodLabel,
+          grandTotal: paidAmt,
+          paidAmount: paidAmt,
+          previousBalance: prevBal,
+          currentBalance: nextBal,
+          notes: notesVal || t(`تحصيل دفعة حساب من ${target.name}`, `Account payment collection from ${target.name}`),
+        });
+        setIsPrintModalOpen(true);
+      }
     } finally {
       setIsSubmittingCustPay(false);
     }
   };
 
-  const handleSubmitSupplierPayment = async (e: React.FormEvent) => {
+  const handleSubmitCustomerPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    await submitCustomerPayment(false);
+  };
+
+  const submitSupplierPayment = async (shouldPrint: boolean) => {
     if (!suppPaymentTarget || isSubmittingSuppPay) return;
     setSuppPayError(null);
     if (suppPayAmount <= 0) {
@@ -451,39 +481,67 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     }
     setIsSubmittingSuppPay(true);
     try {
+      const target = suppPaymentTarget;
+      const paidAmt = suppPayAmount;
+      const notesVal = suppPayNotes.trim();
+      const cbName = cashboxes.find((c) => c.id === suppPayCashboxId)?.name || '';
       const res = await recordSupplierPayment(
-        suppPaymentTarget.id,
-        suppPayAmount,
+        target.id,
+        paidAmt,
         suppPayCashboxId,
-        suppPayNotes || t(`سداد دفعة للمورد ${suppPaymentTarget.name}`, `Payment to supplier ${suppPaymentTarget.name}`)
+        notesVal || t(`سداد دفعة للمورد ${target.name}`, `Payment to supplier ${target.name}`)
       );
       if (!res.success) {
         setSuppPayError(res.error ? t(res.error) : t('تعذر تسجيل السداد للمورد', 'Failed to record supplier payment'));
         return;
       }
+      const prevBal = Number(target.currentBalance || 0);
+      const nextBal = Number((prevBal - paidAmt).toFixed(2));
       const currLabel = t(settings.currency);
       setStatusBanner({
         type: 'success',
         text: res.isAdvancePayment
           ? t(
-              `تم سداد ${formatLocaleNumber(suppPayAmount)} ${currLabel} للمورد (${suppPaymentTarget.name}) وقيد الزيادة كدفعة مقدمة لنا عند المورد.`,
-              `Paid ${formatLocaleNumber(suppPayAmount)} ${currLabel} to supplier (${suppPaymentTarget.name}) and recorded excess as our advance payment.`
+              `تم سداد ${formatLocaleNumber(paidAmt)} ${currLabel} للمورد (${target.name}) وقيد الزيادة كدفعة مقدمة لنا عند المورد.`,
+              `Paid ${formatLocaleNumber(paidAmt)} ${currLabel} to supplier (${target.name}) and recorded excess as our advance payment.`
             )
           : t(
-              `تم سداد مبلغ ${formatLocaleNumber(suppPayAmount)} ${currLabel} للمورد (${suppPaymentTarget.name}) بنجاح.`,
-              `Successfully paid ${formatLocaleNumber(suppPayAmount)} ${currLabel} to supplier (${suppPaymentTarget.name}).`
+              `تم سداد مبلغ ${formatLocaleNumber(paidAmt)} ${currLabel} للمورد (${target.name}) بنجاح.`,
+              `Successfully paid ${formatLocaleNumber(paidAmt)} ${currLabel} to supplier (${target.name}).`
             ),
       });
-      if (suppStatementTarget?.id === suppPaymentTarget.id) {
-        const nextBal = Number((Number(suppPaymentTarget.currentBalance || 0) - suppPayAmount).toFixed(2));
-        handleOpenSupplierStatement({ ...suppPaymentTarget, currentBalance: nextBal });
+      if (suppStatementTarget?.id === target.id) {
+        handleOpenSupplierStatement({ ...target, currentBalance: nextBal });
       }
       setSuppPaymentTarget(null);
       setSuppPayAmount(0);
       setSuppPayNotes('');
+      if (shouldPrint) {
+        setPrintData({
+          title: t('سند صرف وسداد مورد', 'Supplier Payment Voucher'),
+          docNumber: `PAY-${Date.now().toString().slice(-6)}`,
+          docType: t('سند صرف', 'Payment Voucher'),
+          date: new Date().toISOString().split('T')[0],
+          partyName: target.name,
+          partyPhone: target.phone,
+          partyAddress: target.address,
+          warehouseName: cbName ? t(cbName) : undefined,
+          grandTotal: paidAmt,
+          paidAmount: paidAmt,
+          previousBalance: prevBal,
+          currentBalance: nextBal,
+          notes: notesVal || t(`سداد دفعة للمورد ${target.name}`, `Payment to supplier ${target.name}`),
+        });
+        setIsPrintModalOpen(true);
+      }
     } finally {
       setIsSubmittingSuppPay(false);
     }
+  };
+
+  const handleSubmitSupplierPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitSupplierPayment(false);
   };
 
   const handleConfirmSettleAdvance = async () => {
@@ -579,8 +637,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     });
   };
 
-  const handleExecuteTransfer = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitTransfer = async (shouldPrint: boolean) => {
     if (isSubmittingTransfer) return;
     setTransferError(null);
     const numTransferAmount = Number(transferAmount || 0);
@@ -598,7 +655,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     }
     setIsSubmittingTransfer(true);
     try {
-      const res = await transferBetweenCashboxes(fromCbId, toCbId, numTransferAmount, transferNotes || t('تحويل مالي بين الخزائن', 'Financial transfer between cashboxes'));
+      const fromCb = cashboxes.find((c) => c.id === fromCbId);
+      const toCb = cashboxes.find((c) => c.id === toCbId);
+      const notesVal = transferNotes.trim() || t('تحويل مالي بين الخزائن', 'Financial transfer between cashboxes');
+      const res = await transferBetweenCashboxes(fromCbId, toCbId, numTransferAmount, notesVal);
       if (!res.success) {
         setTransferError(res.error ? t(res.error) : t('فشل التحويل', 'Transfer failed'));
       } else {
@@ -612,10 +672,29 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             `Successfully transferred ${formatLocaleNumber(numTransferAmount)} ${t(settings.currency)}.`
           ),
         });
+        if (shouldPrint) {
+          setPrintData({
+            title: t('إيصال تحويل نقدية بين الخزائن', 'Cashbox Transfer Voucher'),
+            docNumber: `TRF-${Date.now().toString().slice(-6)}`,
+            docType: t('تحويل مالي', 'Financial Transfer'),
+            date: new Date().toISOString().split('T')[0],
+            partyName: `${fromCb ? t(fromCb.name) : ''} → ${toCb ? t(toCb.name) : ''}`,
+            warehouseName: fromCb ? t(fromCb.name) : undefined,
+            grandTotal: numTransferAmount,
+            paidAmount: numTransferAmount,
+            notes: notesVal,
+          });
+          setIsPrintModalOpen(true);
+        }
       }
     } finally {
       setIsSubmittingTransfer(false);
     }
+  };
+
+  const handleExecuteTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitTransfer(false);
   };
 
   const handleAddCashboxSubmit = async (e: React.FormEvent) => {
@@ -647,8 +726,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     }
   };
 
-  const handleAddExpenseIncome = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitExpenseIncome = async (shouldPrint: boolean) => {
     if (isSubmittingExpense) return;
     setExpenseError(null);
     const numAmount = Number(amount || 0);
@@ -669,19 +747,24 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       return;
     }
     const cb = cashboxes.find((c) => c.id === selectedCashboxId);
+    const catTrim = category.trim();
+    const partyTrim = recipientOrPayer.trim() || (recordType === 'expense' ? t('جهة صرف', 'Disbursement Party') : t('جهة تحصيل', 'Collection Party'));
+    const notesTrim = notes.trim();
+    const currentType = recordType;
+    const voucherDate = new Date().toISOString().split('T')[0];
 
     setIsSubmittingExpense(true);
     try {
       await addExpenseIncome({
-        type: recordType,
-        category: category.trim(),
+        type: currentType,
+        category: catTrim,
         amount: numAmount,
-        date: new Date().toISOString().split('T')[0],
+        date: voucherDate,
         cashboxId: selectedCashboxId,
         cashboxName: cb?.name || '',
         paymentMethod: 'نقدي',
-        recipientOrPayer: recipientOrPayer.trim() || (recordType === 'expense' ? t('جهة صرف', 'Disbursement Party') : t('جهة تحصيل', 'Collection Party')),
-        notes: notes.trim(),
+        recipientOrPayer: partyTrim,
+        notes: notesTrim,
       });
 
       setIsExpenseModalOpen(false);
@@ -692,33 +775,80 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       setStatusBanner({
         type: 'success',
         text:
-          recordType === 'expense'
+          currentType === 'expense'
             ? t(
-                `تم تسجيل سند صرف (${category.trim()}) بمبلغ ${formatLocaleNumber(numAmount)} ${t(settings.currency)}.`,
-                `Recorded expense voucher (${category.trim()}) for ${formatLocaleNumber(numAmount)} ${t(settings.currency)}.`
+                `تم تسجيل سند صرف (${catTrim}) بمبلغ ${formatLocaleNumber(numAmount)} ${t(settings.currency)}.`,
+                `Recorded expense voucher (${catTrim}) for ${formatLocaleNumber(numAmount)} ${t(settings.currency)}.`
               )
             : t(
-                `تم تسجيل سند قبض إيراد (${category.trim()}) بمبلغ ${formatLocaleNumber(numAmount)} ${t(settings.currency)}.`,
-                `Recorded income voucher (${category.trim()}) for ${formatLocaleNumber(numAmount)} ${t(settings.currency)}.`
+                `تم تسجيل سند قبض إيراد (${catTrim}) بمبلغ ${formatLocaleNumber(numAmount)} ${t(settings.currency)}.`,
+                `Recorded income voucher (${catTrim}) for ${formatLocaleNumber(numAmount)} ${t(settings.currency)}.`
               ),
       });
 
-      setPrintData({
-        title: recordType === 'expense' ? t('سند صرف مصروفات', 'Expense Payment Voucher') : t('سند قبض إيرادات', 'Income Receipt Voucher'),
-        docNumber: `${recordType === 'expense' ? 'EXP' : 'INC'}-${Date.now().toString().slice(-6)}`,
-        docType: recordType === 'expense' ? t('سند صرف', 'Expense Voucher') : t('سند قبض', 'Receipt Voucher'),
-        date: new Date().toISOString().split('T')[0],
-        partyName: recipientOrPayer,
-        grandTotal: numAmount,
-        paidAmount: numAmount,
-        notes: `${category.trim()} - ${notes}`,
-      });
-      setIsPrintModalOpen(true);
+      if (shouldPrint) {
+        setPrintData({
+          title: currentType === 'expense' ? t('سند صرف مصروفات', 'Expense Payment Voucher') : t('سند قبض إيرادات', 'Income Receipt Voucher'),
+          docNumber: `${currentType === 'expense' ? 'EXP' : 'INC'}-${Date.now().toString().slice(-6)}`,
+          docType: currentType === 'expense' ? t('سند صرف', 'Expense Voucher') : t('سند قبض', 'Receipt Voucher'),
+          date: voucherDate,
+          partyName: partyTrim,
+          warehouseName: cb ? t(cb.name) : undefined,
+          grandTotal: numAmount,
+          paidAmount: numAmount,
+          notes: `${catTrim}${notesTrim ? ` - ${notesTrim}` : ''}`,
+        });
+        setIsPrintModalOpen(true);
+      }
     } catch (err: any) {
       setExpenseError(err?.message ? t(err.message) : t('تعذر تسجيل السند المالي', 'Failed to record financial voucher'));
     } finally {
       setIsSubmittingExpense(false);
     }
+  };
+
+  const handleAddExpenseIncome = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitExpenseIncome(false);
+  };
+
+  const handlePrintFinanceItem = (kind: 'cashbox' | 'transaction' | 'expense', item: any) => {
+    if (kind === 'cashbox') {
+      setPrintData({
+        title: t(`بيان رصيد: ${t(item.name)}`, `Account Balance Statement: ${t(item.name)}`),
+        docNumber: item.accountNumber || item.id,
+        docType: item.type === 'bank' ? t('حساب بنكي', 'Bank Account') : t('خزينة نقدية', 'Cashbox'),
+        date: new Date().toISOString().split('T')[0],
+        partyName: t(item.name),
+        grandTotal: item.balanceHidden ? 0 : Number(item.currentBalance ?? 0),
+        notes: item.balanceHidden ? t('الرصيد محجوب حسب الصلاحيات', 'Balance hidden by permissions') : undefined,
+      });
+    } else if (kind === 'transaction') {
+      setPrintData({
+        title: t('إيصال حركة مالية بالخزينة', 'Cashbox Transaction Receipt'),
+        docNumber: item.transactionNumber,
+        docType: t(item.category),
+        date: item.date,
+        partyName: item.cashboxName ? t(item.cashboxName) : '',
+        warehouseName: item.cashboxName ? t(item.cashboxName) : undefined,
+        grandTotal: Number(item.amount || 0),
+        paidAmount: Number(item.amount || 0),
+        notes: [item.description ? t(item.description) : '', item.createdBy ? `${t('بواسطة:', 'By:')} ${item.createdBy}` : ''].filter(Boolean).join(' | '),
+      });
+    } else {
+      setPrintData({
+        title: item.type === 'expense' ? t('سند صرف مصروفات', 'Expense Payment Voucher') : t('سند قبض إيرادات', 'Income Receipt Voucher'),
+        docNumber: item.recordNumber,
+        docType: item.type === 'expense' ? t('سند صرف', 'Expense Voucher') : t('سند قبض', 'Receipt Voucher'),
+        date: item.date,
+        partyName: item.recipientOrPayer || '-',
+        warehouseName: item.cashboxName ? t(item.cashboxName) : undefined,
+        grandTotal: Number(item.amount || 0),
+        paidAmount: Number(item.amount || 0),
+        notes: [t(item.category), item.notes ? t(item.notes) : ''].filter(Boolean).join(' | '),
+      });
+    }
+    setIsPrintModalOpen(true);
   };
 
   const filteredTransactions = useMemo(() => {
@@ -1367,6 +1497,25 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               exportValue: (tx) => tx.createdBy,
               render: (tx) => <span className="text-slate-500">{tx.createdBy}</span>,
             },
+            {
+              key: 'print',
+              header: t('طباعة', 'Print'),
+              align: 'center',
+              sortable: false,
+              render: (tx) => (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlePrintFinanceItem('transaction', tx);
+                  }}
+                  className="p-1.5 text-slate-500 hover:text-blue-900 rounded cursor-pointer"
+                  title={t('طباعة إيصال الحركة', 'Print Transaction Receipt')}
+                >
+                  <Printer className="w-4 h-4" />
+                </button>
+              ),
+            },
           ]}
         />
       )}
@@ -1466,6 +1615,25 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               header: t('ملاحظات', 'Notes'),
               exportValue: (rec) => rec.notes || '-',
               render: (rec) => <span className="text-slate-500">{rec.notes || '-'}</span>,
+            },
+            {
+              key: 'print',
+              header: t('طباعة', 'Print'),
+              align: 'center',
+              sortable: false,
+              render: (rec) => (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlePrintFinanceItem('expense', rec);
+                  }}
+                  className="p-1.5 text-slate-500 hover:text-blue-900 rounded cursor-pointer"
+                  title={t('طباعة السند', 'Print Voucher')}
+                >
+                  <Printer className="w-4 h-4" />
+                </button>
+              ),
             },
           ]}
         />
@@ -1990,7 +2158,59 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               )
             )}
 
-            <div className="flex justify-end pt-2 border-t">
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => {
+                  const inv = previewStatementDoc.invoice;
+                  if (inv) {
+                    setPrintData({
+                      title: previewStatementDoc.title,
+                      docNumber: inv.invoiceNumber || previewStatementDoc.docNumber,
+                      docType: inv.type === 'sales' ? t('فاتورة مبيعات', 'Sales Invoice') : t('فاتورة مشتريات', 'Purchase Invoice'),
+                      date: inv.date || previewStatementDoc.date,
+                      partyName: inv.customerName || inv.supplierName || '',
+                      warehouseName: inv.warehouseName,
+                      representativeName: inv.representativeName,
+                      items: (inv.items || []).map((it) => ({
+                        name: it.productName,
+                        unit: it.unit,
+                        quantity: Number(it.quantity || 0),
+                        price: Number(it.unitPrice || 0),
+                        discount: Number(it.discount || 0),
+                        total: Number(it.total || 0),
+                      })),
+                      subtotal: inv.subtotal,
+                      discountTotal: inv.discountTotal,
+                      grandTotal: Number(inv.grandTotal || 0),
+                      paidAmount: Number(inv.paidAmount || 0),
+                      remainingAmount: Number(inv.remainingAmount || 0),
+                      notes: inv.notes || previewStatementDoc.description,
+                      isDraft: inv.status !== 'confirmed',
+                    });
+                  } else {
+                    setPrintData({
+                      title: previewStatementDoc.title,
+                      docNumber: previewStatementDoc.docNumber,
+                      docType: previewStatementDoc.badge,
+                      date: previewStatementDoc.date,
+                      partyName: custStatementTarget?.shopName || custStatementTarget?.name || suppStatementTarget?.name || '',
+                      grandTotal: 0,
+                      notes: [
+                        previewStatementDoc.description,
+                        ...(previewStatementDoc.extraLines || []).map((l) => `${l.label}: ${l.value}`),
+                      ]
+                        .filter(Boolean)
+                        .join(' | '),
+                    });
+                  }
+                  setIsPrintModalOpen(true);
+                }}
+                className="px-3.5 py-1.5 bg-blue-900 hover:bg-blue-950 text-white rounded-lg font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('طباعة', 'Print')}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setPreviewStatementDoc(null)}
@@ -2097,7 +2317,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
               <button type="button" onClick={() => setCustPaymentTarget(null)} className="px-3.5 py-1.5 border rounded-lg font-bold cursor-pointer">
                 {t('إلغاء', 'Cancel')}
               </button>
@@ -2106,7 +2326,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 disabled={isSubmittingCustPay}
                 className="px-4 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-lg font-bold cursor-pointer disabled:opacity-50"
               >
-                {isSubmittingCustPay ? t('جاري التسجيل...', 'Recording...') : t('تأكيد التحصيل', 'Confirm Collection')}
+                {isSubmittingCustPay ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingCustPay}
+                onClick={() => submitCustomerPayment(true)}
+                className="px-3.5 py-1.5 bg-[#011E58] hover:bg-[#002160] text-white rounded-lg font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
               </button>
             </div>
           </form>
@@ -2214,7 +2443,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
               <button type="button" onClick={() => setSuppPaymentTarget(null)} className="px-3.5 py-1.5 border rounded-lg font-bold cursor-pointer">
                 {t('إلغاء', 'Cancel')}
               </button>
@@ -2227,7 +2456,20 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 }
                 className="px-4 py-1.5 bg-[#011E58] hover:bg-[#002160] text-white rounded-lg font-bold cursor-pointer disabled:opacity-50"
               >
-                {isSubmittingSuppPay ? t('جاري الصرف...', 'Processing...') : t('تأكيد الصرف للمورد', 'Confirm Supplier Payment')}
+                {isSubmittingSuppPay ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  isSubmittingSuppPay ||
+                  (suppPayAmount - Math.max(0, Number(suppPaymentTarget.currentBalance || 0)) > 0.009 &&
+                    !canApproveSupplierOverpayment)
+                }
+                onClick={() => submitSupplierPayment(true)}
+                className="px-3.5 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-lg font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
               </button>
             </div>
           </form>
@@ -2413,12 +2655,21 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
             <button type="button" onClick={() => setIsTransferModalOpen(false)} className="px-3.5 py-1.5 border rounded-lg font-bold cursor-pointer">
               {t('إلغاء', 'Cancel')}
             </button>
             <button type="submit" disabled={isSubmittingTransfer} className="px-4 py-1.5 bg-blue-900 text-white rounded-lg font-bold cursor-pointer disabled:opacity-50">
-              {isSubmittingTransfer ? t('جاري التنفيذ...', 'Executing...') : t('تنفيذ التحويل المالي', 'Execute Transfer')}
+              {isSubmittingTransfer ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+            </button>
+            <button
+              type="button"
+              disabled={isSubmittingTransfer}
+              onClick={() => submitTransfer(true)}
+              className="px-3.5 py-1.5 bg-[#011E58] hover:bg-[#002160] text-white rounded-lg font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
             </button>
           </div>
         </form>
@@ -2497,7 +2748,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               {t('إلغاء', 'Cancel')}
             </button>
             <button type="submit" disabled={isSubmittingCashbox} className="px-4 py-1.5 bg-blue-900 text-white rounded-lg font-bold cursor-pointer disabled:opacity-50">
-              {isSubmittingCashbox ? t('جاري الحفظ...', 'Saving...') : t('حفظ الحساب', 'Save Account')}
+              {isSubmittingCashbox ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>
@@ -2580,7 +2831,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
             <button type="button" onClick={() => setIsExpenseModalOpen(false)} className="px-3.5 py-1.5 border rounded-lg font-bold cursor-pointer">
               {t('إلغاء', 'Cancel')}
             </button>
@@ -2591,7 +2842,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 recordType === 'expense' ? 'bg-amber-700 hover:bg-amber-800' : 'bg-[#003589] hover:bg-[#0049B0]'
               }`}
             >
-              {isSubmittingExpense ? t('جاري الاعتماد...', 'Approving...') : t('اعتماد السند وطباعته', 'Approve & Print Voucher')}
+              {isSubmittingExpense ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+            </button>
+            <button
+              type="button"
+              disabled={isSubmittingExpense}
+              onClick={() => submitExpenseIncome(true)}
+              className="px-3.5 py-1.5 bg-[#011E58] hover:bg-[#002160] text-white rounded-lg font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
             </button>
           </div>
         </form>
@@ -2722,7 +2982,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 )}
               </div>
             )}
-            <div className="flex justify-end pt-2 border-t border-slate-200 dark:border-[#21375C]">
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
+              <button
+                type="button"
+                onClick={() => handlePrintFinanceItem(previewFinanceItem.kind, previewFinanceItem.item)}
+                className="h-8 px-3 rounded-md bg-blue-900 hover:bg-blue-950 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('طباعة', 'Print')}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setPreviewFinanceItem(null)}

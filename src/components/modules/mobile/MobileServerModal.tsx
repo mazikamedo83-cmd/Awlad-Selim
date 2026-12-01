@@ -117,6 +117,7 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
     () => !isNativeCapacitor() && !getConfiguredApiBaseUrl()
   );
   const [testing, setTesting] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [discoveredServers, setDiscoveredServers] = useState<DiscoveredServerCandidate[]>([]);
   const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
@@ -221,6 +222,7 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
     : resolveModeEndpointUrl(selectedMode, profiles);
 
   const handleTest = async () => {
+    if (testing || isSaving) return;
     setFormError(null);
     setTestResult({});
 
@@ -256,17 +258,23 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving || testing) return;
     setFormError(null);
 
     if (useSameOrigin && !nativeApp) {
-      const updatedProfiles: ConnectionProfilesConfig = {
-        ...profiles,
-        activeMode: selectedMode,
-      };
-      saveStoredConnectionProfiles(updatedProfiles);
-      setConfiguredApiBaseUrl('');
-      onClose();
-      await onSaved();
+      setIsSaving(true);
+      try {
+        const updatedProfiles: ConnectionProfilesConfig = {
+          ...profiles,
+          activeMode: selectedMode,
+        };
+        saveStoredConnectionProfiles(updatedProfiles);
+        setConfiguredApiBaseUrl('');
+        onClose();
+        await onSaved();
+      } finally {
+        setIsSaving(false);
+      }
       return;
     }
 
@@ -280,27 +288,32 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
       return;
     }
 
-    const updatedProfiles: ConnectionProfilesConfig = {
-      ...profiles,
-      activeMode: selectedMode,
-      freeRemote:
-        selectedMode === 'free_remote'
-          ? { ...profiles.freeRemote, tunnelUrl: check.normalizedUrl }
-          : profiles.freeRemote,
-      proRemote:
-        selectedMode === 'pro_remote'
-          ? { ...profiles.proRemote, domainUrl: check.normalizedUrl }
-          : profiles.proRemote,
-      cloudVps:
-        selectedMode === 'cloud_vps'
-          ? { ...profiles.cloudVps, vpsUrl: check.normalizedUrl }
-          : profiles.cloudVps,
-    };
+    setIsSaving(true);
+    try {
+      const updatedProfiles: ConnectionProfilesConfig = {
+        ...profiles,
+        activeMode: selectedMode,
+        freeRemote:
+          selectedMode === 'free_remote'
+            ? { ...profiles.freeRemote, tunnelUrl: check.normalizedUrl }
+            : profiles.freeRemote,
+        proRemote:
+          selectedMode === 'pro_remote'
+            ? { ...profiles.proRemote, domainUrl: check.normalizedUrl }
+            : profiles.proRemote,
+        cloudVps:
+          selectedMode === 'cloud_vps'
+            ? { ...profiles.cloudVps, vpsUrl: check.normalizedUrl }
+            : profiles.cloudVps,
+      };
 
-    saveStoredConnectionProfiles(updatedProfiles);
-    setConfiguredApiBaseUrl(check.normalizedUrl);
-    onClose();
-    await onSaved();
+      saveStoredConnectionProfiles(updatedProfiles);
+      setConfiguredApiBaseUrl(check.normalizedUrl);
+      onClose();
+      await onSaved();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -620,18 +633,19 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
         <div className="flex gap-1.5 pt-1">
           <button
             type="button"
-            disabled={testing}
+            disabled={testing || isSaving}
             onClick={handleTest}
-            className="h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            className="h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Wifi className="w-3.5 h-3.5" />
             <span>{testing ? t('جاري الفحص...', 'Testing...') : t('اختبار الاتصال', 'Test Connection')}</span>
           </button>
           <button
             type="submit"
-            className="h-8 flex-1 rounded-md bg-[#011E58] hover:bg-[#001A49] text-white text-xs font-black cursor-pointer"
+            disabled={isSaving || testing}
+            className="h-8 flex-1 rounded-md bg-[#011E58] hover:bg-[#001A49] text-white text-xs font-black cursor-pointer disabled:opacity-50"
           >
-            {t('حفظ وتطبيق الوضع', 'Save & Apply Mode')}
+            {isSaving ? t('جاري الحفظ...', 'Saving...') : t('حفظ وتطبيق الوضع', 'Save & Apply Mode')}
           </button>
         </div>
       </form>

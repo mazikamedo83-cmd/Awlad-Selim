@@ -53,10 +53,12 @@ export const AccountSwitcherModal: React.FC = () => {
   const { t } = usePreferences();
 
   const [switchingUserId, setSwitchingUserId] = useState<string | null>(null);
+  const [removingUser, setRemovingUser] = useState(false);
   const [accountToRemove, setAccountToRemove] = useState<SavedDeviceAccount | null>(null);
   const [notice, setNotice] = useState<{ type: 'error' | 'info' | 'success'; text: string } | null>(null);
 
   const handleSwitch = async (acc: SavedDeviceAccount) => {
+    if (switchingUserId || removingUser) return;
     if (acc.userId === currentUser?.id) {
       setIsAccountSwitcherOpen(false);
       return;
@@ -90,19 +92,24 @@ export const AccountSwitcherModal: React.FC = () => {
   };
 
   const handleConfirmRemove = async () => {
-    if (!accountToRemove) return;
-    const res = await removeSavedAccountFromDevice(accountToRemove.userId);
-    setAccountToRemove(null);
-    if (!res.serverRevoked && res.warning) {
-      setNotice({ type: 'info', text: t(res.warning) });
-    } else {
-      setNotice({
-        type: 'success',
-        text: t(
-          'تمت إزالة الحساب من هذا الجهاز دون التأثير على باقي الحسابات أو بيانات السيرفر.',
-          'Account removed from this device without affecting other accounts or server data.'
-        ),
-      });
+    if (!accountToRemove || removingUser) return;
+    setRemovingUser(true);
+    try {
+      const res = await removeSavedAccountFromDevice(accountToRemove.userId);
+      setAccountToRemove(null);
+      if (!res.serverRevoked && res.warning) {
+        setNotice({ type: 'info', text: t(res.warning) });
+      } else {
+        setNotice({
+          type: 'success',
+          text: t(
+            'تمت إزالة الحساب من هذا الجهاز دون التأثير على باقي الحسابات أو بيانات السيرفر.',
+            'Account removed from this device without affecting other accounts or server data.'
+          ),
+        });
+      }
+    } finally {
+      setRemovingUser(false);
     }
   };
 
@@ -296,8 +303,9 @@ export const AccountSwitcherModal: React.FC = () => {
 
       <ConfirmDialog
         isOpen={Boolean(accountToRemove)}
-        onClose={() => setAccountToRemove(null)}
+        onClose={() => { if (!removingUser) setAccountToRemove(null); }}
         onConfirm={handleConfirmRemove}
+        isLoading={removingUser}
         variant="danger"
         title={t('إزالة الحساب من هذا الجهاز؟', 'Remove account from this device?')}
         message={

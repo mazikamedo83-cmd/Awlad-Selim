@@ -159,6 +159,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   const [formData, setFormData] = useState({ ...settings });
   const [isSaved, setIsSaved] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string>(() => t('تم حفظ الإعدادات بنجاح', 'Settings saved successfully'));
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [isSavingGeneral, setIsSavingGeneral] = useState(false);
+  const [isSavingExtra, setIsSavingExtra] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [restoreSuccess, setRestoreSuccess] = useState<string | null>(null);
 
@@ -282,19 +285,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   }, [settings]);
 
   const showSavedBanner = (message: string) => {
+    setSettingsError(null);
     setSavedNotice(message);
     setIsSaved(true);
     setTimeout(() => setIsSaved(false), 3000);
   };
 
-  const persistExtraSettings = async (patch: Partial<ExtraSettingsConfig>, message: string) => {
-    await updateSettings({
-      extraSettings: {
-        ...(settings.extraSettings || {}),
-        ...patch,
-      },
-    });
-    showSavedBanner(message);
+  const persistExtraSettings = async (patch: Partial<ExtraSettingsConfig>, message: string): Promise<boolean> => {
+    if (isSavingExtra) return false;
+    setIsSavingExtra(true);
+    setSettingsError(null);
+    try {
+      await updateSettings({
+        extraSettings: {
+          ...(settings.extraSettings || {}),
+          ...patch,
+        },
+      });
+      showSavedBanner(message);
+      return true;
+    } catch (err: any) {
+      setIsSaved(false);
+      setSettingsError(err?.message ? t(err.message) : t('تعذر حفظ الإعدادات على السيرفر المركزي.', 'Failed to save settings to the central server.'));
+      return false;
+    } finally {
+      setIsSavingExtra(false);
+    }
   };
 
   // Server & Connection Settings Form
@@ -491,8 +507,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   // 1. General Settings Handlers
   const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
-    await updateSettings(formData);
-    showSavedBanner(t('تم حفظ إعدادات المنشأة والطباعة بنجاح', 'Company and printing settings saved successfully'));
+    if (isSavingGeneral) return;
+    if (!formData.companyName?.trim()) {
+      setIsSaved(false);
+      setSettingsError(t('يرجى إدخال اسم المنشأة / الشركة أولاً.', 'Please enter the company name first.'));
+      return;
+    }
+    setIsSavingGeneral(true);
+    setSettingsError(null);
+    try {
+      await updateSettings(formData);
+      showSavedBanner(t('تم حفظ إعدادات المنشأة والطباعة بنجاح', 'Company and printing settings saved successfully'));
+    } catch (err: any) {
+      setIsSaved(false);
+      setSettingsError(err?.message ? t(err.message) : t('تعذر حفظ إعدادات المنشأة.', 'Failed to save company settings.'));
+    } finally {
+      setIsSavingGeneral(false);
+    }
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -979,6 +1010,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
         </div>
       )}
 
+      {settingsError && (
+        <div className="px-2.5 py-1.5 bg-red-50 text-red-800 border border-red-200 rounded-md text-xs font-bold flex items-center gap-1.5">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>{settingsError}</span>
+        </div>
+      )}
+
       {restoreSuccess && (
         <div className="px-2.5 py-1.5 bg-emerald-50 text-emerald-900 border border-emerald-300 rounded-md text-xs font-bold flex items-center gap-1.5">
           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
@@ -1085,6 +1123,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (isUpdatingAccountPassword) return;
               setAccountPasswordFeedback(null);
               if (accountNewPassword.length < 4) {
                 setAccountPasswordFeedback({ type: 'error', text: t('كلمة المرور الجديدة يجب ألا تقل عن 4 أحرف.', 'New password must be at least 4 characters.') });
@@ -1095,15 +1134,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 return;
               }
               setIsUpdatingAccountPassword(true);
-              const res = await updatePassword(accountNewPassword, accountCurrentPassword || undefined);
-              setIsUpdatingAccountPassword(false);
-              if (res.success) {
-                setAccountCurrentPassword('');
-                setAccountNewPassword('');
-                setAccountConfirmPassword('');
-                setAccountPasswordFeedback({ type: 'success', text: t('تم تحديث كلمة المرور بنجاح وحفظها على السيرفر المركزي.', 'Password updated successfully and saved to the central server.') });
-              } else {
-                setAccountPasswordFeedback({ type: 'error', text: res.error || t('تعذر تغيير كلمة المرور.', 'Failed to change password.') });
+              try {
+                const res = await updatePassword(accountNewPassword, accountCurrentPassword || undefined);
+                if (res.success) {
+                  setAccountCurrentPassword('');
+                  setAccountNewPassword('');
+                  setAccountConfirmPassword('');
+                  setAccountPasswordFeedback({ type: 'success', text: t('تم تحديث كلمة المرور بنجاح وحفظها على السيرفر المركزي.', 'Password updated successfully and saved to the central server.') });
+                } else {
+                  setAccountPasswordFeedback({ type: 'error', text: res.error ? t(res.error) : t('تعذر تغيير كلمة المرور.', 'Failed to change password.') });
+                }
+              } finally {
+                setIsUpdatingAccountPassword(false);
               }
             }}
             className="bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200 shadow-xs space-y-2.5"
@@ -1340,10 +1382,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
 
               <button
                 type="submit"
-                className="flex items-center gap-1.5 px-4 py-1.5 bg-blue-900 hover:bg-blue-950 text-white font-black rounded-md shadow-xs cursor-pointer"
+                disabled={isSavingGeneral}
+                className="flex items-center gap-1.5 px-4 py-1.5 bg-blue-900 hover:bg-blue-950 text-white font-black rounded-md shadow-xs cursor-pointer disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>{t('حفظ الإعدادات', 'Save Settings')}</span>
+                <span>{isSavingGeneral ? t('جاري الحفظ...', 'Saving...') : t('حفظ الإعدادات', 'Save Settings')}</span>
               </button>
             </div>
           </div>
@@ -2667,17 +2710,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                     isActive: true,
                   };
                   const next = [...branches, item];
-                  setBranches(next);
-                  setNewBranchName('');
-                  setNewBranchNumber('');
-                  setNewBranchCode('');
-                  setNewBranchPhone('');
-                  setNewBranchAddress('');
-                  await persistExtraSettings({ branches: next }, t(`تمت إضافة الفرع (${item.name}) بنجاح.`, `Branch (${item.name}) added successfully.`));
+                  const ok = await persistExtraSettings({ branches: next }, t(`تمت إضافة الفرع (${item.name}) بنجاح.`, `Branch (${item.name}) added successfully.`));
+                  if (ok) {
+                    setBranches(next);
+                    setNewBranchName('');
+                    setNewBranchNumber('');
+                    setNewBranchCode('');
+                    setNewBranchPhone('');
+                    setNewBranchAddress('');
+                  }
                 }}
-                className="h-8 px-3 bg-blue-900 hover:bg-blue-950 text-white rounded-md font-black cursor-pointer"
+                disabled={isSavingExtra}
+                className="h-8 px-3 bg-blue-900 hover:bg-blue-950 text-white rounded-md font-black cursor-pointer disabled:opacity-50"
               >
-                {t('+ إضافة وحفظ الفرع', '+ Add & Save Branch')}
+                {isSavingExtra ? t('جاري الحفظ...', 'Saving...') : t('+ إضافة وحفظ الفرع', '+ Add & Save Branch')}
               </button>
             </div>
           </div>
@@ -2730,12 +2776,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   !br.isDefault ? (
                     <button
                       type="button"
+                      disabled={isSavingExtra}
                       onClick={async () => {
                         const next = branches.filter((b) => b.id !== br.id);
-                        setBranches(next);
-                        await persistExtraSettings({ branches: next }, t('تم حذف الفرع وتحديث الإعدادات.', 'Branch deleted and settings updated.'));
+                        const ok = await persistExtraSettings({ branches: next }, t('تم حذف الفرع وتحديث الإعدادات.', 'Branch deleted and settings updated.'));
+                        if (ok) setBranches(next);
                       }}
-                      className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                      className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer disabled:opacity-50"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -2786,11 +2833,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
           <div className="flex justify-end">
             <button
               type="button"
+              disabled={isSavingExtra}
               onClick={() => persistExtraSettings({ barcodeConfig }, t('تم حفظ إعدادات الباركود بنجاح.', 'Barcode settings saved successfully.'))}
-              className="px-4 py-1.5 bg-blue-900 hover:bg-blue-950 text-white rounded-md font-black cursor-pointer flex items-center gap-1.5"
+              className="px-4 py-1.5 bg-blue-900 hover:bg-blue-950 text-white rounded-md font-black cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{t('حفظ إعدادات الباركود', 'Save Barcode Settings')}</span>
+              <span>{isSavingExtra ? t('جاري الحفظ...', 'Saving...') : t('حفظ إعدادات الباركود', 'Save Barcode Settings')}</span>
             </button>
           </div>
         </div>
@@ -2829,8 +2877,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 </div>
                 <button
                   type="button"
+                  disabled={isSavingExtra}
                   onClick={async () => {
-                    if (!newPrinterName.trim()) return;
+                    if (!newPrinterName.trim() || isSavingExtra) return;
                     const item: PrinterSettingItem = {
                       id: `PRT-${Date.now().toString().slice(-5)}`,
                       name: newPrinterName.trim(),
@@ -2841,15 +2890,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                       isActive: true,
                     };
                     const next = [...printers, item];
-                    setPrinters(next);
-                    setNewPrinterName('');
-                    setNewPrinterPort('');
-                    setNewPrinterCopies('');
-                    await persistExtraSettings({ printers: next }, t(`تمت إضافة الطابعة (${item.name}) بنجاح.`, `Printer (${item.name}) added successfully.`));
+                    const ok = await persistExtraSettings({ printers: next }, t(`تمت إضافة الطابعة (${item.name}) بنجاح.`, `Printer (${item.name}) added successfully.`));
+                    if (ok) {
+                      setPrinters(next);
+                      setNewPrinterName('');
+                      setNewPrinterPort('');
+                      setNewPrinterCopies('');
+                    }
                   }}
-                  className="flex-1 h-8 bg-blue-900 hover:bg-blue-950 text-white rounded-md font-black cursor-pointer"
+                  className="flex-1 h-8 bg-blue-900 hover:bg-blue-950 text-white rounded-md font-black cursor-pointer disabled:opacity-50"
                 >
-                  {t('+ إضافة طابعة', '+ Add Printer')}
+                  {isSavingExtra ? t('جاري الحفظ...', 'Saving...') : t('+ إضافة طابعة', '+ Add Printer')}
                 </button>
               </div>
             </div>
@@ -2875,12 +2926,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 render: (pr) => (
                   <button
                     type="button"
+                    disabled={isSavingExtra}
                     onClick={async () => {
                       const next = printers.filter((x) => x.id !== pr.id);
-                      setPrinters(next);
-                      await persistExtraSettings({ printers: next }, t('تم حذف الطابعة من القائمة.', 'Printer removed from list.'));
+                      const ok = await persistExtraSettings({ printers: next }, t('تم حذف الطابعة من القائمة.', 'Printer removed from list.'));
+                      if (ok) setPrinters(next);
                     }}
-                    className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                    className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -3059,7 +3111,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                         repPhoneConfig: { ...repPhoneCfg, defaultPhone: e.target.value },
                       })
                     }
-                    placeholder="01000000000"
                     className="w-full h-9 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] rounded-md px-2.5 font-mono"
                   />
                 </div>
@@ -3107,7 +3158,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                       data-testid="new-custom-print-label"
                       value={newCustomFieldLabel}
                       onChange={(e) => setNewCustomFieldLabel(e.target.value)}
-                      placeholder={t('مثال: خدمة العملاء / خط السير', 'e.g. Support Hotline / Route')}
                       className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] rounded-md px-2 font-bold"
                     />
                   </div>
@@ -3118,7 +3168,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                       data-testid="new-custom-print-value"
                       value={newCustomFieldValue}
                       onChange={(e) => setNewCustomFieldValue(e.target.value)}
-                      placeholder={t('النص أو الرقم المعروض...', 'Displayed value...')}
                       className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] rounded-md px-2 font-semibold"
                     />
                   </div>
@@ -3267,7 +3316,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   <div className="font-black text-sm text-blue-950">{settings.companyName}</div>
                   {repPhoneCfg.showInPrint && repPhoneCfg.placement === 'header' && (
                     <div className="font-mono font-bold text-blue-900">
-                      {repPhoneCfg.label}: {repPhoneCfg.defaultPhone || '01000000000'}
+                      {repPhoneCfg.label}: {repPhoneCfg.defaultPhone || '—'}
                     </div>
                   )}
                   {visiblePreviewFields
@@ -3280,10 +3329,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 p-2 bg-slate-50 rounded border border-slate-200">
-                  <div><span className="text-slate-500">{t('العميل:', 'Customer:')}</span> <strong>{t('عميل تجريبي', 'Sample Customer')}</strong></div>
-                  <div><span className="text-slate-500">{t('المندوب:', 'Rep:')}</span> <strong>{t('مندوب مبيعات', 'Sales Rep')}</strong></div>
+                  <div><span className="text-slate-500">{t('العميل:', 'Customer:')}</span> <strong>—</strong></div>
+                  <div><span className="text-slate-500">{t('المندوب:', 'Rep:')}</span> <strong>—</strong></div>
                   {repPhoneCfg.showInPrint && repPhoneCfg.placement === 'party_box' && (
-                    <div className="font-mono"><span className="text-slate-500">{repPhoneCfg.label}:</span> <strong>{repPhoneCfg.defaultPhone || '01000000000'}</strong></div>
+                    <div className="font-mono"><span className="text-slate-500">{repPhoneCfg.label}:</span> <strong>{repPhoneCfg.defaultPhone || '—'}</strong></div>
                   )}
                   {visiblePreviewFields
                     .filter((f) => f.placement === 'party_info')
@@ -3297,7 +3346,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 <div className="border-t border-slate-200 pt-1.5 text-center text-[10px] text-slate-600 space-y-0.5">
                   {repPhoneCfg.showInPrint && repPhoneCfg.placement === 'footer' && (
                     <div className="font-mono font-bold text-blue-900">
-                      {repPhoneCfg.label}: {repPhoneCfg.defaultPhone || '01000000000'}
+                      {repPhoneCfg.label}: {repPhoneCfg.defaultPhone || '—'}
                     </div>
                   )}
                   {visiblePreviewFields
@@ -3315,6 +3364,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 <button
                   type="button"
                   data-testid="save-invoice-design-btn"
+                  disabled={isSavingExtra}
                   onClick={() =>
                     persistExtraSettings(
                       {
@@ -3327,10 +3377,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                       t('تم حفظ إعدادات قالب الفاتورة والطباعة بنجاح.', 'Invoice & print template settings saved successfully.')
                     )
                   }
-                  className="px-4 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer flex items-center gap-1.5"
+                  className="px-4 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>{t('حفظ إعدادات الفاتورة والطباعة', 'Save Invoice & Print Settings')}</span>
+                  <span>{isSavingExtra ? t('جاري الحفظ...', 'Saving...') : t('حفظ إعدادات الفاتورة والطباعة', 'Save Invoice & Print Settings')}</span>
                 </button>
               </div>
             </div>
@@ -3366,11 +3416,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
           <div className="flex justify-end">
             <button
               type="button"
+              disabled={isSavingExtra}
               onClick={() => persistExtraSettings({ mobileConfig }, t('تم حفظ إعدادات الموبايل بنجاح.', 'Mobile settings saved successfully.'))}
-              className="px-4 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer flex items-center gap-1.5"
+              className="px-4 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{t('حفظ إعدادات الموبايل', 'Save Mobile Settings')}</span>
+              <span>{isSavingExtra ? t('جاري الحفظ...', 'Saving...') : t('حفظ إعدادات الموبايل', 'Save Mobile Settings')}</span>
             </button>
           </div>
         </div>
@@ -3409,6 +3460,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
             </button>
             <button
               type="button"
+              disabled={isSavingExtra}
               onClick={() =>
                 persistExtraSettings(
                   {
@@ -3421,10 +3473,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   t('تم حفظ إعدادات الاتصال المركزي بنجاح.', 'Central connectivity settings saved successfully.')
                 )
               }
-              className="px-4 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer flex items-center gap-1.5"
+              className="px-4 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{t('حفظ الإعدادات', 'Save Settings')}</span>
+              <span>{isSavingExtra ? t('جاري الحفظ...', 'Saving...') : t('حفظ الإعدادات', 'Save Settings')}</span>
             </button>
           </div>
         </div>
@@ -3946,11 +3998,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
           <div className="flex justify-end">
             <button
               type="button"
+              disabled={isSavingExtra}
               onClick={() => persistExtraSettings({ servicesConfig }, t('تم حفظ إعدادات الخدمات بنجاح.', 'Service settings saved successfully.'))}
-              className="px-4 py-1.5 bg-blue-900 hover:bg-blue-950 text-white rounded-md font-black cursor-pointer flex items-center gap-1.5"
+              className="px-4 py-1.5 bg-blue-900 hover:bg-blue-950 text-white rounded-md font-black cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{t('حفظ الخدمات', 'Save Services')}</span>
+              <span>{isSavingExtra ? t('جاري الحفظ...', 'Saving...') : t('حفظ الخدمات', 'Save Services')}</span>
             </button>
           </div>
         </div>

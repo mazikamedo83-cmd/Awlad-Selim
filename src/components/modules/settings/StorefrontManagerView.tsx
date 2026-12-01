@@ -269,6 +269,7 @@ export const StorefrontManagerView: React.FC = () => {
   };
 
   const handleSaveDraft = async () => {
+    if (isSavingDraft || isPublishing) return;
     setIsSavingDraft(true);
     setFeedback(null);
     const res = await saveStorefrontDraft(draft);
@@ -283,6 +284,7 @@ export const StorefrontManagerView: React.FC = () => {
   };
 
   const handlePublish = async () => {
+    if (isPublishing || isSavingDraft) return;
     setIsPublishing(true);
     setFeedback(null);
     const res = await publishStorefront(draft);

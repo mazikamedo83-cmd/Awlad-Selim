@@ -94,7 +94,14 @@ function formatDateTimeDisplay(iso: string | undefined | null, isLtr: boolean): 
 interface CreateStockTransferModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreated?: (info: { kind: 'rep_order' | 'custody_return' | 'warehouse_order'; number: string }) => void;
+  onCreated?: (info: {
+    kind: 'rep_order' | 'custody_return' | 'warehouse_order';
+    number: string;
+    printAfter?: boolean;
+    repOrder?: RepItemTransferRequest;
+    custodyReturn?: RepCustodyReturnRequest;
+    warehouseTransfer?: StockTransferRequest;
+  }) => void;
 }
 
 export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> = ({
@@ -310,7 +317,8 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
     window.setTimeout(() => searchInputRef.current?.focus(), 25);
   };
 
-  const handleSubmit = async (submitNow: boolean) => {
+  const handleSubmit = async (submitNow: boolean, printAfter = false) => {
+    if (isSubmitting) return;
     setError(null);
     const sWh = warehouses.find((w) => w.id === sourceWarehouseId);
     const tWh = warehouses.find((w) => w.id === targetWarehouseId);
@@ -399,6 +407,8 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
         onCreated?.({
           kind: 'rep_order',
           number: res.request?.requestNumber || 'RTR',
+          printAfter,
+          repOrder: res.request,
         });
         onClose();
         return;
@@ -426,6 +436,8 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
         onCreated?.({
           kind: 'custody_return',
           number: res.request?.requestNumber || 'RET',
+          printAfter,
+          custodyReturn: res.request,
         });
         onClose();
         return;
@@ -461,6 +473,8 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
       onCreated?.({
         kind: 'warehouse_order',
         number: finalTransfer.transferNumber,
+        printAfter,
+        warehouseTransfer: finalTransfer,
       });
       onClose();
     } finally {
@@ -855,7 +869,7 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
           </div>
         </div>
 
-        <div className="flex justify-end gap-1.5 pt-2 border-t">
+        <div className="flex flex-wrap justify-end gap-1.5 pt-2 border-t">
           <button type="button" onClick={onClose} className="h-8 px-2.5 border border-slate-300 rounded-md font-bold cursor-pointer">
             {t('إلغاء', 'Cancel')}
           </button>
@@ -863,7 +877,7 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
             <button
               type="button"
               disabled={isSubmitting}
-              onClick={() => handleSubmit(false)}
+              onClick={() => handleSubmit(false, false)}
               className="h-8 px-3 bg-slate-700 hover:bg-slate-800 text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
             >
               {t('حفظ كمسودة', 'Save as Draft')}
@@ -871,17 +885,26 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
           )}
           <button
             type="button"
+            disabled={isSubmitting}
+            onClick={() => handleSubmit(true, true)}
+            className="flex items-center gap-1 h-8 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-md font-black cursor-pointer disabled:opacity-50"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+          </button>
+          <button
+            type="button"
             data-doc-save-btn="true"
             disabled={isSubmitting}
-            onClick={() => handleSubmit(true)}
+            onClick={() => handleSubmit(true, false)}
             className="flex items-center gap-1 h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
             <span>
               {targetMode === 'rep'
-                ? t('إصدار وإرسال أمر التحويل', 'Issue & Send Transfer Order')
+                ? t('حفظ وإرسال أمر التحويل', 'Save & Send Transfer Order')
                 : sourceMode === 'rep'
-                ? t('إرسال طلب الإرجاع', 'Submit Return Request')
+                ? t('حفظ وإرسال طلب الإرجاع', 'Save & Submit Return Request')
                 : t('حفظ وإرسال للاعتماد', 'Save & Submit for Approval')}
             </span>
           </button>
@@ -1116,6 +1139,67 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
     }
   };
 
+  const handlePrintRepOrder = (req: RepItemTransferRequest) => {
+    const arrow = isRtl ? '←' : '→';
+    setPrintData({
+      title: `${t('أمر تحويل بضاعة للمندوب', 'Rep Transfer Order')} (${req.requestNumber})`,
+      docNumber: req.requestNumber,
+      docType: t('أمر تحويل عهدة', 'Rep Transfer Order'),
+      date: req.date || String(req.createdAt || '').slice(0, 10),
+      isDraft: req.status !== 'received' && req.status !== 'executed',
+      partyName: `${req.representativeName} (${t(req.sourceWarehouseName)} ${arrow} ${t(req.targetWarehouseName)})`,
+      warehouseName: t(req.sourceWarehouseName),
+      tableHeaders: [
+        t('م', '#'),
+        t('الصنف', 'Item'),
+        t('الوحدة', 'Unit'),
+        t('الكمية المطلوبة', 'Requested Qty'),
+        t('المتاح بالسيارة', 'Van Available'),
+        t('العجز', 'Shortage'),
+        t('الكمية المعتمدة/المرسلة', 'Approved/Sent'),
+      ],
+      items: (req.items || []).map((it) => ({
+        name: it.productName,
+        unit: t(it.unit),
+        quantity: Number(it.requestedQty || 0),
+        price: Number(it.availableInVanQty || 0),
+        total: Number(it.approvedQty ?? it.requestedQty ?? 0),
+      })),
+      grandTotal: (req.items || []).reduce((s, it) => s + Number(it.approvedQty ?? it.requestedQty ?? 0), 0),
+      notes: `${t('الحالة:', 'Status:')} ${getRepOrderStatusMeta(req.status).label}${req.notes ? ` | ${req.notes}` : ''}`,
+    });
+  };
+
+  const handlePrintCustodyReturn = (req: RepCustodyReturnRequest) => {
+    setPrintData({
+      title: `${t('طلب إرجاع بضاعة من المندوب', 'Rep Custody Return Request')} (${req.requestNumber})`,
+      docNumber: req.requestNumber,
+      docType: t('إذن إرجاع عهدة', 'Custody Return Note'),
+      date: req.date || String(req.createdAt || '').slice(0, 10),
+      isDraft: req.status !== 'approved' && req.status !== 'partially_approved',
+      partyName: `${req.representativeName} ← ${t(req.targetWarehouseName)}`,
+      warehouseName: t(req.targetWarehouseName),
+      tableHeaders: [
+        t('م', '#'),
+        t('الصنف', 'Item'),
+        t('الوحدة', 'Unit'),
+        t('الكمية المطلوبة', 'Requested'),
+        t('المستلمة فعلياً', 'Actual Received'),
+        t('ملاحظات', 'Notes'),
+        t('المعتمدة', 'Approved'),
+      ],
+      items: (req.items || []).map((it) => ({
+        name: it.productName,
+        unit: t(it.unit),
+        quantity: Number(it.requestedQty || 0),
+        price: Number(it.actualReceivedQty ?? it.requestedQty ?? 0),
+        total: Number(it.approvedQty ?? it.requestedQty ?? 0),
+      })),
+      grandTotal: (req.items || []).reduce((s, it) => s + Number(it.approvedQty ?? it.requestedQty ?? 0), 0),
+      notes: `${t('الحالة:', 'Status:')} ${getCustodyReturnMeta(req.status).label}${req.notes ? ` | ${req.notes}` : ''}`,
+    });
+  };
+
   const handlePrintTransfer = (tr: StockTransferRequest) => {
     const arrow = isRtl ? '←' : '→';
     setPrintData({
@@ -1123,13 +1207,23 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
       docNumber: tr.transferNumber,
       docType: t('أمر تحويل', 'Transfer Order'),
       date: tr.date,
+      isDraft: tr.status !== 'executed',
       partyName: `${t('من:', 'From:')} ${t(tr.sourceWarehouseName)} ${arrow} ${t('إلى:', 'To:')} ${t(tr.targetWarehouseName)}`,
       warehouseName: t(tr.sourceWarehouseName),
+      tableHeaders: [
+        t('م', '#'),
+        t('الصنف', 'Item'),
+        t('الوحدة', 'Unit'),
+        t('الكمية المطلوبة', 'Requested Qty'),
+        t('المتاح عند الطلب', 'Available Snapshot'),
+        t('ملاحظات', 'Notes'),
+        t('الكمية المحولة', 'Transfer Qty'),
+      ],
       items: tr.items.map((it) => ({
         name: it.productName,
         unit: t(it.unit),
         quantity: it.requestedQty,
-        price: 0,
+        price: Number(it.availableQtySnapshot || 0),
         total: it.requestedQty,
       })),
       grandTotal: tr.items.reduce((s, it) => s + it.requestedQty, 0),
@@ -1496,6 +1590,14 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
                     <Eye className="w-3.5 h-3.5" />
                     <span>{t('فتح', 'Open')}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePrintRepOrder(r)}
+                    className="p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                    title={t('طباعة أمر التحويل', 'Print Transfer Order')}
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                  </button>
                   {r.invoiceNumber && (
                     <button
                       type="button"
@@ -1683,6 +1785,14 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
                     <Eye className="w-3.5 h-3.5" />
                     <span>{t('فتح', 'Open')}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePrintCustodyReturn(r)}
+                    className="p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                    title={t('طباعة طلب الإرجاع', 'Print Return Request')}
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                  </button>
                   {r.status === 'pending' && canApproveCustody && (
                     <button
                       type="button"
@@ -1862,6 +1972,11 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
             type: 'success',
             text: `${t('تم إنشاء المستند', 'Document created')} (${info.number}) ${t('بنجاح.', 'successfully.')}`,
           });
+          if (info.printAfter) {
+            if (info.repOrder) handlePrintRepOrder(info.repOrder);
+            else if (info.custodyReturn) handlePrintCustodyReturn(info.custodyReturn);
+            else if (info.warehouseTransfer) handlePrintTransfer(info.warehouseTransfer);
+          }
         }}
       />
 

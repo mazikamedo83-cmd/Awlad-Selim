@@ -149,6 +149,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
 
   const handleCreatePairing = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creating) return;
     setError(null);
     if (!targetUrlValidation.valid || !targetUrlValidation.normalizedUrl) {
       setError(
@@ -187,6 +188,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
   };
 
   const handleRevokeToken = async (tokenId: string) => {
+    if (busyId) return;
     setBusyId(tokenId);
     try {
       await apiRequest(`/api/admin/pairing/tokens/${tokenId}/revoke`, { method: 'POST' });
@@ -200,6 +202,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
   };
 
   const handleApproveDevice = async (deviceId: string) => {
+    if (busyId) return;
     setBusyId(deviceId);
     try {
       await apiRequest(`/api/admin/devices/${deviceId}/approve`, { method: 'POST' });
@@ -213,7 +216,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
   };
 
   const handleConfirmRevokeDevice = async () => {
-    if (!deviceToRevoke) return;
+    if (!deviceToRevoke || busyId) return;
     const targetId = deviceToRevoke.deviceId;
     setDeviceToRevoke(null);
     setBusyId(targetId);
@@ -229,6 +232,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
   };
 
   const handleResendDeviceLink = async (device: PairedDevice) => {
+    if (busyId) return;
     const validModes: ConnectionMode[] = ['local_network', 'free_remote', 'pro_remote', 'cloud_vps'];
     const hasValidDeviceMode = validModes.includes(device.connectionMode as ConnectionMode);
     const resendSelectedMode: 'auto' | ConnectionMode =

@@ -501,7 +501,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cartItems.length) return;
+    if (!cartItems.length || isSubmitting) return;
 
     setIsSubmitting(true);
     setFeedback(null);
@@ -617,7 +617,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       : undefined;
 
     exportHtmlToPdf({
-      title: t('فاتورة مبيعات', 'Sales Invoice'),
+      title: inv.status !== 'confirmed' ? t('مسودة فاتورة مبيعات', 'Draft Sales Invoice') : t('فاتورة مبيعات', 'Sales Invoice'),
+      isDraft: inv.status !== 'confirmed',
       companyName: data.settings.companyName,
       companySubtitle: data.settings.companySubtitle,
       address: data.settings.address,

@@ -275,6 +275,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
     return Array.from(grouped.values());
   }, [sendSummaryModalOps, t]);
 
+  const [resolvingConflictId, setResolvingConflictId] = useState<string | null>(null);
   const isBusy = activeMode !== 'idle' || isSyncing;
 
   const handleSendClick = () => {
@@ -423,13 +424,19 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
     cf: SyncConflictRecord,
     action: 'apply_local' | 'keep_server' | 'dismiss'
   ) => {
-    const res = await resolveSyncConflict(cf.id, action);
-    setBanner({
-      type: res.success ? 'success' : 'error',
-      text: res.success
-        ? t('تمت معالجة التعارض بنجاح.', 'Conflict resolved successfully.')
-        : res.error || t('تعذر معالجة التعارض', 'Failed to resolve conflict'),
-    });
+    if (resolvingConflictId) return;
+    setResolvingConflictId(cf.id);
+    try {
+      const res = await resolveSyncConflict(cf.id, action);
+      setBanner({
+        type: res.success ? 'success' : 'error',
+        text: res.success
+          ? t('تمت معالجة التعارض بنجاح.', 'Conflict resolved successfully.')
+          : res.error || t('تعذر معالجة التعارض', 'Failed to resolve conflict'),
+      });
+    } finally {
+      setResolvingConflictId(null);
+    }
   };
 
   const transferOrders = activityLog?.transferOrders || [];
@@ -1391,19 +1398,21 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => setSendSummaryModalOps(null)}
-                className="h-9 px-3.5 rounded-md border border-slate-300 dark:border-[#2B436E] bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] font-bold cursor-pointer"
+                className="h-9 px-3.5 rounded-md border border-slate-300 dark:border-[#2B436E] bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] font-bold cursor-pointer disabled:opacity-50"
               >
                 {t('إلغاء', 'Cancel')}
               </button>
               <button
                 type="button"
                 data-testid="confirm-send-modal-btn"
+                disabled={isBusy}
                 onClick={handleConfirmSend}
-                className="h-9 px-4 rounded-md bg-[#003589] hover:bg-[#011E58] dark:bg-[#1659C8] text-white font-black flex items-center gap-1.5 cursor-pointer"
+                className="h-9 px-4 rounded-md bg-[#003589] hover:bg-[#011E58] dark:bg-[#1659C8] text-white font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{t('تأكيد الإرسال الآن', 'Confirm Send Now')}</span>
+                <span>{isBusy ? t('جاري الإرسال...', 'Sending...') : t('تأكيد الإرسال الآن', 'Confirm Send Now')}</span>
               </button>
             </div>
           </div>
@@ -1613,19 +1622,21 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => setReceivePreviewState(null)}
-                className="h-9 px-3.5 rounded-md border border-slate-300 dark:border-[#2B436E] bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] font-bold cursor-pointer"
+                className="h-9 px-3.5 rounded-md border border-slate-300 dark:border-[#2B436E] bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] font-bold cursor-pointer disabled:opacity-50"
               >
                 {t('إلغاء', 'Cancel')}
               </button>
               <button
                 type="button"
                 data-testid="confirm-receive-modal-btn"
+                disabled={isBusy}
                 onClick={handleConfirmReceive}
-                className="h-9 px-4 rounded-md bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 text-white font-black flex items-center gap-1.5 cursor-pointer"
+                className="h-9 px-4 rounded-md bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 text-white font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{t('تأكيد الاستلام', 'Confirm Receipt')}</span>
+                <span>{isBusy ? t('جاري الاستلام...', 'Receiving...') : t('تأكيد الاستلام', 'Confirm Receipt')}</span>
               </button>
             </div>
           </div>
@@ -1659,22 +1670,25 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
+                    disabled={Boolean(resolvingConflictId)}
                     onClick={() => handleResolveConflict(cf, 'apply_local')}
-                    className="h-8 px-2.5 rounded-md bg-[#003589] text-white font-bold cursor-pointer"
+                    className="h-8 px-2.5 rounded-md bg-[#003589] text-white font-bold cursor-pointer disabled:opacity-50"
                   >
                     {t('تطبيق المحلي', 'Apply Local')}
                   </button>
                   <button
                     type="button"
+                    disabled={Boolean(resolvingConflictId)}
                     onClick={() => handleResolveConflict(cf, 'keep_server')}
-                    className="h-8 px-2.5 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2B436E] text-slate-800 dark:text-[#DCE6F5] font-bold cursor-pointer"
+                    className="h-8 px-2.5 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2B436E] text-slate-800 dark:text-[#DCE6F5] font-bold cursor-pointer disabled:opacity-50"
                   >
                     {t('اعتماد نسخة الخادم', 'Keep Server')}
                   </button>
                   <button
                     type="button"
+                    disabled={Boolean(resolvingConflictId)}
                     onClick={() => handleResolveConflict(cf, 'dismiss')}
-                    className="h-8 px-2.5 rounded-md bg-white dark:bg-[#0E1C36] border border-rose-300 dark:border-rose-700/60 text-rose-700 dark:text-rose-300 font-bold cursor-pointer"
+                    className="h-8 px-2.5 rounded-md bg-white dark:bg-[#0E1C36] border border-rose-300 dark:border-rose-700/60 text-rose-700 dark:text-rose-300 font-bold cursor-pointer disabled:opacity-50"
                   >
                     {t('تجاهل', 'Dismiss')}
                   </button>

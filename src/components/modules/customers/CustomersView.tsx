@@ -81,6 +81,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
   const [isSavingCustomer, setIsSavingCustomer] = useState(false);
+  const [isDeletingCustomer, setIsDeletingCustomer] = useState(false);
   const [isTogglingUserStatus, setIsTogglingUserStatus] = useState(false);
   const [customerBanner, setCustomerBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [phoneActionNotice, setPhoneActionNotice] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
@@ -792,22 +793,25 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
   };
 
   const handleConfirmDelete = async () => {
-    if (!customerToDelete) return;
-
-    const res = await deleteCustomer(customerToDelete.id);
-    if (res.success) {
-      if (selectedCustomerId === customerToDelete.id) {
-        setSelectedCustomerId(null);
+    if (!customerToDelete || isDeletingCustomer) return;
+    setIsDeletingCustomer(true);
+    try {
+      const res = await deleteCustomer(customerToDelete.id);
+      if (res.success) {
+        if (selectedCustomerId === customerToDelete.id) {
+          setSelectedCustomerId(null);
+        }
+        setCustomerToDelete(null);
+      } else {
+        setDeleteErrorMessage(res.error || t('تعذر حذف العميل لوجود معاملات مالية مرتبطة به.', 'Cannot delete customer with linked financial transactions.'));
       }
-      setCustomerToDelete(null);
-    } else {
-      setDeleteErrorMessage(res.error || t('تعذر حذف العميل لوجود معاملات مالية مرتبطة به.', 'Cannot delete customer with linked financial transactions.'));
+    } finally {
+      setIsDeletingCustomer(false);
     }
   };
 
   // Quick Payment collection
-  const handleRecordPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCustomerPayment = async (printAfter: boolean) => {
     if (!paymentCustomer || isSubmittingPayment) return;
     setPaymentError(null);
     if (!paymentAmount || Number(paymentAmount) <= 0) {
@@ -833,25 +837,27 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
       );
 
       if (res.success) {
-        const nextBalance = paymentCustomer.currentBalance - numericPayAmt;
-        setPrintData({
-          title: `${t('سند قبض', 'Receipt Voucher')} (${methodLabel}) ${t('من عميل', 'from Customer')}`,
-          docNumber: `REC-${Date.now().toString().slice(-6)}`,
-          docType: 'سند قبض',
-          date: new Date().toISOString().split('T')[0],
-          partyName: paymentCustomer.name,
-          partyPhone: paymentCustomer.phone,
-          partyAddress: paymentCustomer.address,
-          grandTotal: numericPayAmt,
-          paidAmount: numericPayAmt,
-          previousBalance: paymentCustomer.currentBalance,
-          currentBalance: nextBalance,
-          notes:
-            nextBalance < 0
-              ? `${paymentNotes.trim() || defaultNote} | ${t('رصيد دائن للعميل (دفعة مقدمة):', 'Customer credit balance (advance):')} ${formatLocaleNumber(Math.abs(nextBalance))} ${t(settings.currency)}`
-              : paymentNotes.trim() || t('تم تحصيل المبلغ وإيداعه في الخزينة المعتمدة بنجاح.', 'Amount collected and deposited to cashbox successfully.'),
-        });
-        setIsPrintModalOpen(true);
+        if (printAfter) {
+          const nextBalance = paymentCustomer.currentBalance - numericPayAmt;
+          setPrintData({
+            title: `${t('سند قبض', 'Receipt Voucher')} (${methodLabel}) ${t('من عميل', 'from Customer')}`,
+            docNumber: `REC-${Date.now().toString().slice(-6)}`,
+            docType: 'سند قبض',
+            date: new Date().toISOString().split('T')[0],
+            partyName: paymentCustomer.name,
+            partyPhone: paymentCustomer.phone,
+            partyAddress: paymentCustomer.address,
+            grandTotal: numericPayAmt,
+            paidAmount: numericPayAmt,
+            previousBalance: paymentCustomer.currentBalance,
+            currentBalance: nextBalance,
+            notes:
+              nextBalance < 0
+                ? `${paymentNotes.trim() || defaultNote} | ${t('رصيد دائن للعميل (دفعة مقدمة):', 'Customer credit balance (advance):')} ${formatLocaleNumber(Math.abs(nextBalance))} ${t(settings.currency)}`
+                : paymentNotes.trim() || t('تم تحصيل المبلغ وإيداعه في الخزينة المعتمدة بنجاح.', 'Amount collected and deposited to cashbox successfully.'),
+          });
+          setIsPrintModalOpen(true);
+        }
         setPaymentError(null);
         setPaymentCustomer(null);
         setPaymentAmount('');
@@ -864,6 +870,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
     } finally {
       setIsSubmittingPayment(false);
     }
+  };
+
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCustomerPayment(false);
   };
 
   // Print Statement
@@ -1946,6 +1957,49 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                 exportValue: (r) => r.reason || '',
                 cellClassName: 'text-slate-600',
                 render: (r) => r.reason,
+              },
+              {
+                key: 'print',
+                header: t('طباعة', 'Print'),
+                align: 'center',
+                render: (ret) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintData({
+                        title: t('إشعار مرتجع مبيعات', 'Sales Return Notice'),
+                        docNumber: ret.returnNumber,
+                        docType: t('مرتجع مبيعات', 'Sales Return'),
+                        date: ret.date,
+                        partyName: selectedCustomer.name,
+                        partyPhone: selectedCustomer.phone,
+                        partyAddress: selectedCustomer.address,
+                        warehouseName: ret.warehouseName,
+                        paymentType: ret.refundType === 'cash' ? t('رد نقدي فوري', 'Instant Cash Refund') : t('خصم من المديونية', 'Balance Deduction'),
+                        items: (ret.items || []).map((it) => ({
+                          name: it.productName,
+                          unit: it.unit,
+                          quantity: it.quantity,
+                          price: it.unitPrice,
+                          discount: 0,
+                          total: it.total,
+                        })),
+                        grandTotal: ret.grandTotal,
+                        paidAmount: ret.refundType === 'cash' ? ret.grandTotal : 0,
+                        notes: [
+                          `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${ret.originalInvoiceNumber}`,
+                          ret.reason ? `${t('السبب:', 'Reason:')} ${ret.reason}` : '',
+                          ret.notes || '',
+                        ].filter(Boolean).join(' | '),
+                      });
+                      setIsPrintModalOpen(true);
+                    }}
+                    className="p-1.5 text-blue-900 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                    title={t('طباعة إشعار المرتجع', 'Print Return Notice')}
+                  >
+                    <Printer className="w-4 h-4" />
+                  </button>
+                ),
               },
             ]}
             emptyTitle={t('لا توجد مرتجعات مسجلة لهذا العميل.', 'No returns recorded for this customer.')}
@@ -3159,7 +3213,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
               disabled={isSavingCustomer || isUploadingPhoto}
               className="px-3 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
             >
-              {isSavingCustomer ? t('جاري الحفظ...', 'Saving...') : editingCustomer ? t('حفظ التعديلات', 'Save Changes') : t('تسجيل العميل في المنظومة', 'Register Customer')}
+              {isSavingCustomer ? t('جاري الحفظ...', 'Saving...') : editingCustomer ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>
@@ -3285,20 +3339,30 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
               <button
                 type="button"
+                disabled={isSubmittingPayment}
                 onClick={() => setPaymentCustomer(null)}
-                className="px-2.5 py-1 border border-slate-300 rounded-md text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                className="px-2.5 py-1 border border-slate-300 rounded-md text-slate-700 font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-50"
               >
                 {t('إلغاء', 'Cancel')}
               </button>
               <button
                 type="submit"
                 disabled={isSubmittingPayment}
-                className="px-3 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
+                className="px-3 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-md font-black cursor-pointer disabled:opacity-50"
               >
-                {isSubmittingPayment ? t('جاري التسجيل...', 'Recording...') : t('تأكيد التحصيل وطباعة الإيصال', 'Confirm Collection & Print Receipt')}
+                {isSubmittingPayment ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingPayment}
+                onClick={() => { void submitCustomerPayment(true); }}
+                className="inline-flex items-center gap-1 px-3 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{isSubmittingPayment ? t('جاري الحفظ...', 'Saving...') : t('حفظ وطباعة', 'Save & Print')}</span>
               </button>
             </div>
           </form>
@@ -3352,16 +3416,20 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
 
                 <div className="flex justify-end gap-2 pt-2 border-t">
                   <button
+                    type="button"
+                    disabled={isDeletingCustomer}
                     onClick={() => setCustomerToDelete(null)}
-                    className="px-2.5 py-1 border rounded-md font-bold hover:bg-slate-50 cursor-pointer"
+                    className="px-2.5 py-1 border rounded-md font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-50"
                   >
                     {t('إلغاء', 'Cancel')}
                   </button>
                   <button
+                    type="button"
+                    disabled={isDeletingCustomer}
                     onClick={handleConfirmDelete}
-                    className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white font-black rounded-md cursor-pointer"
+                    className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white font-black rounded-md cursor-pointer disabled:opacity-50"
                   >
-                    {t('تأكيد الحذف', 'Confirm Delete')}
+                    {isDeletingCustomer ? t('جاري الحذف...', 'Deleting...') : t('تأكيد الحذف', 'Confirm Delete')}
                   </button>
                 </div>
               </div>
@@ -3446,6 +3514,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (isLinking) return;
               setLinkError(null);
               setIsLinking(true);
               try {

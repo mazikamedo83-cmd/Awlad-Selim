@@ -304,12 +304,12 @@ export interface DataContextType extends DatabaseState {
   markInvoiceReviewed: (invoiceId: string, reviewNotes?: string) => Promise<{ success: boolean; error?: string; invoice?: Invoice }>;
   confirmDraftInvoice: (invoiceId: string) => Promise<{ success: boolean; error?: string; invoice?: Invoice }>;
   cancelInvoice: (invoiceId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
-  addInvoicePayment: (invoiceId: string, payment: { amount: number; date?: string; paymentMethod: 'cash' | 'bank' | 'cheque'; cashboxId: string; notes?: string }) => Promise<{ success: boolean; queuedOffline?: boolean; error?: string }>;
-  editSalesInvoice: (invoiceId: string, updates: { date?: string; items?: Invoice['items']; discountTotal?: number; notes?: string; reason?: string }) => Promise<{ success: boolean; queuedOffline?: boolean; error?: string }>;
+  addInvoicePayment: (invoiceId: string, payment: { amount: number; date?: string; paymentMethod: 'cash' | 'bank' | 'cheque'; cashboxId: string; notes?: string }) => Promise<{ success: boolean; queuedOffline?: boolean; error?: string; invoice?: Invoice }>;
+  editSalesInvoice: (invoiceId: string, updates: { date?: string; items?: Invoice['items']; discountTotal?: number; notes?: string; reason?: string }) => Promise<{ success: boolean; queuedOffline?: boolean; error?: string; invoice?: Invoice }>;
   editPurchaseInvoice: (invoiceId: string, updates: { date?: string; supplierId?: string; supplierName?: string; warehouseId?: string; warehouseName?: string; items?: Invoice['items']; discountTotal?: number; paidAmount?: number; paymentType?: Invoice['paymentType']; notes?: string; reason?: string }) => Promise<{ success: boolean; queuedOffline?: boolean; error?: string; invoice?: Invoice }>;
 
   // Returns & Rep Purchase Return Requests
-  createReturn: (returnData: Omit<InvoiceReturn, 'id' | 'returnNumber' | 'createdAt' | 'createdBy'>) => Promise<{ success: boolean; queuedOffline?: boolean; error?: string }>;
+  createReturn: (returnData: Omit<InvoiceReturn, 'id' | 'returnNumber' | 'createdAt' | 'createdBy'>) => Promise<{ success: boolean; queuedOffline?: boolean; error?: string; invoiceReturn?: InvoiceReturn }>;
   purchaseReturnRequests: PurchaseReturnRequest[];
   createPurchaseReturnRequest: (payload: {
     originalInvoiceId: string;
@@ -688,7 +688,7 @@ export function overlayPendingQueueOnState(
             cust.priceHistory = deriveCustomerPriceHistoryFromLocalData({
               customerId: cust.id,
               invoices,
-              invoiceReturns,
+              invoiceReturns: returns,
               customer: cust,
             });
           }
@@ -829,7 +829,7 @@ export function overlayPendingQueueOnState(
             custRef.priceHistory = deriveCustomerPriceHistoryFromLocalData({
               customerId: custRef.id,
               invoices,
-              invoiceReturns,
+              invoiceReturns: returns,
               customer: custRef,
             });
           }
@@ -1177,7 +1177,7 @@ export function overlayPendingQueueOnState(
               custRef.priceHistory = deriveCustomerPriceHistoryFromLocalData({
                 customerId: custRef.id,
                 invoices,
-                invoiceReturns,
+                invoiceReturns: returns,
                 customer: custRef,
               });
             }
@@ -3094,10 +3094,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (customerId: string, productId?: string): Promise<Record<string, CustomerPriceHistoryEntry[]>> => {
       if (!customerId) return {};
       const cust = data.customers.find((c) => c.id === customerId) || null;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return deriveCustomerPriceHistoryFromLocalData({
+          customerId,
+          productId,
+          invoices: data.invoices,
+          invoiceReturns: data.invoiceReturns,
+          customer: cust,
+        });
+      }
       try {
         const qs = productId ? `?productId=${encodeURIComponent(productId)}` : '';
         const res = await apiRequest<{ ok: boolean; priceHistory: Record<string, CustomerPriceHistoryEntry[]> }>(
-          `/api/customers/${customerId}/price-history${qs}`
+          `/api/customers/${customerId}/price-history${qs}`,
+          { timeoutMs: 4000 }
         );
         return mergeServerAndLocalPendingPriceHistory({
           serverMap: res.priceHistory || {},
@@ -4425,13 +4435,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     paymentData: { amount: number; date?: string; paymentMethod: 'cash' | 'bank' | 'cheque'; cashboxId: string; notes?: string }
   ) => {
     try {
-      await apiRequest(`/api/invoices/${invoiceId}/payments`, {
+      const res = await apiRequest<{ ok?: boolean; invoice?: Invoice }>(`/api/invoices/${invoiceId}/payments`, {
         method: 'POST',
         body: paymentData,
         idempotencyKey: (paymentData as any)?.idempotencyKey || generateId('IDEMP'),
       });
       await loadRoleScopedData();
-      return { success: true };
+      return { success: true, invoice: res?.invoice };
     } catch (err: any) {
       if (isNetworkFailure(err) && currentUser) {
         await queueOfflineOp({
@@ -4451,12 +4461,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const existing = data.invoices.find((i) => i.id === invoiceId);
     const body = { ...updates, baseVersion: existing?.version ?? 1 };
     try {
-      await apiRequest(`/api/invoices/${invoiceId}`, {
+      const res = await apiRequest<{ ok?: boolean; invoice?: Invoice }>(`/api/invoices/${invoiceId}`, {
         method: 'PUT',
         body,
       });
       await loadRoleScopedData();
-      return { success: true };
+      return { success: true, invoice: res?.invoice };
     } catch (err: any) {
       if (isNetworkFailure(err) && currentUser) {
         await queueOfflineOp({
@@ -4514,13 +4524,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const createReturn = async (returnData: Omit<InvoiceReturn, 'id' | 'returnNumber' | 'createdAt' | 'createdBy'>) => {
     try {
-      await apiRequest('/api/invoices/returns', {
+      const res = await apiRequest<{ ok?: boolean; invoiceReturn?: InvoiceReturn }>('/api/invoices/returns', {
         method: 'POST',
         body: returnData,
         idempotencyKey: generateId('IDEMP'),
       });
       await loadRoleScopedData();
-      return { success: true };
+      return { success: true, invoiceReturn: res?.invoiceReturn };
     } catch (err: any) {
       if (isNetworkFailure(err) && currentUser) {
         const localId = generateId('RET-LOC');

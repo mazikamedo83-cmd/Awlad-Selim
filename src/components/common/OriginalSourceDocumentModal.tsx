@@ -90,11 +90,14 @@ export const OriginalSourceDocumentModal: React.FC<OriginalSourceDocumentModalPr
   const handlePrint = () => {
     if (!loadedDoc) return;
     const rawItems = Array.isArray(loadedDoc.items) ? loadedDoc.items : [];
+    const docStatus = String(loadedDoc.status || '').toLowerCase();
+    const isDraftDoc = ['draft', 'pending', 'submitted'].includes(docStatus);
     setPrintData({
       title: `${getTitleLabel()} (${docNum})`,
       docNumber: docNum,
       docType: t('مستند مرجعي أصلي', 'Original Reference Document'),
       date: loadedDoc.date || String(loadedDoc.createdAt || '').slice(0, 10),
+      isDraft: isDraftDoc,
       partyName:
         loadedDoc.representativeName ||
         loadedDoc.customerName ||

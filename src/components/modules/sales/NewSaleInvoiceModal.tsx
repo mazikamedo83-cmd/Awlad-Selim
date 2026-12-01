@@ -95,8 +95,12 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const canEditSalePrice =
+    currentUser?.role === 'admin' || Boolean(currentUser?.permissions?.canManageSales);
+
   // Added Invoice Items
   const [items, setItems] = useState<DraftSaleRow[]>([]);
+  const [focusedGridRowIndex, setFocusedGridRowIndex] = useState<number | null>(null);
 
   // Classic Item Entry states
   const [itemGroupFilter, setItemGroupFilter] = useState('');
@@ -137,6 +141,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     setInputUnitPrice('');
     setSelectedWarehouseId('');
     setSelectedCashboxId('');
+    setFocusedGridRowIndex(null);
 
     if (order) {
       const orderAdvance = Math.max(0, Number(order.advancePaidAmount || 0));
@@ -1022,7 +1027,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                 type="number"
                 min={0}
                 step="0.5"
-                disabled={!selectedProduct}
+                disabled={!selectedProduct || !canEditSalePrice}
                 value={inputUnitPrice}
                 onChange={(e) => setInputUnitPrice(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
                 onKeyDown={(e) => {
@@ -1061,7 +1066,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
               entries={customerProductHistoryEntries}
               currencyLabel={currencyLabel}
               loading={isLoadingPriceHistory && priceHistoryState.customerId !== selectedCustomerId}
-              allowSelect={Boolean(selectedProduct)}
+              allowSelect={Boolean(selectedProduct) && canEditSalePrice}
               onSelectPrice={(unitPrice) => {
                 setInputUnitPrice(unitPrice);
                 window.setTimeout(() => unitPriceInputRef.current?.focus(), 15);
@@ -1107,14 +1112,17 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           showDiscountColumn
           allowUnitEdit
           allowQtyEdit
-          allowPriceEdit
-          allowDiscountEdit
+          allowPriceEdit={canEditSalePrice}
+          allowDiscountEdit={canEditSalePrice}
           canDelete
           canDuplicate
           canAddNew
           hideCostInfo={currentUser?.role === 'representative'}
           recalcPriceOnUnitChange
           maxHeightClass="max-h-60"
+          onFocusedRowChange={(_row, idx) => {
+            setFocusedGridRowIndex(typeof idx === 'number' && idx >= 0 ? idx : null);
+          }}
           onUpdateRow={(idx, patch) => {
             setItems((prev) =>
               prev.map((row, i) => {
@@ -1158,6 +1166,51 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
             'No items added yet — search an item or scan barcode to add'
           )}
         />
+
+        {selectedCustomerId &&
+          !selectedProduct &&
+          focusedGridRowIndex !== null &&
+          items[focusedGridRowIndex] &&
+          (() => {
+            const focusedRow = items[focusedGridRowIndex];
+            const focusedProd = products.find((p) => p.id === focusedRow.productId) || null;
+            if (!focusedProd) return null;
+            const activeMap =
+              priceHistoryState.customerId === selectedCustomerId ? priceHistoryState.map : {};
+            const raw =
+              activeMap[focusedProd.id] ||
+              (priceHistoryState.customerId !== selectedCustomerId && !isLoadingPriceHistory
+                ? selectedCustomer?.priceHistory?.[focusedProd.id]
+                : undefined) ||
+              [];
+            const rowEntries = formatCustomerPriceHistoryForDisplay({
+              entries: raw,
+              product: focusedProd,
+              selectedUnitName: focusedRow.unit,
+            });
+            return (
+              <CustomerLastPricesBar
+                entries={rowEntries}
+                currencyLabel={currencyLabel}
+                loading={isLoadingPriceHistory && priceHistoryState.customerId !== selectedCustomerId}
+                allowSelect={canEditSalePrice}
+                onSelectPrice={(unitPrice) => {
+                  setItems((prev) =>
+                    prev.map((row, i) =>
+                      i === focusedGridRowIndex
+                        ? {
+                            ...row,
+                            unitPrice,
+                            total: computeLineTotal(row.quantity, unitPrice, row.discount || 0),
+                          }
+                        : row
+                    )
+                  );
+                }}
+                compact
+              />
+            );
+          })()}
 
         {/* Shortage Warning */}
         {shortageItems.length > 0 && invoiceStatusMode === 'confirmed' && (
@@ -1455,7 +1508,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                 ? t('جاري الحفظ...', 'Saving...')
                 : invoiceStatusMode === 'draft'
                 ? t('حفظ كمسودة', 'Save Draft')
-                : t('حفظ الفاتورة', 'Save Invoice')}
+                : t('حفظ', 'Save')}
             </span>
           </button>
           <button

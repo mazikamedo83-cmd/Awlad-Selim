@@ -26,14 +26,16 @@ function test(name: string, fn: () => void) {
 const prodA: Product = {
   id: 'PROD-A',
   code: 'PA-1',
+  barcode: '100001',
   name: 'صنف أ',
   category: 'عام',
   baseUnit: 'قطعة',
   purchasePrice: 60,
   sellingPrice: 100,
-  units: [{ name: 'كرتونة', conversionFactor: 10, sellingPrice: 1000, purchasePrice: 600 }],
+  units: [{ id: 'U-CARTON', name: 'كرتونة', conversionFactor: 10, sellingPrice: 1000, purchasePrice: 600 }],
   stockPerWarehouse: { 'WH-1': 100 },
-  minStockAlert: 5,
+  minStockLevel: 5,
+  status: 'active',
   createdAt: '2026-10-01T00:00:00.000Z',
 };
 
@@ -61,6 +63,9 @@ function makeInv(partial: Partial<Invoice> & Pick<Invoice, 'id' | 'invoiceNumber
   return {
     type: 'sales',
     status: 'confirmed',
+    warehouseId: 'WH-1',
+    warehouseName: 'الرئيسي',
+    cashboxId: 'CASH-1',
     subtotal: 0,
     discountTotal: 0,
     taxTotal: 0,
@@ -82,28 +87,28 @@ test('Client-1: Last 3 actual confirmed operations sorted newest -> oldest with 
       invoiceNumber: 'INV-2026-0001',
       customerId: 'CUST-1',
       date: '2026-11-01',
-      items: [{ productId: 'PROD-A', productName: 'صنف أ', unit: 'قطعة', unitFactor: 1, quantity: 2, unitPrice: 90, purchasePriceAtTime: 60, discount: 0, total: 180 }],
+      items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 2, unitPrice: 90, purchasePriceAtTime: 60, discount: 0, total: 180 }],
     }),
     makeInv({
       id: 'INV-2',
       invoiceNumber: 'INV-2026-0002',
       customerId: 'CUST-1',
       date: '2026-11-02',
-      items: [{ productId: 'PROD-A', productName: 'صنف أ', unit: 'كرتونة', unitFactor: 10, quantity: 1, unitPrice: 950, purchasePriceAtTime: 600, discount: 0, total: 950 }],
+      items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'كرتونة', unitFactor: 10, quantity: 1, unitPrice: 950, purchasePriceAtTime: 600, discount: 0, total: 950 }],
     }),
     makeInv({
       id: 'INV-3',
       invoiceNumber: 'INV-2026-0003',
       customerId: 'CUST-1',
       date: '2026-11-03',
-      items: [{ productId: 'PROD-A', productName: 'صنف أ', unit: 'قطعة', unitFactor: 1, quantity: 5, unitPrice: 97, purchasePriceAtTime: 60, discount: 0, total: 485 }],
+      items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 5, unitPrice: 97, purchasePriceAtTime: 60, discount: 0, total: 485 }],
     }),
     makeInv({
       id: 'INV-4',
       invoiceNumber: 'INV-2026-0004',
       customerId: 'CUST-1',
       date: '2026-11-04',
-      items: [{ productId: 'PROD-A', productName: 'صنف أ', unit: 'قطعة', unitFactor: 1, quantity: 7, unitPrice: 99, purchasePriceAtTime: 60, discount: 0, total: 693 }],
+      items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 7, unitPrice: 99, purchasePriceAtTime: 60, discount: 0, total: 693 }],
     }),
     // Draft & cancelled & quote must be excluded
     makeInv({
@@ -112,7 +117,7 @@ test('Client-1: Last 3 actual confirmed operations sorted newest -> oldest with 
       customerId: 'CUST-1',
       date: '2026-11-05',
       status: 'draft',
-      items: [{ productId: 'PROD-A', productName: 'صنف أ', unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 500, purchasePriceAtTime: 60, discount: 0, total: 500 }],
+      items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 500, purchasePriceAtTime: 60, discount: 0, total: 500 }],
     }),
     makeInv({
       id: 'INV-CANC',
@@ -120,7 +125,7 @@ test('Client-1: Last 3 actual confirmed operations sorted newest -> oldest with 
       customerId: 'CUST-1',
       date: '2026-11-06',
       status: 'cancelled',
-      items: [{ productId: 'PROD-A', productName: 'صنف أ', unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 800, purchasePriceAtTime: 60, discount: 0, total: 800 }],
+      items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 800, purchasePriceAtTime: 60, discount: 0, total: 800 }],
     }),
   ];
 
@@ -169,7 +174,7 @@ test('Client-2: Offline queued sales invoice appears immediately in local price 
     customerId: 'CUST-1',
     date: '2026-11-10',
     syncStatus: 'pending',
-    items: [{ productId: 'PROD-A', productName: 'صنف أ', unit: 'قطعة', unitFactor: 1, quantity: 6, unitPrice: 105, purchasePriceAtTime: 60, discount: 0, total: 630 }],
+    items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 6, unitPrice: 105, purchasePriceAtTime: 60, discount: 0, total: 630 }],
   });
 
   const merged = mergeServerAndLocalPendingPriceHistory({
@@ -215,14 +220,14 @@ test('Client-3: Full 100% return removes invoice line & Selecting price leaves s
       invoiceNumber: 'INV-10',
       customerId: 'CUST-1',
       date: '2026-11-01',
-      items: [{ productId: 'PROD-A', productName: 'صنف أ', unit: 'قطعة', unitFactor: 1, quantity: 4, unitPrice: 88, purchasePriceAtTime: 60, discount: 0, total: 352 }],
+      items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 4, unitPrice: 88, purchasePriceAtTime: 60, discount: 0, total: 352 }],
     }),
     makeInv({
       id: 'INV-11',
       invoiceNumber: 'INV-11',
       customerId: 'CUST-1',
       date: '2026-11-02',
-      items: [{ productId: 'PROD-A', productName: 'صنف أ', unit: 'قطعة', unitFactor: 1, quantity: 5, unitPrice: 91, purchasePriceAtTime: 60, discount: 0, total: 455 }],
+      items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 5, unitPrice: 91, purchasePriceAtTime: 60, discount: 0, total: 455 }],
     }),
   ];
   const snapshotBefore = JSON.stringify(invoices);
@@ -279,8 +284,107 @@ test('Client-4: All sales UI modules wire CustomerLastPricesBar with exact empty
 
   assert.ok(bar.includes('NO_PREVIOUS_PRICES_AR'), 'Bar must use exact NO_PREVIOUS_PRICES_AR constant');
   assert.ok(modal.includes('<CustomerLastPricesBar'), 'NewSaleInvoiceModal must render shared CustomerLastPricesBar');
+  assert.ok(modal.includes('onFocusedRowChange'), 'NewSaleInvoiceModal must wire focused row price history for inline grid edits');
   assert.ok(rep.includes('<CustomerLastPricesBar'), 'RepPortal must render shared CustomerLastPricesBar');
+  assert.ok(rep.includes('onFocusedRowChange'), 'RepPortal must wire focused row price history for inline grid edits');
   assert.ok(salesView.includes('<CustomerLastPricesBar'), 'SalesInvoicesView edit modal must render shared CustomerLastPricesBar');
+
+  const dataCtx = read('src/context/DataContext.tsx');
+  assert.ok(
+    !dataCtx.includes('\n              invoiceReturns,\n'),
+    'DataContext overlayPendingQueueOnState must pass invoiceReturns: returns (never missing shorthand invoiceReturns)'
+  );
+});
+
+test('Client-5: Offline 100% sales return clears synced server entry even when no other local entries exist', () => {
+  const syncedInv = makeInv({
+    id: 'INV-SYNC-1',
+    invoiceNumber: 'INV-2026-0100',
+    customerId: 'CUST-1',
+    date: '2026-11-05',
+    syncStatus: 'synced',
+    items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 3, unitPrice: 112, purchasePriceAtTime: 60, discount: 0, total: 336 }],
+  });
+  const serverMap = {
+    'PROD-A': [
+      { invoiceId: 'INV-SYNC-1', price: 112, quantity: 3, unit: 'قطعة', unitFactor: 1, date: '2026-11-05', invoiceNumber: 'INV-2026-0100' },
+    ],
+  };
+  const offlineFullReturn: InvoiceReturn = {
+    id: 'RET-LOC-1',
+    returnNumber: 'LOC-RET-1',
+    type: 'sales_return',
+    originalInvoiceId: 'INV-SYNC-1',
+    originalInvoiceNumber: 'INV-2026-0100',
+    date: '2026-11-06',
+    partyId: 'CUST-1',
+    partyName: 'عميل ١',
+    warehouseId: 'WH-1',
+    warehouseName: 'الرئيسي',
+    items: [{ productId: 'PROD-A', productName: 'صنف أ', unit: 'قطعة', unitFactor: 1, quantity: 3, unitPrice: 112, total: 336 }],
+    grandTotal: 336,
+    refundType: 'balance',
+    reason: 'مرتجع أوفلاين 100%',
+    syncStatus: 'pending',
+    createdBy: 'USR-1',
+    createdAt: '2026-11-06T10:00:00.000Z',
+  };
+
+  const merged = mergeServerAndLocalPendingPriceHistory({
+    serverMap,
+    customerId: 'CUST-1',
+    productId: 'PROD-A',
+    invoices: [syncedInv],
+    invoiceReturns: [offlineFullReturn],
+    customer: cust1,
+  });
+
+  assert.deepEqual(merged['PROD-A'] || [], [], '100% offline return must remove previously synced server price entry');
+});
+
+test('Client-6: Same-day online + offline operations sort newest -> oldest by createdAt cleanly', () => {
+  const serverInv = makeInv({
+    id: 'INV-SAME-1',
+    invoiceNumber: 'INV-2026-0200',
+    customerId: 'CUST-1',
+    date: '2026-11-12',
+    createdAt: '2026-11-12T09:00:00.000Z',
+    syncStatus: 'synced',
+    items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 2, unitPrice: 101, purchasePriceAtTime: 60, discount: 0, total: 202 }],
+  });
+  const pendingSameDay = makeInv({
+    id: 'INV-SAME-2',
+    invoiceNumber: 'LOC-INV-00201',
+    customerId: 'CUST-1',
+    date: '2026-11-12',
+    createdAt: '2026-11-12T15:30:00.000Z',
+    syncStatus: 'pending',
+    items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 4, unitPrice: 108, purchasePriceAtTime: 60, discount: 0, total: 432 }],
+  });
+
+  const merged = mergeServerAndLocalPendingPriceHistory({
+    serverMap: {
+      'PROD-A': [
+        { invoiceId: 'INV-SAME-1', price: 101, quantity: 2, unit: 'قطعة', unitFactor: 1, date: '2026-11-12', invoiceNumber: 'INV-2026-0200', createdAt: '2026-11-12T09:00:00.000Z' },
+      ],
+    },
+    customerId: 'CUST-1',
+    productId: 'PROD-A',
+    invoices: [serverInv, pendingSameDay],
+    invoiceReturns: [],
+    customer: cust1,
+  });
+
+  const display = formatCustomerPriceHistoryForDisplay({
+    entries: merged['PROD-A'],
+    product: prodA,
+    selectedUnitName: 'قطعة',
+  });
+  assert.deepEqual(
+    display.map((e) => e.unitPrice),
+    [108, 101],
+    'Later same-day operation (15:30) must appear before earlier same-day operation (09:00)'
+  );
 });
 
 console.log(`\nALL CLIENT LAST-3-PRICES HELPERS & UI CONTRACT TESTS PASSED: ${passed}`);

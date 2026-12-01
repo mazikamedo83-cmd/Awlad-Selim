@@ -409,9 +409,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     categoryName?: string;
     notes?: string;
   }>>([]);
+  const canEditRepSalePrice =
+    currentUser?.role === 'admin' || hasPermission('canManageSales');
+  const [invFocusedRowIndex, setInvFocusedRowIndex] = useState<number | null>(null);
   const [priceHistoryState, setPriceHistoryState] = useState<{
     customerId: string;
-    map: Record<string, CustomerPriceHistoryEntry[]>;
+    map: Record<string, Array<CustomerPriceHistoryEntry | number>>;
   }>({ customerId: '', map: {} });
   const [isLoadingCustPriceHistory, setIsLoadingCustPriceHistory] = useState(false);
   const [isSubmittingInvoice, setIsSubmittingInvoice] = useState(false);
@@ -725,6 +728,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [cashAmount, setCashAmount] = useState<number | ''>('');
   const [cashNotes, setCashNotes] = useState<string>('');
   const [isSendingTransfer, setIsSendingTransfer] = useState(false);
+  const [confirmingDraftId, setConfirmingDraftId] = useState<string | null>(null);
+  const [receivingTransferId, setReceivingTransferId] = useState<string | null>(null);
+  const [confirmingCashTransferId, setConfirmingCashTransferId] = useState<string | null>(null);
 
   // ==================== 9. REPRESENTATIVE PURCHASE ORDER & DELIVERY ====================
   const [ordCustomerId, setOrdCustomerId] = useState<string>('');
@@ -1691,7 +1697,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     return out;
   }, [invItems, activeProducts, effectiveVanId]);
 
-  const handleCreateInvoice = async (mode: 'confirmed' | 'draft_with_transfer' | 'draft') => {
+  const handleCreateInvoice = async (
+    mode: 'confirmed' | 'draft_with_transfer' | 'draft',
+    andPrint = false
+  ) => {
+    if (isSubmittingInvoice) return;
     if (!invCustomerId) {
       setFeedback({ type: 'error', text: t('يرجى اختيار العميل أولاً.', 'Please select a customer first.') });
       return;
@@ -1824,6 +1834,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             ),
       });
       onTabChange('invoices');
+      if (andPrint && res.invoice) {
+        exportInvoiceDocument(res.invoice);
+      }
       return;
     }
 
@@ -1849,6 +1862,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           ),
     });
     onTabChange('invoices');
+    if (andPrint && res.invoice) {
+      exportInvoiceDocument(res.invoice);
+    }
   };
 
   // ==================== PURCHASE INVOICE HANDLERS ====================
@@ -2312,7 +2328,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setPurReviewOpen(true);
   };
 
-  const handleSubmitPurchaseInvoice = async (sendNow: boolean) => {
+  const handleSubmitPurchaseInvoice = async (sendNow: boolean, andPrint = false) => {
+    if (isSubmittingPurchase) return;
     if (!purSupplierId || !purItems.length) {
       setFeedback({ type: 'error', text: t('يرجى اختيار المورد وإضافة صنف واحد على الأقل.', 'Please select a supplier and add at least one item.') });
       return;
@@ -2383,6 +2400,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           : t('تم تحديث وحفظ فاتورة الشراء كمسودة دون تعديل أرصدة المخازن.', 'Purchase invoice updated and saved as draft without modifying inventory balances.'),
       });
       onTabChange('purchases-list');
+      if (andPrint && editRes.invoice) {
+        exportInvoiceDocument(editRes.invoice);
+      }
       return;
     }
 
@@ -2436,6 +2456,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             ),
       });
       onTabChange('purchases-list');
+      if (andPrint && res.invoice) {
+        exportInvoiceDocument(res.invoice);
+      }
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر حفظ فاتورة الشراء', 'Failed to save purchase invoice') });
     }
@@ -2447,6 +2470,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSubmitSalesReturn = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingSRet) return;
     if (!sRetCustomerId || !sRetItems.length) {
       setFeedback({ type: 'error', text: t('يرجى اختيار العميل وإضافة صنف للمرتجع.', 'Please select a customer and add an item to return.') });
       return;
@@ -2606,6 +2630,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSubmitPurchaseReturn = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingPRet) return;
     const useRequestFlow = isRepRoleAccount || !canPurchases;
 
     if (useRequestFlow) {
@@ -2708,6 +2733,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   // ==================== CASH DEPOSIT / WITHDRAWAL HANDLERS ====================
   const handleSubmitCashDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingDeposit) return;
     const depNum = Number(depAmount || 0);
     if (depNum <= 0) {
       setFeedback({ type: 'error', text: t('يرجى إدخال مبلغ صحيح أكبر من الصفر.', 'Please enter a valid amount greater than zero.') });
@@ -2790,6 +2816,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSubmitCashWithdrawal = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingWithdrawal) return;
     if (isRepRoleAccount || !canCashOps) {
       setFeedback({
         type: 'error',
@@ -2848,7 +2875,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSubmitPurchasePayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payingPurchaseTarget) return;
+    if (!payingPurchaseTarget || isSubmittingPurPayment) return;
     const rem = Math.max(0, Number(payingPurchaseTarget.remainingAmount || 0));
     const purPayAmtNum = Number(purPayAmount || 0);
     if (purPayAmtNum <= 0) {
@@ -2940,6 +2967,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSaveNewCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingCustomer) return;
     const primaryPhoneClean = newCustPhone.trim();
     const extraClean = newCustExtraPhones
       .map((p, idx) => ({
@@ -3122,7 +3150,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSaveEditedCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingCustomerTarget) return;
+    if (!editingCustomerTarget || isSavingEditCustomer) return;
     const primaryPhoneClean = editCustPhone.trim();
     const extraClean = editCustExtraPhones
       .map((p, idx) => ({
@@ -3213,6 +3241,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSaveNewSupplier = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingSupplier) return;
     if (!newSupName.trim() || !newSupPhone.trim()) {
       setFeedback({ type: 'error', text: t('يرجى إدخال اسم المورد ورقم الهاتف.', 'Please enter supplier name and phone number.') });
       return;
@@ -3309,8 +3338,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     window.setTimeout(() => quoteProductSearchRef.current?.focus(), 20);
   };
 
-  const handleCreateQuote = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreateQuote = async (e?: React.FormEvent, andPrint = false) => {
+    e?.preventDefault();
+    if (isSubmittingQuote) return;
     if (!quoteItems.length) {
       setFeedback({ type: 'error', text: t('يرجى إضافة صنف واحد على الأقل لعرض السعر.', 'Please add at least one item to the price quote.') });
       return;
@@ -3355,12 +3385,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               `Price quote (${res.invoice?.invoiceNumber || ''}) created with no impact on stock or accounts.`
             ),
       });
+      if (andPrint && res.invoice) {
+        exportInvoiceDocument(res.invoice);
+      }
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر حفظ عرض السعر', 'Failed to save price quote') });
     }
   };
 
   const handleConvertQuote = async (quoteId: string) => {
+    if (convertingQuoteId) return;
     setConvertingQuoteId(quoteId);
     setFeedback(null);
     const res = await data.convertQuoteToInvoice(quoteId);
@@ -3381,6 +3415,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   // ==================== CHEQUES & INSTALLMENTS HANDLERS ====================
   const handleAddCheque = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingCheque) return;
     const chqNumAmt = Number(chqAmount || 0);
     if (!chqNumber.trim() || !chqPartyName.trim() || chqNumAmt <= 0) {
       setFeedback({ type: 'error', text: t('يرجى استكمال رقم الشيك والجهة والمبلغ.', 'Please complete cheque number, party, and amount.') });
@@ -3494,6 +3529,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSubmitRepOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingOrder) return;
     if (!ordCustomerId || !ordItems.length) {
       setFeedback({ type: 'error', text: t('يرجى اختيار العميل وإضافة صنف واحد على الأقل.', 'Please select a customer and add at least one item.') });
       return;
@@ -3539,6 +3575,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   }, [data.customerItemOrders, rep]);
 
   const handleStartDelivery = async (ord: CustomerItemOrderRequest) => {
+    if (isUpdatingDelivery) return;
     setFeedback(null);
     setIsUpdatingDelivery(true);
     try {
@@ -3721,7 +3758,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   }, [data.customers, canViewCustomerAggregateTotals]);
 
   const handleConfirmDeleteCustomer = async () => {
-    if (!deleteCustomerTarget) return;
+    if (!deleteCustomerTarget || isDeletingCustomer) return;
     setIsDeletingCustomer(true);
     const res = await data.deleteCustomer(deleteCustomerTarget.id);
     setIsDeletingCustomer(false);
@@ -3760,38 +3797,51 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   };
 
   const handleConfirmDraft = async (inv: Invoice) => {
+    if (confirmingDraftId) return;
+    setConfirmingDraftId(inv.id);
     setFeedback(null);
-    const res = await data.confirmDraftInvoice(inv.id);
-    if (res.success) {
-      setFeedback({
-        type: 'success',
-        text: t(
-          `تم اعتماد الفاتورة ${inv.invoiceNumber} نهائياً وتحديث المخزون والحساب.`,
-          `Invoice ${inv.invoiceNumber} confirmed finally and stock/account updated.`
-        ),
-      });
-    } else {
-      setFeedback({ type: 'error', text: res.error || t('تعذر اعتماد المسودة', 'Failed to confirm draft') });
+    try {
+      const res = await data.confirmDraftInvoice(inv.id);
+      if (res.success) {
+        setFeedback({
+          type: 'success',
+          text: t(
+            `تم اعتماد الفاتورة ${inv.invoiceNumber} نهائياً وتحديث المخزون والحساب.`,
+            `Invoice ${inv.invoiceNumber} confirmed finally and stock/account updated.`
+          ),
+        });
+      } else {
+        setFeedback({ type: 'error', text: res.error || t('تعذر اعتماد المسودة', 'Failed to confirm draft') });
+      }
+    } finally {
+      setConfirmingDraftId(null);
     }
   };
 
   const handleConfirmItemReceived = async (reqId: string, reqNum: string) => {
+    if (receivingTransferId) return;
+    setReceivingTransferId(reqId);
     setFeedback(null);
-    const res = await data.updateRepItemTransferStatus(reqId, 'received');
-    if (res.success) {
-      setFeedback({
-        type: res.queuedOffline ? 'warning' : 'success',
-        text: res.queuedOffline
-          ? t(`تم تسجيل استلام ${reqNum} محلياً بانتظار المزامنة.`, `Receipt of ${reqNum} saved locally pending sync.`)
-          : t(`تم تأكيد استلام أصناف التحويل ${reqNum} على سيارتك.`, `Transfer items for ${reqNum} confirmed received in your van.`),
-      });
-    } else {
-      setFeedback({ type: 'error', text: res.error || t('تعذر تأكيد الاستلام', 'Failed to confirm receipt') });
+    try {
+      const res = await data.updateRepItemTransferStatus(reqId, 'received');
+      if (res.success) {
+        setFeedback({
+          type: res.queuedOffline ? 'warning' : 'success',
+          text: res.queuedOffline
+            ? t(`تم تسجيل استلام ${reqNum} محلياً بانتظار المزامنة.`, `Receipt of ${reqNum} saved locally pending sync.`)
+            : t(`تم تأكيد استلام أصناف التحويل ${reqNum} على سيارتك.`, `Transfer items for ${reqNum} confirmed received in your van.`),
+        });
+      } else {
+        setFeedback({ type: 'error', text: res.error || t('تعذر تأكيد الاستلام', 'Failed to confirm receipt') });
+      }
+    } finally {
+      setReceivingTransferId(null);
     }
   };
 
   const handleRecordPartialCustodyDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSendingTransfer) return;
     const dQty = Number(delivQty || 0);
     if (!delivProdId || dQty <= 0) {
       setFeedback({ type: 'error', text: t('يرجى اختيار الصنف وكمية التسليم الجزئي.', 'Please select product and partial delivery quantity.') });
@@ -3828,6 +3878,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleRecordCustodyReturn = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSendingTransfer) return;
     const rQty = Number(retCustodyQty || 0);
     if (!retCustodyProdId || rQty <= 0) {
       setFeedback({ type: 'error', text: t('يرجى اختيار الصنف والكمية المرتجعة للمخزن.', 'Please select product and quantity to return to warehouse.') });
@@ -4011,7 +4062,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSendDirectItemTransfer = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!rep || !mainWarehouse || !effectiveVanId || reqItems.length === 0) return;
+    if (isSendingTransfer || !rep || !mainWarehouse || !effectiveVanId || reqItems.length === 0) return;
     setIsSendingTransfer(true);
     const wh = data.warehouses.find((w) => w.id === effectiveVanId);
     const itemNotesSummary = reqItems
@@ -4061,7 +4112,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const handleSendCashToOwner = async (e: React.FormEvent) => {
     e.preventDefault();
     const cashAmtNum = Number(cashAmount || 0);
-    if (!rep || cashAmtNum <= 0) return;
+    if (isSendingTransfer || !rep || cashAmtNum <= 0) return;
     setIsSendingTransfer(true);
     const res = await data.createRepTransfer({
       direction: 'rep_to_owner',
@@ -4090,11 +4141,17 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   };
 
   const handleConfirmOwnerCash = async (transferId: string) => {
-    const res = await data.confirmRepTransferReceipt(transferId, t('تم الاستلام الفعلي عبر تطبيق المندوب', 'Actual receipt confirmed via representative app'));
-    if (res.success) {
-      setFeedback({ type: 'success', text: t('تم تأكيد استلام العهدة النقدية وتحديث رصيدك.', 'Cash custody receipt confirmed and your balance updated.') });
-    } else {
-      setFeedback({ type: 'error', text: res.error || t('تعذر تأكيد الاستلام', 'Failed to confirm receipt') });
+    if (confirmingCashTransferId) return;
+    setConfirmingCashTransferId(transferId);
+    try {
+      const res = await data.confirmRepTransferReceipt(transferId, t('تم الاستلام الفعلي عبر تطبيق المندوب', 'Actual receipt confirmed via representative app'));
+      if (res.success) {
+        setFeedback({ type: 'success', text: t('تم تأكيد استلام العهدة النقدية وتحديث رصيدك.', 'Cash custody receipt confirmed and your balance updated.') });
+      } else {
+        setFeedback({ type: 'error', text: res.error || t('تعذر تأكيد الاستلام', 'Failed to confirm receipt') });
+      }
+    } finally {
+      setConfirmingCashTransferId(null);
     }
   };
 
@@ -4113,10 +4170,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         inv.type === 'quote'
           ? t('عرض سعر', 'Price Quote')
           : inv.type === 'purchase'
-          ? t('فاتورة مشتريات', 'Purchase Invoice')
+          ? (inv.status === 'draft' ? t('مسودة فاتورة مشتريات', 'Draft Purchase Invoice') : t('فاتورة مشتريات', 'Purchase Invoice'))
           : inv.status === 'draft'
           ? t('مسودة فاتورة مبيعات', 'Draft Sales Invoice')
           : t('فاتورة مبيعات', 'Sales Invoice'),
+      isDraft: inv.type === 'quote' || inv.status !== 'confirmed',
       companyName: data.settings.companyName,
       companySubtitle: data.settings.companySubtitle,
       address: data.settings.address,
@@ -4878,10 +4936,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   trItem.status === 'awaiting_receipt' && trItem.direction === 'owner_to_rep' ? (
                     <button
                       type="button"
+                      disabled={Boolean(confirmingCashTransferId)}
                       onClick={() => handleConfirmOwnerCash(trItem.id)}
-                      className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap"
+                      className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap disabled:opacity-50"
                     >
-                      {t('تأكيد استلام العهدة النقدية', 'Confirm Cash Custody Receipt')}
+                      {confirmingCashTransferId === trItem.id ? t('جاري التأكيد...', 'Confirming...') : t('تأكيد استلام العهدة النقدية', 'Confirm Cash Custody Receipt')}
                     </button>
                   ) : (
                     <span className="text-slate-400">—</span>
@@ -5756,6 +5815,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       type="number"
                       step="0.5"
                       min={0}
+                      disabled={!canEditRepSalePrice}
                       value={invPrice}
                       onChange={(e) => setInvPrice(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
                       onKeyDown={(e) => {
@@ -5765,7 +5825,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                           handleAddInvoiceItem();
                         }
                       }}
-                      className="w-full h-8 rounded-md border border-slate-300 bg-white text-center font-mono font-bold text-xs"
+                      className="w-full h-8 rounded-md border border-slate-300 bg-white text-center font-mono font-bold text-xs disabled:bg-slate-100"
                     />
                   </div>
                   <div>
@@ -5787,12 +5847,19 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 </div>
 
                 {invCustomerId && (() => {
+                  const invCustomer = data.customers.find((c) => c.id === invCustomerId) || null;
                   const activeMap =
                     priceHistoryState.customerId === invCustomerId
                       ? priceHistoryState.map
                       : {};
+                  const raw =
+                    activeMap[selectedProduct.id] ||
+                    (priceHistoryState.customerId !== invCustomerId && !isLoadingCustPriceHistory
+                      ? invCustomer?.priceHistory?.[selectedProduct.id]
+                      : undefined) ||
+                    [];
                   const entries = formatCustomerPriceHistoryForDisplay({
-                    entries: activeMap[selectedProduct.id] || [],
+                    entries: raw,
                     product: selectedProduct,
                     selectedUnitName: invUnitName || selectedProduct.baseUnit,
                   });
@@ -5801,7 +5868,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       entries={entries}
                       currencyLabel={t(data.settings.currency)}
                       loading={isLoadingCustPriceHistory && priceHistoryState.customerId !== invCustomerId}
-                      allowSelect
+                      allowSelect={canEditRepSalePrice}
                       onSelectPrice={(unitPrice) => {
                         setInvPrice(roundCurrency(unitPrice));
                         window.setTimeout(() => invPriceRef.current?.focus(), 15);
@@ -5828,13 +5895,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             showDiscountColumn
             allowUnitEdit
             allowQtyEdit
-            allowPriceEdit
-            allowDiscountEdit
+            allowPriceEdit={canEditRepSalePrice}
+            allowDiscountEdit={canEditRepSalePrice}
             canDelete
             canDuplicate
             canAddNew
             hideCostInfo={isRepRoleAccount}
             recalcPriceOnUnitChange
+            onFocusedRowChange={(_row, idx) => {
+              setInvFocusedRowIndex(typeof idx === 'number' && idx >= 0 ? idx : null);
+            }}
             onUpdateRow={(idx, patch) => {
               setInvItems((prev) =>
                 prev.map((row, i) => {
@@ -5874,6 +5944,53 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             }
             emptyStateText={t('لم يتم إضافة أصناف بعد', 'No items added yet')}
           />
+
+          {invCustomerId &&
+            !selectedProduct &&
+            invFocusedRowIndex !== null &&
+            invItems[invFocusedRowIndex] &&
+            (() => {
+              const focusedRow = invItems[invFocusedRowIndex];
+              const focusedProd = data.products.find((p) => p.id === focusedRow.productId) || null;
+              if (!focusedProd) return null;
+              const invCustomer = data.customers.find((c) => c.id === invCustomerId) || null;
+              const activeMap =
+                priceHistoryState.customerId === invCustomerId ? priceHistoryState.map : {};
+              const raw =
+                activeMap[focusedProd.id] ||
+                (priceHistoryState.customerId !== invCustomerId && !isLoadingCustPriceHistory
+                  ? invCustomer?.priceHistory?.[focusedProd.id]
+                  : undefined) ||
+                [];
+              const rowEntries = formatCustomerPriceHistoryForDisplay({
+                entries: raw,
+                product: focusedProd,
+                selectedUnitName: focusedRow.unit,
+              });
+              return (
+                <CustomerLastPricesBar
+                  entries={rowEntries}
+                  currencyLabel={t(data.settings.currency)}
+                  loading={isLoadingCustPriceHistory && priceHistoryState.customerId !== invCustomerId}
+                  allowSelect={canEditRepSalePrice}
+                  onSelectPrice={(unitPrice) => {
+                    const nextPrice = roundCurrency(unitPrice);
+                    setInvItems((prev) =>
+                      prev.map((row, i) =>
+                        i === invFocusedRowIndex
+                          ? {
+                              ...row,
+                              unitPrice: nextPrice,
+                              total: computeLineTotal(row.quantity, nextPrice, row.discount || 0),
+                            }
+                          : row
+                      )
+                    );
+                  }}
+                  compact
+                />
+              );
+            })()}
 
           {shortageItems.length > 0 && (
             <div className="p-2 rounded-md bg-amber-50 border border-amber-300 space-y-1 text-xs text-amber-950">
@@ -6021,12 +6138,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
                   disabled={isSubmittingInvoice}
                   onClick={() => handleCreateInvoice('draft')}
-                  className="h-9 rounded-lg bg-slate-200 text-slate-800 font-bold cursor-pointer"
+                  className="h-9 rounded-lg bg-slate-200 text-slate-800 font-bold cursor-pointer disabled:opacity-50"
                 >
                   {t('حفظ كمسودة', 'Save as Draft')}
                 </button>
@@ -6034,10 +6151,19 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   type="button"
                   data-doc-save-btn="true"
                   disabled={isSubmittingInvoice}
-                  onClick={() => handleCreateInvoice('confirmed')}
+                  onClick={() => handleCreateInvoice('confirmed', false)}
                   className="h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmittingInvoice ? t('جاري الإصدار...', 'Issuing...') : t('اعتماد وإصدار', 'Confirm & Issue')}
+                  {isSubmittingInvoice ? t('جاري الحفظ...', 'Saving...') : t('حفظ واعتماد', 'Save & Confirm')}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmittingInvoice}
+                  onClick={() => handleCreateInvoice('confirmed', true)}
+                  className="h-9 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{isSubmittingInvoice ? t('جاري...', 'Wait...') : t('حفظ وطباعة', 'Save & Print')}</span>
                 </button>
               </div>
             )
@@ -8843,14 +8969,25 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               />
             </div>
 
-            <button
-              type="submit"
-              data-doc-save-btn="true"
-              disabled={isSubmittingQuote || quoteItems.length === 0}
-              className="w-full h-9 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-black disabled:opacity-50 cursor-pointer"
-            >
-              {isSubmittingQuote ? t('جاري الحفظ...', 'Saving...') : `${t('حفظ عرض السعر', 'Save Price Quote')} (${formatLocaleNumber(quoteTotal)} ${t(data.settings.currency)})`}
-            </button>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="submit"
+                data-doc-save-btn="true"
+                disabled={isSubmittingQuote || quoteItems.length === 0}
+                className="h-9 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-black disabled:opacity-50 cursor-pointer"
+              >
+                {isSubmittingQuote ? t('جاري الحفظ...', 'Saving...') : `${t('حفظ عرض السعر', 'Save Price Quote')} (${formatLocaleNumber(quoteTotal)} ${t(data.settings.currency)})`}
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingQuote || quoteItems.length === 0}
+                onClick={() => handleCreateQuote(undefined, true)}
+                className="h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black inline-flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
+              </button>
+            </div>
           </form>
 
           {myQuotes.length > 0 && (
@@ -8992,11 +9129,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     {inv.status === 'draft' && (
                       <button
                         type="button"
-                        disabled={!confirmCheck.ready}
+                        disabled={!confirmCheck.ready || Boolean(confirmingDraftId)}
                         onClick={() => handleConfirmDraft(inv)}
                         className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black disabled:opacity-45 cursor-pointer"
                       >
-                        {t('اعتماد نهائي', 'Confirm Final')}
+                        {confirmingDraftId === inv.id ? t('جاري...', 'Wait...') : t('اعتماد نهائي', 'Confirm Final')}
                       </button>
                     )}
                     <button
@@ -9349,6 +9486,41 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   </strong>
                 ),
               },
+              {
+                key: 'print',
+                header: t('طباعة', 'Print'),
+                align: 'center',
+                sortable: false,
+                render: (r) => (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportHtmlToPdf({
+                        title: t('إشعار مرتجع مبيعات', 'Sales Return Voucher'),
+                        companyName: data.settings.companyName,
+                        companySubtitle: data.settings.companySubtitle,
+                        address: data.settings.address,
+                        phone1: data.settings.phone1,
+                        phone2: data.settings.phone2,
+                        docNumber: r.returnNumber,
+                        dateRangeText: r.date,
+                        meta: [
+                          { label: t('العميل', 'Customer'), value: r.partyName },
+                          { label: t('المخزن', 'Warehouse'), value: r.warehouseName || '-' },
+                        ],
+                        tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+                        tableRows: (r.items || []).map((it, idx) => [idx + 1, it.productName, it.unit, it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
+                        summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${r.grandTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+                        notes: r.reason,
+                      })
+                    }
+                    className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Printer className="w-3 h-3" />
+                    <span>{t('طباعة', 'Print')}</span>
+                  </button>
+                ),
+              },
             ]}
           />
         </div>
@@ -9481,6 +9653,41 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   <strong className="font-mono text-[#011E58]">
                     {formatLocaleNumber(r.grandTotal)} {t(data.settings.currency)}
                   </strong>
+                ),
+              },
+              {
+                key: 'print',
+                header: t('طباعة', 'Print'),
+                align: 'center',
+                sortable: false,
+                render: (r) => (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportHtmlToPdf({
+                        title: t('إشعار مرتجع مشتريات', 'Purchase Return Voucher'),
+                        companyName: data.settings.companyName,
+                        companySubtitle: data.settings.companySubtitle,
+                        address: data.settings.address,
+                        phone1: data.settings.phone1,
+                        phone2: data.settings.phone2,
+                        docNumber: r.returnNumber,
+                        dateRangeText: r.date,
+                        meta: [
+                          { label: t('المورد', 'Supplier'), value: r.partyName },
+                          { label: t('المخزن', 'Warehouse'), value: r.warehouseName || '-' },
+                        ],
+                        tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+                        tableRows: (r.items || []).map((it, idx) => [idx + 1, it.productName, it.unit, it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
+                        summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${r.grandTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+                        notes: r.reason,
+                      })
+                    }
+                    className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Printer className="w-3 h-3" />
+                    <span>{t('طباعة', 'Print')}</span>
+                  </button>
                 ),
               },
             ]}
@@ -10113,10 +10320,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       tr.status === 'executed' ? (
                         <button
                           type="button"
+                          disabled={Boolean(receivingTransferId)}
                           onClick={() => handleConfirmItemReceived(tr.id, tr.requestNumber)}
-                          className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap"
+                          className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap disabled:opacity-50"
                         >
-                          {t('تأكيد استلام الأصناف فعلياً', 'Confirm Physical Receipt')}
+                          {receivingTransferId === tr.id ? t('جاري التأكيد...', 'Confirming...') : t('تأكيد استلام الأصناف فعلياً', 'Confirm Physical Receipt')}
                         </button>
                       ) : (
                         <span className="text-slate-400">—</span>
@@ -10210,10 +10418,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       tr.status === 'awaiting_receipt' && tr.direction === 'owner_to_rep' ? (
                         <button
                           type="button"
+                          disabled={Boolean(confirmingCashTransferId)}
                           onClick={() => handleConfirmOwnerCash(tr.id)}
-                          className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap"
+                          className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap disabled:opacity-50"
                         >
-                          {t('تأكيد استلام العهدة النقدية', 'Confirm Cash Custody Receipt')}
+                          {confirmingCashTransferId === tr.id ? t('جاري التأكيد...', 'Confirming...') : t('تأكيد استلام العهدة النقدية', 'Confirm Cash Custody Receipt')}
                         </button>
                       ) : (
                         <span className="text-slate-400">—</span>
@@ -12614,11 +12823,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               {t('لن يتغير رصيد المخزن أو المورد أو الخزينة إلا بعد استلام الفاتورة واعتمادها من الإدارة.', 'Inventory, supplier, and cashbox balances will not update until management receives and confirms this invoice.')}
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+            <div className="grid grid-cols-3 gap-1.5 pt-0.5">
               <button
                 type="button"
                 disabled={isSubmittingPurchase}
-                onClick={() => handleSubmitPurchaseInvoice(false)}
+                onClick={() => handleSubmitPurchaseInvoice(false, false)}
                 className="h-9 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 font-black cursor-pointer disabled:opacity-50"
               >
                 {isSubmittingPurchase ? t('جاري الحفظ...', 'Saving...') : t('حفظ كمسودة', 'Save as Draft')}
@@ -12626,11 +12835,20 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               <button
                 type="button"
                 disabled={isSubmittingPurchase}
-                onClick={() => handleSubmitPurchaseInvoice(true)}
+                onClick={() => handleSubmitPurchaseInvoice(true, false)}
                 className="h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{isSubmittingPurchase ? t('جاري الإرسال...', 'Sending...') : t('حفظ وإرسال للإدارة', 'Save & Send to Management')}</span>
+                <span>{isSubmittingPurchase ? t('جاري الإرسال...', 'Sending...') : t('حفظ وإرسال', 'Save & Send')}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingPurchase}
+                onClick={() => handleSubmitPurchaseInvoice(false, true)}
+                className="h-9 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
               </button>
             </div>
           </div>
@@ -12669,6 +12887,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 type="button"
                 disabled={isSendingPurchase}
                 onClick={async () => {
+                  if (isSendingPurchase) return;
                   const chosen = (data.purchaseReceivers || []).find((r) => r.id === sendingRecipientUserId);
                   setIsSendingPurchase(true);
                   const res = await data.sendPurchaseInvoice(sendingPurchaseTarget.id, {

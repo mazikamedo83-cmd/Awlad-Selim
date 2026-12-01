@@ -83,41 +83,49 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingProfile) return;
     setSavingProfile(true);
     setProfileMsg(null);
-    const res = await data.updateOwnCustomerProfile({
-      shopName: editShopName.trim(),
-      phone: editPhone.trim(),
-      address: editAddress.trim(),
-    });
-    setSavingProfile(false);
-    if (res.success) {
-      setIsEditingProfile(false);
-      setProfileMsg({ type: 'success', text: t('تم تحديث بيانات الحساب والمحل بنجاح.', 'Account & shop details updated successfully.') });
-    } else {
-      setProfileMsg({ type: 'error', text: res.error ? t(res.error) : t('تعذر حفظ التعديلات.', 'Failed to save changes.') });
+    try {
+      const res = await data.updateOwnCustomerProfile({
+        shopName: editShopName.trim(),
+        phone: editPhone.trim(),
+        address: editAddress.trim(),
+      });
+      if (res.success) {
+        setIsEditingProfile(false);
+        setProfileMsg({ type: 'success', text: t('تم تحديث بيانات الحساب والمحل بنجاح.', 'Account & shop details updated successfully.') });
+      } else {
+        setProfileMsg({ type: 'error', text: res.error ? t(res.error) : t('تعذر حفظ التعديلات.', 'Failed to save changes.') });
+      }
+    } finally {
+      setSavingProfile(false);
     }
   };
 
   const handleConfirmLocation = async (loc: PickedCustomerLocation) => {
+    if (savingProfile) return;
     setSavingProfile(true);
     setProfileMsg(null);
-    const res = await data.updateOwnCustomerProfile({
-      latitude: loc.latitude,
-      longitude: loc.longitude,
-      geoCoordinates: loc.geoCoordinates,
-      address: loc.address || customer?.address,
-      area: loc.area || customer?.area,
-      city: loc.city || customer?.city,
-      governorate: loc.governorate || customer?.governorate,
-      locationCapturedAt: loc.locationCapturedAt,
-    });
-    setSavingProfile(false);
-    if (res.success) {
-      setEditAddress(loc.address || editAddress);
-      setProfileMsg({ type: 'success', text: t('تم حفظ موقع المحل على الخريطة بنجاح.', 'Shop map location saved successfully.') });
-    } else {
-      setProfileMsg({ type: 'error', text: res.error ? t(res.error) : t('تعذر حفظ الموقع.', 'Failed to save location.') });
+    try {
+      const res = await data.updateOwnCustomerProfile({
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+        geoCoordinates: loc.geoCoordinates,
+        address: loc.address || customer?.address,
+        area: loc.area || customer?.area,
+        city: loc.city || customer?.city,
+        governorate: loc.governorate || customer?.governorate,
+        locationCapturedAt: loc.locationCapturedAt,
+      });
+      if (res.success) {
+        setEditAddress(loc.address || editAddress);
+        setProfileMsg({ type: 'success', text: t('تم حفظ موقع المحل على الخريطة بنجاح.', 'Shop map location saved successfully.') });
+      } else {
+        setProfileMsg({ type: 'error', text: res.error ? t(res.error) : t('تعذر حفظ الموقع.', 'Failed to save location.') });
+      }
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -247,7 +255,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
             <button
               type="submit"
               disabled={savingProfile}
-              className="w-full h-8 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer"
+              className="w-full h-8 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer disabled:opacity-50"
             >
               {savingProfile ? t('جاري الحفظ...', 'Saving...') : t('حفظ البيانات', 'Save Changes')}
             </button>
@@ -437,6 +445,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (savingPwd) return;
               setPwdMsg(null);
               if (newPwd.length < 4) {
                 setPwdMsg({ type: 'error', text: t('كلمة المرور يجب أن تكون 4 أحرف على الأقل.', 'Password must be at least 4 characters.') });
@@ -447,15 +456,18 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
                 return;
               }
               setSavingPwd(true);
-              const res = await updatePassword(newPwd, currPwd || undefined);
-              setSavingPwd(false);
-              if (res.success) {
-                setCurrPwd('');
-                setNewPwd('');
-                setConfirmPwd('');
-                setPwdMsg({ type: 'success', text: t('تم تحديث كلمة المرور بنجاح.', 'Password updated successfully.') });
-              } else {
-                setPwdMsg({ type: 'error', text: res.error ? t(res.error) : t('تعذر تحديث كلمة المرور.', 'Failed to update password.') });
+              try {
+                const res = await updatePassword(newPwd, currPwd || undefined);
+                if (res.success) {
+                  setCurrPwd('');
+                  setNewPwd('');
+                  setConfirmPwd('');
+                  setPwdMsg({ type: 'success', text: t('تم تحديث كلمة المرور بنجاح.', 'Password updated successfully.') });
+                } else {
+                  setPwdMsg({ type: 'error', text: res.error ? t(res.error) : t('تعذر تحديث كلمة المرور.', 'Failed to update password.') });
+                }
+              } finally {
+                setSavingPwd(false);
               }
             }}
             className="p-2.5 bg-slate-50 dark:bg-[#132544] space-y-1.5"
@@ -503,7 +515,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
             <button
               type="submit"
               disabled={savingPwd}
-              className="w-full h-8 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer"
+              className="w-full h-8 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer disabled:opacity-50"
             >
               {savingPwd ? t('جاري التحديث...', 'Updating...') : t('حفظ كلمة المرور', 'Save Password')}
             </button>
