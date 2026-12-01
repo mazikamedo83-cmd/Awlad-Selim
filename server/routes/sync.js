@@ -60,7 +60,13 @@ import {
   createCustomerOrder,
   updateOrderDeliveryStatus,
   recordOrderAdvancePayment,
+  advanceOrderStage,
 } from '../db/stores/ordersStore.js';
+import {
+  createStockTransferRequest,
+  submitStockTransferRequest,
+  executeStockTransferRequest,
+} from '../db/stores/stockTransfersStore.js';
 import {
   getStaffBootstrapData,
   executeCashOperation,
@@ -562,7 +568,7 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
 
   if (opType === 'transfer_stock') {
     assertStaffPermission(user, 'canManageInventory');
-    return transferStock(payload, user);
+    return transferStock(payload, user, opId);
   }
 
   if (opType === 'create_sales_quote') {
@@ -644,6 +650,45 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
       throw new AppError(403, 'ليس لديك صلاحية إرجاع عهدة المندوب للمخزن', 'FORBIDDEN');
     }
     return recordRepCustodyReturn(payload, user, opId);
+  }
+
+  if (opType === 'advance_order_stage') {
+    if (
+      user.role !== 'representative' &&
+      user.role !== 'admin' &&
+      !user.permissions?.canManageSales &&
+      !user.permissions?.canManageAccounts &&
+      !user.permissions?.canApprove
+    ) {
+      throw new AppError(403, 'ليس لديك صلاحية تحديث مرحلة الطلب', 'FORBIDDEN');
+    }
+    const targetOrderId = payload.orderId || op.entityId;
+    if (!targetOrderId) throw new AppError(400, 'معرف الطلب مطلوب', 'INVALID_ORDER_ID');
+    return advanceOrderStage(
+      targetOrderId,
+      {
+        ...payload,
+        idempotencyKey: payload.idempotencyKey || opId,
+        originDeviceId: op.deviceId || authContext.deviceId,
+      },
+      authContext
+    );
+  }
+
+  if (opType === 'stock_transfer_create') {
+    assertStaffPermission(user, 'canCreateStockTransfer');
+    const out = await createStockTransferRequest(payload, user, opId);
+    if (payload.autoSubmit && out?.transfer?.id && out.transfer.status === 'draft') {
+      return submitStockTransferRequest(out.transfer.id, user, `${opId}-sub`);
+    }
+    return out;
+  }
+
+  if (opType === 'stock_transfer_execute') {
+    assertStaffPermission(user, 'canExecuteStockTransfer');
+    const targetTransferId = payload.transferId || payload.id || op.entityId;
+    if (!targetTransferId) throw new AppError(400, 'معرف طلب التحويل مطلوب', 'NOT_FOUND');
+    return executeStockTransferRequest(targetTransferId, user, opId);
   }
 
   if (opType === 'update_customer') {

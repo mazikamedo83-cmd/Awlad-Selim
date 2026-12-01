@@ -325,6 +325,9 @@ export async function initializeSchema(customPool = null) {
       "CREATE SEQUENCE IF NOT EXISTS seq_purchase_return_req_no",
       "CREATE SEQUENCE IF NOT EXISTS seq_sales_return_req_no",
       "CREATE SEQUENCE IF NOT EXISTS seq_rep_custody_return_req_no",
+      "CREATE SEQUENCE IF NOT EXISTS seq_fin_tx_no",
+      "CREATE SEQUENCE IF NOT EXISTS seq_rep_transfer_no",
+      "CREATE SEQUENCE IF NOT EXISTS seq_rep_item_transfer_no",
       "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS extra_settings JSONB NOT NULL DEFAULT '{}'::jsonb",
       "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS branch_number VARCHAR(64)",
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_algo VARCHAR(24) NOT NULL DEFAULT 'bcrypt'",
@@ -1541,6 +1544,17 @@ export async function initializeSchema(customPool = null) {
       }
       if (!existingIndexNames.has('idx_rcr_req_items_req')) {
         await txClient.query('CREATE INDEX IF NOT EXISTS idx_rcr_req_items_req ON rep_custody_return_request_items(request_id)');
+      }
+
+      // v20: Idempotency on stock transfers and receipt discrepancy tracking (sequences ensured in alterStatements above)
+      if (!hasColumn('stock_transfer_requests', 'idempotency_key')) {
+        await txClient.query('ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)');
+      }
+      if (!hasColumn('rep_item_transfer_items', 'received_qty')) {
+        await txClient.query('ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS received_qty NUMERIC(12, 3)');
+      }
+      if (!hasColumn('rep_item_transfer_items', 'discrepancy_qty')) {
+        await txClient.query('ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS discrepancy_qty NUMERIC(12, 3)');
       }
     }, currentPool);
 

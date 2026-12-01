@@ -1253,7 +1253,6 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
   const txDate = date || todayIso();
   const now = nowIso();
   const baseTxId = generateServerId('FIN');
-  const baseTxNumber = `REC-${Date.now().toString().slice(-6)}`;
   const endpoint = `POST /api/customers/${customerId}/payment`;
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
   const requestedInvoiceId = invoiceId ? String(invoiceId).trim() : '';
@@ -1262,6 +1261,8 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
     const res = await withTransaction(async (client) => {
       const dup = await findPgIdempotency(client, scopedIdem);
       if (dup) return { deduplicated: true, ...dup };
+      const finSeqRow = await client.query(`SELECT nextval('seq_fin_tx_no') AS n`);
+      const baseTxNumber = `REC-${String(Number(finSeqRow.rows[0]?.n || 1)).padStart(6, '0')}`;
 
       const custRes = await client.query('SELECT * FROM customers WHERE id = $1 FOR UPDATE', [customerId]);
       if (!custRes.rows[0]) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
@@ -1537,6 +1538,8 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
   const res = await withJsonTransaction(async (db) => {
     const dup = findJsonIdempotency(scopedIdem);
     if (dup) return { deduplicated: true, ...dup };
+    const jsonSeq = nextJsonSequence(db, 'finTxNo', db.financialTransactions, 'transactionNumber', /^(?:TRX|REC)-(\d+)$/i);
+    const baseTxNumber = `REC-${String(jsonSeq).padStart(6, '0')}`;
 
     const cust = db.customers.find((c) => c.id === customerId);
     if (!cust) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
