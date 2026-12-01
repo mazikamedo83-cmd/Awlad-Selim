@@ -1337,7 +1337,7 @@ export async function assignOrderDeliveryRep(orderId, { repId, notes = '' } = {}
       const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [orderId]);
       const row = ordRes.rows[0];
       if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
-      if (['invoiced', 'rejected', 'cancelled'].includes(row.status)) {
+      if (['rejected', 'cancelled', 'closed'].includes(row.status)) {
         throw new AppError(409, `لا يمكن تعيين مندوب لطلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
       }
 
@@ -1347,7 +1347,7 @@ export async function assignOrderDeliveryRep(orderId, { repId, notes = '' } = {}
       if (rep.status && rep.status !== 'active') throw new AppError(409, 'حساب المندوب غير نشط حالياً', 'REP_INACTIVE');
 
       const prevStatus = row.status;
-      const nextStatus = ['out_for_delivery', 'delivered'].includes(prevStatus) ? prevStatus : 'rep_assigned';
+      const nextStatus = ['invoiced', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
       await client.query(
         `UPDATE customer_item_orders
          SET delivery_rep_id = $1, delivery_rep_name = $2, status = $3, version = COALESCE(version, 1) + 1, updated_at = $4
@@ -1379,7 +1379,7 @@ export async function assignOrderDeliveryRep(orderId, { repId, notes = '' } = {}
   const order = await withJsonTransaction(async (db) => {
     const ord = db.customerItemOrders.find((o) => o.id === orderId);
     if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
-    if (['invoiced', 'rejected', 'cancelled'].includes(ord.status)) {
+    if (['rejected', 'cancelled', 'closed'].includes(ord.status)) {
       throw new AppError(409, `لا يمكن تعيين مندوب لطلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
     }
     const rep = (db.representatives || []).find((r) => r.id === repId);
@@ -1387,7 +1387,7 @@ export async function assignOrderDeliveryRep(orderId, { repId, notes = '' } = {}
     if (rep.status && rep.status !== 'active') throw new AppError(409, 'حساب المندوب غير نشط حالياً', 'REP_INACTIVE');
 
     const prevStatus = ord.status;
-    const nextStatus = ['out_for_delivery', 'delivered'].includes(prevStatus) ? prevStatus : 'rep_assigned';
+    const nextStatus = ['invoiced', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
     ord.deliveryRepId = rep.id;
     ord.deliveryRepName = rep.name;
     ord.status = nextStatus;
@@ -1997,6 +1997,8 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       const prevStatus = row.status;
       const nextCollected = invoiceResult
         ? round2(invoiceResult.invoice.paidAmount)
+        : advanceResult
+        ? round2(Number(freshOrd.advance_paid_amount || 0))
         : round2(Number(freshOrd.collected_amount || 0) + collectedAmount);
       const nextRemaining = invoiceResult
         ? round2(invoiceResult.invoice.remainingAmount)
@@ -2157,7 +2159,9 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       ord.collectedAmount = round2(invoiceResult.invoice.paidAmount);
       ord.remainingAmount = round2(invoiceResult.invoice.remainingAmount);
     } else {
-      ord.collectedAmount = round2(Number(ord.collectedAmount || 0) + collectedAmount);
+      ord.collectedAmount = advanceResult
+        ? round2(Number(ord.advancePaidAmount || 0))
+        : round2(Number(ord.collectedAmount || 0) + collectedAmount);
       ord.remainingAmount = Math.max(0, round2(Number(ord.totalAmount || 0) - Number(ord.advancePaidAmount || 0)));
     }
     ord.version = Number(ord.version || 1) + 1;
@@ -2819,7 +2823,12 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
     const cashboxIdInput = parseOptionalStringField(safePayload.cashboxId, 'INVALID_CASHBOX_ID', 'معرّف الخزينة غير صالح', 64);
     const deliveryRepIdInput = parseOptionalStringField(safePayload.deliveryRepId, 'INVALID_REPRESENTATIVE_ID', 'معرّف المندوب غير صالح', 64);
     const originDeviceIdInput = parseOptionalStringField(safePayload.originDeviceId, 'INVALID_DEVICE_ID', 'معرّف الجهاز غير صالح', 64);
-    const notesRaw = safePayload.notes !== undefined ? safePayload.notes : safePayload.deliveryNotes;
+    const notesRaw =
+      safePayload.notes !== undefined
+        ? safePayload.notes
+        : safePayload.deliveryNotes !== undefined
+        ? safePayload.deliveryNotes
+        : safePayload.reason;
     const notes = parseOptionalStringField(notesRaw, 'INVALID_NOTES', 'صيغة الملاحظات غير صالحة', 2000);
     const idempotencyKey = parseOptionalStringField(safePayload.idempotencyKey, 'INVALID_IDEMPOTENCY_KEY', 'مفتاح منع التكرار غير صالح', 128);
     const endpoint = `POST /api/orders/${cleanOrderId}/stage`;
@@ -2975,6 +2984,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           ? round2(updatedInvoice.paidAmount)
           : linkedInvSnap
           ? round2(linkedInvSnap.paid_amount || 0)
+          : advancePayment
+          ? round2(Number(freshOrd.advance_paid_amount || 0))
           : round2(Number(freshOrd.collected_amount || 0) + (row.invoice_id ? 0 : collectedAmount));
         const nextRemaining = updatedInvoice
           ? round2(updatedInvoice.remainingAmount)
@@ -3292,7 +3303,9 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         ord.collectedAmount = round2(linkedInvSnap.paidAmount || 0);
         ord.remainingAmount = round2(linkedInvSnap.remainingAmount ?? Math.max(0, Number(linkedInvSnap.grandTotal || 0) - Number(linkedInvSnap.paidAmount || 0)));
       } else {
-        ord.collectedAmount = round2(Number(ord.collectedAmount || 0) + collectedAmount);
+        ord.collectedAmount = advancePayment
+          ? round2(Number(ord.advancePaidAmount || 0))
+          : round2(Number(ord.collectedAmount || 0) + collectedAmount);
         ord.remainingAmount = Math.max(0, round2(Number(ord.totalAmount || 0) - Number(ord.advancePaidAmount || 0)));
       }
       ord.version = Number(ord.version || 1) + 1;

@@ -88,6 +88,9 @@ export const CustomerRepOrdersView: React.FC = () => {
   const [rejectModalOrder, setRejectModalOrder] = useState<CustomerItemOrderRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
+  const [cancelModalOrder, setCancelModalOrder] = useState<CustomerItemOrderRequest | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+
   const [assignModalOrder, setAssignModalOrder] = useState<CustomerItemOrderRequest | null>(null);
   const [assignRepId, setAssignRepId] = useState('');
   const [assignNotes, setAssignNotes] = useState('');
@@ -429,7 +432,7 @@ export const CustomerRepOrdersView: React.FC = () => {
             align: 'center',
             sortable: false,
             render: (ord) => (
-              <div className="flex items-center justify-center gap-1 flex-wrap">
+              <div className="flex items-center justify-center gap-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
                 <button
                   type="button"
                   onClick={() => handlePrintOrder(ord)}
@@ -599,6 +602,19 @@ export const CustomerRepOrdersView: React.FC = () => {
                             <span>{t('تحويل لفاتورة', 'Convert to Invoice')}</span>
                           </button>
                         </>
+                      )}
+                      {!ord.invoiceId && ['approved', 'preparing', 'rep_assigned', 'out_for_delivery'].includes(ord.status) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setCancelModalOrder(ord);
+                            setCancelReason('');
+                          }}
+                          className="px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-700 font-bold cursor-pointer"
+                        >
+                          {t('إلغاء الطلب', 'Cancel Order')}
+                        </button>
                       )}
                     </>
                   )}
@@ -865,6 +881,19 @@ export const CustomerRepOrdersView: React.FC = () => {
                         {t('إغلاق الطلب', 'Close Order')}
                       </button>
                     )}
+                    {!selectedOrder.invoiceId && ['approved', 'preparing', 'rep_assigned', 'out_for_delivery'].includes(selectedOrder.status) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setCancelModalOrder(selectedOrder);
+                          setCancelReason('');
+                        }}
+                        className="h-8 px-2.5 rounded-md bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('إلغاء الطلب', 'Cancel Order')}
+                      </button>
+                    )}
                   </div>
                 )}
             </div>
@@ -905,7 +934,7 @@ export const CustomerRepOrdersView: React.FC = () => {
               min={0}
               step="0.01"
               required
-              value={collectAmount || ''}
+              value={Number.isFinite(collectAmount) ? collectAmount : 0}
               onChange={(e) => setCollectAmount(e.target.value === '' ? 0 : Number(e.target.value))}
               className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold"
             />
@@ -1036,6 +1065,61 @@ export const CustomerRepOrdersView: React.FC = () => {
         </form>
       </Modal>
 
+      {/* Cancel Order Modal */}
+      <Modal
+        isOpen={Boolean(cancelModalOrder)}
+        onClose={() => setCancelModalOrder(null)}
+        title={cancelModalOrder ? t(`إلغاء الطلب ${cancelModalOrder.requestNumber}`, `Cancel Order ${cancelModalOrder.requestNumber}`) : ''}
+        maxWidth="md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!cancelModalOrder) return;
+            const ok = await runAction(
+              () =>
+                advanceOrderStage(cancelModalOrder.id, {
+                  status: 'cancelled',
+                  notes: cancelReason.trim() || t('إلغاء الطلب من الإدارة', 'Order cancelled by management'),
+                }),
+              t('تم إلغاء الطلب بنجاح', 'Order cancelled successfully')
+            );
+            if (ok) setCancelModalOrder(null);
+          }}
+          className="space-y-2 text-xs"
+        >
+          <p className="text-[11px] text-slate-600">
+            {t(
+              'سيتم إلغاء الطلب وتحويل أي دفعات مقدمة مسجلة عليه إلى رصيد دائن للعميل تلقائياً.',
+              'The order will be cancelled and any active advance payments will be preserved as customer credit.'
+            )}
+          </p>
+          <label className="block font-bold text-slate-700">{t('سبب الإلغاء:', 'Cancellation Reason:')}</label>
+          <textarea
+            rows={3}
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+            className="w-full py-1.5 px-2 rounded-md border border-slate-300"
+          />
+          <div className="flex justify-end gap-2 pt-2 border-t">
+            <button
+              type="button"
+              onClick={() => setCancelModalOrder(null)}
+              className="px-2.5 py-1 rounded-md bg-slate-100 font-bold cursor-pointer"
+            >
+              {t('تراجع', 'Back')}
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="px-3 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <XCircle className="w-3.5 h-3.5" /> {busy ? t('جاري الإلغاء...', 'Cancelling...') : t('تأكيد الإلغاء', 'Confirm Cancellation')}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
       {/* Assign Delivery Rep Modal */}
       <Modal
         isOpen={Boolean(assignModalOrder)}
@@ -1114,7 +1198,7 @@ export const CustomerRepOrdersView: React.FC = () => {
               () =>
                 recordOrderAdvancePayment(advanceModalOrder.id, {
                   amount: advanceAmount,
-                  cashboxId: hasTreasuryAccess ? advanceCashboxId : defaultCashboxId,
+                  ...(hasTreasuryAccess ? { cashboxId: advanceCashboxId } : {}),
                   paymentMethod: advanceMethod,
                   notes: advanceNotes,
                 }),
@@ -1200,7 +1284,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                   () =>
                     recordOrderAdvancePayment(target.id, {
                       amount: advanceAmount,
-                      cashboxId: hasTreasuryAccess ? advanceCashboxId : defaultCashboxId,
+                      ...(hasTreasuryAccess ? { cashboxId: advanceCashboxId } : {}),
                       paymentMethod: advanceMethod,
                       notes: advanceNotes,
                     }),

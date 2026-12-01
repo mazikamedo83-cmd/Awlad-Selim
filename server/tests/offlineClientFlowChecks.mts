@@ -694,4 +694,136 @@ await test('10 (Android LAN Guard). Native Android rejects phone localhost/127.0
   }
 });
 
+await test('11 (Offline Stage & Stock Transfer Overlay). advance_order_stage and stock_transfer_create/execute project idempotently onto cached state', async () => {
+  const base = buildBaseDbState();
+  base.warehouses = [
+    { id: 'WH-MAIN', name: 'المخزن الرئيسي', isDefault: true, status: 'active' },
+    { id: 'WH-BRANCH', name: 'مخزن الفرع', isDefault: false, status: 'active' },
+  ];
+  base.products[0].stockPerWarehouse['WH-MAIN'] = 100;
+  base.products[0].stockPerWarehouse['WH-BRANCH'] = 10;
+  base.customerItemOrders = [
+    {
+      id: 'ORD-STAGE-OFF-1',
+      requestNumber: 'REQ-OFF-1',
+      customerId: 'CUS-EXISTING-1',
+      customerName: 'محل البركة',
+      requesterType: 'customer',
+      items: [{ productId: 'PRD-1', productName: 'شاي العروسة 250 جم', unit: 'عبوة', unitFactor: 1, quantity: 4, unitPrice: 50 }],
+      totalAmount: 200,
+      advancePaidAmount: 0,
+      collectedAmount: 0,
+      remainingAmount: 200,
+      status: 'approved',
+      createdAt: '2026-06-01T08:00:00.000Z',
+    },
+  ];
+  base.stockTransferRequests = [
+    {
+      id: 'STR-APP-1',
+      transferNumber: 'STR-00001',
+      date: '2026-06-01',
+      sourceWarehouseId: 'WH-MAIN',
+      sourceWarehouseName: 'المخزن الرئيسي',
+      targetWarehouseId: 'WH-BRANCH',
+      targetWarehouseName: 'مخزن الفرع',
+      transferType: 'warehouse_transfer',
+      status: 'approved',
+      reason: 'تغذية الفرع',
+      notes: '',
+      createdBy: 'USR-ADMIN',
+      createdAt: '2026-06-01T08:00:00.000Z',
+      updatedAt: '2026-06-01T08:00:00.000Z',
+      items: [
+        {
+          id: 'STI-1',
+          productId: 'PRD-1',
+          productName: 'شاي العروسة 250 جم',
+          unit: 'عبوة',
+          unitFactor: 2,
+          requestedQty: 5,
+          availableQtySnapshot: 100,
+        },
+      ],
+    },
+  ];
+
+  const queue: any[] = [
+    {
+      operationId: 'OP-STG-1',
+      operationType: 'advance_order_stage',
+      entityType: 'order',
+      entityId: 'ORD-STAGE-OFF-1',
+      userId: sampleRepUser.id,
+      deviceId: 'DEV-1',
+      status: 'pending',
+      createdAt: '2026-06-01T09:00:00.000Z',
+      retryCount: 0,
+      payload: {
+        orderId: 'ORD-STAGE-OFF-1',
+        status: 'collected',
+        collectedAmount: 75,
+        cashboxId: 'CB-MAIN',
+        deliveryRepId: 'REP-OFFLINE-1',
+        notes: 'تحصيل جزئي أوفلاين',
+      },
+    },
+    {
+      operationId: 'OP-STR-EXEC-1',
+      operationType: 'stock_transfer_execute',
+      entityType: 'stock_transfer_request',
+      entityId: 'STR-APP-1',
+      userId: sampleRepUser.id,
+      deviceId: 'DEV-1',
+      status: 'pending',
+      createdAt: '2026-06-01T09:05:00.000Z',
+      retryCount: 0,
+      payload: { transferId: 'STR-APP-1' },
+    },
+    {
+      operationId: 'OP-STR-CRE-1',
+      operationType: 'stock_transfer_create',
+      entityType: 'stock_transfer_request',
+      localId: 'STR-LOC-99',
+      userId: sampleRepUser.id,
+      deviceId: 'DEV-1',
+      status: 'pending',
+      createdAt: '2026-06-01T09:10:00.000Z',
+      retryCount: 0,
+      payload: {
+        sourceWarehouseId: 'WH-MAIN',
+        targetWarehouseId: 'WH-BRANCH',
+        autoSubmit: true,
+        items: [{ productId: 'PRD-1', requestedQty: 3, unitFactor: 1 }],
+      },
+    },
+  ];
+
+  const projected = overlayPendingQueueOnState(base, queue);
+  // Idempotent if applied again on already-projected state
+  const projectedTwice = overlayPendingQueueOnState(projected, queue);
+
+  const ord = (projected.customerItemOrders || []).find((o) => o.id === 'ORD-STAGE-OFF-1')!;
+  assert.equal(ord.status, 'collected');
+  assert.equal(ord.deliveryRepId, 'REP-OFFLINE-1');
+  assert.equal(ord.advancePaidAmount, 75);
+  assert.equal(ord.remainingAmount, 125);
+  assert.equal(ord.paymentStatus, 'partial');
+  assert.equal(projected.customers.find((c) => c.id === 'CUS-EXISTING-1')?.currentBalance, 25); // 100 - 75
+  assert.equal(projected.cashboxes.find((c) => c.id === 'CB-MAIN')?.currentBalance, 1075); // 1000 + 75
+
+  // Stock transfer executed: 5 * unitFactor(2) = 10 moved from WH-MAIN to WH-BRANCH
+  assert.equal(projected.products[0].stockPerWarehouse['WH-MAIN'], 90);
+  assert.equal(projected.products[0].stockPerWarehouse['WH-BRANCH'], 20);
+  const trExec = (projected.stockTransferRequests || []).find((r) => r.id === 'STR-APP-1')!;
+  assert.equal(trExec.status, 'executed');
+  assert.equal(trExec.items[0].executedQty, 5);
+  const trNew = (projected.stockTransferRequests || []).find((r) => r.id === 'STR-LOC-99')!;
+  assert.equal(trNew.status, 'submitted');
+
+  // Verify idempotency (second pass did not double-deduct stock or double-credit cashbox)
+  assert.equal(projectedTwice.products[0].stockPerWarehouse['WH-MAIN'], 90);
+  assert.equal(projectedTwice.cashboxes.find((c) => c.id === 'CB-MAIN')?.currentBalance, 1075);
+});
+
 console.log(`Client offline sub-suite finished: ${passed} passed.`);

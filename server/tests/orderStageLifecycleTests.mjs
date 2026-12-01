@@ -743,6 +743,77 @@ async function runOrderStageSuite(label) {
       assert.equal(Number(stColZero.json.order.collectedAmount), 100);
       assert.equal(Number(stColZero.json.order.remainingAmount), 0);
     });
+
+    await test(`${label} | 9. Assign delivery rep to invoiced order, un-invoiced overpayment via /stage, and reason fallback on cancel`, async () => {
+      // 9a. Invoiced order without prior rep -> assign-rep succeeds (200) and keeps 'invoiced' status
+      const invOrdRes = await req(baseUrl, 'POST', '/api/orders', {
+        token: adminToken,
+        body: {
+          customerId: custId,
+          items: [{ productId: prodId, unit: 'كرتونة', quantity: 1 }],
+        },
+      });
+      assert.equal(invOrdRes.status, 201);
+      const invOrdId = invOrdRes.json.order.id;
+      assert.equal((await req(baseUrl, 'POST', `/api/orders/${invOrdId}/approve`, { token: adminToken, body: {} })).status, 200);
+      assert.equal(
+        (await req(baseUrl, 'POST', `/api/orders/${invOrdId}/convert-to-invoice`, {
+          token: adminToken,
+          body: { warehouseId: whMainId, status: 'confirmed', paymentType: 'credit', paidAmount: 0 },
+        })).status,
+        201
+      );
+      const assignInvoiced = await req(baseUrl, 'POST', `/api/orders/${invOrdId}/assign-rep`, {
+        token: adminToken,
+        body: { repId: rep1Id, notes: 'إسناد توصيل بعد الفوترة' },
+      });
+      assert.equal(assignInvoiced.status, 200);
+      assert.equal(assignInvoiced.json.order.status, 'invoiced');
+      assert.equal(assignInvoiced.json.order.deliveryRepId, rep1Id);
+
+      // 9b. Un-invoiced order overpayment via /stage -> collectedAmount capped at order total + surplus credited cleanly
+      const overOrdRes = await req(baseUrl, 'POST', '/api/orders', {
+        token: adminToken,
+        body: {
+          customerId: custId,
+          items: [{ productId: prodId, unit: 'كرتونة', quantity: 1 }], // 100
+        },
+      });
+      assert.equal(overOrdRes.status, 201);
+      const overOrdId = overOrdRes.json.order.id;
+      assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/approve`, { token: adminToken, body: {} })).status, 200);
+      assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: adminToken, body: { stage: 'out_for_delivery', deliveryRepId: rep1Id } })).status, 200);
+      assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: rep1Token, body: { stage: 'delivered' } })).status, 200);
+      const overCollect = await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, {
+        token: adminToken,
+        body: { stage: 'collected', collectedAmount: 135, cashboxId: cbMainId, paymentMethod: 'cash' },
+      });
+      assert.equal(overCollect.status, 200);
+      assert.equal(Number(overCollect.json.overpaymentSurplus), 35);
+      assert.equal(Number(overCollect.json.customerCreditAdded), 35);
+      assert.equal(Number(overCollect.json.order.advancePaidAmount), 100);
+      assert.equal(Number(overCollect.json.order.collectedAmount), 100);
+      assert.equal(Number(overCollect.json.order.remainingAmount), 0);
+
+      // 9c. Cancel via /stage with reason fallback
+      const canOrdRes = await req(baseUrl, 'POST', '/api/orders', {
+        token: adminToken,
+        body: {
+          customerId: custId,
+          items: [{ productId: prodId, unit: 'كرتونة', quantity: 1 }],
+        },
+      });
+      assert.equal(canOrdRes.status, 201);
+      const canOrdId = canOrdRes.json.order.id;
+      assert.equal((await req(baseUrl, 'POST', `/api/orders/${canOrdId}/approve`, { token: adminToken, body: {} })).status, 200);
+      const canStage = await req(baseUrl, 'PATCH', `/api/orders/${canOrdId}/stage`, {
+        token: adminToken,
+        body: { status: 'cancelled', reason: 'إلغاء لعدم التوفر' },
+      });
+      assert.equal(canStage.status, 200);
+      assert.equal(canStage.json.order.status, 'cancelled');
+      assert.equal(canStage.json.order.rejectionReason, 'إلغاء لعدم التوفر');
+    });
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
