@@ -39,6 +39,10 @@ import {
   resolveActiveStorefrontOffer,
   ResolvedProductPromo,
 } from '../utils/storefront';
+import {
+  deriveCustomerPriceHistoryFromLocalData,
+  mergeServerAndLocalPendingPriceHistory,
+} from '../utils/customerPriceHistory';
 import { getOrCreatePersistentDeviceId, subscribeNetworkStatus } from '../services/native';
 import { localDb } from '../services/localDb';
 import { normalizeServerOrigin, refreshCachedUserAuthorization } from '../services/offlineAuth';
@@ -680,6 +684,14 @@ export function overlayPendingQueueOnState(
               createdAt: op.createdAt,
             });
           }
+          if (cust) {
+            cust.priceHistory = deriveCustomerPriceHistoryFromLocalData({
+              customerId: cust.id,
+              invoices,
+              invoiceReturns,
+              customer: cust,
+            });
+          }
         }
       }
     } else if (op.operationType === 'create_purchase_invoice') {
@@ -811,6 +823,17 @@ export function overlayPendingQueueOnState(
           inv.editHistory = hist;
         }
         inv.syncStatus = op.status;
+        if (inv.status === 'confirmed' && inv.customerId) {
+          const custRef = customers.find((c) => c.id === inv.customerId);
+          if (custRef) {
+            custRef.priceHistory = deriveCustomerPriceHistoryFromLocalData({
+              customerId: custRef.id,
+              invoices,
+              invoiceReturns,
+              customer: custRef,
+            });
+          }
+        }
       }
     } else if (op.operationType === 'edit_purchase_invoice') {
       const targetId = p.invoiceId || op.entityId;
@@ -1147,6 +1170,17 @@ export function overlayPendingQueueOnState(
           } else if (p.refundType === 'cash' && p.cashboxId) {
             const cb = cashboxes.find((c) => c.id === p.cashboxId);
             if (cb) cb.currentBalance = Number(cb.currentBalance || 0) - totalAmt;
+          }
+          if (partyId) {
+            const custRef = customers.find((c) => c.id === partyId);
+            if (custRef) {
+              custRef.priceHistory = deriveCustomerPriceHistoryFromLocalData({
+                customerId: custRef.id,
+                invoices,
+                invoiceReturns,
+                customer: custRef,
+              });
+            }
           }
         } else if (p.type === 'purchase_return') {
           if (p.refundType === 'balance' && partyId) {
@@ -3059,26 +3093,31 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const getCustomerPriceHistory = useCallback(
     async (customerId: string, productId?: string): Promise<Record<string, CustomerPriceHistoryEntry[]>> => {
       if (!customerId) return {};
+      const cust = data.customers.find((c) => c.id === customerId) || null;
       try {
         const qs = productId ? `?productId=${encodeURIComponent(productId)}` : '';
         const res = await apiRequest<{ ok: boolean; priceHistory: Record<string, CustomerPriceHistoryEntry[]> }>(
           `/api/customers/${customerId}/price-history${qs}`
         );
-        return res.priceHistory || {};
+        return mergeServerAndLocalPendingPriceHistory({
+          serverMap: res.priceHistory || {},
+          customerId,
+          productId,
+          invoices: data.invoices,
+          invoiceReturns: data.invoiceReturns,
+          customer: cust,
+        });
       } catch {
-        const cust = data.customers.find((c) => c.id === customerId);
-        if (!cust?.priceHistory) return {};
-        const fallback: Record<string, CustomerPriceHistoryEntry[]> = {};
-        for (const [pid, arr] of Object.entries(cust.priceHistory)) {
-          if (productId && pid !== productId) continue;
-          fallback[pid] = (Array.isArray(arr) ? arr : []).map((entry) =>
-            typeof entry === 'number' ? { price: entry, date: '' } : entry
-          );
-        }
-        return fallback;
+        return deriveCustomerPriceHistoryFromLocalData({
+          customerId,
+          productId,
+          invoices: data.invoices,
+          invoiceReturns: data.invoiceReturns,
+          customer: cust,
+        });
       }
     },
-    [data.customers]
+    [data.customers, data.invoices, data.invoiceReturns]
   );
 
   const getSupplierPriceHistory = useCallback(

@@ -23,9 +23,11 @@ import {
 } from '../../common/LinkedGroupCategoryFilter';
 import { SearchableFilterSelect } from '../../common/SearchableFilterSelect';
 import { EditableItemGrid } from '../../common/EditableItemGrid';
+import { CustomerLastPricesBar } from '../../common/CustomerLastPricesBar';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { computeLineTotal } from '../../../utils/quantity';
-import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
+import { formatCustomerPriceHistoryForDisplay } from '../../../utils/customerPriceHistory';
+import { handleDocumentKeyDown, handleFormEnterAdvance } from '../../../utils/keyboardForm';
 
 export interface SalesInvoicesViewProps {
   initialStatusFilter?: 'all' | 'confirmed' | 'draft' | 'cancelled';
@@ -55,6 +57,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     createSalesQuote,
     convertQuoteToInvoice,
     markInvoiceReviewed,
+    getCustomerPriceHistory,
   } = useData();
   const { currentUser, hasPermission } = useAuth();
   const { registerHandler } = useShortcuts();
@@ -126,8 +129,45 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [editNotes, setEditNotes] = useState<string>('');
   const [editReason, setEditReason] = useState<string>('');
   const [editItems, setEditItems] = useState<InvoiceItem[]>([]);
+  const [editFocusedRowIndex, setEditFocusedRowIndex] = useState<number>(0);
+  const [editPriceHistoryState, setEditPriceHistoryState] = useState<{
+    customerId: string;
+    map: Record<string, any[]>;
+  }>({ customerId: '', map: {} });
+  const [isLoadingEditPriceHistory, setIsLoadingEditPriceHistory] = useState(false);
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const targetCustomerId = editModalInvoice?.customerId || '';
+    if (!editModalInvoice || !targetCustomerId) {
+      setEditPriceHistoryState({ customerId: '', map: {} });
+      setIsLoadingEditPriceHistory(false);
+      return;
+    }
+    setEditFocusedRowIndex(0);
+    setEditPriceHistoryState((prev) =>
+      prev.customerId === targetCustomerId ? prev : { customerId: '', map: {} }
+    );
+    setIsLoadingEditPriceHistory(true);
+    getCustomerPriceHistory(targetCustomerId)
+      .then((hist) => {
+        if (active) {
+          setEditPriceHistoryState({ customerId: targetCustomerId, map: hist || {} });
+          setIsLoadingEditPriceHistory(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setEditPriceHistoryState({ customerId: targetCustomerId, map: {} });
+          setIsLoadingEditPriceHistory(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [editModalInvoice?.id, editModalInvoice?.customerId, getCustomerPriceHistory]);
 
   // Review Rep Invoice modal state
   const [reviewTarget, setReviewTarget] = useState<Invoice | null>(null);
@@ -690,8 +730,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
           pdfTitle={t('سجل فواتير المبيعات', 'Sales Invoices Log')}
           emptyTitle={t('لا توجد فواتير مبيعات مطابقة لمعايير البحث الحالية', 'No sales invoices match the current search criteria')}
           toolbarFilters={
-            <div className="flex flex-nowrap items-center gap-1.5 text-xs shrink-0">
-              <div className="w-[155px] shrink-0">
+            <div className="flex flex-wrap md:flex-nowrap items-center gap-1 text-xs flex-1 min-w-0">
+              <div className="flex-1 min-w-[100px]">
                 <SearchableFilterSelect
                   id="sales-filter-customer"
                   inlinePrefix={t('العميل', 'Customer')}
@@ -707,10 +747,10 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   allOptionValue=""
                   searchPlaceholder={t('ابحث باسم العميل أو المحل أو الهاتف...', 'Search by customer, shop, or phone...')}
                   allowClear
-                  buttonClassName="rounded-md h-8 min-h-[32px]"
+                  buttonClassName="rounded-md h-7 text-[11px]"
                 />
               </div>
-              <div className="w-[130px] shrink-0">
+              <div className="flex-1 min-w-[90px]">
                 <SearchableFilterSelect
                   id="sales-filter-status"
                   inlinePrefix={t('الحالة', 'Status')}
@@ -724,10 +764,10 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   allOptionLabel={t('الكل', 'All')}
                   allOptionValue="all"
                   allowClear
-                  buttonClassName="rounded-md h-8 min-h-[32px]"
+                  buttonClassName="rounded-md h-7 text-[11px]"
                 />
               </div>
-              <div className="w-[140px] shrink-0">
+              <div className="flex-1 min-w-[95px]">
                 <SearchableFilterSelect
                   id="sales-filter-review"
                   inlinePrefix={t('المراجعة', 'Review')}
@@ -740,28 +780,28 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   allOptionLabel={t('الكل', 'All')}
                   allOptionValue="all"
                   allowClear
-                  buttonClassName="rounded-md h-8 min-h-[32px]"
+                  buttonClassName="rounded-md h-7 text-[11px]"
                 />
               </div>
-              <label className="inline-flex items-center gap-1 h-8 px-2 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md shrink-0">
-                <span className="text-[10.5px] font-bold text-slate-500">{t('من:', 'From:')}</span>
+              <label className="inline-flex items-center gap-0.5 h-7 px-1.5 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md shrink-0">
+                <span className="text-[10px] font-bold text-slate-500">{t('من:', 'From:')}</span>
                 <input
                   type="date"
                   aria-label={t('من تاريخ', 'From date')}
                   value={dateFrom}
                   onChange={(e) => setDateFrom(e.target.value)}
-                  className="bg-transparent text-xs font-mono font-semibold text-slate-800 dark:text-[#EEF4FC] outline-hidden"
+                  className="bg-transparent text-[11px] font-mono font-semibold text-slate-800 dark:text-[#EEF4FC] outline-hidden w-[98px]"
                   title={t('من تاريخ', 'From date')}
                 />
               </label>
-              <label className="inline-flex items-center gap-1 h-8 px-2 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md shrink-0">
-                <span className="text-[10.5px] font-bold text-slate-500">{t('إلى:', 'To:')}</span>
+              <label className="inline-flex items-center gap-0.5 h-7 px-1.5 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md shrink-0">
+                <span className="text-[10px] font-bold text-slate-500">{t('إلى:', 'To:')}</span>
                 <input
                   type="date"
                   aria-label={t('إلى تاريخ', 'To date')}
                   value={dateTo}
                   onChange={(e) => setDateTo(e.target.value)}
-                  className="bg-transparent text-xs font-mono font-semibold text-slate-800 dark:text-[#EEF4FC] outline-hidden"
+                  className="bg-transparent text-[11px] font-mono font-semibold text-slate-800 dark:text-[#EEF4FC] outline-hidden w-[98px]"
                   title={t('إلى تاريخ', 'To date')}
                 />
               </label>
@@ -775,28 +815,27 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
               sortValue: (inv) => inv.invoiceNumber,
               exportValue: (inv) => inv.invoiceNumber,
               render: (inv) => (
-                <div className="font-mono font-bold text-[#011E58]">
-                  <div>{inv.invoiceNumber}</div>
+                <div className="inline-flex items-center gap-1.5 font-mono font-bold text-[#011E58] whitespace-nowrap">
+                  <span>{inv.invoiceNumber}</span>
                   {inv.linkedRepTransferNumber && (
-                    <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 bg-[#DCE6F5] border border-[#B8CAE8] text-[#011E58] rounded text-[9px] font-sans font-bold">
-                      <span>{t('تحويل عهدة:', 'Custody transfer:')} {inv.linkedRepTransferNumber}</span>
+                    <span className="px-1 py-0.5 bg-[#DCE6F5] border border-[#B8CAE8] text-[#011E58] rounded text-[9px] font-sans font-bold">
+                      {t('عهدة:', 'Custody:')} {inv.linkedRepTransferNumber}
                     </span>
                   )}
                   {inv.linkedCustomerOrderId && (
-                    <span className="inline-flex items-center gap-1 mt-0.5 ms-1 px-1.5 py-0.5 bg-[#EEF3FA] border border-[#DCE6F5] text-[#003589] rounded text-[9px] font-sans font-bold">
-                      <span>{t('طلب عميل', 'Customer Order')}</span>
+                    <span className="px-1 py-0.5 bg-[#EEF3FA] border border-[#DCE6F5] text-[#003589] rounded text-[9px] font-sans font-bold">
+                      {t('طلب عميل', 'Order')}
                     </span>
                   )}
                   {inv.convertedFromQuoteNumber && (
-                    <span className="inline-flex items-center gap-1 mt-0.5 ms-1 px-1.5 py-0.5 bg-slate-100 border border-slate-300 text-slate-700 rounded text-[9px] font-sans font-bold">
-                      <span>{t('من عرض سعر:', 'From quote:')} {inv.convertedFromQuoteNumber}</span>
+                    <span className="px-1 py-0.5 bg-slate-100 border border-slate-300 text-slate-700 rounded text-[9px] font-sans font-bold">
+                      {t('عرض:', 'Quote:')} {inv.convertedFromQuoteNumber}
                     </span>
                   )}
-                  <div className="text-[10px] font-sans font-normal text-slate-500 mt-0.5">
-                    {t('بواسطة:', 'By:')} {inv.createdBy}
-                    {inv.editedBy ? ` · ${t('تعديل:', 'Edited:')} ${inv.editedBy}` : ''}
-                    {inv.cancelledBy ? ` · ${t('إلغاء:', 'Cancelled:')} ${inv.cancelledBy}` : ''}
-                  </div>
+                  <span className="text-[10px] font-sans font-normal text-slate-500">
+                    · {inv.createdBy}
+                    {inv.editedBy ? ` (${t('تعديل:', 'Ed:')} ${inv.editedBy})` : ''}
+                  </span>
                 </div>
               ),
             },
@@ -883,28 +922,28 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
               header: t('الحالة والمراجعة', 'Status & Review'),
               exportValue: (inv) => `${inv.status === 'confirmed' ? t('مؤكدة', 'Confirmed') : inv.status === 'draft' ? t('مسودة', 'Draft') : t('ملغاة', 'Cancelled')}${inv.reviewStatus === 'needs_review' ? ` - ${t('تحتاج مراجعة', 'Needs review')}` : inv.reviewStatus === 'reviewed' ? ` - ${t('تمت المراجعة', 'Reviewed')}` : ''}`,
               render: (inv) => (
-                <div className="flex flex-col items-start gap-1">
+                <div className="inline-flex items-center gap-1 whitespace-nowrap">
                   {inv.status === 'confirmed' ? (
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
                       {t('مؤكدة', 'Confirmed')}
                     </span>
                   ) : inv.status === 'draft' ? (
-                    <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                      {t('مسودة (بلا خصم)', 'Draft (No stock deduction)')}
+                    <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                      {t('مسودة', 'Draft')}
                     </span>
                   ) : (
-                    <span className="px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold">
+                    <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold">
                       {t('ملغاة', 'Cancelled')}
                     </span>
                   )}
                   {inv.reviewStatus === 'needs_review' && (
-                    <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                      {t('تحتاج مراجعة الإدارة', 'Needs Admin Review')}
+                    <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                      {t('تحتاج مراجعة', 'Review')}
                     </span>
                   )}
                   {inv.reviewStatus === 'reviewed' && (
-                    <span className="px-2 py-0.5 rounded-md bg-[#EEF3FA] text-[#011E58] border border-[#DCE6F5] text-[10px] font-bold">
-                      {t('تمت المراجعة', 'Reviewed')} {inv.reviewedBy ? `(${inv.reviewedBy})` : ''}
+                    <span className="px-1.5 py-0.5 rounded bg-[#EEF3FA] text-[#011E58] border border-[#DCE6F5] text-[10px] font-bold">
+                      {t('روجع', 'Reviewed')}
                     </span>
                   )}
                 </div>
@@ -1028,8 +1067,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
             </button>
           }
           toolbarFilters={
-            <div className="flex flex-nowrap items-center gap-1.5 text-xs shrink-0">
-              <div className="w-[160px] shrink-0">
+            <div className="flex flex-wrap md:flex-nowrap items-center gap-1 text-xs flex-1 min-w-0">
+              <div className="flex-1 min-w-[100px]">
                 <SearchableFilterSelect
                   id="quotes-filter-customer"
                   inlinePrefix={t('العميل', 'Customer')}
@@ -1044,28 +1083,28 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   allOptionLabel={t('الكل', 'All')}
                   allOptionValue=""
                   allowClear
-                  buttonClassName="rounded-md h-8 min-h-[32px]"
+                  buttonClassName="rounded-md h-7 text-[11px]"
                 />
               </div>
-              <label className="inline-flex items-center gap-1 h-8 px-2 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md shrink-0">
-                <span className="text-[10.5px] font-bold text-slate-500">{t('من:', 'From:')}</span>
+              <label className="inline-flex items-center gap-0.5 h-7 px-1.5 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md shrink-0">
+                <span className="text-[10px] font-bold text-slate-500">{t('من:', 'From:')}</span>
                 <input
                   type="date"
                   aria-label={t('من تاريخ', 'From date')}
                   value={dateFrom}
                   onChange={(e) => setDateFrom(e.target.value)}
-                  className="bg-transparent text-xs font-mono font-semibold text-slate-800 dark:text-[#EEF4FC] outline-hidden"
+                  className="bg-transparent text-[11px] font-mono font-semibold text-slate-800 dark:text-[#EEF4FC] outline-hidden w-[98px]"
                   title={t('من تاريخ', 'From date')}
                 />
               </label>
-              <label className="inline-flex items-center gap-1 h-8 px-2 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md shrink-0">
-                <span className="text-[10.5px] font-bold text-slate-500">{t('إلى:', 'To:')}</span>
+              <label className="inline-flex items-center gap-0.5 h-7 px-1.5 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md shrink-0">
+                <span className="text-[10px] font-bold text-slate-500">{t('إلى:', 'To:')}</span>
                 <input
                   type="date"
                   aria-label={t('إلى تاريخ', 'To date')}
                   value={dateTo}
                   onChange={(e) => setDateTo(e.target.value)}
-                  className="bg-transparent text-xs font-mono font-semibold text-slate-800 dark:text-[#EEF4FC] outline-hidden"
+                  className="bg-transparent text-[11px] font-mono font-semibold text-slate-800 dark:text-[#EEF4FC] outline-hidden w-[98px]"
                   title={t('إلى تاريخ', 'To date')}
                 />
               </label>
@@ -1079,9 +1118,9 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
               sortValue: (q) => q.invoiceNumber,
               exportValue: (q) => q.invoiceNumber,
               render: (q) => (
-                <div className="font-mono font-bold text-blue-900">
-                  <div>{q.invoiceNumber}</div>
-                  <div className="text-[10px] font-sans font-normal text-slate-500">{t('بواسطة:', 'By:')} {q.createdBy}</div>
+                <div className="inline-flex items-center gap-1.5 font-mono font-bold text-blue-900 whitespace-nowrap">
+                  <span>{q.invoiceNumber}</span>
+                  <span className="text-[10px] font-sans font-normal text-slate-500">· {q.createdBy}</span>
                 </div>
               ),
             },
@@ -1645,7 +1684,15 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSubmitEdit} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
+            <form
+              data-document-hotkey-scope="true"
+              onSubmit={handleSubmitEdit}
+              onKeyDown={(e) => {
+                handleDocumentKeyDown(e);
+                handleFormEnterAdvance(e);
+              }}
+              className="space-y-2 text-xs"
+            >
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-bold text-slate-700 mb-0.5">{t('تاريخ الفاتورة:', 'Invoice Date:')}</label>
@@ -1717,9 +1764,51 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                     if (editItems.length <= 1) return;
                     setEditItems((prev) => prev.filter((_, i) => i !== idx));
                   }}
+                  onFocusedRowChange={(_row, idx) => {
+                    if (typeof idx === 'number' && idx >= 0) {
+                      setEditFocusedRowIndex(idx);
+                    }
+                  }}
                   onNotify={(msg) => setActionMessage({ type: 'success', text: msg })}
                   maxHeightClass="max-h-60"
                 />
+                {editModalInvoice.customerId && editItems[editFocusedRowIndex] && (() => {
+                  const focusedRow = editItems[editFocusedRowIndex];
+                  const focusedProd = products.find((p) => p.id === focusedRow.productId) || null;
+                  const activeMap =
+                    editPriceHistoryState.customerId === editModalInvoice.customerId
+                      ? editPriceHistoryState.map
+                      : {};
+                  const entries = formatCustomerPriceHistoryForDisplay({
+                    entries: focusedProd ? (activeMap[focusedProd.id] || []) : [],
+                    product: focusedProd,
+                    selectedUnitName: focusedRow.unit,
+                  });
+                  return (
+                    <div className="mt-1.5">
+                      <CustomerLastPricesBar
+                        entries={entries}
+                        currencyLabel={currencyLabel}
+                        loading={isLoadingEditPriceHistory && editPriceHistoryState.customerId !== editModalInvoice.customerId}
+                        allowSelect
+                        onSelectPrice={(unitPrice) => {
+                          setEditItems((prev) =>
+                            prev.map((it, idx) =>
+                              idx === editFocusedRowIndex
+                                ? {
+                                    ...it,
+                                    unitPrice,
+                                    total: computeLineTotal(it.quantity, unitPrice, it.discount || 0),
+                                  }
+                                : it
+                            )
+                          );
+                        }}
+                        compact
+                      />
+                    </div>
+                  );
+                })()}
               </div>
 
               <div>
@@ -1776,6 +1865,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                 </button>
                 <button
                   type="submit"
+                  data-doc-save-btn="true"
                   disabled={isSubmittingEdit}
                   className="px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
                 >
@@ -1851,11 +1941,26 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSubmitQuote} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
+            <form
+              data-document-hotkey-scope="true"
+              onSubmit={handleSubmitQuote}
+              onKeyDown={(e) => {
+                handleDocumentKeyDown(e, {
+                  onFocusProductSearch: () => quoteProductSearchRef.current?.focus(),
+                  onFocusPartySelect: () => {
+                    const btn = e.currentTarget.querySelector<HTMLElement>('[data-doc-party-select="true"]');
+                    btn?.focus();
+                  },
+                });
+                handleFormEnterAdvance(e);
+              }}
+              className="space-y-2 text-xs"
+            >
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
                   <SearchableFilterSelect
                     id="quote-modal-customer"
+                    isDocPartySelect
                     label={t('العميل', 'Customer')}
                     value={quoteCustomerId}
                     onChange={setQuoteCustomerId}
@@ -2074,6 +2179,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   </button>
                   <button
                     type="submit"
+                    data-doc-save-btn="true"
                     disabled={isSubmittingQuote || quoteItems.length === 0}
                     className="px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
                   >

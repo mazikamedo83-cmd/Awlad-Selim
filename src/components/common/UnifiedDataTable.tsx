@@ -302,21 +302,21 @@ export function UnifiedDataTable<T>({
           </div>
 
           {(searchable || toolbarFilters) && (
-            <div className="awlad-filter-row pb-0.5" data-testid="unified-filter-row">
+            <div className="awlad-filter-row" data-testid="unified-filter-row">
               {searchable && (
-                <div className="relative flex-1 min-w-[165px] shrink-0">
+                <div className="relative flex-[1.2] min-w-[110px]">
                   <Search className="w-3.5 h-3.5 text-slate-500 dark:text-[#8CA3C7] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={effectiveSearch}
                     onChange={(e) => handleSearch(e.target.value)}
                     placeholder={resolvedSearchPlaceholder}
-                    className="w-full h-8 ps-7 pe-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-500 dark:placeholder:text-[#8CA3C7] focus:outline-none focus:ring-1 focus:ring-[var(--awlad-royal-700)] focus:border-[var(--awlad-royal-700)] dark:focus:border-[#3B82F6] dark:focus:ring-[#3B82F6]/30"
+                    className="w-full h-7 ps-7 pe-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-[11.5px] text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-500 dark:placeholder:text-[#8CA3C7] focus:outline-none focus:ring-1 focus:ring-[var(--awlad-royal-700)] focus:border-[var(--awlad-royal-700)] dark:focus:border-[#3B82F6] dark:focus:ring-[#3B82F6]/30"
                   />
                 </div>
               )}
               {toolbarFilters && (
-                <div className="flex flex-nowrap items-center gap-1.5 shrink-0 [&>*]:shrink-0">
+                <div className="flex flex-wrap md:flex-nowrap items-center gap-1 flex-[2.5] min-w-0 [&>*]:min-w-0">
                   {toolbarFilters}
                 </div>
               )}
@@ -327,8 +327,8 @@ export function UnifiedDataTable<T>({
         </div>
       )}
 
-      <div className={`overflow-x-auto overflow-y-auto ${maxHeightClassName}`}>
-        <table className="w-full text-xs text-start border-collapse awlad-tabular">
+      <div className={`overflow-y-auto overflow-x-auto ${maxHeightClassName}`}>
+        <table className="w-full text-[11.5px] text-start border-collapse awlad-tabular awlad-single-row-table">
           <thead className="bg-[var(--awlad-navy-900)] dark:bg-[#172E56] text-white dark:text-[#F3F7FC] sticky top-0 z-10">
             <tr>
               {selectable && (
@@ -432,7 +432,7 @@ export function UnifiedDataTable<T>({
                       return (
                         <td
                           key={col.key}
-                          className={`${padCell} ${alignCls} text-slate-800 dark:text-[#DCE6F5] align-middle ${col.cellClassName || ''}`}
+                          className={`${padCell} whitespace-nowrap ${alignCls} text-slate-800 dark:text-[#DCE6F5] align-middle ${col.cellClassName || ''}`}
                         >
                           {col.render(row, absIdx)}
                         </td>

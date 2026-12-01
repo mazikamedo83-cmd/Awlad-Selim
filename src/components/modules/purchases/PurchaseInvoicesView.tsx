@@ -25,7 +25,7 @@ import { QuantityInput } from '../../common/QuantityInput';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { computeLineTotal, roundCurrency } from '../../../utils/quantity';
 import { compressImageFileToDataUrl } from '../../../utils/image';
-import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
+import { handleDocumentKeyDown, handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber, translateSystemEntityName } from '../../../i18n/translator';
 
@@ -1144,8 +1144,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
         pdfTitle={t('سجل فواتير المشتريات', 'Purchase Invoices Log')}
         emptyTitle={t('لا توجد فواتير مشتريات مسجلة', 'No purchase invoices recorded')}
         toolbarFilters={
-          <div className="flex flex-nowrap items-center gap-1.5 text-xs shrink-0">
-            <div className="w-[165px] shrink-0">
+          <div className="flex flex-wrap md:flex-nowrap items-center gap-1 text-xs flex-1 min-w-0">
+            <div className="flex-1 min-w-[110px]">
               <SearchableFilterSelect
                 id="purchase-filter-supplier"
                 inlinePrefix={t('المورد', 'Supplier')}
@@ -1161,10 +1161,10 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 allOptionValue="all"
                 searchPlaceholder={t('ابحث باسم المورد أو الهاتف...', 'Search supplier name or phone...')}
                 allowClear
-                buttonClassName="rounded-md h-8 min-h-[32px]"
+                buttonClassName="rounded-md h-7 text-[11px]"
               />
             </div>
-            <div className="w-[165px] shrink-0">
+            <div className="flex-1 min-w-[110px]">
               <SearchableFilterSelect
                 id="purchase-filter-status"
                 inlinePrefix={t('الحالة', 'Status')}
@@ -1179,7 +1179,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 allOptionLabel={t('الكل', 'All')}
                 allOptionValue="all"
                 allowClear
-                buttonClassName="rounded-md h-8 min-h-[32px]"
+                buttonClassName="rounded-md h-7 text-[11px]"
               />
             </div>
           </div>
@@ -1208,12 +1208,12 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
             sortValue: (inv) => inv.supplierName || '',
             exportValue: (inv) => inv.supplierName || '-',
             render: (inv) => (
-              <div>
-                <div className="font-bold text-slate-800">{inv.supplierName ? translateSystemEntityName(inv.supplierName) : '-'}</div>
+              <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="font-bold text-slate-800 dark:text-[#EEF4FC]">{inv.supplierName ? translateSystemEntityName(inv.supplierName) : '-'}</span>
                 {(inv.representativeName || inv.sentBy) && (
-                  <div className="text-[10px] text-[#003589] font-bold mt-0.5">
-                    {t('المندوب / المرسل:', 'Rep / Sender:')} {inv.representativeName || inv.sentBy}
-                  </div>
+                  <span className="text-[10px] text-[#003589] dark:text-[#85B8FF] font-bold">
+                    · {inv.representativeName || inv.sentBy}
+                  </span>
                 )}
               </div>
             ),
@@ -1338,7 +1338,24 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
         title={t('إنشاء فاتورة مشتريات وتوريد جديدة', 'Create New Purchase & Supply Invoice')}
         maxWidth="4xl"
       >
-        <div className="space-y-2.5 text-xs">
+        <div
+          data-document-hotkey-scope="true"
+          onKeyDown={(e) =>
+            handleDocumentKeyDown(e, {
+              onSave: () => {
+                if (!isSubmitting && items.length > 0) {
+                  handleSubmitPurchase(false, false);
+                }
+              },
+              onFocusProductSearch: () => productSearchRef.current?.focus(),
+              onFocusPartySelect: () => {
+                const btn = e.currentTarget.querySelector<HTMLElement>('[data-doc-party-select="true"]');
+                btn?.focus();
+              },
+            })
+          }
+          className="space-y-2.5 text-xs"
+        >
           {error && (
             <div className="p-2 bg-red-50 border border-red-200 text-red-700 rounded-md font-bold flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1351,6 +1368,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
             <div>
               <SearchableFilterSelect
                 id="purchase-modal-supplier"
+                isDocPartySelect
                 label={t('المورد', 'Supplier')}
                 value={selectedSupplierId}
                 onChange={setSelectedSupplierId}
@@ -1852,6 +1870,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       minSearchChars={1}
                       placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
                       onSelect={(p) => handleProductPick(p.id)}
+                      onAfterSelect={() => window.setTimeout(() => qtyInputRef.current?.focus(), 20)}
                     />
                   </div>
                   <div className="sm:col-span-2">
@@ -1860,6 +1879,14 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       disabled={!selectedPurchaseProduct}
                       value={itemUnitName}
                       onChange={(e) => handlePurchaseUnitSelect(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          qtyInputRef.current?.focus();
+                          qtyInputRef.current?.select();
+                        }
+                      }}
                       className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 text-xs font-bold disabled:bg-slate-100"
                     >
                       {purchaseUnitOptions.length === 0 ? (
@@ -2229,6 +2256,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
             </button>
             <button
               type="button"
+              data-doc-save-btn="true"
               disabled={isSubmitting || items.length === 0}
               onClick={() => handleSubmitPurchase(false, false)}
               className="h-8 flex items-center gap-1.5 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
@@ -2661,7 +2689,17 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSubmitEdit} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
+            <form
+              data-document-hotkey-scope="true"
+              onSubmit={handleSubmitEdit}
+              onKeyDown={(e) => {
+                handleDocumentKeyDown(e, {
+                  onFocusProductSearch: () => editProductSearchRef.current?.focus(),
+                });
+                handleFormEnterAdvance(e);
+              }}
+              className="space-y-2 text-xs"
+            >
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-50 p-2 rounded-lg border border-slate-200">
                 <div>
                   <label className="block font-bold text-slate-700 mb-0.5">{t('المورد:', 'Supplier:')}</label>

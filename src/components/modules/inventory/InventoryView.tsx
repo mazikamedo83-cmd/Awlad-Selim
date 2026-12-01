@@ -1095,8 +1095,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           pdfTitle={t('سجل حركات المخازن التفصيلي', 'Detailed Stock Movements Log')}
           emptyTitle={t('لا توجد حركات مخزنية مطابقة للبحث', 'No matching stock movements found')}
           toolbarFilters={
-            <div className="flex flex-nowrap items-center gap-1.5 text-xs shrink-0">
-              <div className="w-[155px] shrink-0">
+            <div className="awlad-filter-row w-full text-xs">
+              <div className="flex-1 min-w-0">
                 <SearchableFilterSelect
                   id="inv-mov-type"
                   inlinePrefix={t('الحركة', 'Type')}
@@ -1109,10 +1109,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                   allOptionLabel={t('الكل', 'All')}
                   allOptionValue="all"
                   allowClear
-                  buttonClassName="rounded-md h-8 min-h-[32px]"
+                  buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
                 />
               </div>
-              <div className="w-[155px] shrink-0">
+              <div className="flex-1 min-w-0">
                 <SearchableFilterSelect
                   id="inv-mov-wh"
                   inlinePrefix={t('المستودع', 'Warehouse')}
@@ -1126,7 +1126,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                   allOptionLabel={t('الكل', 'All')}
                   allOptionValue="all"
                   allowClear
-                  buttonClassName="rounded-md h-8 min-h-[32px]"
+                  buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
                 />
               </div>
             </div>
@@ -1162,12 +1162,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               header: t('المستودع', 'Warehouse'),
               exportValue: (m) => m.targetWarehouseName ? `${t(m.warehouseName)} ${isRtl ? '←' : '→'} ${t(m.targetWarehouseName)}` : t(m.warehouseName),
               render: (m) => (
-                <div>
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
                   <span>{t(m.warehouseName)}</span>
                   {m.targetWarehouseName && (
-                    <span className="text-[10px] text-[#003589] font-bold block">{isRtl ? '←' : '→'} {t(m.targetWarehouseName)}</span>
+                    <span className="text-[10px] text-[#003589] font-bold">{isRtl ? '←' : '→'} {t(m.targetWarehouseName)}</span>
                   )}
-                </div>
+                </span>
               ),
             },
             {
@@ -2208,8 +2208,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         emptyTitle={t('لا توجد أصناف غذائية مطابقة للبحث أو لم تتم إضافة أصناف بعد', 'No matching food products found or none added yet')}
         rowClassName={(prod) => prod.status !== 'active' ? 'opacity-65 bg-slate-50 dark:bg-[#101E38]' : ''}
         toolbarFilters={
-          <div className="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
-            <div className="w-[270px] shrink-0">
+          <div className="awlad-filter-row w-full text-xs">
+            <div className="flex-[1.8] min-w-0">
               <LinkedGroupCategoryFilter
                 productGroups={productGroups}
                 categories={categoryList}
@@ -2217,9 +2217,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 selectedCategoryId={categoryFilter}
                 onGroupChange={setGroupFilter}
                 onCategoryChange={setCategoryFilter}
+                compact
               />
             </div>
-            <div className="w-[130px] shrink-0">
+            <div className="flex-1 min-w-0">
               <SearchableFilterSelect
                 id="inv-prod-class1"
                 inlinePrefix={t('تصنيف 1', 'Class 1')}
@@ -2229,10 +2230,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 allOptionLabel={t('الكل', 'All')}
                 allOptionValue="all"
                 allowClear
-                buttonClassName="rounded-md h-8 min-h-[32px]"
+                buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
               />
             </div>
-            <div className="w-[130px] shrink-0">
+            <div className="flex-1 min-w-0">
               <SearchableFilterSelect
                 id="inv-prod-class2"
                 inlinePrefix={t('تصنيف 2', 'Class 2')}
@@ -2242,10 +2243,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 allOptionLabel={t('الكل', 'All')}
                 allOptionValue="all"
                 allowClear
-                buttonClassName="rounded-md h-8 min-h-[32px]"
+                buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
               />
             </div>
-            <div className="w-[150px] shrink-0">
+            <div className="flex-1 min-w-0">
               <SearchableFilterSelect
                 id="inv-prod-wh"
                 inlinePrefix={t('المستودع', 'Warehouse')}
@@ -2259,14 +2260,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 allOptionLabel={t('الكل', 'All')}
                 allOptionValue="all"
                 allowClear
-                buttonClassName="rounded-md h-8 min-h-[32px]"
+                buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
               />
             </div>
             <select
               aria-label={t('تصفية حسب حالة المخزون', 'Filter by stock status')}
               value={stockHealthFilter}
               onChange={(e) => setStockHealthFilter(e.target.value as any)}
-              className="h-8 shrink-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
+              className="h-7 flex-1 min-w-0 max-w-[140px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
             >
               <option value="all">{t('كل حالات المخزون', 'All Stock Statuses')}</option>
               <option value="low">{t('نقص مخزون (حد أدنى)', 'Low Stock (Min Level)')}</option>
@@ -2285,7 +2286,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             render: (prod) => {
               const imgSrc = resolveProductMediaUrl(prod, cachedProductMedia);
               return (
-                <div className="flex items-center gap-2.5 font-mono">
+                <div className="inline-flex items-center gap-2 font-mono whitespace-nowrap">
                   {imgSrc ? (
                     <button
                       type="button"
@@ -2293,20 +2294,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                         e.stopPropagation();
                         setLightboxImage({ src: imgSrc, title: prod.name });
                       }}
-                      className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 cursor-pointer hover:ring-2 hover:ring-[#003589]/40"
+                      className="w-7 h-7 rounded-md bg-slate-100 border border-slate-200 overflow-hidden shrink-0 cursor-pointer hover:ring-2 hover:ring-[#003589]/40"
                       title={t('معاينة الصورة', 'Preview Image')}
                     >
                       <img src={imgSrc} alt={prod.name} className="w-full h-full object-cover" loading="lazy" />
                     </button>
                   ) : (
-                    <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
-                      <Package className="w-4 h-4" />
+                    <div className="w-7 h-7 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                      <Package className="w-3.5 h-3.5" />
                     </div>
                   )}
-                  <div>
-                    <div className="font-bold text-blue-950">{prod.code}</div>
-                    <div className="text-[10px] text-slate-400">{prod.barcode || '-'}</div>
-                  </div>
+                  <span className="font-bold text-blue-950">{prod.code}</span>
+                  {prod.barcode && <span className="text-[10px] text-slate-400">· {prod.barcode}</span>}
                 </div>
               );
             },
@@ -2318,15 +2317,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             sortValue: (prod) => prod.name,
             exportValue: (prod) => prod.name,
             render: (prod) => (
-              <div>
-                <span className="font-bold text-slate-900 block text-xs">
-                  {prod.name}
-                  {prod.status !== 'active' && (
-                    <span className="ms-1.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px]">{t('موقوف', 'Suspended')}</span>
-                  )}
-                </span>
-                <span className="text-[10px] text-slate-500">{t('الوحدة:', 'Unit:')} {t(prod.baseUnit)}</span>
-              </div>
+              <span className="font-bold text-slate-900 text-xs inline-flex items-center gap-1 whitespace-nowrap">
+                <span>{prod.name}</span>
+                {prod.status !== 'active' && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px]">{t('موقوف', 'Suspended')}</span>
+                )}
+              </span>
             ),
           },
           {

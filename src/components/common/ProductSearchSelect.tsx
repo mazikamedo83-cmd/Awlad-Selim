@@ -340,6 +340,7 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
         <input
           ref={inputElRef as React.RefObject<HTMLInputElement>}
           id={inputId}
+          data-doc-product-search="true"
           type="text"
           disabled={disabled}
           value={query}
@@ -391,6 +392,7 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
         ReactDOM.createPortal(
           <div
             ref={listRef}
+            data-escape-layer="true"
             dir={dir}
             style={{
               position: 'fixed',

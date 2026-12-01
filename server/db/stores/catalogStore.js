@@ -3418,44 +3418,141 @@ export async function deleteImportedProductsBatch({ batchId = null, deleteAllImp
 
 let pgSupportsWindowFunctions = null;
 
-export async function getCustomerProductPriceHistory(customerId, productId = null) {
-  const customer = await getCustomerById(customerId);
-  if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
+const round3Qty = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
 
+function computeCustomerProductPriceHistoryFromRows({
+  customer,
+  productId = null,
+  confirmedItemsRows = [],
+  salesReturnItemsRows = [],
+  knownInvoiceNumbers = new Set(),
+}) {
   const historyMap = {};
-  const seenPriceKeysByProd = new Map();
+  const seenOpKeysByProd = new Map();
   const cleanProdId = productId ? String(productId).trim() : null;
 
-  const pushDistinctCustomerEntry = (prodId, entry) => {
+  // Map returned base quantity per (originalInvoiceId, productId)
+  const returnedBaseBudget = new Map();
+  for (const r of salesReturnItemsRows || []) {
+    const origInvId = String(r.original_invoice_id || r.originalInvoiceId || '').trim();
+    const pid = String(r.product_id || r.productId || '').trim();
+    if (!origInvId || !pid) continue;
+    if (cleanProdId && pid !== cleanProdId) continue;
+    const retFactor = Math.max(0.0001, Number(r.unit_factor ?? r.unitFactor ?? 1) || 1);
+    const retBase = round3Qty(Number(r.quantity || 0) * retFactor);
+    if (retBase <= 0) continue;
+    const k = `${origInvId}::${pid}`;
+    returnedBaseBudget.set(k, round3Qty((returnedBaseBudget.get(k) || 0) + retBase));
+  }
+
+  const pushActualSaleEntry = (prodId, entry) => {
     const priceNum = round2(Number(entry.price || 0));
+    if (priceNum <= 0) return;
     const priceKey = priceNum.toFixed(2);
-    let seen = seenPriceKeysByProd.get(prodId);
+    const opKey = entry.invoiceId
+      ? `${entry.invoiceId}::${priceKey}`
+      : `legacy::${String(entry.invoiceNumber || '').trim()}::${String(entry.date || '').trim()}::${priceKey}`;
+    let seen = seenOpKeysByProd.get(prodId);
     if (!seen) {
       seen = new Set();
-      seenPriceKeysByProd.set(prodId, seen);
+      seenOpKeysByProd.set(prodId, seen);
     }
-    if (seen.has(priceKey)) return;
+    if (seen.has(opKey)) return;
     const list = historyMap[prodId] || [];
     if (list.length >= 3) return;
-    seen.add(priceKey);
+    seen.add(opKey);
     list.unshift(entry);
     historyMap[prodId] = list;
   };
 
-  if (await isPgMode()) {
-    const pool = getPool();
-    let res;
-    if (cleanProdId) {
-      res = await pool.query(
+  for (const row of confirmedItemsRows || []) {
+    const prodId = String(row.product_id || row.productId || '').trim();
+    if (!prodId) continue;
+    if (cleanProdId && prodId !== cleanProdId) continue;
+    const invId = String(row.id || row.invoiceId || '').trim();
+    const factor = Math.max(0.0001, Number(row.unit_factor ?? row.unitFactor ?? 1) || 1);
+    const rawQty = Number(row.quantity || 0);
+    const soldBase = round3Qty(rawQty * factor);
+    const budgetKey = `${invId}::${prodId}`;
+    const budget = Number(returnedBaseBudget.get(budgetKey) || 0);
+    const usedRet = Math.min(soldBase, Math.max(0, budget));
+    if (usedRet > 0) {
+      returnedBaseBudget.set(budgetKey, round3Qty(budget - usedRet));
+    }
+    const netBase = round3Qty(soldBase - usedRet);
+    // Exclude 100%-returned invoice lines from active price history
+    if (netBase <= 0.0001) continue;
+    const netQty = usedRet > 0 ? round3Qty(netBase / factor) : rawQty;
+
+    const rawDate = row.date;
+    const dateStr = rawDate instanceof Date ? rawDate.toISOString().split('T')[0] : String(rawDate || '').split('T')[0];
+
+    pushActualSaleEntry(prodId, {
+      invoiceId: invId,
+      price: Number(row.unit_price ?? row.unitPrice ?? 0),
+      quantity: netQty,
+      date: dateStr,
+      invoiceNumber: row.invoice_number ?? row.invoiceNumber ?? '',
+      unit: row.unit || '',
+      unitFactor: Number(row.unit_factor ?? row.unitFactor ?? 1) || 1,
+    });
+  }
+
+  // Fallback ONLY for legacy entries stored on customer.priceHistory that do NOT map to any DB invoice
+  const rawLegacy = customer?.priceHistory || customer?.price_history || {};
+  for (const [prodId, entries] of Object.entries(rawLegacy)) {
+    if (cleanProdId && prodId !== cleanProdId) continue;
+    if (!Array.isArray(entries) || entries.length === 0) continue;
+    const existingList = historyMap[prodId] || [];
+    if (existingList.length >= 3) continue;
+    const validLegacy = entries.filter((entry) => {
+      if (typeof entry === 'object' && entry !== null && entry.invoiceNumber) {
+        return !knownInvoiceNumbers.has(String(entry.invoiceNumber).trim());
+      }
+      return existingList.length === 0;
+    });
+    if (validLegacy.length === 0) continue;
+    for (let i = validLegacy.length - 1; i >= 0; i--) {
+      const entry = validLegacy[i];
+      const normalized =
+        typeof entry === 'object' && entry !== null
+          ? {
+              price: Number(entry.price || 0),
+              quantity: entry.quantity !== undefined ? Number(entry.quantity || 0) : 0,
+              date: String(entry.date || ''),
+              invoiceNumber: String(entry.invoiceNumber || 'مسجل مسبقاً'),
+              unit: String(entry.unit || ''),
+              unitFactor: entry.unitFactor !== undefined ? Number(entry.unitFactor || 1) : 1,
+            }
+          : {
+              price: Number(entry || 0),
+              quantity: 0,
+              date: String(customer?.createdAt || customer?.created_at || '').split('T')[0],
+              invoiceNumber: 'سجل تاريخي',
+              unit: '',
+              unitFactor: 1,
+            };
+      pushActualSaleEntry(prodId, normalized);
+    }
+  }
+
+  return historyMap;
+}
+
+export async function getCustomerProductPriceHistoryPgQuery(dbClientOrPool, customerRow, productId = null) {
+  const customerId = customerRow.id;
+  const cleanProdId = productId ? String(productId).trim() : null;
+
+  const itemsRes = cleanProdId
+    ? await dbClientOrPool.query(
         `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
          FROM invoices i
          JOIN invoice_items it ON it.invoice_id = i.id
          WHERE i.customer_id = $1 AND i.type = 'sales' AND i.status = 'confirmed' AND it.product_id = $2
          ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
         [customerId, cleanProdId]
-      );
-    } else {
-      res = await pool.query(
+      )
+    : await dbClientOrPool.query(
         `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
          FROM invoices i
          JOIN invoice_items it ON it.invoice_id = i.id
@@ -3463,102 +3560,123 @@ export async function getCustomerProductPriceHistory(customerId, productId = nul
          ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
         [customerId]
       );
-    }
-    for (const row of res.rows) {
-      pushDistinctCustomerEntry(row.product_id, {
-        invoiceId: row.id,
-        price: Number(row.unit_price || 0),
-        quantity: Number(row.quantity || 0),
-        date: row.date instanceof Date ? row.date.toISOString().split('T')[0] : String(row.date || '').split('T')[0],
-        invoiceNumber: row.invoice_number,
-        unit: row.unit || '',
-        unitFactor: Number(row.unit_factor || 1),
+
+  const retRes = await dbClientOrPool.query(
+    `SELECT r.original_invoice_id, iri.product_id, iri.unit_factor, iri.quantity
+     FROM invoice_returns r
+     JOIN invoice_return_items iri ON iri.return_id = r.id
+     WHERE r.type = 'sales_return' AND r.party_id = $1`,
+    [customerId]
+  );
+
+  const knownRes = await dbClientOrPool.query(
+    `SELECT invoice_number FROM invoices WHERE customer_id = $1`,
+    [customerId]
+  );
+  const knownInvoiceNumbers = new Set(
+    knownRes.rows.map((r) => String(r.invoice_number || '').trim()).filter(Boolean)
+  );
+
+  return computeCustomerProductPriceHistoryFromRows({
+    customer: customerRow,
+    productId: cleanProdId,
+    confirmedItemsRows: itemsRes.rows,
+    salesReturnItemsRows: retRes.rows,
+    knownInvoiceNumbers,
+  });
+}
+
+export function getCustomerProductPriceHistoryJsonDb(db, customerObj, productId = null) {
+  const customerId = customerObj.id;
+  const cleanProdId = productId ? String(productId).trim() : null;
+  const custInvoices = (db.invoices || [])
+    .filter((i) => i.customerId === customerId && i.type === 'sales' && i.status === 'confirmed')
+    .sort(
+      (a, b) =>
+        String(b.date || '').localeCompare(String(a.date || '')) ||
+        String(b.createdAt || '').localeCompare(String(a.createdAt || '')) ||
+        String(b.id || '').localeCompare(String(a.id || ''))
+    );
+
+  const confirmedItemsRows = [];
+  for (const inv of custInvoices) {
+    for (const it of inv.items || []) {
+      if (cleanProdId && it.productId !== cleanProdId) continue;
+      confirmedItemsRows.push({
+        id: inv.id,
+        invoice_number: inv.invoiceNumber || '',
+        date: inv.date || '',
+        product_id: it.productId,
+        unit: it.unit || '',
+        unit_factor: Number(it.unitFactor || 1),
+        quantity: Number(it.quantity || 0),
+        unit_price: Number(it.unitPrice || 0),
       });
-    }
-  } else {
-    const db = readJsonDatabase();
-    const custInvoices = (db.invoices || [])
-      .filter((i) => i.customerId === customerId && i.type === 'sales' && i.status === 'confirmed')
-      .sort(
-        (a, b) =>
-          String(b.date || '').localeCompare(String(a.date || '')) ||
-          String(b.createdAt || '').localeCompare(String(a.createdAt || '')) ||
-          String(b.id || '').localeCompare(String(a.id || ''))
-      );
-    for (const inv of custInvoices) {
-      for (const it of inv.items || []) {
-        if (cleanProdId && it.productId !== cleanProdId) continue;
-        pushDistinctCustomerEntry(it.productId, {
-          invoiceId: inv.id,
-          price: Number(it.unitPrice || 0),
-          quantity: Number(it.quantity || 0),
-          date: inv.date || '',
-          invoiceNumber: inv.invoiceNumber || '',
-          unit: it.unit || '',
-          unitFactor: Number(it.unitFactor || 1),
-        });
-      }
     }
   }
 
-  // Fallback for legacy numeric entries stored directly on customer.priceHistory with no matching invoice item yet
-  const rawLegacy = customer.priceHistory || {};
-  const legacyEntries = Object.entries(rawLegacy);
-  let nonConfirmedInvoiceNumbers = new Set();
-  if (legacyEntries.length > 0) {
-    if (await isPgMode()) {
-      const ncRes = await getPool().query(
-        `SELECT invoice_number FROM invoices WHERE customer_id = $1 AND (type <> 'sales' OR status <> 'confirmed')`,
-        [customerId]
-      );
-      nonConfirmedInvoiceNumbers = new Set(ncRes.rows.map((r) => String(r.invoice_number || '').trim()).filter(Boolean));
-    } else {
-      const db = readJsonDatabase();
-      nonConfirmedInvoiceNumbers = new Set(
-        (db.invoices || [])
-          .filter((i) => i.customerId === customerId && (i.type !== 'sales' || i.status !== 'confirmed'))
-          .map((i) => String(i.invoiceNumber || '').trim())
-          .filter(Boolean)
-      );
-    }
-  }
-  for (const [prodId, entries] of legacyEntries) {
-    if (cleanProdId && prodId !== cleanProdId) continue;
-    if (!historyMap[prodId] && Array.isArray(entries) && entries.length > 0) {
-      const validLegacy = entries.filter((entry) => {
-        if (typeof entry === 'object' && entry !== null && entry.invoiceNumber) {
-          return !nonConfirmedInvoiceNumbers.has(String(entry.invoiceNumber).trim());
-        }
-        return true;
+  const salesReturnItemsRows = [];
+  for (const r of db.invoiceReturns || []) {
+    if (r.type !== 'sales_return' || r.partyId !== customerId) continue;
+    for (const it of r.items || []) {
+      if (cleanProdId && it.productId !== cleanProdId) continue;
+      salesReturnItemsRows.push({
+        original_invoice_id: r.originalInvoiceId,
+        product_id: it.productId,
+        unit_factor: Number(it.unitFactor || 1),
+        quantity: Number(it.quantity || 0),
       });
-      if (validLegacy.length === 0) continue;
-      // Walk newest-to-oldest to pick up to 3 distinct legacy prices
-      for (let i = validLegacy.length - 1; i >= 0; i--) {
-        const entry = validLegacy[i];
-        const normalized =
-          typeof entry === 'object' && entry !== null
-            ? {
-                price: Number(entry.price || 0),
-                quantity: entry.quantity !== undefined ? Number(entry.quantity || 0) : 0,
-                date: String(entry.date || ''),
-                invoiceNumber: String(entry.invoiceNumber || 'مسجل مسبقاً'),
-                unit: String(entry.unit || ''),
-                unitFactor: entry.unitFactor !== undefined ? Number(entry.unitFactor || 1) : 1,
-              }
-            : {
-                price: Number(entry || 0),
-                quantity: 0,
-                date: String(customer.createdAt || '').split('T')[0],
-                invoiceNumber: 'سجل تاريخي',
-                unit: '',
-                unitFactor: 1,
-              };
-        pushDistinctCustomerEntry(prodId, normalized);
-      }
     }
   }
 
-  return historyMap;
+  const knownInvoiceNumbers = new Set(
+    (db.invoices || [])
+      .filter((i) => i.customerId === customerId)
+      .map((i) => String(i.invoiceNumber || '').trim())
+      .filter(Boolean)
+  );
+
+  return computeCustomerProductPriceHistoryFromRows({
+    customer: customerObj,
+    productId: cleanProdId,
+    confirmedItemsRows,
+    salesReturnItemsRows,
+    knownInvoiceNumbers,
+  });
+}
+
+export async function syncCustomerPriceHistoryCachePgTx(client, customerId, now = nowIso()) {
+  if (!customerId) return null;
+  const cRes = await client.query(`SELECT * FROM customers WHERE id = $1 LIMIT 1`, [customerId]);
+  const custRow = cRes.rows[0];
+  if (!custRow) return null;
+  const nextHistory = await getCustomerProductPriceHistoryPgQuery(client, custRow, null);
+  await client.query(`UPDATE customers SET price_history = $1, updated_at = $2 WHERE id = $3`, [
+    JSON.stringify(nextHistory),
+    now,
+    customerId,
+  ]);
+  return nextHistory;
+}
+
+export function syncCustomerPriceHistoryCacheJsonTx(db, customerId) {
+  if (!customerId) return null;
+  const cust = (db.customers || []).find((c) => c.id === customerId);
+  if (!cust) return null;
+  const nextHistory = getCustomerProductPriceHistoryJsonDb(db, cust, null);
+  cust.priceHistory = nextHistory;
+  return nextHistory;
+}
+
+export async function getCustomerProductPriceHistory(customerId, productId = null) {
+  const customer = await getCustomerById(customerId);
+  if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
+
+  if (await isPgMode()) {
+    return getCustomerProductPriceHistoryPgQuery(getPool(), customer, productId);
+  }
+  const db = readJsonDatabase();
+  return getCustomerProductPriceHistoryJsonDb(db, customer, productId);
 }
 
 export async function getSupplierProductPriceHistory(supplierId, productId = null) {

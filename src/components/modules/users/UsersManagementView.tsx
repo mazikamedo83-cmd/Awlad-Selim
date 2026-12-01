@@ -759,12 +759,12 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
           defaultPageSize={25}
           emptyTitle={t('لا توجد حسابات مستخدمين', 'No user accounts found')}
           toolbarFilters={
-            <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+            <div className="awlad-filter-row w-full">
               <select
                 aria-label={t('تصفية حسب الدور', 'Filter by role')}
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
-                className="h-8 shrink-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-bold text-slate-800 dark:text-[#EEF4FC]"
+                className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
               >
                 <option value="all">{t('كل الأدوار', 'All Roles')} ({users.length})</option>
                 <option value="admin">{t('مالك / مدير عام', 'Owner / General Admin')}</option>
@@ -780,7 +780,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
                 aria-label={t('تصفية حسب الحالة', 'Filter by status')}
                 value={activeStatusFilter}
                 onChange={(e) => setActiveStatusFilter(e.target.value as any)}
-                className="h-8 shrink-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-bold text-slate-800 dark:text-[#EEF4FC]"
+                className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
               >
                 <option value="all">{t('كل الحالات', 'All Statuses')}</option>
                 <option value="active">{t('نشط فقط', 'Active Only')}</option>
@@ -796,12 +796,12 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
               sortValue: (u) => u.fullName,
               exportValue: (u) => `${u.fullName}${u.identityId ? ` (${u.identityId})` : ''}`,
               render: (u) => (
-                <div>
-                  <div className="font-bold text-slate-900">{u.fullName}</div>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="font-bold text-slate-900">{u.fullName}</span>
                   {u.identityId && (
-                    <div className="text-[10px] font-mono text-slate-500 mt-0.5">{t('هوية:', 'ID:')} {u.identityId}</div>
+                    <span className="text-[10px] font-mono text-slate-500">· {t('هوية:', 'ID:')} {u.identityId}</span>
                   )}
-                </div>
+                </span>
               ),
             },
             {

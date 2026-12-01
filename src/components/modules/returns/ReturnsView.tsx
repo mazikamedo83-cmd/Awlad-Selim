@@ -19,7 +19,7 @@ import {
 } from '../../common/LinkedGroupCategoryFilter';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber, translateSystemEntityName } from '../../../i18n/translator';
-import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
+import { handleDocumentKeyDown, handleFormEnterAdvance } from '../../../utils/keyboardForm';
 
 export interface ReturnsViewProps {
   initialTypeFilter?: 'all' | 'sales_return' | 'purchase_return';
@@ -740,9 +740,9 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 sortValue: (r) => r.requestNumber,
                 exportValue: (r) => r.requestNumber,
                 render: (r) => (
-                  <div>
-                    <span className="font-mono font-black text-amber-900 block">{r.requestNumber}</span>
-                    <span className="text-[10px] font-mono tabular-nums text-slate-500">{r.date}</span>
+                  <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <span className="font-mono font-black text-amber-900">{r.requestNumber}</span>
+                    <span className="text-[10px] font-mono tabular-nums text-slate-500">· {r.date}</span>
                   </div>
                 ),
               },
@@ -759,10 +759,10 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 sortValue: (r) => r.representativeName || r.requestedByName,
                 exportValue: (r) => r.representativeName || r.requestedByName,
                 render: (r) => (
-                  <div>
-                    <span className="font-bold text-slate-800 block">{r.representativeName || r.requestedByName}</span>
-                    <span className="text-[10px] text-slate-500">{t('بواسطة:', 'By:')} {r.requestedByName}</span>
-                  </div>
+                  <span className="font-bold text-slate-800 whitespace-nowrap">
+                    {r.representativeName || r.requestedByName}
+                    {r.representativeName && r.representativeName !== r.requestedByName ? ` (${r.requestedByName})` : ''}
+                  </span>
                 ),
               },
               {
@@ -771,27 +771,23 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 sortValue: (r) => r.customerName,
                 exportValue: (r) => `${translateSystemEntityName(r.customerName)} (${translateSystemEntityName(r.warehouseName)})`,
                 render: (r) => (
-                  <div>
-                    <span className="font-bold text-slate-800 block">{translateSystemEntityName(r.customerName)}</span>
-                    <span className="text-[10px] text-slate-500">{translateSystemEntityName(r.warehouseName)}</span>
-                  </div>
+                  <span className="whitespace-nowrap">
+                    <strong className="text-slate-800">{translateSystemEntityName(r.customerName)}</strong>
+                    <span className="text-[10.5px] text-slate-500 ms-1">· {translateSystemEntityName(r.warehouseName)}</span>
+                  </span>
                 ),
               },
               {
                 key: 'items',
                 header: t('الأصناف', 'Items'),
-                render: (r) => (
-                  <div>
-                    <div className="space-y-0.5">
-                      {(r.items || []).map((it, i) => (
-                        <div key={i} className="text-[11px] text-slate-700">
-                          <span className="font-bold">{it.productName}</span> ({it.quantity} {t(it.unit)} × {it.unitPrice})
-                        </div>
-                      ))}
-                    </div>
-                    <p className="text-[10px] text-slate-500 mt-1">{t('السبب:', 'Reason:')} {r.reason}</p>
-                  </div>
-                ),
+                render: (r) => {
+                  const summary = (r.items || []).map((it) => `${it.productName} (${it.quantity} ${t(it.unit)} × ${it.unitPrice})`).join(' | ');
+                  return (
+                    <span className="inline-block max-w-[260px] truncate text-[11px] text-slate-700" title={`${summary}${r.reason ? ` — ${r.reason}` : ''}`}>
+                      {summary}{r.reason ? ` — ${r.reason}` : ''}
+                    </span>
+                  );
+                },
               },
               {
                 key: 'grandTotal',
@@ -800,12 +796,12 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 sortValue: (r) => Number(r.grandTotal || 0),
                 exportValue: (r) => Number(r.grandTotal || 0),
                 render: (r) => (
-                  <div className="font-mono tabular-nums font-black text-slate-900 whitespace-nowrap">
-                    {formatLocaleNumber(Number(r.grandTotal || 0))} {t(settings.currency)}
-                    <span className="block text-[10px] text-slate-500 font-normal">
-                      {r.refundType === 'cash' ? t('طلب رد نقدي', 'Cash refund request') : t('طلب خصم من الرصيد', 'Balance deduction request')}
+                  <span className="inline-flex items-center gap-1 font-mono tabular-nums font-black text-slate-900 whitespace-nowrap">
+                    <span>{formatLocaleNumber(Number(r.grandTotal || 0))} {t(settings.currency)}</span>
+                    <span className="text-[10px] text-slate-500 font-normal">
+                      ({r.refundType === 'cash' ? t('نقدي', 'Cash') : t('خصم رصيد', 'Balance')})
                     </span>
-                  </div>
+                  </span>
                 ),
               },
               {
@@ -820,23 +816,23 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                       {t('قيد الانتظار', 'Pending')}
                     </span>
                   ) : r.status === 'approved' ? (
-                    <div className="space-y-0.5">
-                      <span className="px-2 py-0.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-900 font-bold text-[10px] inline-block">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-900 font-bold text-[10px]">
                         {t('معتمد', 'Approved')}
                       </span>
                       {r.approvedReturnNumber && (
-                        <span className="block font-mono text-[10px] text-emerald-800">{r.approvedReturnNumber}</span>
+                        <span className="font-mono text-[10px] text-emerald-800">{r.approvedReturnNumber}</span>
                       )}
-                    </div>
+                    </span>
                   ) : (
-                    <div className="space-y-0.5">
-                      <span className="px-2 py-0.5 rounded border border-red-200 bg-red-50 text-red-900 font-bold text-[10px] inline-block">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap" title={r.rejectionReason || ''}>
+                      <span className="px-2 py-0.5 rounded border border-red-200 bg-red-50 text-red-900 font-bold text-[10px]">
                         {t('مرفوض', 'Rejected')}
                       </span>
                       {r.rejectionReason && (
-                        <span className="block text-[10px] text-red-700 max-w-[160px]">{r.rejectionReason}</span>
+                        <span className="text-[10px] text-red-700 max-w-[130px] truncate">{r.rejectionReason}</span>
                       )}
-                    </div>
+                    </span>
                   ),
               },
               {
@@ -953,9 +949,9 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 sortValue: (r) => r.requestNumber,
                 exportValue: (r) => r.requestNumber,
                 render: (r) => (
-                  <div>
-                    <span className="font-mono font-black text-[#011E58] block">{r.requestNumber}</span>
-                    <span className="text-[10px] font-mono tabular-nums text-slate-500">{r.date}</span>
+                  <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <span className="font-mono font-black text-[#011E58]">{r.requestNumber}</span>
+                    <span className="text-[10px] font-mono tabular-nums text-slate-500">· {r.date}</span>
                   </div>
                 ),
               },
@@ -972,10 +968,10 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 sortValue: (r) => r.representativeName || r.requestedByName,
                 exportValue: (r) => r.representativeName || r.requestedByName,
                 render: (r) => (
-                  <div>
-                    <span className="font-bold text-slate-800 block">{r.representativeName || r.requestedByName}</span>
-                    <span className="text-[10px] text-slate-500">{t('بواسطة:', 'By:')} {r.requestedByName}</span>
-                  </div>
+                  <span className="font-bold text-slate-800 whitespace-nowrap">
+                    {r.representativeName || r.requestedByName}
+                    {r.representativeName && r.representativeName !== r.requestedByName ? ` (${r.requestedByName})` : ''}
+                  </span>
                 ),
               },
               {
@@ -984,27 +980,23 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 sortValue: (r) => r.supplierName,
                 exportValue: (r) => `${translateSystemEntityName(r.supplierName)} (${translateSystemEntityName(r.warehouseName)})`,
                 render: (r) => (
-                  <div>
-                    <span className="font-bold text-slate-800 block">{translateSystemEntityName(r.supplierName)}</span>
-                    <span className="text-[10px] text-slate-500">{translateSystemEntityName(r.warehouseName)}</span>
-                  </div>
+                  <span className="whitespace-nowrap">
+                    <strong className="text-slate-800">{translateSystemEntityName(r.supplierName)}</strong>
+                    <span className="text-[10.5px] text-slate-500 ms-1">· {translateSystemEntityName(r.warehouseName)}</span>
+                  </span>
                 ),
               },
               {
                 key: 'items',
                 header: t('الأصناف', 'Items'),
-                render: (r) => (
-                  <div>
-                    <div className="space-y-0.5">
-                      {(r.items || []).map((it, i) => (
-                        <div key={i} className="text-[11px] text-slate-700">
-                          <span className="font-bold">{it.productName}</span> ({it.quantity} {t(it.unit)} × {it.unitPrice})
-                        </div>
-                      ))}
-                    </div>
-                    <p className="text-[10px] text-slate-500 mt-1">{t('السبب:', 'Reason:')} {r.reason}</p>
-                  </div>
-                ),
+                render: (r) => {
+                  const summary = (r.items || []).map((it) => `${it.productName} (${it.quantity} ${t(it.unit)} × ${it.unitPrice})`).join(' | ');
+                  return (
+                    <span className="inline-block max-w-[260px] truncate text-[11px] text-slate-700" title={`${summary}${r.reason ? ` — ${r.reason}` : ''}`}>
+                      {summary}{r.reason ? ` — ${r.reason}` : ''}
+                    </span>
+                  );
+                },
               },
               {
                 key: 'grandTotal',
@@ -1013,12 +1005,12 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 sortValue: (r) => Number(r.grandTotal || 0),
                 exportValue: (r) => Number(r.grandTotal || 0),
                 render: (r) => (
-                  <div className="font-mono tabular-nums font-black text-slate-900 whitespace-nowrap">
-                    {formatLocaleNumber(Number(r.grandTotal || 0))} {t(settings.currency)}
-                    <span className="block text-[10px] text-slate-500 font-normal">
-                      {r.refundType === 'cash' ? t('مقترح: نقدي', 'Suggested: Cash') : t('مقترح: خصم رصيد', 'Suggested: Balance Ded.')}
+                  <span className="inline-flex items-center gap-1 font-mono tabular-nums font-black text-slate-900 whitespace-nowrap">
+                    <span>{formatLocaleNumber(Number(r.grandTotal || 0))} {t(settings.currency)}</span>
+                    <span className="text-[10px] text-slate-500 font-normal">
+                      ({r.refundType === 'cash' ? t('نقدي', 'Cash') : t('خصم رصيد', 'Balance')})
                     </span>
-                  </div>
+                  </span>
                 ),
               },
               {
@@ -1033,23 +1025,23 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                       {t('قيد الانتظار', 'Pending')}
                     </span>
                   ) : r.status === 'approved' ? (
-                    <div className="space-y-0.5">
-                      <span className="px-2 py-0.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-900 font-bold text-[10px] inline-block">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-900 font-bold text-[10px]">
                         {t('معتمد', 'Approved')}
                       </span>
                       {r.approvedReturnNumber && (
-                        <span className="block font-mono text-[10px] text-emerald-800">{r.approvedReturnNumber}</span>
+                        <span className="font-mono text-[10px] text-emerald-800">{r.approvedReturnNumber}</span>
                       )}
-                    </div>
+                    </span>
                   ) : (
-                    <div className="space-y-0.5">
-                      <span className="px-2 py-0.5 rounded border border-red-200 bg-red-50 text-red-900 font-bold text-[10px] inline-block">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap" title={r.rejectionReason || ''}>
+                      <span className="px-2 py-0.5 rounded border border-red-200 bg-red-50 text-red-900 font-bold text-[10px]">
                         {t('مرفوض', 'Rejected')}
                       </span>
                       {r.rejectionReason && (
-                        <span className="block text-[10px] text-red-700 max-w-[160px]">{r.rejectionReason}</span>
+                        <span className="text-[10px] text-red-700 max-w-[130px] truncate">{r.rejectionReason}</span>
                       )}
-                    </div>
+                    </span>
                   ),
               },
               {
@@ -1097,7 +1089,20 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         title={t('إنشاء سند مرتجع مرتبط بفاتورة', 'Create Invoice-Linked Return Voucher')}
         maxWidth="4xl"
       >
-        <form onSubmit={handleSubmitReturn} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
+        <form
+          data-document-hotkey-scope="true"
+          onSubmit={handleSubmitReturn}
+          onKeyDown={(e) => {
+            handleDocumentKeyDown(e, {
+              onFocusPartySelect: () => {
+                const btn = e.currentTarget.querySelector<HTMLElement>('[data-doc-party-select="true"]');
+                btn?.focus();
+              },
+            });
+            handleFormEnterAdvance(e);
+          }}
+          className="space-y-2 text-xs"
+        >
           {error && (
             <div className="px-2.5 py-1.5 bg-red-50 text-red-700 rounded-md font-bold">{error}</div>
           )}
@@ -1148,6 +1153,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
 
           <div>
             <SearchableFilterSelect
+              isDocPartySelect
               label={t('اختر الفاتورة الأصلية المراد الإرجاع منها:', 'Select Original Invoice to Return From:')}
               value={selectedInvoiceId}
               onChange={handleSelectInvoice}
@@ -1312,7 +1318,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
 
           <div className="flex justify-end gap-2 pt-2 border-t">
             <button type="button" onClick={() => setIsNewModalOpen(false)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
-            <button type="submit" disabled={isSubmitting || calculatedGrandTotal === 0} className="px-3 py-1 bg-blue-900 text-white rounded-md font-bold hover:bg-blue-950 cursor-pointer disabled:opacity-50">
+            <button type="submit" data-doc-save-btn="true" disabled={isSubmitting || calculatedGrandTotal === 0} className="px-3 py-1 bg-blue-900 text-white rounded-md font-bold hover:bg-blue-950 cursor-pointer disabled:opacity-50">
               {t('اعتماد المرتجع وتعديل المخزن', 'Approve Return & Update Inventory')}
             </button>
           </div>

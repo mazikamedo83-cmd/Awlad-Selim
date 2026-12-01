@@ -20,6 +20,7 @@ import {
   requireAuth,
   requireStaff,
   requirePermission,
+  requireAnyPermission,
   asyncHandler,
 } from '../middleware/auth.js';
 import {
@@ -177,7 +178,7 @@ router.get(
 router.get(
   '/:id/price-history',
   requireStaff,
-  requirePermission('canView'),
+  requireAnyPermission('canView', 'canManageSales', 'canAdd'),
   asyncHandler(async (req, res) => {
     const customer = await getCustomerById(req.params.id);
     if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');

@@ -36,6 +36,7 @@ interface SearchableFilterSelectProps {
   minSearchChars?: number;
   minSearchMessage?: string;
   triggerRef?: React.RefObject<HTMLButtonElement | null>;
+  isDocPartySelect?: boolean;
   onAfterSelect?: (value: string) => void;
   onValueSelected?: (value: string) => void;
 }
@@ -76,6 +77,7 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
   minSearchChars = 0,
   minSearchMessage,
   triggerRef: externalTriggerRef,
+  isDocPartySelect = false,
   onAfterSelect,
   onValueSelected,
 }) => {
@@ -224,15 +226,17 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         setIsOpen(false);
         triggerRef.current?.focus();
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [isOpen]);
 
@@ -241,6 +245,14 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
       setHighlightedIdx(0);
     }
   }, [filteredOptions.length, highlightedIdx]);
+
+  useEffect(() => {
+    if (!isOpen || !panelRef.current) return;
+    const item = panelRef.current.querySelector<HTMLElement>(`[data-sfs-idx="${highlightedIdx}"]`);
+    if (item) {
+      item.scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlightedIdx, isOpen]);
 
   const selectValue = (nextVal: string) => {
     onChange(nextVal);
@@ -275,10 +287,16 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
       setHighlightedIdx(prev);
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      e.stopPropagation();
       const chosen = filteredOptions[highlightedIdx];
       if (chosen && !chosen.disabled) {
         selectValue(chosen.value);
       }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsOpen(false);
+      triggerRef.current?.focus();
     }
   };
 
@@ -291,7 +309,7 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
     includeAllOption;
 
   return (
-    <div className={`relative ${className}`} dir={dir}>
+    <div className={`relative min-w-0 ${className}`} dir={dir}>
       {label && (
         <label
           htmlFor={id}
@@ -305,12 +323,29 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
         id={id}
         type="button"
         disabled={disabled}
+        data-doc-party-select={isDocPartySelect ? 'true' : undefined}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
+        onKeyDown={(e) => {
+          if (disabled) return;
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsOpen(true);
+          } else if (e.key === 'Enter' && !isOpen) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (onAfterSelect && value && value !== allOptionValue) {
+              onAfterSelect(value);
+            } else {
+              setIsOpen(true);
+            }
+          }
+        }}
         onClick={() => {
           if (!disabled) setIsOpen((prev) => !prev);
         }}
-        className={`w-full h-8 px-2 rounded-md border text-[12px] flex items-center justify-between gap-1.5 transition-colors text-start ${
+        className={`w-full min-w-0 h-8 px-1.5 rounded-md border text-[11.5px] flex items-center justify-between gap-1 transition-colors text-start ${
           disabled
             ? 'bg-slate-100 dark:bg-[#0B172E] border-slate-200 dark:border-[#1E3254] text-slate-400 dark:text-[#7C92B5] cursor-not-allowed'
             : isOpen
@@ -360,6 +395,7 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
         ReactDOM.createPortal(
           <div
             ref={panelRef}
+            data-escape-layer="true"
             dir={dir}
             role="listbox"
             style={{
@@ -426,6 +462,7 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
                       )}
                       <button
                         type="button"
+                        data-sfs-idx={idx}
                         role="option"
                         aria-selected={isSelected}
                         disabled={opt.disabled}

@@ -600,21 +600,21 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
       </div>
 
       {/* Unified Single-Row Multi-Filter Toolbar */}
-      <div className="bg-white dark:bg-[#0E1C36] p-2 rounded-lg border border-slate-200 dark:border-[#21375C] text-xs">
-        <div className="awlad-filter-row pb-0.5" data-testid="imr-single-filter-row">
-          <div className="relative w-[170px] shrink-0">
-            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-[#8CA3C7] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+      <div className="bg-white dark:bg-[#0E1C36] p-1.5 rounded-lg border border-slate-200 dark:border-[#21375C] text-xs">
+        <div className="awlad-filter-row" data-testid="imr-single-filter-row">
+          <div className="relative flex-[1.2] min-w-[95px]">
+            <Search className="w-3 h-3 text-slate-400 dark:text-[#8CA3C7] absolute start-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               aria-label={t('بحث في المستندات أو الأطراف', 'Search documents or parties')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('بحث (فاتورة / طرف / ملاحظات)...', 'Search (invoice / party / notes)...')}
-              className="w-full h-8 ps-7 pe-2 rounded-md border border-slate-300 dark:border-[#2A436E] text-xs bg-slate-50 dark:bg-[#10203D] focus:bg-white focus:outline-none"
+              placeholder={t('بحث...', 'Search...')}
+              className="w-full h-7 ps-6 pe-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] text-[11px] bg-slate-50 dark:bg-[#10203D] focus:bg-white focus:outline-none"
             />
           </div>
 
-          <div className="w-[155px] shrink-0">
+          <div className="flex-[1.1] min-w-0">
             <SearchableFilterSelect
               id="imr-filter-product"
               inlinePrefix={t('الصنف', 'Item')}
@@ -626,11 +626,11 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
               searchPlaceholder={t('ابحث باسم الصنف أو الكود أو الباركود...', 'Search by item name, code, or barcode...')}
               allowClear
               minPanelWidth={280}
-              buttonClassName="rounded-md h-8"
+              buttonClassName="rounded-md h-7 text-[11px]"
             />
           </div>
 
-          <div className="w-[135px] shrink-0">
+          <div className="flex-1 min-w-0">
             <SearchableFilterSelect
               id="imr-filter-warehouse"
               inlinePrefix={t('المستودع', 'Warehouse')}
@@ -640,11 +640,11 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
               allOptionLabel={t('جميع المستودعات', 'All Warehouses')}
               allOptionValue="all"
               allowClear
-              buttonClassName="rounded-md h-8"
+              buttonClassName="rounded-md h-7 text-[11px]"
             />
           </div>
 
-          <div className="w-[135px] shrink-0">
+          <div className="flex-1 min-w-0">
             <SearchableFilterSelect
               id="imr-filter-rep"
               inlinePrefix={t('المندوب', 'Rep')}
@@ -654,11 +654,11 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
               allOptionLabel={t('جميع المناديب', 'All Reps')}
               allOptionValue="all"
               allowClear
-              buttonClassName="rounded-md h-8"
+              buttonClassName="rounded-md h-7 text-[11px]"
             />
           </div>
 
-          <div className="w-[145px] shrink-0">
+          <div className="flex-1 min-w-0">
             <SearchableFilterSelect
               id="imr-filter-movement-type"
               inlinePrefix={t('الحركة', 'Movement')}
@@ -669,11 +669,11 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
               allOptionValue="all"
               allowClear
               minPanelWidth={270}
-              buttonClassName="rounded-md h-8"
+              buttonClassName="rounded-md h-7 text-[11px]"
             />
           </div>
 
-          <div className="w-[125px] shrink-0">
+          <div className="flex-1 min-w-0">
             <SearchableFilterSelect
               id="imr-filter-class1"
               inlinePrefix={t('تصنيف 1', 'Class 1')}
@@ -683,11 +683,11 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
               allOptionLabel={t('كل تصنيف 1', 'All Class 1')}
               allOptionValue="all"
               allowClear
-              buttonClassName="rounded-md h-8"
+              buttonClassName="rounded-md h-7 text-[11px]"
             />
           </div>
 
-          <div className="w-[125px] shrink-0">
+          <div className="flex-1 min-w-0">
             <SearchableFilterSelect
               id="imr-filter-class2"
               inlinePrefix={t('تصنيف 2', 'Class 2')}
@@ -697,29 +697,29 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
               allOptionLabel={t('كل تصنيف 2', 'All Class 2')}
               allOptionValue="all"
               allowClear
-              buttonClassName="rounded-md h-8"
+              buttonClassName="rounded-md h-7 text-[11px]"
             />
           </div>
 
-          <div className="h-8 flex items-center gap-1 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 shrink-0">
-            <span className="text-[10.5px] font-bold text-slate-500 dark:text-[#8CA3C7] whitespace-nowrap">{t('من', 'From')}</span>
+          <div className="h-7 flex items-center gap-0.5 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
+            <span className="text-[10px] font-bold text-slate-500 dark:text-[#8CA3C7] whitespace-nowrap">{t('من', 'From')}</span>
             <input
               type="date"
               aria-label={t('من تاريخ', 'From Date')}
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
-              className="h-6 w-[112px] bg-transparent border-0 font-mono text-[11px] focus:outline-none"
+              className="h-5 w-[98px] bg-transparent border-0 font-mono text-[10.5px] focus:outline-none"
             />
           </div>
 
-          <div className="h-8 flex items-center gap-1 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 shrink-0">
-            <span className="text-[10.5px] font-bold text-slate-500 dark:text-[#8CA3C7] whitespace-nowrap">{t('إلى', 'To')}</span>
+          <div className="h-7 flex items-center gap-0.5 bg-slate-50 dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
+            <span className="text-[10px] font-bold text-slate-500 dark:text-[#8CA3C7] whitespace-nowrap">{t('إلى', 'To')}</span>
             <input
               type="date"
               aria-label={t('إلى تاريخ', 'To Date')}
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
-              className="h-6 w-[112px] bg-transparent border-0 font-mono text-[11px] focus:outline-none"
+              className="h-5 w-[98px] bg-transparent border-0 font-mono text-[10.5px] focus:outline-none"
             />
           </div>
 
@@ -727,20 +727,20 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
             type="button"
             onClick={fetchReport}
             disabled={isLoading}
-            className="flex items-center justify-center gap-1 h-8 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            className="flex items-center justify-center gap-1 h-7 px-2 rounded-md bg-[#003589] hover:bg-[#011E58] text-white font-bold text-[11px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
             <span>{t('تحديث', 'Refresh')}</span>
           </button>
 
           <button
             type="button"
             onClick={handleResetFilters}
-            className="flex items-center justify-center gap-1 h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-100 dark:bg-[#132544] hover:bg-slate-200 text-slate-700 dark:text-[#EEF4FC] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center justify-center gap-1 h-7 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-100 dark:bg-[#132544] hover:bg-slate-200 text-slate-700 dark:text-[#EEF4FC] font-bold text-[11px] whitespace-nowrap shrink-0 cursor-pointer"
             title={t('إعادة ضبط الفلاتر', 'Reset Filters')}
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>{t('إعادة ضبط', 'Reset')}</span>
+            <RotateCcw className="w-3 h-3" />
+            <span className="hidden xl:inline">{t('إعادة ضبط', 'Reset')}</span>
           </button>
         </div>
       </div>
@@ -856,23 +856,17 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
                     sortable: true,
                     sortValue: (r) => r.docNumber,
                     exportValue: (r) => `${r.docNumber} (${formatDocTypeLabel(r.docType)})`,
-                    render: (r) => (
-                      <div>
-                        <div className="font-mono font-bold text-blue-900">{r.docNumber}</div>
-                        <div className="text-[10px] text-slate-500">{formatDocTypeLabel(r.docType)}</div>
-                      </div>
-                    ),
+                    cellClassName: 'whitespace-nowrap',
+                    render: (r) => <span className="font-mono font-bold text-blue-900 dark:text-[#85B8FF]">{r.docNumber}</span>,
                   },
-                ];
-
-                if (sec.key === 'custody_deliveries' || sec.key === 'adjustments') {
-                  secColumns.push({
+                  {
                     key: 'docType',
                     header: t('نوع الحركة', 'Movement Type'),
                     exportValue: (r) => formatDocTypeLabel(r.docType),
-                    render: (r) => <span className="font-bold text-slate-700 whitespace-nowrap">{formatDocTypeLabel(r.docType)}</span>,
-                  });
-                }
+                    cellClassName: 'whitespace-nowrap',
+                    render: (r) => <span className="font-bold text-slate-700 dark:text-[#CBD9EE] whitespace-nowrap">{formatDocTypeLabel(r.docType)}</span>,
+                  },
+                ];
 
                 secColumns.push(
                   {

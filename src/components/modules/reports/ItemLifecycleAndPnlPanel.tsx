@@ -197,16 +197,16 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
                   <tbody className="divide-y divide-slate-100">
                     {lifecycle.warehouseBalances.map((wb) => (
                       <tr key={wb.warehouseId} className="hover:bg-slate-50">
-                        <td className="px-2 py-1">
-                          <strong className="text-slate-800 block">{translateSystemEntityName(wb.warehouseName)}</strong>
-                          <span className="text-[10px] text-slate-500">{translateSystemEntityName(wb.branchName)}</span>
+                        <td className="px-2 py-1 whitespace-nowrap">
+                          <strong className="text-slate-800">{translateSystemEntityName(wb.warehouseName)}</strong>
+                          <span className="text-[10px] text-slate-500 ms-1.5">· {translateSystemEntityName(wb.branchName)}</span>
                         </td>
-                        <td className="px-2 py-1 text-end font-mono tabular-nums">
+                        <td className="px-2 py-1 text-end font-mono tabular-nums whitespace-nowrap">
                           <strong className={wb.quantity > 0 ? 'text-emerald-700' : wb.quantity < 0 ? 'text-rose-700' : 'text-slate-500'}>
                             {fmtQty(wb.quantity)}
                           </strong>
                         </td>
-                        <td className="px-2 py-1 text-end font-mono text-[11px] text-slate-500 tabular-nums">
+                        <td className="px-2 py-1 text-end font-mono text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
                           {fmt(wb.costValue)} {t(currency)}
                         </td>
                       </tr>
@@ -581,17 +581,20 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
             rowClassName={() => 'cursor-pointer hover:bg-blue-50/70'}
             columns={[
               {
+                key: 'code',
+                header: t('الكود', 'Code'),
+                sortable: true,
+                sortValue: (it) => it.code,
+                exportValue: (it) => it.code,
+                render: (it) => <span className="font-mono text-[11px] text-slate-600">{it.code}</span>,
+              },
+              {
                 key: 'productName',
                 header: t('الصنف', 'Item'),
                 sortable: true,
                 sortValue: (it) => it.productName,
                 exportValue: (it) => `${it.productName} (${it.code})`,
-                render: (it) => (
-                  <div>
-                    <div className="font-bold text-slate-900">{it.productName}</div>
-                    <span className="block text-[10px] text-slate-500 font-mono">{it.code}</span>
-                  </div>
-                ),
+                render: (it) => <span className="font-bold text-slate-900 dark:text-[#EEF4FC]">{it.productName}</span>,
               },
               {
                 key: 'category',
