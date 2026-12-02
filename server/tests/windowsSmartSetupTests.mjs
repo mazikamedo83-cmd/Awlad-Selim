@@ -9,12 +9,19 @@ import { newDb } from 'pg-mem';
 
 const require = createRequire(import.meta.url);
 const { createSetupLogger, redactSecrets } = require('../../electron/smartSetup/logger.cjs');
+const { spawnSync } = await import('node:child_process');
 const {
   resolveProgramDataPaths,
+  resolveUnifiedPgConfig,
+  normalizePgIdentifier,
   saveProtectedDatabaseConfig,
   readProtectedDatabaseSecrets,
   applyProtectedRuntimeToEnv,
 } = require('../../electron/smartSetup/dpapiVault.cjs');
+const {
+  selectBestPostgreSqlInstance,
+  verifyDownloadedPgInstaller,
+} = require('../../electron/smartSetup/postgresProvisioner.cjs');
 const {
   detectPrimaryLanIps,
   buildServiceLauncherScript,
@@ -25,7 +32,7 @@ const {
 } = require('../../electron/smartSetup/networkService.cjs');
 const { runSmartSetupOrchestration } = require('../../electron/smartSetup/orchestrator.cjs');
 const { resolveWindowsPackagedStartupPlan } = require('../../electron/dataBootstrap.cjs');
-const { initializeSchema } = await import('../db/postgres.js');
+const { initializeSchema, getPostgresConfig } = await import('../db/postgres.js');
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'awlad_smart_setup_tests_'));
 console.log('=== Windows Smart Installer & Provisioning Verification ===');
@@ -492,7 +499,207 @@ try {
   );
   console.log('  [PASS] 8. Standard/Admin Windows startup decision tree verified across all 6 service & provisioning scenarios');
 
-  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (8/8)');
+  // 9. Unified PGHOST/PGPORT/PGUSER/PGDATABASE normalization (uppercase/lowercase consistency)
+  assert.equal(normalizePgIdentifier('Awlad_Selim'), 'awlad_selim');
+  assert.equal(normalizePgIdentifier('AWLAD_SELIM_APP'), 'awlad_selim_app');
+  const unifiedCustom = resolveUnifiedPgConfig({
+    env: { PGHOST: '127.0.0.1', PGPORT: '5433', DB_NAME: 'Awlad_Branch_1', DB_USER: 'AWLAD_Worker_1' },
+  });
+  assert.equal(unifiedCustom.pgHost, '127.0.0.1');
+  assert.equal(unifiedCustom.pgPort, 5433);
+  assert.equal(unifiedCustom.pgDatabase, 'awlad_branch_1');
+  assert.equal(unifiedCustom.pgUser, 'awlad_worker_1');
+
+  const prevPgEnv = {
+    PGHOST: process.env.PGHOST,
+    PGPORT: process.env.PGPORT,
+    PGUSER: process.env.PGUSER,
+    PGDATABASE: process.env.PGDATABASE,
+    DATABASE_URL: process.env.DATABASE_URL,
+  };
+  try {
+    delete process.env.DATABASE_URL;
+    process.env.PGHOST = '127.0.0.1';
+    process.env.PGPORT = '5433';
+    process.env.PGUSER = 'AWLAD_SELIM_APP';
+    process.env.PGDATABASE = 'Awlad_Selim';
+    const runtimePgCfg = getPostgresConfig();
+    assert.equal(runtimePgCfg.database, 'awlad_selim');
+    assert.equal(runtimePgCfg.user, 'awlad_selim_app');
+    assert.equal(runtimePgCfg.port, 5433);
+  } finally {
+    for (const [k, v] of Object.entries(prevPgEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+  const unifiedManifestRes = await finalizeInstallation({
+    installDir: path.join(sandbox, 'InstallDir'),
+    appRoot: process.cwd(),
+    paths: resolveProgramDataPaths({ programDataRoot: path.join(sandbox, 'UnifiedPD') }),
+    port: 3000,
+    appVersion: '3.0.0',
+    pgInfo: { serviceName: 'postgresql-x64-16', version: '16.16', port: 5433, database: 'Awlad_Branch_1', appUser: 'AWLAD_Worker_1' },
+    migrationResult: { tableCount: 40 },
+    liveCheckResult: { needsFirstAdminSetup: true, networkStatus: { primaryLanUrl: 'http://192.168.1.42:3000' } },
+    skipWindowsCommands: true,
+  });
+  assert.equal(unifiedManifestRes.manifest.postgres.database, 'awlad_branch_1');
+  assert.equal(unifiedManifestRes.manifest.postgres.appUser, 'awlad_worker_1');
+  assert.equal(unifiedManifestRes.manifest.postgres.port, 5433);
+  console.log('  [PASS] 9. Unified PGHOST/PGPORT/PGUSER/PGDATABASE config & case normalization verified across vault, manifest & server');
+
+  // 10. Multi-version PostgreSQL detection & old-version compatibility guard (never misparse x64 as version 64)
+  const multiVerPick = selectBestPostgreSqlInstance(
+    [
+      { Name: 'postgresql-x64-11', State: 'Stopped', PathName: '"C:\\Program Files\\PostgreSQL\\11\\bin\\pg_ctl.exe"' },
+      { Name: 'postgresql-x64-16', State: 'Running', PathName: '"C:\\Program Files\\PostgreSQL\\16\\bin\\pg_ctl.exe"' },
+    ],
+    [
+      { ServiceId: 'postgresql-x64-11', Version: '11.22', BaseDir: 'C:\\Program Files\\PostgreSQL\\11' },
+      { ServiceId: 'postgresql-x64-16', Version: '16.16', BaseDir: 'C:\\Program Files\\PostgreSQL\\16' },
+    ]
+  );
+  assert.equal(multiVerPick.found, true);
+  assert.equal(multiVerPick.compatible, true);
+  assert.equal(multiVerPick.majorVersion, 16);
+  assert.equal(multiVerPick.service.Name, 'postgresql-x64-16');
+
+  const legacyOnlyPick = selectBestPostgreSqlInstance(
+    [{ Name: 'postgresql-x64-11', State: 'Stopped', PathName: '"C:\\Program Files\\PostgreSQL\\11\\bin\\pg_ctl.exe"' }],
+    []
+  );
+  assert.equal(legacyOnlyPick.found, true);
+  assert.equal(legacyOnlyPick.majorVersion, 11, 'postgresql-x64-11 must parse majorVersion=11, never 64');
+  assert.equal(legacyOnlyPick.compatible, false, 'PostgreSQL 11 must be flagged incompatible without overwriting or downgrading');
+  console.log('  [PASS] 10. Multi-version PostgreSQL selection prefers running PG >= 12 & rejects incompatible legacy PG safely');
+
+  // 11. Scenario 5: Download failure / SHA-256 mismatch preserves existing setup & cleans partial temp files for safe retry
+  const scenario5Root = path.join(sandbox, 'Scenario5_PD');
+  const scenario5Paths = resolveProgramDataPaths({ programDataRoot: scenario5Root });
+  saveProtectedDatabaseConfig({
+    paths: scenario5Paths,
+    pgHost: '127.0.0.1',
+    pgPort: 5432,
+    pgDatabase: 'awlad_selim',
+    pgUser: 'awlad_selim_app',
+    pgPassword: 'ExistingPass_Scenario5_2026',
+    jwtSecret: 'ExistingJwt_Scenario5_2026_123456',
+    ...testDpapiAdapter,
+  });
+  const corruptInstallerPath = path.join(scenario5Paths.cacheDir, 'postgresql-16.16-2-windows-x64.exe');
+  fs.mkdirSync(scenario5Paths.cacheDir, { recursive: true });
+  fs.writeFileSync(corruptInstallerPath, Buffer.from('CORRUPT-NOT-PE-AND-BAD-SHA'));
+  const badVerifyRes = await verifyDownloadedPgInstaller(
+    corruptInstallerPath,
+    'dd526f2d32c9acc1cb54dee8d7265e7b8e12519934731201df13eb0c2c58e128',
+    { minBytes: 1024 }
+  );
+  assert.equal(badVerifyRes.ok, false);
+
+  const failNetResult = await runSmartSetupOrchestration({
+    appRoot: process.cwd(),
+    installDir: path.join(sandbox, 'InstallDir'),
+    programDataRoot: scenario5Root,
+    skipWindowsCommands: true,
+    dpapiAdapter: testDpapiAdapter,
+    handlers: {
+      checkSystemRequirements: async () => ({ ok: true, isAdmin: true, freeMb: 12000, hasPrevInstall: true }),
+      detectPostgreSQL: async () => ({ installed: false }),
+      downloadPostgreSQLIfNeeded: async () => {
+        throw new Error('فشل تحميل PostgreSQL من المصدر الرسمي: انقطاع الاتصال بالإنترنت');
+      },
+    },
+  });
+  assert.equal(failNetResult.ok, false);
+  assert.equal(failNetResult.failedStageId, 'pg_download');
+  assert.ok(fs.existsSync(scenario5Paths.credentialsVaultPath), 'Network failure must preserve existing DPAPI vault');
+  assert.ok(fs.existsSync(scenario5Paths.runtimeEnvPath), 'Network failure must preserve existing runtime.env');
+  console.log('  [PASS] 11. Scenario 5 (Internet/SHA-256 failure): cleanly aborts stage, rejects corrupt binary & preserves existing vault/env');
+
+  // 12. Scenario 6 & NSIS --installer non-blocking handoff: Cold-start server with DPAPI vault + /api/health + admin bootstrap + login
+  assert.ok(nshSrc.includes('--smart-setup --installer'), 'build/installer.nsh must pass --smart-setup --installer');
+  assert.ok(mainSrc.includes('isInstallerInvocation'), 'electron/main.cjs must spawn main window detached in --installer mode');
+
+  const scenario6Root = path.join(sandbox, 'Scenario6_Reboot_PD');
+  const scenario6Paths = resolveProgramDataPaths({ programDataRoot: scenario6Root });
+  saveProtectedDatabaseConfig({
+    paths: scenario6Paths,
+    pgHost: '127.0.0.1',
+    pgPort: 5432,
+    pgDatabase: 'awlad_selim',
+    pgUser: 'awlad_selim_app',
+    pgPassword: 'RebootPass_Scenario6_2026',
+    jwtSecret: 'RebootJwtSecret_Scenario6_2026_123456',
+    internalBootstrapToken: 'reboot_internal_bootstrap_token_32_chars_min_2026',
+    ...testDpapiAdapter,
+  });
+
+  const rebootChildScript = `
+    import assert from 'node:assert/strict';
+    import { createRequire } from 'node:module';
+    import { newDb } from 'pg-mem';
+    const require = createRequire(import.meta.url);
+    const { applyProtectedRuntimeToEnv, resolveProgramDataPaths } = require('./electron/smartSetup/dpapiVault.cjs');
+    const paths = resolveProgramDataPaths({ programDataRoot: ${JSON.stringify(scenario6Root)} });
+    applyProtectedRuntimeToEnv({
+      paths,
+      env: process.env,
+      dpapiUnprotect: (buf) => {
+        const crypto = require('node:crypto');
+        const key = crypto.createHash('sha256').update('test-dpapi-machine-key-v1').digest();
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12));
+        decipher.setAuthTag(buf.subarray(12, 28));
+        return Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]);
+      },
+    });
+    process.env.AWLAD_ELECTRON = 'true';
+    process.env.AWLAD_IS_PACKAGED = 'true';
+    process.env.NODE_ENV = 'production';
+    process.env.AWLAD_REQUIRE_POSTGRES = 'true';
+    const mem = newDb({ autoCreateForeignKeyIndices: true });
+    const MemPool = mem.adapters.createPg().Pool;
+    const { setInjectedPool } = await import('./server/db/postgres.js');
+    setInjectedPool(new MemPool());
+    const { startStandaloneServer } = await import('./server/index.js');
+    const srv = await startStandaloneServer({ port: 0, host: '0.0.0.0', envFiles: [paths.runtimeEnvPath] });
+    const healthRes = await fetch(srv.localUrl + '/api/health');
+    const healthJson = await healthRes.json();
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthJson.ok, true);
+    assert.equal(healthJson.strictMode, true);
+    assert.equal(healthJson.databaseAvailable, true);
+    assert.equal(healthJson.mode, 'postgresql-enterprise');
+    const bootRes = await fetch(srv.localUrl + '/api/auth/bootstrap-admin', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Electron-Bootstrap-Token': process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN,
+      },
+      body: JSON.stringify({ companyName: 'أولاد سليم', fullName: 'مدير النظام', username: 'setup_admin_1', password: 'AdminStrong#2026' }),
+    });
+    assert.equal(bootRes.status, 201);
+    const loginRes = await fetch(srv.localUrl + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'setup_admin_1', password: 'AdminStrong#2026' }),
+    });
+    const loginJson = await loginRes.json();
+    assert.equal(loginRes.status, 200);
+    assert.equal(loginJson.ok, true);
+    assert.ok(loginJson.accessToken);
+    await srv.close();
+    console.log('SCENARIO_6_REBOOT_LIVE_OK');
+  `;
+  const rebootRun = spawnSync(process.execPath, ['--input-type=module', '-e', rebootChildScript], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+  });
+  assert.equal(rebootRun.status, 0, `Scenario 6 reboot live child failed:\n${rebootRun.stderr}\n${rebootRun.stdout}`);
+  assert.ok(rebootRun.stdout.includes('SCENARIO_6_REBOOT_LIVE_OK'));
+  console.log('  [PASS] 12. Scenario 6 (Reboot simulation): DPAPI unlock + strict PostgreSQL server + /api/health + admin bootstrap + login verified');
+
+  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (12/12)');
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }
