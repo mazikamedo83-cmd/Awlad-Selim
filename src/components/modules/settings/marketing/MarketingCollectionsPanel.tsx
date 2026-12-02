@@ -7,16 +7,19 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Crop,
   Eye,
   EyeOff,
   FolderPlus,
   FolderTree,
+  GripVertical,
   Image as ImageIcon,
   Link2,
   Pencil,
   Plus,
   Save,
   Search,
+  Smartphone,
   Trash2,
   Upload,
   X,
@@ -27,6 +30,7 @@ import {
   Product,
 } from '../../../../types';
 import { usePreferences } from '../../../../context/PreferencesContext';
+import { useRegisterUnsavedChanges } from '../../../../context/UnsavedChangesContext';
 import { formatLocaleNumber } from '../../../../i18n/translator';
 import { resolveMarketingAssetUrl } from '../../../../services/mediaCache';
 import {
@@ -37,7 +41,9 @@ import {
   setMarketingCollectionProductsApi,
   updateMarketingCollectionApi,
 } from '../../../../services/api';
-import { uploadCompressedMarketingFile } from './marketingUiUtils';
+import { uploadMarketingDataUrl } from './marketingUiUtils';
+import { ImageUploadCropModal } from '../../../common/ImageUploadCropModal';
+import { isSupportedImageFile, readFileAsDataUrl } from '../../../../utils/image';
 
 interface MarketingCollectionsPanelProps {
   snapshot: MarketingAdminSnapshot;
@@ -126,6 +132,10 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
   const [treeSearch, setTreeSearch] = useState('');
   const [busy, setBusy] = useState(false);
 
+  // Drag & Drop Reorder state
+  const [draggedColId, setDraggedColId] = useState<string | null>(null);
+  const [dragOverColId, setDragOverColId] = useState<string | null>(null);
+
   // Create form modal / inline card state
   const [createOpen, setCreateOpen] = useState(false);
   const [createParentId, setCreateParentId] = useState<string | null>(null);
@@ -133,6 +143,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
   const [createDesc, setCreateDesc] = useState('');
   const [createImageUrl, setCreateImageUrl] = useState('');
   const [createActive, setCreateActive] = useState(true);
+  const [createImgDragOver, setCreateImgDragOver] = useState(false);
 
   // Selected node inline edit state
   const selectedCollection = useMemo(
@@ -145,8 +156,20 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
   const [editParentId, setEditParentId] = useState<string>('');
   const [editImageUrl, setEditImageUrl] = useState('');
   const [editActive, setEditActive] = useState(true);
+  const [editImgDragOver, setEditImgDragOver] = useState(false);
 
-  // Delete confirmation dialog state (if 409 dependencies or explicit confirm)
+  // Shared Crop Modal state
+  const [cropState, setCropState] = useState<{
+    open: boolean;
+    target: 'create' | 'edit';
+    sourceUrl: string;
+  }>({ open: false, target: 'create', sourceUrl: '' });
+
+  // Pre-publish Android 3-col circular grid preview
+  const [showAndroidPreview, setShowAndroidPreview] = useState(true);
+  const [previewRootId, setPreviewRootId] = useState<string>('');
+
+  // Delete confirmation dialog state
   const [pendingDelete, setPendingDelete] = useState<{
     col: MarketingCollection;
     requiresForce: boolean;
@@ -157,6 +180,12 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
   const [productSearch, setProductSearch] = useState('');
   const [draftProductIds, setDraftProductIds] = useState<string[] | null>(null);
   const [bulkTargetCollectionIds, setBulkTargetCollectionIds] = useState<string[]>([]);
+
+  useRegisterUnsavedChanges(
+    'mkt-collections',
+    createOpen || editModeId !== null || draftProductIds !== null,
+    t('الأقسام والمجموعات التسويقية')
+  );
 
   const selectedLinkedIds = useMemo(() => {
     if (!selectedCollection) return [];
@@ -207,6 +236,50 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
     setDraftProductIds(null);
     if (editModeId && editModeId !== col.id) {
       setEditModeId(null);
+    }
+  };
+
+  const handleOpenCropForFile = async (file: File | undefined | null, target: 'create' | 'edit') => {
+    if (!file) return;
+    if (!isSupportedImageFile(file)) {
+      onFeedback({
+        type: 'error',
+        text: t('صيغة الصورة غير مدعومة. الصيغ المدعومة هي JPG و PNG و WebP فقط.'),
+      });
+      return;
+    }
+    try {
+      const rawUrl = await readFileAsDataUrl(file);
+      setCropState({ open: true, target, sourceUrl: rawUrl });
+    } catch (err: any) {
+      onFeedback({
+        type: 'error',
+        text: err?.message || t('تعذر قراءة الصورة'),
+      });
+    }
+  };
+
+  const handleCropConfirmed = async (croppedDataUrl: string) => {
+    setBusy(true);
+    try {
+      const entityId = cropState.target === 'edit' ? editModeId || 'edit' : createParentId || 'root';
+      const uploadedUrl = await uploadMarketingDataUrl(croppedDataUrl, 'collection', entityId);
+      if (cropState.target === 'edit') {
+        setEditImageUrl(uploadedUrl);
+      } else {
+        setCreateImageUrl(uploadedUrl);
+      }
+      onFeedback({
+        type: 'success',
+        text: t('تم قص وضغط ورفع صورة القسم بنجاح.', 'Collection photo cropped & uploaded.'),
+      });
+    } catch (err: any) {
+      onFeedback({
+        type: 'error',
+        text: err?.message || t('تعذر رفع صورة القسم', 'Failed to upload collection photo'),
+      });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -329,6 +402,58 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
     }
   };
 
+  const handleDropSibling = async (targetCol: MarketingCollection) => {
+    setDragOverColId(null);
+    if (!draggedColId || draggedColId === targetCol.id) {
+      setDraggedColId(null);
+      return;
+    }
+    const draggedCol = byId.get(draggedColId);
+    setDraggedColId(null);
+    if (!draggedCol) return;
+
+    const sameParent = (draggedCol.parentId || null) === (targetCol.parentId || null);
+    if (!sameParent) {
+      onFeedback({
+        type: 'error',
+        text: t('اسحب وأفلت بين الأقسام التي في نفس المستوى فقط (أو انقل القسم الأب من التعديل).', 'Drag & drop works between siblings at the same tree level.'),
+      });
+      return;
+    }
+
+    const key = targetCol.parentId || '__ROOT__';
+    const siblings = [...(childrenByParent.get(key) || [])];
+    const fromIdx = siblings.findIndex((s) => s.id === draggedCol.id);
+    const toIdx = siblings.findIndex((s) => s.id === targetCol.id);
+    if (fromIdx < 0 || toIdx < 0) return;
+
+    const [moved] = siblings.splice(fromIdx, 1);
+    siblings.splice(toIdx, 0, moved);
+
+    setBusy(true);
+    try {
+      const res = await reorderMarketingCollectionsApi(
+        siblings.map((s, i) => ({
+          id: s.id,
+          parentId: s.parentId ?? null,
+          sortOrder: i + 1,
+        }))
+      );
+      onSnapshotChange(res.snapshot);
+      onFeedback({
+        type: 'success',
+        text: t('تم تحديث ترتيب الأقسام ومزامنته مع تطبيق Android.', 'Collection order updated and synced.'),
+      });
+    } catch (err: any) {
+      onFeedback({
+        type: 'error',
+        text: err?.message || t('تعذر حفظ ترتيب الأقسام', 'Failed to save order'),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleConfirmDelete = async (force: boolean) => {
     if (!pendingDelete) return;
     setBusy(true);
@@ -439,9 +564,9 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
             p.name.toLowerCase().includes(q) ||
             (p.code || '').toLowerCase().includes(q) ||
             (p.barcode || '').toLowerCase().includes(q) ||
-            (p.category || '').toLowerCase().includes(q)
+            (p.category || '').toLowerCase().includes(q) ||
+            (p.brand || '').toLowerCase().includes(q)
         );
-    // Keep checked products near top when not actively filtering
     if (!q && selectedLinkedIds.length > 0) {
       const linkedSet = new Set(selectedLinkedIds);
       return [...list].sort((a, b) => Number(linkedSet.has(b.id)) - Number(linkedSet.has(a.id)));
@@ -471,6 +596,49 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
     return matchSet;
   }, [collections, treeSearch, byId]);
 
+  // Live pre-publish preview list (visible collections at previewRootId + live draft create/edit overlay)
+  const previewCollections = useMemo(() => {
+    const baseList = (childrenByParent.get(previewRootId || '__ROOT__') || [])
+      .filter((c) => {
+        if (editModeId === c.id) return editActive;
+        return c.isActive !== false;
+      })
+      .map((c) => {
+        if (editModeId === c.id) {
+          return {
+            ...c,
+            name: editName.trim() || c.name,
+            imageUrl: editImageUrl || c.imageUrl,
+          };
+        }
+        return c;
+      });
+
+    if (createOpen && createActive && (createParentId || '') === (previewRootId || '') && createName.trim()) {
+      baseList.push({
+        id: '__preview_new__',
+        parentId: createParentId,
+        name: createName.trim(),
+        imageUrl: createImageUrl,
+        sortOrder: baseList.length + 1,
+        isActive: true,
+      });
+    }
+    return baseList;
+  }, [
+    childrenByParent,
+    previewRootId,
+    editModeId,
+    editActive,
+    editName,
+    editImageUrl,
+    createOpen,
+    createActive,
+    createParentId,
+    createName,
+    createImageUrl,
+  ]);
+
   const renderTreeNodes = (parentId: string | null, depth = 0): React.ReactNode => {
     const siblings = childrenByParent.get(parentId || '__ROOT__') || [];
     const visibleSiblings = treeMatchingIds
@@ -488,17 +656,51 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
           const isSelected = selectedId === col.id;
           const directCount = (directProductsByCollection.get(col.id) || []).length;
           const imgSrc = resolveMarketingAssetUrl(col.imageUrl);
+          const isDragOver = dragOverColId === col.id && draggedColId !== col.id;
 
           return (
             <div key={col.id}>
               <div
+                draggable={!busy}
+                onDragStart={(e) => {
+                  e.stopPropagation();
+                  setDraggedColId(col.id);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (draggedColId && draggedColId !== col.id) {
+                    setDragOverColId(col.id);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverColId === col.id) setDragOverColId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void handleDropSibling(col);
+                }}
+                onDragEnd={() => {
+                  setDraggedColId(null);
+                  setDragOverColId(null);
+                }}
                 className={`group rounded-lg border px-2 py-1.5 flex items-center justify-between gap-1.5 transition-colors ${
-                  isSelected
+                  isDragOver
+                    ? 'border-dashed border-2 border-[#003589] bg-blue-50/90 dark:bg-[#16366B]'
+                    : isSelected
                     ? 'bg-[#EEF3FA] dark:bg-[#16366B] border-[#003589] dark:border-[#3B82F6]'
                     : 'bg-white dark:bg-[#0E1C36] border-slate-200 dark:border-[#21375C] hover:border-slate-300 dark:hover:border-[#2F4D7D]'
-                }`}
+                } ${draggedColId === col.id ? 'opacity-50' : ''}`}
               >
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <span
+                    className="text-slate-400 cursor-grab active:cursor-grabbing shrink-0"
+                    title={t('اسحب وأفلت لإعادة ترتيب القسم بين إخوته', 'Drag & drop to reorder')}
+                  >
+                    <GripVertical className="w-3.5 h-3.5" />
+                  </span>
+
                   {hasChildren ? (
                     <button
                       type="button"
@@ -511,7 +713,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                       {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <BranchChevron className="w-3.5 h-3.5" />}
                     </button>
                   ) : (
-                    <span className="w-6 h-6 flex items-center justify-center text-slate-300 dark:text-[#4F6B96] shrink-0">
+                    <span className="w-5 h-6 flex items-center justify-center text-slate-300 dark:text-[#4F6B96] shrink-0">
                       •
                     </span>
                   )}
@@ -521,7 +723,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                     onClick={() => handleSelectNode(col)}
                     className="flex items-center gap-2 min-w-0 flex-1 text-start cursor-pointer"
                   >
-                    <div className="w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0">
                       {imgSrc ? (
                         <img
                           src={imgSrc}
@@ -584,7 +786,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                     type="button"
                     disabled={busy}
                     onClick={() => handleToggleActive(col)}
-                    title={col.isActive !== false ? t('إخفاء القسم', 'Hide') : t('إظهار القسم', 'Show')}
+                    title={col.isActive !== false ? t('إخفاء القسم مؤقتاً', 'Hide') : t('إظهار القسم', 'Show')}
                     className="w-7 h-7 rounded-md bg-slate-50 dark:bg-[#10203D] text-slate-600 dark:text-[#A9BCD9] flex items-center justify-center cursor-pointer"
                   >
                     {col.isActive !== false ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-amber-600" />}
@@ -625,24 +827,34 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
         <div>
           <h2 className="text-sm font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5">
             <FolderTree className="w-4 h-4 text-[#003589] dark:text-[#85B8FF]" />
-            <span>{t('شجرة المجموعات والأقسام التسويقية (عمق غير محدود)', 'Marketing Collections & Sub-Sections Tree')}</span>
+            <span>{t('إدارة الأقسام والمجموعات التسويقية (شبكة دائرية لـ Android)', 'Categories & Marketing Collections Manager')}</span>
           </h2>
           <p className="text-[11px] text-slate-500 dark:text-[#97AECE] mt-0.5">
             {t(
-              'أنشئ مجموعات رئيسية وأقسام فرعية متداخلة (مثل: سناكس ← شيبسي ← تايجر)، واربط أي منتج بمجموعة أو أكثر دون تكراره في قاعدة البيانات.',
-              'Build unlimited nested groups and sub-sections, and link any product to one or multiple collections without duplicating DB rows.'
+              'أضف أقساماً رئيسية وفرعية، ارفع وقص صورها (1:1)، اسحب وأفلت للترتيب، وأخفِ أو عاين الشكل الدائري قبل النشر.',
+              'Create nested sections, upload & crop circular photos (1:1), drag-and-drop reorder, toggle visibility, and preview before publish.'
             )}
           </p>
         </div>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => openCreateModal(null)}
-          className="h-9 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{t('إضافة مجموعة رئيسية', 'Add Root Group')}</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowAndroidPreview((v) => !v)}
+            className="h-9 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-700 dark:text-[#DCE6F5] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" />
+            <span>{showAndroidPreview ? t('إخفاء معاينة الموبايل', 'Hide Preview') : t('معاينة شكل القسم', 'Preview Grid')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => openCreateModal(null)}
+            className="h-9 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('إضافة قسم رئيسي', 'Add Root Section')}</span>
+          </button>
+        </div>
       </div>
 
       {/* Create form drawer/card */}
@@ -658,7 +870,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                     `إضافة قسم فرعي داخل: ${byId.get(createParentId)?.name || ''}`,
                     `New Sub-Section inside: ${byId.get(createParentId)?.name || ''}`
                   )
-                : t('إنشاء مجموعة رئيسية جديدة', 'New Root Marketing Group')}
+                : t('إنشاء مجموعة أو قسم رئيسي جديد', 'New Root Marketing Section')}
             </h3>
             <button
               type="button"
@@ -669,31 +881,31 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-start">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('الاسم (بالعربية)', 'Collection Name')} *
+                {t('اسم القسم', 'Section Name')} *
               </label>
               <input
                 type="text"
                 required
                 value={createName}
                 onChange={(e) => setCreateName(e.target.value)}
-                placeholder={t('مثال: سناكس أو شيبسي أو تايجر', 'e.g. Snacks or Chipsy')}
+                placeholder={t('مثال: سناكس أو شيبسي أو مشروبات', 'e.g. Snacks or Chipsy')}
                 className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]"
               />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('المجموعة الأب', 'Parent Group')}
+                {t('القسم الأب (اختياري)', 'Parent Section')}
               </label>
               <select
                 value={createParentId || ''}
                 onChange={(e) => setCreateParentId(e.target.value || null)}
                 className="w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]"
               >
-                <option value="">{t('-- مجموعة رئيسية (المستوى الأول) --', '-- Root Level Group --')}</option>
+                <option value="">{t('-- قسم رئيسي (المستوى الأول) --', '-- Root Level Section --')}</option>
                 {collections.map((c) => (
                   <option key={c.id} value={c.id}>
                     {buildCollectionDepthLabel(c, byId)}
@@ -702,40 +914,66 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
               </select>
             </div>
 
-            <div>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setCreateImgDragOver(true);
+              }}
+              onDragLeave={() => setCreateImgDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setCreateImgDragOver(false);
+                void handleOpenCropForFile(e.dataTransfer.files?.[0], 'create');
+              }}
+              className={`rounded-lg border-2 border-dashed p-2 transition-colors ${
+                createImgDragOver
+                  ? 'border-[#003589] bg-blue-50'
+                  : 'border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36]'
+              }`}
+            >
               <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('صورة القسم من الكمبيوتر', 'Collection Image')}
+                {t('صورة القسم (اسحب وأفلت أو ارفع وقص)', 'Section Photo (Drag or Upload)')}
               </label>
-              <div className="flex items-center gap-2">
-                <label className="h-8 px-2.5 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1.5 cursor-pointer">
+              <div className="flex items-center gap-2 flex-wrap">
+                <label className="h-8 px-2.5 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1.5 cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
-                  <span>{t('رفع صورة', 'Upload')}</span>
+                  <span>{createImageUrl ? t('تغيير الصورة', 'Change') : t('رفع صورة', 'Upload')}</span>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                     className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      try {
-                        setBusy(true);
-                        const url = await uploadCompressedMarketingFile(file, 'collection', createParentId || 'root', 900);
-                        setCreateImageUrl(url);
-                      } catch (err: any) {
-                        onFeedback({ type: 'error', text: err?.message || t('فشل رفع الصورة', 'Upload failed') });
-                      } finally {
-                        setBusy(false);
-                      }
+                    onChange={(e) => {
+                      void handleOpenCropForFile(e.target.files?.[0], 'create');
+                      e.target.value = '';
                     }}
                   />
                 </label>
                 {createImageUrl && (
-                  <img
-                    src={resolveMarketingAssetUrl(createImageUrl)}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="w-8 h-8 rounded object-cover border border-slate-300"
-                  />
+                  <>
+                    <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-300 shrink-0">
+                      <img
+                        src={resolveMarketingAssetUrl(createImageUrl)}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCropState({ open: true, target: 'create', sourceUrl: resolveMarketingAssetUrl(createImageUrl) })}
+                      className="h-7 px-2 rounded bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Crop className="w-3 h-3" />
+                      <span>{t('قص')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreateImageUrl('')}
+                      className="h-7 px-2 rounded bg-red-50 text-red-600 text-[11px] font-bold cursor-pointer"
+                    >
+                      {t('حذف')}
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -766,14 +1004,14 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                 className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>{t('حفظ القسم', 'Save Group')}</span>
+                <span>{t('حفظ القسم', 'Save Section')}</span>
               </button>
             </div>
           </div>
         </form>
       )}
 
-      {/* Split Workspace: Tree (5 cols) + Editor & Product Links (7 cols) */}
+      {/* Split Workspace: Tree (5 cols) + Editor, Pre-publish Preview & Product Links (7 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
         {/* Tree Panel */}
         <div className="lg:col-span-5 bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-2">
@@ -783,22 +1021,26 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
               type="text"
               value={treeSearch}
               onChange={(e) => setTreeSearch(e.target.value)}
-              placeholder={t('بحث في شجرة المجموعات والأقسام...', 'Search groups and sub-sections...')}
+              placeholder={t('بحث في شجرة الأقسام والمجموعات...', 'Search groups and sub-sections...')}
               className="w-full h-8 ps-8 pe-2.5 rounded-md border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-xs text-slate-900 dark:text-[#F3F7FC]"
             />
           </div>
 
+          <p className="text-[10px] font-bold text-slate-400">
+            {t('اسحب وأفلت أي قسم فوق قسم آخر في نفس المستوى لإعادة الترتيب مباشرة.', 'Drag & drop sections at the same level to reorder.')}
+          </p>
+
           {collections.length === 0 ? (
             <div className="py-8 text-center space-y-2 text-xs text-slate-500 dark:text-[#97AECE]">
               <FolderTree className="w-8 h-8 text-slate-300 dark:text-[#4F6B96] mx-auto" />
-              <p className="font-bold">{t('لا توجد مجموعات تسويقية بعد.', 'No marketing collections yet.')}</p>
+              <p className="font-bold">{t('لا توجد أقسام تسويقية بعد.', 'No marketing collections yet.')}</p>
               <button
                 type="button"
                 onClick={() => openCreateModal(null)}
                 className="h-8 px-3 rounded-md bg-[#003589] text-white font-black inline-flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{t('ابدأ بإنشاء أول مجموعة', 'Create First Group')}</span>
+                <span>{t('ابدأ بإنشاء أول قسم', 'Create First Section')}</span>
               </button>
             </div>
           ) : (
@@ -808,8 +1050,83 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
           )}
         </div>
 
-        {/* Right Workspace: Selected Collection Edit + Product Assignment */}
+        {/* Right Workspace: Selected Collection Edit + Product Assignment + Pre-publish Mobile Preview */}
         <div className="lg:col-span-7 space-y-3">
+          {showAndroidPreview && (
+            <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <Smartphone className="w-4 h-4 text-[#003589] dark:text-[#85B8FF]" />
+                  <h3 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
+                    {t('معاينة شكل الأقسام في Android قبل النشر (3 أعمدة دائرية)', 'Pre-Publish Android Categories Preview (3-Column Circular Grid)')}
+                  </h3>
+                </div>
+                <select
+                  value={previewRootId}
+                  onChange={(e) => setPreviewRootId(e.target.value)}
+                  className="h-7 px-2 rounded border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-[11px] font-bold"
+                >
+                  <option value="">{t('المستوى الرئيسي (الصفحة الرئيسية)', 'Root Categories')}</option>
+                  {collections
+                    .filter((c) => (childrenByParent.get(c.id) || []).length > 0)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {t('فروع:', 'Sub of:')} {c.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="max-w-[340px] mx-auto rounded-2xl border-2 border-slate-800 bg-[#F4F6FA] p-3 space-y-2.5 shadow-inner">
+                <div className="h-7 rounded-lg bg-white border border-slate-200 px-2.5 flex items-center gap-1.5 text-[10px] text-slate-400">
+                  <Search className="w-3 h-3" />
+                  <span>{t('ابحث عن صنف أو باركود...', 'Search products...')}</span>
+                </div>
+                {previewCollections.length === 0 ? (
+                  <p className="py-4 text-center text-[11px] text-slate-400 font-bold">
+                    {t('لا توجد أقسام ظاهرة في هذا المستوى', 'No visible categories at this level')}
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {previewCollections.map((c) => {
+                      const img = resolveMarketingAssetUrl(c.imageUrl);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            if (c.id !== '__preview_new__') {
+                              handleSelectNode(c);
+                            }
+                          }}
+                          className="flex flex-col items-center text-center gap-1 cursor-pointer group"
+                        >
+                          <div className="w-16 h-16 rounded-full bg-white border border-slate-200 shadow-xs overflow-hidden flex items-center justify-center p-0.5">
+                            {img ? (
+                              <img
+                                src={img}
+                                alt={c.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full rounded-full object-cover group-hover:scale-105 transition-transform"
+                              />
+                            ) : (
+                              <div className="w-full h-full rounded-full bg-[#EEF3FA] flex items-center justify-center">
+                                <FolderTree className="w-5 h-5 text-[#003589]" />
+                              </div>
+                            )}
+                          </div>
+                          <span className="text-[11px] font-black text-slate-800 leading-tight line-clamp-2">
+                            {c.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {!selectedCollection ? (
             <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-6 text-center text-xs text-slate-500 dark:text-[#97AECE]">
               {t('اختر أي مجموعة أو قسم من الشجرة لعرض وتعديل بياناته وربط الأصناف به.', 'Select any collection from the tree to edit details and link products.')}
@@ -820,7 +1137,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
               <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0">
+                    <div className="w-12 h-12 rounded-full bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0">
                       {selectedCollection.imageUrl ? (
                         <img
                           src={resolveMarketingAssetUrl(selectedCollection.imageUrl)}
@@ -854,7 +1171,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                       className="h-8 px-2.5 rounded-md bg-[#EEF3FA] dark:bg-[#132544] text-[#003589] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1 cursor-pointer"
                     >
                       <FolderPlus className="w-3.5 h-3.5" />
-                      <span>{t('+ فرع داخلي', '+ Sub-Section')}</span>
+                      <span>{t('+ قسم فرعي', '+ Sub-Section')}</span>
                     </button>
                     {editModeId !== selectedCollection.id && (
                       <button
@@ -886,7 +1203,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                          {t('نقل إلى مجموعة أب أخرى', 'Move to Parent Group')}
+                          {t('نقل إلى قسم أب آخر', 'Move to Parent Section')}
                         </label>
                         <select
                           value={editParentId}
@@ -905,7 +1222,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-start">
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
                           {t('تغيير الوصف', 'Description')}
@@ -916,38 +1233,75 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                           onChange={(e) => setEditDesc(e.target.value)}
                           className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs text-slate-900 dark:text-[#F3F7FC]"
                         />
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <label className="h-8 px-2.5 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1.5 cursor-pointer">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>{t('تغيير الصورة', 'Replace Image')}</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              try {
-                                setBusy(true);
-                                const url = await uploadCompressedMarketingFile(file, 'collection', editModeId, 900);
-                                setEditImageUrl(url);
-                              } catch (err: any) {
-                                onFeedback({ type: 'error', text: err?.message || t('فشل رفع الصورة', 'Upload failed') });
-                              } finally {
-                                setBusy(false);
-                              }
-                            }}
-                          />
-                        </label>
-                        <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-[#DCE6F5] cursor-pointer">
+                        <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-[#DCE6F5] cursor-pointer mt-2">
                           <input
                             type="checkbox"
                             checked={editActive}
                             onChange={(e) => setEditActive(e.target.checked)}
                           />
-                          <span>{t('نشط', 'Active')}</span>
+                          <span>{t('ظاهر في التطبيق', 'Visible in App')}</span>
                         </label>
+                      </div>
+
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setEditImgDragOver(true);
+                        }}
+                        onDragLeave={() => setEditImgDragOver(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setEditImgDragOver(false);
+                          void handleOpenCropForFile(e.dataTransfer.files?.[0], 'edit');
+                        }}
+                        className={`rounded-lg border-2 border-dashed p-2 transition-colors ${
+                          editImgDragOver
+                            ? 'border-[#003589] bg-blue-50'
+                            : 'border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <label className="h-8 px-2.5 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1.5 cursor-pointer">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>{editImageUrl ? t('تغيير الصورة', 'Replace Image') : t('رفع صورة', 'Upload Image')}</span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                              className="hidden"
+                              onChange={(e) => {
+                                void handleOpenCropForFile(e.target.files?.[0], 'edit');
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                          {editImageUrl && (
+                            <>
+                              <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-300 shrink-0">
+                                <img
+                                  src={resolveMarketingAssetUrl(editImageUrl)}
+                                  alt=""
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setCropState({ open: true, target: 'edit', sourceUrl: resolveMarketingAssetUrl(editImageUrl) })}
+                                className="h-7 px-2 rounded bg-white border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <Crop className="w-3 h-3" />
+                                <span>{t('قص')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditImageUrl('')}
+                                className="h-7 px-2 rounded bg-red-50 text-red-600 text-[11px] font-bold cursor-pointer"
+                              >
+                                {t('حذف')}
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -1008,7 +1362,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                       type="text"
                       value={productSearch}
                       onChange={(e) => setProductSearch(e.target.value)}
-                      placeholder={t('ابحث باسم الصنف أو الكود أو الباركود أو القسم الأساسي...', 'Search by name, code, barcode...')}
+                      placeholder={t('ابحث باسم الصنف أو الكود أو الباركود أو العلامة التجارية...', 'Search by name, code, barcode, brand...')}
                       className="w-full h-8 ps-8 pe-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-xs text-slate-900 dark:text-[#F3F7FC]"
                     />
                   </div>
@@ -1045,6 +1399,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                             </p>
                             <p className="text-[10px] text-slate-500 dark:text-[#97AECE]">
                               {prod.code} · {prod.category}
+                              {prod.brand ? ` · ${prod.brand}` : ''}
                               {memberCollections.length > 0
                                 ? ` · ${t('مرتبط بـ', 'In')} ${formatLocaleNumber(memberCollections.length)} ${t('مجموعة', 'groups')}`
                                 : ''}
@@ -1117,6 +1472,19 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
           )}
         </div>
       </div>
+
+      {/* Crop Modal for Collection Images */}
+      <ImageUploadCropModal
+        isOpen={cropState.open}
+        onClose={() => setCropState((prev) => ({ ...prev, open: false }))}
+        initialImageUrl={cropState.sourceUrl}
+        defaultAspect="1:1"
+        defaultMaxDimension={900}
+        title={t('قص وضبط صورة القسم الدائرية', 'Crop & Optimize Section Photo')}
+        onConfirm={(dataUrl) => {
+          void handleCropConfirmed(dataUrl);
+        }}
+      />
 
       {/* Dependency-Checked Delete Dialog */}
       {pendingDelete && (

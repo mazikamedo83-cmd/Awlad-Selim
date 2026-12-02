@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { usePreferences } from '../../../context/PreferencesContext';
+import { useRegisterUnsavedChanges } from '../../../context/UnsavedChangesContext';
 import { formatLocaleDateTime, formatLocaleNumber, tr } from '../../../i18n/translator';
 import {
   Product,
@@ -193,6 +194,7 @@ export const StorefrontManagerView: React.FC = () => {
     cloneStorefront(storefrontDraft || storefrontPublishedAdmin || publishedStorefront)
   );
   const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
+  useRegisterUnsavedChanges('storefront-manager', hasUnsavedEdits, t('إدارة واجهة المتجر'));
   const [isLoadingCms, setIsLoadingCms] = useState(false);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
@@ -368,10 +370,13 @@ export const StorefrontManagerView: React.FC = () => {
       collections: (localMarketingAdmin.collections || []).filter(
         (c) => previewIncludeDrafts || c.isActive !== false
       ),
-      offers: (localMarketingAdmin.offers || []).filter((o) =>
-        previewIncludeDrafts ? o.isActive !== false : o.isActive !== false && o.isPublished !== false
-      ),
+      offers: (localMarketingAdmin.offers || []).filter((o) => {
+        if (o.status === 'paused' || o.status === 'ended') return false;
+        if (previewIncludeDrafts) return o.isActive !== false;
+        return o.isActive !== false && o.isPublished !== false && o.status !== 'draft';
+      }),
       banners: (localMarketingAdmin.banners || []).filter((b) => b.isActive !== false),
+      mostRequestedProductIds: publishedMarketing?.mostRequestedProductIds || [],
       productPricingById: publishedMarketing?.productPricingById || {},
     };
   }, [localMarketingAdmin, publishedMarketing, previewIncludeDrafts]);

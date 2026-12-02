@@ -711,6 +711,173 @@ async function runSuite(modeLabel, pgPool = null) {
       const afterDisable = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
       assert.ok(!afterDisable.offers.some((o) => o.id === draftOff.id), 'Disabled offer must disappear immediately');
     });
+
+    await test(`[${modeLabel}] 10. Extended Product fields (brand, shortDescription, wholesaleTiers, units), duplicate code/barcode guard, media survival on schema reboot & rep purchasePrice stripping`, async () => {
+      const createdExt = await req(baseUrl, 'POST', '/api/products', {
+        token: adminToken,
+        body: {
+          code: 'EXT-100',
+          barcode: '6220001112223',
+          name: 'شيبسي عائلي بالكاتشب',
+          category: 'شيبسي بـ 10',
+          groupName: 'مجموعة شيبسي',
+          brand: 'Chipsy Egypt',
+          shortDescription: 'كيس عائلي مقرمش بنكهة الطماطم المتبلة',
+          baseUnit: 'كيس',
+          units: [{ id: 'u-ctn-ext', name: 'كرتونة', conversionFactor: 20, sellingPrice: 185, purchasePrice: 150 }],
+          wholesaleTiers: [
+            { name: 'جملة أولى', price: 9.5, minQty: 1 },
+            { name: 'جملة مميزة', price: 9.0, minQty: 10 },
+          ],
+          purchasePrice: 7.5,
+          sellingPrice: 10,
+          image: VALID_PNG_DATA_URL,
+          stockPerWarehouse: { [whMainId]: 250 },
+        },
+      });
+      assert.equal(createdExt.status, 201);
+      const extProd = createdExt.json.product;
+      assert.equal(extProd.brand, 'Chipsy Egypt');
+      assert.equal(extProd.shortDescription, 'كيس عائلي مقرمش بنكهة الطماطم المتبلة');
+      assert.equal(extProd.wholesaleTiers.length, 2);
+      assert.equal(extProd.units.length, 1);
+      assert.ok(extProd.image && extProd.image.startsWith('/api/products/') && extProd.image.includes('?v='), 'Product image must be stored cleanly with ?v= hash');
+
+      // Update name while omitting units -> must preserve existing units rather than wiping them
+      const updKeepUnits = await req(baseUrl, 'PUT', `/api/products/${extProd.id}`, {
+        token: adminToken,
+        body: { name: 'شيبسي عائلي كاتشب محدث' },
+      });
+      assert.equal(updKeepUnits.status, 200);
+      assert.equal(updKeepUnits.json.product.units.length, 1);
+      assert.equal(updKeepUnits.json.product.brand, 'Chipsy Egypt');
+
+      // Duplicate code rejected 409
+      const dupCode = await req(baseUrl, 'POST', '/api/products', {
+        token: adminToken,
+        body: { code: 'EXT-100', name: 'مكرر كود', baseUnit: 'كيس', sellingPrice: 10, purchasePrice: 8 },
+      });
+      assert.equal(dupCode.status, 409);
+
+      // Duplicate barcode rejected 409
+      const dupBarcode = await req(baseUrl, 'POST', '/api/products', {
+        token: adminToken,
+        body: { code: 'EXT-101', barcode: '6220001112223', name: 'مكرر باركود', baseUnit: 'كيس', sellingPrice: 10, purchasePrice: 8 },
+      });
+      assert.equal(dupBarcode.status, 409);
+
+      // Representative scrubs purchasePrice to 0 (and customer never sees purchasePrice)
+      const repProds = await req(baseUrl, 'GET', '/api/products', { token: repToken });
+      assert.equal(repProds.status, 200);
+      const repExt = repProds.json.products.find((p) => p.id === extProd.id);
+      assert.equal(repExt.purchasePrice, 0, 'Representative must have scrubbed purchasePrice=0');
+      assert.equal(repExt.units[0].purchasePrice, 0, 'Representative must have scrubbed unit purchasePrice=0');
+      const custProds = await req(baseUrl, 'GET', '/api/products', { token: custAToken });
+      const custExt = custProds.json.products.find((p) => p.id === extProd.id);
+      assert.equal(custExt.purchasePrice, undefined, 'Customer must not receive purchasePrice');
+
+      // Schema re-init MUST NOT wipe ?v= product image URLs in PostgreSQL
+      if (pgPool) {
+        const reinit = await initializeSchema();
+        assert.equal(reinit.success, true);
+        const afterReinit = (await req(baseUrl, 'GET', '/api/products', { token: adminToken })).json.products.find((p) => p.id === extProd.id);
+        assert.equal(afterReinit.image, extProd.image, 'initializeSchema() must preserve /api/products/?v= product images');
+      }
+    });
+
+    await test(`[${modeLabel}] 11. Extended Offer rules (buy_x_get_y, minQuantity, 5-state lifecycle, non-stacking, customerGroup isolation, mostRequestedProductIds & dynamic version)`, async () => {
+      // Assign Customer A to VIP customerGroup='جملة VIP'
+      const setCustAGroup = await req(baseUrl, 'PUT', `/api/customers/${custAId}`, {
+        token: adminToken,
+        body: { customerGroup: 'جملة VIP' },
+      });
+      assert.equal(setCustAGroup.status, 200);
+      assert.equal(setCustAGroup.json.customer.customerGroup, 'جملة VIP');
+
+      // Create Buy 5 Get 1 Free offer for VIP group on p1 (no stacking)
+      const bogoOfferRes = await req(baseUrl, 'POST', '/api/marketing/offers', {
+        token: adminToken,
+        body: {
+          internalName: 'حملة BOGO VIP',
+          offerType: 'buy_x_get_y',
+          title: 'اشترِ 5 واحصل على 1 مجاناً',
+          terms: 'يسري على عملاء جملة VIP عند طلب 6 وحدات فأكثر',
+          discountType: 'buy_x_get_y',
+          buyQty: 5,
+          getQty: 1,
+          minQuantity: 6,
+          allowStacking: false,
+          status: 'published',
+          targetCustomerGroups: ['جملة VIP'],
+          targetProductIds: [p1.id],
+          applyToPricing: true,
+        },
+      });
+      assert.equal(bogoOfferRes.status, 201);
+      const bogoOffer = bogoOfferRes.json.offer;
+      assert.equal(bogoOffer.discountType, 'buy_x_get_y');
+      assert.equal(bogoOffer.buyQty, 5);
+      assert.equal(bogoOffer.getQty, 1);
+
+      // Pause then resume via 5-state status
+      await req(baseUrl, 'PUT', `/api/marketing/offers/${bogoOffer.id}`, {
+        token: adminToken,
+        body: { status: 'paused' },
+      });
+      const pausedPub = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
+      assert.ok(!pausedPub.offers.some((o) => o.id === bogoOffer.id), 'Paused offer must be hidden from published');
+
+      const vBefore = pausedPub.version;
+      await req(baseUrl, 'PUT', `/api/marketing/offers/${bogoOffer.id}`, {
+        token: adminToken,
+        body: { status: 'published' },
+      });
+      const resumedPubA = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
+      assert.ok(resumedPubA.offers.some((o) => o.id === bogoOffer.id), 'Resumed offer visible to جملة VIP Customer A');
+      assert.ok(resumedPubA.version !== vBefore, 'Dynamic marketing.version must change on offer mutation');
+
+      // Customer B (not in جملة VIP) must NOT see the VIP group offer
+      const pubB = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custBToken })).json.marketing;
+      assert.ok(!pubB.offers.some((o) => o.id === bogoOffer.id), 'Group-targeted offer must NOT leak to Customer B');
+
+      // Non-stacking verification: p2 with two competing discounts (30% vs 10% allowStacking=false) picks single best discount (70% -> 7) rather than stacking (6.3)
+      const compete1 = (
+        await req(baseUrl, 'POST', '/api/marketing/offers', {
+          token: adminToken,
+          body: {
+            offerType: 'selected_products',
+            title: 'خصم قوي 30%',
+            discountType: 'percent',
+            discountValue: 30,
+            allowStacking: false,
+            status: 'published',
+            targetProductIds: [p2.id],
+            applyToPricing: true,
+          },
+        })
+      ).json.offer;
+      const compete2 = (
+        await req(baseUrl, 'POST', '/api/marketing/offers', {
+          token: adminToken,
+          body: {
+            offerType: 'quantity_deal',
+            title: 'خصم كمية 10%',
+            discountType: 'percent',
+            discountValue: 10,
+            minQuantity: 1,
+            allowStacking: false,
+            status: 'published',
+            targetProductIds: [p2.id],
+            applyToPricing: true,
+          },
+        })
+      ).json.offer;
+      assert.ok(compete1.id && compete2.id);
+
+      const nonStackPub = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custBToken })).json.marketing;
+      assert.equal(nonStackPub.productPricingById[p2.id]?.effectivePrice, 7, 'Must pick best single discount (30% off 10 = 7) without double discounting');
+      assert.ok(Array.isArray(nonStackPub.mostRequestedProductIds) && nonStackPub.mostRequestedProductIds.includes(p3.id), 'mostRequestedProductIds must reflect confirmed/customer orders');
+    });
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

@@ -8,6 +8,8 @@ import {
   ShoppingCart,
   Tag,
   X,
+  FileText,
+  Sparkles,
 } from 'lucide-react';
 import { MarketingOffer, Product } from '../../../types';
 import { usePreferences } from '../../../context/PreferencesContext';
@@ -112,12 +114,12 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
           {/* Multi-Image Gallery */}
           {images.length > 0 && (
             <div className="space-y-1.5">
-              <div className="relative w-full aspect-[16/9] rounded-lg bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden">
+              <div className="relative w-full aspect-[16/9] rounded-lg bg-[#06183A] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center">
                 <img
                   src={resolveMarketingAssetUrl(activeImg?.imageUrl, cachedMarketingMedia)}
                   alt={activeImg?.altText || offer.title}
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                 />
                 {offer.badgeText && (
                   <div className="absolute top-2 start-2 bg-[#C81E1E] text-white text-[11px] font-black px-2 py-0.5 rounded shadow-xs">
@@ -158,7 +160,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                       key={img.id || i}
                       type="button"
                       onClick={() => setActiveImageIdx(i)}
-                      className={`w-14 h-11 rounded border overflow-hidden shrink-0 cursor-pointer ${
+                      className={`w-14 h-11 rounded border overflow-hidden shrink-0 cursor-pointer bg-[#06183A] ${
                         i === activeImageIdx
                           ? 'border-[#003589] ring-2 ring-[#003589]/35'
                           : 'border-slate-200 dark:border-[#21375C] opacity-75'
@@ -168,7 +170,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                         src={resolveMarketingAssetUrl(img.imageUrl, cachedMarketingMedia)}
                         alt=""
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-contain"
                       />
                     </button>
                   ))}
@@ -177,20 +179,60 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
             </div>
           )}
 
-          {/* Description & Schedule */}
-          {(offer.description || offer.startsAt || offer.endsAt) && (
-            <div className="bg-slate-50 dark:bg-[#10203D] rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-1.5">
+          {/* Description, Conditions/Rules, Terms & Schedule */}
+          {(offer.description ||
+            offer.terms ||
+            offer.startsAt ||
+            offer.endsAt ||
+            (offer.minQuantity && offer.minQuantity > 1) ||
+            offer.discountType === 'buy_x_get_y') && (
+            <div className="bg-slate-50 dark:bg-[#10203D] rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-2">
               {offer.description && (
                 <p className="text-xs text-slate-800 dark:text-[#DCE6F5] leading-relaxed font-bold">
                   {offer.description}
                 </p>
               )}
+
+              {(offer.discountType === 'buy_x_get_y' || (offer.minQuantity && offer.minQuantity > 1)) && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {offer.discountType === 'buy_x_get_y' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-[11px] font-black awlad-tabular">
+                      <Sparkles className="w-3 h-3" />
+                      {t(
+                        `اشترِ ${formatLocaleNumber(Number(offer.buyQty || offer.minQuantity || 1))} واحصل على ${formatLocaleNumber(Number(offer.getQty || 1))} مجاناً`,
+                        `Buy ${formatLocaleNumber(Number(offer.buyQty || offer.minQuantity || 1))} Get ${formatLocaleNumber(Number(offer.getQty || 1))} Free`
+                      )}
+                    </span>
+                  )}
+                  {offer.minQuantity && offer.minQuantity > 1 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-[11px] font-black awlad-tabular">
+                      {t(
+                        `الحد الأدنى للاستفادة: ${formatLocaleNumber(offer.minQuantity)} وحدة`,
+                        `Minimum quantity: ${formatLocaleNumber(offer.minQuantity)} units`
+                      )}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {offer.terms && (
+                <div className="rounded-md bg-white dark:bg-[#0E1C36] border border-slate-200/80 dark:border-[#21375C] p-2 space-y-0.5">
+                  <p className="text-[11px] font-black text-[#003589] dark:text-[#85B8FF] flex items-center gap-1">
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>{t('شروط الاستفادة من العرض', 'Offer Terms & Conditions')}</span>
+                  </p>
+                  <p className="text-[11px] text-slate-600 dark:text-[#A9BCD9] leading-relaxed whitespace-pre-line">
+                    {offer.terms}
+                  </p>
+                </div>
+              )}
+
               {(offer.startsAt || offer.endsAt) && (
-                <p className="text-[11px] text-slate-500 dark:text-[#97AECE] flex items-center gap-1.5">
+                <p className="text-[11px] text-slate-500 dark:text-[#97AECE] flex items-center gap-1.5 awlad-tabular">
                   <Clock className="w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" />
                   <span>
                     {offer.endsAt
-                      ? `${t('ساري حتى:', 'Valid until:')} ${formatLocaleDateTime(offer.endsAt)}`
+                      ? `${t('ينتهي العرض في:', 'Expires at:')} ${formatLocaleDateTime(offer.endsAt)}`
                       : `${t('بدأ في:', 'Started:')} ${formatLocaleDateTime(offer.startsAt || '')}`}
                   </span>
                 </p>
@@ -244,13 +286,13 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                       className="rounded-lg border border-slate-200 dark:border-[#21375C] p-2 flex items-center justify-between gap-2 bg-white dark:bg-[#0E1C36]"
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <div className="w-11 h-11 rounded bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0">
+                        <div className="w-11 h-11 rounded bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0 p-0.5">
                           {prodImg ? (
                             <img
                               src={prodImg}
                               alt={prod.name}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-contain"
                             />
                           ) : (
                             <Package className="w-5 h-5 text-slate-300" />
@@ -284,9 +326,16 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                               </span>
                             )}
                             {allowPriceView && promo.hasPromo && (
-                              <span className="text-[10px] text-slate-400 line-through awlad-tabular">
-                                {formatLocaleNumber(promo.regularPrice)}
-                              </span>
+                              <>
+                                <span className="text-[10px] text-slate-400 line-through awlad-tabular">
+                                  {formatLocaleNumber(promo.regularPrice)}
+                                </span>
+                                {promo.discountPercent && promo.discountPercent > 0 && (
+                                  <span className="text-[10px] font-black px-1 py-0.5 rounded bg-red-100 dark:bg-red-950/60 text-[#C81E1E] awlad-tabular">
+                                    -{Math.round(promo.discountPercent)}%
+                                  </span>
+                                )}
+                              </>
                             )}
                           </div>
                         </div>
@@ -298,7 +347,8 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                         onClick={(e) => {
                           if (isAdminPreview) return;
                           const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                          onAddToCart(prod, unitName, 1, rect);
+                          const qtyToAdd = Math.max(1, Number(offer.minQuantity || 1));
+                          onAddToCart(prod, unitName, qtyToAdd, rect);
                         }}
                         className="h-9 px-2.5 rounded-md bg-[#003589] hover:bg-[#011E58] disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
                       >
@@ -307,7 +357,9 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                           {isAdminPreview
                             ? t('زر الطلب للعميل', 'Customer CTA')
                             : available
-                            ? t('أضف للسلة', 'Add')
+                            ? offer.minQuantity && offer.minQuantity > 1
+                              ? t(`أضف ${formatLocaleNumber(offer.minQuantity)} للسلة`, `Add ${formatLocaleNumber(offer.minQuantity)}`)
+                              : t('أضف للسلة', 'Add')
                             : t('نفد', 'Out')}
                         </span>
                       </button>

@@ -498,6 +498,9 @@ export async function createCustomerOrder(payload, authContext) {
       ]);
       const customerPriceCtx = {
         id: cust.id,
+        customerGroup: cust.customer_group || '',
+        governorate: cust.governorate || '',
+        area: cust.area || '',
         priceHistory: cust.price_history && typeof cust.price_history === 'object' ? cust.price_history : {},
       };
       const resolvedItems = [];
@@ -528,7 +531,7 @@ export async function createCustomerOrder(payload, authContext) {
           prodObj,
           unitName,
           publishedMarketingLookup,
-          { customerId: cust.id, customer: customerPriceCtx, publishedStorefront }
+          { customerId: cust.id, customer: customerPriceCtx, publishedStorefront, quantity: qty }
         );
         const referenceUnitPrice = promoInfo.hasPromo
           ? round2(promoInfo.effectivePrice)
@@ -682,7 +685,7 @@ export async function createCustomerOrder(payload, authContext) {
         prod,
         unitName,
         publishedMarketingLookup,
-        { customerId: cust.id, customer: cust, publishedStorefront }
+        { customerId: cust.id, customer: cust, publishedStorefront, quantity: qty }
       );
       const referenceUnitPrice = promoInfo.hasPromo
         ? round2(promoInfo.effectivePrice)
@@ -812,11 +815,17 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
         const [publishedStorefront, publishedMarketingLookup, custRowRes] = await Promise.all([
           getPublishedStorefront(),
           getRawPublishedMarketingData(),
-          client.query(`SELECT id, price_history FROM customers WHERE id = $1 LIMIT 1`, [row.customer_id]),
+          client.query(`SELECT id, price_history, customer_group, governorate, area FROM customers WHERE id = $1 LIMIT 1`, [row.customer_id]),
         ]);
         const custRow = custRowRes.rows[0];
         const customerPriceCtx = custRow
-          ? { id: custRow.id, priceHistory: custRow.price_history && typeof custRow.price_history === 'object' ? custRow.price_history : {} }
+          ? {
+              id: custRow.id,
+              customerGroup: custRow.customer_group || '',
+              governorate: custRow.governorate || '',
+              area: custRow.area || '',
+              priceHistory: custRow.price_history && typeof custRow.price_history === 'object' ? custRow.price_history : {},
+            }
           : null;
         resolvedItems = [];
         for (const item of rawItems) {
@@ -846,7 +855,7 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
             prodObj,
             unitName,
             publishedMarketingLookup,
-            { customerId: row.customer_id, customer: customerPriceCtx, publishedStorefront }
+            { customerId: row.customer_id, customer: customerPriceCtx, publishedStorefront, quantity: qty }
           );
           const referenceUnitPrice = promoInfo.hasPromo
             ? round2(promoInfo.effectivePrice)
@@ -943,7 +952,7 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
           prod,
           unitName,
           publishedMarketingLookup,
-          { customerId: ord.customerId, customer: cust, publishedStorefront }
+          { customerId: ord.customerId, customer: cust, publishedStorefront, quantity: qty }
         );
         const referenceUnitPrice = promoInfo.hasPromo
           ? round2(promoInfo.effectivePrice)

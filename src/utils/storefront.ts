@@ -54,10 +54,12 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
   sections: [
     { key: 'banners', title: 'البانرات الإعلانية', isVisible: true, sortOrder: 1 },
     { key: 'shortcuts', title: 'اختصاراتك', isVisible: true, sortOrder: 2 },
-    { key: 'offers', title: 'عروض عشانك', isVisible: true, sortOrder: 3 },
-    { key: 'categories', title: 'الأقسام المصورة', isVisible: true, sortOrder: 4 },
+    { key: 'customer_offers', title: 'عروض مخصصة لك', isVisible: true, sortOrder: 3 },
+    { key: 'categories', title: 'الأقسام الرئيسية', isVisible: true, sortOrder: 4 },
     { key: 'new_arrivals', title: 'المنتجات الجديدة', isVisible: true, sortOrder: 5 },
-    { key: 'featured', title: 'الأصناف المميزة', isVisible: true, sortOrder: 6 },
+    { key: 'most_requested', title: 'الأكثر طلبًا', isVisible: true, sortOrder: 6 },
+    { key: 'offers', title: 'العروض والخصومات', isVisible: true, sortOrder: 7 },
+    { key: 'featured', title: 'أقسام المنتجات الأخرى', isVisible: true, sortOrder: 8 },
   ],
 };
 

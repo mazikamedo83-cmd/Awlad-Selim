@@ -352,8 +352,8 @@ export async function createCustomer(payload, actor) {
         }
       }
       await client.query(
-        `INSERT INTO customers (id, code, user_id, assigned_rep_id, allowed_rep_ids, name, phone, normalized_phone, secondary_phone, phones, shop_name, shop_photo, photo, address, governorate, area, city, geo_coordinates, latitude, longitude, location_captured_at, opening_balance, current_balance, credit_limit, allow_credit, price_history, notes, status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)`,
+        `INSERT INTO customers (id, code, user_id, assigned_rep_id, allowed_rep_ids, name, phone, normalized_phone, secondary_phone, phones, shop_name, shop_photo, photo, address, governorate, area, city, geo_coordinates, latitude, longitude, location_captured_at, opening_balance, current_balance, credit_limit, allow_credit, customer_group, price_history, notes, status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)`,
         [
           id,
           code,
@@ -380,6 +380,7 @@ export async function createCustomer(payload, actor) {
           currentBalance,
           creditLimitVal,
           allowCreditVal,
+          String(payload.customerGroup || '').trim(),
           JSON.stringify(payload.priceHistory || {}),
           payload.notes || '',
           payload.status || 'active',
@@ -467,6 +468,7 @@ export async function createCustomer(payload, actor) {
       currentBalance,
       ...(creditLimitVal !== null ? { creditLimit: creditLimitVal } : {}),
       allowCredit: allowCreditVal,
+      customerGroup: payload.customerGroup ? String(payload.customerGroup).trim() : undefined,
       priceHistory: payload.priceHistory || {},
       notes: payload.notes || '',
       status: payload.status || 'active',
@@ -631,8 +633,8 @@ export async function updateCustomer(customerId, updates, actor) {
         `UPDATE customers SET
           name = $1, phone = $2, normalized_phone = $3, secondary_phone = $4, phones = $5, shop_name = $6, shop_photo = $7, photo = $8,
           address = $9, governorate = $10, area = $11, city = $12, geo_coordinates = $13, latitude = $14, longitude = $15, location_captured_at = $16, notes = $17, status = $18, user_id = $19,
-          assigned_rep_id = $20, allowed_rep_ids = $21, credit_limit = $22, allow_credit = $23, price_history = $24, version = COALESCE(version, 1) + 1, updated_at = $25
-         WHERE id = $26`,
+          assigned_rep_id = $20, allowed_rep_ids = $21, credit_limit = $22, allow_credit = $23, customer_group = $24, price_history = $25, version = COALESCE(version, 1) + 1, updated_at = $26
+         WHERE id = $27`,
         [
           updates.name ?? cur.name,
           nextPrimary,
@@ -657,6 +659,7 @@ export async function updateCustomer(customerId, updates, actor) {
           JSON.stringify(repAlloc.allowedRepIds),
           nextCreditLimit,
           nextAllowCredit,
+          !isRepActor && updates.customerGroup !== undefined ? String(updates.customerGroup || '').trim() : (cur.customerGroup || ''),
           JSON.stringify(nextPriceHistory),
           now,
           customerId,
@@ -2891,6 +2894,19 @@ function resolveProductGroupCategoryJsonTx(db, payload, cur = null) {
   };
 }
 
+export function normalizeWholesaleTiers(raw, productId) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((t) => t && (String(t.name || '').trim() || Number(t.price || 0) > 0))
+    .map((t, idx) => ({
+      id: String(t.id || `${productId}-WT-${idx + 1}`).trim(),
+      name: String(t.name || `شريحة ${idx + 1}`).trim(),
+      minQty: Math.max(1, Number(t.minQty || 1)),
+      unitName: t.unitName ? String(t.unitName).trim() : undefined,
+      price: round2(Math.max(0, Number(t.price || 0))),
+    }));
+}
+
 export async function createProduct(payload, actor) {
   const name = String(payload.name || '').trim();
   const code = String(payload.code || `P-${Date.now().toString().slice(-6)}`).trim();
@@ -2902,6 +2918,9 @@ export async function createProduct(payload, actor) {
   const importBatchId = payload.importBatchId ? String(payload.importBatchId).trim() : null;
   const importedFromFile = Boolean(payload.importedFromFile || importBatchId);
   const sourceFileName = payload.sourceFileName ? String(payload.sourceFileName).trim() : null;
+  const cleanBrand = String(payload.brand || '').trim();
+  const cleanShortDescription = String(payload.shortDescription || '').trim();
+  const wholesaleTiers = normalizeWholesaleTiers(payload.wholesaleTiers, id);
 
   const units = Array.isArray(payload.units)
     ? payload.units.map((u, idx) => ({
@@ -2933,8 +2952,8 @@ export async function createProduct(payload, actor) {
       const resolvedImage = resolveProductImageInput(id, payload, null) || null;
 
       await client.query(
-        `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, size, color, class1, class2, purchase_price, selling_price, min_stock_level, stock_per_warehouse, image, notes, status, import_batch_id, imported_from_file, source_file_name, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
+        `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, size, color, class1, class2, brand, short_description, wholesale_tiers, purchase_price, selling_price, min_stock_level, stock_per_warehouse, image, notes, status, import_batch_id, imported_from_file, source_file_name, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)`,
         [
           id,
           code,
@@ -2950,6 +2969,9 @@ export async function createProduct(payload, actor) {
           payload.color || null,
           cleanClass1,
           cleanClass2,
+          cleanBrand,
+          cleanShortDescription,
+          JSON.stringify(wholesaleTiers),
           round2(payload.purchasePrice || 0),
           round2(payload.sellingPrice || 0),
           round2(payload.minStockLevel || 0),
@@ -3045,6 +3067,9 @@ export async function createProduct(payload, actor) {
       color: payload.color || undefined,
       class1: String(payload.class1 || '').trim() || undefined,
       class2: String(payload.class2 || '').trim() || undefined,
+      brand: cleanBrand || undefined,
+      shortDescription: cleanShortDescription || undefined,
+      wholesaleTiers,
       purchasePrice: round2(payload.purchasePrice || 0),
       sellingPrice: round2(payload.sellingPrice || 0),
       minStockLevel: round2(payload.minStockLevel || 0),
@@ -3123,14 +3148,19 @@ export async function updateProduct(productId, updates, actor) {
       const resolvedUnit = await resolveProductUnitPgTx(client, updates || {}, cur);
       const nextClass1 = updates.class1 !== undefined ? (String(updates.class1 || '').trim() || null) : (cur.class1 || null);
       const nextClass2 = updates.class2 !== undefined ? (String(updates.class2 || '').trim() || null) : (cur.class2 || null);
+      const nextBrand = updates.brand !== undefined ? String(updates.brand || '').trim() : (cur.brand || '');
+      const nextShortDesc = updates.shortDescription !== undefined ? String(updates.shortDescription || '').trim() : (cur.shortDescription || '');
+      const nextWholesaleTiers = updates.wholesaleTiers !== undefined
+        ? normalizeWholesaleTiers(updates.wholesaleTiers, productId)
+        : (Array.isArray(cur.wholesaleTiers) ? cur.wholesaleTiers : []);
       const nextImage = resolveProductImageInput(productId, updates || {}, cur.image || null);
 
       await client.query(
         `UPDATE products SET
           code = $1, barcode = $2, name = $3, category = $4, category_id = $5, group_id = $6, group_name = $7, base_unit = $8, unit_id = $9,
-          size = $10, color = $11, class1 = $12, class2 = $13, purchase_price = $14, selling_price = $15, min_stock_level = $16,
-          image = $17, notes = $18, status = $19, import_batch_id = $20, imported_from_file = $21, source_file_name = $22, version = COALESCE(version, 1) + 1, updated_at = $23
-         WHERE id = $24`,
+          size = $10, color = $11, class1 = $12, class2 = $13, brand = $14, short_description = $15, wholesale_tiers = $16, purchase_price = $17, selling_price = $18, min_stock_level = $19,
+          image = $20, notes = $21, status = $22, import_batch_id = $23, imported_from_file = $24, source_file_name = $25, version = COALESCE(version, 1) + 1, updated_at = $26
+         WHERE id = $27`,
         [
           nextCode,
           nextBarcode,
@@ -3145,6 +3175,9 @@ export async function updateProduct(productId, updates, actor) {
           updates.color ?? cur.color ?? null,
           nextClass1,
           nextClass2,
+          nextBrand,
+          nextShortDesc,
+          JSON.stringify(nextWholesaleTiers),
           round2(updates.purchasePrice ?? cur.purchasePrice),
           round2(updates.sellingPrice ?? cur.sellingPrice),
           round2(updates.minStockLevel ?? cur.minStockLevel),
@@ -3209,6 +3242,9 @@ export async function updateProduct(productId, updates, actor) {
 
     const resolvedMeta = resolveProductGroupCategoryJsonTx(db, updates || {}, cur);
     const resolvedUnit = resolveProductUnitJsonTx(db, updates || {}, cur);
+    const nextWholesaleTiers = updates.wholesaleTiers !== undefined
+      ? normalizeWholesaleTiers(updates.wholesaleTiers, productId)
+      : (Array.isArray(cur.wholesaleTiers) ? cur.wholesaleTiers : []);
     const nextImage = resolveProductImageInput(productId, updates || {}, cur.image);
     const { image: _ignoredImg, imageUrl: _ignoredImgUrl, clearImage: _ignoredClearImg, ...safeUpdates } = updates || {};
     const { image: _ignoredCurImg, ...safeCur } = cur;
@@ -3227,6 +3263,9 @@ export async function updateProduct(productId, updates, actor) {
       unitId: resolvedUnit.unitId || undefined,
       class1: updates.class1 !== undefined ? (String(updates.class1 || '').trim() || undefined) : cur.class1,
       class2: updates.class2 !== undefined ? (String(updates.class2 || '').trim() || undefined) : cur.class2,
+      brand: updates.brand !== undefined ? (String(updates.brand || '').trim() || undefined) : cur.brand,
+      shortDescription: updates.shortDescription !== undefined ? (String(updates.shortDescription || '').trim() || undefined) : cur.shortDescription,
+      wholesaleTiers: nextWholesaleTiers,
       ...(nextImage ? { image: nextImage } : {}),
       stockPerWarehouse: cur.stockPerWarehouse, // Protect stock map from direct override via product edit
       version: Number(cur.version || 1) + 1,

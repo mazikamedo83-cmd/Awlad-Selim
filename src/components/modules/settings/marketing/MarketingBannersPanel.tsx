@@ -2,6 +2,9 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  Crop,
   Eye,
   EyeOff,
   GripVertical,
@@ -9,6 +12,7 @@ import {
   Pencil,
   Plus,
   Save,
+  Smartphone,
   Trash2,
   Upload,
   X,
@@ -20,6 +24,7 @@ import {
   Product,
 } from '../../../../types';
 import { usePreferences } from '../../../../context/PreferencesContext';
+import { useRegisterUnsavedChanges } from '../../../../context/UnsavedChangesContext';
 import { formatLocaleNumber } from '../../../../i18n/translator';
 import { resolveMarketingAssetUrl } from '../../../../services/mediaCache';
 import {
@@ -31,8 +36,10 @@ import {
 import {
   BANNER_TARGET_OPTIONS,
   toDatetimeLocalValue,
-  uploadCompressedMarketingFile,
+  uploadMarketingDataUrl,
 } from './marketingUiUtils';
+import { ImageUploadCropModal } from '../../../common/ImageUploadCropModal';
+import { isSupportedImageFile, readFileAsDataUrl } from '../../../../utils/image';
 
 interface MarketingBannersPanelProps {
   snapshot: MarketingAdminSnapshot;
@@ -47,7 +54,7 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
   onSnapshotChange,
   onFeedback,
 }) => {
-  const { t, language } = usePreferences();
+  const { t, language, isRtl } = usePreferences();
 
   const banners = useMemo(
     () => [...(snapshot.banners || [])].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
@@ -62,6 +69,11 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
 
   const [busy, setBusy] = useState(false);
   const [draggedBannerId, setDraggedBannerId] = useState<string | null>(null);
+  const [isImgDragOver, setIsImgDragOver] = useState(false);
+  const [cropOpen, setCropOpen] = useState(false);
+  const [cropSourceUrl, setCropSourceUrl] = useState<string>('');
+  const [showSliderPreview, setShowSliderPreview] = useState(true);
+  const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -76,6 +88,8 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
   const [isActive, setIsActive] = useState(true);
+
+  useRegisterUnsavedChanges('mkt-banners', formOpen, t('البانرات الإعلانية'));
 
   const resetForm = () => {
     setEditingId(null);
@@ -106,6 +120,43 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
     setEndsAt(toDatetimeLocalValue(bnr.endsAt));
     setIsActive(bnr.isActive !== false);
     setFormOpen(true);
+  };
+
+  const handleOpenCropFile = async (file: File | undefined | null) => {
+    if (!file) return;
+    if (!isSupportedImageFile(file)) {
+      onFeedback({
+        type: 'error',
+        text: t('صيغة الصورة غير مدعومة (JPG / PNG / WebP فقط).'),
+      });
+      return;
+    }
+    try {
+      const rawUrl = await readFileAsDataUrl(file);
+      setCropSourceUrl(rawUrl);
+      setCropOpen(true);
+    } catch (err: any) {
+      onFeedback({ type: 'error', text: err?.message || t('تعذر قراءة الصورة') });
+    }
+  };
+
+  const handleCropConfirmed = async (croppedDataUrl: string) => {
+    setBusy(true);
+    try {
+      const uploadedUrl = await uploadMarketingDataUrl(croppedDataUrl, 'banner', editingId || 'new');
+      setImageUrl(uploadedUrl);
+      onFeedback({
+        type: 'success',
+        text: t('تم قص وضغط ورفع صورة البانر بنجاح.', 'Banner image cropped & uploaded.'),
+      });
+    } catch (err: any) {
+      onFeedback({
+        type: 'error',
+        text: err?.message || t('فشل رفع صورة البانر', 'Banner upload failed'),
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -210,6 +261,42 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
     }
   };
 
+  // Pre-publish preview banners (active banners + live draft if open)
+  const previewSlides = useMemo(() => {
+    const base = banners
+      .filter((b) => (editingId === b.id ? isActive : b.isActive !== false))
+      .map((b) =>
+        editingId === b.id
+          ? {
+              ...b,
+              title: title.trim() || b.title,
+              subtitle: subtitle.trim() || b.subtitle,
+              imageUrl: imageUrl || b.imageUrl,
+            }
+          : b
+      );
+    if (formOpen && !editingId && isActive && (imageUrl || title.trim())) {
+      base.unshift({
+        id: '__draft_banner__',
+        title: title.trim() || t('معاينة البانر الجديد', 'New Banner Preview'),
+        subtitle: subtitle.trim() || undefined,
+        imageUrl,
+        targetType,
+        targetId,
+        isStatic,
+        durationMs: Math.round((Number(durationSeconds) || 4.5) * 1000),
+        sortOrder: 0,
+        isActive: true,
+      });
+    }
+    return base;
+  }, [banners, formOpen, editingId, isActive, title, subtitle, imageUrl, targetType, targetId, isStatic, durationSeconds, t]);
+
+  const activePreviewIdx = previewSlides.length > 0 ? previewSlideIdx % previewSlides.length : 0;
+  const currentPreviewBanner = previewSlides[activePreviewIdx] || null;
+  const PrevIcon = isRtl ? ChevronRight : ChevronLeft;
+  const NextIcon = isRtl ? ChevronLeft : ChevronRight;
+
   return (
     <div className="space-y-3">
       {/* Header */}
@@ -217,29 +304,125 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
         <div>
           <h2 className="text-sm font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5">
             <ImageIcon className="w-4 h-4 text-[#003589] dark:text-[#85B8FF]" />
-            <span>{t('إدارة البانرات الإعلانية المتحركة والثابتة', 'Promotional Banners Manager (Slider & Static)')}</span>
+            <span>{t('نظام إدارة البنرات الإعلانية (متحركة وثابتة)', 'Promotional Banners Manager (Slider & Static)')}</span>
           </h2>
           <p className="text-[11px] text-slate-500 dark:text-[#97AECE] mt-0.5">
             {t(
-              'ارفع صور البانرات، اختر وضع التمرير التلقائي أو الثابت، حدد مدة العرض بالثواني، ورتّب بالسحب والإفلات مع ربطها بالعرض أو القسم المناسب.',
-              'Upload banner images, configure slider vs static mode and duration, drag-and-drop reorder, and link to offers or collections.'
+              'ارفع وقص صور البنرات بدون قص النصوص أو المنتجات، حدد مدة الظهور والوجهة، وعاين شكلها على الموبايل قبل النشر.',
+              'Upload & crop unclipped banner graphics, configure duration and tap target, and preview on mobile before publishing.'
             )}
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            resetForm();
-            setFormOpen(true);
-          }}
-          className="h-9 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{t('إضافة بانر جديد', 'Add Banner')}</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowSliderPreview((v) => !v)}
+            className="h-9 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-700 dark:text-[#DCE6F5] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-[#003589]" />
+            <span>{showSliderPreview ? t('إخفاء المعاينة', 'Hide Preview') : t('معاينة البانر على الموبايل', 'Mobile Preview')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              resetForm();
+              setFormOpen(true);
+            }}
+            className="h-9 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('إضافة بانر جديد', 'Add Banner')}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Pre-Publish Mobile Banner Slider Preview (Zero Clipping) */}
+      {showSliderPreview && (
+        <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5">
+              <Smartphone className="w-4 h-4 text-[#003589]" />
+              {t('معاينة البانر على شاشة الموبايل (عرض كامل بدون قص النصوص أو المنتجات)', 'Mobile Banner Preview (Full Contain View, Zero Cropping)')}
+            </span>
+            {previewSlides.length > 0 && (
+              <span className="text-[11px] font-bold text-slate-500 awlad-tabular">
+                {activePreviewIdx + 1} / {previewSlides.length}
+              </span>
+            )}
+          </div>
+
+          {!currentPreviewBanner ? (
+            <div className="max-w-[360px] mx-auto h-36 rounded-2xl bg-[#06183A] flex items-center justify-center text-xs text-slate-300 font-bold">
+              {t('لا توجد بنرات نشطة للمعاينة', 'No active banners to preview')}
+            </div>
+          ) : (
+            <div className="max-w-[380px] mx-auto space-y-2">
+              <div className="relative w-full aspect-[16/9] rounded-2xl overflow-hidden bg-gradient-to-br from-[#011E58] to-[#003589] border-2 border-slate-800 shadow-md flex items-center justify-center">
+                {currentPreviewBanner.imageUrl ? (
+                  <img
+                    src={resolveMarketingAssetUrl(currentPreviewBanner.imageUrl)}
+                    alt={currentPreviewBanner.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <div className="px-6 text-center text-white space-y-1">
+                    <p className="text-sm font-black">{currentPreviewBanner.title}</p>
+                    {currentPreviewBanner.subtitle && (
+                      <p className="text-[11px] text-slate-200">{currentPreviewBanner.subtitle}</p>
+                    )}
+                  </div>
+                )}
+
+                {(currentPreviewBanner.title || currentPreviewBanner.subtitle) && currentPreviewBanner.imageUrl && (
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/85 via-slate-950/40 to-transparent px-3 py-2 text-white pointer-events-none">
+                    <p className="text-xs font-black truncate">{currentPreviewBanner.title}</p>
+                    {currentPreviewBanner.subtitle && (
+                      <p className="text-[10px] text-slate-200 truncate">{currentPreviewBanner.subtitle}</p>
+                    )}
+                  </div>
+                )}
+
+                {previewSlides.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewSlideIdx((i) => (i - 1 + previewSlides.length) % previewSlides.length)}
+                      className="absolute start-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <PrevIcon className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewSlideIdx((i) => (i + 1) % previewSlides.length)}
+                      className="absolute end-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <NextIcon className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {previewSlides.length > 1 && (
+                <div className="flex items-center justify-center gap-1.5">
+                  {previewSlides.map((s, idx) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setPreviewSlideIdx(idx)}
+                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                        idx === activePreviewIdx ? 'w-5 bg-[#003589]' : 'w-1.5 bg-slate-300'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Add / Edit Banner Form */}
       {formOpen && (
@@ -279,7 +462,7 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('وصف فرعي (اختياري)', 'Subtitle (Optional)')}
+                {t('نص مختصر يظهر مع البانر (اختياري)', 'Short Subtitle (Optional)')}
               </label>
               <input
                 type="text"
@@ -290,41 +473,70 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-start">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsImgDragOver(true);
+              }}
+              onDragLeave={() => setIsImgDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsImgDragOver(false);
+                void handleOpenCropFile(e.dataTransfer.files?.[0]);
+              }}
+              className={`rounded-lg border-2 border-dashed p-2 transition-colors ${
+                isImgDragOver
+                  ? 'border-[#003589] bg-blue-50'
+                  : 'border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D]'
+              }`}
+            >
               <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('صورة البانر (رفع من الكمبيوتر)', 'Banner Image')}
+                {t('صورة البانر (اسحب وأفلت أو ارفع وقص)', 'Banner Image (Drag & Drop or Upload/Crop)')}
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <label className="h-8 px-3 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1.5 cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
-                  <span>{t('رفع صورة البانر', 'Upload Image')}</span>
+                  <span>{imageUrl ? t('تغيير الصورة', 'Change Photo') : t('رفع صورة البانر', 'Upload Image')}</span>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                     className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      try {
-                        setBusy(true);
-                        const url = await uploadCompressedMarketingFile(file, 'banner', editingId || 'new', 1440);
-                        setImageUrl(url);
-                      } catch (err: any) {
-                        onFeedback({ type: 'error', text: err?.message || t('فشل رفع الصورة', 'Upload failed') });
-                      } finally {
-                        setBusy(false);
-                      }
+                    onChange={(e) => {
+                      void handleOpenCropFile(e.target.files?.[0]);
+                      e.target.value = '';
                     }}
                   />
                 </label>
                 {imageUrl && (
-                  <img
-                    src={resolveMarketingAssetUrl(imageUrl)}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="h-9 w-20 rounded object-cover border border-slate-300"
-                  />
+                  <>
+                    <div className="h-9 w-20 rounded bg-[#06183A] border border-slate-300 overflow-hidden flex items-center justify-center">
+                      <img
+                        src={resolveMarketingAssetUrl(imageUrl)}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCropSourceUrl(resolveMarketingAssetUrl(imageUrl));
+                        setCropOpen(true);
+                      }}
+                      className="h-7 px-2 rounded bg-white border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Crop className="w-3 h-3" />
+                      <span>{t('قص')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImageUrl('')}
+                      className="h-7 px-2 rounded bg-red-50 text-red-600 text-[11px] font-bold cursor-pointer"
+                    >
+                      {t('حذف')}
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -409,7 +621,7 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('مدة العرض (بالثواني)', 'Slide Duration (sec)')}
+                {t('مدة الظهور (بالثواني)', 'Slide Duration (sec)')}
               </label>
               <input
                 type="number"
@@ -459,7 +671,7 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
                   checked={isActive}
                   onChange={(e) => setIsActive(e.target.checked)}
                 />
-                <span>{t('ظاهر للعملاء', 'Active')}</span>
+                <span>{t('تشغيل وظهور البانر', 'Active / Live')}</span>
               </label>
             </div>
           </div>
@@ -520,13 +732,13 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
                   >
                     <GripVertical className="w-4 h-4" />
                   </span>
-                  <div className="w-24 h-12 rounded-md bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0">
+                  <div className="w-24 h-12 rounded-md bg-[#06183A] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0">
                     {bnr.imageUrl ? (
                       <img
                         src={resolveMarketingAssetUrl(bnr.imageUrl)}
                         alt={bnr.title}
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-contain"
                       />
                     ) : (
                       <ImageIcon className="w-4 h-4 text-slate-400" />
@@ -589,7 +801,7 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
                     }`}
                   >
                     {bnr.isActive !== false ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                    <span>{bnr.isActive !== false ? t('نشط', 'Active') : t('مخفي', 'Hidden')}</span>
+                    <span>{bnr.isActive !== false ? t('نشط', 'Live') : t('متوقف', 'Paused')}</span>
                   </button>
                   <button
                     type="button"
@@ -615,6 +827,19 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
           </div>
         )}
       </div>
+
+      {/* Interactive Cropper for Promotional Banners */}
+      <ImageUploadCropModal
+        isOpen={cropOpen}
+        onClose={() => setCropOpen(false)}
+        initialImageUrl={cropSourceUrl}
+        defaultAspect="16:9"
+        defaultMaxDimension={1440}
+        title={t('قص وضبط صورة البانر الإعلاني', 'Crop & Compress Banner Photo')}
+        onConfirm={(dataUrl) => {
+          void handleCropConfirmed(dataUrl);
+        }}
+      />
     </div>
   );
 };

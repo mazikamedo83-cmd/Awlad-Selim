@@ -556,6 +556,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         p.name.toLowerCase().includes(q) ||
         p.code.toLowerCase().includes(q) ||
         (p.barcode && p.barcode.toLowerCase().includes(q)) ||
+        (p.brand && p.brand.toLowerCase().includes(q)) ||
+        (p.shortDescription && p.shortDescription.toLowerCase().includes(q)) ||
+        (p.category && p.category.toLowerCase().includes(q)) ||
+        (p.groupName && p.groupName.toLowerCase().includes(q)) ||
         unitBarcodes.includes(q)
       );
     });
@@ -589,7 +593,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const activeMarketingOffers = useMemo(
     () =>
       (marketingCatalog?.offers || [])
-        .filter((o) => o.isActive !== false && o.isPublished !== false)
+        .filter((o) => o.isActive !== false && o.isPublished !== false && o.status !== 'paused' && o.status !== 'ended')
         .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
     [marketingCatalog?.offers]
   );
@@ -883,8 +887,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         className="relative bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-1.5 flex flex-col justify-between gap-1"
       >
         {promo.hasPromo && (
-          <div className="absolute top-1.5 start-1.5 z-10 bg-[#C81E1E] text-white text-[10px] font-black px-1.5 py-0.5 rounded">
-            {promo.badgeText || t('عرض عشانك', 'Special Offer')}
+          <div className="absolute top-1.5 start-1.5 z-10 bg-[#C81E1E] text-white text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs awlad-tabular">
+            {promo.discountPercent && promo.discountPercent > 0
+              ? `-${Math.round(promo.discountPercent)}%`
+              : promo.badgeText || t('عرض', 'Offer')}
           </div>
         )}
 
@@ -901,14 +907,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`} />
         </button>
 
-        <div className="w-full aspect-square max-h-28 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden">
+        <div className="w-full aspect-square rounded-lg bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-1">
           {(() => {
             const imgSrc = !failedImageIds[prod.id] ? resolveProductMediaUrl(prod, cachedProductMedia) : '';
             return imgSrc ? (
               <img
                 src={imgSrc}
                 alt={prod.name}
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain"
                 loading="lazy"
                 onError={() => setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))}
               />
@@ -920,6 +926,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
         <div className="space-y-1 flex-1 flex flex-col justify-between">
           <div>
+            {(prod.brand || prod.category) && (
+              <p className="text-[10px] font-bold text-slate-400 dark:text-[#849BBF] truncate">
+                {[prod.brand, prod.category].filter(Boolean).join(' · ')}
+              </p>
+            )}
             <h3 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-snug min-h-[2rem]">
               {prod.name}
             </h3>
@@ -948,14 +959,21 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           </div>
 
           {allowPriceView ? (
-            <div className="pt-0.5 flex items-baseline flex-wrap gap-1 awlad-tabular">
-              <strong className="text-xs sm:text-sm font-black text-[#011E58] dark:text-[#85B8FF]">
-                {effectivePrice !== null ? `${formatLocaleNumber(effectivePrice)} ${data.settings.currency}` : t('حسب التسعير', 'Per pricing')}
-              </strong>
-              {promo.hasPromo && (
-                <span className="text-[10px] font-bold text-slate-400 line-through">
-                  {formatLocaleNumber(promo.regularPrice)}
-                </span>
+            <div className="pt-0.5 space-y-0.5 awlad-tabular">
+              <div className="flex items-baseline flex-wrap gap-1">
+                <strong className="text-xs sm:text-sm font-black text-[#011E58] dark:text-[#85B8FF]">
+                  {effectivePrice !== null ? `${formatLocaleNumber(effectivePrice)} ${data.settings.currency}` : t('حسب التسعير', 'Per pricing')}
+                </strong>
+                {promo.hasPromo && (
+                  <span className="text-[10px] font-bold text-slate-400 line-through">
+                    {formatLocaleNumber(promo.regularPrice)}
+                  </span>
+                )}
+              </div>
+              {promo.hasPromo && promo.badgeText && (
+                <p className="text-[10px] font-bold text-[#C81E1E] dark:text-red-300 truncate">
+                  {promo.badgeText}
+                </p>
               )}
             </div>
           ) : (
@@ -1003,7 +1021,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     );
   };
 
-  const showStoreSearchBar = ['home', 'categories', 'offers', 'favorites'].includes(activeTab);
+  const showStoreSearchBar = ['categories', 'offers', 'favorites'].includes(activeTab);
 
   return (
     <div dir={dir} className="space-y-2">
@@ -1071,35 +1089,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         </div>
       )}
 
-      {/* Search Override View when typing query on Home */}
-      {activeTab === 'home' && searchQuery.trim().length > 0 ? (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between px-0.5 text-xs">
-            <h2 className="font-black text-slate-900 dark:text-[#F3F7FC]">
-              {t('نتائج البحث', 'Search Results')} ({formatLocaleNumber(filteredProducts.length)})
-            </h2>
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="font-bold text-[#003589] dark:text-[#85B8FF] cursor-pointer"
-            >
-              {t('إلغاء البحث', 'Clear Search')}
-            </button>
-          </div>
-          {filteredProducts.length === 0 ? (
-            <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
-              {t(`لا توجد أصناف مطابقة لبحثك "${searchQuery}".`, `No products match "${searchQuery}".`)}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
-              {filteredProducts.map((p) => renderStoreProductCard(p))}
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      {/* TAB 1: STOREFRONT HOME */}
-      {activeTab === 'home' && searchQuery.trim().length === 0 && (
+      {/* TAB 1: STOREFRONT HOME (Main Banner -> Search Bar -> Shortcuts -> Customer Offers -> Categories -> New Arrivals -> Most Requested -> Offers -> Featured) */}
+      {activeTab === 'home' && (
         <CustomerStorefrontHome
           storefront={storefront}
           marketingCatalog={marketingCatalog}
@@ -1110,6 +1101,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           favoriteIds={data.customerFavorites || []}
           cartItems={cartItems}
           selectedUnitsByProd={selectedUnitsByProd}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onOpenBarcodeScanner={() => setIsBarcodeScannerOpen(true)}
           onSelectUnit={(pid, unit) =>
             setSelectedUnitsByProd((prev) => ({ ...prev, [pid]: unit }))
           }
@@ -1227,12 +1221,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               )}
 
               {currentSubCollections.length > 0 && (
-                <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5 pt-1">
                   {currentSubCollections.map((sub) => {
                     const subImg = sub.imageUrl
                       ? resolveMarketingAssetUrl(sub.imageUrl, cachedMarketingMedia)
                       : '';
-                    const itemsTotal = (sub.recursiveProductIds || sub.directProductIds || sub.productIds || []).length;
                     return (
                       <button
                         key={sub.id}
@@ -1243,9 +1236,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           setSelectedCategory('all');
                           setSelectedDisplayProductIds(null);
                         }}
-                        className="rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[#003589] bg-slate-50/70 dark:bg-[#10203D] p-1.5 flex flex-col items-center gap-1 text-center cursor-pointer transition-colors"
+                        className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
                       >
-                        <div className="w-full aspect-[4/3] rounded bg-white dark:bg-[#132544] overflow-hidden flex items-center justify-center">
+                        <div className="w-full aspect-square rounded-full bg-white dark:bg-[#132544] border-2 border-slate-100 dark:border-[#21375C] group-hover:border-[#003589] shadow-xs overflow-hidden flex items-center justify-center transition-colors">
                           {subImg ? (
                             <img
                               src={subImg}
@@ -1255,14 +1248,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                               loading="lazy"
                             />
                           ) : (
-                            <FolderTree className="w-5 h-5 text-[#003589]/75 dark:text-[#85B8FF]" />
+                            <FolderTree className="w-7 h-7 text-[#003589]/70 dark:text-[#85B8FF]" />
                           )}
                         </div>
-                        <span className="text-[11px] font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-1">
+                        <span className="text-[11px] font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-tight min-h-[1.75rem]">
                           {sub.name}
-                        </span>
-                        <span className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE] awlad-tabular">
-                          {formatLocaleNumber(itemsTotal)} {t('صنف', 'items')}
                         </span>
                       </button>
                     );
@@ -1338,21 +1328,27 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-6">
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedCategory('all');
                     setSelectedDisplayProductIds(null);
                   }}
-                  className={`rounded-lg border p-1.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer transition-colors ${
-                    selectedCategory === 'all' && !selectedDisplayProductIds
-                      ? 'bg-[#003589] dark:bg-[#1659C8] text-white border-[#003589] dark:border-[#60A5FA]/40'
-                      : 'bg-white dark:bg-[#0E1C36] text-slate-800 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C]'
-                  }`}
+                  className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
                 >
-                  <LayoutGrid className="w-5 h-5" />
-                  <span className="text-[10px] font-black">{t('الكل', 'All')} ({formatLocaleNumber(activeProducts.length)})</span>
+                  <div
+                    className={`w-full aspect-square rounded-full border-2 flex items-center justify-center transition-colors shadow-xs ${
+                      selectedCategory === 'all' && !selectedDisplayProductIds
+                        ? 'bg-[#003589] dark:bg-[#1659C8] text-white border-[#003589] ring-2 ring-[#003589]/25'
+                        : 'bg-white dark:bg-[#0E1C36] text-[#003589] dark:text-[#85B8FF] border-slate-100 dark:border-[#21375C]'
+                    }`}
+                  >
+                    <LayoutGrid className="w-7 h-7" />
+                  </div>
+                  <span className="text-[11px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight min-h-[1.75rem]">
+                    {t('كل الأصناف', 'All Items')}
+                  </span>
                 </button>
 
                 {imageCategoryTiles.map((tile) => {
@@ -1372,13 +1368,15 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           setSelectedCategory(tile.rawCategoryName);
                         }
                       }}
-                      className={`rounded-lg border p-1.5 flex flex-col items-center justify-between gap-1 text-center cursor-pointer transition-colors ${
-                        isSelected
-                          ? 'border-[#003589] dark:border-[#3B82F6] ring-2 ring-[#003589]/25 dark:ring-[#3B82F6]/30 bg-[#EEF3FA] dark:bg-[#16366B]'
-                          : 'bg-white dark:bg-[#0E1C36] border-slate-200 dark:border-[#21375C]'
-                      }`}
+                      className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
                     >
-                      <div className="w-full aspect-square rounded-md bg-slate-50 dark:bg-[#132544] overflow-hidden flex items-center justify-center">
+                      <div
+                        className={`w-full aspect-square rounded-full bg-white dark:bg-[#132544] border-2 overflow-hidden flex items-center justify-center transition-colors shadow-xs ${
+                          isSelected
+                            ? 'border-[#003589] dark:border-[#3B82F6] ring-2 ring-[#003589]/30'
+                            : 'border-slate-100 dark:border-[#21375C] group-hover:border-[#003589]'
+                        }`}
+                      >
                         {tile.imageUrl ? (
                           <img
                             src={tile.imageUrl}
@@ -1388,10 +1386,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                             loading="lazy"
                           />
                         ) : (
-                          <LayoutGrid className="w-5 h-5 text-[#003589]/75 dark:text-[#85B8FF]" />
+                          <LayoutGrid className="w-7 h-7 text-[#003589]/70 dark:text-[#85B8FF]" />
                         )}
                       </div>
-                      <span className="text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight">
+                      <span className="text-[11px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight min-h-[1.75rem]">
                         {tile.name}
                       </span>
                     </button>
@@ -1456,16 +1454,16 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       onClick={() => setSelectedMarketingOffer(offer)}
                       className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[#003589] overflow-hidden text-start flex flex-col cursor-pointer transition-colors"
                     >
-                      <div className="relative w-full aspect-[16/8] bg-[#EEF3FA] dark:bg-[#132544] overflow-hidden flex items-center justify-center">
+                      <div className="relative w-full aspect-[16/9] bg-[#06183A] overflow-hidden flex items-center justify-center">
                         {coverSrc ? (
                           <img
                             src={coverSrc}
                             alt={offer.title}
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain"
                           />
                         ) : (
-                          <Tag className="w-7 h-7 text-[#003589] dark:text-[#85B8FF]" />
+                          <Tag className="w-7 h-7 text-[#85B8FF]" />
                         )}
                         {offer.badgeText && (
                           <span className="absolute top-2 start-2 bg-[#C81E1E] text-white text-[10px] font-black px-2 py-0.5 rounded shadow-xs">

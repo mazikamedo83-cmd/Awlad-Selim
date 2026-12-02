@@ -14,12 +14,15 @@ export const VALID_OFFER_TYPES = new Set([
   'single_product',
   'group',
   'section',
+  'category',
   'selected_products',
   'time_limited',
   'new_arrivals',
   'flash_deal',
   'image_banner',
   'multi_product',
+  'quantity_deal',
+  'buy_x_get_y',
 ]);
 
 export const VALID_DISCOUNT_TYPES = new Set([
@@ -27,6 +30,15 @@ export const VALID_DISCOUNT_TYPES = new Set([
   'percent',
   'fixed_amount',
   'fixed_price',
+  'buy_x_get_y',
+]);
+
+export const VALID_OFFER_STATUSES = new Set([
+  'draft',
+  'scheduled',
+  'published',
+  'paused',
+  'ended',
 ]);
 
 export const VALID_BANNER_TARGET_TYPES = new Set([
@@ -38,6 +50,41 @@ export const VALID_BANNER_TARGET_TYPES = new Set([
   'offers',
   'internal_page',
 ]);
+
+function deriveOfferStatusFromFlags({ status, isActive = true, isPublished = true, startsAt = null, endsAt = null }, nowMs = Date.now()) {
+  const cleanStatus = status ? String(status).trim() : '';
+  if (cleanStatus && VALID_OFFER_STATUSES.has(cleanStatus)) {
+    if (cleanStatus === 'published' && endsAt) {
+      const endMs = Date.parse(endsAt);
+      if (Number.isFinite(endMs) && nowMs > endMs) return 'ended';
+    }
+    if (cleanStatus === 'published' && startsAt) {
+      const startMs = Date.parse(startsAt);
+      if (Number.isFinite(startMs) && nowMs < startMs) return 'scheduled';
+    }
+    if (cleanStatus === 'scheduled' && startsAt) {
+      const startMs = Date.parse(startsAt);
+      if (Number.isFinite(startMs) && nowMs >= startMs) {
+        const endMs = endsAt ? Date.parse(endsAt) : NaN;
+        if (!Number.isFinite(endMs) || nowMs <= endMs) return 'published';
+        return 'ended';
+      }
+    }
+    return cleanStatus;
+  }
+  if (isActive === false && isPublished === false) return 'ended';
+  if (isActive === false) return 'paused';
+  if (isPublished === false) return 'draft';
+  if (endsAt) {
+    const endMs = Date.parse(endsAt);
+    if (Number.isFinite(endMs) && nowMs > endMs) return 'ended';
+  }
+  if (startsAt) {
+    const startMs = Date.parse(startsAt);
+    if (Number.isFinite(startMs) && nowMs < startMs) return 'scheduled';
+  }
+  return 'published';
+}
 
 function sanitizeOptionalIsoDate(raw, fieldLabel = 'التاريخ') {
   if (raw === undefined || raw === null) return null;
@@ -66,6 +113,7 @@ function slugifyArabicOrAscii(text) {
 
 function isWindowActive(item, nowMs = Date.now()) {
   if (!item || item.isActive === false) return false;
+  if (item.status === 'draft' || item.status === 'paused' || item.status === 'ended') return false;
   if (item.startsAt) {
     const startMs = Date.parse(item.startsAt);
     if (Number.isFinite(startMs) && nowMs < startMs) return false;
@@ -75,6 +123,27 @@ function isWindowActive(item, nowMs = Date.now()) {
     if (Number.isFinite(endMs) && nowMs > endMs) return false;
   }
   return true;
+}
+
+function doesOfferMatchCustomer(offer, customerId = null, customer = null) {
+  const targetCusts = normalizeIdArray(offer?.targetCustomerIds);
+  const targetGroups = normalizeIdArray(offer?.targetCustomerGroups);
+  if (targetCusts.length === 0 && targetGroups.length === 0) return true;
+  if (targetCusts.length > 0 && customerId && targetCusts.includes(customerId)) return true;
+  if (targetGroups.length > 0 && customer) {
+    const custGroupKeys = [
+      customer.customerGroup,
+      customer.governorate,
+      customer.area,
+      customer.city,
+    ]
+      .map((v) => String(v || '').trim().toLowerCase())
+      .filter(Boolean);
+    if (targetGroups.some((g) => custGroupKeys.includes(String(g).trim().toLowerCase()))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function assertNoCollectionCycle(allCollections, nodeId, newParentId) {
@@ -120,8 +189,20 @@ function mapPgCollectionRow(row) {
 }
 
 function mapPgOfferRow(row, images = []) {
+  const startsAt = row.starts_at ? isoTimestamp(row.starts_at) : null;
+  const endsAt = row.ends_at ? isoTimestamp(row.ends_at) : null;
+  const isActive = row.is_active !== false;
+  const isPublished = row.is_published !== false;
+  const status = deriveOfferStatusFromFlags({
+    status: row.status,
+    isActive,
+    isPublished,
+    startsAt,
+    endsAt,
+  });
   return {
     id: row.id,
+    internalName: row.internal_name || '',
     title: row.title,
     description: row.description || '',
     offerType: row.offer_type || 'single_product',
@@ -135,13 +216,20 @@ function mapPgOfferRow(row, images = []) {
         : null,
     applyToPricing: Boolean(row.apply_to_pricing),
     unit: row.unit || '',
+    minQuantity: Math.max(1, Number(row.min_quantity || 1)),
+    buyQty: Math.max(0, Number(row.buy_qty || 0)),
+    getQty: Math.max(0, Number(row.get_qty || 0)),
+    terms: row.terms || '',
+    allowStacking: Boolean(row.allow_stacking),
+    status,
     targetProductIds: normalizeIdArray(row.target_product_ids),
     targetCollectionIds: normalizeIdArray(row.target_collection_ids),
     targetCustomerIds: normalizeIdArray(row.target_customer_ids),
-    startsAt: row.starts_at ? isoTimestamp(row.starts_at) : null,
-    endsAt: row.ends_at ? isoTimestamp(row.ends_at) : null,
-    isActive: row.is_active !== false,
-    isPublished: row.is_published !== false,
+    targetCustomerGroups: normalizeIdArray(row.target_customer_groups),
+    startsAt,
+    endsAt,
+    isActive,
+    isPublished,
     sortOrder: Number(row.sort_order || 0),
     images: [...images].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
     createdBy: row.created_by || undefined,
@@ -237,6 +325,14 @@ async function readRawMarketingState() {
       .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
       .map((off) => ({
         ...off,
+        internalName: off.internalName || '',
+        minQuantity: Math.max(1, Number(off.minQuantity || 1)),
+        buyQty: Math.max(0, Number(off.buyQty || 0)),
+        getQty: Math.max(0, Number(off.getQty || 0)),
+        terms: off.terms || '',
+        allowStacking: Boolean(off.allowStacking),
+        targetCustomerGroups: normalizeIdArray(off.targetCustomerGroups),
+        status: deriveOfferStatusFromFlags(off),
         images: [...(imgsByOffer.get(off.id) || off.images || [])].sort(
           (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
         ),
@@ -989,6 +1085,58 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
     payload.targetCustomerIds !== undefined
       ? normalizeIdArray(payload.targetCustomerIds)
       : existing?.targetCustomerIds || [];
+  const targetCustomerGroups =
+    payload.targetCustomerGroups !== undefined
+      ? normalizeIdArray(payload.targetCustomerGroups)
+      : existing?.targetCustomerGroups || [];
+
+  const minQuantity =
+    payload.minQuantity !== undefined
+      ? Math.max(1, Number(payload.minQuantity || 1))
+      : Math.max(1, Number(existing?.minQuantity || 1));
+  const buyQty =
+    payload.buyQty !== undefined
+      ? Math.max(0, Math.floor(Number(payload.buyQty || 0)))
+      : Math.max(0, Number(existing?.buyQty || 0));
+  const getQty =
+    payload.getQty !== undefined
+      ? Math.max(0, Math.floor(Number(payload.getQty || 0)))
+      : Math.max(0, Number(existing?.getQty || 0));
+  if (discountType === 'buy_x_get_y' && (buyQty <= 0 || getQty <= 0)) {
+    throw new AppError(400, 'يجب تحديد كمية الشراء والكمية المجانية لعرض (اشترِ واحصل على)', 'INVALID_BUY_X_GET_Y');
+  }
+
+  let isActive =
+    payload.isActive !== undefined ? Boolean(payload.isActive) : existing ? existing.isActive !== false : true;
+  let isPublished =
+    payload.isPublished !== undefined
+      ? Boolean(payload.isPublished)
+      : existing
+      ? existing.isPublished !== false
+      : true;
+  let status;
+  if (payload.status !== undefined && String(payload.status || '').trim()) {
+    const reqStatus = String(payload.status).trim();
+    if (!VALID_OFFER_STATUSES.has(reqStatus)) {
+      throw new AppError(400, `حالة العرض غير صالحة: ${reqStatus}`, 'INVALID_OFFER_STATUS');
+    }
+    status = reqStatus;
+    if (reqStatus === 'draft') {
+      isActive = true;
+      isPublished = false;
+    } else if (reqStatus === 'scheduled' || reqStatus === 'published') {
+      isActive = true;
+      isPublished = true;
+    } else if (reqStatus === 'paused') {
+      isActive = false;
+      isPublished = true;
+    } else if (reqStatus === 'ended') {
+      isActive = false;
+      isPublished = false;
+    }
+  } else {
+    status = deriveOfferStatusFromFlags({ isActive, isPublished, startsAt, endsAt });
+  }
 
   const applyToPricing =
     payload.applyToPricing !== undefined
@@ -1028,6 +1176,10 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
 
   return {
     id: offerId,
+    internalName:
+      payload.internalName !== undefined
+        ? String(payload.internalName || '').trim()
+        : existing?.internalName || '',
     title,
     description:
       payload.description !== undefined ? String(payload.description || '').trim() : existing?.description || '',
@@ -1040,18 +1192,21 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
     offerPrice,
     applyToPricing,
     unit: payload.unit !== undefined ? String(payload.unit || '').trim() : existing?.unit || '',
+    minQuantity,
+    buyQty,
+    getQty,
+    terms: payload.terms !== undefined ? String(payload.terms || '').trim() : existing?.terms || '',
+    allowStacking:
+      payload.allowStacking !== undefined ? Boolean(payload.allowStacking) : Boolean(existing?.allowStacking),
+    status,
     targetProductIds,
     targetCollectionIds,
     targetCustomerIds,
+    targetCustomerGroups,
     startsAt,
     endsAt,
-    isActive: payload.isActive !== undefined ? Boolean(payload.isActive) : existing ? existing.isActive !== false : true,
-    isPublished:
-      payload.isPublished !== undefined
-        ? Boolean(payload.isPublished)
-        : existing
-        ? existing.isPublished !== false
-        : true,
+    isActive,
+    isPublished,
     sortOrder:
       payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
         ? Number(payload.sortOrder)
@@ -1074,14 +1229,16 @@ export async function createMarketingOffer(payload = {}, actor = null) {
             1;
       await client.query(
         `INSERT INTO marketing_offers (
-          id, title, description, offer_type, badge_text, collection_id,
+          id, internal_name, title, description, offer_type, badge_text, collection_id,
           discount_type, discount_value, offer_price, apply_to_pricing, unit,
-          target_product_ids, target_collection_ids, target_customer_ids,
+          min_quantity, buy_qty, get_qty, terms, allow_stacking, status,
+          target_product_ids, target_collection_ids, target_customer_ids, target_customer_groups,
           starts_at, ends_at, is_active, is_published, sort_order,
           created_by, updated_by, created_at, updated_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$20,$21,$21)`,
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$28,$29,$29)`,
         [
           id,
+          normalized.internalName,
           normalized.title,
           normalized.description,
           normalized.offerType,
@@ -1092,9 +1249,16 @@ export async function createMarketingOffer(payload = {}, actor = null) {
           normalized.offerPrice,
           normalized.applyToPricing,
           normalized.unit,
+          normalized.minQuantity,
+          normalized.buyQty,
+          normalized.getQty,
+          normalized.terms,
+          normalized.allowStacking,
+          normalized.status,
           JSON.stringify(normalized.targetProductIds),
           JSON.stringify(normalized.targetCollectionIds),
           JSON.stringify(normalized.targetCustomerIds),
+          JSON.stringify(normalized.targetCustomerGroups),
           normalized.startsAt,
           normalized.endsAt,
           normalized.isActive,
@@ -1170,13 +1334,15 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
 
       await client.query(
         `UPDATE marketing_offers SET
-          title = $1, description = $2, offer_type = $3, badge_text = $4, collection_id = $5,
-          discount_type = $6, discount_value = $7, offer_price = $8, apply_to_pricing = $9, unit = $10,
-          target_product_ids = $11, target_collection_ids = $12, target_customer_ids = $13,
-          starts_at = $14, ends_at = $15, is_active = $16, is_published = $17, sort_order = $18,
-          updated_by = $19, updated_at = $20
-         WHERE id = $21`,
+          internal_name = $1, title = $2, description = $3, offer_type = $4, badge_text = $5, collection_id = $6,
+          discount_type = $7, discount_value = $8, offer_price = $9, apply_to_pricing = $10, unit = $11,
+          min_quantity = $12, buy_qty = $13, get_qty = $14, terms = $15, allow_stacking = $16, status = $17,
+          target_product_ids = $18, target_collection_ids = $19, target_customer_ids = $20, target_customer_groups = $21,
+          starts_at = $22, ends_at = $23, is_active = $24, is_published = $25, sort_order = $26,
+          updated_by = $27, updated_at = $28
+         WHERE id = $29`,
         [
+          normalized.internalName,
           normalized.title,
           normalized.description,
           normalized.offerType,
@@ -1187,9 +1353,16 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
           normalized.offerPrice,
           normalized.applyToPricing,
           normalized.unit,
+          normalized.minQuantity,
+          normalized.buyQty,
+          normalized.getQty,
+          normalized.terms,
+          normalized.allowStacking,
+          normalized.status,
           JSON.stringify(normalized.targetProductIds),
           JSON.stringify(normalized.targetCollectionIds),
           JSON.stringify(normalized.targetCustomerIds),
+          JSON.stringify(normalized.targetCustomerGroups),
           normalized.startsAt,
           normalized.endsAt,
           normalized.isActive,
@@ -1641,11 +1814,15 @@ export async function deleteMarketingBanner(id, actor = null) {
 // PROMO PRICING & CUSTOMER-SCOPED PUBLISHED CATALOG
 // ============================================================================
 
-function computeDiscountedPrice(regularPrice, offer) {
+function computeDiscountedPrice(regularPrice, offer, quantity = 1) {
   const base = round2(Number(regularPrice || 0));
   if (!offer || base <= 0) return { hasDiscount: false, effectivePrice: base };
   const shouldApply = offer.applyToPricing === true || offer.offerType === 'single_product';
   if (!shouldApply) return { hasDiscount: false, effectivePrice: base };
+
+  const qtyNum = Math.max(1, Number(quantity || 1));
+  const minQty = Math.max(1, Number(offer.minQuantity || 1));
+  if (qtyNum < minQty) return { hasDiscount: false, effectivePrice: base };
 
   if (offer.discountType === 'fixed_price' && Number(offer.offerPrice || 0) > 0) {
     const p = round2(Number(offer.offerPrice));
@@ -1660,6 +1837,18 @@ function computeDiscountedPrice(regularPrice, offer) {
     const amt = Number(offer.discountValue);
     const p = round2(base - amt);
     if (p > 0 && p < base) return { hasDiscount: true, effectivePrice: p };
+  } else if (offer.discountType === 'buy_x_get_y') {
+    const buyQty = Math.max(0, Number(offer.buyQty || 0));
+    const getQty = Math.max(0, Number(offer.getQty || 0));
+    const cycle = buyQty + getQty;
+    if (buyQty > 0 && getQty > 0 && qtyNum >= cycle) {
+      const freeUnits = Math.floor(qtyNum / cycle) * getQty;
+      const paidUnits = Math.max(0, qtyNum - freeUnits);
+      const effective = round2((paidUnits * base) / qtyNum);
+      if (effective > 0 && effective < base) {
+        return { hasDiscount: true, effectivePrice: effective };
+      }
+    }
   }
   return { hasDiscount: false, effectivePrice: base };
 }
@@ -1721,7 +1910,7 @@ export function resolveActiveMarketingPromoForProduct(
   product,
   unitName,
   marketingLookupOrRaw,
-  { customerId = null, customer = null, nowMs = Date.now(), publishedStorefront = null } = {}
+  { customerId = null, customer = null, nowMs = Date.now(), publishedStorefront = null, quantity = 1 } = {}
 ) {
   const regularPrice = resolveCustomerAllowedBasePrice(product, unitName, customer);
   const legacyPromo = publishedStorefront
@@ -1734,55 +1923,102 @@ export function resolveActiveMarketingPromoForProduct(
       : buildMarketingLookup(marketingLookupOrRaw || {});
 
   const cleanUnit = String(unitName || product?.baseUnit || '').trim();
-  let bestPromo =
-    legacyPromo.hasPromo && legacyPromo.effectivePrice > 0 && legacyPromo.effectivePrice < regularPrice
-      ? {
-          hasPromo: true,
-          source: 'storefront',
-          offerId: legacyPromo.offerId,
-          badgeText: legacyPromo.badgeText || 'عرض خاص',
-          regularPrice,
-          effectivePrice: round2(legacyPromo.effectivePrice),
-          discountAmount: round2(regularPrice - legacyPromo.effectivePrice),
-        }
-      : null;
+  const candidates = [];
+
+  if (legacyPromo.hasPromo && legacyPromo.effectivePrice > 0 && legacyPromo.effectivePrice < regularPrice) {
+    candidates.push({
+      hasPromo: true,
+      source: 'storefront',
+      offerId: legacyPromo.offerId,
+      badgeText: legacyPromo.badgeText || 'عرض خاص',
+      regularPrice,
+      effectivePrice: round2(legacyPromo.effectivePrice),
+      discountAmount: round2(regularPrice - legacyPromo.effectivePrice),
+      allowStacking: false,
+      sortOrder: 9999,
+    });
+  }
 
   for (const offer of lookup.offers || []) {
     if (!offer || offer.isActive === false || offer.isPublished === false) continue;
     if (!isWindowActive(offer, nowMs)) continue;
     if (offer.unit && offer.unit !== cleanUnit) continue;
-    const targetCusts = normalizeIdArray(offer.targetCustomerIds);
-    if (targetCusts.length > 0 && (!customerId || !targetCusts.includes(customerId))) {
-      continue;
-    }
+    if (!doesOfferMatchCustomer(offer, customerId, customer)) continue;
 
     const directlyTargeted = normalizeIdArray(offer.targetProductIds).includes(product.id);
     const colIds = normalizeIdArray([offer.collectionId, ...(offer.targetCollectionIds || [])]);
     const targetedViaCollection = colIds.some((cid) => lookup.recursiveProductsByColId.get(cid)?.has(product.id));
     if (!directlyTargeted && !targetedViaCollection) continue;
 
-    const discounted = computeDiscountedPrice(regularPrice, offer);
+    const discounted = computeDiscountedPrice(regularPrice, offer, quantity);
     if (!discounted.hasDiscount) continue;
 
-    if (!bestPromo || discounted.effectivePrice < bestPromo.effectivePrice) {
-      bestPromo = {
-        hasPromo: true,
-        source: 'marketing',
-        offerId: offer.id,
-        badgeText: offer.badgeText || offer.title || 'عرض خاص',
-        regularPrice,
-        effectivePrice: discounted.effectivePrice,
-        discountAmount: round2(regularPrice - discounted.effectivePrice),
-      };
-    }
+    candidates.push({
+      hasPromo: true,
+      source: 'marketing',
+      offerId: offer.id,
+      badgeText: offer.badgeText || offer.title || 'عرض خاص',
+      regularPrice,
+      effectivePrice: discounted.effectivePrice,
+      discountAmount: round2(regularPrice - discounted.effectivePrice),
+      allowStacking: Boolean(offer.allowStacking),
+      sortOrder: Number(offer.sortOrder || 0),
+    });
   }
 
-  return bestPromo || { hasPromo: false, regularPrice, effectivePrice: regularPrice };
+  if (candidates.length === 0) {
+    return { hasPromo: false, regularPrice, effectivePrice: regularPrice };
+  }
+
+  // Enforce strict no double-discounting rule: choose single best offer (lowest effectivePrice, tie-break sortOrder)
+  candidates.sort((a, b) => {
+    if (a.effectivePrice !== b.effectivePrice) return a.effectivePrice - b.effectivePrice;
+    return (a.sortOrder || 0) - (b.sortOrder || 0);
+  });
+
+  const best = candidates[0];
+  return {
+    hasPromo: true,
+    source: best.source,
+    offerId: best.offerId,
+    badgeText: best.badgeText,
+    regularPrice: best.regularPrice,
+    effectivePrice: best.effectivePrice,
+    discountAmount: best.discountAmount,
+    appliedOfferIds: [best.offerId],
+    competingOffersCount: candidates.length,
+  };
 }
 
 export async function getRawPublishedMarketingData() {
   const raw = await readRawMarketingState();
   return buildMarketingLookup(raw);
+}
+
+function computeDynamicCatalogVersion({ rawState, mostRequestedProductIds = [], activeProductsCount = 0 }) {
+  const timestamps = [];
+  for (const c of rawState.collections || []) {
+    if (c.updatedAt) timestamps.push(Date.parse(c.updatedAt) || 0);
+  }
+  for (const o of rawState.offers || []) {
+    if (o.updatedAt) timestamps.push(Date.parse(o.updatedAt) || 0);
+  }
+  for (const b of rawState.banners || []) {
+    if (b.updatedAt) timestamps.push(Date.parse(b.updatedAt) || 0);
+  }
+  for (const cp of rawState.collectionProducts || []) {
+    if (cp.createdAt) timestamps.push(Date.parse(cp.createdAt) || 0);
+  }
+  const maxTsMs = timestamps.length > 0 ? Math.max(...timestamps) : 1;
+  const activeSignature = (rawState.offers || [])
+    .map((o) => `${o.id}:${o.status || ''}:${o.isActive !== false ? 1 : 0}:${o.isPublished !== false ? 1 : 0}`)
+    .join(',');
+  const sig = `${maxTsMs}:${(rawState.collections || []).length}:${(rawState.collectionProducts || []).length}:${(rawState.offers || []).length}:${(rawState.banners || []).length}:${activeProductsCount}:${mostRequestedProductIds.length}:${activeSignature}`;
+  let hash = 0;
+  for (let i = 0; i < sig.length; i += 1) {
+    hash = (hash * 31 + sig.charCodeAt(i)) | 0;
+  }
+  return Math.max(1, Math.abs(hash));
 }
 
 export async function getPublishedMarketingCatalogForActor(
@@ -1825,12 +2061,63 @@ export async function getPublishedMarketingCatalogForActor(
           units: unitsByProd.get(p.id) || [],
         }));
         const mobileCfg = sRes.rows[0]?.extra_settings?.mobileConfig || {};
-        return { products: prods, allowCustomerPriceView: Boolean(mobileCfg.allowCustomerPriceView) };
+
+        // Compute top requested products safely across pg-mem & PostgreSQL
+        const demandByProductId = new Map();
+        try {
+          const invItemsRes = await pool.query(
+            "SELECT ii.product_id, ii.quantity FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id WHERE i.type = 'sales' AND i.status = 'confirmed'"
+          );
+          for (const row of invItemsRes.rows || []) {
+            if (!row.product_id) continue;
+            demandByProductId.set(
+              row.product_id,
+              (demandByProductId.get(row.product_id) || 0) + Number(row.quantity || 0)
+            );
+          }
+        } catch {
+          // ignore if table absent in minimal test schemas
+        }
+        try {
+          const ordItemsRes = await pool.query(
+            "SELECT oi.product_id, oi.quantity FROM customer_item_order_items oi JOIN customer_item_orders o ON o.id = oi.order_id WHERE o.status NOT IN ('rejected', 'cancelled')"
+          );
+          for (const row of ordItemsRes.rows || []) {
+            if (!row.product_id) continue;
+            demandByProductId.set(
+              row.product_id,
+              (demandByProductId.get(row.product_id) || 0) + Number(row.quantity || 0)
+            );
+          }
+        } catch {
+          // ignore if table absent
+        }
+
+        return {
+          products: prods,
+          allowCustomerPriceView: Boolean(mobileCfg.allowCustomerPriceView),
+          demandByProductId,
+        };
       }
       const db = readJsonDatabase();
       const prods = (db.products || []).filter((p) => p.status === 'active');
       const mobileCfg = db.settings?.extraSettings?.mobileConfig || {};
-      return { products: prods, allowCustomerPriceView: Boolean(mobileCfg.allowCustomerPriceView) };
+      const demandByProductId = new Map();
+      for (const inv of db.invoices || []) {
+        if (inv.type !== 'sales' || inv.status !== 'confirmed') continue;
+        for (const it of inv.items || []) {
+          if (!it.productId) continue;
+          demandByProductId.set(it.productId, (demandByProductId.get(it.productId) || 0) + Number(it.quantity || 0));
+        }
+      }
+      for (const ord of db.customerItemOrders || []) {
+        if (ord.status === 'rejected' || ord.status === 'cancelled') continue;
+        for (const it of ord.items || []) {
+          if (!it.productId) continue;
+          demandByProductId.set(it.productId, (demandByProductId.get(it.productId) || 0) + Number(it.quantity || 0));
+        }
+      }
+      return { products: prods, allowCustomerPriceView: Boolean(mobileCfg.allowCustomerPriceView), demandByProductId };
     })(),
   ]);
 
@@ -1838,6 +2125,12 @@ export async function getPublishedMarketingCatalogForActor(
   const activeProducts = prodAndSettings.products.filter((p) => p.status === 'active' && !hiddenSet.has(p.id));
   const activeProductMap = new Map(activeProducts.map((p) => [p.id, p]));
   const allowPriceView = !isCustomer || prodAndSettings.allowCustomerPriceView;
+
+  const mostRequestedProductIds = Array.from((prodAndSettings.demandByProductId || new Map()).entries())
+    .filter(([pid, qty]) => activeProductMap.has(pid) && Number(qty) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+    .slice(0, 12)
+    .map(([pid]) => pid);
 
   // Determine collections whose entire ancestor chain is active
   const colById = new Map(rawState.collections.map((c) => [c.id, c]));
@@ -1881,11 +2174,8 @@ export async function getPublishedMarketingCatalogForActor(
     .filter((off) => {
       if (!off.isActive || !off.isPublished) return false;
       if (!isWindowActive(off, nowMs)) return false;
-      if (isCustomer) {
-        const targets = normalizeIdArray(off.targetCustomerIds);
-        if (targets.length > 0 && (!customerId || !targets.includes(customerId))) {
-          return false;
-        }
+      if (isCustomer && !doesOfferMatchCustomer(off, customerId, customer)) {
+        return false;
       }
       return true;
     })
@@ -1909,6 +2199,7 @@ export async function getPublishedMarketingCatalogForActor(
       }
       return {
         id: off.id,
+        internalName: off.internalName || '',
         title: off.title,
         description: off.description,
         offerType: off.offerType,
@@ -1919,8 +2210,16 @@ export async function getPublishedMarketingCatalogForActor(
         offerPrice: off.offerPrice,
         applyToPricing: off.applyToPricing,
         unit: off.unit,
+        minQuantity: Math.max(1, Number(off.minQuantity || 1)),
+        buyQty: Math.max(0, Number(off.buyQty || 0)),
+        getQty: Math.max(0, Number(off.getQty || 0)),
+        terms: off.terms || '',
+        allowStacking: Boolean(off.allowStacking),
+        status: deriveOfferStatusFromFlags(off, nowMs),
         targetProductIds: directProdIds,
         targetCollectionIds: validColIds,
+        targetCustomerIds: normalizeIdArray(off.targetCustomerIds),
+        targetCustomerGroups: normalizeIdArray(off.targetCustomerGroups),
         resolvedProductIds: Array.from(combinedProdIds),
         startsAt: off.startsAt,
         endsAt: off.endsAt,
@@ -1999,12 +2298,17 @@ export async function getPublishedMarketingCatalogForActor(
   }
 
   return {
-    version: 1,
+    version: computeDynamicCatalogVersion({
+      rawState,
+      mostRequestedProductIds,
+      activeProductsCount: activeProducts.length,
+    }),
     generatedAt: nowIso(),
     allowPriceView,
     collections,
     offers,
     banners,
+    mostRequestedProductIds,
     productPricingById,
   };
 }

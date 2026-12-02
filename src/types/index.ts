@@ -218,6 +218,14 @@ export interface ProductCategory {
   createdAt: string;
 }
 
+export interface WholesalePriceTier {
+  id: string;
+  name: string;
+  minQty: number;
+  unitName?: string;
+  price: number;
+}
+
 export interface Product {
   id: string;
   code: string;
@@ -227,9 +235,12 @@ export interface Product {
   categoryId?: string;
   groupId?: string;
   groupName?: string;
+  brand?: string;
+  shortDescription?: string;
   baseUnit: string;     // الوحدة المسجلة للصنف
   unitId?: string;      // معرف الوحدة في كتالوج الوحدات المسجلة
-  units: ProductUnit[]; // للبيانات التاريخية السابقة فقط
+  units: ProductUnit[]; // وحدات البيع والعبوة
+  wholesaleTiers?: WholesalePriceTier[]; // مستويات تسعير الجملة
   size?: string;        // المقاس عند الحاجة
   color?: string;       // اللون عند الحاجة
   class1?: string;      // التصنيف 1 المستقل عند الحاجة
@@ -306,6 +317,7 @@ export interface Customer {
   currentBalance: number;
   creditLimit?: number;
   allowCredit?: boolean;
+  customerGroup?: string;
   status: 'active' | 'blocked';
   // التاريخ الفعلي لأسعار الشراء السابقة لكل منتج: productId -> prices array [oldest to newest]
   priceHistory: Record<string, Array<number | CustomerPriceHistoryEntry>>;
@@ -1003,7 +1015,16 @@ export interface StorefrontDisplayCategory {
 }
 
 export interface StorefrontSectionConfig {
-  key: 'banners' | 'shortcuts' | 'offers' | 'categories' | 'new_arrivals' | 'featured' | string;
+  key:
+    | 'banners'
+    | 'shortcuts'
+    | 'customer_offers'
+    | 'offers'
+    | 'categories'
+    | 'new_arrivals'
+    | 'most_requested'
+    | 'featured'
+    | string;
   title: string;
   isVisible: boolean;
   sortOrder: number;
@@ -1034,14 +1055,19 @@ export type MarketingOfferType =
   | 'single_product'
   | 'group'
   | 'section'
+  | 'category'
   | 'selected_products'
   | 'time_limited'
   | 'new_arrivals'
   | 'flash_deal'
   | 'image_banner'
-  | 'multi_product';
+  | 'multi_product'
+  | 'quantity_deal'
+  | 'buy_x_get_y';
 
-export type MarketingDiscountType = 'none' | 'percent' | 'fixed_amount' | 'fixed_price';
+export type MarketingDiscountType = 'none' | 'percent' | 'fixed_amount' | 'fixed_price' | 'buy_x_get_y';
+
+export type MarketingOfferStatus = 'draft' | 'scheduled' | 'published' | 'paused' | 'ended';
 
 export type MarketingBannerTargetType =
   | 'none'
@@ -1082,6 +1108,7 @@ export interface MarketingCollection {
 
 export interface MarketingOffer {
   id: string;
+  internalName?: string;
   title: string;
   description?: string;
   offerType: MarketingOfferType;
@@ -1092,9 +1119,16 @@ export interface MarketingOffer {
   offerPrice?: number | null;
   applyToPricing: boolean;
   unit?: string;
+  minQuantity?: number;
+  buyQty?: number;
+  getQty?: number;
+  terms?: string;
+  allowStacking?: boolean;
+  status?: MarketingOfferStatus;
   targetProductIds: string[];
   targetCollectionIds: string[];
   targetCustomerIds?: string[];
+  targetCustomerGroups?: string[];
   resolvedProductIds?: string[];
   startsAt?: string | null;
   endsAt?: string | null;
@@ -1133,6 +1167,7 @@ export interface MarketingProductUnitPricing {
   regularPrice: number;
   effectivePrice: number;
   discountAmount?: number;
+  appliedOfferIds?: string[];
 }
 
 export interface MarketingCatalogSnapshot {
@@ -1142,6 +1177,7 @@ export interface MarketingCatalogSnapshot {
   collections: MarketingCollection[];
   offers: MarketingOffer[];
   banners: MarketingBanner[];
+  mostRequestedProductIds?: string[];
   productPricingById?: Record<
     string,
     MarketingProductUnitPricing & { units?: Record<string, MarketingProductUnitPricing> }

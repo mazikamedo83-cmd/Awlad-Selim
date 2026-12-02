@@ -248,12 +248,28 @@ router.post(
   })
 );
 
+const productCreateIdempotencyCache = new Map();
+
 router.post(
   '/',
   requireStaff,
   requirePermission('canManageInventory'),
   asyncHandler(async (req, res) => {
+    const idemKey = String(req.get('x-idempotency-key') || req.body?.idempotencyKey || '').trim();
+    if (idemKey) {
+      const cached = productCreateIdempotencyCache.get(idemKey);
+      if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+        return res.status(200).json({ ok: true, product: cached.product, deduplicated: true });
+      }
+    }
     const product = await createProduct(req.body || {}, req.auth.user);
+    if (idemKey && product) {
+      if (productCreateIdempotencyCache.size > 200) {
+        const firstKey = productCreateIdempotencyCache.keys().next().value;
+        if (firstKey) productCreateIdempotencyCache.delete(firstKey);
+      }
+      productCreateIdempotencyCache.set(idemKey, { product, ts: Date.now() });
+    }
     res.status(201).json({ ok: true, product });
   })
 );

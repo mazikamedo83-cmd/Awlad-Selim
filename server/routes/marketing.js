@@ -116,12 +116,39 @@ router.post(
   })
 );
 
+const marketingIdempotencyCache = new Map();
+
+function checkMarketingIdempotency(req, scope) {
+  const rawKey = String(req.get('x-idempotency-key') || req.body?.idempotencyKey || '').trim();
+  if (!rawKey) return null;
+  const fullKey = `${scope}:${rawKey}`;
+  const hit = marketingIdempotencyCache.get(fullKey);
+  if (hit && Date.now() - hit.ts < 5 * 60 * 1000) {
+    return hit.payload;
+  }
+  return { storeKey: fullKey };
+}
+
+function saveMarketingIdempotency(storeKey, payload) {
+  if (!storeKey) return;
+  if (marketingIdempotencyCache.size > 200) {
+    const first = marketingIdempotencyCache.keys().next().value;
+    if (first) marketingIdempotencyCache.delete(first);
+  }
+  marketingIdempotencyCache.set(storeKey, { payload, ts: Date.now() });
+}
+
 // --- COLLECTIONS TREE ---
 router.post(
   '/collections',
   ...requireMarketingManager,
   asyncHandler(async (req, res) => {
+    const idem = checkMarketingIdempotency(req, 'col');
+    if (idem && !idem.storeKey) {
+      return res.status(200).json({ ok: true, ...idem, deduplicated: true });
+    }
     const result = await createMarketingCollection(req.body || {}, req.auth.user);
+    if (idem?.storeKey) saveMarketingIdempotency(idem.storeKey, result);
     emitMarketingSyncBroadcast(req, '/collections');
     res.status(201).json({ ok: true, ...result });
   })
@@ -185,7 +212,12 @@ router.post(
   '/offers',
   ...requireMarketingManager,
   asyncHandler(async (req, res) => {
+    const idem = checkMarketingIdempotency(req, 'offer');
+    if (idem && !idem.storeKey) {
+      return res.status(200).json({ ok: true, ...idem, deduplicated: true });
+    }
     const result = await createMarketingOffer(req.body || {}, req.auth.user);
+    if (idem?.storeKey) saveMarketingIdempotency(idem.storeKey, result);
     emitMarketingSyncBroadcast(req, '/offers');
     res.status(201).json({ ok: true, ...result });
   })
@@ -227,7 +259,12 @@ router.post(
   '/banners',
   ...requireMarketingManager,
   asyncHandler(async (req, res) => {
+    const idem = checkMarketingIdempotency(req, 'banner');
+    if (idem && !idem.storeKey) {
+      return res.status(200).json({ ok: true, ...idem, deduplicated: true });
+    }
     const result = await createMarketingBanner(req.body || {}, req.auth.user);
+    if (idem?.storeKey) saveMarketingIdempotency(idem.storeKey, result);
     emitMarketingSyncBroadcast(req, '/banners');
     res.status(201).json({ ok: true, ...result });
   })
