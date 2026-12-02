@@ -590,7 +590,9 @@
 
       if (state.failed) {
         errorBox.classList.add('show');
-        errorMsg.textContent = state.errorMessage || 'حدث خطأ أثناء التثبيت.';
+        const stepSuffix = state.failedMigrationStep ? ' [' + state.failedMigrationStep + ']' : '';
+        const stagePrefix = activeStage ? activeStage.titleAr + stepSuffix + ': ' : '';
+        errorMsg.textContent = stagePrefix + (state.errorMessage || 'حدث خطأ أثناء التثبيت.');
         retryBtn.style.display = 'inline-block';
         retryBtn.disabled = false;
         successBox.classList.remove('show');

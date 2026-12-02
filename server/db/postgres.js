@@ -1,6 +1,7 @@
 import pg from 'pg';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { normalizePhoneDigits } from '../utils/errors.js';
 
@@ -274,40 +275,385 @@ export async function withTransaction(callback, customPool = null) {
   }
 }
 
-export async function initializeSchema(customPool = null) {
+export const BASE_SCHEMA_TABLES = [
+  'users',
+  'user_sessions',
+  'employees',
+  'customers',
+  'suppliers',
+  'products',
+  'warehouses',
+  'cashboxes',
+  'invoices',
+  'invoice_items',
+  'invoice_payments',
+  'invoice_returns',
+  'financial_transactions',
+  'stock_movements',
+  'representatives',
+  'customer_item_orders',
+  'order_advance_payments',
+  'rep_custody_operations',
+  'owner_accounts',
+  'pairing_tokens',
+  'idempotency_keys',
+  'sync_conflicts',
+  'sync_operation_logs',
+  'user_sync_states',
+  'audit_logs',
+  'migration_logs',
+  'system_settings',
+];
+
+export const CORE_REQUIRED_TABLES = [
+  ...BASE_SCHEMA_TABLES,
+  'product_groups',
+  'product_categories',
+  'product_units_catalog',
+  'product_units',
+  'invoice_return_items',
+  'expenses_incomes',
+  'cheques',
+  'installments',
+  'rep_transfers',
+  'rep_item_transfers',
+  'rep_item_transfer_items',
+  'customer_item_order_items',
+  'order_status_history',
+  'sales_return_requests',
+  'sales_return_request_items',
+  'purchase_return_requests',
+  'purchase_return_request_items',
+  'rep_custody_return_requests',
+  'rep_custody_return_request_items',
+  'owner_transactions',
+  'stock_counts',
+  'stock_transfer_requests',
+  'paired_devices',
+  'sync_dispatch_batches',
+  'marketing_collections',
+  'marketing_collection_products',
+  'marketing_offers',
+  'marketing_offer_images',
+  'marketing_banners',
+  'schema_migrations',
+  'identities',
+  'identity_roles',
+  'identity_conflicts',
+  'system_bootstrap_lock',
+];
+
+function splitTopLevelSqlStatements(sqlText) {
+  const statements = [];
+  let current = '';
+  let i = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let dollarTag = null;
+
+  while (i < sqlText.length) {
+    const ch = sqlText[i];
+    const next = sqlText[i + 1] || '';
+
+    if (inLineComment) {
+      current += ch;
+      if (ch === '\n') inLineComment = false;
+      i += 1;
+      continue;
+    }
+
+    if (inBlockComment) {
+      current += ch;
+      if (ch === '*' && next === '/') {
+        current += '/';
+        inBlockComment = false;
+        i += 2;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (dollarTag !== null) {
+      if (sqlText.startsWith(dollarTag, i)) {
+        current += dollarTag;
+        i += dollarTag.length;
+        dollarTag = null;
+        continue;
+      }
+      current += ch;
+      i += 1;
+      continue;
+    }
+
+    if (inSingle) {
+      current += ch;
+      if (ch === "'" && next === "'") {
+        current += "'";
+        i += 2;
+        continue;
+      }
+      if (ch === "'") inSingle = false;
+      i += 1;
+      continue;
+    }
+
+    if (inDouble) {
+      current += ch;
+      if (ch === '"' && next === '"') {
+        current += '"';
+        i += 2;
+        continue;
+      }
+      if (ch === '"') inDouble = false;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '-' && next === '-') {
+      inLineComment = true;
+      current += '--';
+      i += 2;
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      current += '/*';
+      i += 2;
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingle = true;
+      current += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"') {
+      inDouble = true;
+      current += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '$') {
+      const rest = sqlText.slice(i);
+      const tagMatch = rest.match(/^(\$[a-zA-Z0-9_]*\$)/);
+      if (tagMatch) {
+        dollarTag = tagMatch[1];
+        current += dollarTag;
+        i += dollarTag.length;
+        continue;
+      }
+    }
+
+    if (ch === ';') {
+      const trimmed = current.trim();
+      if (trimmed) statements.push(trimmed);
+      current = '';
+      i += 1;
+      continue;
+    }
+
+    current += ch;
+    i += 1;
+  }
+
+  const tail = current.trim();
+  if (tail) statements.push(tail);
+  return statements;
+}
+
+async function resolveActiveSchema(queryable) {
+  try {
+    const res = await queryable.query('SELECT current_schema() AS schema_name');
+    const name = String(res?.rows?.[0]?.schema_name || '').trim();
+    if (name) return name;
+  } catch {
+    // Lightweight PG engines may omit current_schema()
+  }
+  return 'public';
+}
+
+async function listSchemaTables(queryable, activeSchema) {
+  const res = await queryable.query(
+    `SELECT table_name FROM information_schema.tables WHERE table_schema = $1`,
+    [activeSchema]
+  );
+  return new Set((res.rows || []).map((r) => r.table_name));
+}
+
+function isIdempotentDdlError(err, stmt = '') {
+  const code = String(err?.code || '');
+  if (['42701', '42P07', '42710'].includes(code)) return true;
+  if (code === '42704' && /DROP\s+CONSTRAINT\s+IF\s+EXISTS/i.test(stmt)) return true;
+  const msg = String(err?.message || '');
+  if (!code && /already exists/i.test(msg) && /IF\s+NOT\s+EXISTS/i.test(stmt)) return true;
+  // pg-mem throws NotSupported AST coverage errors when re-running IF NOT EXISTS DDL on existing objects
+  if (!code && /pg-mem/i.test(msg) && /IF\s+NOT\s+EXISTS/i.test(stmt)) return true;
+  return false;
+}
+
+async function ensureSchemaMigrationsTable(currentPool) {
+  try {
+    await currentPool.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        id VARCHAR(64) PRIMARY KEY,
+        migration_name TEXT UNIQUE NOT NULL,
+        version VARCHAR(32) NOT NULL DEFAULT '3.0.0',
+        checksum VARCHAR(64) NOT NULL DEFAULT '',
+        status VARCHAR(24) NOT NULL DEFAULT 'running',
+        error_message TEXT NOT NULL DEFAULT '',
+        started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        completed_at TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+  } catch (err) {
+    if (!isIdempotentDdlError(err, 'CREATE TABLE IF NOT EXISTS schema_migrations')) {
+      throw err;
+    }
+  }
+}
+
+async function getAppliedMigrationMap(currentPool) {
+  try {
+    const res = await currentPool.query(
+      `SELECT migration_name, checksum, status FROM schema_migrations`
+    );
+    const map = new Map();
+    for (const r of res.rows || []) {
+      map.set(r.migration_name, {
+        checksum: String(r.checksum || ''),
+        status: String(r.status || ''),
+      });
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
+async function recordMigrationState(currentPool, { stepName, version = '3.0.0', checksum = '', status, errorMessage = '' }) {
+  const safeError = sanitizePgErrorMessage(errorMessage);
+  const existing = await currentPool.query(
+    `SELECT id FROM schema_migrations WHERE migration_name = $1 LIMIT 1`,
+    [stepName]
+  );
+  if (existing.rows && existing.rows.length > 0) {
+    if (status === 'applied') {
+      await currentPool.query(
+        `UPDATE schema_migrations
+         SET version = $1, checksum = $2, status = $3, error_message = '', completed_at = NOW(), updated_at = NOW()
+         WHERE migration_name = $4`,
+        [version, checksum, status, stepName]
+      );
+    } else if (status === 'running') {
+      await currentPool.query(
+        `UPDATE schema_migrations
+         SET version = $1, checksum = $2, status = 'running', error_message = '', started_at = NOW(), updated_at = NOW()
+         WHERE migration_name = $3`,
+        [version, checksum, stepName]
+      );
+    } else {
+      await currentPool.query(
+        `UPDATE schema_migrations
+         SET version = $1, checksum = $2, status = $3, error_message = $4, updated_at = NOW()
+         WHERE migration_name = $5`,
+        [version, checksum, status, safeError, stepName]
+      );
+    }
+  } else {
+    const id = `MIG_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+    await currentPool.query(
+      `INSERT INTO schema_migrations (id, migration_name, version, checksum, status, error_message, started_at, completed_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW(), ${status === 'applied' ? 'NOW()' : 'NULL'}, NOW())`,
+      [id, stepName, version, checksum, status, safeError]
+    );
+  }
+}
+
+export async function initializeSchema(customPool = null, options = {}) {
   const currentPool = customPool || getPool();
-  if (!currentPool) return { success: false, error: 'قاعدة بيانات PostgreSQL غير مهيأة' };
+  if (!currentPool) return { success: false, error: 'قاعدة بيانات PostgreSQL غير مهيأة', failedMigrationStep: 'pool_init' };
 
   const schemaPath = path.join(__dirname, 'schema.sql');
   if (!fs.existsSync(schemaPath)) {
-    return { success: false, error: 'ملف schema.sql غير موجود' };
+    return { success: false, error: 'ملف schema.sql غير موجود', failedMigrationStep: 'read_schema_sql' };
   }
 
   const sql = fs.readFileSync(schemaPath, 'utf8');
+  const schemaChecksum = crypto.createHash('sha256').update(sql).digest('hex').slice(0, 16);
+  const beforeStepHook = typeof options?.beforeStep === 'function' ? options.beforeStep : null;
+  const migrationSteps = [];
+
   try {
-    let alreadyHasV3Schema = false;
-    try {
-      const checkRes = await currentPool.query(
-        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'idempotency_keys'"
-      );
-      alreadyHasV3Schema = Boolean(checkRes.rows && checkRes.rows.length > 0);
-    } catch {
-      alreadyHasV3Schema = false;
-    }
+    const activeSchema = await resolveActiveSchema(currentPool);
+    await ensureSchemaMigrationsTable(currentPool);
+    const appliedMap = await getAppliedMigrationMap(currentPool);
+
+    const runTrackedMigrationStep = async (stepName, checksum, fn) => {
+      await recordMigrationState(currentPool, { stepName, checksum, status: 'running' });
+      try {
+        if (beforeStepHook) {
+          await beforeStepHook(stepName, currentPool);
+        }
+        const detail = await fn();
+        await recordMigrationState(currentPool, { stepName, checksum, status: 'applied' });
+        migrationSteps.push({ step: stepName, status: 'applied', detail: detail || 'ok' });
+        return detail;
+      } catch (stepErr) {
+        if (stepErr && typeof stepErr === 'object' && !stepErr.migrationStep) {
+          stepErr.migrationStep = stepName;
+        }
+        try {
+          await recordMigrationState(currentPool, {
+            stepName,
+            checksum,
+            status: 'failed',
+            errorMessage: stepErr?.message || String(stepErr),
+          });
+        } catch {
+          // Never mask original DB/permission failure if schema_migrations write itself fails
+        }
+        throw stepErr;
+      }
+    };
 
     const execSchemaSqlFragment = async (sqlFragment) => {
       try {
         await currentPool.query(sqlFragment);
       } catch (err) {
         const msg = String(err?.message || '');
-        if (!err?.code && /plpgsql|Unkonwn language|Unknown language/i.test(msg)) {
-          // pg-mem test engine lacks PL/pgSQL DO $$ execution: earlier statements already succeeded,
-          // so run only the unexecuted tail from the first DO $$ block with DO $$ guards removed.
-          const firstDoIdx = sqlFragment.search(/DO\s+\$\$/i);
-          const remaining = firstDoIdx >= 0 ? sqlFragment.slice(firstDoIdx) : sqlFragment;
-          const stripped = remaining.replace(/DO\s+\$\$[\s\S]*?END\s*\$\$\s*;/gi, '').trim();
-          if (stripped) {
-            await currentPool.query(stripped);
+        const isPlpgsqlMissing = !err?.code && /plpgsql|Unkonwn language|Unknown language/i.test(msg);
+        const isPgMemCoverage = !err?.code && /pg-mem/i.test(msg);
+        if (isPlpgsqlMissing || isPgMemCoverage || isIdempotentDdlError(err, sqlFragment)) {
+          const stmts = splitTopLevelSqlStatements(sqlFragment);
+          for (const stmt of stmts) {
+            const trimmedNoComments = stmt.replace(/^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/g, '');
+            if (/^DO\s+\$\$/i.test(trimmedNoComments)) {
+              try {
+                await currentPool.query(stmt);
+              } catch (doErr) {
+                const doMsg = String(doErr?.message || '');
+                if (!doErr?.code && /plpgsql|Unkonwn language|Unknown language/i.test(doMsg)) {
+                  continue;
+                }
+                throw doErr;
+              }
+              continue;
+            }
+            try {
+              await currentPool.query(stmt);
+            } catch (stmtErr) {
+              if (!isIdempotentDdlError(stmtErr, stmt)) {
+                throw stmtErr;
+              }
+            }
           }
           return;
         }
@@ -315,9 +661,23 @@ export async function initializeSchema(customPool = null) {
       }
     };
 
-    if (!alreadyHasV3Schema) {
-      await execSchemaSqlFragment(sql);
-    }
+    await runTrackedMigrationStep('01_base_schema_sql', schemaChecksum, async () => {
+      const initialTableSet = await listSchemaTables(currentPool, activeSchema);
+      const missingBaseTables = BASE_SCHEMA_TABLES.filter((t) => !initialTableSet.has(t));
+      const baseMarker = appliedMap.get('01_base_schema_sql');
+      const alreadyAppliedCleanly =
+        missingBaseTables.length === 0 &&
+        baseMarker &&
+        baseMarker.status === 'applied' &&
+        baseMarker.checksum === schemaChecksum;
+      if (!alreadyAppliedCleanly) {
+        await execSchemaSqlFragment(sql);
+        return missingBaseTables.length > 0
+          ? `repaired_missing_tables:${missingBaseTables.join(',')}`
+          : 'applied_full_schema_sql';
+      }
+      return 'verified_existing_base_schema';
+    });
 
     // Non-destructive column and v4 table upgrades for pre-existing PostgreSQL databases
     const alterStatements = [
@@ -459,593 +819,584 @@ export async function initializeSchema(customPool = null) {
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS credit_limit NUMERIC(14, 2)",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS allow_credit BOOLEAN NOT NULL DEFAULT TRUE",
     ];
-    function isIdempotentDdlError(err, stmt = '') {
-      const code = String(err?.code || '');
-      if (['42701', '42P07', '42710'].includes(code)) return true;
-      if (code === '42704' && /DROP\s+CONSTRAINT\s+IF\s+EXISTS/i.test(stmt)) return true;
-      const msg = String(err?.message || '');
-      if (!code && /already exists/i.test(msg) && /IF\s+NOT\s+EXISTS/i.test(stmt)) return true;
-      // pg-mem throws NotSupported AST coverage errors when re-running IF NOT EXISTS DDL on existing objects
-      if (!code && /pg-mem/i.test(msg) && /IF\s+NOT\s+EXISTS/i.test(stmt)) return true;
-      return false;
-    }
-
-    for (const stmt of alterStatements) {
-      try {
-        await currentPool.query(stmt);
-      } catch (err) {
-        if (!isIdempotentDdlError(err, stmt)) {
-          console.error('[postgres] Migration ALTER statement failed:', stmt, err);
-          throw err;
+    await runTrackedMigrationStep('02_core_alter_and_sequences', 'v2', async () => {
+      for (const stmt of alterStatements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            console.error('[postgres] Migration ALTER statement failed:', stmt, err);
+            throw err;
+          }
         }
       }
-    }
+    });
 
-    // Ensure v4 tables exist even when upgrading an existing v3 PG DB
-    const v4Check = await currentPool.query(
-      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'owner_accounts'"
-    );
-    const hasV4Tables = Boolean(v4Check.rows && v4Check.rows.length > 0);
-    if (!hasV4Tables) {
-      const v4Marker = '-- 34. الحسابات الشخصية';
-      const idx = sql.indexOf(v4Marker);
-      if (idx !== -1) {
-        await execSchemaSqlFragment(sql.slice(idx));
-      }
-    }
+    await runTrackedMigrationStep('03_v4_to_v7_legacy_upgrades', 'v7', async () => {
+      const existingSet = await listSchemaTables(currentPool, activeSchema);
 
-    // Ensure v5 pairing/device tables exist on pre-existing v4 PG DBs
-    const v5Check = await currentPool.query(
-      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'pairing_tokens'"
-    );
-    const hasV5PairingTables = Boolean(v5Check.rows && v5Check.rows.length > 0);
-    if (!hasV5PairingTables) {
-      const v5Marker = '-- 40. روابط الربط الذكي';
-      const idx5 = sql.indexOf(v5Marker);
-      if (idx5 !== -1) {
-        await execSchemaSqlFragment(sql.slice(idx5));
-      }
-    }
-
-    // Ensure v6 order advance & sync conflict tables exist on pre-existing v5 PG DBs
-    const v6Check = await currentPool.query(
-      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'order_advance_payments'"
-    );
-    const hasV6SyncTables = Boolean(v6Check.rows && v6Check.rows.length > 0);
-    if (!hasV6SyncTables) {
-      const v6Marker = '-- 41. الدفعات المقدمة لطلبات العملاء';
-      const idx6 = sql.indexOf(v6Marker);
-      if (idx6 !== -1) {
-        await execSchemaSqlFragment(sql.slice(idx6));
-      }
-    }
-
-    // Ensure v7 rep_custody_operations table exists on pre-existing PG DBs
-    const v7Check = await currentPool.query(
-      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'rep_custody_operations'"
-    );
-    const hasV7CustodyTable = Boolean(v7Check.rows && v7Check.rows.length > 0);
-    if (!hasV7CustodyTable) {
-      const v7Marker = '-- 44. سجل عمليات عهدة المندوب';
-      const idx7 = sql.indexOf(v7Marker);
-      if (idx7 !== -1) {
-        await execSchemaSqlFragment(sql.slice(idx7));
-      }
-    }
-
-    // Ensure v8 atomic bootstrap singleton table and composite report/phone indexes exist on pre-existing PG DBs
-    const v8Statements = [
-      `CREATE TABLE IF NOT EXISTS system_bootstrap_lock (
-        id VARCHAR(32) PRIMARY KEY,
-        admin_user_id VARCHAR(64) NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`,
-      'CREATE INDEX IF NOT EXISTS idx_invoices_date_type ON invoices(date DESC, type)',
-      'CREATE INDEX IF NOT EXISTS idx_invoices_rep_date ON invoices(representative_id, date DESC)',
-      'CREATE INDEX IF NOT EXISTS idx_invoices_cashbox_date ON invoices(cashbox_id, date DESC)',
-      'CREATE INDEX IF NOT EXISTS idx_invoices_number ON invoices(invoice_number)',
-      'CREATE INDEX IF NOT EXISTS idx_invoice_returns_party_date ON invoice_returns(party_id, date DESC)',
-      'CREATE INDEX IF NOT EXISTS idx_fin_tx_cashbox_date ON financial_transactions(cashbox_id, date DESC)',
-      'CREATE INDEX IF NOT EXISTS idx_stock_movements_prod_date ON stock_movements(product_id, date DESC)',
-      'CREATE INDEX IF NOT EXISTS idx_rep_custody_ops_date_prod ON rep_custody_operations(date DESC, product_id)',
-      'CREATE INDEX IF NOT EXISTS idx_users_role_norm_phone ON users(role, normalized_phone)',
-      'CREATE INDEX IF NOT EXISTS idx_customers_norm_phone ON customers(normalized_phone)',
-      'CREATE INDEX IF NOT EXISTS idx_reps_norm_phone ON representatives(normalized_phone)',
-    ];
-    for (const stmt of v8Statements) {
-      try {
-        await currentPool.query(stmt);
-      } catch (err) {
-        if (!isIdempotentDdlError(err, stmt)) {
-          console.error('[postgres] v8 DDL statement failed:', stmt, err);
-          throw err;
+      const hasV4Tables = ['owner_accounts', 'owner_transactions'].every((t) => existingSet.has(t));
+      if (!hasV4Tables) {
+        const v4Marker = '-- 34. الحسابات الشخصية';
+        const idx = sql.indexOf(v4Marker);
+        if (idx !== -1) {
+          await execSchemaSqlFragment(sql.slice(idx));
         }
       }
-    }
 
-    // Non-destructive normalized_phone backfill for pre-existing databases
-    for (const tbl of ['users', 'customers', 'representatives']) {
-      const pending = await currentPool.query(
-        `SELECT id, phone FROM ${tbl} WHERE (normalized_phone IS NULL OR normalized_phone = '') AND phone IS NOT NULL AND phone <> ''`
-      );
-      for (const row of pending.rows || []) {
-        const norm = normalizePhoneDigits(row.phone);
-        if (norm) {
-          await currentPool.query(`UPDATE ${tbl} SET normalized_phone = $1 WHERE id = $2`, [norm, row.id]);
+      const hasV5PairingTables = ['pairing_tokens', 'paired_devices'].every((t) => existingSet.has(t));
+      if (!hasV5PairingTables) {
+        const v5Marker = '-- 40. روابط الربط الذكي';
+        const idx5 = sql.indexOf(v5Marker);
+        if (idx5 !== -1) {
+          await execSchemaSqlFragment(sql.slice(idx5));
         }
       }
-    }
 
-    // Check legacy duplicate phone entries before creating strict partial unique index
-    const dupRes = await currentPool.query(
-      `SELECT role, normalized_phone, COUNT(*) AS cnt
-       FROM users
-       WHERE role IN ('customer', 'representative') AND normalized_phone IS NOT NULL AND normalized_phone <> ''
-       GROUP BY role, normalized_phone`
-    );
-    const dupRows = (dupRes.rows || []).filter((r) => Number(r.cnt || 0) > 1);
-    if (dupRows.length > 0) {
-      console.warn(
-        '[postgres] Skipped idx_users_role_norm_phone_unique due to pre-existing duplicate role+normalized_phone rows:',
-        dupRows
-      );
-    } else {
-      try {
-        await currentPool.query(
-          `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_role_norm_phone_unique ON users(role, normalized_phone) WHERE role IN ('customer', 'representative') AND normalized_phone <> ''`
+      const hasV6SyncTables = [
+        'order_advance_payments',
+        'idempotency_keys',
+        'sync_conflicts',
+        'sync_operation_logs',
+        'user_sync_states',
+      ].every((t) => existingSet.has(t));
+      if (!hasV6SyncTables) {
+        const v6Marker = '-- 41. الدفعات المقدمة لطلبات العملاء';
+        const idx6 = sql.indexOf(v6Marker);
+        if (idx6 !== -1) {
+          await execSchemaSqlFragment(sql.slice(idx6));
+        }
+      }
+
+      const hasV7CustodyTable = existingSet.has('rep_custody_operations');
+      if (!hasV7CustodyTable) {
+        const v7Marker = '-- 44. سجل عمليات عهدة المندوب';
+        const idx7 = sql.indexOf(v7Marker);
+        if (idx7 !== -1) {
+          await execSchemaSqlFragment(sql.slice(idx7));
+        }
+      }
+    });
+
+    await runTrackedMigrationStep('04_v8_bootstrap_lock_and_phone_indexes', 'v8', async () => {
+      const v8Statements = [
+        `CREATE TABLE IF NOT EXISTS system_bootstrap_lock (
+          id VARCHAR(32) PRIMARY KEY,
+          admin_user_id VARCHAR(64) NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        'CREATE INDEX IF NOT EXISTS idx_invoices_date_type ON invoices(date DESC, type)',
+        'CREATE INDEX IF NOT EXISTS idx_invoices_rep_date ON invoices(representative_id, date DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_invoices_cashbox_date ON invoices(cashbox_id, date DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_invoices_number ON invoices(invoice_number)',
+        'CREATE INDEX IF NOT EXISTS idx_invoice_returns_party_date ON invoice_returns(party_id, date DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_fin_tx_cashbox_date ON financial_transactions(cashbox_id, date DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_stock_movements_prod_date ON stock_movements(product_id, date DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_rep_custody_ops_date_prod ON rep_custody_operations(date DESC, product_id)',
+        'CREATE INDEX IF NOT EXISTS idx_users_role_norm_phone ON users(role, normalized_phone)',
+        'CREATE INDEX IF NOT EXISTS idx_customers_norm_phone ON customers(normalized_phone)',
+        'CREATE INDEX IF NOT EXISTS idx_reps_norm_phone ON representatives(normalized_phone)',
+      ];
+      for (const stmt of v8Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            console.error('[postgres] v8 DDL statement failed:', stmt, err);
+            throw err;
+          }
+        }
+      }
+
+      // Non-destructive normalized_phone backfill for pre-existing databases
+      for (const tbl of ['users', 'customers', 'representatives']) {
+        const pending = await currentPool.query(
+          `SELECT id, phone FROM ${tbl} WHERE (normalized_phone IS NULL OR normalized_phone = '') AND phone IS NOT NULL AND phone <> ''`
         );
-      } catch (err) {
-        // pg-mem does not support WHERE clauses on CREATE UNIQUE INDEX in all versions; genuine PG errors must still throw
-        const msg = String(err?.message || '');
-        const isInMemoryPartialIndexLimit = !err?.code && /pg-mem|partial index|not supported|where/i.test(msg);
-        if (!isInMemoryPartialIndexLimit && !isIdempotentDdlError(err, 'CREATE UNIQUE INDEX IF NOT EXISTS')) {
-          console.error('[postgres] Failed to create idx_users_role_norm_phone_unique:', err);
-          throw err;
+        for (const row of pending.rows || []) {
+          const norm = normalizePhoneDigits(row.phone);
+          if (norm) {
+            await currentPool.query(`UPDATE ${tbl} SET normalized_phone = $1 WHERE id = $2`, [norm, row.id]);
+          }
         }
       }
-    }
 
-    // Ensure v9 purchase_return_requests tables and ownership/report indexes exist on pre-existing PG DBs
-    const v9Statements = [
-      `CREATE TABLE IF NOT EXISTS purchase_return_requests (
-        id VARCHAR(64) PRIMARY KEY,
-        request_number VARCHAR(64) UNIQUE NOT NULL,
-        date DATE NOT NULL,
-        original_invoice_id VARCHAR(64) NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
-        original_invoice_number VARCHAR(64) NOT NULL,
-        supplier_id VARCHAR(64) NOT NULL,
-        supplier_name TEXT NOT NULL DEFAULT '',
-        warehouse_id VARCHAR(64) NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
-        warehouse_name TEXT NOT NULL DEFAULT '',
-        representative_id VARCHAR(64),
-        representative_name TEXT DEFAULT '',
-        requested_by_user_id VARCHAR(64) NOT NULL,
-        requested_by_name TEXT NOT NULL,
-        grand_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
-        refund_type VARCHAR(16) NOT NULL DEFAULT 'credit',
-        cashbox_id VARCHAR(64),
-        reason TEXT NOT NULL,
-        notes TEXT DEFAULT '',
-        status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
-        reviewed_by_user_id VARCHAR(64),
-        reviewed_by_name TEXT DEFAULT '',
-        reviewed_at TIMESTAMPTZ,
-        rejection_reason TEXT DEFAULT '',
-        approved_return_id VARCHAR(64),
-        approved_return_number VARCHAR(64),
-        idempotency_key VARCHAR(128) UNIQUE,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`,
-      `CREATE TABLE IF NOT EXISTS purchase_return_request_items (
-        id VARCHAR(64) PRIMARY KEY,
-        request_id VARCHAR(64) NOT NULL REFERENCES purchase_return_requests(id) ON DELETE CASCADE,
-        product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
-        product_name TEXT NOT NULL,
-        unit VARCHAR(32) NOT NULL,
-        unit_factor NUMERIC(12, 3) NOT NULL DEFAULT 1.000,
-        quantity NUMERIC(12, 3) NOT NULL CHECK (quantity > 0),
-        unit_price NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
-        total NUMERIC(14, 2) NOT NULL DEFAULT 0.00
-      )`,
-      'CREATE INDEX IF NOT EXISTS idx_invoices_created_by_uid ON invoices(created_by_user_id)',
-      'CREATE INDEX IF NOT EXISTS idx_invoices_cust_type_status_date ON invoices(customer_id, type, status, date DESC, created_at DESC)',
-      'CREATE INDEX IF NOT EXISTS idx_invoice_payments_created_by_uid ON invoice_payments(created_by_user_id)',
-      'CREATE INDEX IF NOT EXISTS idx_invoice_returns_created_by_uid ON invoice_returns(created_by_user_id)',
-      'CREATE INDEX IF NOT EXISTS idx_fin_tx_created_by_uid ON financial_transactions(created_by_user_id)',
-      'CREATE INDEX IF NOT EXISTS idx_stock_movements_created_by_uid ON stock_movements(created_by_user_id)',
-      'CREATE INDEX IF NOT EXISTS idx_rep_custody_created_by_uid ON rep_custody_operations(created_by_user_id)',
-      'CREATE INDEX IF NOT EXISTS idx_order_adv_created_by_uid ON order_advance_payments(created_by_user_id)',
-      'CREATE INDEX IF NOT EXISTS idx_expenses_incomes_created_by_uid ON expenses_incomes(created_by_user_id)',
-      'CREATE INDEX IF NOT EXISTS idx_pr_req_status ON purchase_return_requests(status, created_at DESC)',
-      'CREATE INDEX IF NOT EXISTS idx_pr_req_rep ON purchase_return_requests(representative_id)',
-      'CREATE INDEX IF NOT EXISTS idx_pr_req_user ON purchase_return_requests(requested_by_user_id)',
-      'CREATE INDEX IF NOT EXISTS idx_pr_req_inv ON purchase_return_requests(original_invoice_id)',
-      'CREATE INDEX IF NOT EXISTS idx_pr_req_items_req ON purchase_return_request_items(request_id)',
-    ];
-    for (const stmt of v9Statements) {
-      try {
-        await currentPool.query(stmt);
-      } catch (err) {
-        if (!isIdempotentDdlError(err, stmt)) {
-          console.error('[postgres] v9 DDL statement failed:', stmt, err);
-          throw err;
-        }
-      }
-    }
-
-    // Conservative non-destructive backfill for created_by_user_id on pre-existing PG DBs
-    const allUsersRes = await currentPool.query('SELECT id, full_name, username FROM users');
-    const fullNameCounts = new Map();
-    const uniqueUserByFullName = new Map();
-    const userById = new Set();
-    const userByUsername = new Map();
-    for (const u of allUsersRes.rows || []) {
-      userById.add(u.id);
-      if (u.username) userByUsername.set(String(u.username).trim(), u.id);
-      const fn = String(u.full_name || '').trim();
-      if (fn) {
-        fullNameCounts.set(fn, (fullNameCounts.get(fn) || 0) + 1);
-        uniqueUserByFullName.set(fn, u.id);
-      }
-    }
-    for (const [fn, cnt] of fullNameCounts.entries()) {
-      if (cnt > 1) uniqueUserByFullName.delete(fn);
-    }
-
-    // Backfill invoices via sent_by_user_id / representative.user_id first (safe even with duplicate Arabic names)
-    await currentPool.query(
-      `UPDATE invoices SET created_by_user_id = sent_by_user_id
-       WHERE created_by_user_id IS NULL AND sent_by_user_id IS NOT NULL`
-    );
-    const invRepBackfill = await currentPool.query(
-      `SELECT i.id, r.user_id
-       FROM invoices i
-       JOIN representatives r ON r.id = i.representative_id
-       WHERE i.created_by_user_id IS NULL
-         AND r.user_id IS NOT NULL
-         AND (i.created_by = r.name OR i.created_by = r.user_id)`
-    );
-    for (const row of invRepBackfill.rows || []) {
-      await currentPool.query(
-        `UPDATE invoices SET created_by_user_id = $1 WHERE id = $2 AND created_by_user_id IS NULL`,
-        [row.user_id, row.id]
+      // Check legacy duplicate phone entries before creating strict partial unique index
+      const dupRes = await currentPool.query(
+        `SELECT role, normalized_phone, COUNT(*) AS cnt
+         FROM users
+         WHERE role IN ('customer', 'representative') AND normalized_phone IS NOT NULL AND normalized_phone <> ''
+         GROUP BY role, normalized_phone`
       );
-    }
-
-    const ownershipTables = [
-      'invoices',
-      'invoice_payments',
-      'invoice_returns',
-      'financial_transactions',
-      'stock_movements',
-      'expenses_incomes',
-      'order_advance_payments',
-      'rep_custody_operations',
-    ];
-    for (const tbl of ownershipTables) {
-      const nullRes = await currentPool.query(
-        `SELECT DISTINCT created_by FROM ${tbl} WHERE created_by_user_id IS NULL AND created_by IS NOT NULL AND created_by <> ''`
-      );
-      for (const row of nullRes.rows || []) {
-        const cb = String(row.created_by || '').trim();
-        let resolvedUserId = null;
-        if (userById.has(cb)) {
-          resolvedUserId = cb;
-        } else if (uniqueUserByFullName.has(cb)) {
-          resolvedUserId = uniqueUserByFullName.get(cb);
-        } else if (userByUsername.has(cb)) {
-          resolvedUserId = userByUsername.get(cb);
-        }
-        if (resolvedUserId) {
+      const dupRows = (dupRes.rows || []).filter((r) => Number(r.cnt || 0) > 1);
+      if (dupRows.length > 0) {
+        console.warn(
+          '[postgres] Skipped idx_users_role_norm_phone_unique due to pre-existing duplicate role+normalized_phone rows:',
+          dupRows
+        );
+      } else {
+        try {
           await currentPool.query(
-            `UPDATE ${tbl} SET created_by_user_id = $1 WHERE created_by_user_id IS NULL AND created_by = $2`,
-            [resolvedUserId, row.created_by]
+            `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_role_norm_phone_unique ON users(role, normalized_phone) WHERE role IN ('customer', 'representative') AND normalized_phone <> ''`
           );
+        } catch (err) {
+          // pg-mem does not support WHERE clauses on CREATE UNIQUE INDEX in all versions; genuine PG errors must still throw
+          const msg = String(err?.message || '');
+          const isInMemoryPartialIndexLimit = !err?.code && /pg-mem|partial index|not supported|where/i.test(msg);
+          if (!isInMemoryPartialIndexLimit && !isIdempotentDdlError(err, 'CREATE UNIQUE INDEX IF NOT EXISTS')) {
+            console.error('[postgres] Failed to create idx_users_role_norm_phone_unique:', err);
+            throw err;
+          }
         }
       }
-    }
+    });
 
-    // Verify required v9 columns & tables exist
-    const colCheck = await currentPool.query(
-      `SELECT column_name FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = 'invoices' AND column_name = 'created_by_user_id'`
-    );
-    if (!colCheck.rows || colCheck.rows.length === 0) {
-      throw new Error('Verification failed: invoices.created_by_user_id column missing after schema init');
-    }
-    const tblCheck = await currentPool.query(
-      `SELECT table_name FROM information_schema.tables
-       WHERE table_schema = 'public' AND table_name = 'purchase_return_requests'`
-    );
-    if (!tblCheck.rows || tblCheck.rows.length === 0) {
-      throw new Error('Verification failed: purchase_return_requests table missing after schema init');
-    }
-
-    // Ensure v10 sales_return_requests tables and indexes exist on pre-existing PG DBs
-    const v10Statements = [
-      `CREATE SEQUENCE IF NOT EXISTS seq_sales_return_req_no`,
-      `CREATE TABLE IF NOT EXISTS sales_return_requests (
-        id VARCHAR(64) PRIMARY KEY,
-        request_number VARCHAR(64) UNIQUE NOT NULL,
-        date DATE NOT NULL,
-        original_invoice_id VARCHAR(64) NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
-        original_invoice_number VARCHAR(64) NOT NULL,
-        customer_id VARCHAR(64) NOT NULL,
-        customer_name TEXT NOT NULL DEFAULT '',
-        warehouse_id VARCHAR(64) NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
-        warehouse_name TEXT NOT NULL DEFAULT '',
-        representative_id VARCHAR(64),
-        representative_name TEXT DEFAULT '',
-        requested_by_user_id VARCHAR(64) NOT NULL,
-        requested_by_name TEXT NOT NULL,
-        grand_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
-        refund_type VARCHAR(16) NOT NULL DEFAULT 'cash',
-        cashbox_id VARCHAR(64),
-        reason TEXT NOT NULL,
-        notes TEXT DEFAULT '',
-        status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
-        reviewed_by_user_id VARCHAR(64),
-        reviewed_by_name TEXT DEFAULT '',
-        reviewed_at TIMESTAMPTZ,
-        rejection_reason TEXT DEFAULT '',
-        approved_return_id VARCHAR(64),
-        approved_return_number VARCHAR(64),
-        idempotency_key VARCHAR(128) UNIQUE,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`,
-      `CREATE TABLE IF NOT EXISTS sales_return_request_items (
-        id VARCHAR(64) PRIMARY KEY,
-        request_id VARCHAR(64) NOT NULL REFERENCES sales_return_requests(id) ON DELETE CASCADE,
-        product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
-        product_name TEXT NOT NULL,
-        unit VARCHAR(32) NOT NULL,
-        unit_factor NUMERIC(12, 3) NOT NULL DEFAULT 1.000,
-        quantity NUMERIC(12, 3) NOT NULL CHECK (quantity > 0),
-        unit_price NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
-        total NUMERIC(14, 2) NOT NULL DEFAULT 0.00
-      )`,
-      'CREATE INDEX IF NOT EXISTS idx_sr_req_status ON sales_return_requests(status, created_at DESC)',
-      'CREATE INDEX IF NOT EXISTS idx_sr_req_rep ON sales_return_requests(representative_id)',
-      'CREATE INDEX IF NOT EXISTS idx_sr_req_user ON sales_return_requests(requested_by_user_id)',
-      'CREATE INDEX IF NOT EXISTS idx_sr_req_inv ON sales_return_requests(original_invoice_id)',
-      'CREATE INDEX IF NOT EXISTS idx_sr_req_items_req ON sales_return_request_items(request_id)',
-    ];
-    for (const stmt of v10Statements) {
-      try {
-        await currentPool.query(stmt);
-      } catch (err) {
-        if (!isIdempotentDdlError(err, stmt)) {
-          console.error('[postgres] v10 DDL statement failed:', stmt, err);
-          throw err;
+    await runTrackedMigrationStep('05_v9_purchase_returns_and_ownership_backfill', 'v9', async () => {
+      const v9Statements = [
+        `CREATE TABLE IF NOT EXISTS purchase_return_requests (
+          id VARCHAR(64) PRIMARY KEY,
+          request_number VARCHAR(64) UNIQUE NOT NULL,
+          date DATE NOT NULL,
+          original_invoice_id VARCHAR(64) NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
+          original_invoice_number VARCHAR(64) NOT NULL,
+          supplier_id VARCHAR(64) NOT NULL,
+          supplier_name TEXT NOT NULL DEFAULT '',
+          warehouse_id VARCHAR(64) NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+          warehouse_name TEXT NOT NULL DEFAULT '',
+          representative_id VARCHAR(64),
+          representative_name TEXT DEFAULT '',
+          requested_by_user_id VARCHAR(64) NOT NULL,
+          requested_by_name TEXT NOT NULL,
+          grand_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          refund_type VARCHAR(16) NOT NULL DEFAULT 'credit',
+          cashbox_id VARCHAR(64),
+          reason TEXT NOT NULL,
+          notes TEXT DEFAULT '',
+          status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+          reviewed_by_user_id VARCHAR(64),
+          reviewed_by_name TEXT DEFAULT '',
+          reviewed_at TIMESTAMPTZ,
+          rejection_reason TEXT DEFAULT '',
+          approved_return_id VARCHAR(64),
+          approved_return_number VARCHAR(64),
+          idempotency_key VARCHAR(128) UNIQUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE TABLE IF NOT EXISTS purchase_return_request_items (
+          id VARCHAR(64) PRIMARY KEY,
+          request_id VARCHAR(64) NOT NULL REFERENCES purchase_return_requests(id) ON DELETE CASCADE,
+          product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+          product_name TEXT NOT NULL,
+          unit VARCHAR(32) NOT NULL,
+          unit_factor NUMERIC(12, 3) NOT NULL DEFAULT 1.000,
+          quantity NUMERIC(12, 3) NOT NULL CHECK (quantity > 0),
+          unit_price NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          total NUMERIC(14, 2) NOT NULL DEFAULT 0.00
+        )`,
+        'CREATE INDEX IF NOT EXISTS idx_invoices_created_by_uid ON invoices(created_by_user_id)',
+        'CREATE INDEX IF NOT EXISTS idx_invoices_cust_type_status_date ON invoices(customer_id, type, status, date DESC, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_invoice_payments_created_by_uid ON invoice_payments(created_by_user_id)',
+        'CREATE INDEX IF NOT EXISTS idx_invoice_returns_created_by_uid ON invoice_returns(created_by_user_id)',
+        'CREATE INDEX IF NOT EXISTS idx_fin_tx_created_by_uid ON financial_transactions(created_by_user_id)',
+        'CREATE INDEX IF NOT EXISTS idx_stock_movements_created_by_uid ON stock_movements(created_by_user_id)',
+        'CREATE INDEX IF NOT EXISTS idx_rep_custody_created_by_uid ON rep_custody_operations(created_by_user_id)',
+        'CREATE INDEX IF NOT EXISTS idx_order_adv_created_by_uid ON order_advance_payments(created_by_user_id)',
+        'CREATE INDEX IF NOT EXISTS idx_expenses_incomes_created_by_uid ON expenses_incomes(created_by_user_id)',
+        'CREATE INDEX IF NOT EXISTS idx_pr_req_status ON purchase_return_requests(status, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_pr_req_rep ON purchase_return_requests(representative_id)',
+        'CREATE INDEX IF NOT EXISTS idx_pr_req_user ON purchase_return_requests(requested_by_user_id)',
+        'CREATE INDEX IF NOT EXISTS idx_pr_req_inv ON purchase_return_requests(original_invoice_id)',
+        'CREATE INDEX IF NOT EXISTS idx_pr_req_items_req ON purchase_return_request_items(request_id)',
+      ];
+      for (const stmt of v9Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            console.error('[postgres] v9 DDL statement failed:', stmt, err);
+            throw err;
+          }
         }
       }
-    }
 
-    const srTblCheck = await currentPool.query(
-      `SELECT table_name FROM information_schema.tables
-       WHERE table_schema = 'public' AND table_name = 'sales_return_requests'`
-    );
-    if (!srTblCheck.rows || srTblCheck.rows.length === 0) {
-      throw new Error('Verification failed: sales_return_requests table missing after schema init');
-    }
-
-    // Ensure v11 Unified Identity tables, linking columns, actor tracking columns & indexes exist on pre-existing PG DBs
-    const v11Statements = [
-      `CREATE TABLE IF NOT EXISTS identities (
-        id VARCHAR(64) PRIMARY KEY,
-        identity_type VARCHAR(24) NOT NULL DEFAULT 'person' CHECK (identity_type IN ('person', 'organization')),
-        full_name TEXT NOT NULL,
-        primary_phone VARCHAR(32) DEFAULT '',
-        normalized_phone VARCHAR(32) DEFAULT '',
-        secondary_phone VARCHAR(32) DEFAULT '',
-        national_id VARCHAR(64) DEFAULT '',
-        commercial_reg VARCHAR(64) DEFAULT '',
-        address TEXT DEFAULT '',
-        status VARCHAR(24) NOT NULL DEFAULT 'active',
-        notes TEXT DEFAULT '',
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`,
-      `CREATE TABLE IF NOT EXISTS identity_roles (
-        id VARCHAR(64) PRIMARY KEY,
-        identity_id VARCHAR(64) NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
-        role_key VARCHAR(32) NOT NULL,
-        linked_record_type VARCHAR(32) NOT NULL CHECK (linked_record_type IN ('user', 'employee', 'representative', 'customer', 'supplier')),
-        linked_record_id VARCHAR(64) NOT NULL,
-        is_primary BOOLEAN NOT NULL DEFAULT FALSE,
-        status VARCHAR(24) NOT NULL DEFAULT 'active',
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        UNIQUE(linked_record_type, linked_record_id),
-        UNIQUE(identity_id, role_key)
-      )`,
-      `CREATE TABLE IF NOT EXISTS identity_conflicts (
-        id VARCHAR(64) PRIMARY KEY,
-        conflict_type VARCHAR(64) NOT NULL,
-        severity VARCHAR(24) NOT NULL DEFAULT 'warning',
-        identifier_key VARCHAR(128) DEFAULT '',
-        candidate_records JSONB NOT NULL DEFAULT '[]'::jsonb,
-        status VARCHAR(24) NOT NULL DEFAULT 'pending_review',
-        resolution_notes TEXT DEFAULT '',
-        resolved_by VARCHAR(64),
-        resolved_at TIMESTAMPTZ,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`,
-      "ALTER TABLE users ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
-      "ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_id VARCHAR(64)",
-      "ALTER TABLE users ADD COLUMN IF NOT EXISTS active_role VARCHAR(32)",
-      "ALTER TABLE users ADD COLUMN IF NOT EXISTS additional_roles JSONB NOT NULL DEFAULT '[]'::jsonb",
-      "ALTER TABLE employees ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
-      "ALTER TABLE employees ADD COLUMN IF NOT EXISTS user_id VARCHAR(64)",
-      "ALTER TABLE employees ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''",
-      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
-      "ALTER TABLE representatives ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
-      "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
-      "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS user_id VARCHAR(64)",
-      "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''",
-      "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      "ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      "ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS collection_location VARCHAR(24)",
-      "ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      "ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      "ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      "ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      "ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      "ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
-      "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
-      "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
-      'CREATE INDEX IF NOT EXISTS idx_identities_norm_phone ON identities(normalized_phone)',
-      'CREATE INDEX IF NOT EXISTS idx_identities_national_id ON identities(national_id)',
-      'CREATE INDEX IF NOT EXISTS idx_identity_roles_identity ON identity_roles(identity_id)',
-      'CREATE INDEX IF NOT EXISTS idx_identity_conflicts_status ON identity_conflicts(status, created_at DESC)',
-      'CREATE INDEX IF NOT EXISTS idx_users_identity ON users(identity_id)',
-      'CREATE INDEX IF NOT EXISTS idx_users_employee ON users(employee_id)',
-      'CREATE INDEX IF NOT EXISTS idx_employees_identity ON employees(identity_id)',
-      'CREATE INDEX IF NOT EXISTS idx_employees_norm_phone ON employees(normalized_phone)',
-      'CREATE INDEX IF NOT EXISTS idx_customers_identity ON customers(identity_id)',
-      'CREATE INDEX IF NOT EXISTS idx_reps_identity ON representatives(identity_id)',
-      'CREATE INDEX IF NOT EXISTS idx_suppliers_identity ON suppliers(identity_id)',
-      'CREATE INDEX IF NOT EXISTS idx_suppliers_norm_phone ON suppliers(normalized_phone)',
-    ];
-    for (const stmt of v11Statements) {
-      try {
-        await currentPool.query(stmt);
-      } catch (err) {
-        if (!isIdempotentDdlError(err, stmt)) {
-          console.error('[postgres] v11 DDL statement failed:', stmt, err);
-          throw err;
+      // Conservative non-destructive backfill for created_by_user_id on pre-existing PG DBs
+      const allUsersRes = await currentPool.query('SELECT id, full_name, username FROM users');
+      const fullNameCounts = new Map();
+      const uniqueUserByFullName = new Map();
+      const userById = new Set();
+      const userByUsername = new Map();
+      for (const u of allUsersRes.rows || []) {
+        userById.add(u.id);
+        if (u.username) userByUsername.set(String(u.username).trim(), u.id);
+        const fn = String(u.full_name || '').trim();
+        if (fn) {
+          fullNameCounts.set(fn, (fullNameCounts.get(fn) || 0) + 1);
+          uniqueUserByFullName.set(fn, u.id);
         }
       }
-    }
+      for (const [fn, cnt] of fullNameCounts.entries()) {
+        if (cnt > 1) uniqueUserByFullName.delete(fn);
+      }
 
-    for (const tbl of ['employees', 'suppliers']) {
-      const pending = await currentPool.query(
-        `SELECT id, phone FROM ${tbl} WHERE (normalized_phone IS NULL OR normalized_phone = '') AND phone IS NOT NULL AND phone <> ''`
+      await currentPool.query(
+        `UPDATE invoices SET created_by_user_id = sent_by_user_id
+         WHERE created_by_user_id IS NULL AND sent_by_user_id IS NOT NULL`
       );
-      for (const row of pending.rows || []) {
-        const norm = normalizePhoneDigits(row.phone);
-        if (norm) {
-          await currentPool.query(`UPDATE ${tbl} SET normalized_phone = $1 WHERE id = $2`, [norm, row.id]);
+      const invRepBackfill = await currentPool.query(
+        `SELECT i.id, r.user_id
+         FROM invoices i
+         JOIN representatives r ON r.id = i.representative_id
+         WHERE i.created_by_user_id IS NULL
+           AND r.user_id IS NOT NULL
+           AND (i.created_by = r.name OR i.created_by = r.user_id)`
+      );
+      for (const row of invRepBackfill.rows || []) {
+        await currentPool.query(
+          `UPDATE invoices SET created_by_user_id = $1 WHERE id = $2 AND created_by_user_id IS NULL`,
+          [row.user_id, row.id]
+        );
+      }
+
+      const ownershipTables = [
+        'invoices',
+        'invoice_payments',
+        'invoice_returns',
+        'financial_transactions',
+        'stock_movements',
+        'expenses_incomes',
+        'order_advance_payments',
+        'rep_custody_operations',
+      ];
+      for (const tbl of ownershipTables) {
+        const nullRes = await currentPool.query(
+          `SELECT DISTINCT created_by FROM ${tbl} WHERE created_by_user_id IS NULL AND created_by IS NOT NULL AND created_by <> ''`
+        );
+        for (const row of nullRes.rows || []) {
+          const cb = String(row.created_by || '').trim();
+          let resolvedUserId = null;
+          if (userById.has(cb)) {
+            resolvedUserId = cb;
+          } else if (uniqueUserByFullName.has(cb)) {
+            resolvedUserId = uniqueUserByFullName.get(cb);
+          } else if (userByUsername.has(cb)) {
+            resolvedUserId = userByUsername.get(cb);
+          }
+          if (resolvedUserId) {
+            await currentPool.query(
+              `UPDATE ${tbl} SET created_by_user_id = $1 WHERE created_by_user_id IS NULL AND created_by = $2`,
+              [resolvedUserId, row.created_by]
+            );
+          }
         }
       }
-    }
 
-    // Ensure v12 structured customer geolocation & storefront favorites columns exist safely
-    const v12Statements = [
-      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS latitude NUMERIC(10, 7)",
-      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS longitude NUMERIC(10, 7)",
-      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS city TEXT DEFAULT ''",
-      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS location_captured_at TIMESTAMPTZ",
-      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS favorite_product_ids JSONB NOT NULL DEFAULT '[]'::jsonb",
-    ];
-    for (const stmt of v12Statements) {
-      try {
-        await currentPool.query(stmt);
-      } catch (err) {
-        if (!isIdempotentDdlError(err, stmt)) {
-          console.error('[postgres] v12 DDL statement failed:', stmt, err);
-          throw err;
+      const colCheck = await currentPool.query(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = $1 AND table_name = 'invoices' AND column_name = 'created_by_user_id'`,
+        [activeSchema]
+      );
+      if (!colCheck.rows || colCheck.rows.length === 0) {
+        throw new Error('Verification failed: invoices.created_by_user_id column missing after schema init');
+      }
+      const tblCheck = await currentPool.query(
+        `SELECT table_name FROM information_schema.tables
+         WHERE table_schema = $1 AND table_name = 'purchase_return_requests'`,
+        [activeSchema]
+      );
+      if (!tblCheck.rows || tblCheck.rows.length === 0) {
+        throw new Error('Verification failed: purchase_return_requests table missing after schema init');
+      }
+    });
+
+    await runTrackedMigrationStep('06_v10_sales_returns', 'v10', async () => {
+      const v10Statements = [
+        `CREATE SEQUENCE IF NOT EXISTS seq_sales_return_req_no`,
+        `CREATE TABLE IF NOT EXISTS sales_return_requests (
+          id VARCHAR(64) PRIMARY KEY,
+          request_number VARCHAR(64) UNIQUE NOT NULL,
+          date DATE NOT NULL,
+          original_invoice_id VARCHAR(64) NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
+          original_invoice_number VARCHAR(64) NOT NULL,
+          customer_id VARCHAR(64) NOT NULL,
+          customer_name TEXT NOT NULL DEFAULT '',
+          warehouse_id VARCHAR(64) NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+          warehouse_name TEXT NOT NULL DEFAULT '',
+          representative_id VARCHAR(64),
+          representative_name TEXT DEFAULT '',
+          requested_by_user_id VARCHAR(64) NOT NULL,
+          requested_by_name TEXT NOT NULL,
+          grand_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          refund_type VARCHAR(16) NOT NULL DEFAULT 'cash',
+          cashbox_id VARCHAR(64),
+          reason TEXT NOT NULL,
+          notes TEXT DEFAULT '',
+          status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+          reviewed_by_user_id VARCHAR(64),
+          reviewed_by_name TEXT DEFAULT '',
+          reviewed_at TIMESTAMPTZ,
+          rejection_reason TEXT DEFAULT '',
+          approved_return_id VARCHAR(64),
+          approved_return_number VARCHAR(64),
+          idempotency_key VARCHAR(128) UNIQUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE TABLE IF NOT EXISTS sales_return_request_items (
+          id VARCHAR(64) PRIMARY KEY,
+          request_id VARCHAR(64) NOT NULL REFERENCES sales_return_requests(id) ON DELETE CASCADE,
+          product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+          product_name TEXT NOT NULL,
+          unit VARCHAR(32) NOT NULL,
+          unit_factor NUMERIC(12, 3) NOT NULL DEFAULT 1.000,
+          quantity NUMERIC(12, 3) NOT NULL CHECK (quantity > 0),
+          unit_price NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          total NUMERIC(14, 2) NOT NULL DEFAULT 0.00
+        )`,
+        'CREATE INDEX IF NOT EXISTS idx_sr_req_status ON sales_return_requests(status, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_sr_req_rep ON sales_return_requests(representative_id)',
+        'CREATE INDEX IF NOT EXISTS idx_sr_req_user ON sales_return_requests(requested_by_user_id)',
+        'CREATE INDEX IF NOT EXISTS idx_sr_req_inv ON sales_return_requests(original_invoice_id)',
+        'CREATE INDEX IF NOT EXISTS idx_sr_req_items_req ON sales_return_request_items(request_id)',
+      ];
+      for (const stmt of v10Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            console.error('[postgres] v10 DDL statement failed:', stmt, err);
+            throw err;
+          }
         }
       }
-    }
 
-    // Ensure v13 sync_dispatch_batches table and sequence exist
-    const v13Statements = [
-      'CREATE SEQUENCE IF NOT EXISTS seq_sync_dispatch_no START 1',
-      `CREATE TABLE IF NOT EXISTS sync_dispatch_batches (
-        id VARCHAR(64) PRIMARY KEY,
-        batch_number VARCHAR(64) UNIQUE NOT NULL,
-        client_batch_uuid VARCHAR(128) UNIQUE NOT NULL,
-        idempotency_key VARCHAR(128) UNIQUE NOT NULL,
-        device_id VARCHAR(64),
-        sender_user_id VARCHAR(64) NOT NULL,
-        sender_name TEXT NOT NULL,
-        representative_id VARCHAR(64),
-        representative_name TEXT DEFAULT '',
-        recipient_user_id VARCHAR(64) NOT NULL,
-        recipient_name TEXT NOT NULL,
-        recipient_role VARCHAR(32) DEFAULT '',
-        send_status VARCHAR(48) NOT NULL DEFAULT 'تم الإرسال',
-        receipt_status VARCHAR(48) NOT NULL DEFAULT 'في انتظار الاستلام',
-        sales_count INT NOT NULL DEFAULT 0,
-        purchases_count INT NOT NULL DEFAULT 0,
-        returns_count INT NOT NULL DEFAULT 0,
-        collections_count INT NOT NULL DEFAULT 0,
-        orders_count INT NOT NULL DEFAULT 0,
-        customers_count INT NOT NULL DEFAULT 0,
-        custody_ops_count INT NOT NULL DEFAULT 0,
-        total_sales_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
-        total_cash_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
-        operation_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-        operations_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb,
-        doc_summary JSONB NOT NULL DEFAULT '[]'::jsonb,
-        notes TEXT DEFAULT '',
-        receipt_notes TEXT DEFAULT '',
-        error_message TEXT DEFAULT '',
-        sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        received_by_user_id VARCHAR(64),
-        received_by_name TEXT DEFAULT '',
-        received_at TIMESTAMPTZ,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`,
-      'CREATE INDEX IF NOT EXISTS idx_sync_dispatch_sender ON sync_dispatch_batches(sender_user_id, created_at DESC)',
-      'CREATE INDEX IF NOT EXISTS idx_sync_dispatch_rep ON sync_dispatch_batches(representative_id, created_at DESC)',
-      'CREATE INDEX IF NOT EXISTS idx_sync_dispatch_recipient ON sync_dispatch_batches(recipient_user_id, receipt_status)',
-      'CREATE INDEX IF NOT EXISTS idx_sync_dispatch_status ON sync_dispatch_batches(receipt_status, created_at DESC)',
-    ];
-    for (const stmt of v13Statements) {
-      try {
-        await currentPool.query(stmt);
-      } catch (err) {
-        if (!isIdempotentDdlError(err, stmt)) {
-          console.error('[postgres] v13 DDL statement failed:', stmt, err);
-          throw err;
+      const srTblCheck = await currentPool.query(
+        `SELECT table_name FROM information_schema.tables
+         WHERE table_schema = $1 AND table_name = 'sales_return_requests'`,
+        [activeSchema]
+      );
+      if (!srTblCheck.rows || srTblCheck.rows.length === 0) {
+        throw new Error('Verification failed: sales_return_requests table missing after schema init');
+      }
+    });
+
+    await runTrackedMigrationStep('07_v11_v12_unified_identity_and_geo', 'v12', async () => {
+      const v11Statements = [
+        `CREATE TABLE IF NOT EXISTS identities (
+          id VARCHAR(64) PRIMARY KEY,
+          identity_type VARCHAR(24) NOT NULL DEFAULT 'person' CHECK (identity_type IN ('person', 'organization')),
+          full_name TEXT NOT NULL,
+          primary_phone VARCHAR(32) DEFAULT '',
+          normalized_phone VARCHAR(32) DEFAULT '',
+          secondary_phone VARCHAR(32) DEFAULT '',
+          national_id VARCHAR(64) DEFAULT '',
+          commercial_reg VARCHAR(64) DEFAULT '',
+          address TEXT DEFAULT '',
+          status VARCHAR(24) NOT NULL DEFAULT 'active',
+          notes TEXT DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE TABLE IF NOT EXISTS identity_roles (
+          id VARCHAR(64) PRIMARY KEY,
+          identity_id VARCHAR(64) NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+          role_key VARCHAR(32) NOT NULL,
+          linked_record_type VARCHAR(32) NOT NULL CHECK (linked_record_type IN ('user', 'employee', 'representative', 'customer', 'supplier')),
+          linked_record_id VARCHAR(64) NOT NULL,
+          is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+          status VARCHAR(24) NOT NULL DEFAULT 'active',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE(linked_record_type, linked_record_id),
+          UNIQUE(identity_id, role_key)
+        )`,
+        `CREATE TABLE IF NOT EXISTS identity_conflicts (
+          id VARCHAR(64) PRIMARY KEY,
+          conflict_type VARCHAR(64) NOT NULL,
+          severity VARCHAR(24) NOT NULL DEFAULT 'warning',
+          identifier_key VARCHAR(128) DEFAULT '',
+          candidate_records JSONB NOT NULL DEFAULT '[]'::jsonb,
+          status VARCHAR(24) NOT NULL DEFAULT 'pending_review',
+          resolution_notes TEXT DEFAULT '',
+          resolved_by VARCHAR(64),
+          resolved_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_id VARCHAR(64)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS active_role VARCHAR(32)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS additional_roles JSONB NOT NULL DEFAULT '[]'::jsonb",
+        "ALTER TABLE employees ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
+        "ALTER TABLE employees ADD COLUMN IF NOT EXISTS user_id VARCHAR(64)",
+        "ALTER TABLE employees ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''",
+        "ALTER TABLE customers ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
+        "ALTER TABLE representatives ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
+        "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
+        "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS user_id VARCHAR(64)",
+        "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''",
+        "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        "ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        "ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS collection_location VARCHAR(24)",
+        "ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        "ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        "ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        "ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        "ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        "ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+        "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+        "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+        'CREATE INDEX IF NOT EXISTS idx_identities_norm_phone ON identities(normalized_phone)',
+        'CREATE INDEX IF NOT EXISTS idx_identities_national_id ON identities(national_id)',
+        'CREATE INDEX IF NOT EXISTS idx_identity_roles_identity ON identity_roles(identity_id)',
+        'CREATE INDEX IF NOT EXISTS idx_identity_conflicts_status ON identity_conflicts(status, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_users_identity ON users(identity_id)',
+        'CREATE INDEX IF NOT EXISTS idx_users_employee ON users(employee_id)',
+        'CREATE INDEX IF NOT EXISTS idx_employees_identity ON employees(identity_id)',
+        'CREATE INDEX IF NOT EXISTS idx_employees_norm_phone ON employees(normalized_phone)',
+        'CREATE INDEX IF NOT EXISTS idx_customers_identity ON customers(identity_id)',
+        'CREATE INDEX IF NOT EXISTS idx_reps_identity ON representatives(identity_id)',
+        'CREATE INDEX IF NOT EXISTS idx_suppliers_identity ON suppliers(identity_id)',
+        'CREATE INDEX IF NOT EXISTS idx_suppliers_norm_phone ON suppliers(normalized_phone)',
+      ];
+      for (const stmt of v11Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            console.error('[postgres] v11 DDL statement failed:', stmt, err);
+            throw err;
+          }
         }
       }
-    }
 
-    // Ensure v14 strict 1:1 Employee <-> User integrity inside a transaction (non-destructive audit, conflict logging & symmetric backfill)
+      for (const tbl of ['employees', 'suppliers']) {
+        const pending = await currentPool.query(
+          `SELECT id, phone FROM ${tbl} WHERE (normalized_phone IS NULL OR normalized_phone = '') AND phone IS NOT NULL AND phone <> ''`
+        );
+        for (const row of pending.rows || []) {
+          const norm = normalizePhoneDigits(row.phone);
+          if (norm) {
+            await currentPool.query(`UPDATE ${tbl} SET normalized_phone = $1 WHERE id = $2`, [norm, row.id]);
+          }
+        }
+      }
+
+      const v12Statements = [
+        "ALTER TABLE customers ADD COLUMN IF NOT EXISTS latitude NUMERIC(10, 7)",
+        "ALTER TABLE customers ADD COLUMN IF NOT EXISTS longitude NUMERIC(10, 7)",
+        "ALTER TABLE customers ADD COLUMN IF NOT EXISTS city TEXT DEFAULT ''",
+        "ALTER TABLE customers ADD COLUMN IF NOT EXISTS location_captured_at TIMESTAMPTZ",
+        "ALTER TABLE customers ADD COLUMN IF NOT EXISTS favorite_product_ids JSONB NOT NULL DEFAULT '[]'::jsonb",
+      ];
+      for (const stmt of v12Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            console.error('[postgres] v12 DDL statement failed:', stmt, err);
+            throw err;
+          }
+        }
+      }
+    });
+
+    await runTrackedMigrationStep('08_v13_sync_dispatch_batches', 'v13', async () => {
+      const v13Statements = [
+        'CREATE SEQUENCE IF NOT EXISTS seq_sync_dispatch_no START 1',
+        `CREATE TABLE IF NOT EXISTS sync_dispatch_batches (
+          id VARCHAR(64) PRIMARY KEY,
+          batch_number VARCHAR(64) UNIQUE NOT NULL,
+          client_batch_uuid VARCHAR(128) UNIQUE NOT NULL,
+          idempotency_key VARCHAR(128) UNIQUE NOT NULL,
+          device_id VARCHAR(64),
+          sender_user_id VARCHAR(64) NOT NULL,
+          sender_name TEXT NOT NULL,
+          representative_id VARCHAR(64),
+          representative_name TEXT DEFAULT '',
+          recipient_user_id VARCHAR(64) NOT NULL,
+          recipient_name TEXT NOT NULL,
+          recipient_role VARCHAR(32) DEFAULT '',
+          send_status VARCHAR(48) NOT NULL DEFAULT 'تم الإرسال',
+          receipt_status VARCHAR(48) NOT NULL DEFAULT 'في انتظار الاستلام',
+          sales_count INT NOT NULL DEFAULT 0,
+          purchases_count INT NOT NULL DEFAULT 0,
+          returns_count INT NOT NULL DEFAULT 0,
+          collections_count INT NOT NULL DEFAULT 0,
+          orders_count INT NOT NULL DEFAULT 0,
+          customers_count INT NOT NULL DEFAULT 0,
+          custody_ops_count INT NOT NULL DEFAULT 0,
+          total_sales_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          total_cash_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          operation_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+          operations_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb,
+          doc_summary JSONB NOT NULL DEFAULT '[]'::jsonb,
+          notes TEXT DEFAULT '',
+          receipt_notes TEXT DEFAULT '',
+          error_message TEXT DEFAULT '',
+          sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          received_by_user_id VARCHAR(64),
+          received_by_name TEXT DEFAULT '',
+          received_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        'CREATE INDEX IF NOT EXISTS idx_sync_dispatch_sender ON sync_dispatch_batches(sender_user_id, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_sync_dispatch_rep ON sync_dispatch_batches(representative_id, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_sync_dispatch_recipient ON sync_dispatch_batches(recipient_user_id, receipt_status)',
+        'CREATE INDEX IF NOT EXISTS idx_sync_dispatch_status ON sync_dispatch_batches(receipt_status, created_at DESC)',
+      ];
+      for (const stmt of v13Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            console.error('[postgres] v13 DDL statement failed:', stmt, err);
+            throw err;
+          }
+        }
+      }
+    });
+
     let existingConstraintKeys = new Set();
     try {
       const tcRes = await currentPool.query(
         `SELECT table_name, constraint_name
          FROM information_schema.table_constraints
-         WHERE constraint_schema = current_schema()`
+         WHERE constraint_schema = $1`,
+        [activeSchema]
       );
       existingConstraintKeys = new Set((tcRes.rows || []).map((r) => `${r.table_name}:${r.constraint_name}`));
     } catch {
       try {
         const tcFallback = await currentPool.query(
-          `SELECT table_name, constraint_name FROM information_schema.table_constraints WHERE table_schema = 'public'`
+          `SELECT table_name, constraint_name FROM information_schema.table_constraints WHERE table_schema = $1`,
+          [activeSchema]
         );
         existingConstraintKeys = new Set((tcFallback.rows || []).map((r) => `${r.table_name}:${r.constraint_name}`));
       } catch {
@@ -1056,7 +1407,8 @@ export async function initializeSchema(customPool = null) {
     let existingIndexNames = new Set();
     try {
       const idxRes = await currentPool.query(
-        `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()`
+        `SELECT indexname FROM pg_indexes WHERE schemaname = $1`,
+        [activeSchema]
       );
       existingIndexNames = new Set((idxRes.rows || []).map((r) => r.indexname));
     } catch {
@@ -1068,7 +1420,8 @@ export async function initializeSchema(customPool = null) {
       }
     }
 
-    await withTransaction(async (txClient) => {
+    await runTrackedMigrationStep('09_v14_to_v23_relational_upgrades', 'v23', async () => {
+      await withTransaction(async (txClient) => {
       const usersEmpRows = await txClient.query(
         `SELECT id, full_name, username, phone, employee_id, created_at FROM users ORDER BY created_at ASC, id ASC`
       );
@@ -1286,12 +1639,14 @@ export async function initializeSchema(customPool = null) {
       // Ensure v15 safe non-destructive archival & removal of retired employee HR systems (advances_deductions, attendance, payrolls, employees.basic_salary)
       const retiredTablesRes = await txClient.query(
         `SELECT table_name FROM information_schema.tables
-         WHERE table_schema = 'public' AND table_name IN ('payrolls', 'attendance', 'advances_deductions')`
+         WHERE table_schema = $1 AND table_name IN ('payrolls', 'attendance', 'advances_deductions')`,
+        [activeSchema]
       );
       const retiredTables = new Set((retiredTablesRes.rows || []).map((r) => r.table_name));
       const retiredSalaryColRes = await txClient.query(
         `SELECT column_name FROM information_schema.columns
-         WHERE table_schema = 'public' AND table_name = 'employees' AND column_name = 'basic_salary'`
+         WHERE table_schema = $1 AND table_name = 'employees' AND column_name = 'basic_salary'`,
+        [activeSchema]
       );
       const hasBasicSalaryCol = Boolean(retiredSalaryColRes.rows && retiredSalaryColRes.rows.length > 0);
 
@@ -1356,12 +1711,14 @@ export async function initializeSchema(customPool = null) {
 
       // Query existing tables and columns first so pg-mem and PostgreSQL skip already-applied v16/v17 DDL cleanly inside txClient
       const existingTablesRes = await txClient.query(
-        `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
+        `SELECT table_name FROM information_schema.tables WHERE table_schema = $1`,
+        [activeSchema]
       );
       const existingTableSet = new Set((existingTablesRes.rows || []).map((r) => r.table_name));
 
       const existingColumnsRes = await txClient.query(
-        `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'`
+        `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = $1`,
+        [activeSchema]
       );
       const hasColumn = (tableName, columnName) =>
         (existingColumnsRes.rows || []).some((r) => r.table_name === tableName && r.column_name === columnName);
@@ -1790,11 +2147,37 @@ export async function initializeSchema(customPool = null) {
         await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_customer_groups JSONB NOT NULL DEFAULT '[]'::jsonb`);
       }
     }, currentPool);
+    });
 
-    return { success: true, message: 'تم تطبيق هيكل الجداول والفهارس والتسلسلات في PostgreSQL بنجاح.' };
+    const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
+      const tableSet = await listSchemaTables(currentPool, activeSchema);
+      const missingTables = CORE_REQUIRED_TABLES.filter((t) => !tableSet.has(t));
+      if (missingTables.length > 0) {
+        throw new Error(`جداول أساسية مفقودة بعد إتمام الترحيلات (${activeSchema}): ${missingTables.join(', ')}`);
+      }
+      const retiredFound = ['advances_deductions', 'attendance', 'payrolls'].filter((t) => tableSet.has(t));
+      if (retiredFound.length > 0) {
+        throw new Error(`تعارض في المخطط: الجداول الملغاة ما زالت موجودة (${retiredFound.join(', ')}).`);
+      }
+      return tableSet;
+    });
+
+    return {
+      success: true,
+      activeSchema,
+      verifiedTableCount: verifiedTableSet.size,
+      migrationSteps,
+      message: 'تم تطبيق والتحقق من جميع الجداول والفهارس والتسلسلات وسجل الترحيلات في PostgreSQL بنجاح.',
+    };
   } catch (err) {
-    console.error('[postgres] initializeSchema error:', err);
-    return { success: false, error: err?.message || String(err) };
+    const safeError = sanitizePgErrorMessage(err?.message || String(err));
+    const failedMigrationStep = err?.migrationStep || 'initialize_schema';
+    console.error(`[postgres] initializeSchema error at step [${failedMigrationStep}]:`, safeError);
+    return {
+      success: false,
+      error: safeError,
+      failedMigrationStep,
+    };
   }
 }
 
