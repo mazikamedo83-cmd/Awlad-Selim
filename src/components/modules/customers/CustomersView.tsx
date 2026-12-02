@@ -144,6 +144,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
     governorate: string;
     area: string;
     city: string;
+    customerGroup: string;
     geoCoordinates: string;
     latitude?: number;
     longitude?: number;
@@ -166,6 +167,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
     governorate: '',
     area: '',
     city: '',
+    customerGroup: '',
     geoCoordinates: '',
     latitude: undefined,
     longitude: undefined,
@@ -461,6 +463,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
       governorate: '',
       area: '',
       city: '',
+      customerGroup: '',
       geoCoordinates: '',
       latitude: undefined,
       longitude: undefined,
@@ -528,6 +531,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
       governorate: c.governorate || '',
       area: c.area || '',
       city: c.city || '',
+      customerGroup: c.customerGroup || '',
       geoCoordinates: c.geoCoordinates || '',
       latitude: c.latitude,
       longitude: c.longitude,
@@ -707,6 +711,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
           governorate: formData.governorate.trim() || undefined,
           area: formData.area.trim() || undefined,
           city: formData.city.trim() || undefined,
+          customerGroup: formData.customerGroup.trim() || undefined,
           geoCoordinates: formData.geoCoordinates.trim() || undefined,
           latitude: resolvedLat,
           longitude: resolvedLng,
@@ -736,6 +741,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
           governorate: formData.governorate.trim() || undefined,
           area: formData.area.trim() || undefined,
           city: formData.city.trim() || undefined,
+          customerGroup: formData.customerGroup.trim() || undefined,
           geoCoordinates: formData.geoCoordinates.trim() || undefined,
           latitude: resolvedLat,
           longitude: resolvedLng,
@@ -2977,6 +2983,19 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                 type="text"
                 value={formData.area}
                 onChange={(e) => setFormData({ ...formData, area: e.target.value })}
+                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 py-1 font-semibold focus:border-blue-600 outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                {t('مجموعة العميل (للعروض المخصصة):', 'Customer Group (Targeted Offers):')}
+              </label>
+              <input
+                type="text"
+                value={formData.customerGroup}
+                onChange={(e) => setFormData({ ...formData, customerGroup: e.target.value })}
+                placeholder={t('مثال: جملة VIP أو عملاء التوزيع', 'e.g. VIP Wholesale')}
                 className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 py-1 font-semibold focus:border-blue-600 outline-hidden"
               />
             </div>

@@ -3,18 +3,20 @@ import {
   Boxes, Plus, ArrowLeftRight,
   Trash2, Edit, Download, Printer,
   Tag, Ruler, Warehouse as WarehouseIcon, History, Package, Power, Layers,
-  Upload, Camera, X, Eye
+  Upload, Camera, X, Eye, Crop, CheckCircle2
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
 import { useShortcuts } from '../../../context/ShortcutsContext';
 import { usePreferences } from '../../../context/PreferencesContext';
+import { useRegisterUnsavedChanges } from '../../../context/UnsavedChangesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
-import { Product, ProductCategory, ProductGroup, UnitCatalogItem, Warehouse } from '../../../types';
-import { compressImageFileToDataUrl } from '../../../utils/image';
+import { Product, ProductCategory, ProductGroup, ProductUnit, UnitCatalogItem, Warehouse, WholesalePriceTier } from '../../../types';
+import { compressImageFileToDataUrl, isSupportedImageFile } from '../../../utils/image';
 import { getCachedProductImageMap, resolveProductMediaUrl, warmProductMediaCache } from '../../../services/mediaCache';
 import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import { Modal } from '../../common/Modal';
+import { ImageUploadCropModal } from '../../common/ImageUploadCropModal';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
 import { SearchableFilterSelect, normalizeArabicSearchText } from '../../common/SearchableFilterSelect';
@@ -46,14 +48,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     addProductUnit, updateProductUnit, deleteProductUnit, toggleProductUnitStatus,
     addWarehouse, updateWarehouse, toggleWarehouseStatus,
   } = useData();
-  const { hasPermission } = useAuth();
+  const { currentUser, hasPermission } = useAuth();
   const { registerHandler, consumePendingAction } = useShortcuts();
   const { t, isRtl, isLtr } = usePreferences();
   const fmt = (n: number) => formatLocaleNumber(n);
 
+  const canViewPurchaseCost =
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'manager' ||
+    currentUser?.role === 'accountant' ||
+    hasPermission('canManagePurchases') ||
+    hasPermission('canManageSettings');
+
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [brandFilter, setBrandFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'archived'>('all');
   const [class1Filter, setClass1Filter] = useState('all');
   const [class2Filter, setClass2Filter] = useState('all');
   const [warehouseFilter, setWarehouseFilter] = useState('all');
@@ -144,8 +155,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
   const [cachedProductMedia, setCachedProductMedia] = useState<Record<string, string>>({});
   const [lightboxImage, setLightboxImage] = useState<{ src: string; title: string } | null>(null);
+  const [cropModalOpen, setCropModalOpen] = useState(false);
+  const [cropSourceUrl, setCropSourceUrl] = useState<string | null>(null);
+  const [isProductImgDragOver, setIsProductImgDragOver] = useState(false);
+  const [isProductFormDirty, setIsProductFormDirty] = useState(false);
+  const [modalNoticeBanner, setModalNoticeBanner] = useState<string | null>(null);
   const productGalleryInputRef = useRef<HTMLInputElement | null>(null);
   const productCameraInputRef = useRef<HTMLInputElement | null>(null);
+
+  useRegisterUnsavedChanges('inventory-product-modal', isAddModalOpen && isProductFormDirty, t('نموذج الصنف'));
 
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [transferGroupFilter, setTransferGroupFilter] = useState('');
@@ -177,6 +195,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     code: string;
     barcode: string;
     name: string;
+    brand: string;
+    shortDescription: string;
+    status: 'active' | 'archived';
     groupId: string;
     groupName: string;
     categoryId: string;
@@ -185,6 +206,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     class2?: string;
     unitId: string;
     baseUnit: string;
+    units: ProductUnit[];
+    wholesaleTiers: WholesalePriceTier[];
     size?: string;
     color?: string;
     purchasePrice: number | '';
@@ -198,6 +221,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     code: '',
     barcode: '',
     name: '',
+    brand: '',
+    shortDescription: '',
+    status: 'active',
     groupId: '',
     groupName: '',
     categoryId: '',
@@ -206,6 +232,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     class2: '',
     unitId: '',
     baseUnit: '',
+    units: [],
+    wholesaleTiers: [],
     size: '',
     color: '',
     purchasePrice: '',
@@ -245,6 +273,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     );
   }, [productUnits, formData.unitId]);
 
+  const brandOptions = useMemo(() => {
+    const vals = new Set<string>();
+    products.forEach((p) => {
+      const v = String(p.brand || '').trim();
+      if (v) vals.add(v);
+    });
+    return Array.from(vals).sort((a, b) => a.localeCompare(b, 'ar')).map((v) => ({ value: v, label: v }));
+  }, [products]);
+
   const class1Options = useMemo(() => {
     const vals = new Set<string>();
     products.forEach((p) => {
@@ -277,13 +314,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         !q ||
         p.name.toLowerCase().includes(q) ||
         p.code.toLowerCase().includes(q) ||
-        (p.barcode || '').includes(searchTerm) ||
+        (p.barcode || '').toLowerCase().includes(q) ||
+        (p.brand || '').toLowerCase().includes(q) ||
+        (p.shortDescription || '').toLowerCase().includes(q) ||
         (p.groupName || '').toLowerCase().includes(q) ||
         (p.category || '').toLowerCase().includes(q) ||
         (p.class1 || '').toLowerCase().includes(q) ||
         (p.class2 || '').toLowerCase().includes(q);
 
       if (!matchSearch) return false;
+      if (brandFilter !== 'all' && String(p.brand || '').trim().toLowerCase() !== brandFilter.trim().toLowerCase()) return false;
+      if (statusFilter !== 'all' && p.status !== statusFilter) return false;
       if (class1Filter !== 'all' && String(p.class1 || '').trim().toLowerCase() !== class1Filter.trim().toLowerCase()) return false;
       if (class2Filter !== 'all' && String(p.class2 || '').trim().toLowerCase() !== class2Filter.trim().toLowerCase()) return false;
 
@@ -297,7 +338,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       if (stockHealthFilter === 'ok') return p.status === 'active' && qty > p.minStockLevel;
       return true;
     });
-  }, [products, productGroups, categoryList, searchTerm, groupFilter, categoryFilter, class1Filter, class2Filter, warehouseFilter, stockHealthFilter]);
+  }, [products, productGroups, categoryList, searchTerm, groupFilter, categoryFilter, brandFilter, statusFilter, class1Filter, class2Filter, warehouseFilter, stockHealthFilter]);
 
   const transferScopedProducts = useMemo(
     () => filterProductsByGroupCategory(products, productGroups, categoryList, transferGroupFilter, transferCatFilter),
@@ -340,19 +381,24 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     }
   }, [initialTab]);
 
-  const handleOpenAdd = () => {
-    setFormData({
+  const resetBlankProductForm = (preserveClassification = false) => {
+    setFormData((prev) => ({
       code: '',
       barcode: '',
       name: '',
-      groupId: '',
-      groupName: '',
-      categoryId: '',
-      category: '',
+      brand: preserveClassification ? prev.brand : '',
+      shortDescription: '',
+      status: 'active',
+      groupId: preserveClassification ? prev.groupId : '',
+      groupName: preserveClassification ? prev.groupName : '',
+      categoryId: preserveClassification ? prev.categoryId : '',
+      category: preserveClassification ? prev.category : '',
       class1: '',
       class2: '',
-      unitId: '',
-      baseUnit: '',
+      unitId: preserveClassification ? prev.unitId : '',
+      baseUnit: preserveClassification ? prev.baseUnit : '',
+      units: [],
+      wholesaleTiers: [],
       size: '',
       color: '',
       purchasePrice: '',
@@ -362,9 +408,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       image: '',
       clearImage: false,
       initialStockPerWarehouse: {},
-    });
+    }));
+  };
+
+  const handleOpenAdd = () => {
+    resetBlankProductForm(false);
     setProductModalError(null);
+    setModalNoticeBanner(null);
     setEditingProduct(null);
+    setIsProductFormDirty(false);
     setIsAddModalOpen(true);
   };
 
@@ -383,8 +435,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     );
     setFormData({
       code: p.code,
-      barcode: p.barcode,
+      barcode: p.barcode || '',
       name: p.name,
+      brand: p.brand || '',
+      shortDescription: p.shortDescription || '',
+      status: p.status || 'active',
       groupId: resolvedGroupId,
       groupName: resolvedGroupName,
       categoryId: p.categoryId || matchedCat?.id || '',
@@ -393,6 +448,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       class2: p.class2 || '',
       unitId: p.unitId || matchedUnit?.id || '',
       baseUnit: matchedUnit?.name || p.baseUnit,
+      units: Array.isArray(p.units) ? p.units.map((u) => ({ ...u })) : [],
+      wholesaleTiers: Array.isArray(p.wholesaleTiers) ? p.wholesaleTiers.map((wt) => ({ ...wt })) : [],
       size: p.size || '',
       color: p.color || '',
       purchasePrice: p.purchasePrice,
@@ -404,16 +461,32 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       initialStockPerWarehouse: p.stockPerWarehouse,
     });
     setProductModalError(null);
+    setModalNoticeBanner(null);
     setEditingProduct(p);
+    setIsProductFormDirty(false);
     setIsAddModalOpen(true);
   };
 
-  const handleSelectProductImageFile = async (file?: File | null) => {
+  const updateProductField = (updater: (prev: typeof formData) => typeof formData) => {
+    setFormData(updater);
+    setIsProductFormDirty(true);
+  };
+
+  const handleSelectProductImageFile = async (file?: File | null, openCropAfter = false) => {
     if (!file) return;
     setProductModalError(null);
+    if (!isSupportedImageFile(file)) {
+      setProductModalError(t('صيغة الصورة غير مدعومة. الصيغ المسموحة هي JPG و PNG و WebP فقط.'));
+      return;
+    }
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 720, 0.78);
-      setFormData((prev) => ({ ...prev, image: dataUrl, clearImage: false }));
+      const dataUrl = await compressImageFileToDataUrl(file, 960, 0.86, 'image/webp');
+      if (openCropAfter) {
+        setCropSourceUrl(dataUrl);
+        setCropModalOpen(true);
+      } else {
+        updateProductField((prev) => ({ ...prev, image: dataUrl, clearImage: false }));
+      }
     } catch (err: any) {
       setProductModalError(err?.message ? t(err.message) : t('تعذر معالجة صورة الصنف', 'Could not process product image'));
     }
@@ -429,39 +502,86 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     return registerHandler('action:add_product', () => openAddRef.current());
   }, [consumePendingAction, registerHandler]);
 
-  const handleSaveProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitProductSave = async (keepOpenForAnother = false) => {
     if (isSavingProduct) return;
     setProductModalError(null);
-    if (!formData.name.trim()) {
+    setModalNoticeBanner(null);
+    const cleanName = formData.name.trim();
+    const cleanCode = formData.code.trim();
+    const cleanBarcode = formData.barcode.trim();
+    const cleanBaseUnit = formData.baseUnit.trim();
+
+    if (!cleanName) {
       setProductModalError(t('يرجى إدخال اسم الصنف', 'Please enter the product name'));
       return;
     }
-    if (!formData.code.trim()) {
+    if (!cleanCode) {
       setProductModalError(t('يرجى إدخال كود الصنف', 'Please enter the product code'));
       return;
     }
-    if (!formData.baseUnit.trim()) {
+    if (!cleanBaseUnit) {
       setProductModalError(t('يرجى اختيار أو إدخال وحدة الصنف', 'Please select or enter the product unit'));
       return;
     }
 
-    const purchasePriceVal = Number(formData.purchasePrice || 0);
+    const dupCodeProd = products.find(
+      (p) => (!editingProduct || p.id !== editingProduct.id) && p.code.trim().toLowerCase() === cleanCode.toLowerCase()
+    );
+    if (dupCodeProd) {
+      setProductModalError(`${t('كود الصنف مستخدم مسبقًا في صنف آخر:', 'Product code already exists on:')} (${dupCodeProd.name})`);
+      return;
+    }
+    if (cleanBarcode) {
+      const dupBcProd = products.find(
+        (p) => (!editingProduct || p.id !== editingProduct.id) && String(p.barcode || '').trim().toLowerCase() === cleanBarcode.toLowerCase()
+      );
+      if (dupBcProd) {
+        setProductModalError(`${t('الباركود مستخدم مسبقًا في صنف آخر:', 'Barcode already exists on:')} (${dupBcProd.name})`);
+        return;
+      }
+    }
+
+    const purchasePriceVal = canViewPurchaseCost ? Number(formData.purchasePrice || 0) : Number(editingProduct?.purchasePrice || 0);
     const sellingPriceVal = Number(formData.sellingPrice || 0);
     const minStockVal = Number(formData.minStockLevel || 0);
     if (purchasePriceVal < 0 || sellingPriceVal < 0) {
       setProductModalError(t('لا يمكن أن تكون أسعار الشراء أو البيع سالبة', 'Purchase or selling prices cannot be negative'));
       return;
     }
+
+    const cleanedUnits: ProductUnit[] = (formData.units || [])
+      .filter((u) => String(u.name || '').trim())
+      .map((u, idx) => ({
+        id: u.id || `PU-${Date.now()}-${idx + 1}`,
+        name: String(u.name || '').trim(),
+        conversionFactor: Math.max(0.001, Number(u.conversionFactor || 1)),
+        barcode: String(u.barcode || '').trim(),
+        purchasePrice: canViewPurchaseCost ? Math.max(0, Number(u.purchasePrice ?? 0)) : Math.max(0, Number(editingProduct?.units?.[idx]?.purchasePrice ?? 0)),
+        sellingPrice: Math.max(0, Number(u.sellingPrice ?? 0)),
+      }));
+
+    const cleanedWholesaleTiers: WholesalePriceTier[] = (formData.wholesaleTiers || [])
+      .filter((wt) => String(wt.name || '').trim() || Number(wt.price || 0) > 0)
+      .map((wt, idx) => ({
+        id: wt.id || `WT-${Date.now()}-${idx + 1}`,
+        name: String(wt.name || `شريحة ${idx + 1}`).trim(),
+        minQty: Math.max(1, Number(wt.minQty || 1)),
+        unitName: String(wt.unitName || cleanBaseUnit).trim(),
+        price: Math.max(0, Number(wt.price || 0)),
+      }));
+
     setIsSavingProduct(true);
 
     try {
       if (editingProduct) {
         const nextImg = formData.image?.startsWith('data:') ? formData.image : undefined;
         await updateProduct(editingProduct.id, {
-          name: formData.name.trim(),
-          code: formData.code.trim(),
-          barcode: formData.barcode.trim(),
+          name: cleanName,
+          code: cleanCode,
+          barcode: cleanBarcode,
+          brand: formData.brand.trim(),
+          shortDescription: formData.shortDescription.trim(),
+          status: formData.status,
           groupId: formData.groupId || undefined,
           groupName: formData.groupName || undefined,
           categoryId: formData.categoryId || undefined,
@@ -469,8 +589,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           class1: formData.class1?.trim() || undefined,
           class2: formData.class2?.trim() || undefined,
           unitId: formData.unitId || undefined,
-          baseUnit: formData.baseUnit.trim(),
-          units: [],
+          baseUnit: cleanBaseUnit,
+          units: cleanedUnits,
+          wholesaleTiers: cleanedWholesaleTiers,
           size: formData.size?.trim() || undefined,
           color: formData.color?.trim() || undefined,
           purchasePrice: purchasePriceVal,
@@ -481,9 +602,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         });
       } else {
         await addProduct({
-          code: formData.code.trim(),
-          barcode: formData.barcode.trim(),
-          name: formData.name.trim(),
+          code: cleanCode,
+          barcode: cleanBarcode,
+          name: cleanName,
+          brand: formData.brand.trim() || undefined,
+          shortDescription: formData.shortDescription.trim() || undefined,
           groupId: formData.groupId || undefined,
           groupName: formData.groupName || undefined,
           categoryId: formData.categoryId || undefined,
@@ -491,31 +614,44 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           class1: formData.class1?.trim() || undefined,
           class2: formData.class2?.trim() || undefined,
           unitId: formData.unitId || undefined,
-          baseUnit: formData.baseUnit.trim(),
-          units: [],
+          baseUnit: cleanBaseUnit,
+          units: cleanedUnits,
+          wholesaleTiers: cleanedWholesaleTiers,
           size: formData.size?.trim() || undefined,
           color: formData.color?.trim() || undefined,
           purchasePrice: purchasePriceVal,
           sellingPrice: sellingPriceVal,
           minStockLevel: minStockVal,
           stockPerWarehouse: formData.initialStockPerWarehouse,
-          status: 'active',
+          status: formData.status,
           notes: formData.notes.trim(),
           image: formData.image && !formData.clearImage ? formData.image : undefined,
         });
       }
-      setIsAddModalOpen(false);
-      setStatusBanner({
-        type: 'success',
-        text: editingProduct
-          ? t('تم تحديث بيانات الصنف بنجاح.', 'Product updated successfully.')
-          : t('تمت إضافة الصنف للمخزن بنجاح.', 'Product added to inventory successfully.'),
-      });
+
+      setIsProductFormDirty(false);
+      if (keepOpenForAnother && !editingProduct) {
+        resetBlankProductForm(true);
+        setModalNoticeBanner(`${t('تم حفظ الصنف بنجاح:', 'Product saved successfully:')} (${cleanName})`);
+      } else {
+        setIsAddModalOpen(false);
+        setStatusBanner({
+          type: 'success',
+          text: editingProduct
+            ? t('تم تحديث بيانات الصنف بنجاح.', 'Product updated successfully.')
+            : t('تمت إضافة الصنف للمخزن بنجاح.', 'Product added to inventory successfully.'),
+        });
+      }
     } catch (err: any) {
       setProductModalError(err.message ? t(err.message) : t('حدث خطأ أثناء حفظ الصنف', 'Error saving product'));
     } finally {
       setIsSavingProduct(false);
     }
+  };
+
+  const handleSaveProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitProductSave(false);
   };
 
   const submitTransfer = async (printAfter: boolean) => {
@@ -2398,8 +2534,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         emptyTitle={t('لا توجد أصناف غذائية مطابقة للبحث أو لم تتم إضافة أصناف بعد', 'No matching food products found or none added yet')}
         rowClassName={(prod) => prod.status !== 'active' ? 'opacity-65 bg-slate-50 dark:bg-[#101E38]' : ''}
         toolbarFilters={
-          <div className="awlad-filter-row w-full text-xs">
-            <div className="flex-[1.8] min-w-0">
+          <div className="awlad-filter-row w-full text-xs flex-wrap">
+            <div className="flex-[1.8] min-w-[200px]">
               <LinkedGroupCategoryFilter
                 productGroups={productGroups}
                 categories={categoryList}
@@ -2410,7 +2546,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 compact
               />
             </div>
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-[130px]">
+              <SearchableFilterSelect
+                id="inv-prod-brand"
+                inlinePrefix={t('العلامة', 'Brand')}
+                value={brandFilter}
+                onChange={setBrandFilter}
+                options={brandOptions}
+                allOptionLabel={t('الكل', 'All')}
+                allOptionValue="all"
+                allowClear
+                buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
+              />
+            </div>
+            <div className="flex-1 min-w-[120px]">
               <SearchableFilterSelect
                 id="inv-prod-class1"
                 inlinePrefix={t('تصنيف 1', 'Class 1')}
@@ -2423,7 +2572,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
               />
             </div>
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-[120px]">
               <SearchableFilterSelect
                 id="inv-prod-class2"
                 inlinePrefix={t('تصنيف 2', 'Class 2')}
@@ -2436,7 +2585,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
               />
             </div>
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-[130px]">
               <SearchableFilterSelect
                 id="inv-prod-wh"
                 inlinePrefix={t('المستودع', 'Warehouse')}
@@ -2454,10 +2603,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               />
             </div>
             <select
+              aria-label={t('تصفية حسب حالة الصنف', 'Filter by item status')}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as any)}
+              className="h-7 min-w-[110px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
+            >
+              <option value="all">{t('كل الحالات', 'All Statuses')}</option>
+              <option value="active">{t('نشط فقط', 'Active Only')}</option>
+              <option value="archived">{t('غير نشط / موقوف', 'Inactive Only')}</option>
+            </select>
+            <select
               aria-label={t('تصفية حسب حالة المخزون', 'Filter by stock status')}
               value={stockHealthFilter}
               onChange={(e) => setStockHealthFilter(e.target.value as any)}
-              className="h-7 flex-1 min-w-0 max-w-[140px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
+              className="h-7 flex-1 min-w-[120px] max-w-[140px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
             >
               <option value="all">{t('كل حالات المخزون', 'All Stock Statuses')}</option>
               <option value="low">{t('نقص مخزون (حد أدنى)', 'Low Stock (Min Level)')}</option>
@@ -2572,15 +2731,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               </span>
             ),
           },
-          {
-            key: 'purchasePrice',
-            header: t('سعر شراء الوحدة', 'Unit Purchase Price'),
-            align: 'center',
-            sortable: true,
-            sortValue: (prod) => prod.purchasePrice,
-            exportValue: (prod) => prod.purchasePrice,
-            render: (prod) => <span className="font-mono font-bold text-slate-700 tabular-nums">{fmt(Number(prod.purchasePrice.toFixed(2)))}</span>,
-          },
+          ...(canViewPurchaseCost
+            ? [
+                {
+                  key: 'purchasePrice',
+                  header: t('سعر شراء الوحدة', 'Unit Purchase Price'),
+                  align: 'center' as const,
+                  sortable: true,
+                  sortValue: (prod: Product) => prod.purchasePrice,
+                  exportValue: (prod: Product) => prod.purchasePrice,
+                  render: (prod: Product) => (
+                    <span className="font-mono font-bold text-slate-700 tabular-nums">
+                      {fmt(Number(prod.purchasePrice.toFixed(2)))}
+                    </span>
+                  ),
+                },
+              ]
+            : []),
           {
             key: 'sellingPrice',
             header: t('سعر بيع الوحدة', 'Unit Selling Price'),
@@ -2748,9 +2915,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       {/* Add / Edit Product Modal */}
       <Modal
         isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
-        title={editingProduct ? t('تعديل بيانات المنتج الغذائي', 'Edit Food Product Details') : t('إضافة منتج غذائي جديد للمخزن', 'Add New Food Product to Inventory')}
-        maxWidth="4xl"
+        onClose={() => {
+          setIsProductFormDirty(false);
+          setIsAddModalOpen(false);
+        }}
+        title={editingProduct ? t('تعديل بيانات الصنف', 'Edit Product Details') : t('إضافة صنف جديد', 'Add New Product')}
+        subtitle={t('بطاقة تعريف الصنف، التسعير، وحدات التعبئة، وصورة المتجر الدائمة', 'Product identity, wholesale pricing tiers, packaging units, and persistent storefront image')}
+        maxWidth="6xl"
       >
         <form
           onSubmit={handleSaveProduct}
@@ -2758,333 +2929,642 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           className="space-y-3 text-xs"
         >
           {productModalError && (
-            <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-800 font-bold">
+            <div className="p-2 rounded-lg bg-red-50 dark:bg-red-500/15 border border-red-200 dark:border-red-500/30 text-red-800 dark:text-red-300 font-bold">
               {productModalError}
             </div>
           )}
-
-          <div className="space-y-2.5">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">{t('اسم الصنف: *', 'Product Name: *')}</label>
-              <input
-                type="text"
-                required
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:border-blue-700 outline-hidden"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{t('كود الصنف: *', 'Product Code: *')}</label>
-                <input
-                  type="text"
-                  required
-                  value={formData.code}
-                  onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{t('الباركود (اختياري):', 'Barcode (Optional):')}</label>
-                <input
-                  type="text"
-                  value={formData.barcode}
-                  onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono font-bold"
-                />
-              </div>
-            </div>
-
-            {/* Linked Product Group -> Category -> Single Unit Selectors with Search, Inline Add & Inline Rename */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-              <SearchableTaxonomySelect
-                label={t('المجموعة', 'Group')}
-                items={productGroups.filter((g) => g.status !== 'suspended' || g.id === formData.groupId)}
-                valueId={formData.groupId}
-                valueText={formData.groupName}
-                allowClear
-                emptyDisplayText={t('بدون مجموعة', 'No Group')}
-                clearLabel={t('بدون مجموعة', 'No Group')}
-                createLabel={t('إضافة مجموعة جديدة', 'Add New Group')}
-                searchPlaceholder={t('بحث باسم المجموعة...', 'Search group...')}
-                onChange={({ id, name }) => {
-                  const nextGroupId = id || '';
-                  const stillValidCat = getScopedCategoriesForGroup(categoryList, nextGroupId || 'all', false).find(
-                    (c) => c.id === formData.categoryId
-                  );
-                  setFormData((prev) => ({
-                    ...prev,
-                    groupId: nextGroupId,
-                    groupName: name,
-                    categoryId: stillValidCat ? prev.categoryId : '',
-                    category: stillValidCat ? prev.category : '',
-                  }));
-                }}
-                onCreate={async (name) => {
-                  const res = await addProductGroup(name);
-                  if (res.success && res.productGroup) {
-                    return { success: true, item: { id: res.productGroup.id, name: res.productGroup.name } };
-                  }
-                  return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة المجموعة', 'Unable to add group') };
-                }}
-                onRename={async (id, newName) => {
-                  const res = await updateProductGroup(id, { name: newName });
-                  if (res.success) {
-                    setFormData((prev) => (prev.groupId === id ? { ...prev, groupName: newName } : prev));
-                    return { success: true };
-                  }
-                  return { success: false, error: res.error ? t(res.error) : t('تعذر تعديل المجموعة', 'Unable to rename group') };
-                }}
-              />
-
-              <SearchableTaxonomySelect
-                label={t('التصنيف', 'Category')}
-                items={modalScopedCategories.map((c) => ({
-                  id: c.id,
-                  name: c.name,
-                  subtitle: !formData.groupId && c.groupName ? c.groupName : undefined,
-                  status: c.status,
-                }))}
-                valueId={formData.categoryId}
-                valueText={formData.category}
-                allowClear
-                emptyDisplayText={
-                  formData.groupId && modalScopedCategories.length === 0
-                    ? t('لا توجد تصنيفات بالمجموعة', 'No categories in group')
-                    : t('اختر التصنيف', 'Select Category')
-                }
-                clearLabel={t('بدون تصنيف', 'No Category')}
-                createLabel={t('إضافة تصنيف جديد', 'Add New Category')}
-                searchPlaceholder={t('بحث باسم التصنيف...', 'Search category...')}
-                onChange={({ id, name }) => {
-                  const cat = id ? categoryList.find((c) => c.id === id) : undefined;
-                  const grp = cat?.groupId ? productGroups.find((g) => g.id === cat.groupId) : undefined;
-                  setFormData((prev) => ({
-                    ...prev,
-                    categoryId: id || '',
-                    category: cat?.name || name || '',
-                    groupId: prev.groupId || cat?.groupId || '',
-                    groupName: prev.groupName || grp?.name || cat?.groupName || '',
-                  }));
-                }}
-                onCreate={async (name) => {
-                  const res = await addCategory(name, '', formData.groupId || '');
-                  if (res.success && res.category) {
-                    const cat = res.category;
-                    setFormData((prev) => ({
-                      ...prev,
-                      groupId: cat.groupId || prev.groupId,
-                      groupName: cat.groupName || prev.groupName,
-                    }));
-                    return { success: true, item: { id: cat.id, name: cat.name } };
-                  }
-                  return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة التصنيف', 'Unable to add category') };
-                }}
-                onRename={async (id, newName) => {
-                  try {
-                    await updateCategory(id, { name: newName });
-                    setFormData((prev) => (prev.categoryId === id ? { ...prev, category: newName } : prev));
-                    return { success: true };
-                  } catch (err: any) {
-                    return { success: false, error: err?.message ? t(err.message) : t('تعذر تعديل التصنيف', 'Unable to rename category') };
-                  }
-                }}
-              />
-
-              <SearchableTaxonomySelect
-                label={t('الوحدة', 'Unit')}
-                required
-                items={modalUnitOptions.map((u) => ({
-                  id: u.id,
-                  name: u.name,
-                  subtitle: u.shortCode || undefined,
-                  status: u.status,
-                }))}
-                valueId={formData.unitId}
-                valueText={formData.baseUnit}
-                allowManualText
-                emptyDisplayText={t('اختر أو اكتب الوحدة', 'Select or type unit')}
-                createLabel={t('إضافة وحدة جديدة', 'Add New Unit')}
-                searchPlaceholder={t('بحث باسم الوحدة أو كتابتها...', 'Search or type unit name...')}
-                onChange={({ id, name }) => {
-                  setFormData((prev) => ({
-                    ...prev,
-                    unitId: id || '',
-                    baseUnit: name,
-                  }));
-                }}
-                onCreate={async (name) => {
-                  const res = await addProductUnit(name);
-                  if (res.success && res.productUnit) {
-                    return { success: true, item: { id: res.productUnit.id, name: res.productUnit.name } };
-                  }
-                  return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة الوحدة', 'Unable to add unit') };
-                }}
-                onRename={async (id, newName) => {
-                  const res = await updateProductUnit(id, { name: newName });
-                  if (res.success) {
-                    setFormData((prev) =>
-                      prev.unitId === id || normalizeArabicSearchText(prev.baseUnit) === normalizeArabicSearchText(modalUnitOptions.find((u) => u.id === id)?.name || '')
-                        ? { ...prev, unitId: id, baseUnit: newName }
-                        : prev
-                    );
-                    return { success: true };
-                  }
-                  return { success: false, error: res.error ? t(res.error) : t('تعذر تعديل الوحدة', 'Unable to rename unit') };
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">{t('التصنيف 1 (اختياري):', 'Classification 1 (Optional):')}</label>
-              <input
-                type="text"
-                value={formData.class1 || ''}
-                onChange={(e) => setFormData({ ...formData, class1: e.target.value })}
-                placeholder={t('تصنيف مستقل 1...', 'Independent Class 1...')}
-                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 font-bold"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">{t('التصنيف 2 (اختياري):', 'Classification 2 (Optional):')}</label>
-              <input
-                type="text"
-                value={formData.class2 || ''}
-                onChange={(e) => setFormData({ ...formData, class2: e.target.value })}
-                placeholder={t('تصنيف مستقل 2...', 'Independent Class 2...')}
-                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 font-bold"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">{t('المقاس (اختياري):', 'Size (Optional):')}</label>
-              <input
-                type="text"
-                value={formData.size || ''}
-                onChange={(e) => setFormData({ ...formData, size: e.target.value })}
-                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 font-bold"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">{t('اللون / النكهة (اختياري):', 'Color / Flavor (Optional):')}</label>
-              <input
-                type="text"
-                value={formData.color || ''}
-                onChange={(e) => setFormData({ ...formData, color: e.target.value })}
-                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 font-bold"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">{t('سعر شراء الوحدة: *', 'Unit Purchase Price: *')}</label>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                required
-                value={formData.purchasePrice}
-                onChange={(e) => setFormData({ ...formData, purchasePrice: e.target.value === '' ? '' : Number(e.target.value) })}
-                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono font-bold"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">{t('سعر بيع الوحدة: *', 'Unit Selling Price: *')}</label>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                required
-                value={formData.sellingPrice}
-                onChange={(e) => setFormData({ ...formData, sellingPrice: e.target.value === '' ? '' : Number(e.target.value) })}
-                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono font-black text-[#011E58]"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">{t('حد الطلب الأدنى للتنبيه:', 'Min Stock Alert Level:')}</label>
-              <input
-                type="number"
-                min="0"
-                value={formData.minStockLevel}
-                onChange={(e) => setFormData({ ...formData, minStockLevel: e.target.value === '' ? '' : Number(e.target.value) })}
-                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono font-bold"
-              />
-            </div>
-          </div>
-
-          {!editingProduct && warehouses.length > 0 && (
-            <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-1.5">
-              <label className="block font-bold text-slate-700">{t('الأرصدة الافتتاحية في المستودعات:', 'Opening Stock Balances by Warehouse:')}</label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {warehouses.map((w) => (
-                  <div key={w.id} className="bg-white p-1.5 rounded-lg border">
-                    <span className="block text-[10px] text-slate-500 font-bold whitespace-normal break-words mb-1">{t(w.name)}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      value={formData.initialStockPerWarehouse[w.id] ?? ''}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        setFormData((prev) => {
-                          const next = { ...prev.initialStockPerWarehouse };
-                          if (raw === '') {
-                            delete next[w.id];
-                          } else {
-                            next[w.id] = Math.max(0, Number(raw) || 0);
-                          }
-                          return { ...prev, initialStockPerWarehouse: next };
-                        });
-                      }}
-                      className="w-full border border-slate-200 rounded p-1 font-mono font-bold text-center"
-                    />
-                  </div>
-                ))}
-              </div>
+          {modalNoticeBanner && (
+            <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 font-bold flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" />
+                {modalNoticeBanner}
+              </span>
+              <button type="button" onClick={() => setModalNoticeBanner(null)} className="underline text-[11px] cursor-pointer">
+                {t('إغلاق')}
+              </button>
             </div>
           )}
 
-          {/* Product Photo Upload / Camera */}
-          <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-2">
-            <label className="block font-bold text-slate-700">{t('صورة المنتج (اختياري):', 'Product Image (Optional):')}</label>
-            <div className="flex flex-wrap items-center gap-2.5">
-              {formData.image && !formData.clearImage ? (
-                <div className="relative w-16 h-16 rounded-lg overflow-hidden border border-slate-300 bg-white shrink-0">
-                  <img
-                    src={formData.image}
-                    alt={formData.name || t('معاينة الصنف', 'Product Preview')}
-                    className="w-full h-full object-cover cursor-pointer"
-                    onClick={() => setLightboxImage({ src: formData.image!, title: formData.name || t('معاينة الصنف', 'Product Preview') })}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+            {/* Main Left/Right Form Columns (8 cols) */}
+            <div className="lg:col-span-8 space-y-2.5">
+              {/* Row 1: Identity & Status */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-slate-50/80 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
+                <div className="sm:col-span-8">
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('1. اسم الصنف: *', '1. Product Name: *')}</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.name}
+                    onChange={(e) => updateProductField((p) => ({ ...p, name: e.target.value }))}
+                    placeholder={t('مثال: شيبسي عائلي ملح 10 جم', 'e.g. Chipsy Family Salt')}
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2.5 font-bold text-slate-900 dark:text-[#F3F7FC] focus:border-blue-700 outline-hidden"
                   />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('حالة الصنف:', 'Item Status:')}</label>
+                  <select
+                    value={formData.status}
+                    onChange={(e) => updateProductField((p) => ({ ...p, status: e.target.value as 'active' | 'archived' }))}
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-bold text-slate-900 dark:text-[#F3F7FC]"
+                  >
+                    <option value="active">{t('نشط (ظاهر في الفواتير والمتجر)', 'Active')}</option>
+                    <option value="archived">{t('غير نشط (مخفي مؤقتًا)', 'Inactive / Suspended')}</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-4">
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('2. كود الصنف: *', '2. Product Code: *')}</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.code}
+                    onChange={(e) => updateProductField((p) => ({ ...p, code: e.target.value }))}
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2.5 font-mono font-bold"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('3. الباركود:', '3. Barcode:')}</label>
+                  <input
+                    type="text"
+                    value={formData.barcode}
+                    onChange={(e) => updateProductField((p) => ({ ...p, barcode: e.target.value }))}
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2.5 font-mono font-bold"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('العلامة التجارية:', 'Brand (Optional):')}</label>
+                  <input
+                    type="text"
+                    value={formData.brand}
+                    onChange={(e) => updateProductField((p) => ({ ...p, brand: e.target.value }))}
+                    placeholder={t('شيبسي / جهينة / إيديتا...', 'Chipsy / Juhayna...')}
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2.5 font-bold"
+                  />
+                </div>
+
+                <div className="sm:col-span-12">
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('وصف مختصر للصنف (يظهر في بطاقة المتجر):', 'Short Storefront Description:')}</label>
+                  <input
+                    type="text"
+                    value={formData.shortDescription}
+                    onChange={(e) => updateProductField((p) => ({ ...p, shortDescription: e.target.value }))}
+                    placeholder={t('وصف مختصر للعميل عن العبوة والنكهة والمواصفات...', 'Short customer-facing summary...')}
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2.5"
+                  />
+                </div>
+              </div>
+
+              {/* Linked Group -> Category -> Base Unit */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
+                <SearchableTaxonomySelect
+                  label={t('المجموعة الرئيسية', 'Main Group')}
+                  items={productGroups.filter((g) => g.status !== 'suspended' || g.id === formData.groupId)}
+                  valueId={formData.groupId}
+                  valueText={formData.groupName}
+                  allowClear
+                  emptyDisplayText={t('بدون مجموعة', 'No Group')}
+                  clearLabel={t('بدون مجموعة', 'No Group')}
+                  createLabel={t('إضافة مجموعة جديدة', 'Add New Group')}
+                  searchPlaceholder={t('بحث باسم المجموعة...', 'Search group...')}
+                  onChange={({ id, name }) => {
+                    const nextGroupId = id || '';
+                    const stillValidCat = getScopedCategoriesForGroup(categoryList, nextGroupId || 'all', false).find(
+                      (c) => c.id === formData.categoryId
+                    );
+                    updateProductField((prev) => ({
+                      ...prev,
+                      groupId: nextGroupId,
+                      groupName: name,
+                      categoryId: stillValidCat ? prev.categoryId : '',
+                      category: stillValidCat ? prev.category : '',
+                    }));
+                  }}
+                  onCreate={async (name) => {
+                    const res = await addProductGroup(name);
+                    if (res.success && res.productGroup) {
+                      return { success: true, item: { id: res.productGroup.id, name: res.productGroup.name } };
+                    }
+                    return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة المجموعة', 'Unable to add group') };
+                  }}
+                  onRename={async (id, newName) => {
+                    const res = await updateProductGroup(id, { name: newName });
+                    if (res.success) {
+                      updateProductField((prev) => (prev.groupId === id ? { ...prev, groupName: newName } : prev));
+                      return { success: true };
+                    }
+                    return { success: false, error: res.error ? t(res.error) : t('تعذر تعديل المجموعة', 'Unable to rename group') };
+                  }}
+                />
+
+                <SearchableTaxonomySelect
+                  label={t('التصنيف الفرعي', 'Sub-Category')}
+                  items={modalScopedCategories.map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    subtitle: !formData.groupId && c.groupName ? c.groupName : undefined,
+                    status: c.status,
+                  }))}
+                  valueId={formData.categoryId}
+                  valueText={formData.category}
+                  allowClear
+                  emptyDisplayText={
+                    formData.groupId && modalScopedCategories.length === 0
+                      ? t('لا توجد تصنيفات بالمجموعة', 'No categories in group')
+                      : t('اختر التصنيف', 'Select Category')
+                  }
+                  clearLabel={t('بدون تصنيف', 'No Category')}
+                  createLabel={t('إضافة تصنيف جديد', 'Add New Category')}
+                  searchPlaceholder={t('بحث باسم التصنيف...', 'Search category...')}
+                  onChange={({ id, name }) => {
+                    const cat = id ? categoryList.find((c) => c.id === id) : undefined;
+                    const grp = cat?.groupId ? productGroups.find((g) => g.id === cat.groupId) : undefined;
+                    updateProductField((prev) => ({
+                      ...prev,
+                      categoryId: id || '',
+                      category: cat?.name || name || '',
+                      groupId: prev.groupId || cat?.groupId || '',
+                      groupName: prev.groupName || grp?.name || cat?.groupName || '',
+                    }));
+                  }}
+                  onCreate={async (name) => {
+                    const res = await addCategory(name, '', formData.groupId || '');
+                    if (res.success && res.category) {
+                      const cat = res.category;
+                      updateProductField((prev) => ({
+                        ...prev,
+                        groupId: cat.groupId || prev.groupId,
+                        groupName: cat.groupName || prev.groupName,
+                      }));
+                      return { success: true, item: { id: cat.id, name: cat.name } };
+                    }
+                    return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة التصنيف', 'Unable to add category') };
+                  }}
+                  onRename={async (id, newName) => {
+                    try {
+                      await updateCategory(id, { name: newName });
+                      updateProductField((prev) => (prev.categoryId === id ? { ...prev, category: newName } : prev));
+                      return { success: true };
+                    } catch (err: any) {
+                      return { success: false, error: err?.message ? t(err.message) : t('تعذر تعديل التصنيف', 'Unable to rename category') };
+                    }
+                  }}
+                />
+
+                <SearchableTaxonomySelect
+                  label={t('وحدة البيع الأساسية', 'Base Selling Unit')}
+                  required
+                  items={modalUnitOptions.map((u) => ({
+                    id: u.id,
+                    name: u.name,
+                    subtitle: u.shortCode || undefined,
+                    status: u.status,
+                  }))}
+                  valueId={formData.unitId}
+                  valueText={formData.baseUnit}
+                  allowManualText
+                  emptyDisplayText={t('اختر أو اكتب الوحدة', 'Select or type unit')}
+                  createLabel={t('إضافة وحدة جديدة', 'Add New Unit')}
+                  searchPlaceholder={t('بحث باسم الوحدة أو كتابتها...', 'Search or type unit name...')}
+                  onChange={({ id, name }) => {
+                    updateProductField((prev) => ({
+                      ...prev,
+                      unitId: id || '',
+                      baseUnit: name,
+                    }));
+                  }}
+                  onCreate={async (name) => {
+                    const res = await addProductUnit(name);
+                    if (res.success && res.productUnit) {
+                      return { success: true, item: { id: res.productUnit.id, name: res.productUnit.name } };
+                    }
+                    return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة الوحدة', 'Unable to add unit') };
+                  }}
+                  onRename={async (id, newName) => {
+                    const res = await updateProductUnit(id, { name: newName });
+                    if (res.success) {
+                      updateProductField((prev) =>
+                        prev.unitId === id || normalizeArabicSearchText(prev.baseUnit) === normalizeArabicSearchText(modalUnitOptions.find((u) => u.id === id)?.name || '')
+                          ? { ...prev, unitId: id, baseUnit: newName }
+                          : prev
+                      );
+                      return { success: true };
+                    }
+                    return { success: false, error: res.error ? t(res.error) : t('تعذر تعديل الوحدة', 'Unable to rename unit') };
+                  }}
+                />
+              </div>
+
+              {/* Pricing & Cost (cost gated by purchase permission) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
+                {canViewPurchaseCost && (
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('سعر شراء / تكلفة الوحدة:', 'Unit Cost / Purchase Price:')}</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={formData.purchasePrice}
+                      onChange={(e) => updateProductField((p) => ({ ...p, purchasePrice: e.target.value === '' ? '' : Number(e.target.value) }))}
+                      className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('سعر البيع الأساسي (جملة): *', 'Base Wholesale Price: *')}</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    required
+                    value={formData.sellingPrice}
+                    onChange={(e) => updateProductField((p) => ({ ...p, sellingPrice: e.target.value === '' ? '' : Number(e.target.value) }))}
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-black text-[#011E58] dark:text-[#85B8FF]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('حد الطلب الأدنى للتنبيه:', 'Min Stock Alert Level:')}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formData.minStockLevel}
+                    onChange={(e) => updateProductField((p) => ({ ...p, minStockLevel: e.target.value === '' ? '' : Number(e.target.value) }))}
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              {/* Packaging Units (وحدات البيع والعبوة) */}
+              <div className="bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-[#011E58] dark:text-[#F3F7FC]">
+                    {t('وحدات العبوة والبيع الإضافية (مثل كرتونة / باكت)', 'Additional Packaging Units (e.g. Carton / Pack)')}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setFormData((prev) => ({ ...prev, image: '', clearImage: true }))}
-                    className="absolute top-0.5 end-0.5 w-5 h-5 rounded bg-red-600 text-white flex items-center justify-center cursor-pointer"
-                    title={t('حذف الصورة', 'Remove Image')}
+                    onClick={() =>
+                      updateProductField((prev) => ({
+                        ...prev,
+                        units: [
+                          ...(prev.units || []),
+                          {
+                            id: `PU-${Date.now()}-${(prev.units?.length || 0) + 1}`,
+                            name: '',
+                            conversionFactor: 1,
+                            barcode: '',
+                            purchasePrice: 0,
+                            sellingPrice: 0,
+                          },
+                        ],
+                      }))
+                    }
+                    className="px-2 py-1 rounded bg-[#EEF3FA] text-[#003589] border border-[#DCE6F5] font-bold hover:bg-[#DCE6F5] cursor-pointer text-[11px]"
                   >
-                    <X className="w-3 h-3" />
+                    + {t('إضافة وحدة عبوة', 'Add Unit')}
                   </button>
                 </div>
-              ) : (
-                <div className="w-16 h-16 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center text-slate-400 shrink-0">
-                  <Package className="w-6 h-6" />
+                {formData.units.length > 0 && (
+                  <div className="space-y-1.5">
+                    {formData.units.map((u, idx) => (
+                      <div key={u.id || idx} className="grid grid-cols-12 gap-1.5 items-center bg-white dark:bg-[#0E1C36] p-1.5 rounded border border-slate-200 dark:border-[#21375C]">
+                        <input
+                          type="text"
+                          placeholder={t('اسم الوحدة', 'Unit name')}
+                          value={u.name}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateProductField((prev) => ({
+                              ...prev,
+                              units: prev.units.map((item, i) => (i === idx ? { ...item, name: val } : item)),
+                            }));
+                          }}
+                          className="col-span-3 h-7 border border-slate-200 dark:border-[#2A436E] rounded px-1.5 font-bold text-[11px]"
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          placeholder={t('المعامل', 'Factor')}
+                          value={u.conversionFactor}
+                          onChange={(e) => {
+                            const val = Number(e.target.value || 1);
+                            updateProductField((prev) => ({
+                              ...prev,
+                              units: prev.units.map((item, i) => (i === idx ? { ...item, conversionFactor: val } : item)),
+                            }));
+                          }}
+                          className="col-span-2 h-7 border border-slate-200 dark:border-[#2A436E] rounded px-1.5 font-mono text-center text-[11px]"
+                        />
+                        <input
+                          type="text"
+                          placeholder={t('باركود الوحدة', 'Barcode')}
+                          value={u.barcode || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateProductField((prev) => ({
+                              ...prev,
+                              units: prev.units.map((item, i) => (i === idx ? { ...item, barcode: val } : item)),
+                            }));
+                          }}
+                          className="col-span-3 h-7 border border-slate-200 dark:border-[#2A436E] rounded px-1.5 font-mono text-[11px]"
+                        />
+                        {canViewPurchaseCost && (
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            placeholder={t('شراء', 'Cost')}
+                            value={u.purchasePrice ?? ''}
+                            onChange={(e) => {
+                              const val = Number(e.target.value || 0);
+                              updateProductField((prev) => ({
+                                ...prev,
+                                units: prev.units.map((item, i) => (i === idx ? { ...item, purchasePrice: val } : item)),
+                              }));
+                            }}
+                            className="col-span-1 h-7 border border-slate-200 dark:border-[#2A436E] rounded px-1 font-mono text-center text-[11px]"
+                          />
+                        )}
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          placeholder={t('سعر البيع', 'Sell Price')}
+                          value={u.sellingPrice ?? ''}
+                          onChange={(e) => {
+                            const val = Number(e.target.value || 0);
+                            updateProductField((prev) => ({
+                              ...prev,
+                              units: prev.units.map((item, i) => (i === idx ? { ...item, sellingPrice: val } : item)),
+                            }));
+                          }}
+                          className={`${canViewPurchaseCost ? 'col-span-2' : 'col-span-3'} h-7 border border-slate-200 dark:border-[#2A436E] rounded px-1.5 font-mono font-bold text-[#003589] text-center text-[11px]`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateProductField((prev) => ({
+                              ...prev,
+                              units: prev.units.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          className="col-span-1 h-7 flex items-center justify-center text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                          title={t('حذف')}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Wholesale Pricing Tiers (مستويات تسعير الجملة) */}
+              <div className="bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-[#011E58] dark:text-[#F3F7FC]">
+                    {t('مستويات تسعير الجملة حسب الكمية / الفئة', 'Wholesale Pricing Tiers')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateProductField((prev) => ({
+                        ...prev,
+                        wholesaleTiers: [
+                          ...(prev.wholesaleTiers || []),
+                          {
+                            id: `WT-${Date.now()}-${(prev.wholesaleTiers?.length || 0) + 1}`,
+                            name: t('جملة مميزة'),
+                            minQty: 5,
+                            unitName: prev.baseUnit || '',
+                            price: Number(prev.sellingPrice || 0),
+                          },
+                        ],
+                      }))
+                    }
+                    className="px-2 py-1 rounded bg-[#EEF3FA] text-[#003589] border border-[#DCE6F5] font-bold hover:bg-[#DCE6F5] cursor-pointer text-[11px]"
+                  >
+                    + {t('إضافة مستوى جملة', 'Add Tier')}
+                  </button>
+                </div>
+                {formData.wholesaleTiers.length > 0 && (
+                  <div className="space-y-1.5">
+                    {formData.wholesaleTiers.map((wt, idx) => (
+                      <div key={wt.id || idx} className="grid grid-cols-12 gap-1.5 items-center bg-white dark:bg-[#0E1C36] p-1.5 rounded border border-slate-200 dark:border-[#21375C]">
+                        <input
+                          type="text"
+                          placeholder={t('اسم المستوى (جملة/جملة كبرى)', 'Tier name')}
+                          value={wt.name}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateProductField((prev) => ({
+                              ...prev,
+                              wholesaleTiers: prev.wholesaleTiers.map((item, i) => (i === idx ? { ...item, name: val } : item)),
+                            }));
+                          }}
+                          className="col-span-4 h-7 border border-slate-200 dark:border-[#2A436E] rounded px-1.5 font-bold text-[11px]"
+                        />
+                        <input
+                          type="number"
+                          min="1"
+                          placeholder={t('أقل كمية', 'Min Qty')}
+                          value={wt.minQty}
+                          onChange={(e) => {
+                            const val = Math.max(1, Number(e.target.value || 1));
+                            updateProductField((prev) => ({
+                              ...prev,
+                              wholesaleTiers: prev.wholesaleTiers.map((item, i) => (i === idx ? { ...item, minQty: val } : item)),
+                            }));
+                          }}
+                          className="col-span-2 h-7 border border-slate-200 dark:border-[#2A436E] rounded px-1.5 font-mono text-center text-[11px]"
+                        />
+                        <input
+                          type="text"
+                          placeholder={t('الوحدة', 'Unit')}
+                          value={wt.unitName || formData.baseUnit}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateProductField((prev) => ({
+                              ...prev,
+                              wholesaleTiers: prev.wholesaleTiers.map((item, i) => (i === idx ? { ...item, unitName: val } : item)),
+                            }));
+                          }}
+                          className="col-span-2 h-7 border border-slate-200 dark:border-[#2A436E] rounded px-1.5 font-bold text-[11px]"
+                        />
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          placeholder={t('السعر', 'Price')}
+                          value={wt.price}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value || 0));
+                            updateProductField((prev) => ({
+                              ...prev,
+                              wholesaleTiers: prev.wholesaleTiers.map((item, i) => (i === idx ? { ...item, price: val } : item)),
+                            }));
+                          }}
+                          className="col-span-3 h-7 border border-slate-200 dark:border-[#2A436E] rounded px-1.5 font-mono font-bold text-[#003589] text-center text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateProductField((prev) => ({
+                              ...prev,
+                              wholesaleTiers: prev.wholesaleTiers.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          className="col-span-1 h-7 flex items-center justify-center text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Optional Classifications + Specs + Opening Stock + Notes */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-[#9BB0D1] mb-1">{t('تصنيف 1:', 'Class 1:')}</label>
+                  <input
+                    type="text"
+                    value={formData.class1 || ''}
+                    onChange={(e) => updateProductField((p) => ({ ...p, class1: e.target.value }))}
+                    className="w-full h-7 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded px-2 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-[#9BB0D1] mb-1">{t('تصنيف 2:', 'Class 2:')}</label>
+                  <input
+                    type="text"
+                    value={formData.class2 || ''}
+                    onChange={(e) => updateProductField((p) => ({ ...p, class2: e.target.value }))}
+                    className="w-full h-7 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded px-2 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-[#9BB0D1] mb-1">{t('المقاس:', 'Size:')}</label>
+                  <input
+                    type="text"
+                    value={formData.size || ''}
+                    onChange={(e) => updateProductField((p) => ({ ...p, size: e.target.value }))}
+                    className="w-full h-7 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded px-2 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-[#9BB0D1] mb-1">{t('اللون / النكهة:', 'Color / Flavor:')}</label>
+                  <input
+                    type="text"
+                    value={formData.color || ''}
+                    onChange={(e) => updateProductField((p) => ({ ...p, color: e.target.value }))}
+                    className="w-full h-7 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded px-2 font-bold"
+                  />
+                </div>
+              </div>
+
+              {!editingProduct && warehouses.length > 0 && (
+                <div className="bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C] space-y-1.5">
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE]">{t('الأرصدة الافتتاحية في المستودعات:', 'Opening Stock Balances by Warehouse:')}</label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {warehouses.map((w) => (
+                      <div key={w.id} className="bg-white dark:bg-[#0E1C36] p-1.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
+                        <span className="block text-[10px] text-slate-500 font-bold whitespace-normal break-words mb-1">{t(w.name)}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={formData.initialStockPerWarehouse[w.id] ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            updateProductField((prev) => {
+                              const next = { ...prev.initialStockPerWarehouse };
+                              if (raw === '') {
+                                delete next[w.id];
+                              } else {
+                                next[w.id] = Math.max(0, Number(raw) || 0);
+                              }
+                              return { ...prev, initialStockPerWarehouse: next };
+                            });
+                          }}
+                          className="w-full border border-slate-200 dark:border-[#2A436E] rounded p-1 font-mono font-bold text-center"
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('ملاحظات الصنف وتواريخ الصلاحية:', 'Product Notes & Expiry Dates:')}</label>
+                <textarea
+                  rows={2}
+                  value={formData.notes}
+                  onChange={(e) => updateProductField((p) => ({ ...p, notes: e.target.value }))}
+                  className="w-full bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-lg px-2.5 py-1.5 outline-hidden"
+                />
+              </div>
+            </div>
+
+            {/* Right Sidebar: Drag-and-Drop Image Uploader + Crop + Live Storefront Card Preview (4 cols) */}
+            <div className="lg:col-span-4 space-y-2.5">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsProductImgDragOver(true);
+                }}
+                onDragLeave={() => setIsProductImgDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsProductImgDragOver(false);
+                  const f = e.dataTransfer.files?.[0];
+                  if (f) handleSelectProductImageFile(f, true);
+                }}
+                className={`rounded-xl border-2 border-dashed p-3 transition-colors space-y-2 ${
+                  isProductImgDragOver
+                    ? 'border-[#003589] bg-blue-50/70 dark:bg-[#132952]'
+                    : 'border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D]'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-black text-[#011E58] dark:text-[#F3F7FC]">{t('صورة الصنف للمتجر', 'Product Storefront Photo')}</span>
+                  <span className="text-[10px] text-slate-500">JPG · PNG · WebP</span>
+                </div>
+
+                <div className="aspect-square max-w-[200px] mx-auto rounded-xl bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] overflow-hidden relative flex items-center justify-center">
+                  {formData.image && !formData.clearImage ? (
+                    <>
+                      <img
+                        src={formData.image}
+                        alt={formData.name || t('معاينة الصنف', 'Product Preview')}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain p-1.5 cursor-pointer"
+                        onClick={() => setLightboxImage({ src: formData.image!, title: formData.name || t('معاينة الصنف', 'Product Preview') })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => updateProductField((prev) => ({ ...prev, image: '', clearImage: true }))}
+                        className="absolute top-1.5 end-1.5 w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center shadow cursor-pointer"
+                        title={t('حذف الصورة', 'Remove Image')}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <div className="text-center p-3 text-slate-400">
+                      <Upload className="w-7 h-7 mx-auto mb-1 text-[#003589]/70" />
+                      <div className="text-[11px] font-bold">{t('اسحب الصورة وأفلتها هنا')}</div>
+                    </div>
+                  )}
+                </div>
+
                 <input
                   ref={productGalleryInputRef}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/*"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                   className="hidden"
                   onChange={(e) => {
-                    handleSelectProductImageFile(e.target.files?.[0]);
+                    handleSelectProductImageFile(e.target.files?.[0], true);
                     e.target.value = '';
                   }}
                 />
@@ -3095,58 +3575,129 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                   capture="environment"
                   className="hidden"
                   onChange={(e) => {
-                    handleSelectProductImageFile(e.target.files?.[0]);
+                    handleSelectProductImageFile(e.target.files?.[0], true);
                     e.target.value = '';
                   }}
                 />
-                <button
-                  type="button"
-                  onClick={() => productGalleryInputRef.current?.click()}
-                  className="h-8 px-2.5 rounded-md bg-white hover:bg-[#EEF3FA] border border-slate-300 text-[#011E58] font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{t('رفع صورة', 'Upload Photo')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => productCameraInputRef.current?.click()}
-                  className="h-8 px-2.5 rounded-md bg-white hover:bg-[#EEF3FA] border border-slate-300 text-[#003589] font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>{t('تصوير بالكاميرا', 'Take Photo')}</span>
-                </button>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => productGalleryInputRef.current?.click()}
+                    className="h-8 px-2 rounded-md bg-white dark:bg-[#0E1C36] hover:bg-[#EEF3FA] border border-slate-300 dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{formData.image && !formData.clearImage ? t('تغيير الصورة') : t('رفع صورة')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => productCameraInputRef.current?.click()}
+                    className="h-8 px-2 rounded-md bg-white dark:bg-[#0E1C36] hover:bg-[#EEF3FA] border border-slate-300 dark:border-[#2A436E] text-[#003589] dark:text-[#85B8FF] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{t('كاميرا')}</span>
+                  </button>
+                  {formData.image && !formData.clearImage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCropSourceUrl(formData.image || null);
+                        setCropModalOpen(true);
+                      }}
+                      className="col-span-2 h-8 px-2 rounded-md bg-[#003589] hover:bg-[#011E58] text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Crop className="w-3.5 h-3.5" />
+                      <span>{t('قص وضبط أبعاد الصورة')}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Live Storefront Card Preview */}
+              <div className="rounded-xl border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0E1C36] p-2.5 space-y-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-black text-[#011E58] dark:text-[#F3F7FC]">{t('معاينة الصنف في تطبيق Android')}</span>
+                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    formData.status === 'active'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}>
+                    {formData.status === 'active' ? t('نشط') : t('موقوف')}
+                  </span>
+                </div>
+                <div className="rounded-xl border border-slate-200 dark:border-[#21375C] p-2 bg-slate-50/70 dark:bg-[#0B172C] space-y-1.5">
+                  <div className="aspect-square w-28 mx-auto rounded-lg bg-white border border-slate-200 overflow-hidden flex items-center justify-center">
+                    {formData.image && !formData.clearImage ? (
+                      <img src={formData.image} alt="" referrerPolicy="no-referrer" className="w-full h-full object-contain p-1" />
+                    ) : (
+                      <Package className="w-8 h-8 text-slate-300" />
+                    )}
+                  </div>
+                  <div className="text-[10px] text-slate-500 truncate">
+                    {[formData.groupName, formData.category, formData.brand].filter(Boolean).join(' · ') || t('بدون تصنيف')}
+                  </div>
+                  <div className="font-black text-xs text-slate-900 dark:text-[#F3F7FC] line-clamp-2 min-h-[2em]">
+                    {formData.name || t('اسم الصنف يظهر هنا')}
+                  </div>
+                  {formData.shortDescription && (
+                    <div className="text-[10px] text-slate-500 line-clamp-1">{formData.shortDescription}</div>
+                  )}
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
+                    <span className="font-mono font-black text-sm text-[#003589] dark:text-[#85B8FF] tabular-nums">
+                      {fmt(Number(formData.sellingPrice || 0))} {t(settings.currency)}
+                    </span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-700">
+                      {formData.baseUnit || t('الوحدة')}
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">{t('ملاحظات الصنف وتواريخ الصلاحية:', 'Product Notes & Expiry Dates:')}</label>
-            <textarea
-              rows={2}
-              value={formData.notes}
-              onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-              className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 outline-hidden"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2.5 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-2.5 border-t border-slate-200 dark:border-[#21375C]">
             <button
               type="button"
-              onClick={() => setIsAddModalOpen(false)}
-              className="h-8 px-3.5 border border-slate-300 rounded-md text-slate-700 font-bold cursor-pointer"
+              onClick={() => {
+                setIsProductFormDirty(false);
+                setIsAddModalOpen(false);
+              }}
+              className="h-8 px-3.5 border border-slate-300 dark:border-[#2A436E] rounded-md text-slate-700 dark:text-[#DCE6F5] font-bold cursor-pointer"
             >
               {t('إلغاء', 'Cancel')}
             </button>
+            {!editingProduct && (
+              <button
+                type="button"
+                disabled={isSavingProduct}
+                onClick={() => submitProductSave(true)}
+                className="h-8 px-3.5 bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] border border-[#DCE6F5] rounded-md font-black cursor-pointer disabled:opacity-50"
+              >
+                {t('حفظ وإضافة صنف آخر', 'Save & Add Another')}
+              </button>
+            )}
             <button
               type="submit"
               disabled={isSavingProduct}
-              className="h-8 px-4 bg-[#003589] text-white rounded-md font-bold hover:bg-[#0049B0] shadow-xs cursor-pointer disabled:opacity-50"
+              className="h-8 px-4 bg-[#003589] text-white rounded-md font-black hover:bg-[#0049B0] shadow-xs cursor-pointer disabled:opacity-50"
             >
-              {isSavingProduct ? t('جاري الحفظ...', 'Saving...') : editingProduct ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
+              {isSavingProduct ? t('جاري الحفظ...', 'Saving...') : editingProduct ? t('تعديل وحفظ', 'Save Changes') : t('حفظ', 'Save')}
             </button>
           </div>
         </form>
       </Modal>
+
+      <ImageUploadCropModal
+        isOpen={cropModalOpen}
+        onClose={() => setCropModalOpen(false)}
+        initialImageUrl={cropSourceUrl}
+        defaultAspect="1:1"
+        defaultMaxDimension={1000}
+        title={t('قص وضبط صورة الصنف')}
+        onConfirm={(croppedDataUrl) => {
+          updateProductField((prev) => ({ ...prev, image: croppedDataUrl, clearImage: false }));
+        }}
+      />
 
       {/* Inter-Warehouse Stock Transfer Modal */}
       <Modal
@@ -3568,12 +4119,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                   <strong className="text-slate-900 dark:text-[#F3F7FC]">{previewProduct.category ? t(previewProduct.category) : '—'}</strong>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('التصنيف 1', 'Class 1')}</span>
-                  <strong className="text-slate-900 dark:text-[#F3F7FC]">{previewProduct.class1 || '—'}</strong>
-                </div>
-                <div>
-                  <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('التصنيف 2', 'Class 2')}</span>
-                  <strong className="text-slate-900 dark:text-[#F3F7FC]">{previewProduct.class2 || '—'}</strong>
+                  <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('العلامة التجارية', 'Brand')}</span>
+                  <strong className="text-slate-900 dark:text-[#F3F7FC]">{previewProduct.brand || '—'}</strong>
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('الوحدة', 'Unit')}</span>
@@ -3585,7 +4132,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                     {fmt(Number(previewProduct.sellingPrice || 0))} {t(settings.currency)}
                   </strong>
                 </div>
-                {previewProduct.purchasePrice !== undefined && (
+                {previewProduct.purchasePrice !== undefined && canViewPurchaseCost && (
                   <div>
                     <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('سعر شراء الوحدة', 'Unit Purchase Price')}</span>
                     <strong className="font-mono tabular-nums text-slate-900 dark:text-[#F3F7FC]">
@@ -3600,11 +4147,35 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 <div>
                   <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('الحالة', 'Status')}</span>
                   <strong className="text-slate-900 dark:text-[#F3F7FC]">
-                    {previewProduct.status === 'active' ? t('نشط', 'Active') : t('موقف', 'Suspended')}
+                    {previewProduct.status === 'active' ? t('نشط', 'Active') : t('غير نشط', 'Inactive')}
                   </strong>
                 </div>
+                {previewProduct.shortDescription && (
+                  <div className="col-span-2 sm:col-span-3">
+                    <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('وصف مختصر', 'Short Description')}</span>
+                    <span className="font-bold text-slate-800 dark:text-[#DCE6F5]">{previewProduct.shortDescription}</span>
+                  </div>
+                )}
               </div>
             </div>
+
+            {Array.isArray(previewProduct.wholesaleTiers) && previewProduct.wholesaleTiers.length > 0 && (
+              <div className="border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden">
+                <div className="px-2.5 py-1.5 bg-slate-100 dark:bg-[#172E56] font-bold text-slate-800 dark:text-[#F3F7FC]">
+                  {t('مستويات تسعير الجملة المعتمدة', 'Approved Wholesale Pricing Tiers')}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-2.5">
+                  {previewProduct.wholesaleTiers.map((tier) => (
+                    <div key={tier.id} className="p-2 rounded border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#10203D]">
+                      <div className="text-[10px] text-slate-500 dark:text-[#97AECE]">{tier.name} ({t('من', 'Min')} {fmt(tier.minQty || 1)})</div>
+                      <div className="font-mono font-black text-[#003589] dark:text-[#85B8FF] tabular-nums">
+                        {fmt(Number(tier.price || 0))} {t(settings.currency)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {Array.isArray(previewProduct.units) && previewProduct.units.length > 0 && (
               <div className="border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden">

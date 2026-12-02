@@ -1275,9 +1275,7 @@ export async function initializeSchema(customPool = null) {
         await txClient.query(stmt);
       }
 
-      // Safe non-destructive cleanup of removed product image references without deleting product/order records
-      await txClient.query('UPDATE products SET image = NULL WHERE image IS NOT NULL');
-      await txClient.query('UPDATE customer_item_order_items SET product_image = NULL WHERE product_image IS NOT NULL');
+      // Product images are persisted under data/media/products via /api/products/:id/image?v=...; do not clear them on startup.
 
       // Ensure v15 safe non-destructive archival & removal of retired employee HR systems (advances_deductions, attendance, payrolls, employees.basic_salary)
       const retiredTablesRes = await txClient.query(
@@ -1746,6 +1744,44 @@ export async function initializeSchema(customPool = null) {
         if (!existingIndexNames.has(idxName)) {
           await txClient.query(idxSql);
         }
+      }
+
+      // v23: Enhanced Product fields (brand, short_description, wholesale_tiers), Customer group, and Marketing Offer rules/statuses
+      if (!hasColumn('products', 'brand')) {
+        await txClient.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT ''`);
+      }
+      if (!hasColumn('products', 'short_description')) {
+        await txClient.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS short_description TEXT DEFAULT ''`);
+      }
+      if (!hasColumn('products', 'wholesale_tiers')) {
+        await txClient.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_tiers JSONB NOT NULL DEFAULT '[]'::jsonb`);
+      }
+      if (!hasColumn('customers', 'customer_group')) {
+        await txClient.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_group TEXT DEFAULT ''`);
+      }
+      if (!hasColumn('marketing_offers', 'internal_name')) {
+        await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS internal_name TEXT DEFAULT ''`);
+      }
+      if (!hasColumn('marketing_offers', 'status')) {
+        await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS status VARCHAR(24) NOT NULL DEFAULT 'published'`);
+      }
+      if (!hasColumn('marketing_offers', 'min_quantity')) {
+        await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS min_quantity NUMERIC(12, 3) NOT NULL DEFAULT 1.000`);
+      }
+      if (!hasColumn('marketing_offers', 'buy_qty')) {
+        await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS buy_qty INT NOT NULL DEFAULT 0`);
+      }
+      if (!hasColumn('marketing_offers', 'get_qty')) {
+        await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS get_qty INT NOT NULL DEFAULT 0`);
+      }
+      if (!hasColumn('marketing_offers', 'terms')) {
+        await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS terms TEXT DEFAULT ''`);
+      }
+      if (!hasColumn('marketing_offers', 'allow_stacking')) {
+        await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS allow_stacking BOOLEAN NOT NULL DEFAULT FALSE`);
+      }
+      if (!hasColumn('marketing_offers', 'target_customer_groups')) {
+        await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_customer_groups JSONB NOT NULL DEFAULT '[]'::jsonb`);
       }
     }, currentPool);
 

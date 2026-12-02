@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider, useData } from './context/DataContext';
 import { PreferencesProvider, usePreferences } from './context/PreferencesContext';
 import { ShortcutsProvider, useShortcuts } from './context/ShortcutsContext';
+import { UnsavedChangesProvider, useUnsavedChanges } from './context/UnsavedChangesContext';
 import { LoginView } from './components/modules/auth/LoginView';
 import { ChangePasswordModal } from './components/modules/auth/ChangePasswordModal';
 import { AccountSwitcherModal } from './components/modules/auth/AccountSwitcherModal';
@@ -143,7 +144,21 @@ const MainAppContent: React.FC = () => {
   } = useAuth();
   const { networkStatus, lastError, refreshData, isSyncing } = useData();
   const { dir, t } = usePreferences();
-  const [currentPage, setCurrentPage] = useState<NavItemKey>('dashboard');
+  const { confirmNavigation } = useUnsavedChanges();
+  const [currentPage, setCurrentPageState] = useState<NavItemKey>('dashboard');
+  const currentPageRef = useRef<NavItemKey>(currentPage);
+  useEffect(() => {
+    currentPageRef.current = currentPage;
+  }, [currentPage]);
+  const setCurrentPage = React.useCallback(
+    (next: NavItemKey | ((prev: NavItemKey) => NavItemKey)) => {
+      const prev = currentPageRef.current;
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      if (resolved === prev) return;
+      confirmNavigation(() => setCurrentPageState(resolved));
+    },
+    [confirmNavigation]
+  );
   const [reportProductId, setReportProductId] = useState<string | undefined>(undefined);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 || isNativeCapacitor() : false
@@ -740,7 +755,9 @@ export default function App() {
     <PreferencesProvider>
       <AuthProvider>
         <DataProvider>
-          <MainAppContent />
+          <UnsavedChangesProvider>
+            <MainAppContent />
+          </UnsavedChangesProvider>
         </DataProvider>
       </AuthProvider>
     </PreferencesProvider>

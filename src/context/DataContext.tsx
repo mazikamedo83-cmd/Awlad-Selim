@@ -4222,6 +4222,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = await apiRequest<{ ok: boolean; product: Product }>('/api/products', {
       method: 'POST',
       body: product,
+      idempotencyKey: generateId('PRD'),
     });
     await loadRoleScopedData();
     return res.product;

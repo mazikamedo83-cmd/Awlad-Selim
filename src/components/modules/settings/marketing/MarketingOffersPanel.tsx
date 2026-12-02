@@ -2,9 +2,11 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Crop,
   Eye,
   EyeOff,
   Image as ImageIcon,
+  Layers,
   Pencil,
   Plus,
   Save,
@@ -14,6 +16,7 @@ import {
   Tag,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -22,10 +25,12 @@ import {
   MarketingDiscountType,
   MarketingOffer,
   MarketingOfferImage,
+  MarketingOfferStatus,
   MarketingOfferType,
   Product,
 } from '../../../../types';
 import { usePreferences } from '../../../../context/PreferencesContext';
+import { useRegisterUnsavedChanges } from '../../../../context/UnsavedChangesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../../i18n/translator';
 import { resolveMarketingAssetUrl } from '../../../../services/mediaCache';
 import {
@@ -36,12 +41,16 @@ import {
 } from '../../../../services/api';
 import {
   DISCOUNT_TYPE_META,
+  OFFER_STATUS_META,
   OFFER_TYPE_META,
   toDatetimeLocalValue,
   uploadCompressedMarketingFile,
+  uploadMarketingDataUrl,
 } from './marketingUiUtils';
 import { MarketingOfferDetailModal } from '../../mobile/MarketingOfferDetailModal';
 import { ResolvedProductPromo, resolveUnitRegularPrice } from '../../../../utils/storefront';
+import { ImageUploadCropModal } from '../../../common/ImageUploadCropModal';
+import { isSupportedImageFile, readFileAsDataUrl } from '../../../../utils/image';
 
 interface MarketingOffersPanelProps {
   snapshot: MarketingAdminSnapshot;
@@ -50,6 +59,21 @@ interface MarketingOffersPanelProps {
   currency: string;
   onSnapshotChange: (next: MarketingAdminSnapshot) => void;
   onFeedback: (msg: { type: 'success' | 'error'; text: string }) => void;
+}
+
+function resolveOfferStatus(offer: MarketingOffer): MarketingOfferStatus {
+  if (offer.status && OFFER_STATUS_META.some((s) => s.value === offer.status)) {
+    return offer.status;
+  }
+  if (offer.endsAt && Number.isFinite(Date.parse(offer.endsAt)) && Date.now() > Date.parse(offer.endsAt)) {
+    return 'ended';
+  }
+  if (offer.isActive === false) return 'paused';
+  if (offer.isPublished === false) return 'draft';
+  if (offer.startsAt && Number.isFinite(Date.parse(offer.startsAt)) && Date.now() < Date.parse(offer.startsAt)) {
+    return 'scheduled';
+  }
+  return 'published';
 }
 
 export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
@@ -76,52 +100,90 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     [customers]
   );
 
+  // Distinct customer groups from customerGroup, governorate, and area
+  const availableCustomerGroups = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of activeCustomers) {
+      if (c.customerGroup && c.customerGroup.trim()) set.add(c.customerGroup.trim());
+      if (c.governorate && c.governorate.trim()) set.add(c.governorate.trim());
+      if (c.area && c.area.trim()) set.add(c.area.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
+  }, [activeCustomers]);
+
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | MarketingOfferStatus>('all');
   const [busy, setBusy] = useState(false);
   const [previewOffer, setPreviewOffer] = useState<MarketingOffer | null>(null);
 
-  // Form state (supports both Create & Edit)
+  // Form state (supports both Create & Edit with all 16 fields)
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [internalName, setInternalName] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [terms, setTerms] = useState('');
   const [offerType, setOfferType] = useState<MarketingOfferType>('single_product');
   const [badgeText, setBadgeText] = useState('');
   const [discountType, setDiscountType] = useState<MarketingDiscountType>('fixed_price');
   const [discountValue, setDiscountValue] = useState('');
   const [offerPrice, setOfferPrice] = useState('');
+  const [minQuantity, setMinQuantity] = useState('1');
+  const [buyQty, setBuyQty] = useState('10');
+  const [getQty, setGetQty] = useState('1');
+  const [allowStacking, setAllowStacking] = useState(false);
   const [applyToPricing, setApplyToPricing] = useState(true);
   const [unit, setUnit] = useState('');
+  const [status, setStatus] = useState<MarketingOfferStatus>('published');
+  const [sortOrder, setSortOrder] = useState('1');
   const [targetProductIds, setTargetProductIds] = useState<string[]>([]);
   const [targetCollectionIds, setTargetCollectionIds] = useState<string[]>([]);
   const [targetCustomerIds, setTargetCustomerIds] = useState<string[]>([]);
+  const [targetCustomerGroups, setTargetCustomerGroups] = useState<string[]>([]);
+  const [customGroupInput, setCustomGroupInput] = useState('');
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
-  const [isActive, setIsActive] = useState(true);
-  const [isPublished, setIsPublished] = useState(true);
   const [images, setImages] = useState<MarketingOfferImage[]>([]);
+  const [isImgDragOver, setIsImgDragOver] = useState(false);
+
+  // Crop modal state for single/gallery image
+  const [cropModal, setCropModal] = useState<{
+    open: boolean;
+    editIndex: number | null;
+    sourceUrl: string;
+  }>({ open: false, editIndex: null, sourceUrl: '' });
 
   const [prodPickerSearch, setProdPickerSearch] = useState('');
   const [custPickerSearch, setCustPickerSearch] = useState('');
 
+  useRegisterUnsavedChanges('mkt-offers', formOpen, t('إدارة العروض التسويقية'));
+
   const resetForm = () => {
     setEditingId(null);
+    setInternalName('');
     setTitle('');
     setDescription('');
+    setTerms('');
     setOfferType('single_product');
     setBadgeText('عرض مميز');
     setDiscountType('fixed_price');
     setDiscountValue('');
     setOfferPrice('');
+    setMinQuantity('1');
+    setBuyQty('10');
+    setGetQty('1');
+    setAllowStacking(false);
     setApplyToPricing(true);
     setUnit('');
+    setStatus('published');
+    setSortOrder(String(offers.length + 1));
     setTargetProductIds([]);
     setTargetCollectionIds([]);
     setTargetCustomerIds([]);
+    setTargetCustomerGroups([]);
+    setCustomGroupInput('');
     setStartsAt('');
     setEndsAt('');
-    setIsActive(true);
-    setIsPublished(true);
     setImages([]);
     setProdPickerSearch('');
     setCustPickerSearch('');
@@ -134,8 +196,10 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
 
   const openEditForm = (offer: MarketingOffer) => {
     setEditingId(offer.id);
+    setInternalName(offer.internalName || offer.title || '');
     setTitle(offer.title || '');
     setDescription(offer.description || '');
+    setTerms(offer.terms || '');
     setOfferType(offer.offerType || 'selected_products');
     setBadgeText(offer.badgeText || '');
     setDiscountType(offer.discountType || 'none');
@@ -149,8 +213,14 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
         ? String(offer.offerPrice)
         : ''
     );
+    setMinQuantity(String(Math.max(1, Number(offer.minQuantity || 1))));
+    setBuyQty(String(Math.max(1, Number(offer.buyQty || 1))));
+    setGetQty(String(Math.max(1, Number(offer.getQty || 1))));
+    setAllowStacking(Boolean(offer.allowStacking));
     setApplyToPricing(offer.applyToPricing !== false);
     setUnit(offer.unit || '');
+    setStatus(resolveOfferStatus(offer));
+    setSortOrder(String(offer.sortOrder || 1));
     setTargetProductIds([...(offer.targetProductIds || [])]);
     setTargetCollectionIds(
       offer.targetCollectionIds?.length
@@ -160,10 +230,10 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
         : []
     );
     setTargetCustomerIds([...(offer.targetCustomerIds || [])]);
+    setTargetCustomerGroups([...(offer.targetCustomerGroups || [])]);
+    setCustomGroupInput('');
     setStartsAt(toDatetimeLocalValue(offer.startsAt));
     setEndsAt(toDatetimeLocalValue(offer.endsAt));
-    setIsActive(offer.isActive !== false);
-    setIsPublished(offer.isPublished !== false);
     setImages(
       (offer.images || []).map((img, i) => ({
         ...img,
@@ -189,11 +259,28 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
 
   const handleMultiImageUpload = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
+    // If single file, offer immediate interactive crop!
+    if (fileList.length === 1) {
+      const single = fileList[0];
+      if (!isSupportedImageFile(single)) {
+        onFeedback({ type: 'error', text: t('صيغة الصورة غير مدعومة (JPG / PNG / WebP فقط)') });
+        return;
+      }
+      try {
+        const rawUrl = await readFileAsDataUrl(single);
+        setCropModal({ open: true, editIndex: null, sourceUrl: rawUrl });
+      } catch (err: any) {
+        onFeedback({ type: 'error', text: err?.message || t('تعذر قراءة الصورة') });
+      }
+      return;
+    }
+
     setBusy(true);
     try {
       const uploaded: MarketingOfferImage[] = [];
       for (let i = 0; i < fileList.length; i += 1) {
         const file = fileList[i];
+        if (!isSupportedImageFile(file)) continue;
         const url = await uploadCompressedMarketingFile(file, 'offer', editingId || 'new', 1280);
         uploaded.push({
           id: `tmp-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
@@ -208,6 +295,36 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       onFeedback({
         type: 'error',
         text: err?.message || t('تعذر رفع صور العرض', 'Failed to upload offer images'),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCropConfirmed = async (croppedDataUrl: string) => {
+    setBusy(true);
+    try {
+      const uploadedUrl = await uploadMarketingDataUrl(croppedDataUrl, 'offer', editingId || 'new');
+      if (cropModal.editIndex !== null) {
+        setImages((prev) =>
+          prev.map((img, i) => (i === cropModal.editIndex ? { ...img, imageUrl: uploadedUrl } : img))
+        );
+      } else {
+        setImages((prev) => [
+          ...prev,
+          {
+            id: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            imageUrl: uploadedUrl,
+            altText: title || 'offer',
+            sortOrder: prev.length + 1,
+            isPrimary: prev.length === 0,
+          },
+        ]);
+      }
+    } catch (err: any) {
+      onFeedback({
+        type: 'error',
+        text: err?.message || t('تعذر حفظ صورة العرض', 'Failed to save cropped offer image'),
       });
     } finally {
       setBusy(false);
@@ -230,6 +347,15 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     setImages((prev) => prev.map((img, i) => ({ ...img, isPrimary: i === index })));
   };
 
+  const handleAddCustomerGroupTag = () => {
+    const clean = customGroupInput.trim();
+    if (!clean) return;
+    if (!targetCustomerGroups.includes(clean)) {
+      setTargetCustomerGroups((prev) => [...prev, clean]);
+    }
+    setCustomGroupInput('');
+  };
+
   const handleSubmitOffer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
@@ -238,12 +364,13 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     }
 
     const effectiveDiscountType: MarketingDiscountType =
-      offerType === 'image_banner' ? 'none' : discountType;
+      offerType === 'image_banner'
+        ? 'none'
+        : offerType === 'buy_x_get_y' && discountType === 'none'
+        ? 'buy_x_get_y'
+        : discountType;
 
-    if (
-      offerType === 'single_product' &&
-      targetProductIds.length === 0
-    ) {
+    if (offerType === 'single_product' && targetProductIds.length === 0) {
       onFeedback({
         type: 'error',
         text: t('اختر الصنف المستهدف لعرض المنتج الواحد.', 'Select the target product for single product offer.'),
@@ -251,10 +378,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       return;
     }
 
-    if (
-      (offerType === 'group' || offerType === 'section') &&
-      targetCollectionIds.length === 0
-    ) {
+    if ((offerType === 'group' || offerType === 'section' || offerType === 'category') && targetCollectionIds.length === 0) {
       onFeedback({
         type: 'error',
         text: t('اختر المجموعة أو القسم المستهدف للعرض.', 'Select at least one target collection or section.'),
@@ -262,15 +386,25 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       return;
     }
 
+    if (startsAt && endsAt && Date.parse(endsAt) < Date.parse(startsAt)) {
+      onFeedback({
+        type: 'error',
+        text: t('تاريخ نهاية العرض يجب أن يكون بعد تاريخ البداية.', 'Offer end date must be after start date.'),
+      });
+      return;
+    }
+
     const parsedOfferPrice =
-      effectiveDiscountType === 'fixed_price' && offerPrice.trim()
-        ? Number(offerPrice)
-        : null;
+      effectiveDiscountType === 'fixed_price' && offerPrice.trim() ? Number(offerPrice) : null;
     const parsedDiscountVal =
       (effectiveDiscountType === 'percent' || effectiveDiscountType === 'fixed_amount') &&
       discountValue.trim()
         ? Number(discountValue)
         : 0;
+    const parsedMinQty = Math.max(1, Number(minQuantity) || 1);
+    const parsedBuyQty = Math.max(1, Number(buyQty) || 1);
+    const parsedGetQty = Math.max(1, Number(getQty) || 1);
+    const parsedSortOrder = Math.max(1, Number(sortOrder) || offers.length + 1);
 
     if (
       effectiveDiscountType === 'fixed_price' &&
@@ -284,25 +418,52 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       return;
     }
 
+    if (effectiveDiscountType === 'percent' && parsedDiscountVal <= 0) {
+      onFeedback({
+        type: 'error',
+        text: t('يرجى إدخال نسبة خصم مئوية صحيحة.', 'Please enter a valid percentage discount.'),
+      });
+      return;
+    }
+
+    if (effectiveDiscountType === 'fixed_amount' && parsedDiscountVal <= 0) {
+      onFeedback({
+        type: 'error',
+        text: t('يرجى إدخال مبلغ خصم ثابت أكبر من صفر.', 'Please enter a valid fixed discount amount.'),
+      });
+      return;
+    }
+
+    const nextIsActive = status !== 'paused' && status !== 'ended';
+    const nextIsPublished = status === 'published' || status === 'scheduled';
+
     const payload: Partial<MarketingOffer> & { title: string } = {
+      internalName: internalName.trim() || title.trim(),
       title: title.trim(),
       description: description.trim() || undefined,
+      terms: terms.trim() || undefined,
       offerType,
       badgeText: badgeText.trim() || undefined,
       collectionId: targetCollectionIds[0] || null,
       discountType: effectiveDiscountType,
       discountValue: Number.isFinite(parsedDiscountVal) ? parsedDiscountVal : 0,
       offerPrice: parsedOfferPrice,
+      minQuantity: offerType === 'quantity_deal' ? Math.max(2, parsedMinQty) : parsedMinQty,
+      buyQty: effectiveDiscountType === 'buy_x_get_y' ? parsedBuyQty : undefined,
+      getQty: effectiveDiscountType === 'buy_x_get_y' ? parsedGetQty : undefined,
+      allowStacking,
       applyToPricing: effectiveDiscountType !== 'none' && applyToPricing,
       unit: offerType === 'single_product' ? unit || singleSelectedProduct?.baseUnit : undefined,
       targetProductIds,
       targetCollectionIds,
       targetCustomerIds,
+      targetCustomerGroups,
       startsAt: startsAt ? new Date(startsAt).toISOString() : null,
       endsAt: endsAt ? new Date(endsAt).toISOString() : null,
-      isActive,
-      isPublished,
-      sortOrder: editingId ? undefined : offers.length + 1,
+      status,
+      isActive: nextIsActive,
+      isPublished: nextIsPublished,
+      sortOrder: parsedSortOrder,
       images: images.map((img, i) => ({
         ...img,
         sortOrder: i + 1,
@@ -334,10 +495,14 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
   };
 
   const handleToggleOfferActive = async (offer: MarketingOffer) => {
+    const curStatus = resolveOfferStatus(offer);
+    const nextStatus: MarketingOfferStatus = curStatus === 'paused' || curStatus === 'draft' ? 'published' : 'paused';
     setBusy(true);
     try {
       const res = await updateMarketingOfferApi(offer.id, {
-        isActive: offer.isActive === false,
+        status: nextStatus,
+        isActive: nextStatus === 'published',
+        isPublished: nextStatus === 'published',
       });
       onSnapshotChange(res.snapshot);
     } catch (err: any) {
@@ -411,25 +576,33 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
         : 0;
     setPreviewOffer({
       id: editingId || 'preview-draft-offer',
+      internalName: internalName.trim() || title.trim(),
       title: title.trim() || t('معاينة مسودة العرض', 'Offer Draft Preview'),
       description: description.trim() || undefined,
+      terms: terms.trim() || undefined,
       offerType,
       badgeText: badgeText.trim() || undefined,
       collectionId: targetCollectionIds[0] || null,
       discountType: effDiscount,
       discountValue: Number.isFinite(parsedVal) ? parsedVal : 0,
       offerPrice: parsedPrice,
+      minQuantity: Math.max(1, Number(minQuantity) || 1),
+      buyQty: effDiscount === 'buy_x_get_y' ? Math.max(1, Number(buyQty) || 1) : undefined,
+      getQty: effDiscount === 'buy_x_get_y' ? Math.max(1, Number(getQty) || 1) : undefined,
+      allowStacking,
       applyToPricing: effDiscount !== 'none' && applyToPricing,
       unit: offerType === 'single_product' ? unit || singleSelectedProduct?.baseUnit : undefined,
       targetProductIds,
       targetCollectionIds,
       targetCustomerIds,
+      targetCustomerGroups,
       resolvedProductIds: resolveOfferProductIds(targetCollectionIds, targetProductIds, offerType),
       startsAt: startsAt ? new Date(startsAt).toISOString() : null,
       endsAt: endsAt ? new Date(endsAt).toISOString() : null,
-      isActive,
-      isPublished: false,
-      sortOrder: 1,
+      status,
+      isActive: status !== 'paused' && status !== 'ended',
+      isPublished: status === 'published' || status === 'scheduled',
+      sortOrder: Math.max(1, Number(sortOrder) || 1),
       images: images.map((img, i) => ({ ...img, sortOrder: i + 1 })),
     });
   };
@@ -450,6 +623,14 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       effective = Math.max(0.01, Math.round(regularPrice * (1 - previewOffer.discountValue / 100) * 100) / 100);
     } else if (previewOffer.discountType === 'fixed_amount' && previewOffer.discountValue > 0) {
       effective = Math.max(0.01, Math.round((regularPrice - previewOffer.discountValue) * 100) / 100);
+    } else if (
+      previewOffer.discountType === 'buy_x_get_y' &&
+      (previewOffer.buyQty || 0) > 0 &&
+      (previewOffer.getQty || 0) > 0
+    ) {
+      const b = Number(previewOffer.buyQty || 1);
+      const g = Number(previewOffer.getQty || 1);
+      effective = Math.max(0.01, Math.round((regularPrice * (b / (b + g))) * 100) / 100);
     }
     if (effective >= regularPrice) {
       return { hasPromo: false, regularPrice, effectivePrice: regularPrice, discountPercent: 0 };
@@ -466,14 +647,13 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
 
   const handlePublishPreviewOffer = async (offer: MarketingOffer) => {
     if (!offer.id || offer.id === 'preview-draft-offer') {
-      setIsActive(true);
-      setIsPublished(true);
+      setStatus('published');
       setPreviewOffer(null);
       return;
     }
     setBusy(true);
     try {
-      const res = await updateMarketingOfferApi(offer.id, { isActive: true, isPublished: true });
+      const res = await updateMarketingOfferApi(offer.id, { status: 'published', isActive: true, isPublished: true });
       onSnapshotChange(res.snapshot);
       setPreviewOffer(null);
       onFeedback({
@@ -489,15 +669,19 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
 
   const filteredOffers = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return offers;
-    return offers.filter(
-      (o) =>
+    return offers.filter((o) => {
+      const st = resolveOfferStatus(o);
+      if (statusFilter !== 'all' && st !== statusFilter) return false;
+      if (!q) return true;
+      return (
         o.title.toLowerCase().includes(q) ||
+        (o.internalName || '').toLowerCase().includes(q) ||
         (o.description || '').toLowerCase().includes(q) ||
         (o.badgeText || '').toLowerCase().includes(q) ||
         o.offerType.toLowerCase().includes(q)
-    );
-  }, [offers, searchTerm]);
+      );
+    });
+  }, [offers, searchTerm, statusFilter]);
 
   const pickerProducts = useMemo(() => {
     const q = prodPickerSearch.trim().toLowerCase();
@@ -507,7 +691,8 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
           (p) =>
             p.name.toLowerCase().includes(q) ||
             (p.code || '').toLowerCase().includes(q) ||
-            (p.barcode || '').toLowerCase().includes(q)
+            (p.barcode || '').toLowerCase().includes(q) ||
+            (p.brand || '').toLowerCase().includes(q)
         );
     return list.slice(0, 80);
   }, [activeProducts, prodPickerSearch]);
@@ -520,7 +705,8 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
           (c) =>
             c.name.toLowerCase().includes(q) ||
             (c.shopName || '').toLowerCase().includes(q) ||
-            (c.phone || '').toLowerCase().includes(q)
+            (c.phone || '').toLowerCase().includes(q) ||
+            (c.customerGroup || '').toLowerCase().includes(q)
         );
     return list.slice(0, 60);
   }, [activeCustomers, custPickerSearch]);
@@ -532,12 +718,12 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
         <div>
           <h2 className="text-sm font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5">
             <Tag className="w-4 h-4 text-[#C81E1E]" />
-            <span>{t('إدارة العروض التسويقية المتكاملة (9 أنواع)', 'Full Marketing Offers Manager (9 Types)')}</span>
+            <span>{t('نظام إدارة الحملات والعروض التسويقية المتكامل', 'Full Marketing Offers & Campaigns System')}</span>
           </h2>
           <p className="text-[11px] text-slate-500 dark:text-[#97AECE] mt-0.5">
             {t(
-              'أنشئ عروضاً على منتج، مجموعة، قسم، منتجات محددة، فلاش، وصول حديث، أو عروض مصورة متعددة الصور مع تحديد العملاء والمدة الزمنية دون المساس بأسعار المخزون أو الفواتير.',
-              'Create single, group, section, flash, new-arrival, and multi-image offers with optional customer targeting without altering base ERP prices.'
+              'أنشئ عروضاً على منتج، مجموعة، تصنيف، كمية، اشترِ X واحصل على Y، أو حملات موجهة لعملاء/مجموعات محددة مع منع ازدواجية الخصم وحماية قواعد الفواتير.',
+              'Build single-item, collection, category, quantity, Buy-X-Get-Y, or visual campaigns targeted by customer or group with strict double-discount protection.'
             )}
           </p>
         </div>
@@ -561,7 +747,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
         >
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#21375C] pb-2">
             <h3 className="text-sm font-black text-[#011E58] dark:text-[#85B8FF]">
-              {editingId ? t('تعديل العرض الحالي', 'Edit Offer') : t('إنشاء عرض تسويقي جديد', 'Create New Marketing Offer')}
+              {editingId ? t('تعديل العرض / الحملة', 'Edit Campaign / Offer') : t('إنشاء عرض تسويقي جديد', 'Create New Marketing Offer')}
             </h3>
             <button
               type="button"
@@ -575,28 +761,24 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
             </button>
           </div>
 
-          {/* Row 1: Type, Title, Badge */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {/* Row 1: Internal Name, Customer Title, Type, Badge */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('نوع العرض', 'Offer Type')} *
+                {t('اسم العرض (داخلي للإدارة)', 'Internal Offer Name')}
               </label>
-              <select
-                value={offerType}
-                onChange={(e) => setOfferType(e.target.value as MarketingOfferType)}
-                className="w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]"
-              >
-                {OFFER_TYPE_META.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {language === 'en' ? opt.labelEn : opt.labelAr}
-                  </option>
-                ))}
-              </select>
+              <input
+                type="text"
+                value={internalName}
+                onChange={(e) => setInternalName(e.target.value)}
+                placeholder={t('مثال: حملة السناكس شهر أبريل', 'e.g. April Snacks Campaign')}
+                className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]"
+              />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('عنوان العرض', 'Offer Title')} *
+                {t('عنوان العرض للعميل', 'Customer-Facing Title')} *
               </label>
               <input
                 type="text"
@@ -610,7 +792,29 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('الشارة المختصرة على الكارت', 'Card Badge Label')}
+                {t('نوع العرض', 'Offer Type')} *
+              </label>
+              <select
+                value={offerType}
+                onChange={(e) => {
+                  const next = e.target.value as MarketingOfferType;
+                  setOfferType(next);
+                  if (next === 'buy_x_get_y') setDiscountType('buy_x_get_y');
+                  if (next === 'image_banner') setDiscountType('none');
+                }}
+                className="w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]"
+              >
+                {OFFER_TYPE_META.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {language === 'en' ? opt.labelEn : opt.labelAr}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
+                {t('الشارة على البطاقة', 'Card Badge Label')}
               </label>
               <input
                 type="text"
@@ -622,97 +826,189 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
             </div>
           </div>
 
-          {/* Description */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-              {t('الوصف التفصيلي للعرض (يظهر في تفاصيل العرض للعميل)', 'Offer Description')}
-            </label>
-            <textarea
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={t('تفاصيل العرض وشروطه للعملاء...', 'Offer terms and highlights for customers...')}
-              className="w-full p-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs text-slate-900 dark:text-[#F3F7FC]"
-            />
+          {/* Description & Terms */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
+                {t('وصف العرض للعميل', 'Offer Description')}
+              </label>
+              <textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={t('وصف مميزات العرض التي يراها العميل...', 'Highlights customers see on offer page...')}
+                className="w-full p-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs text-slate-900 dark:text-[#F3F7FC]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
+                {t('شروط العرض وضوابط الاستفادة', 'Offer Terms & Conditions')}
+              </label>
+              <textarea
+                rows={2}
+                value={terms}
+                onChange={(e) => setTerms(e.target.value)}
+                placeholder={t('مثال: يسري العرض للطلبات فوق 5 كراتين أو حتى نفاد الكمية...', 'e.g. Minimum order rules, validity terms...')}
+                className="w-full p-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs text-slate-900 dark:text-[#F3F7FC]"
+              />
+            </div>
           </div>
 
-          {/* Discount & Scheduling */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('آلية التسعير / الخصم', 'Discount Mode')}
-              </label>
-              <select
-                value={offerType === 'image_banner' ? 'none' : discountType}
-                disabled={offerType === 'image_banner'}
-                onChange={(e) => setDiscountType(e.target.value as MarketingDiscountType)}
-                className="w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]"
-              >
-                {DISCOUNT_TYPE_META.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {language === 'en' ? opt.labelEn : opt.labelAr}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {offerType !== 'image_banner' && discountType === 'fixed_price' && (
+          {/* Discount Calculation, Min Quantity, Buy X Get Y */}
+          <div className="bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C] space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                  {t('سعر العرض النهائي', 'Final Promo Price')} ({t(currency)})
+                  {t('طريقة حساب الخصم', 'Discount Calculation')}
+                </label>
+                <select
+                  value={offerType === 'image_banner' ? 'none' : discountType}
+                  disabled={offerType === 'image_banner'}
+                  onChange={(e) => setDiscountType(e.target.value as MarketingDiscountType)}
+                  className="w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-bold text-slate-900 dark:text-[#F3F7FC]"
+                >
+                  {DISCOUNT_TYPE_META.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {language === 'en' ? opt.labelEn : opt.labelAr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {offerType !== 'image_banner' && discountType === 'fixed_price' && (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
+                    {t('سعر العرض النهائي', 'Special Promo Price')} ({t(currency)})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={offerPrice}
+                    onChange={(e) => setOfferPrice(e.target.value)}
+                    className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-black awlad-tabular"
+                  />
+                </div>
+              )}
+
+              {offerType !== 'image_banner' && (discountType === 'percent' || discountType === 'fixed_amount') && (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
+                    {discountType === 'percent'
+                      ? t('نسبة الخصم (%)', 'Discount %')
+                      : `${t('مبلغ الخصم الثابت', 'Fixed Discount')} (${t(currency)})`}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max={discountType === 'percent' ? 99 : undefined}
+                    step="any"
+                    value={discountValue}
+                    onChange={(e) => setDiscountValue(e.target.value)}
+                    className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-black awlad-tabular"
+                  />
+                </div>
+              )}
+
+              {offerType !== 'image_banner' && discountType === 'buy_x_get_y' && (
+                <>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
+                      {t('اشترِ كمية (X)', 'Buy Quantity (X)')}
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={buyQty}
+                      onChange={(e) => setBuyQty(e.target.value)}
+                      className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-black awlad-tabular"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
+                      {t('واحصل على إضافي (Y)', 'Get Free Qty (Y)')}
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={getQty}
+                      onChange={(e) => setGetQty(e.target.value)}
+                      className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-black awlad-tabular"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
+                  {t('الحد الأدنى للكمية', 'Min Quantity')}
                 </label>
                 <input
                   type="number"
-                  min="0"
-                  step="any"
-                  value={offerPrice}
-                  onChange={(e) => setOfferPrice(e.target.value)}
-                  className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-black awlad-tabular"
+                  min="1"
+                  step="1"
+                  value={minQuantity}
+                  onChange={(e) => setMinQuantity(e.target.value)}
+                  className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-black awlad-tabular"
                 />
               </div>
-            )}
 
-            {offerType !== 'image_banner' && (discountType === 'percent' || discountType === 'fixed_amount') && (
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                  {discountType === 'percent'
-                    ? t('نسبة الخصم (%)', 'Discount %')
-                    : `${t('قيمة الخصم الثابت', 'Fixed Discount')} (${t(currency)})`}
+                  {t('حالة العرض', 'Offer Status')}
+                </label>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as MarketingOfferStatus)}
+                  className="w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-bold"
+                >
+                  {OFFER_STATUS_META.map((st) => (
+                    <option key={st.value} value={st.value}>
+                      {language === 'en' ? st.labelEn : st.labelAr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Row: Dates + SortOrder */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
+                  {t('تاريخ ووقت بداية العرض', 'Starts At')}
+                </label>
+                <input
+                  type="datetime-local"
+                  value={startsAt}
+                  onChange={(e) => setStartsAt(e.target.value)}
+                  className="w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
+                  {t('تاريخ ووقت انتهاء العرض', 'Ends At')}
+                </label>
+                <input
+                  type="datetime-local"
+                  value={endsAt}
+                  onChange={(e) => setEndsAt(e.target.value)}
+                  className="w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
+                  {t('ترتيب ظهور العرض', 'Display Sort Order')}
                 </label>
                 <input
                   type="number"
-                  min="0"
-                  max={discountType === 'percent' ? 99 : undefined}
-                  step="any"
-                  value={discountValue}
-                  onChange={(e) => setDiscountValue(e.target.value)}
-                  className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-black awlad-tabular"
+                  min="1"
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value)}
+                  className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-xs font-black awlad-tabular"
                 />
               </div>
-            )}
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('تاريخ البداية (اختياري)', 'Starts At (Optional)')}
-              </label>
-              <input
-                type="datetime-local"
-                value={startsAt}
-                onChange={(e) => setStartsAt(e.target.value)}
-                className="w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                {t('تاريخ الانتهاء (اختياري)', 'Ends At (Optional)')}
-              </label>
-              <input
-                type="datetime-local"
-                value={endsAt}
-                onChange={(e) => setEndsAt(e.target.value)}
-                className="w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs"
-              />
             </div>
           </div>
 
@@ -736,30 +1032,46 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
               </div>
               <div className="flex items-center text-[11px] text-slate-600 dark:text-[#A9BCD9] font-bold">
                 {t(
-                  `السعر الأساسي الحالي للكرت/الصنف يبقى ثابتاً في المخزون (${formatLocaleNumber(singleSelectedProduct.sellingPrice)} ${t(currency)}).`,
-                  `Base inventory selling price (${singleSelectedProduct.sellingPrice}) stays untouched.`
+                  `السعر الأساسي في المخزون (${formatLocaleNumber(singleSelectedProduct.sellingPrice)} ${t(currency)}) محفوظ ولا يتعدل بدون موافقة التسعير.`,
+                  `Base inventory selling price (${singleSelectedProduct.sellingPrice}) remains untouched.`
                 )}
               </div>
             </div>
           )}
 
-          {/* Multi-Image Uploader */}
-          <div className="bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C] space-y-2">
+          {/* Drag-and-Drop Multi-Image Uploader */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsImgDragOver(true);
+            }}
+            onDragLeave={() => setIsImgDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsImgDragOver(false);
+              void handleMultiImageUpload(e.dataTransfer.files);
+            }}
+            className={`p-2.5 rounded-lg border-2 border-dashed space-y-2 transition-colors ${
+              isImgDragOver
+                ? 'border-[#003589] bg-blue-50/70 dark:bg-[#132952]'
+                : 'border-slate-300 dark:border-[#21375C] bg-slate-50 dark:bg-[#10203D]'
+            }`}
+          >
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div>
                 <p className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                  {t('صور العرض الترويجي (يدعم رفع صور متعددة من الكمبيوتر)', 'Offer Gallery Images (Multiple Uploads)')}
+                  {t('الصورة الرئيسية والصور الإضافية للعرض (سحب وإفلات أو رفع وقص)', 'Primary & Gallery Offer Photos (Drag & Drop or Upload/Crop)')}
                 </p>
                 <p className="text-[10px] text-slate-500 dark:text-[#97AECE]">
-                  {t('اختر أكثر من صورة مع إمكانية الترتيب وتحديد الصورة الرئيسية للعرض.', 'Select one or multiple images, reorder, or set a primary cover.')}
+                  {t('اضغط النجمة لتعيين الصورة الرئيسية للعرض، أو قص أي صورة بالضغط على زر القص.', 'Click the star for primary cover or crop any photo.')}
                 </p>
               </div>
               <label className="h-8 px-3 rounded-md bg-[#011E58] hover:bg-[#003589] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
-                <span>{t('اختيار صور من الجهاز', 'Upload Images')}</span>
+                <span>{t('رفع صور من الكمبيوتر', 'Upload Images')}</span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                   multiple
                   className="hidden"
                   onChange={(e) => {
@@ -787,7 +1099,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                         className="w-full h-full object-cover"
                       />
                     </div>
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center justify-between gap-0.5">
                       <button
                         type="button"
                         onClick={() => markPrimaryImage(idx)}
@@ -797,6 +1109,20 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                         }`}
                       >
                         <Star className={`w-3.5 h-3.5 ${img.isPrimary ? 'fill-current' : ''}`} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCropModal({
+                            open: true,
+                            editIndex: idx,
+                            sourceUrl: resolveMarketingAssetUrl(img.imageUrl),
+                          })
+                        }
+                        title={t('قص وضبط الصورة', 'Crop')}
+                        className="p-1 rounded text-[#003589] hover:bg-blue-50 cursor-pointer"
+                      >
+                        <Crop className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
@@ -830,10 +1156,9 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
 
           {/* Targets: Collections & Products */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {/* Target Collections */}
             <div className="border border-slate-200 dark:border-[#21375C] rounded-lg p-2.5 space-y-1.5">
               <p className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                {t('المجموعات والأقسام المشمولة بالعرض', 'Target Collections / Sections')} ({formatLocaleNumber(targetCollectionIds.length)})
+                {t('الأقسام والمجموعات المرتبطة بالعرض', 'Linked Collections / Sections')} ({formatLocaleNumber(targetCollectionIds.length)})
               </p>
               <div className="max-h-40 overflow-y-auto space-y-1">
                 {collections.map((c) => {
@@ -857,23 +1182,20 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                   );
                 })}
                 {collections.length === 0 && (
-                  <p className="text-[11px] text-slate-400">{t('لا توجد مجموعات مسجلة بعد.', 'No collections yet.')}</p>
+                  <p className="text-[11px] text-slate-400">{t('لا توجد أقسام مسجلة بعد.', 'No collections yet.')}</p>
                 )}
               </div>
             </div>
 
-            {/* Target Products */}
             <div className="border border-slate-200 dark:border-[#21375C] rounded-lg p-2.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                  {t('الأصناف المختارة في العرض', 'Selected Products')} ({formatLocaleNumber(targetProductIds.length)})
-                </p>
-              </div>
+              <p className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
+                {t('المنتجات الداخلة في العرض', 'Included Products')} ({formatLocaleNumber(targetProductIds.length)})
+              </p>
               <input
                 type="text"
                 value={prodPickerSearch}
                 onChange={(e) => setProdPickerSearch(e.target.value)}
-                placeholder={t('بحث باسم الصنف أو الكود...', 'Search products...')}
+                placeholder={t('بحث باسم الصنف أو الكود أو العلامة...', 'Search products...')}
                 className="w-full h-7 px-2 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-[11px]"
               />
               <div className="max-h-32 overflow-y-auto space-y-1">
@@ -912,86 +1234,161 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
             </div>
           </div>
 
-          {/* Optional Customer Targeting */}
-          <div className="border border-slate-200 dark:border-[#21375C] rounded-lg p-2.5 space-y-1.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <p className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                {t('تخصيص العملاء (اتركه فارغاً ليظهر العرض لجميع العملاء)', 'Target Customers (Leave empty for All Customers)')}
-                {targetCustomerIds.length > 0 ? ` (${formatLocaleNumber(targetCustomerIds.length)})` : ''}
-              </p>
-              {targetCustomerIds.length > 0 && (
+          {/* Target Audience: Specific Customer Groups + Specific Customers */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="border border-slate-200 dark:border-[#21375C] rounded-lg p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5 text-[#003589]" />
+                  <span>
+                    {t('مجموعات العملاء المستهدفة (فارغ = للجميع)', 'Target Customer Groups (Empty = All)')}
+                    {targetCustomerGroups.length > 0 ? ` (${formatLocaleNumber(targetCustomerGroups.length)})` : ''}
+                  </span>
+                </p>
+                {targetCustomerGroups.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTargetCustomerGroups([])}
+                    className="text-[11px] font-bold text-[#003589] cursor-pointer"
+                  >
+                    {t('مسح المجموعات', 'Clear')}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={customGroupInput}
+                  onChange={(e) => setCustomGroupInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomerGroupTag();
+                    }
+                  }}
+                  placeholder={t('أضف اسم مجموعة عملاء (مثل: جملة VIP أو الجيزة)...', 'Add customer group / area...')}
+                  className="flex-1 h-7 px-2 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-[11px]"
+                />
                 <button
                   type="button"
-                  onClick={() => setTargetCustomerIds([])}
-                  className="text-[11px] font-bold text-[#003589] cursor-pointer"
+                  onClick={handleAddCustomerGroupTag}
+                  className="h-7 px-2.5 rounded bg-[#011E58] text-white text-[11px] font-bold cursor-pointer"
                 >
-                  {t('تعميم لجميع العملاء', 'Reset to All Customers')}
+                  {t('إضافة', 'Add')}
                 </button>
-              )}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                {Array.from(new Set([...availableCustomerGroups, ...targetCustomerGroups])).map((grp) => {
+                  const picked = targetCustomerGroups.includes(grp);
+                  return (
+                    <label
+                      key={grp}
+                      className={`px-2 py-0.5 rounded border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                        picked
+                          ? 'bg-[#EEF3FA] dark:bg-[#16366B] border-[#003589] text-[#011E58] dark:text-[#85B8FF]'
+                          : 'bg-slate-50 dark:bg-[#10203D] border-slate-200 dark:border-[#21375C] text-slate-700 dark:text-[#DCE6F5]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={picked}
+                        onChange={(e) =>
+                          setTargetCustomerGroups((prev) =>
+                            e.target.checked ? [...prev, grp] : prev.filter((g) => g !== grp)
+                          )
+                        }
+                      />
+                      <span>{grp}</span>
+                    </label>
+                  );
+                })}
+                {availableCustomerGroups.length === 0 && targetCustomerGroups.length === 0 && (
+                  <p className="text-[11px] text-slate-400">
+                    {t('اكتب اسم المجموعة أعلاه أو حدد المحافظة/المجموعة في ملفات العملاء.', 'Add group above or assign groups in Customer profiles.')}
+                  </p>
+                )}
+              </div>
             </div>
-            <input
-              type="text"
-              value={custPickerSearch}
-              onChange={(e) => setCustPickerSearch(e.target.value)}
-              placeholder={t('بحث باسم العميل أو المحل أو الهاتف...', 'Filter customers...')}
-              className="w-full h-7 px-2 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-[11px]"
-            />
-            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-1">
-              {pickerCustomers.map((c) => {
-                const picked = targetCustomerIds.includes(c.id);
-                return (
-                  <label
-                    key={c.id}
-                    className={`px-2 py-0.5 rounded border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
-                      picked
-                        ? 'bg-[#EEF3FA] dark:bg-[#16366B] border-[#003589] text-[#011E58] dark:text-[#85B8FF]'
-                        : 'bg-slate-50 dark:bg-[#10203D] border-slate-200 dark:border-[#21375C] text-slate-700 dark:text-[#DCE6F5]'
-                    }`}
+
+            <div className="border border-slate-200 dark:border-[#21375C] rounded-lg p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
+                  {t('تخصيص عملاء محددين (فارغ = عام للجميع)', 'Specific Customers (Empty = Public)')}
+                  {targetCustomerIds.length > 0 ? ` (${formatLocaleNumber(targetCustomerIds.length)})` : ''}
+                </p>
+                {targetCustomerIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTargetCustomerIds([])}
+                    className="text-[11px] font-bold text-[#003589] cursor-pointer"
                   >
-                    <input
-                      type="checkbox"
-                      checked={picked}
-                      onChange={(e) =>
-                        setTargetCustomerIds((prev) =>
-                          e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id)
-                        )
-                      }
-                    />
-                    <span>{c.shopName || c.name}</span>
-                  </label>
-                );
-              })}
+                    {t('تعميم للجميع', 'Reset')}
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                value={custPickerSearch}
+                onChange={(e) => setCustPickerSearch(e.target.value)}
+                placeholder={t('بحث باسم العميل أو المحل أو الهاتف...', 'Filter customers...')}
+                className="w-full h-7 px-2 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-[11px]"
+              />
+              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-1">
+                {pickerCustomers.map((c) => {
+                  const picked = targetCustomerIds.includes(c.id);
+                  return (
+                    <label
+                      key={c.id}
+                      className={`px-2 py-0.5 rounded border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                        picked
+                          ? 'bg-[#EEF3FA] dark:bg-[#16366B] border-[#003589] text-[#011E58] dark:text-[#85B8FF]'
+                          : 'bg-slate-50 dark:bg-[#10203D] border-slate-200 dark:border-[#21375C] text-slate-700 dark:text-[#DCE6F5]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={picked}
+                        onChange={(e) =>
+                          setTargetCustomerIds((prev) =>
+                            e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id)
+                          )
+                        }
+                      />
+                      <span>{c.shopName || c.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* Status Toggles + Submit */}
+          {/* Discount Stacking & Rules Toggles + Submit */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-slate-700 dark:text-[#DCE6F5]">
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isActive}
-                  onChange={(e) => setIsActive(e.target.checked)}
-                />
-                <span>{t('العرض مفعل', 'Active')}</span>
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isPublished}
-                  onChange={(e) => setIsPublished(e.target.checked)}
-                />
-                <span>{t('منشور مباشرة في التطبيق', 'Published Immediately')}</span>
-              </label>
               {offerType !== 'image_banner' && discountType !== 'none' && (
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={applyToPricing}
-                    onChange={(e) => setApplyToPricing(e.target.checked)}
-                  />
-                  <span>{t('تطبيق الخصم تلقائياً على الطلبات', 'Apply Promo Discount to Orders')}</span>
-                </label>
+                <>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={applyToPricing}
+                      onChange={(e) => setApplyToPricing(e.target.checked)}
+                    />
+                    <span>{t('تطبيق الخصم تلقائياً على الطلبات', 'Apply Promo Discount to Orders')}</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer" title={t('يمنع افتراضياً دمج أكثر من خصم على نفس الصنف', 'Prevents double-discounting by default')}>
+                    <input
+                      type="checkbox"
+                      checked={allowStacking}
+                      onChange={(e) => setAllowStacking(e.target.checked)}
+                    />
+                    <span className="flex items-center gap-1">
+                      <Layers className="w-3.5 h-3.5 text-[#003589]" />
+                      {t('السماح بدمج الخصم مع عروض أخرى (استثنائي)', 'Allow Stacking (Optional)')}
+                    </span>
+                  </label>
+                </>
               )}
             </div>
 
@@ -1020,42 +1417,56 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                 className="h-8 px-4 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>{editingId ? t('حفظ التعديلات', 'Update Offer') : isPublished ? t('حفظ ونشر العرض', 'Save & Publish Offer') : t('حفظ كمسودة', 'Save Draft')}</span>
+                <span>{editingId ? t('حفظ التعديلات', 'Update Offer') : status === 'published' ? t('حفظ ونشر العرض', 'Save & Publish Offer') : t('حفظ العرض', 'Save Offer')}</span>
               </button>
             </div>
           </div>
         </form>
       )}
 
-      {/* Search Bar & Offers List */}
+      {/* Search Bar & Status Filter & Offers List */}
       <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="relative flex-1 min-w-[220px]">
+          <div className="relative flex-1 min-w-[200px]">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-2.5" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={t('ابحث في العروض الحالية...', 'Search current offers...')}
+              placeholder={t('ابحث باسم العرض أو النوع أو الشارة...', 'Search current offers...')}
               className="w-full h-8 ps-8 pe-2.5 rounded-md border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-xs"
             />
           </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | MarketingOfferStatus)}
+            className="h-8 px-2.5 rounded-md border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-xs font-bold"
+          >
+            <option value="all">{t('كل الحالات', 'All Statuses')}</option>
+            {OFFER_STATUS_META.map((st) => (
+              <option key={st.value} value={st.value}>
+                {language === 'en' ? st.labelEn : st.labelAr}
+              </option>
+            ))}
+          </select>
           <span className="text-xs font-bold text-slate-500 dark:text-[#97AECE] awlad-tabular">
-            {t('إجمالي العروض:', 'Total Offers:')} {formatLocaleNumber(offers.length)}
+            {t('العروض:', 'Offers:')} {formatLocaleNumber(filteredOffers.length)} / {formatLocaleNumber(offers.length)}
           </span>
         </div>
 
         {filteredOffers.length === 0 ? (
           <div className="py-8 text-center text-xs text-slate-400 space-y-2">
             <Sparkles className="w-7 h-7 mx-auto text-slate-300 dark:text-[#4F6B96]" />
-            <p className="font-bold">{t('لا توجد عروض مسجلة بعد.', 'No offers created yet.')}</p>
+            <p className="font-bold">{t('لا توجد عروض مطابقة.', 'No matching offers.')}</p>
           </div>
         ) : (
           <div className="space-y-2">
             {filteredOffers.map((offer, idx) => {
               const typeMeta = OFFER_TYPE_META.find((m) => m.value === offer.offerType);
+              const curStatus = resolveOfferStatus(offer);
+              const statusMeta = OFFER_STATUS_META.find((s) => s.value === curStatus);
               const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
-              const isEnabled = offer.isActive !== false && offer.isPublished !== false;
+              const isEnabled = curStatus === 'published' || curStatus === 'scheduled';
 
               return (
                 <div
@@ -1081,6 +1492,9 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                         <h4 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
                           {offer.title}
                         </h4>
+                        <span className={`text-[10px] font-black px-1.5 py-0.5 rounded ${statusMeta?.badgeClass || 'bg-slate-200 text-slate-700'}`}>
+                          {language === 'en' ? statusMeta?.labelEn : statusMeta?.labelAr}
+                        </span>
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#EEF3FA] dark:bg-[#16366B] text-[#011E58] dark:text-[#85B8FF]">
                           {language === 'en' ? typeMeta?.labelEn || offer.offerType : typeMeta?.labelAr || offer.offerType}
                         </span>
@@ -1092,13 +1506,21 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-[#97AECE] awlad-tabular">
                         {offer.discountType === 'fixed_price' && offer.offerPrice
-                          ? `${t('سعر العرض:', 'Promo Price:')} ${formatLocaleNumber(offer.offerPrice)} ${t(currency)}`
+                          ? `${t('سعر خاص:', 'Promo Price:')} ${formatLocaleNumber(offer.offerPrice)} ${t(currency)}`
                           : offer.discountType === 'percent' && offer.discountValue > 0
                           ? `${t('خصم:', 'Discount:')} ${formatLocaleNumber(offer.discountValue)}%`
                           : offer.discountType === 'fixed_amount' && offer.discountValue > 0
                           ? `${t('خصم:', 'Discount:')} ${formatLocaleNumber(offer.discountValue)} ${t(currency)}`
-                          : t('عرض بصري / ترويجي', 'Showcase Offer')}
-                        {` · ${formatLocaleNumber(offer.images?.length || 0)} ${t('صورة', 'images')}`}
+                          : offer.discountType === 'buy_x_get_y' && offer.buyQty && offer.getQty
+                          ? `${t('اشترِ', 'Buy')} ${formatLocaleNumber(offer.buyQty)} + ${formatLocaleNumber(offer.getQty)} ${t('مجاناً', 'free')}`
+                          : t('بانر/ترويج بدون خصم سعري', 'Showcase Offer')}
+                        {(offer.minQuantity || 1) > 1 ? ` · ${t('حد أدنى:', 'Min:')} ${formatLocaleNumber(offer.minQuantity || 1)}` : ''}
+                        {(offer.targetCustomerGroups?.length || 0) > 0
+                          ? ` · ${formatLocaleNumber(offer.targetCustomerGroups!.length)} ${t('مجموعة عملاء', 'groups')}`
+                          : (offer.targetCustomerIds?.length || 0) > 0
+                          ? ` · ${formatLocaleNumber(offer.targetCustomerIds!.length)} ${t('عميل مخصص', 'customers')}`
+                          : ` · ${t('عام للجميع', 'Public')}`}
+                        {offer.allowStacking === false ? ` · ${t('منع الدمج', 'No double discount')}` : ''}
                         {offer.startsAt || offer.endsAt
                           ? ` · ${offer.startsAt ? formatLocaleDateTime(offer.startsAt) : ''} → ${offer.endsAt ? formatLocaleDateTime(offer.endsAt) : ''}`
                           : ''}
@@ -1127,7 +1549,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => handleToggleOfferActive(offer)}
-                      title={isEnabled ? t('إيقاف العرض', 'Pause') : t('تفعيل العرض', 'Activate')}
+                      title={isEnabled ? t('إيقاف العرض', 'Pause') : t('نشر العرض', 'Publish')}
                       className={`h-7 px-2 rounded border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
                         isEnabled
                           ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
@@ -1135,7 +1557,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                       }`}
                     >
                       {isEnabled ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                      <span>{isEnabled ? t('مفعل', 'Active') : t('موقوف', 'Paused')}</span>
+                      <span>{isEnabled ? t('مفعل', 'Active') : t('إعادة تفعيل', 'Resume')}</span>
                     </button>
                     <button
                       type="button"
@@ -1183,6 +1605,19 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
           </div>
         )}
       </div>
+
+      {/* Interactive Offer Image Cropper */}
+      <ImageUploadCropModal
+        isOpen={cropModal.open}
+        onClose={() => setCropModal((prev) => ({ ...prev, open: false }))}
+        initialImageUrl={cropModal.sourceUrl}
+        defaultAspect="16:9"
+        defaultMaxDimension={1280}
+        title={t('قص وضبط صورة العرض', 'Crop & Compress Offer Photo')}
+        onConfirm={(dataUrl) => {
+          void handleCropConfirmed(dataUrl);
+        }}
+      />
 
       {previewOffer && (
         <MarketingOfferDetailModal

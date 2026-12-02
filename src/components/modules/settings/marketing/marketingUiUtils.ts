@@ -1,6 +1,11 @@
-import { MarketingBannerTargetType, MarketingDiscountType, MarketingOfferType } from '../../../../types';
+import {
+  MarketingBannerTargetType,
+  MarketingDiscountType,
+  MarketingOfferStatus,
+  MarketingOfferType,
+} from '../../../../types';
 import { uploadMarketingMediaApi } from '../../../../services/api';
-import { tr } from '../../../../i18n/translator';
+import { compressImageFileToDataUrl as compressGenericImageFile } from '../../../../utils/image';
 
 export const OFFER_TYPE_META: Array<{
   value: MarketingOfferType;
@@ -11,11 +16,14 @@ export const OFFER_TYPE_META: Array<{
   { value: 'single_product', labelAr: 'عرض على منتج واحد', labelEn: 'Single Product Offer', hintAr: 'سعر عرض أو خصم على صنف ووحدة محددة' },
   { value: 'group', labelAr: 'عرض على مجموعة كاملة', labelEn: 'Full Group Offer', hintAr: 'يطبق على كل أصناف المجموعة المختارة وفروعها' },
   { value: 'section', labelAr: 'عرض على قسم كامل', labelEn: 'Full Section Offer', hintAr: 'يطبق على قسم/فئة فرعية محددة وأصنافها' },
-  { value: 'selected_products', labelAr: 'عرض على منتجات محددة', labelEn: 'Selected Products Offer', hintAr: 'قائمة أصناف مختارة يدوياً' },
+  { value: 'category', labelAr: 'عرض على تصنيف محدد', labelEn: 'Specific Category Offer', hintAr: 'يطبق على تصنيف أو قسم معين من المنتجات' },
+  { value: 'selected_products', labelAr: 'عرض على منتجات مختارة', labelEn: 'Selected Products Offer', hintAr: 'قائمة أصناف مختارة يدوياً' },
+  { value: 'quantity_deal', labelAr: 'عرض كمية (حد أدنى للطلب)', labelEn: 'Quantity Deal', hintAr: 'خصم يُفعّل عند طلب كمية تبدأ من حد أدنى' },
+  { value: 'buy_x_get_y', labelAr: 'اشترِ كمية واحصل على كمية إضافية', labelEn: 'Buy X Get Y Deal', hintAr: 'عرض اشترِ كمية محددة واحصل على وحدات مجانية إضافية' },
   { value: 'time_limited', labelAr: 'عرض لفترة محددة', labelEn: 'Time-Limited Offer', hintAr: 'صالح بين تاريخ بداية ونهاية محددين' },
   { value: 'new_arrivals', labelAr: 'منتجات وصلت حديثاً', labelEn: 'New Arrivals', hintAr: 'إبراز الأصناف المضافة حديثاً للعملاء' },
   { value: 'flash_deal', labelAr: 'عرض فلاش / مؤقت سريع', labelEn: 'Flash Deal', hintAr: 'عرض ترويجي عاجل لفترة محدودة' },
-  { value: 'image_banner', labelAr: 'بانر عرض مصور فقط', labelEn: 'Visual Banner Offer', hintAr: 'عرض بصري بـ صور متعددة دون تعديل سعر' },
+  { value: 'image_banner', labelAr: 'بانر إعلاني ترويجي بدون خصم سعري', labelEn: 'Promotional Banner (No Discount)', hintAr: 'عرض بصري لترويج قسم أو حملة دون تعديل سعر' },
   { value: 'multi_product', labelAr: 'عرض مجمع لعدة منتجات', labelEn: 'Multi-Product Showcase', hintAr: 'تشكيلة منتجات بصورها وأسعارها داخل عرض واحد' },
 ];
 
@@ -24,10 +32,24 @@ export const DISCOUNT_TYPE_META: Array<{
   labelAr: string;
   labelEn: string;
 }> = [
-  { value: 'none', labelAr: 'عرض ترويجي بدون خصم سعري', labelEn: 'Promotional Showcase Only (No Discount)' },
-  { value: 'percent', labelAr: 'نسبة خصم مئوية (%)', labelEn: 'Percentage Discount (%)' },
-  { value: 'fixed_amount', labelAr: 'خصم مبلغ ثابت', labelEn: 'Fixed Amount Off' },
-  { value: 'fixed_price', labelAr: 'تحديد سعر عرض نهائي', labelEn: 'Fixed Promo Price' },
+  { value: 'none', labelAr: 'ترويج بدون خصم سعري', labelEn: 'Promotional Only (No Price Discount)' },
+  { value: 'percent', labelAr: 'خصم بنسبة مئوية (%)', labelEn: 'Percentage Discount (%)' },
+  { value: 'fixed_amount', labelAr: 'خصم بمبلغ ثابت', labelEn: 'Fixed Amount Off' },
+  { value: 'fixed_price', labelAr: 'سعر خاص للصنف', labelEn: 'Special Fixed Promo Price' },
+  { value: 'buy_x_get_y', labelAr: 'اشترِ X واحصل على Y إضافية', labelEn: 'Buy X Get Y Free Units' },
+];
+
+export const OFFER_STATUS_META: Array<{
+  value: MarketingOfferStatus;
+  labelAr: string;
+  labelEn: string;
+  badgeClass: string;
+}> = [
+  { value: 'draft', labelAr: 'مسودة', labelEn: 'Draft', badgeClass: 'bg-slate-200 text-slate-700' },
+  { value: 'scheduled', labelAr: 'مجدول', labelEn: 'Scheduled', badgeClass: 'bg-sky-100 text-sky-800' },
+  { value: 'published', labelAr: 'منشور', labelEn: 'Published', badgeClass: 'bg-emerald-100 text-emerald-800' },
+  { value: 'paused', labelAr: 'متوقف مؤقتاً', labelEn: 'Paused', badgeClass: 'bg-amber-100 text-amber-800' },
+  { value: 'ended', labelAr: 'منتهي', labelEn: 'Ended', badgeClass: 'bg-red-100 text-red-700' },
 ];
 
 export const BANNER_TARGET_OPTIONS: Array<{
@@ -52,45 +74,16 @@ export function toDatetimeLocalValue(iso?: string | null): string {
 }
 
 export async function compressImageFileToDataUrl(file: File, maxDim = 1280): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error(tr('تعذر قراءة ملف الصورة', 'Could not read image file')));
-    reader.onload = () => {
-      const src = String(reader.result || '');
-      if (!src.startsWith('data:image/')) {
-        resolve(src);
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-          const w = Math.max(1, Math.round((img.width || maxDim) * scale));
-          const h = Math.max(1, Math.round((img.height || maxDim) * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(src);
-            return;
-          }
-          ctx.drawImage(img, 0, 0, w, h);
-          const webp = canvas.toDataURL('image/webp', 0.85);
-          if (webp.startsWith('data:image/webp') || webp.startsWith('data:image/png')) {
-            resolve(webp);
-            return;
-          }
-          resolve(canvas.toDataURL('image/jpeg', 0.86));
-        } catch {
-          resolve(src);
-        }
-      };
-      img.onerror = () => resolve(src);
-      img.src = src;
-    };
-    reader.readAsDataURL(file);
-  });
+  return compressGenericImageFile(file, maxDim, 0.85, 'image/webp');
+}
+
+export async function uploadMarketingDataUrl(
+  dataUrl: string,
+  scope: 'collection' | 'offer' | 'banner',
+  entityId?: string
+): Promise<string> {
+  const res = await uploadMarketingMediaApi({ dataUrl, scope, entityId });
+  return res.imageUrl;
 }
 
 export async function uploadCompressedMarketingFile(

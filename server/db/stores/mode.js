@@ -594,6 +594,7 @@ export function mapPgCustomerRow(r) {
     currentBalance: Number(r.current_balance || 0),
     creditLimit: r.credit_limit !== null && r.credit_limit !== undefined ? Number(r.credit_limit) : undefined,
     allowCredit: r.allow_credit !== false,
+    customerGroup: r.customer_group || undefined,
     priceHistory: r.price_history || {},
     notes: r.notes || '',
     status: r.status || 'active',
@@ -628,6 +629,17 @@ export function mapPgProductRow(r, units = []) {
     color: r.color || undefined,
     class1: r.class1 || undefined,
     class2: r.class2 || undefined,
+    brand: r.brand || undefined,
+    shortDescription: r.short_description || undefined,
+    wholesaleTiers: Array.isArray(r.wholesale_tiers)
+      ? r.wholesale_tiers.map((t, idx) => ({
+          id: String(t?.id || `${r.id}-WT-${idx + 1}`),
+          name: String(t?.name || ''),
+          minQty: Number(t?.minQty || 1),
+          unitName: t?.unitName ? String(t.unitName) : undefined,
+          price: Number(t?.price || 0),
+        }))
+      : [],
     purchasePrice: Number(r.purchase_price || 0),
     sellingPrice: Number(r.selling_price || 0),
     minStockLevel: Number(r.min_stock_level || 0),

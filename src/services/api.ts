@@ -1342,9 +1342,11 @@ export async function createMarketingCollectionApi(payload: {
   collection: import('../types').MarketingCollection;
   snapshot: import('../types').MarketingAdminSnapshot;
 }> {
+  const idempotencyKey = `mkt-col-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   return apiRequest('/api/marketing/collections', {
     method: 'POST',
     body: payload,
+    idempotencyKey,
   });
 }
 
@@ -1412,9 +1414,11 @@ export async function createMarketingOfferApi(
   offer: import('../types').MarketingOffer;
   snapshot: import('../types').MarketingAdminSnapshot;
 }> {
+  const idempotencyKey = `mkt-off-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   return apiRequest('/api/marketing/offers', {
     method: 'POST',
     body: payload,
+    idempotencyKey,
   });
 }
 
@@ -1456,9 +1460,11 @@ export async function createMarketingBannerApi(
   banner: import('../types').MarketingBanner;
   snapshot: import('../types').MarketingAdminSnapshot;
 }> {
+  const idempotencyKey = `mkt-bnr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   return apiRequest('/api/marketing/banners', {
     method: 'POST',
     body: payload,
+    idempotencyKey,
   });
 }
 

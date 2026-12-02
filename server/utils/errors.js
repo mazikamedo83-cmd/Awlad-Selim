@@ -62,6 +62,10 @@ export function sanitizeProductForCustomer(product, allowPriceView = true) {
     name: product.name,
     category: product.category,
     categoryId: product.categoryId,
+    groupId: product.groupId,
+    groupName: product.groupName || '',
+    brand: product.brand || undefined,
+    shortDescription: product.shortDescription || undefined,
     baseUnit: product.baseUnit,
     units: Array.isArray(product.units)
       ? product.units.map((u) => ({
@@ -70,6 +74,15 @@ export function sanitizeProductForCustomer(product, allowPriceView = true) {
           conversionFactor: Number(u.conversionFactor || 1),
           sellingPrice: allowPriceView ? Number(u.sellingPrice || 0) : 0,
           barcode: u.barcode || '',
+        }))
+      : [],
+    wholesaleTiers: allowPriceView && Array.isArray(product.wholesaleTiers)
+      ? product.wholesaleTiers.map((t, idx) => ({
+          id: String(t?.id || `${product.id}-WT-${idx + 1}`),
+          name: String(t?.name || ''),
+          minQty: Number(t?.minQty || 1),
+          unitName: t?.unitName ? String(t.unitName) : undefined,
+          price: Number(t?.price || 0),
         }))
       : [],
     size: product.size,

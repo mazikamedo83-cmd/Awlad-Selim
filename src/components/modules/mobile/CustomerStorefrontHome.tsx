@@ -14,6 +14,9 @@ import {
   LayoutGrid,
   Check,
   X,
+  Search,
+  Barcode,
+  Flame,
 } from 'lucide-react';
 import {
   Product,
@@ -58,6 +61,9 @@ interface CustomerStorefrontHomeProps {
   favoriteIds: string[];
   cartItems: CustomerCartItem[];
   selectedUnitsByProd: Record<string, string>;
+  searchQuery?: string;
+  onSearchChange?: (query: string) => void;
+  onOpenBarcodeScanner?: () => void;
   onSelectUnit: (productId: string, unitName: string) => void;
   onAddToCart: (product: Product, unitName?: string, qty?: number, originRect?: DOMRect | null) => void;
   onUpdateCartItemQty: (productId: string, unitName: string, delta: number) => void;
@@ -98,6 +104,9 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   favoriteIds,
   cartItems,
   selectedUnitsByProd,
+  searchQuery,
+  onSearchChange,
+  onOpenBarcodeScanner,
   onSelectUnit,
   onAddToCart,
   onUpdateCartItemQty,
@@ -111,6 +120,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   const { t, isRtl } = usePreferences();
   const NavChevron = isRtl ? ChevronLeft : ChevronRight;
   const [activeBannerIdx, setActiveBannerIdx] = useState(0);
+  const [localSearchQuery, setLocalSearchQuery] = useState('');
   const [quickProduct, setQuickProduct] = useState<Product | null>(null);
   const [quickQty, setQuickQty] = useState(1);
   const [localPreviewOffer, setLocalPreviewOffer] = useState<MarketingOffer | null>(null);
@@ -120,6 +130,12 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   const [cachedMarketingMedia, setCachedMarketingMedia] = useState<Record<string, string>>({});
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
   const [failedBannerIds, setFailedBannerIds] = useState<Record<string, boolean>>({});
+
+  const effectiveSearchQuery = searchQuery !== undefined ? searchQuery : localSearchQuery;
+  const setEffectiveSearchQuery = (q: string) => {
+    if (onSearchChange) onSearchChange(q);
+    else setLocalSearchQuery(q);
+  };
 
   const resolvePromo = (prod: Product, unitName?: string): ResolvedProductPromo => {
     if (resolveOfferForProduct) return resolveOfferForProduct(prod, unitName);
@@ -246,17 +262,31 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   const activeShortcuts = useMemo(
     () =>
       (storefront.shortcuts || [])
-        .filter((s) => s.isActive !== false && s.label)
+        .filter((s) => {
+          if (s.isActive === false || !s.label) return false;
+          if (!allowPriceView && (s.targetId === 'statement' || s.iconKey === 'wallet')) return false;
+          return true;
+        })
         .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
-    [storefront.shortcuts]
+    [storefront.shortcuts, allowPriceView]
   );
 
   const activeMarketingOffers = useMemo(
     () =>
       (marketingCatalog?.offers || [])
-        .filter((o) => o.isActive !== false && o.isPublished !== false)
+        .filter((o) => o.isActive !== false && o.isPublished !== false && o.status !== 'paused' && o.status !== 'ended')
         .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
     [marketingCatalog?.offers]
+  );
+
+  const customerTargetedOffers = useMemo(
+    () =>
+      activeMarketingOffers.filter(
+        (o) =>
+          (o.targetCustomerIds && o.targetCustomerIds.length > 0) ||
+          (o.targetCustomerGroups && o.targetCustomerGroups.length > 0)
+      ),
+    [activeMarketingOffers]
   );
 
   const rootMarketingCollections = useMemo(
@@ -297,6 +327,16 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     return withDate.slice(0, 8);
   }, [visibleProducts]);
 
+  const mostRequestedProducts = useMemo(() => {
+    const rankedIds = marketingCatalog?.mostRequestedProductIds || [];
+    if (rankedIds.length > 0) {
+      const prodMap = new Map(visibleProducts.map((p) => [p.id, p]));
+      const ranked = rankedIds.map((id) => prodMap.get(id)).filter(Boolean) as Product[];
+      if (ranked.length > 0) return ranked.slice(0, 10);
+    }
+    return [];
+  }, [marketingCatalog?.mostRequestedProductIds, visibleProducts]);
+
   const featuredProducts = useMemo(() => {
     const idOrder = storefront.featuredProductIds || [];
     if (idOrder.length > 0) {
@@ -306,6 +346,24 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     }
     return visibleProducts.slice(0, 12);
   }, [visibleProducts, storefront.featuredProductIds]);
+
+  const homeSearchResults = useMemo(() => {
+    const q = effectiveSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return visibleProducts.filter((p) => {
+      const unitBarcodes = (p.units || []).map((u) => u.barcode || '').join(' ').toLowerCase();
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.code.toLowerCase().includes(q) ||
+        (p.barcode && p.barcode.toLowerCase().includes(q)) ||
+        (p.brand && p.brand.toLowerCase().includes(q)) ||
+        (p.shortDescription && p.shortDescription.toLowerCase().includes(q)) ||
+        (p.category && p.category.toLowerCase().includes(q)) ||
+        (p.groupName && p.groupName.toLowerCase().includes(q)) ||
+        unitBarcodes.includes(q)
+      );
+    });
+  }, [effectiveSearchQuery, visibleProducts]);
 
   const imageCategoryTiles = useMemo(() => {
     const overrideMap = new Map(
@@ -442,10 +500,14 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
         key={`${prod.id}-${activeUnit}`}
         className="relative bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-1.5 flex flex-col justify-between gap-1 transition-colors"
       >
-        {/* Promo rectangular corner ribbon (zero pill) */}
+        {/* Promo rectangular corner ribbon + discount percentage */}
         {promo.hasPromo && (
-          <div className="absolute top-1.5 start-1.5 z-10 bg-[#C81E1E] text-white text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs">
-            {promo.badgeText ? t(promo.badgeText) : t('عرض عشانك', 'Offer')}
+          <div className="absolute top-1.5 start-1.5 z-10 bg-[#C81E1E] text-white text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs awlad-tabular">
+            {promo.discountPercent && promo.discountPercent > 0
+              ? `-${Math.round(promo.discountPercent)}%`
+              : promo.badgeText
+              ? t(promo.badgeText)
+              : t('عرض', 'Offer')}
           </div>
         )}
 
@@ -463,14 +525,14 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
           <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`} />
         </button>
 
-        {/* Product Image / Fallback */}
+        {/* Product Image (fixed aspect, uncropped object-contain) */}
         <button
           type="button"
           onClick={() => {
             setQuickQty(1);
             setQuickProduct(prod);
           }}
-          className="w-full aspect-square max-h-28 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden cursor-pointer"
+          className="w-full aspect-square rounded-lg bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-1 cursor-pointer"
         >
           {(() => {
             const imgSrc = !failedImageIds[prod.id] ? resolveProductMediaUrl(prod, cachedProductMedia) : '';
@@ -478,7 +540,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
               <img
                 src={imgSrc}
                 alt={prod.name}
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain"
                 loading="lazy"
                 onError={() => setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))}
               />
@@ -491,6 +553,11 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
         {/* Product Meta */}
         <div className="space-y-1 flex-1 flex flex-col justify-between">
           <div>
+            {(prod.brand || prod.category) && (
+              <p className="text-[10px] font-bold text-slate-400 dark:text-[#849BBF] truncate">
+                {[prod.brand, prod.category].filter(Boolean).join(' · ')}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -529,14 +596,21 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
           </div>
 
           {allowPriceView ? (
-            <div className="pt-0.5 flex items-baseline flex-wrap gap-1 awlad-tabular">
-              <strong className="text-xs sm:text-sm font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF]">
-                {formatLocaleNumber(promo.effectivePrice)} {t(currency)}
-              </strong>
-              {promo.hasPromo && (
-                <span className="text-[10px] font-bold text-slate-400 line-through">
-                  {formatLocaleNumber(promo.regularPrice)}
-                </span>
+            <div className="pt-0.5 space-y-0.5 awlad-tabular">
+              <div className="flex items-baseline flex-wrap gap-1">
+                <strong className="text-xs sm:text-sm font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF]">
+                  {formatLocaleNumber(promo.effectivePrice)} {t(currency)}
+                </strong>
+                {promo.hasPromo && (
+                  <span className="text-[10px] font-bold text-slate-400 line-through">
+                    {formatLocaleNumber(promo.regularPrice)}
+                  </span>
+                )}
+              </div>
+              {promo.hasPromo && promo.badgeText && (
+                <p className="text-[10px] font-bold text-[#C81E1E] dark:text-red-300 truncate">
+                  {t(promo.badgeText)}
+                </p>
               )}
             </div>
           ) : (
@@ -585,254 +659,315 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   };
 
   const orderedSections = useMemo(() => {
+    const defaults = [
+      { key: 'banners', title: t('البانرات الإعلانية', 'Promotional Banners'), isVisible: true, sortOrder: 1 },
+      { key: 'shortcuts', title: t('اختصاراتك', 'Your Shortcuts'), isVisible: true, sortOrder: 2 },
+      { key: 'customer_offers', title: t('عروض مخصصة للعميل', 'Offers For You'), isVisible: true, sortOrder: 3 },
+      { key: 'categories', title: t('الأقسام الرئيسية', 'Main Categories'), isVisible: true, sortOrder: 4 },
+      { key: 'new_arrivals', title: t('المنتجات الجديدة', 'New Arrivals'), isVisible: true, sortOrder: 5 },
+      { key: 'most_requested', title: t('المنتجات الأكثر طلبًا', 'Most Requested'), isVisible: true, sortOrder: 6 },
+      { key: 'offers', title: t('العروض والخصومات', 'Offers & Discounts'), isVisible: true, sortOrder: 7 },
+      { key: 'featured', title: t('أقسام المنتجات الأخرى', 'Other Products'), isVisible: true, sortOrder: 8 },
+    ];
     const base =
       Array.isArray(storefront.sections) && storefront.sections.length > 0
         ? [...storefront.sections]
-        : [
-            { key: 'banners', title: t('البانرات الإعلانية', 'Promotional Banners'), isVisible: true, sortOrder: 1 },
-            { key: 'shortcuts', title: t('اختصاراتك', 'Your Shortcuts'), isVisible: true, sortOrder: 2 },
-            { key: 'offers', title: t('عروض مخصصة عشانك', 'Offers For You'), isVisible: true, sortOrder: 3 },
-            { key: 'categories', title: t('الأقسام المصورة', 'Categories'), isVisible: true, sortOrder: 4 },
-            { key: 'new_arrivals', title: t('المنتجات الجديدة', 'New Arrivals'), isVisible: true, sortOrder: 5 },
-            { key: 'featured', title: t('أصناف مقترحة لك', 'Featured Products'), isVisible: true, sortOrder: 6 },
-          ];
-    if (!base.some((s) => s.key === 'new_arrivals')) {
-      const feat = base.find((s) => s.key === 'featured');
-      const orderVal = feat ? (feat.sortOrder || 6) - 0.5 : base.length + 1;
-      base.push({
-        key: 'new_arrivals',
-        title: storefront.newArrivalsSectionTitle || t('المنتجات الجديدة', 'New Arrivals'),
-        isVisible: true,
-        sortOrder: orderVal,
-      });
-    }
+        : [...defaults];
+
+    const ensureSection = (key: string, title: string, fallbackOrder: number) => {
+      if (!base.some((s) => s.key === key)) {
+        base.push({ key, title, isVisible: true, sortOrder: fallbackOrder });
+      }
+    };
+    ensureSection('customer_offers', t('عروض مخصصة للعميل', 'Offers For You'), 2.5);
+    ensureSection('new_arrivals', storefront.newArrivalsSectionTitle || t('المنتجات الجديدة', 'New Arrivals'), 4.4);
+    ensureSection('most_requested', t('المنتجات الأكثر طلبًا', 'Most Requested'), 4.6);
+
     return base.filter((s) => s.isVisible !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
   }, [storefront.sections, storefront.newArrivalsSectionTitle, t]);
 
+  const bannerSection = orderedSections.find((s) => s.key === 'banners');
+  const postSearchSections = orderedSections.filter((s) => s.key !== 'banners');
+  const showSearchBar = Boolean(onSearchChange || searchQuery !== undefined);
+
+  const renderSearchBar = () => (
+    <div className="flex items-center gap-1.5 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] rounded-lg p-1 shadow-2xs">
+      <div className="relative flex-1">
+        <Search className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={effectiveSearchQuery}
+          onChange={(e) => setEffectiveSearchQuery(e.target.value)}
+          placeholder={t('ابحث عن صنف، علامة تجارية أو باركود...', 'Search product, brand, or barcode...')}
+          className="w-full h-8 ps-8 pe-7 rounded-md bg-slate-50 dark:bg-[#10203D] border border-transparent dark:border-[#2A436E] text-xs font-bold text-slate-900 dark:text-[#EEF4FC] outline-none focus:ring-2 focus:ring-[#003589]/30 dark:focus:ring-[#3B82F6]/30"
+        />
+        {effectiveSearchQuery && (
+          <button
+            type="button"
+            onClick={() => setEffectiveSearchQuery('')}
+            className="absolute end-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-[#DCE6F5] cursor-pointer"
+            aria-label={t('مسح البحث', 'Clear search')}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+      {onOpenBarcodeScanner && (
+        <button
+          type="button"
+          onClick={onOpenBarcodeScanner}
+          className="h-8 min-w-[34px] px-2 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#003589] dark:text-[#85B8FF] flex items-center justify-center cursor-pointer shrink-0"
+          title={t('بحث بالباركود', 'Search by barcode')}
+          aria-label={t('بحث بالباركود', 'Search by barcode')}
+        >
+          <Barcode className="w-4 h-4" />
+        </button>
+      )}
+    </div>
+  );
+
   return (
-    <div className="space-y-2">
-      {orderedSections.map((sec) => {
-        if (sec.key === 'banners') {
-          if (activeBanners.length === 0) return null;
-
-          return (
-            <section key="banners" aria-label={sec.title} className="space-y-1.5">
-              <div
-                dir="ltr"
-                onTouchStart={(e) => {
-                  touchStartXRef.current = e.touches[0]?.clientX ?? null;
-                }}
-                onTouchEnd={(e) => {
-                  if (touchStartXRef.current === null || activeBanners.length <= 1) return;
-                  const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
-                  const diff = endX - touchStartXRef.current;
-                  touchStartXRef.current = null;
-                  if (Math.abs(diff) > 35) {
-                    setBannerTick((n) => n + 1);
-                    setActiveBannerIdx((prev) =>
-                      diff < 0
-                        ? (prev + 1) % activeBanners.length
-                        : (prev - 1 + activeBanners.length) % activeBanners.length
-                    );
-                  }
-                }}
-                className="relative w-full aspect-[16/7] sm:aspect-[16/5] rounded-lg overflow-hidden border border-slate-200 dark:border-[#21375C] bg-[var(--awlad-navy-900)]"
-              >
-                <div
-                  className="flex w-full h-full transition-transform duration-500 ease-out"
-                  style={{ transform: `translateX(-${activeBannerIdx * 100}%)` }}
-                >
-                  {activeBanners.map((bnr) => {
-                    const bnrImg =
-                      bnr.imageUrl && !failedBannerIds[bnr.id]
-                        ? resolveMarketingAssetUrl(bnr.imageUrl, cachedMarketingMedia)
-                        : '';
-                    return (
-                      <div
-                        key={bnr.id}
-                        dir={isRtl ? 'rtl' : 'ltr'}
-                        onClick={() =>
-                          handleNavigationTarget(bnr.targetType, bnr.targetId, bnr.offerId)
+    <div className="space-y-2.5">
+      {/* 1. Main Animated Banner */}
+      {bannerSection && activeBanners.length > 0 && (
+        <section key="banners" aria-label={bannerSection.title} className="space-y-1.5">
+          <div
+            dir="ltr"
+            onTouchStart={(e) => {
+              touchStartXRef.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(e) => {
+              if (touchStartXRef.current === null || activeBanners.length <= 1) return;
+              const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+              const diff = endX - touchStartXRef.current;
+              touchStartXRef.current = null;
+              if (Math.abs(diff) > 35) {
+                setBannerTick((n) => n + 1);
+                setActiveBannerIdx((prev) =>
+                  diff < 0
+                    ? (prev + 1) % activeBanners.length
+                    : (prev - 1 + activeBanners.length) % activeBanners.length
+                );
+              }
+            }}
+            className="relative w-full aspect-[16/9] sm:aspect-[16/6] rounded-lg overflow-hidden border border-slate-200 dark:border-[#21375C] bg-[#06183A]"
+          >
+            <div
+              className="flex w-full h-full transition-transform duration-500 ease-out"
+              style={{ transform: `translateX(-${activeBannerIdx * 100}%)` }}
+            >
+              {activeBanners.map((bnr) => {
+                const bnrImg =
+                  bnr.imageUrl && !failedBannerIds[bnr.id]
+                    ? resolveMarketingAssetUrl(bnr.imageUrl, cachedMarketingMedia)
+                    : '';
+                return (
+                  <div
+                    key={bnr.id}
+                    dir={isRtl ? 'rtl' : 'ltr'}
+                    onClick={() =>
+                      handleNavigationTarget(bnr.targetType, bnr.targetId, bnr.offerId)
+                    }
+                    className="relative w-full h-full shrink-0 cursor-pointer flex items-center justify-center bg-[#06183A]"
+                  >
+                    {bnrImg ? (
+                      <img
+                        src={bnrImg}
+                        alt={bnr.title}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedBannerIds((prev) => ({ ...prev, [bnr.id]: true }))
                         }
-                        className="relative w-full h-full shrink-0 cursor-pointer"
-                      >
-                        {bnrImg ? (
-                          <img
-                            src={bnrImg}
-                            alt={bnr.title}
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setFailedBannerIds((prev) => ({ ...prev, [bnr.id]: true }))
-                            }
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex flex-col justify-center px-4 awlad-brand-gradient text-white">
-                            <h2 className="text-base sm:text-lg font-black">{bnr.title}</h2>
-                            {bnr.subtitle && (
-                              <p className="text-[11px] text-blue-100 mt-0.5">{bnr.subtitle}</p>
-                            )}
-                          </div>
-                        )}
-
-                        {bnrImg && (bnr.title || bnr.subtitle) && (
-                          <div className="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white">
-                            {bnr.title && <p className="text-xs sm:text-sm font-black">{bnr.title}</p>}
-                            {bnr.subtitle && (
-                              <p className="text-[10px] text-white/90 line-clamp-1">{bnr.subtitle}</p>
-                            )}
-                          </div>
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col justify-center px-4 awlad-brand-gradient text-white">
+                        <h2 className="text-base sm:text-lg font-black">{bnr.title}</h2>
+                        {bnr.subtitle && (
+                          <p className="text-[11px] text-blue-100 mt-0.5">{bnr.subtitle}</p>
                         )}
                       </div>
+                    )}
+
+                    {bnrImg && (bnr.title || bnr.subtitle) && (
+                      <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white">
+                        {bnr.title && <p className="text-xs sm:text-sm font-black line-clamp-1">{bnr.title}</p>}
+                        {bnr.subtitle && (
+                          <p className="text-[10px] text-white/90 line-clamp-1">{bnr.subtitle}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {activeBanners.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setBannerTick((n) => n + 1);
+                    setActiveBannerIdx((prev) => (prev - 1 + activeBanners.length) % activeBanners.length);
+                  }}
+                  aria-label={t('البانر السابق', 'Previous banner')}
+                  className="absolute left-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setBannerTick((n) => n + 1);
+                    setActiveBannerIdx((prev) => (prev + 1) % activeBanners.length);
+                  }}
+                  aria-label={t('البانر التالي', 'Next banner')}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {activeBanners.length > 1 && (
+            <div className="flex items-center justify-center gap-1.5">
+              {activeBanners.map((b, idx) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => {
+                    setBannerTick((n) => n + 1);
+                    setActiveBannerIdx(idx);
+                  }}
+                  aria-label={`${t('بانر', 'Banner')} ${idx + 1}`}
+                  className={`h-1.5 rounded transition-all cursor-pointer ${
+                    idx === activeBannerIdx
+                      ? 'w-5 bg-[var(--awlad-royal-700)] dark:bg-[#60A5FA]'
+                      : 'w-2 bg-slate-300 dark:bg-[#2A436E]'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 2. Search Bar (directly beneath Main Banner) */}
+      {showSearchBar && renderSearchBar()}
+
+      {/* Search Results when query active */}
+      {effectiveSearchQuery.trim().length > 0 ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-0.5 text-xs">
+            <h2 className="font-black text-slate-900 dark:text-[#F3F7FC]">
+              {t('نتائج البحث', 'Search Results')} ({formatLocaleNumber(homeSearchResults.length)})
+            </h2>
+            <button
+              type="button"
+              onClick={() => setEffectiveSearchQuery('')}
+              className="font-bold text-[#003589] dark:text-[#85B8FF] cursor-pointer"
+            >
+              {t('إلغاء البحث', 'Clear Search')}
+            </button>
+          </div>
+          {homeSearchResults.length === 0 ? (
+            <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
+              {t(`لا توجد أصناف مطابقة لبحثك "${effectiveSearchQuery}".`, `No products match "${effectiveSearchQuery}".`)}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+              {homeSearchResults.map((p) => renderProductCard(p))}
+            </div>
+          )}
+        </div>
+      ) : (
+        postSearchSections.map((sec) => {
+          if (sec.key === 'shortcuts') {
+            if (activeShortcuts.length === 0) return null;
+            return (
+              <section key="shortcuts" aria-label={t('اختصاراتك', 'Your Shortcuts')} className="space-y-1.5">
+                <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] px-0.5">
+                  {sec.title ? t(sec.title) : t('اختصاراتك', 'Your Shortcuts')}
+                </h2>
+                <div className="flex items-stretch gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {activeShortcuts.map((sc: StorefrontShortcut) => {
+                    const Icon = getShortcutIcon(sc.iconKey);
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        onClick={() => handleNavigationTarget(sc.targetType, sc.targetId)}
+                        className="min-w-[72px] flex-1 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] rounded-lg p-1.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer transition-colors"
+                      >
+                        <div className="w-7 h-7 rounded-md bg-[#EEF3FA] dark:bg-[#172E56] text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center justify-center">
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <span className="text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] whitespace-nowrap">
+                          {t(sc.label)}
+                        </span>
+                      </button>
                     );
                   })}
                 </div>
+              </section>
+            );
+          }
 
-                {activeBanners.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setBannerTick((n) => n + 1);
-                        setActiveBannerIdx((prev) => (prev - 1 + activeBanners.length) % activeBanners.length);
-                      }}
-                      aria-label={t('البانر السابق', 'Previous banner')}
-                      className="absolute left-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setBannerTick((n) => n + 1);
-                        setActiveBannerIdx((prev) => (prev + 1) % activeBanners.length);
-                      }}
-                      aria-label={t('البانر التالي', 'Next banner')}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
-                    >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
-              </div>
-
-              {activeBanners.length > 1 && (
-                <div className="flex items-center justify-center gap-1.5">
-                  {activeBanners.map((b, idx) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => {
-                        setBannerTick((n) => n + 1);
-                        setActiveBannerIdx(idx);
-                      }}
-                      aria-label={`${t('بانر', 'Banner')} ${idx + 1}`}
-                      className={`h-1.5 rounded transition-all cursor-pointer ${
-                        idx === activeBannerIdx
-                          ? 'w-5 bg-[var(--awlad-royal-700)] dark:bg-[#60A5FA]'
-                          : 'w-2 bg-slate-300 dark:bg-[#2A436E]'
-                      }`}
-                    />
-                  ))}
+          if (sec.key === 'customer_offers') {
+            if (customerTargetedOffers.length === 0) return null;
+            return (
+              <section key="customer_offers" aria-label={t('عروض مخصصة للعميل', 'Customer Offers')} className="space-y-1.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    <span>{t('عروض مخصصة لك', 'Offers Tailored For You')}</span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('offers')}
+                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <span>{t('عرض الكل', 'View all')}</span>
+                    <NavChevron className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-              )}
-            </section>
-          );
-        }
-
-        if (sec.key === 'shortcuts') {
-          if (activeShortcuts.length === 0) return null;
-          return (
-            <section key="shortcuts" aria-label={t('اختصاراتك', 'Your Shortcuts')} className="space-y-1.5">
-              <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] px-0.5">
-                {sec.title ? t(sec.title) : t('اختصاراتك', 'Your Shortcuts')}
-              </h2>
-              <div className="flex items-stretch gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                {activeShortcuts.map((sc: StorefrontShortcut) => {
-                  const Icon = getShortcutIcon(sc.iconKey);
-                  return (
-                    <button
-                      key={sc.id}
-                      type="button"
-                      onClick={() => handleNavigationTarget(sc.targetType, sc.targetId)}
-                      className="min-w-[72px] flex-1 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] rounded-lg p-1.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer transition-colors"
-                    >
-                      <div className="w-7 h-7 rounded-md bg-[#EEF3FA] dark:bg-[#172E56] text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center justify-center">
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <span className="text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] whitespace-nowrap">
-                        {t(sc.label)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        }
-
-        if (sec.key === 'offers') {
-          if (activeMarketingOffers.length === 0 && offerProductPairs.length === 0) return null;
-          return (
-            <section key="offers" aria-label={t('عروض عشانك', 'Offers For You')} className="space-y-1.5">
-              <div className="flex items-center justify-between px-0.5">
-                <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                  {storefront.offersSectionTitle ? t(storefront.offersSectionTitle) : sec.title ? t(sec.title) : t('عروض مخصصة عشانك', 'Offers For You')}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('offers')}
-                  className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
-                >
-                  <span>{t('عرض الكل', 'View all')}</span>
-                  <NavChevron className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {activeMarketingOffers.length > 0 && (
                 <div className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-1">
-                  {activeMarketingOffers.slice(0, 8).map((offer) => {
+                  {customerTargetedOffers.map((offer) => {
                     const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
                     const coverSrc = cover?.imageUrl
                       ? resolveMarketingAssetUrl(cover.imageUrl, cachedMarketingMedia)
                       : '';
                     return (
                       <button
-                        key={offer.id}
+                        key={`cust-offer-${offer.id}`}
                         type="button"
                         onClick={() => handleOpenOffer(offer)}
-                        className="min-w-[205px] max-w-[225px] shrink-0 bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-hidden text-start flex flex-col cursor-pointer hover:border-[#003589] transition-colors"
+                        className="min-w-[215px] max-w-[240px] shrink-0 bg-gradient-to-br from-[#EEF3FA] to-white dark:from-[#132544] dark:to-[#0E1C36] rounded-lg border border-[#003589]/30 dark:border-[#3B82F6]/40 overflow-hidden text-start flex flex-col cursor-pointer"
                       >
-                        <div className="relative w-full aspect-[16/9] bg-[#EEF3FA] dark:bg-[#132544] overflow-hidden flex items-center justify-center">
+                        <div className="relative w-full aspect-[16/9] bg-[#06183A] overflow-hidden flex items-center justify-center">
                           {coverSrc ? (
                             <img
                               src={coverSrc}
                               alt={offer.title}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-contain"
                             />
                           ) : (
-                            <Tag className="w-6 h-6 text-[#003589] dark:text-[#85B8FF]" />
+                            <Tag className="w-6 h-6 text-amber-300" />
                           )}
-                          {offer.badgeText && (
-                            <span className="absolute top-1.5 start-1.5 bg-[#C81E1E] text-white text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs">
-                              {offer.badgeText}
-                            </span>
-                          )}
-                          {offer.images && offer.images.length > 1 && (
-                            <span className="absolute bottom-1.5 end-1.5 bg-black/65 text-white text-[10px] font-black px-1.5 py-0.5 rounded awlad-tabular">
-                              {formatLocaleNumber(offer.images.length)} {t('صور', 'imgs')}
-                            </span>
-                          )}
+                          <span className="absolute top-1.5 start-1.5 bg-amber-500 text-slate-950 text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs">
+                            {offer.badgeText || t('حصري لك', 'Exclusive')}
+                          </span>
                         </div>
                         <div className="p-2 space-y-0.5 flex-1">
                           <h3 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-1">
                             {offer.title}
                           </h3>
                           {offer.description && (
-                            <p className="text-[10px] text-slate-500 dark:text-[#97AECE] line-clamp-1">
+                            <p className="text-[10px] text-slate-600 dark:text-[#A9BCD9] line-clamp-1">
                               {offer.description}
                             </p>
                           )}
@@ -841,168 +976,261 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                     );
                   })}
                 </div>
-              )}
+              </section>
+            );
+          }
 
-              {offerProductPairs.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
-                  {offerProductPairs.slice(0, 6).map(({ product, unitName }) => renderProductCard(product, unitName))}
+          if (sec.key === 'categories') {
+            if (rootMarketingCollections.length === 0 && imageCategoryTiles.length === 0) return null;
+            return (
+              <section key="categories" aria-label={t('الأقسام الرئيسية', 'Main Categories')} className="space-y-2">
+                <div className="flex items-center justify-between px-0.5">
+                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
+                    {t('الأقسام الرئيسية', 'Main Categories')}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('categories')}
+                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <span>{t('عرض الكل', 'View all')}</span>
+                    <NavChevron className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-              )}
-            </section>
-          );
-        }
 
-        if (sec.key === 'categories') {
-          if (rootMarketingCollections.length === 0 && imageCategoryTiles.length === 0) return null;
-          return (
-            <section key="categories" aria-label={t('تسوق حسب الأقسام', 'Shop by Categories')} className="space-y-1.5">
-              <div className="flex items-center justify-between px-0.5">
-                <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                  {t('تسوق حسب الأقسام', 'Shop by Categories')}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('categories')}
-                  className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
-                >
-                  <span>{t('عرض الكل', 'View all')}</span>
-                  <NavChevron className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                {/* 3-Column Circular Categories Grid */}
+                <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-6">
+                  {rootMarketingCollections.map((col) => {
+                    const colImg = col.imageUrl
+                      ? resolveMarketingAssetUrl(col.imageUrl, cachedMarketingMedia)
+                      : '';
+                    return (
+                      <button
+                        key={`col-${col.id}`}
+                        type="button"
+                        onClick={() => {
+                          if (onOpenMarketingCollection) {
+                            onOpenMarketingCollection(col.id);
+                          } else {
+                            onNavigateTab('categories');
+                          }
+                        }}
+                        className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
+                      >
+                        <div className="relative w-full aspect-square rounded-full bg-white dark:bg-[#132544] border-2 border-slate-100 dark:border-[#21375C] group-hover:border-[#003589] shadow-xs overflow-hidden flex items-center justify-center transition-colors">
+                          {colImg ? (
+                            <img
+                              src={colImg}
+                              alt={col.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <LayoutGrid className="w-7 h-7 text-[var(--awlad-royal-700)]/65 dark:text-[#85B8FF]" />
+                          )}
+                        </div>
+                        <span className="text-[11px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight min-h-[1.75rem]">
+                          {col.name}
+                        </span>
+                      </button>
+                    );
+                  })}
 
-              <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
-                {rootMarketingCollections.map((col) => {
-                  const colImg = col.imageUrl
-                    ? resolveMarketingAssetUrl(col.imageUrl, cachedMarketingMedia)
-                    : '';
-                  const countVal = (col.recursiveProductIds || col.directProductIds || col.productIds || []).length;
-                  return (
-                    <button
-                      key={`col-${col.id}`}
-                      type="button"
-                      onClick={() => {
-                        if (onOpenMarketingCollection) {
-                          onOpenMarketingCollection(col.id);
-                        } else {
-                          onNavigateTab('categories');
-                        }
-                      }}
-                      className="relative bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] p-1.5 flex flex-col items-center justify-between gap-1 text-center cursor-pointer transition-colors"
-                    >
-                      <div className="relative w-full aspect-square rounded-md bg-slate-50 dark:bg-[#132544] overflow-hidden flex items-center justify-center">
-                        {colImg ? (
-                          <img
-                            src={colImg}
-                            alt={col.name}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <LayoutGrid className="w-5 h-5 text-[var(--awlad-royal-700)]/70 dark:text-[#85B8FF]" />
-                        )}
-                        {countVal > 0 && (
-                          <span className="absolute bottom-1 end-1 px-1 py-0.5 rounded bg-black/65 text-white text-[9px] font-black leading-none awlad-tabular">
-                            {formatLocaleNumber(countVal)}
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight">
-                        {col.name}
-                      </span>
-                    </button>
-                  );
-                })}
+                  {imageCategoryTiles
+                    .slice(0, Math.max(0, 9 - rootMarketingCollections.length))
+                    .map((tile) => (
+                      <button
+                        key={tile.id}
+                        type="button"
+                        onClick={() => onOpenCategory(tile.rawCategoryName, tile.productIds)}
+                        className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
+                      >
+                        <div className="w-full aspect-square rounded-full bg-white dark:bg-[#132544] border-2 border-slate-100 dark:border-[#21375C] group-hover:border-[#003589] shadow-xs overflow-hidden flex items-center justify-center transition-colors">
+                          {tile.imageUrl ? (
+                            <img
+                              src={tile.imageUrl}
+                              alt={tile.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <LayoutGrid className="w-7 h-7 text-[var(--awlad-royal-700)]/65 dark:text-[#85B8FF]" />
+                          )}
+                        </div>
+                        <span className="text-[11px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight min-h-[1.75rem]">
+                          {tile.name}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              </section>
+            );
+          }
 
-                {imageCategoryTiles
-                  .slice(0, Math.max(0, 12 - rootMarketingCollections.length))
-                  .map((tile) => (
-                    <button
-                      key={tile.id}
-                      type="button"
-                      onClick={() => onOpenCategory(tile.rawCategoryName, tile.productIds)}
-                      className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] p-1.5 flex flex-col items-center justify-between gap-1 text-center cursor-pointer transition-colors"
-                    >
-                      <div className="w-full aspect-square rounded-md bg-slate-50 dark:bg-[#132544] overflow-hidden flex items-center justify-center">
-                        {tile.imageUrl ? (
-                          <img
-                            src={tile.imageUrl}
-                            alt={tile.name}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <LayoutGrid className="w-5 h-5 text-[var(--awlad-royal-700)]/70 dark:text-[#85B8FF]" />
-                        )}
-                      </div>
-                      <span className="text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight">
-                        {tile.name}
-                      </span>
-                    </button>
-                  ))}
-              </div>
-            </section>
-          );
-        }
+          if (sec.key === 'new_arrivals') {
+            if (newArrivalsProducts.length === 0) return null;
+            return (
+              <section key="new_arrivals" aria-label={t('المنتجات الجديدة', 'New Arrivals')} className="space-y-1.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" />
+                    <span>
+                      {storefront.newArrivalsSectionTitle
+                        ? t(storefront.newArrivalsSectionTitle)
+                        : sec.title
+                        ? t(sec.title)
+                        : t('المنتجات الجديدة', 'New Arrivals')}
+                    </span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('categories')}
+                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <span>{t('عرض الكل', 'View all')}</span>
+                    <NavChevron className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+                  {newArrivalsProducts.map((p) => renderProductCard(p))}
+                </div>
+              </section>
+            );
+          }
 
-        if (sec.key === 'new_arrivals') {
-          if (newArrivalsProducts.length === 0) return null;
-          return (
-            <section key="new_arrivals" aria-label={t('المنتجات الجديدة', 'New Arrivals')} className="space-y-1.5">
-              <div className="flex items-center justify-between px-0.5">
-                <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" />
-                  <span>
-                    {storefront.newArrivalsSectionTitle
-                      ? t(storefront.newArrivalsSectionTitle)
-                      : sec.title
-                      ? t(sec.title)
-                      : t('المنتجات الجديدة', 'New Arrivals')}
-                  </span>
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('categories')}
-                  className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
-                >
-                  <span>{t('عرض الكل', 'View all')}</span>
-                  <NavChevron className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
-                {newArrivalsProducts.map((p) => renderProductCard(p))}
-              </div>
-            </section>
-          );
-        }
+          if (sec.key === 'most_requested') {
+            if (mostRequestedProducts.length === 0) return null;
+            return (
+              <section key="most_requested" aria-label={t('المنتجات الأكثر طلبًا', 'Most Requested')} className="space-y-1.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1">
+                    <Flame className="w-3.5 h-3.5 text-orange-500" />
+                    <span>{sec.title ? t(sec.title) : t('المنتجات الأكثر طلبًا', 'Most Requested')}</span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('categories')}
+                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <span>{t('عرض الكل', 'View all')}</span>
+                    <NavChevron className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+                  {mostRequestedProducts.map((p) => renderProductCard(p))}
+                </div>
+              </section>
+            );
+          }
 
-        if (sec.key === 'featured') {
-          if (featuredProducts.length === 0) return null;
-          return (
-            <section key="featured" aria-label={t('الأصناف المميزة', 'Featured Products')} className="space-y-1.5">
-              <div className="flex items-center justify-between px-0.5">
-                <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                  {storefront.featuredSectionTitle ? t(storefront.featuredSectionTitle) : sec.title ? t(sec.title) : t('أصناف مقترحة لك', 'Featured Products')}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('categories')}
-                  className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
-                >
-                  <span>{t('تصفح الكل', 'Browse all')}</span>
-                  <NavChevron className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
-                {featuredProducts.map((p) => renderProductCard(p))}
-              </div>
-            </section>
-          );
-        }
+          if (sec.key === 'offers') {
+            if (activeMarketingOffers.length === 0 && offerProductPairs.length === 0) return null;
+            return (
+              <section key="offers" aria-label={t('العروض والخصومات', 'Offers & Discounts')} className="space-y-1.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
+                    {storefront.offersSectionTitle ? t(storefront.offersSectionTitle) : sec.title ? t(sec.title) : t('العروض والخصومات', 'Offers & Discounts')}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('offers')}
+                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <span>{t('عرض الكل', 'View all')}</span>
+                    <NavChevron className="w-3.5 h-3.5" />
+                  </button>
+                </div>
 
-        return null;
-      })}
+                {activeMarketingOffers.length > 0 && (
+                  <div className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-1">
+                    {activeMarketingOffers.slice(0, 8).map((offer) => {
+                      const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
+                      const coverSrc = cover?.imageUrl
+                        ? resolveMarketingAssetUrl(cover.imageUrl, cachedMarketingMedia)
+                        : '';
+                      return (
+                        <button
+                          key={offer.id}
+                          type="button"
+                          onClick={() => handleOpenOffer(offer)}
+                          className="min-w-[205px] max-w-[225px] shrink-0 bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-hidden text-start flex flex-col cursor-pointer hover:border-[#003589] transition-colors"
+                        >
+                          <div className="relative w-full aspect-[16/9] bg-[#06183A] overflow-hidden flex items-center justify-center">
+                            {coverSrc ? (
+                              <img
+                                src={coverSrc}
+                                alt={offer.title}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-contain"
+                              />
+                            ) : (
+                              <Tag className="w-6 h-6 text-[#85B8FF]" />
+                            )}
+                            {offer.badgeText && (
+                              <span className="absolute top-1.5 start-1.5 bg-[#C81E1E] text-white text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs">
+                                {offer.badgeText}
+                              </span>
+                            )}
+                            {offer.images && offer.images.length > 1 && (
+                              <span className="absolute bottom-1.5 end-1.5 bg-black/65 text-white text-[10px] font-black px-1.5 py-0.5 rounded awlad-tabular">
+                                {formatLocaleNumber(offer.images.length)} {t('صور', 'imgs')}
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-2 space-y-0.5 flex-1">
+                            <h3 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-1">
+                              {offer.title}
+                            </h3>
+                            {offer.description && (
+                              <p className="text-[10px] text-slate-500 dark:text-[#97AECE] line-clamp-1">
+                                {offer.description}
+                              </p>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {offerProductPairs.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+                    {offerProductPairs.slice(0, 6).map(({ product, unitName }) => renderProductCard(product, unitName))}
+                  </div>
+                )}
+              </section>
+            );
+          }
+
+          if (sec.key === 'featured') {
+            if (featuredProducts.length === 0) return null;
+            return (
+              <section key="featured" aria-label={t('أقسام المنتجات الأخرى', 'Other Product Sections')} className="space-y-1.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
+                    {storefront.featuredSectionTitle ? t(storefront.featuredSectionTitle) : sec.title ? t(sec.title) : t('أقسام المنتجات الأخرى', 'Other Products')}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('categories')}
+                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <span>{t('تصفح الكل', 'Browse all')}</span>
+                    <NavChevron className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+                  {featuredProducts.map((p) => renderProductCard(p))}
+                </div>
+              </section>
+            );
+          }
+
+          return null;
+        })
+      )}
 
       {/* Quick Product Detail Sheet */}
       {quickProduct && (
@@ -1011,7 +1239,9 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC]">{quickProduct.name}</h3>
-                <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">{quickProduct.category} · {quickProduct.code}</p>
+                <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
+                  {[quickProduct.brand, quickProduct.groupName, quickProduct.category, quickProduct.code].filter(Boolean).join(' · ')}
+                </p>
               </div>
               <button
                 type="button"
@@ -1023,7 +1253,13 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
               </button>
             </div>
 
-            <div className="w-full h-44 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden">
+            {quickProduct.shortDescription && (
+              <p className="text-[11px] text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
+                {quickProduct.shortDescription}
+              </p>
+            )}
+
+            <div className="w-full h-44 rounded-lg bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-1">
               {(() => {
                 const imgSrc = !failedImageIds[quickProduct.id] ? resolveProductMediaUrl(quickProduct, cachedProductMedia) : '';
                 return imgSrc ? (
@@ -1071,6 +1307,19 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {allowPriceView && quickProduct.wholesaleTiers && quickProduct.wholesaleTiers.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {quickProduct.wholesaleTiers.map((tier, idx) => (
+                        <span
+                          key={`${tier.name}-${idx}`}
+                          className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] awlad-tabular"
+                        >
+                          {tier.name}: {formatLocaleNumber(tier.price)} {t(currency)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-600 dark:text-[#A9BCD9]">{t('الكمية:', 'Quantity:')}</span>
