@@ -136,7 +136,95 @@ function atomicWriteBuffer(targetPath, buffer, mode = 0o600) {
   fs.renameSync(tmp, targetPath);
 }
 
+const DEFAULT_PG_HOST = '127.0.0.1';
+const DEFAULT_PG_PORT = 5432;
+const DEFAULT_PG_DATABASE = 'awlad_selim';
+const DEFAULT_PG_USER = 'awlad_selim_app';
+
+function normalizePgIdentifier(rawValue, fallback = DEFAULT_PG_DATABASE) {
+  const cleaned = String(rawValue ?? '').trim().toLowerCase();
+  if (!cleaned) return fallback;
+  if (/^[a-z_][a-z0-9_]*$/.test(cleaned)) {
+    return cleaned;
+  }
+  return fallback;
+}
+
+function normalizePgPort(rawPort, fallback = DEFAULT_PG_PORT) {
+  const n = Number(rawPort);
+  if (Number.isInteger(n) && n >= 1 && n <= 65535) return n;
+  return fallback;
+}
+
+function resolveUnifiedPgConfig({
+  env = process.env,
+  vaultSecrets = null,
+  pgHost = null,
+  pgPort = null,
+  pgDatabase = null,
+  pgUser = null,
+} = {}) {
+  const connStr = String(env?.DATABASE_URL || env?.PG_CONNECTION_STRING || '').trim();
+  let urlConfig = {};
+  if (connStr) {
+    try {
+      const parsedUrl = new URL(connStr);
+      urlConfig = {
+        pgHost: parsedUrl.hostname || undefined,
+        pgPort: parsedUrl.port ? Number(parsedUrl.port) : undefined,
+        pgDatabase: parsedUrl.pathname ? parsedUrl.pathname.replace(/^\/+/, '') : undefined,
+        pgUser: parsedUrl.username ? decodeURIComponent(parsedUrl.username) : undefined,
+      };
+    } catch {
+      urlConfig = {};
+    }
+  }
+
+  const rawHost =
+    pgHost ||
+    env?.PGHOST ||
+    env?.DB_HOST ||
+    urlConfig.pgHost ||
+    vaultSecrets?.pgHost ||
+    DEFAULT_PG_HOST;
+  const rawPort =
+    pgPort ??
+    env?.PGPORT ??
+    env?.DB_PORT ??
+    urlConfig.pgPort ??
+    vaultSecrets?.pgPort ??
+    DEFAULT_PG_PORT;
+  const rawDb =
+    pgDatabase ||
+    env?.PGDATABASE ||
+    env?.DB_NAME ||
+    urlConfig.pgDatabase ||
+    vaultSecrets?.pgDatabase ||
+    DEFAULT_PG_DATABASE;
+  const rawUser =
+    pgUser ||
+    env?.PGUSER ||
+    env?.DB_USER ||
+    urlConfig.pgUser ||
+    vaultSecrets?.pgUser ||
+    DEFAULT_PG_USER;
+
+  return {
+    pgHost: String(rawHost || DEFAULT_PG_HOST).trim() || DEFAULT_PG_HOST,
+    pgPort: normalizePgPort(rawPort, DEFAULT_PG_PORT),
+    pgDatabase: normalizePgIdentifier(rawDb, DEFAULT_PG_DATABASE),
+    pgUser: normalizePgIdentifier(rawUser, DEFAULT_PG_USER),
+  };
+}
+
 function formatRuntimeEnvContent(config = {}) {
+  const resolved = resolveUnifiedPgConfig({
+    env: {},
+    pgHost: config.pgHost,
+    pgPort: config.pgPort,
+    pgDatabase: config.pgDatabase,
+    pgUser: config.pgUser,
+  });
   const lines = [
     '# AWLAD SELIM Production PostgreSQL Runtime Configuration (Non-Secret)',
     '# Secrets (PGPASSWORD / JWT_SECRET) are sealed separately inside Windows DPAPI vault.',
@@ -147,10 +235,10 @@ function formatRuntimeEnvContent(config = {}) {
     `PORT=${Number(config.port || 3000)}`,
     `API_PORT=${Number(config.port || 3000)}`,
     `HOST=${String(config.host || '0.0.0.0').trim() || '0.0.0.0'}`,
-    `PGHOST=${String(config.pgHost || '127.0.0.1').trim() || '127.0.0.1'}`,
-    `PGPORT=${Number(config.pgPort || 5432)}`,
-    `PGDATABASE=${String(config.pgDatabase || 'awlad_selim').trim() || 'awlad_selim'}`,
-    `PGUSER=${String(config.pgUser || 'awlad_selim_app').trim() || 'awlad_selim_app'}`,
+    `PGHOST=${resolved.pgHost}`,
+    `PGPORT=${resolved.pgPort}`,
+    `PGDATABASE=${resolved.pgDatabase}`,
+    `PGUSER=${resolved.pgUser}`,
     `AWLAD_INSTALL_VERSION=${String(config.appVersion || '3.0.0').trim()}`,
   ];
   return lines.join('\n') + '\n';
@@ -158,10 +246,10 @@ function formatRuntimeEnvContent(config = {}) {
 
 function saveProtectedDatabaseConfig({
   paths = resolveProgramDataPaths(),
-  pgHost = '127.0.0.1',
-  pgPort = 5432,
-  pgDatabase = 'awlad_selim',
-  pgUser = 'awlad_selim_app',
+  pgHost = null,
+  pgPort = null,
+  pgDatabase = null,
+  pgUser = null,
   pgPassword,
   jwtSecret,
   port = 3000,
@@ -174,6 +262,13 @@ function saveProtectedDatabaseConfig({
   if (!pgPassword || !jwtSecret) {
     throw new Error('pgPassword and jwtSecret are required to seal the protected database vault.');
   }
+  const unified = resolveUnifiedPgConfig({
+    env: {},
+    pgHost,
+    pgPort,
+    pgDatabase,
+    pgUser,
+  });
   const cleanInternalToken =
     typeof internalBootstrapToken === 'string' && internalBootstrapToken.trim().length >= 32
       ? internalBootstrapToken.trim()
@@ -186,10 +281,10 @@ function saveProtectedDatabaseConfig({
   const secretEnvelope = {
     v: 1,
     createdAt: new Date().toISOString(),
-    pgHost,
-    pgPort: Number(pgPort),
-    pgDatabase,
-    pgUser,
+    pgHost: unified.pgHost,
+    pgPort: unified.pgPort,
+    pgDatabase: unified.pgDatabase,
+    pgUser: unified.pgUser,
     pgPassword,
     jwtSecret,
     internalBootstrapToken: cleanInternalToken,
@@ -207,17 +302,17 @@ function saveProtectedDatabaseConfig({
   }
   const verifiedPlain = dpapiUnprotect(readBackRaw.subarray(6));
   const parsed = JSON.parse(verifiedPlain.toString('utf8'));
-  if (parsed.pgPassword !== pgPassword || parsed.jwtSecret !== jwtSecret || parsed.pgUser !== pgUser) {
+  if (parsed.pgPassword !== pgPassword || parsed.jwtSecret !== jwtSecret || parsed.pgUser !== unified.pgUser) {
     throw new Error('DPAPI roundtrip verification mismatch.');
   }
 
   // Write non-secret runtime.env
   const envText = formatRuntimeEnvContent({
     port,
-    pgHost,
-    pgPort,
-    pgDatabase,
-    pgUser,
+    pgHost: unified.pgHost,
+    pgPort: unified.pgPort,
+    pgDatabase: unified.pgDatabase,
+    pgUser: unified.pgUser,
     appVersion,
     allowMobileLanHttp,
   });
@@ -227,6 +322,7 @@ function saveProtectedDatabaseConfig({
     ok: true,
     credentialsVaultPath: paths.credentialsVaultPath,
     runtimeEnvPath: paths.runtimeEnvPath,
+    config: unified,
   };
 }
 
@@ -310,10 +406,10 @@ function applyProtectedRuntimeToEnv({
     if (isVaultReadable(paths.credentialsVaultPath)) {
       const secrets = readProtectedDatabaseSecrets({ paths, dpapiUnprotect });
       if (secrets) {
-        if (!env.PGHOST && secrets.pgHost) env.PGHOST = String(secrets.pgHost);
-        if (!env.PGPORT && secrets.pgPort) env.PGPORT = String(secrets.pgPort);
-        if (!env.PGDATABASE && secrets.pgDatabase) env.PGDATABASE = String(secrets.pgDatabase);
-        if (!env.PGUSER && secrets.pgUser) env.PGUSER = String(secrets.pgUser);
+        if (!env.PGHOST && secrets.pgHost) env.PGHOST = String(secrets.pgHost).trim();
+        if (!env.PGPORT && secrets.pgPort) env.PGPORT = String(normalizePgPort(secrets.pgPort));
+        if (!env.PGDATABASE && secrets.pgDatabase) env.PGDATABASE = normalizePgIdentifier(secrets.pgDatabase, DEFAULT_PG_DATABASE);
+        if (!env.PGUSER && secrets.pgUser) env.PGUSER = normalizePgIdentifier(secrets.pgUser, DEFAULT_PG_USER);
         if (!hasExplicitPass && secrets.pgPassword) env.PGPASSWORD = String(secrets.pgPassword);
         if (!env.JWT_SECRET && secrets.jwtSecret) env.JWT_SECRET = String(secrets.jwtSecret);
         if (!env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN && secrets.internalBootstrapToken) {
@@ -326,6 +422,13 @@ function applyProtectedRuntimeToEnv({
 }
 
 module.exports = {
+  DEFAULT_PG_HOST,
+  DEFAULT_PG_PORT,
+  DEFAULT_PG_DATABASE,
+  DEFAULT_PG_USER,
+  normalizePgIdentifier,
+  normalizePgPort,
+  resolveUnifiedPgConfig,
   resolveProgramDataPaths,
   generateStrongSecret,
   hardenSecretsDirectoryWindows,

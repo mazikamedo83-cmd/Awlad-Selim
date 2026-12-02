@@ -455,6 +455,15 @@ async function finalizeInstallation({
     }
   }
 
+  const { resolveUnifiedPgConfig } = require('./dpapiVault.cjs');
+  const unifiedPg = resolveUnifiedPgConfig({
+    env: process.env,
+    pgHost: pgInfo?.host || pgInfo?.pgHost || null,
+    pgPort: pgInfo?.port ?? pgInfo?.pgPort ?? null,
+    pgDatabase: pgInfo?.database || pgInfo?.pgDatabase || null,
+    pgUser: pgInfo?.appUser || pgInfo?.pgUser || null,
+  });
+
   const now = new Date().toISOString();
   const manifest = {
     appName: 'AWLAD SELIM',
@@ -469,10 +478,11 @@ async function finalizeInstallation({
     postgres: {
       serviceName: pgInfo.serviceName || 'postgresql-x64-16',
       version: pgInfo.version || '16',
-      port: Number(pgInfo.port || 5432),
-      database: 'awlad_selim',
-      appUser: 'awlad_selim_app',
-      bindAddress: '127.0.0.1',
+      host: unifiedPg.pgHost,
+      port: unifiedPg.pgPort,
+      database: unifiedPg.pgDatabase,
+      appUser: unifiedPg.pgUser,
+      bindAddress: unifiedPg.pgHost === '127.0.0.1' ? '127.0.0.1' : unifiedPg.pgHost,
     },
     tablesVerified: Number(migrationResult.tableCount || 0),
     primaryLanUrl: liveCheckResult?.networkStatus?.primaryLanUrl || `http://127.0.0.1:${port}`,

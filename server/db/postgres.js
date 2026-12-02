@@ -134,14 +134,20 @@ export function getPostgresConfig() {
     };
   }
 
+  const normalizeIdent = (rawVal, fallback) => {
+    const cleaned = String(rawVal || '').trim().toLowerCase();
+    return /^[a-z_][a-z0-9_]*$/.test(cleaned) ? cleaned : fallback;
+  };
+
   const host = (process.env.PGHOST || process.env.DB_HOST || '').trim();
   if (host) {
+    const rawPort = Number(process.env.PGPORT || process.env.DB_PORT || 5432);
     return {
       host,
-      port: Number(process.env.PGPORT || process.env.DB_PORT || 5432),
-      user: (process.env.PGUSER || process.env.DB_USER || 'postgres').trim(),
+      port: Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 5432,
+      user: normalizeIdent(process.env.PGUSER || process.env.DB_USER, 'postgres'),
       password: process.env.PGPASSWORD || process.env.DB_PASSWORD || '',
-      database: (process.env.PGDATABASE || process.env.DB_NAME || 'awlad_selim').trim(),
+      database: normalizeIdent(process.env.PGDATABASE || process.env.DB_NAME, 'awlad_selim'),
       max: 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000,

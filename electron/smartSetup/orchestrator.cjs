@@ -201,8 +201,8 @@ function createStageRunner({
           });
           return {
             detail: dbResult.preservedExisting
-              ? 'تم الحفاظ على قاعدة awlad_selim والبيانات الحالية دون تغيير'
-              : 'تم إنشاء قاعدة awlad_selim (UTF-8) وتأمينها عبر DPAPI',
+              ? `تم الحفاظ على قاعدة ${dbResult.pgDatabase || 'awlad_selim'} والبيانات الحالية دون تغيير`
+              : `تم إنشاء قاعدة ${dbResult.pgDatabase || 'awlad_selim'} (UTF-8) وتأمينها عبر DPAPI`,
           };
         },
       },
@@ -267,14 +267,21 @@ function createStageRunner({
       {
         id: 'finish',
         run: async () => {
-          const effectivePg = detectResult?.installed ? detectResult : installResult;
+          const basePg = detectResult?.installed ? detectResult : installResult;
+          const mergedPg = {
+            ...(basePg || {}),
+            host: dbResult?.pgHost || basePg?.host,
+            port: dbResult?.pgPort || basePg?.port,
+            database: dbResult?.pgDatabase || basePg?.database,
+            appUser: dbResult?.pgUser || basePg?.appUser,
+          };
           finalResult = await stageHandlers.finalizeInstallation({
             installDir,
             appRoot,
             exePath,
             paths,
             port,
-            pgInfo: effectivePg,
+            pgInfo: mergedPg,
             migrationResult: migResult,
             liveCheckResult: liveResult,
             appVersion,

@@ -11,6 +11,7 @@ on:
       - 'server.ts'
       - 'electron/**'
       - 'scripts/**'
+      - 'build/**'
       - 'android/**'
       - 'public/**'
       - 'index.html'

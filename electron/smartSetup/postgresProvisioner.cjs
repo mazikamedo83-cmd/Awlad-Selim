@@ -7,6 +7,9 @@ const { pathToFileURL } = require('node:url');
 const { spawnSync, spawn } = require('node:child_process');
 const {
   resolveProgramDataPaths,
+  resolveUnifiedPgConfig,
+  normalizePgIdentifier,
+  normalizePgPort,
   generateStrongSecret,
   saveProtectedDatabaseConfig,
   readProtectedDatabaseSecrets,
@@ -94,7 +97,8 @@ function checkIsAdminWindows() {
 }
 
 function parseVersionNumber(verStr) {
-  const m = String(verStr || '').match(/(\d+)(?:\.(\d+))?/);
+  const cleaned = String(verStr || '').replace(/\bx(?:64|86)\b/gi, ' ');
+  const m = cleaned.match(/(\d+)(?:\.(\d+))?/);
   if (!m) return { major: 0, minor: 0, raw: '' };
   return {
     major: Number(m[1] || 0),
@@ -230,6 +234,70 @@ function checkInternetHttpsReachable(targetUrl = 'https://get.enterprisedb.com')
   });
 }
 
+function selectBestPostgreSqlInstance(services = [], installs = []) {
+  const norm = (v) => String(v || '').trim().toLowerCase();
+  const candidates = [];
+
+  for (const svc of services) {
+    const svcId = norm(svc?.Name);
+    const svcBaseDir = norm(extractBaseDirFromPathName(svc?.PathName));
+    const matchedInst =
+      installs.find((inst) => (svcId && norm(inst?.ServiceId) === svcId) || (svcBaseDir && norm(inst?.BaseDir) === svcBaseDir)) ||
+      null;
+    const verRaw = matchedInst?.Version || svc?.Name || '';
+    const parsedVer = parseVersionNumber(verRaw);
+    candidates.push({
+      service: svc,
+      install: matchedInst,
+      majorVersion: parsedVer.major,
+      isRunning: norm(svc?.State) === 'running',
+      compatible: parsedVer.major === 0 || parsedVer.major >= 12,
+    });
+  }
+
+  for (const inst of installs) {
+    const instId = norm(inst?.ServiceId);
+    const instBase = norm(inst?.BaseDir);
+    const alreadyPaired = candidates.some(
+      (c) =>
+        (instId && norm(c.service?.Name) === instId) ||
+        (instBase && norm(extractBaseDirFromPathName(c.service?.PathName)) === instBase) ||
+        c.install === inst
+    );
+    if (!alreadyPaired) {
+      const parsedVer = parseVersionNumber(inst?.Version || '');
+      candidates.push({
+        service: null,
+        install: inst,
+        majorVersion: parsedVer.major,
+        isRunning: false,
+        compatible: parsedVer.major === 0 || parsedVer.major >= 12,
+      });
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { found: false, compatible: false, service: null, install: null };
+  }
+
+  const scoreCandidate = (c) =>
+    (c.compatible ? 10000 : 0) +
+    (c.isRunning ? 1000 : 0) +
+    (c.service ? 100 : 0) +
+    (Number(c.majorVersion) || 0);
+
+  candidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+  const best = candidates[0];
+  return {
+    found: true,
+    compatible: best.compatible,
+    service: best.service,
+    install: best.install,
+    majorVersion: best.majorVersion,
+    allCandidates: candidates,
+  };
+}
+
 async function detectPostgreSQL({ paths = resolveProgramDataPaths(), logger }) {
   const psScript = `
 $ErrorActionPreference = 'SilentlyContinue'
@@ -267,8 +335,9 @@ foreach ($r in $regRoots) {
     }
   }
 
-  let matchedService = parsed.services[0] || null;
-  let matchedInstall = parsed.installs[0] || null;
+  const selection = selectBestPostgreSqlInstance(parsed.services, parsed.installs);
+  let matchedService = selection.service;
+  let matchedInstall = selection.install;
 
   // Fallback filesystem scan in C:\Program Files\PostgreSQL\*
   if (!matchedInstall && !matchedService) {
@@ -650,10 +719,19 @@ async function downloadPostgreSQLIfNeeded({
   let targetFile = path.join(paths.cacheDir, PINNED_PG_DOWNLOAD.fileName);
   let tmpFile = `${targetFile}.download.tmp`;
 
+  const removeTmpQuietly = (file) => {
+    try {
+      if (file && fs.existsSync(file)) fs.unlinkSync(file);
+    } catch {
+      // ignore tmp cleanup failure
+    }
+  };
+
   logger?.info(`بدء تحميل PostgreSQL الرسمي: ${downloadUrl}`);
   try {
     await downloadFileWithProgress(downloadUrl, tmpFile, { onProgress });
   } catch (err) {
+    removeTmpQuietly(tmpFile);
     if (err.statusCode === 404) {
       logger?.warn('الرابط المثبت قديم، جارٍ البحث عن حزمة PostgreSQL 16 موثقة ببصمة SHA-256 رسمية...');
       const dynamicUrl = await resolveLatestEdbPg16Url();
@@ -671,13 +749,13 @@ async function downloadPostgreSQLIfNeeded({
       expectedSha256 = trustedDynamicSha;
       targetFile = path.join(paths.cacheDir, dynamicFile);
       tmpFile = `${targetFile}.download.tmp`;
-      await downloadFileWithProgress(downloadUrl, tmpFile, { onProgress });
-    } else {
       try {
-        if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
-      } catch {
-        // ignore
+        await downloadFileWithProgress(downloadUrl, tmpFile, { onProgress });
+      } catch (dynErr) {
+        removeTmpQuietly(tmpFile);
+        throw new Error(`فشل تحميل PostgreSQL من المصدر الرسمي: ${dynErr.message}`);
       }
+    } else {
       throw new Error(`فشل تحميل PostgreSQL من المصدر الرسمي: ${err.message}`);
     }
   }
@@ -685,11 +763,7 @@ async function downloadPostgreSQLIfNeeded({
   logger?.info('التحقق من سلامة ملف التثبيت (SHA-256 والتوقيع الرقمي الرسمي)...');
   const verification = await verifyDownloadedPgInstaller(tmpFile, expectedSha256);
   if (!verification.ok) {
-    try {
-      fs.unlinkSync(tmpFile);
-    } catch {
-      // ignore
-    }
+    removeTmpQuietly(tmpFile);
     throw new Error(`فشل التحقق من سلامة ملف PostgreSQL: ${verification.reason}`);
   }
 
@@ -867,10 +941,17 @@ async function provisionDatabaseAndRole({
   logger,
   dpapiAdapter = {},
 }) {
-  const pgHost = '127.0.0.1';
-  const pgPort = Number(pgInfo?.port || 5432);
-  const pgDatabase = 'awlad_selim';
-  const pgUser = 'awlad_selim_app';
+  const unified = resolveUnifiedPgConfig({
+    env: process.env,
+    pgHost: pgInfo?.host || null,
+    pgPort: pgInfo?.port ?? null,
+    pgDatabase: pgInfo?.database || null,
+    pgUser: pgInfo?.appUser || null,
+  });
+  const pgHost = unified.pgHost;
+  const pgPort = unified.pgPort;
+  let pgDatabase = unified.pgDatabase;
+  let pgUser = unified.pgUser;
 
   // 1. Upgrade / Reinstall preservation check: if protected credentials already exist and work, preserve data & credentials!
   if (fs.existsSync(paths.credentialsVaultPath)) {
@@ -880,27 +961,31 @@ async function provisionDatabaseAndRole({
         dpapiUnprotect: dpapiAdapter.dpapiUnprotect,
       });
       if (existing && existing.pgUser && existing.pgPassword) {
+        const preservedHost = String(existing.pgHost || pgHost).trim() || pgHost;
+        const preservedPort = normalizePgPort(existing.pgPort ?? pgPort, pgPort);
+        const preservedDb = normalizePgIdentifier(existing.pgDatabase, pgDatabase);
+        const preservedUser = normalizePgIdentifier(existing.pgUser, pgUser);
         logger?.registerSecret(existing.pgPassword);
         logger?.registerSecret(existing.jwtSecret);
         const testExisting = await testPgCredentialsConnection({
-          host: existing.pgHost || pgHost,
-          port: existing.pgPort || pgPort,
-          user: existing.pgUser,
+          host: preservedHost,
+          port: preservedPort,
+          user: preservedUser,
           password: existing.pgPassword,
-          database: existing.pgDatabase || pgDatabase,
+          database: preservedDb,
         });
         if (testExisting.ok) {
           // Ensure non-secret runtime.env is up to date (keeping existing host/port/user/db)
           saveProtectedDatabaseConfig({
             paths,
-            pgHost: existing.pgHost || pgHost,
-            pgPort: existing.pgPort || pgPort,
-            pgDatabase: existing.pgDatabase || pgDatabase,
-            pgUser: existing.pgUser,
+            pgHost: preservedHost,
+            pgPort: preservedPort,
+            pgDatabase: preservedDb,
+            pgUser: preservedUser,
             pgPassword: existing.pgPassword,
             jwtSecret: existing.jwtSecret || generateStrongSecret(48, true),
             internalBootstrapToken: existing.internalBootstrapToken || generateStrongSecret(32, true),
-            port: 3000,
+            port: Number(process.env.PORT || process.env.API_PORT || 3000),
             appVersion: '3.0.0',
             ...dpapiAdapter,
           });
@@ -910,10 +995,10 @@ async function provisionDatabaseAndRole({
           return {
             ok: true,
             preservedExisting: true,
-            pgHost: existing.pgHost || pgHost,
-            pgPort: existing.pgPort || pgPort,
-            pgDatabase: existing.pgDatabase || pgDatabase,
-            pgUser: existing.pgUser,
+            pgHost: preservedHost,
+            pgPort: preservedPort,
+            pgDatabase: preservedDb,
+            pgUser: preservedUser,
           };
         }
       }
@@ -934,11 +1019,16 @@ async function provisionDatabaseAndRole({
   logger?.registerSecret(appPassword);
   logger?.registerSecret(jwtSecret);
 
-  const safeUser = quotePgIdent(pgUser);
-  const safeDb = quotePgIdent(pgDatabase);
-
   try {
-    const roleCheck = await adminPool.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [pgUser]);
+    // Case-insensitive lookup prevents duplicates across Awlad_Selim vs awlad_selim
+    const roleCheck = await adminPool.query(
+      'SELECT rolname FROM pg_roles WHERE LOWER(rolname) = LOWER($1) LIMIT 1',
+      [pgUser]
+    );
+    if (roleCheck.rows.length > 0 && roleCheck.rows[0]?.rolname) {
+      pgUser = String(roleCheck.rows[0].rolname);
+    }
+    const safeUser = quotePgIdent(pgUser);
     if (roleCheck.rows.length === 0) {
       await adminPool.query(
         `CREATE ROLE ${safeUser} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD ${quotePgLiteral(appPassword)}`
@@ -949,7 +1039,14 @@ async function provisionDatabaseAndRole({
       logger?.info(`تم تحديث كلمة مرور مستخدم قاعدة البيانات المخصص (${pgUser}) بكلمة مرور عشوائية محمية.`);
     }
 
-    const dbCheck = await adminPool.query('SELECT 1 FROM pg_database WHERE datname = $1', [pgDatabase]);
+    const dbCheck = await adminPool.query(
+      'SELECT datname FROM pg_database WHERE LOWER(datname) = LOWER($1) LIMIT 1',
+      [pgDatabase]
+    );
+    if (dbCheck.rows.length > 0 && dbCheck.rows[0]?.datname) {
+      pgDatabase = String(dbCheck.rows[0].datname);
+    }
+    const safeDb = quotePgIdent(pgDatabase);
     if (dbCheck.rows.length === 0) {
       await adminPool.query(
         `CREATE DATABASE ${safeDb} WITH OWNER ${safeUser} ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0`
@@ -963,7 +1060,8 @@ async function provisionDatabaseAndRole({
     await adminPool.end().catch(() => {});
   }
 
-  // Ensure schema public permissions inside target database
+  // Ensure schema public & default privileges inside target database (PostgreSQL 15/16+)
+  const safeUser = quotePgIdent(pgUser);
   const { Pool } = require('pg');
   const dbAdminPool = await (async () => {
     const candidates = [freshSuperPassword, suppliedAdminPassword, ''].filter((x, i, a) => a.indexOf(x) === i);
@@ -982,9 +1080,12 @@ async function provisionDatabaseAndRole({
   if (dbAdminPool) {
     try {
       await dbAdminPool.query(`ALTER SCHEMA public OWNER TO ${safeUser}`);
+      await dbAdminPool.query(`GRANT USAGE, CREATE ON SCHEMA public TO ${safeUser}`);
       await dbAdminPool.query(`GRANT ALL PRIVILEGES ON SCHEMA public TO ${safeUser}`);
       await dbAdminPool.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${safeUser}`);
       await dbAdminPool.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ${safeUser}`);
+      await dbAdminPool.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${safeUser}`);
+      await dbAdminPool.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO ${safeUser}`);
     } catch (err) {
       logger?.warn(`ملاحظة صلاحيات schema: ${err.message}`);
     } finally {
@@ -1015,7 +1116,7 @@ async function provisionDatabaseAndRole({
     pgUser,
     pgPassword: appPassword,
     jwtSecret,
-    port: 3000,
+    port: Number(process.env.PORT || process.env.API_PORT || 3000),
     appVersion: '3.0.0',
     ...dpapiAdapter,
   });
@@ -1040,11 +1141,13 @@ async function runDatabaseMigrations({ paths = resolveProgramDataPaths(), appRoo
     dpapiUnprotect: dpapiAdapter.dpapiUnprotect,
   });
 
+  const unified = resolveUnifiedPgConfig({ env: envCopy });
+
   // Apply non-secret + DPAPI-decrypted connection settings into current process for postgres.js
-  process.env.PGHOST = envCopy.PGHOST || '127.0.0.1';
-  process.env.PGPORT = envCopy.PGPORT || '5432';
-  process.env.PGDATABASE = envCopy.PGDATABASE || 'awlad_selim';
-  process.env.PGUSER = envCopy.PGUSER || 'awlad_selim_app';
+  process.env.PGHOST = unified.pgHost;
+  process.env.PGPORT = String(unified.pgPort);
+  process.env.PGDATABASE = unified.pgDatabase;
+  process.env.PGUSER = unified.pgUser;
   process.env.PGPASSWORD = envCopy.PGPASSWORD || '';
   process.env.JWT_SECRET = envCopy.JWT_SECRET || '';
   process.env.AWLAD_REQUIRE_POSTGRES = 'true';
@@ -1133,6 +1236,7 @@ async function runDatabaseMigrations({ paths = resolveProgramDataPaths(), appRoo
 
 module.exports = {
   PINNED_PG_DOWNLOAD,
+  selectBestPostgreSqlInstance,
   runPowerShell,
   testTcpPort,
   checkIsAdminWindows,

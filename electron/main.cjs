@@ -817,6 +817,7 @@ async function bootstrapApplication() {
   const argv = process.argv.slice(1);
   const isSmartSetupMode = argv.includes('--smart-setup');
   const isSilentSetup = argv.includes('--silent') || argv.includes('/S');
+  const isInstallerInvocation = argv.includes('--installer');
 
   if (isSmartSetupMode) {
     const port = Number(process.env.PORT || process.env.API_PORT || 3000);
@@ -840,6 +841,19 @@ async function bootstrapApplication() {
       appVersion: app.getVersion(),
       autoLaunchOnComplete: true,
       onCompletedLaunchMain: async () => {
+        if (isInstallerInvocation) {
+          // Spawn main desktop window detached and exit the setup child process cleanly
+          // so NSIS ExecWait finishes immediately instead of blocking the Windows Setup Wizard.
+          const { spawn } = require('node:child_process');
+          const child = spawn(process.execPath, [], {
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: false,
+          });
+          child.unref();
+          app.exit(0);
+          return;
+        }
         await launchMainApplicationFlow(appRoot, { skipAutoSetupCheck: true });
       },
     });
