@@ -32,7 +32,7 @@ const {
 } = require('../../electron/smartSetup/networkService.cjs');
 const { runSmartSetupOrchestration } = require('../../electron/smartSetup/orchestrator.cjs');
 const { resolveWindowsPackagedStartupPlan } = require('../../electron/dataBootstrap.cjs');
-const { initializeSchema, getPostgresConfig } = await import('../db/postgres.js');
+const { initializeSchema, getPostgresConfig, CORE_REQUIRED_TABLES } = await import('../db/postgres.js');
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'awlad_smart_setup_tests_'));
 console.log('=== Windows Smart Installer & Provisioning Verification ===');
@@ -699,7 +699,119 @@ try {
   assert.ok(rebootRun.stdout.includes('SCENARIO_6_REBOOT_LIVE_OK'));
   console.log('  [PASS] 12. Scenario 6 (Reboot simulation): DPAPI unlock + strict PostgreSQL server + /api/health + admin bootstrap + login verified');
 
-  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (12/12)');
+  // 13. Provisioner sync_operation_logs verification, schema_migrations ledger & icon generator script
+  const provSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'smartSetup', 'postgresProvisioner.cjs'), 'utf8');
+  assert.equal(/['"]sync_operations['"]/.test(provSrc), false, 'postgresProvisioner.cjs MUST NOT look for nonexistent sync_operations table');
+  assert.ok(provSrc.includes('sync_operation_logs'), 'postgresProvisioner.cjs must verify sync_operation_logs');
+  assert.ok(fs.existsSync(path.join(process.cwd(), 'scripts', 'generate-win-icon.mjs')), 'scripts/generate-win-icon.mjs must exist for Windows CI builds');
+
+  const ledgerMem = newDb({ autoCreateForeignKeyIndices: true });
+  const ledgerPool = new (ledgerMem.adapters.createPg().Pool)();
+  const ledgerInit = await initializeSchema(ledgerPool);
+  assert.equal(ledgerInit.success, true, ledgerInit.error);
+  const migRowsRes = await ledgerPool.query('SELECT migration_name, status FROM schema_migrations');
+  assert.ok(migRowsRes.rows.length >= 10, 'schema_migrations must record all discrete migration steps');
+  assert.equal(migRowsRes.rows.every((r) => r.status === 'applied'), true, 'All schema_migrations steps must be marked applied');
+  const tblCheckRes = await ledgerPool.query(
+    `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()`
+  );
+  const ledgerTableSet = new Set(tblCheckRes.rows.map((r) => r.table_name));
+  for (const reqTbl of CORE_REQUIRED_TABLES) {
+    assert.ok(ledgerTableSet.has(reqTbl), `Missing required table after initializeSchema: ${reqTbl}`);
+  }
+  console.log('  [PASS] 13. schema_migrations ledger, sync_operation_logs verification, and icon generator script checks passed');
+
+  // 14. Partial pre-existing DB recovery (idempotency_keys exists while sync_operation_logs / sync_dispatch_batches / order_advance_payments were never created)
+  const fullSchemaSql = fs.readFileSync(path.join(process.cwd(), 'server', 'db', 'schema.sql'), 'utf8');
+  const cutMarker = '-- 41. الدفعات المقدمة لطلبات العملاء';
+  const cutIdx = fullSchemaSql.indexOf(cutMarker);
+  assert.ok(cutIdx > 0, 'schema.sql must contain section 41 marker');
+  const partialSql = fullSchemaSql.slice(0, cutIdx);
+  const partialMem = newDb({ autoCreateForeignKeyIndices: true });
+  const partialPool = new (partialMem.adapters.createPg().Pool)();
+  await partialPool.query(partialSql);
+  const preCheck = await partialPool.query(
+    `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()`
+  );
+  const preSet = new Set(preCheck.rows.map((r) => r.table_name));
+  assert.equal(preSet.has('idempotency_keys'), true, 'Partial schema must already contain idempotency_keys');
+  assert.equal(preSet.has('sync_operation_logs'), false, 'Partial schema must initially lack sync_operation_logs');
+  await partialPool.query(
+    `INSERT INTO customers (id, code, name, phone, current_balance) VALUES ('cust-partial-recover', 'C-PART-1', 'عميل تعافي جزئي', '01099887766', 8900)`
+  );
+  const partialRecoverInit = await initializeSchema(partialPool);
+  assert.equal(partialRecoverInit.success, true, `Partial DB recovery failed: ${partialRecoverInit.error}`);
+  const recoveredTablesRes = await partialPool.query(
+    `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()`
+  );
+  const recoveredTableSet = new Set(recoveredTablesRes.rows.map((r) => r.table_name));
+  assert.equal(recoveredTableSet.has('sync_operation_logs'), true, 'Partial recovery must recreate missing sync_operation_logs');
+  assert.equal(recoveredTableSet.has('sync_dispatch_batches'), true, 'Partial recovery must recreate missing sync_dispatch_batches');
+  assert.equal(recoveredTableSet.has('order_advance_payments'), true, 'Partial recovery must recreate missing order_advance_payments');
+  const survivingCustRes = await partialPool.query("SELECT current_balance FROM customers WHERE id = 'cust-partial-recover'");
+  assert.equal(Number(survivingCustRes.rows[0]?.current_balance || 0), 8900, 'Partial DB recovery must preserve existing customer rows');
+  console.log('  [PASS] 14. Partial pre-existing DB recovery recreated missing tables while preserving existing customer data');
+
+  // 15. Simulated migration failure at specific step surfaces step name cleanly, locks later stages, and recovers safely on retry
+  const retryMem = newDb({ autoCreateForeignKeyIndices: true });
+  const retryPool = new (retryMem.adapters.createPg().Pool)();
+  const failStepRes = await initializeSchema(retryPool, {
+    beforeStep: async (stepName) => {
+      if (stepName === '08_v13_sync_dispatch_batches') {
+        throw new Error('simulated v13 schema failure');
+      }
+    },
+  });
+  assert.equal(failStepRes.success, false);
+  assert.equal(failStepRes.failedMigrationStep, '08_v13_sync_dispatch_batches');
+  assert.ok(String(failStepRes.error || '').includes('simulated v13 schema failure'));
+
+  const failedLedgerRow = await retryPool.query(
+    `SELECT status, error_message FROM schema_migrations WHERE migration_name = '08_v13_sync_dispatch_batches'`
+  );
+  assert.equal(failedLedgerRow.rows[0]?.status, 'failed');
+  assert.ok(String(failedLedgerRow.rows[0]?.error_message || '').includes('simulated v13 schema failure'));
+
+  const migFailOrchRes = await runSmartSetupOrchestration({
+    appRoot: process.cwd(),
+    installDir: path.join(sandbox, 'InstallDir'),
+    programDataRoot: path.join(sandbox, 'ScenarioFailMig_PD'),
+    skipWindowsCommands: true,
+    dpapiAdapter: testDpapiAdapter,
+    handlers: {
+      checkSystemRequirements: async () => ({ ok: true, isAdmin: true, freeMb: 12000, hasPrevInstall: false }),
+      detectPostgreSQL: async () => ({ installed: true, version: '18.6', port: 5432 }),
+      downloadPostgreSQLIfNeeded: async () => ({ skipped: true }),
+      installPostgreSQLSilently: async () => ({ skipped: true, serviceName: 'postgresql-x64-18', port: 5432 }),
+      provisionDatabaseAndRole: async () => ({ ok: true, preservedExisting: true, pgDatabase: 'awlad_selim', pgUser: 'awlad_selim_app' }),
+      runDatabaseMigrations: async () => {
+        const err = new Error(`فشل عند [${failStepRes.failedMigrationStep}]: ${failStepRes.error}`);
+        err.code = 'DB_MIGRATION_FAILED';
+        err.migrationStep = failStepRes.failedMigrationStep;
+        throw err;
+      },
+    },
+  });
+  assert.equal(migFailOrchRes.ok, false);
+  assert.equal(migFailOrchRes.failedStageId, 'db_migrate');
+  assert.equal(migFailOrchRes.failedMigrationStep, '08_v13_sync_dispatch_batches');
+  assert.equal(migFailOrchRes.state.failedMigrationStep, '08_v13_sync_dispatch_batches');
+  for (const blockedStageId of ['server_setup', 'network_setup', 'connection_test', 'finish']) {
+    const st = migFailOrchRes.state.stages.find((s) => s.id === blockedStageId);
+    assert.equal(st?.status, 'pending', `Stage ${blockedStageId} must stay pending when db_migrate fails`);
+  }
+
+  // Retry cleanly after failure
+  await retryPool.query(`INSERT INTO customers (id, code, name, phone, current_balance) VALUES ('cust-retry-1', 'C-RET-1', 'عميل قبل إعادة المحاولة', '01011223344', 1500)`);
+  const cleanRetryRes = await initializeSchema(retryPool);
+  assert.equal(cleanRetryRes.success, true, `Retry after failed migration step failed: ${cleanRetryRes.error}`);
+  const unresolvedSteps = await retryPool.query(`SELECT migration_name, status FROM schema_migrations WHERE status <> 'applied'`);
+  assert.equal(unresolvedSteps.rows.length, 0, 'All schema_migrations steps must become applied after successful retry');
+  const retryCustCheck = await retryPool.query(`SELECT current_balance FROM customers WHERE id = 'cust-retry-1'`);
+  assert.equal(Number(retryCustCheck.rows[0]?.current_balance || 0), 1500, 'Retry must preserve existing customer rows');
+  console.log('  [PASS] 15. Failed migration step tracking, orchestrator stage lock & clean non-destructive retry verified');
+
+  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (15/15)');
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }

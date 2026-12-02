@@ -48,6 +48,7 @@ function createStageRunner({
     completed: false,
     failed: false,
     failedStageId: null,
+    failedMigrationStep: null,
     errorCode: null,
     errorMessage: null,
     progressPercent: 0,
@@ -104,6 +105,7 @@ function createStageRunner({
     state.completed = false;
     state.failed = false;
     state.failedStageId = null;
+    state.failedMigrationStep = null;
     state.errorCode = null;
     state.errorMessage = null;
     state.progressPercent = 2;
@@ -299,17 +301,22 @@ function createStageRunner({
       } catch (err) {
         const msg = err?.message || String(err);
         const code = err?.code || 'SETUP_STAGE_FAILED';
+        const migrationStep = err?.migrationStep || null;
         state.running = false;
         state.failed = true;
         state.failedStageId = step.id;
+        state.failedMigrationStep = migrationStep;
         state.errorCode = code;
         state.errorMessage = msg;
         updateStage(step.id, { status: 'failed', error: msg });
-        logger.error(`فشل في المرحلة [${step.id}]: ${msg}`);
+        logger.error(
+          `فشل في المرحلة [${step.id}]${migrationStep ? ` (خطوة: ${migrationStep})` : ''}: ${msg}`
+        );
         emit();
         return {
           ok: false,
           failedStageId: step.id,
+          failedMigrationStep: migrationStep,
           errorCode: code,
           errorMessage: msg,
           state: JSON.parse(JSON.stringify(state)),

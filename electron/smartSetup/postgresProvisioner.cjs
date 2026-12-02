@@ -886,9 +886,14 @@ async function testPgCredentialsConnection({ host = '127.0.0.1', port = 5432, us
     connectionTimeoutMillis: 5000,
   });
   try {
-    const res = await pool.query(
-      "SELECT current_database() AS db, current_user AS usr, pg_encoding_to_char(encoding) AS enc FROM pg_database WHERE datname = current_database()"
-    );
+    const res = await pool.query(`
+      SELECT
+        current_database() AS db,
+        current_user AS usr,
+        current_schema() AS schema_name,
+        has_schema_privilege(current_user, current_schema(), 'CREATE') AS can_create,
+        (SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()) AS enc
+    `);
     return { ok: true, meta: res.rows[0] };
   } catch (err) {
     return { ok: false, error: err.message, code: err.code };
@@ -1093,7 +1098,7 @@ async function provisionDatabaseAndRole({
     }
   }
 
-  // Verify live connection strictly as dedicated app role
+  // Verify live connection & schema CREATE permission strictly as dedicated app role
   const appConnTest = await testPgCredentialsConnection({
     host: pgHost,
     port: pgPort,
@@ -1103,6 +1108,11 @@ async function provisionDatabaseAndRole({
   });
   if (!appConnTest.ok) {
     throw new Error(`فشل التحقق من الاتصال بقاعدة البيانات عبر المستخدم المخصص (${pgUser}): ${appConnTest.error}`);
+  }
+  if (appConnTest.meta && appConnTest.meta.can_create === false) {
+    throw new Error(
+      `المستخدم المخصص (${pgUser}) لا يملك صلاحية CREATE على المخطط (${appConnTest.meta.schema_name || 'public'}) داخل قاعدة البيانات (${pgDatabase}).`
+    );
   }
   if (String(appConnTest.meta?.enc || '').toUpperCase() !== 'UTF8') {
     logger?.warn(`تنبيه ترميز قاعدة البيانات: ${appConnTest.meta?.enc}`);
@@ -1164,51 +1174,143 @@ async function runDatabaseMigrations({ paths = resolveProgramDataPaths(), appRoo
   });
 
   try {
+    let activeSchema = 'public';
+    try {
+      const envMetaRes = await pool.query(
+        'SELECT current_database() AS db_name, current_schema() AS schema_name, version() AS pg_version'
+      );
+      const meta = envMetaRes.rows[0] || {};
+      activeSchema = String(meta.schema_name || 'public').trim() || 'public';
+      logger?.info(
+        `اتصال الترحيل مؤكد: قاعدة ${meta.db_name || unified.pgDatabase} | schema=${activeSchema} | ${String(meta.pg_version || '').split(',')[0]}`
+      );
+    } catch {
+      activeSchema = 'public';
+    }
+
     const postgresJsUrl = pathToFileURL(path.join(appRoot, 'server', 'db', 'postgres.js')).href;
-    const { initializeSchema } = await import(postgresJsUrl);
+    const { initializeSchema, CORE_REQUIRED_TABLES } = await import(postgresJsUrl);
     const migRes = await initializeSchema(pool);
     if (!migRes?.success) {
-      throw new Error(`فشل تنفيذ تحديثات الجداول (Migrations): ${migRes?.error || 'unknown error'}`);
+      const migErr = new Error(
+        `فشل تنفيذ تحديثات الجداول (Migrations) عند الخطوة [${migRes?.failedMigrationStep || 'unknown'}]: ${migRes?.error || 'unknown error'}`
+      );
+      migErr.code = 'DB_MIGRATION_FAILED';
+      migErr.migrationStep = migRes?.failedMigrationStep || 'initialize_schema';
+      throw migErr;
     }
 
     const tablesRes = await pool.query(
-      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = $1`,
+      [activeSchema]
     );
     const tableSet = new Set(tablesRes.rows.map((r) => r.table_name));
-    const requiredTables = [
-      'users',
-      'employees',
-      'customers',
-      'suppliers',
-      'products',
-      'warehouses',
-      'cashboxes',
-      'invoices',
-      'invoice_items',
-      'invoice_payments',
-      'invoice_returns',
-      'financial_transactions',
-      'stock_movements',
-      'representatives',
-      'customer_item_orders',
-      'rep_custody_operations',
-      'sales_return_requests',
-      'purchase_return_requests',
-      'sync_operations',
-      'audit_logs',
-      'system_settings',
-      'identities',
-      'identity_roles',
-      'system_bootstrap_lock',
-    ];
+    const requiredTables =
+      Array.isArray(CORE_REQUIRED_TABLES) && CORE_REQUIRED_TABLES.length > 0
+        ? CORE_REQUIRED_TABLES
+        : [
+            'users',
+            'user_sessions',
+            'employees',
+            'customers',
+            'suppliers',
+            'product_groups',
+            'product_categories',
+            'product_units_catalog',
+            'products',
+            'product_units',
+            'warehouses',
+            'cashboxes',
+            'invoices',
+            'invoice_items',
+            'invoice_payments',
+            'invoice_returns',
+            'invoice_return_items',
+            'financial_transactions',
+            'stock_movements',
+            'expenses_incomes',
+            'cheques',
+            'installments',
+            'representatives',
+            'rep_transfers',
+            'rep_item_transfers',
+            'rep_item_transfer_items',
+            'customer_item_orders',
+            'customer_item_order_items',
+            'order_status_history',
+            'order_advance_payments',
+            'rep_custody_operations',
+            'sales_return_requests',
+            'sales_return_request_items',
+            'purchase_return_requests',
+            'purchase_return_request_items',
+            'rep_custody_return_requests',
+            'rep_custody_return_request_items',
+            'owner_accounts',
+            'owner_transactions',
+            'stock_counts',
+            'stock_transfer_requests',
+            'pairing_tokens',
+            'paired_devices',
+            'idempotency_keys',
+            'sync_conflicts',
+            'sync_operation_logs',
+            'sync_dispatch_batches',
+            'user_sync_states',
+            'marketing_collections',
+            'marketing_collection_products',
+            'marketing_offers',
+            'marketing_offer_images',
+            'marketing_banners',
+            'audit_logs',
+            'migration_logs',
+            'schema_migrations',
+            'system_settings',
+            'identities',
+            'identity_roles',
+            'identity_conflicts',
+            'system_bootstrap_lock',
+          ];
+
     const missing = requiredTables.filter((t) => !tableSet.has(t));
     if (missing.length > 0) {
-      throw new Error(`جداول أساسية مفقودة بعد تشغيل Migrations: ${missing.join(', ')}`);
+      const verErr = new Error(`جداول أساسية مفقودة بعد تشغيل Migrations (${activeSchema}): ${missing.join(', ')}`);
+      verErr.code = 'DB_MIGRATION_VERIFICATION_FAILED';
+      verErr.migrationStep = 'verify_required_tables';
+      throw verErr;
     }
 
     const retiredFound = ['advances_deductions', 'attendance', 'payrolls'].filter((t) => tableSet.has(t));
     if (retiredFound.length > 0) {
-      throw new Error(`تعارض في المخطط: الجداول الملغاة ما زالت موجودة (${retiredFound.join(', ')}).`);
+      const retErr = new Error(`تعارض في المخطط: الجداول الملغاة ما زالت موجودة (${retiredFound.join(', ')}).`);
+      retErr.code = 'DB_MIGRATION_VERIFICATION_FAILED';
+      retErr.migrationStep = 'verify_retired_tables_removed';
+      throw retErr;
+    }
+
+    const seqRes = await pool.query(
+      `SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = $1`,
+      [activeSchema]
+    );
+    const seqSet = new Set((seqRes.rows || []).map((r) => r.sequence_name));
+    const requiredSeqs = ['seq_sales_invoice_no', 'seq_sync_dispatch_no', 'seq_customer_order_no'];
+    const missingSeqs = requiredSeqs.filter((s) => !seqSet.has(s));
+    if (missingSeqs.length > 0) {
+      const seqErr = new Error(`تسلسلات الترقيم مفقودة بعد تشغيل Migrations: ${missingSeqs.join(', ')}`);
+      seqErr.code = 'DB_MIGRATION_VERIFICATION_FAILED';
+      seqErr.migrationStep = 'verify_required_sequences';
+      throw seqErr;
+    }
+
+    const pendingMigRes = await pool.query(
+      `SELECT migration_name, status, error_message FROM schema_migrations WHERE status <> 'applied'`
+    );
+    if (pendingMigRes.rows && pendingMigRes.rows.length > 0) {
+      const badList = pendingMigRes.rows.map((r) => `${r.migration_name}(${r.status})`).join(', ');
+      const ledgerErr = new Error(`توجد خطوات ترحيل غير مكتملة في schema_migrations: ${badList}`);
+      ledgerErr.code = 'DB_MIGRATION_VERIFICATION_FAILED';
+      ledgerErr.migrationStep = pendingMigRes.rows[0]?.migration_name || 'schema_migrations_audit';
+      throw ledgerErr;
     }
 
     const statsRes = await pool.query(`
@@ -1220,11 +1322,12 @@ async function runDatabaseMigrations({ paths = resolveProgramDataPaths(), appRoo
     `);
     const stats = statsRes.rows[0] || {};
     logger?.success(
-      `اكتمل تجهيز قاعدة البيانات بنجاح (${tableSet.size} جدول) | المستخدمين: ${stats.users_count || 0} | العملاء: ${stats.customers_count || 0} | الأصناف: ${stats.products_count || 0} | الفواتير: ${stats.invoices_count || 0}`
+      `اكتمل تجهيز قاعدة البيانات بنجاح (${tableSet.size} جدول في ${activeSchema}) | المستخدمين: ${stats.users_count || 0} | العملاء: ${stats.customers_count || 0} | الأصناف: ${stats.products_count || 0} | الفواتير: ${stats.invoices_count || 0}`
     );
 
     return {
       ok: true,
+      activeSchema,
       tableCount: tableSet.size,
       stats,
       needsFirstAdminSetup: Number(stats.users_count || 0) === 0,
