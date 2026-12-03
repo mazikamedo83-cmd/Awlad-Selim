@@ -27,6 +27,7 @@ import { PurchaseInvoicesView } from './components/modules/purchases/PurchaseInv
 import { SuppliersView } from './components/modules/suppliers/SuppliersView';
 import { ReturnsView } from './components/modules/returns/ReturnsView';
 import { InventoryView } from './components/modules/inventory/InventoryView';
+import { StockAvailabilityRequestsView } from './components/modules/inventory/StockAvailabilityRequestsView';
 import { FinanceView } from './components/modules/finance/FinanceView';
 import { CashOperationModal } from './components/modules/finance/CashOperationModal';
 import { PersonalAccountsView } from './components/modules/personal/PersonalAccountsView';
@@ -92,6 +93,7 @@ const PAGE_PERMISSIONS: Partial<Record<NavItemKey, keyof UserPermissions | Array
   'stock-counts': ['canCreateStockCount', 'canApproveStockCount', 'canManageInventory'],
   'damaged-stock': 'canManageInventory',
   'stock-movements': 'canManageInventory',
+  'availability-requests': ['canManageInventory', 'canManageSales', 'canManagePurchases', 'canManageMarketing', 'canViewReports', 'canApprove'],
   'item-movement-report': ['canManageInventory', 'canViewReports'],
   'accounts': ['canManageAccounts', 'canManageCashboxes'],
   'customer-accounts': ['canManageAccounts', 'canManageCashboxes'],
@@ -641,6 +643,9 @@ const MainAppContent: React.FC = () => {
 
       case 'stock-movements':
         return <InventoryView initialTab="movements" onNavigate={(page) => setCurrentPage(page)} />;
+
+      case 'availability-requests':
+        return <StockAvailabilityRequestsView />;
 
       case 'item-movement-report':
         return <ReportsView key="item-movement-report" initialTab="item_movement" initialProductId={reportProductId} />;

@@ -43,6 +43,10 @@ import {
 } from '../db/stores/storefrontStore.js';
 import { getPublishedMarketingCatalogForActor } from '../db/stores/marketingStore.js';
 import {
+  createAvailabilityRequest,
+  listAvailabilityRequests,
+} from '../db/stores/stockAvailabilityStore.js';
+import {
   createSalesInvoice,
   createPurchaseInvoice,
   sendPurchaseInvoice,
@@ -291,6 +295,26 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
       throw new AppError(403, 'ليس لديك صلاحية إنشاء طلبات عملاء أو مندوبين', 'FORBIDDEN');
     }
     return createCustomerOrder(
+      {
+        ...payload,
+        idempotencyKey: opId,
+        originDeviceId: op.deviceId || authContext.deviceId,
+      },
+      authContext
+    );
+  }
+
+  if (opType === 'create_availability_request') {
+    if (
+      user.role !== 'customer' &&
+      user.role !== 'admin' &&
+      !user.permissions?.canManageSales &&
+      !user.permissions?.canManageInventory &&
+      !user.permissions?.canAdd
+    ) {
+      throw new AppError(403, 'ليس لديك صلاحية تسجيل طلبات توفير الأصناف', 'FORBIDDEN');
+    }
+    return createAvailabilityRequest(
       {
         ...payload,
         idempotencyKey: opId,
@@ -783,18 +807,28 @@ router.get(
           }
         : null;
 
-      const [products, productGroups, categories, productUnits, customerItemOrders, statement, syncConflicts, publishedStorefront, customerFavorites] = await Promise.all([
+      const rawMarketingVer = req.query?.marketingVersion;
+      const sinceMarketingVersion =
+        rawMarketingVer !== undefined && rawMarketingVer !== '' && Number.isFinite(Number(rawMarketingVer))
+          ? Number(rawMarketingVer)
+          : null;
+
+      const [products, productGroups, categories, productUnits, customerItemOrders, availabilityData, statement, syncConflicts, publishedStorefront, customerFavorites] = await Promise.all([
         listProducts({ forCustomer: true, allowCustomerPriceView: allowPriceView }),
         listProductGroups(),
         listCategories(),
         listProductUnits(),
         listOrders(req.auth),
+        cust ? listAvailabilityRequests(req.auth) : Promise.resolve({ requests: [] }),
         cust ? getCustomerStatementData(cust.id, { allowPriceView }) : Promise.resolve(null),
         listUserScopedConflicts(user),
         getPublishedStorefront(),
         cust ? getCustomerFavorites(cust.id) : Promise.resolve([]),
       ]);
-      const publishedMarketing = await getPublishedMarketingCatalogForActor(req.auth, { publishedStorefront });
+      const publishedMarketing = await getPublishedMarketingCatalogForActor(req.auth, {
+        publishedStorefront,
+        sinceVersion: sinceMarketingVersion,
+      });
 
       return res.json({
         ok: true,
@@ -811,6 +845,7 @@ router.get(
         categories,
         productUnits,
         customerItemOrders,
+        stockAvailabilityRequests: availabilityData?.requests || [],
         orderAdvancePayments: statement?.advancePayments || [],
         invoices: statement?.invoices || [],
         invoiceReturns: statement?.returns || [],

@@ -25,8 +25,11 @@ import {
   StorefrontShortcut,
   MarketingCatalogSnapshot,
   MarketingOffer,
+  StockAvailabilityRequest,
+  Warehouse,
 } from '../../../types';
 import {
+  isProductAvailableForStorefront,
   isStorefrontWindowActive,
   resolveActiveStorefrontOffer,
   ResolvedProductPromo,
@@ -56,6 +59,8 @@ interface CustomerStorefrontHomeProps {
   marketingCatalog?: MarketingCatalogSnapshot;
   products: Product[];
   categories: ProductCategory[];
+  warehouses?: Warehouse[];
+  availabilityRequests?: StockAvailabilityRequest[];
   currency: string;
   allowPriceView: boolean;
   favoriteIds: string[];
@@ -68,9 +73,11 @@ interface CustomerStorefrontHomeProps {
   onAddToCart: (product: Product, unitName?: string, qty?: number, originRect?: DOMRect | null) => void;
   onUpdateCartItemQty: (productId: string, unitName: string, delta: number) => void;
   onToggleFavorite: (productId: string) => void;
+  onRequestAvailability?: (product: Product) => void;
   onNavigateTab: (tab: 'home' | 'categories' | 'offers' | 'favorites' | 'more' | 'cart' | 'orders' | 'account') => void;
   onOpenCategory: (categoryName: string, displayCategoryProductIds?: string[]) => void;
   onOpenMarketingCollection?: (collectionId: string) => void;
+  onOpenMarketingBrand?: (brandId: string, collectionId?: string) => void;
   onOpenMarketingOffer?: (offer: MarketingOffer) => void;
   resolveOfferForProduct?: (product: Product, unitName?: string) => ResolvedProductPromo;
 }
@@ -99,6 +106,8 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   marketingCatalog,
   products,
   categories,
+  warehouses,
+  availabilityRequests = [],
   currency,
   allowPriceView,
   favoriteIds,
@@ -111,9 +120,11 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   onAddToCart,
   onUpdateCartItemQty,
   onToggleFavorite,
+  onRequestAvailability,
   onNavigateTab,
   onOpenCategory,
   onOpenMarketingCollection,
+  onOpenMarketingBrand,
   onOpenMarketingOffer,
   resolveOfferForProduct,
 }) => {
@@ -407,11 +418,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     return [...erpTiles, ...displayTiles].sort((a, b) => a.sortOrder - b.sortOrder);
   }, [categories, storefront.imageCategorySettings, storefront.displayCategories]);
 
-  const isProductInStock = (prod: Product) => {
-    if (typeof prod.inStock === 'boolean') return prod.inStock;
-    if (typeof prod.availableQty === 'number') return prod.availableQty > 0;
-    return Object.values(prod.stockPerWarehouse || {}).reduce((sum, v) => sum + Number(v || 0), 0) > 0;
-  };
+  const isProductInStock = (prod: Product) => isProductAvailableForStorefront(prod, warehouses);
 
   const getProductUnits = (prod: Product) => {
     const list = [{ name: prod.baseUnit, factor: 1, sellingPrice: prod.sellingPrice }];
@@ -450,6 +457,14 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     if ((targetType === 'collection' || targetType === 'section') && targetId) {
       if (onOpenMarketingCollection) {
         onOpenMarketingCollection(targetId);
+      } else {
+        onNavigateTab('categories');
+      }
+      return;
+    }
+    if (targetType === 'brand' && targetId) {
+      if (onOpenMarketingBrand) {
+        onOpenMarketingBrand(targetId);
       } else {
         onNavigateTab('categories');
       }
@@ -494,11 +509,20 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     const available = isProductInStock(prod);
     const isFav = favoriteIds.includes(prod.id);
     const cartEntry = cartItems.find((c) => c.product.id === prod.id && c.unitName === activeUnit);
+    const openAvailReq = !available
+      ? availabilityRequests.find(
+          (r) =>
+            r.productId === prod.id &&
+            ['new', 'waiting_restock', 'back_in_stock', 'reviewed'].includes(r.status)
+        )
+      : undefined;
 
     return (
       <div
         key={`${prod.id}-${activeUnit}`}
-        className="relative bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-1.5 flex flex-col justify-between gap-1 transition-colors"
+        className={`relative bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-1.5 flex flex-col justify-between gap-1 transition-colors ${
+          !available ? 'opacity-90' : ''
+        }`}
       >
         {/* Promo rectangular corner ribbon + discount percentage */}
         {promo.hasPromo && (
@@ -525,14 +549,14 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
           <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`} />
         </button>
 
-        {/* Product Image (fixed aspect, uncropped object-contain) */}
+        {/* Product Image (fixed aspect, uncropped object-contain, grayscale when unavailable) */}
         <button
           type="button"
           onClick={() => {
             setQuickQty(1);
             setQuickProduct(prod);
           }}
-          className="w-full aspect-square rounded-lg bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-1 cursor-pointer"
+          className="relative w-full aspect-square rounded-lg bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-1 cursor-pointer"
         >
           {(() => {
             const imgSrc = !failedImageIds[prod.id] ? resolveProductMediaUrl(prod, cachedProductMedia) : '';
@@ -540,12 +564,12 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
               <img
                 src={imgSrc}
                 alt={prod.name}
-                className="w-full h-full object-contain"
+                className={`w-full h-full object-contain ${!available ? 'grayscale opacity-75' : ''}`}
                 loading="lazy"
                 onError={() => setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))}
               />
             ) : (
-              <Package className="w-7 h-7 text-slate-300 dark:text-[#6E89B2]" />
+              <Package className={`w-7 h-7 text-slate-300 dark:text-[#6E89B2] ${!available ? 'opacity-60' : ''}`} />
             );
           })()}
         </button>
@@ -590,7 +614,9 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                 </span>
               )}
               {!available && (
-                <span className="text-[10px] font-bold text-red-600 dark:text-red-400">{t('غير متاح', 'Unavailable')}</span>
+                <span className="text-[10px] font-black text-red-600 dark:text-red-400">
+                  {t('غير متوفر حالياً', 'Unavailable')}
+                </span>
               )}
             </div>
           </div>
@@ -617,7 +643,30 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
             <p className="text-[10px] text-slate-400 pt-0.5">{t('السعر عند الاعتماد', 'Price upon approval')}</p>
           )}
 
-          {cartEntry ? (
+          {!available ? (
+            onRequestAvailability ? (
+              <button
+                type="button"
+                disabled={Boolean(openAvailReq)}
+                onClick={() => onRequestAvailability(prod)}
+                className="w-full h-8 rounded-md bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-500 dark:disabled:text-[#97AECE] text-white text-[10.5px] font-black flex items-center justify-center gap-1 px-1.5 cursor-pointer transition-colors"
+              >
+                <span className="truncate">
+                  {openAvailReq
+                    ? t('تم إرسال طلبك – بانتظار التوفير', 'Requested – Waiting Restock')
+                    : t('اطلب نوفرهالك', 'Request Availability')}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="w-full h-8 rounded-md bg-slate-200 dark:bg-[#132544] text-slate-500 dark:text-[#849BBF] text-[11px] font-black flex items-center justify-center"
+              >
+                {t('غير متوفر حالياً', 'Unavailable')}
+              </button>
+            )
+          ) : cartEntry ? (
             <div className="flex items-center justify-between gap-1 bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] rounded-lg p-0.5">
               <button
                 type="button"
@@ -642,15 +691,14 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
           ) : (
             <button
               type="button"
-              disabled={!available}
               onClick={(e) => {
                 const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                 onAddToCart(prod, activeUnit, 1, rect);
               }}
-              className="w-full h-8 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-400 dark:disabled:text-[#849BBF] text-white text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              className="w-full h-8 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition-colors"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
-              <span>{available ? t('إضافة للسلة', 'Add to cart') : t('نفد المخزون', 'Out of stock')}</span>
+              <span>{t('إضافة للسلة', 'Add to cart')}</span>
             </button>
           )}
         </div>
@@ -1259,29 +1307,47 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
               </p>
             )}
 
-            <div className="w-full h-44 rounded-lg bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-1">
-              {(() => {
-                const imgSrc = !failedImageIds[quickProduct.id] ? resolveProductMediaUrl(quickProduct, cachedProductMedia) : '';
-                return imgSrc ? (
-                  <img
-                    src={imgSrc}
-                    alt={quickProduct.name}
-                    className="w-full h-full object-contain"
-                    onError={() => setFailedImageIds((prev) => ({ ...prev, [quickProduct.id]: true }))}
-                  />
-                ) : (
-                  <Package className="w-10 h-10 text-slate-300 dark:text-[#6E89B2]" />
-                );
-              })()}
-            </div>
+            {(() => {
+              const quickAvail = isProductInStock(quickProduct);
+              return (
+                <div className="w-full h-44 rounded-lg bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-1">
+                  {(() => {
+                    const imgSrc = !failedImageIds[quickProduct.id] ? resolveProductMediaUrl(quickProduct, cachedProductMedia) : '';
+                    return imgSrc ? (
+                      <img
+                        src={imgSrc}
+                        alt={quickProduct.name}
+                        className={`w-full h-full object-contain ${!quickAvail ? 'grayscale opacity-75' : ''}`}
+                        onError={() => setFailedImageIds((prev) => ({ ...prev, [quickProduct.id]: true }))}
+                      />
+                    ) : (
+                      <Package className="w-10 h-10 text-slate-300 dark:text-[#6E89B2]" />
+                    );
+                  })()}
+                </div>
+              );
+            })()}
 
             {(() => {
               const units = getProductUnits(quickProduct);
               const unitName = selectedUnitsByProd[quickProduct.id] || quickProduct.baseUnit;
               const promo = resolvePromo(quickProduct, unitName);
               const available = isProductInStock(quickProduct);
+              const openQuickReq = !available
+                ? availabilityRequests.find(
+                    (r) =>
+                      r.productId === quickProduct.id &&
+                      ['new', 'waiting_restock', 'back_in_stock', 'reviewed'].includes(r.status)
+                  )
+                : undefined;
               return (
                 <div className="space-y-2">
+                  {!available && (
+                    <div className="px-2.5 py-1 rounded bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs font-black text-center">
+                      {t('غير متوفر حالياً بالمخزون', 'Currently unavailable in stock')}
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between gap-2">
                     <select
                       value={unitName}
@@ -1321,40 +1387,68 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-600 dark:text-[#A9BCD9]">{t('الكمية:', 'Quantity:')}</span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setQuickQty((q) => q + 1)}
-                        className="w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-transparent dark:border-[#21375C] text-slate-800 dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer"
-                      >
-                        <Plus className="w-4 h-4" />
-                      </button>
-                      <span className="w-9 text-center text-sm font-black text-slate-900 dark:text-[#F3F7FC] awlad-tabular">{formatLocaleNumber(quickQty)}</span>
-                      <button
-                        type="button"
-                        onClick={() => setQuickQty((q) => Math.max(1, q - 1))}
-                        className="w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-transparent dark:border-[#21375C] text-slate-800 dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer"
-                      >
-                        <Minus className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
+                  {available ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-600 dark:text-[#A9BCD9]">{t('الكمية:', 'Quantity:')}</span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setQuickQty((q) => q + 1)}
+                            className="w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-transparent dark:border-[#21375C] text-slate-800 dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                          <span className="w-9 text-center text-sm font-black text-slate-900 dark:text-[#F3F7FC] awlad-tabular">{formatLocaleNumber(quickQty)}</span>
+                          <button
+                            type="button"
+                            onClick={() => setQuickQty((q) => Math.max(1, q - 1))}
+                            className="w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-transparent dark:border-[#21375C] text-slate-800 dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer"
+                          >
+                            <Minus className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
 
-                  <button
-                    type="button"
-                    disabled={!available}
-                    onClick={(e) => {
-                      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                      onAddToCart(quickProduct, unitName, quickQty, rect);
-                      setQuickProduct(null);
-                    }}
-                    className="w-full h-9 rounded-lg bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] disabled:bg-slate-300 dark:disabled:bg-[#132544] dark:disabled:text-[#849BBF] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>{available ? t('إضافة الكمية للسلة', 'Add quantity to cart') : t('غير متوفر حالياً', 'Currently unavailable')}</span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                          onAddToCart(quickProduct, unitName, quickQty, rect);
+                          setQuickProduct(null);
+                        }}
+                        className="w-full h-9 rounded-lg bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Check className="w-4 h-4" />
+                        <span>{t('إضافة الكمية للسلة', 'Add quantity to cart')}</span>
+                      </button>
+                    </>
+                  ) : onRequestAvailability ? (
+                    <button
+                      type="button"
+                      disabled={Boolean(openQuickReq)}
+                      onClick={() => {
+                        const targetProd = quickProduct;
+                        setQuickProduct(null);
+                        onRequestAvailability(targetProd);
+                      }}
+                      className="w-full h-9 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-500 dark:disabled:text-[#97AECE] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span>
+                        {openQuickReq
+                          ? t('تم إرسال طلبك – بانتظار التوفير', 'Requested – Waiting Restock')
+                          : t('اطلب نوفرهالك', 'Request Availability')}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="w-full h-9 rounded-lg bg-slate-300 dark:bg-[#132544] dark:text-[#849BBF] text-slate-600 text-xs font-black flex items-center justify-center"
+                    >
+                      <span>{t('غير متوفر حالياً', 'Currently unavailable')}</span>
+                    </button>
+                  )}
                 </div>
               );
             })()}
@@ -1366,12 +1460,15 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
         <MarketingOfferDetailModal
           offer={localPreviewOffer}
           products={products}
+          warehouses={warehouses}
+          availabilityRequests={availabilityRequests}
           currency={currency}
           allowPriceView={allowPriceView}
           cachedMarketingMedia={cachedMarketingMedia}
           cachedProductMedia={cachedProductMedia}
           resolvePromo={resolvePromo}
           onAddToCart={onAddToCart}
+          onRequestAvailability={onRequestAvailability}
           onOpenCollection={onOpenMarketingCollection}
           onClose={() => setLocalPreviewOffer(null)}
         />

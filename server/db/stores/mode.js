@@ -629,6 +629,7 @@ export function mapPgProductRow(r, units = []) {
     color: r.color || undefined,
     class1: r.class1 || undefined,
     class2: r.class2 || undefined,
+    brandId: r.brand_id || undefined,
     brand: r.brand || undefined,
     shortDescription: r.short_description || undefined,
     wholesaleTiers: Array.isArray(r.wholesale_tiers)
@@ -643,6 +644,7 @@ export function mapPgProductRow(r, units = []) {
     purchasePrice: Number(r.purchase_price || 0),
     sellingPrice: Number(r.selling_price || 0),
     minStockLevel: Number(r.min_stock_level || 0),
+    reorderLevel: Number(r.reorder_level || 0),
     image: r.image || undefined,
     stockPerWarehouse: r.stock_per_warehouse || {},
     notes: r.notes || '',

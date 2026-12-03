@@ -46,10 +46,23 @@ export const VALID_BANNER_TARGET_TYPES = new Set([
   'offer',
   'collection',
   'section',
+  'brand',
   'product',
   'offers',
   'internal_page',
 ]);
+
+function normalizeBrandKey(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/ـ/g, '')
+    .replace(/\s+/g, ' ');
+}
 
 function deriveOfferStatusFromFlags({ status, isActive = true, isPublished = true, startsAt = null, endsAt = null }, nowMs = Date.now()) {
   const cleanStatus = status ? String(status).trim() : '';
@@ -224,6 +237,7 @@ function mapPgOfferRow(row, images = []) {
     status,
     targetProductIds: normalizeIdArray(row.target_product_ids),
     targetCollectionIds: normalizeIdArray(row.target_collection_ids),
+    targetBrandIds: normalizeIdArray(row.target_brand_ids),
     targetCustomerIds: normalizeIdArray(row.target_customer_ids),
     targetCustomerGroups: normalizeIdArray(row.target_customer_groups),
     startsAt,
@@ -274,15 +288,45 @@ function mapPgBannerRow(row) {
   };
 }
 
+function mapPgBrandRow(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    normalizedName: row.normalized_name || normalizeBrandKey(row.name),
+    slug: row.slug || '',
+    description: row.description || '',
+    logoUrl: row.logo_url || '',
+    sortOrder: Number(row.sort_order || 0),
+    isActive: row.is_active !== false,
+    createdBy: row.created_by || undefined,
+    updatedBy: row.updated_by || undefined,
+    createdAt: isoTimestamp(row.created_at),
+    updatedAt: isoTimestamp(row.updated_at),
+  };
+}
+
+function mapPgSectionBrandRow(row) {
+  return {
+    id: row.id,
+    collectionId: row.collection_id,
+    brandId: row.brand_id,
+    sortOrder: Number(row.sort_order || 0),
+    isActive: row.is_active !== false,
+    createdAt: isoTimestamp(row.created_at),
+  };
+}
+
 async function readRawMarketingState() {
   if (await isPgMode()) {
     const pool = getPool();
-    const [colRes, colProdRes, offerRes, imgRes, bannerRes] = await Promise.all([
+    const [colRes, colProdRes, offerRes, imgRes, bannerRes, brandRes, secBrandRes] = await Promise.all([
       pool.query('SELECT * FROM marketing_collections ORDER BY sort_order ASC, created_at ASC'),
       pool.query('SELECT * FROM marketing_collection_products ORDER BY sort_order ASC, created_at ASC'),
       pool.query('SELECT * FROM marketing_offers ORDER BY sort_order ASC, created_at DESC'),
       pool.query('SELECT * FROM marketing_offer_images ORDER BY sort_order ASC, created_at ASC'),
       pool.query('SELECT * FROM marketing_banners ORDER BY sort_order ASC, created_at ASC'),
+      pool.query('SELECT * FROM marketing_brands ORDER BY sort_order ASC, created_at ASC'),
+      pool.query('SELECT * FROM marketing_section_brands ORDER BY sort_order ASC, created_at ASC'),
     ]);
 
     const imgsByOffer = new Map();
@@ -304,6 +348,8 @@ async function readRawMarketingState() {
       })),
       offers: offerRes.rows.map((r) => mapPgOfferRow(r, imgsByOffer.get(r.id) || [])),
       banners: bannerRes.rows.map(mapPgBannerRow),
+      brands: brandRes.rows.map(mapPgBrandRow),
+      sectionBrands: secBrandRes.rows.map(mapPgSectionBrandRow),
     };
   }
 
@@ -331,6 +377,7 @@ async function readRawMarketingState() {
         getQty: Math.max(0, Number(off.getQty || 0)),
         terms: off.terms || '',
         allowStacking: Boolean(off.allowStacking),
+        targetBrandIds: normalizeIdArray(off.targetBrandIds),
         targetCustomerGroups: normalizeIdArray(off.targetCustomerGroups),
         status: deriveOfferStatusFromFlags(off),
         images: [...(imgsByOffer.get(off.id) || off.images || [])].sort(
@@ -340,6 +387,12 @@ async function readRawMarketingState() {
     banners: [...(db.marketingBanners || [])].sort(
       (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
     ),
+    brands: [...(db.marketingBrands || [])].sort(
+      (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
+    ),
+    sectionBrands: [...(db.marketingSectionBrands || [])].sort(
+      (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
+    ),
   };
 }
 
@@ -347,6 +400,9 @@ function collectAllUsedMediaUrls(rawState) {
   const urls = [];
   for (const c of rawState.collections || []) {
     if (c.imageUrl) urls.push(c.imageUrl);
+  }
+  for (const br of rawState.brands || []) {
+    if (br.logoUrl) urls.push(br.logoUrl);
   }
   for (const b of rawState.banners || []) {
     if (b.imageUrl) urls.push(b.imageUrl);
@@ -359,7 +415,7 @@ function collectAllUsedMediaUrls(rawState) {
   return urls;
 }
 
-function buildCollectionsHierarchy(collections = [], collectionProducts = []) {
+function buildCollectionsHierarchy(collections = [], collectionProducts = [], brands = [], sectionBrands = []) {
   const prodIdsByCol = new Map();
   for (const link of collectionProducts) {
     const arr = prodIdsByCol.get(link.collectionId) || [];
@@ -367,11 +423,30 @@ function buildCollectionsHierarchy(collections = [], collectionProducts = []) {
     prodIdsByCol.set(link.collectionId, arr);
   }
 
-  const enriched = collections.map((c) => ({
-    ...c,
-    productIds: prodIdsByCol.get(c.id) || [],
-    children: [],
-  }));
+  const brandById = new Map((brands || []).map((b) => [b.id, b]));
+  const brandIdsByCol = new Map();
+  const colIdsByBrand = new Map();
+  for (const sb of sectionBrands || []) {
+    if (sb.isActive === false) continue;
+    const bArr = brandIdsByCol.get(sb.collectionId) || [];
+    if (!bArr.includes(sb.brandId)) bArr.push(sb.brandId);
+    brandIdsByCol.set(sb.collectionId, bArr);
+
+    const cArr = colIdsByBrand.get(sb.brandId) || [];
+    if (!cArr.includes(sb.collectionId)) cArr.push(sb.collectionId);
+    colIdsByBrand.set(sb.brandId, cArr);
+  }
+
+  const enriched = collections.map((c) => {
+    const bIds = brandIdsByCol.get(c.id) || [];
+    return {
+      ...c,
+      productIds: prodIdsByCol.get(c.id) || [],
+      brandIds: bIds,
+      brands: bIds.map((bid) => brandById.get(bid)).filter(Boolean),
+      children: [],
+    };
+  });
   const byId = new Map(enriched.map((c) => [c.id, c]));
   const roots = [];
   for (const node of enriched) {
@@ -388,16 +463,29 @@ function buildCollectionsHierarchy(collections = [], collectionProducts = []) {
     }
   };
   sortTree(roots);
-  return { flat: enriched, tree: roots };
+
+  const enrichedBrands = (brands || []).map((b) => ({
+    ...b,
+    collectionIds: colIdsByBrand.get(b.id) || [],
+  }));
+
+  return { flat: enriched, tree: roots, brands: enrichedBrands };
 }
 
 export async function getAdminMarketingSnapshot() {
   const raw = await readRawMarketingState();
-  const { flat, tree } = buildCollectionsHierarchy(raw.collections, raw.collectionProducts);
+  const { flat, tree, brands } = buildCollectionsHierarchy(
+    raw.collections,
+    raw.collectionProducts,
+    raw.brands,
+    raw.sectionBrands
+  );
   return {
     collections: flat,
     collectionTree: tree,
     collectionProducts: raw.collectionProducts,
+    brands,
+    sectionBrands: raw.sectionBrands,
     offers: raw.offers,
     banners: raw.banners,
     updatedAt: nowIso(),
@@ -1075,6 +1163,10 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
     payload.targetCollectionIds !== undefined
       ? normalizeIdArray(payload.targetCollectionIds)
       : existing?.targetCollectionIds || [];
+  const targetBrandIds =
+    payload.targetBrandIds !== undefined
+      ? normalizeIdArray(payload.targetBrandIds)
+      : existing?.targetBrandIds || [];
   const collectionId =
     payload.collectionId !== undefined
       ? payload.collectionId
@@ -1201,6 +1293,7 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
     status,
     targetProductIds,
     targetCollectionIds,
+    targetBrandIds,
     targetCustomerIds,
     targetCustomerGroups,
     startsAt,
@@ -1232,10 +1325,10 @@ export async function createMarketingOffer(payload = {}, actor = null) {
           id, internal_name, title, description, offer_type, badge_text, collection_id,
           discount_type, discount_value, offer_price, apply_to_pricing, unit,
           min_quantity, buy_qty, get_qty, terms, allow_stacking, status,
-          target_product_ids, target_collection_ids, target_customer_ids, target_customer_groups,
+          target_product_ids, target_collection_ids, target_brand_ids, target_customer_ids, target_customer_groups,
           starts_at, ends_at, is_active, is_published, sort_order,
           created_by, updated_by, created_at, updated_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$28,$29,$29)`,
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$29,$30,$30)`,
         [
           id,
           normalized.internalName,
@@ -1257,6 +1350,7 @@ export async function createMarketingOffer(payload = {}, actor = null) {
           normalized.status,
           JSON.stringify(normalized.targetProductIds),
           JSON.stringify(normalized.targetCollectionIds),
+          JSON.stringify(normalized.targetBrandIds || []),
           JSON.stringify(normalized.targetCustomerIds),
           JSON.stringify(normalized.targetCustomerGroups),
           normalized.startsAt,
@@ -1337,10 +1431,10 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
           internal_name = $1, title = $2, description = $3, offer_type = $4, badge_text = $5, collection_id = $6,
           discount_type = $7, discount_value = $8, offer_price = $9, apply_to_pricing = $10, unit = $11,
           min_quantity = $12, buy_qty = $13, get_qty = $14, terms = $15, allow_stacking = $16, status = $17,
-          target_product_ids = $18, target_collection_ids = $19, target_customer_ids = $20, target_customer_groups = $21,
-          starts_at = $22, ends_at = $23, is_active = $24, is_published = $25, sort_order = $26,
-          updated_by = $27, updated_at = $28
-         WHERE id = $29`,
+          target_product_ids = $18, target_collection_ids = $19, target_brand_ids = $20, target_customer_ids = $21, target_customer_groups = $22,
+          starts_at = $23, ends_at = $24, is_active = $25, is_published = $26, sort_order = $27,
+          updated_by = $28, updated_at = $29
+         WHERE id = $30`,
         [
           normalized.internalName,
           normalized.title,
@@ -1361,6 +1455,7 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
           normalized.status,
           JSON.stringify(normalized.targetProductIds),
           JSON.stringify(normalized.targetCollectionIds),
+          JSON.stringify(normalized.targetBrandIds || []),
           JSON.stringify(normalized.targetCustomerIds),
           JSON.stringify(normalized.targetCustomerGroups),
           normalized.startsAt,
@@ -1811,6 +1906,404 @@ export async function deleteMarketingBanner(id, actor = null) {
 }
 
 // ============================================================================
+// MARKETING BRANDS / COMPANIES & SECTION-BRAND HIERARCHY
+// ============================================================================
+
+export async function createMarketingBrand(payload = {}, actor = null) {
+  const name = String(payload.name || '').trim();
+  if (!name) {
+    throw new AppError(400, 'اسم الشركة أو العلامة التجارية مطلوب', 'INVALID_BRAND_NAME');
+  }
+  const normalizedName = normalizeBrandKey(name);
+  const id = String(payload.id || generateServerId('MKBd')).trim();
+  const slug = String(payload.slug || slugifyArabicOrAscii(name)).trim();
+  const description = String(payload.description || '').trim();
+  const rawLogo = payload.logoUrl ?? payload.logo;
+  const logoUrl =
+    rawLogo !== undefined
+      ? resolveMarketingImageInput(rawLogo, { scope: 'brand', entityKey: id })
+      : '';
+  const isActive = payload.isActive !== undefined ? Boolean(payload.isActive) : true;
+  const collectionIds = Array.isArray(payload.collectionIds) ? normalizeIdArray(payload.collectionIds) : [];
+  const now = nowIso();
+
+  if (await isPgMode()) {
+    await withTransaction(async (client) => {
+      const dup = await client.query('SELECT id FROM marketing_brands WHERE normalized_name = $1 LIMIT 1', [
+        normalizedName,
+      ]);
+      if (dup.rows[0]) {
+        throw new AppError(409, 'توجد شركة / علامة تجارية بنفس الاسم مسبقًا', 'DUPLICATE_BRAND_NAME');
+      }
+      const sortOrder =
+        payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
+          ? Number(payload.sortOrder)
+          : Number((await client.query('SELECT COALESCE(MAX(sort_order), 0) AS m FROM marketing_brands')).rows[0]?.m || 0) +
+            1;
+      await client.query(
+        `INSERT INTO marketing_brands (
+          id, name, normalized_name, slug, description, logo_url, sort_order, is_active, created_by, updated_by, created_at, updated_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$10)`,
+        [id, name, normalizedName, slug, description, logoUrl, sortOrder, isActive, actor?.id || null, now]
+      );
+      for (let i = 0; i < collectionIds.length; i++) {
+        await client.query(
+          `INSERT INTO marketing_section_brands (id, collection_id, brand_id, sort_order, is_active, created_at)
+           VALUES ($1,$2,$3,$4,TRUE,$5) ON CONFLICT (collection_id, brand_id) DO NOTHING`,
+          [generateServerId('MSB'), collectionIds[i], id, i + 1, now]
+        );
+      }
+    });
+  } else {
+    await withJsonTransaction(async (db) => {
+      if (!Array.isArray(db.marketingBrands)) db.marketingBrands = [];
+      if (!Array.isArray(db.marketingSectionBrands)) db.marketingSectionBrands = [];
+      if (db.marketingBrands.some((b) => (b.normalizedName || normalizeBrandKey(b.name)) === normalizedName)) {
+        throw new AppError(409, 'توجد شركة / علامة تجارية بنفس الاسم مسبقًا', 'DUPLICATE_BRAND_NAME');
+      }
+      const sortOrder =
+        payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
+          ? Number(payload.sortOrder)
+          : db.marketingBrands.reduce((m, b) => Math.max(m, Number(b.sortOrder || 0)), 0) + 1;
+      db.marketingBrands.push({
+        id,
+        name,
+        normalizedName,
+        slug,
+        description,
+        logoUrl,
+        sortOrder,
+        isActive,
+        createdBy: actor?.id || undefined,
+        updatedBy: actor?.id || undefined,
+        createdAt: now,
+        updatedAt: now,
+      });
+      for (let i = 0; i < collectionIds.length; i++) {
+        const cid = collectionIds[i];
+        if (!db.marketingSectionBrands.some((sb) => sb.collectionId === cid && sb.brandId === id)) {
+          db.marketingSectionBrands.push({
+            id: generateServerId('MSB'),
+            collectionId: cid,
+            brandId: id,
+            sortOrder: i + 1,
+            isActive: true,
+            createdAt: now,
+          });
+        }
+      }
+    });
+  }
+
+  if (actor) {
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `إضافة شركة / علامة تجارية (${name})`,
+      module: 'العروض والتسويق',
+      recordId: id,
+    });
+  }
+  const snap = await getAdminMarketingSnapshot();
+  return {
+    brand: snap.brands.find((b) => b.id === id) || null,
+    snapshot: snap,
+  };
+}
+
+export async function updateMarketingBrand(id, payload = {}, actor = null) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) throw new AppError(400, 'معرف الشركة مطلوب', 'INVALID_BRAND_ID');
+  const now = nowIso();
+  let previousLogoUrl = '';
+
+  if (await isPgMode()) {
+    await withTransaction(async (client) => {
+      const res = await client.query('SELECT * FROM marketing_brands WHERE id = $1 LIMIT 1', [cleanId]);
+      const existing = res.rows[0];
+      if (!existing) throw new AppError(404, 'الشركة / العلامة التجارية غير موجودة', 'BRAND_NOT_FOUND');
+      previousLogoUrl = existing.logo_url || '';
+
+      const nextName = payload.name !== undefined ? String(payload.name || '').trim() : existing.name;
+      if (!nextName) throw new AppError(400, 'اسم الشركة / العلامة التجارية مطلوب', 'INVALID_BRAND_NAME');
+      const nextNormalized = normalizeBrandKey(nextName);
+      if (nextNormalized !== existing.normalized_name) {
+        const dup = await client.query(
+          'SELECT id FROM marketing_brands WHERE normalized_name = $1 AND id <> $2 LIMIT 1',
+          [nextNormalized, cleanId]
+        );
+        if (dup.rows[0]) {
+          throw new AppError(409, 'توجد شركة / علامة تجارية بنفس الاسم مسبقًا', 'DUPLICATE_BRAND_NAME');
+        }
+      }
+      const nextSlug =
+        payload.slug !== undefined ? String(payload.slug || '').trim() : existing.slug || slugifyArabicOrAscii(nextName);
+      const nextDesc = payload.description !== undefined ? String(payload.description || '').trim() : existing.description || '';
+      const rawLogo = payload.logoUrl !== undefined ? payload.logoUrl : payload.logo;
+      const nextLogoUrl = payload.clearLogo
+        ? ''
+        : rawLogo !== undefined
+        ? resolveMarketingImageInput(rawLogo, { scope: 'brand', entityKey: cleanId })
+        : existing.logo_url || '';
+      const nextSortOrder =
+        payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
+          ? Number(payload.sortOrder)
+          : Number(existing.sort_order || 0);
+      const nextIsActive = payload.isActive !== undefined ? Boolean(payload.isActive) : existing.is_active !== false;
+
+      await client.query(
+        `UPDATE marketing_brands
+         SET name = $1, normalized_name = $2, slug = $3, description = $4, logo_url = $5,
+             sort_order = $6, is_active = $7, updated_by = $8, updated_at = $9
+         WHERE id = $10`,
+        [nextName, nextNormalized, nextSlug, nextDesc, nextLogoUrl, nextSortOrder, nextIsActive, actor?.id || null, now, cleanId]
+      );
+      if (nextName !== existing.name) {
+        await client.query('UPDATE products SET brand = $1 WHERE brand_id = $2', [nextName, cleanId]);
+      }
+
+      if (Array.isArray(payload.collectionIds)) {
+        const colIds = normalizeIdArray(payload.collectionIds);
+        await client.query('DELETE FROM marketing_section_brands WHERE brand_id = $1', [cleanId]);
+        for (let i = 0; i < colIds.length; i++) {
+          await client.query(
+            `INSERT INTO marketing_section_brands (id, collection_id, brand_id, sort_order, is_active, created_at)
+             VALUES ($1,$2,$3,$4,TRUE,$5) ON CONFLICT (collection_id, brand_id) DO NOTHING`,
+            [generateServerId('MSB'), colIds[i], cleanId, i + 1, now]
+          );
+        }
+      }
+    });
+  } else {
+    await withJsonTransaction(async (db) => {
+      if (!Array.isArray(db.marketingBrands)) db.marketingBrands = [];
+      if (!Array.isArray(db.marketingSectionBrands)) db.marketingSectionBrands = [];
+      const idx = db.marketingBrands.findIndex((b) => b.id === cleanId);
+      if (idx === -1) throw new AppError(404, 'الشركة / العلامة التجارية غير موجودة', 'BRAND_NOT_FOUND');
+      const existing = db.marketingBrands[idx];
+      previousLogoUrl = existing.logoUrl || '';
+
+      const nextName = payload.name !== undefined ? String(payload.name || '').trim() : existing.name;
+      if (!nextName) throw new AppError(400, 'اسم الشركة / العلامة التجارية مطلوب', 'INVALID_BRAND_NAME');
+      const nextNormalized = normalizeBrandKey(nextName);
+      if (
+        db.marketingBrands.some(
+          (b) => b.id !== cleanId && (b.normalizedName || normalizeBrandKey(b.name)) === nextNormalized
+        )
+      ) {
+        throw new AppError(409, 'توجد شركة / علامة تجارية بنفس الاسم مسبقًا', 'DUPLICATE_BRAND_NAME');
+      }
+      const rawLogo = payload.logoUrl !== undefined ? payload.logoUrl : payload.logo;
+      const nextLogoUrl = payload.clearLogo
+        ? ''
+        : rawLogo !== undefined
+        ? resolveMarketingImageInput(rawLogo, { scope: 'brand', entityKey: cleanId })
+        : existing.logoUrl || '';
+
+      db.marketingBrands[idx] = {
+        ...existing,
+        name: nextName,
+        normalizedName: nextNormalized,
+        slug: payload.slug !== undefined ? String(payload.slug || '').trim() : existing.slug || slugifyArabicOrAscii(nextName),
+        description: payload.description !== undefined ? String(payload.description || '').trim() : existing.description || '',
+        logoUrl: nextLogoUrl,
+        sortOrder:
+          payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
+            ? Number(payload.sortOrder)
+            : Number(existing.sortOrder || 0),
+        isActive: payload.isActive !== undefined ? Boolean(payload.isActive) : existing.isActive !== false,
+        updatedBy: actor?.id || existing.updatedBy,
+        updatedAt: now,
+      };
+      if (nextName !== existing.name) {
+        for (const p of db.products || []) {
+          if (p.brandId === cleanId) p.brand = nextName;
+        }
+      }
+      if (Array.isArray(payload.collectionIds)) {
+        const colIds = normalizeIdArray(payload.collectionIds);
+        db.marketingSectionBrands = db.marketingSectionBrands.filter((sb) => sb.brandId !== cleanId);
+        for (let i = 0; i < colIds.length; i++) {
+          db.marketingSectionBrands.push({
+            id: generateServerId('MSB'),
+            collectionId: colIds[i],
+            brandId: cleanId,
+            sortOrder: i + 1,
+            isActive: true,
+            createdAt: now,
+          });
+        }
+      }
+    });
+  }
+
+  if (previousLogoUrl && (payload.logoUrl !== undefined || payload.logo !== undefined || payload.clearLogo)) {
+    const raw = await readRawMarketingState();
+    deleteStoredMarketingMediaUrlIfUnused(previousLogoUrl, collectAllUsedMediaUrls(raw));
+  }
+
+  if (actor) {
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `تعديل شركة / علامة تجارية (${payload.name || cleanId})`,
+      module: 'العروض والتسويق',
+      recordId: cleanId,
+    });
+  }
+
+  const snap = await getAdminMarketingSnapshot();
+  return {
+    brand: snap.brands.find((b) => b.id === cleanId) || null,
+    snapshot: snap,
+  };
+}
+
+export async function reorderMarketingBrands(items = [], actor = null) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { snapshot: await getAdminMarketingSnapshot() };
+  }
+  const now = nowIso();
+  if (await isPgMode()) {
+    await withTransaction(async (client) => {
+      for (const item of items) {
+        const cleanId = String(item.id || '').trim();
+        if (!cleanId || !Number.isFinite(Number(item.sortOrder))) continue;
+        await client.query(
+          'UPDATE marketing_brands SET sort_order = $1, updated_by = $2, updated_at = $3 WHERE id = $4',
+          [Number(item.sortOrder), actor?.id || null, now, cleanId]
+        );
+      }
+    });
+  } else {
+    await withJsonTransaction(async (db) => {
+      const map = new Map(items.map((i) => [String(i.id || '').trim(), Number(i.sortOrder)]));
+      db.marketingBrands = (db.marketingBrands || []).map((b) =>
+        map.has(b.id) && Number.isFinite(map.get(b.id))
+          ? { ...b, sortOrder: map.get(b.id), updatedBy: actor?.id || b.updatedBy, updatedAt: now }
+          : b
+      );
+    });
+  }
+  return { snapshot: await getAdminMarketingSnapshot() };
+}
+
+export async function deleteMarketingBrand(id, { force = false } = {}, actor = null) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) throw new AppError(400, 'معرف الشركة مطلوب', 'INVALID_BRAND_ID');
+  let removedLogoUrl = '';
+
+  if (await isPgMode()) {
+    await withTransaction(async (client) => {
+      const res = await client.query('SELECT * FROM marketing_brands WHERE id = $1 LIMIT 1', [cleanId]);
+      if (!res.rows[0]) throw new AppError(404, 'الشركة / العلامة التجارية غير موجودة', 'BRAND_NOT_FOUND');
+      removedLogoUrl = res.rows[0].logo_url || '';
+      if (!force) {
+        const prodCount = await client.query('SELECT COUNT(*)::int AS cnt FROM products WHERE brand_id = $1', [cleanId]);
+        if (Number(prodCount.rows[0]?.cnt || 0) > 0) {
+          throw new AppError(
+            409,
+            'لا يمكن حذف الشركة لأنها مرتبطة بأصناف حاليًا. يمكنك تعطيلها بدلاً من الحذف أو تأكيد الحذف الإجباري.',
+            'BRAND_HAS_PRODUCTS'
+          );
+        }
+      } else {
+        await client.query('UPDATE products SET brand_id = NULL WHERE brand_id = $1', [cleanId]);
+      }
+      await client.query('DELETE FROM marketing_section_brands WHERE brand_id = $1', [cleanId]);
+      await client.query('DELETE FROM marketing_brands WHERE id = $1', [cleanId]);
+    });
+  } else {
+    await withJsonTransaction(async (db) => {
+      const found = (db.marketingBrands || []).find((b) => b.id === cleanId);
+      if (!found) throw new AppError(404, 'الشركة / العلامة التجارية غير موجودة', 'BRAND_NOT_FOUND');
+      removedLogoUrl = found.logoUrl || '';
+      const hasLinkedProds = (db.products || []).some((p) => p.brandId === cleanId);
+      if (!force && hasLinkedProds) {
+        throw new AppError(
+          409,
+          'لا يمكن حذف الشركة لأنها مرتبطة بأصناف حاليًا. يمكنك تعطيلها بدلاً من الحذف أو تأكيد الحذف الإجباري.',
+          'BRAND_HAS_PRODUCTS'
+        );
+      }
+      if (force) {
+        for (const p of db.products || []) {
+          if (p.brandId === cleanId) delete p.brandId;
+        }
+      }
+      db.marketingSectionBrands = (db.marketingSectionBrands || []).filter((sb) => sb.brandId !== cleanId);
+      db.marketingBrands = (db.marketingBrands || []).filter((b) => b.id !== cleanId);
+    });
+  }
+
+  if (removedLogoUrl) {
+    const raw = await readRawMarketingState();
+    deleteStoredMarketingMediaUrlIfUnused(removedLogoUrl, collectAllUsedMediaUrls(raw));
+  }
+
+  if (actor) {
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `حذف شركة / علامة تجارية (${cleanId})`,
+      module: 'العروض والتسويق',
+      recordId: cleanId,
+    });
+  }
+  return { ok: true, snapshot: await getAdminMarketingSnapshot() };
+}
+
+export async function setMarketingCollectionBrands(collectionId, brandIds = [], actor = null) {
+  const cleanColId = String(collectionId || '').trim();
+  if (!cleanColId) throw new AppError(400, 'معرف القسم مطلوب', 'INVALID_COLLECTION_ID');
+  const cleanBrandIds = normalizeIdArray(brandIds);
+  const now = nowIso();
+
+  if (await isPgMode()) {
+    await withTransaction(async (client) => {
+      const col = await client.query('SELECT id FROM marketing_collections WHERE id = $1 LIMIT 1', [cleanColId]);
+      if (!col.rows[0]) throw new AppError(404, 'القسم غير موجود', 'COLLECTION_NOT_FOUND');
+      await client.query('DELETE FROM marketing_section_brands WHERE collection_id = $1', [cleanColId]);
+      for (let i = 0; i < cleanBrandIds.length; i++) {
+        await client.query(
+          `INSERT INTO marketing_section_brands (id, collection_id, brand_id, sort_order, is_active, created_at)
+           VALUES ($1,$2,$3,$4,TRUE,$5) ON CONFLICT (collection_id, brand_id) DO NOTHING`,
+          [generateServerId('MSB'), cleanColId, cleanBrandIds[i], i + 1, now]
+        );
+      }
+    });
+  } else {
+    await withJsonTransaction(async (db) => {
+      const col = (db.marketingCollections || []).find((c) => c.id === cleanColId);
+      if (!col) throw new AppError(404, 'القسم غير موجود', 'COLLECTION_NOT_FOUND');
+      if (!Array.isArray(db.marketingSectionBrands)) db.marketingSectionBrands = [];
+      db.marketingSectionBrands = db.marketingSectionBrands.filter((sb) => sb.collectionId !== cleanColId);
+      for (let i = 0; i < cleanBrandIds.length; i++) {
+        db.marketingSectionBrands.push({
+          id: generateServerId('MSB'),
+          collectionId: cleanColId,
+          brandId: cleanBrandIds[i],
+          sortOrder: i + 1,
+          isActive: true,
+          createdAt: now,
+        });
+      }
+    });
+  }
+
+  if (actor) {
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `ربط شركات بقسم (${cleanColId})`,
+      module: 'العروض والتسويق',
+      recordId: cleanColId,
+    });
+  }
+  return { ok: true, snapshot: await getAdminMarketingSnapshot() };
+}
+
+// ============================================================================
 // PROMO PRICING & CUSTOMER-SCOPED PUBLISHED CATALOG
 // ============================================================================
 
@@ -1948,7 +2441,9 @@ export function resolveActiveMarketingPromoForProduct(
     const directlyTargeted = normalizeIdArray(offer.targetProductIds).includes(product.id);
     const colIds = normalizeIdArray([offer.collectionId, ...(offer.targetCollectionIds || [])]);
     const targetedViaCollection = colIds.some((cid) => lookup.recursiveProductsByColId.get(cid)?.has(product.id));
-    if (!directlyTargeted && !targetedViaCollection) continue;
+    const targetedViaBrand =
+      product.brandId && normalizeIdArray(offer.targetBrandIds).includes(product.brandId);
+    if (!directlyTargeted && !targetedViaCollection && !targetedViaBrand) continue;
 
     const discounted = computeDiscountedPrice(regularPrice, offer, quantity);
     if (!discounted.hasDiscount) continue;
@@ -2000,6 +2495,12 @@ function computeDynamicCatalogVersion({ rawState, mostRequestedProductIds = [], 
   for (const c of rawState.collections || []) {
     if (c.updatedAt) timestamps.push(Date.parse(c.updatedAt) || 0);
   }
+  for (const br of rawState.brands || []) {
+    if (br.updatedAt) timestamps.push(Date.parse(br.updatedAt) || 0);
+  }
+  for (const sb of rawState.sectionBrands || []) {
+    if (sb.createdAt) timestamps.push(Date.parse(sb.createdAt) || 0);
+  }
   for (const o of rawState.offers || []) {
     if (o.updatedAt) timestamps.push(Date.parse(o.updatedAt) || 0);
   }
@@ -2013,7 +2514,7 @@ function computeDynamicCatalogVersion({ rawState, mostRequestedProductIds = [], 
   const activeSignature = (rawState.offers || [])
     .map((o) => `${o.id}:${o.status || ''}:${o.isActive !== false ? 1 : 0}:${o.isPublished !== false ? 1 : 0}`)
     .join(',');
-  const sig = `${maxTsMs}:${(rawState.collections || []).length}:${(rawState.collectionProducts || []).length}:${(rawState.offers || []).length}:${(rawState.banners || []).length}:${activeProductsCount}:${mostRequestedProductIds.length}:${activeSignature}`;
+  const sig = `${maxTsMs}:${(rawState.collections || []).length}:${(rawState.collectionProducts || []).length}:${(rawState.brands || []).length}:${(rawState.sectionBrands || []).length}:${(rawState.offers || []).length}:${(rawState.banners || []).length}:${activeProductsCount}:${mostRequestedProductIds.length}:${activeSignature}`;
   let hash = 0;
   for (let i = 0; i < sig.length; i += 1) {
     hash = (hash * 31 + sig.charCodeAt(i)) | 0;
@@ -2023,7 +2524,7 @@ function computeDynamicCatalogVersion({ rawState, mostRequestedProductIds = [], 
 
 export async function getPublishedMarketingCatalogForActor(
   authContext = null,
-  { nowMs = Date.now(), publishedStorefront = null } = {}
+  { nowMs = Date.now(), publishedStorefront = null, sinceVersion = null } = {}
 ) {
   const user = authContext?.user || null;
   const isCustomer = user?.role === 'customer';
@@ -2036,7 +2537,7 @@ export async function getPublishedMarketingCatalogForActor(
       if (await isPgMode()) {
         const pool = getPool();
         const [pRes, uRes, sRes] = await Promise.all([
-          pool.query("SELECT id, name, code, base_unit, selling_price, status, created_at FROM products WHERE status = 'active'"),
+          pool.query("SELECT id, name, code, brand_id, brand, base_unit, selling_price, status, created_at FROM products WHERE status = 'active'"),
           pool.query('SELECT * FROM product_units'),
           pool.query("SELECT extra_settings FROM system_settings WHERE id = 'default' LIMIT 1"),
         ]);
@@ -2054,6 +2555,8 @@ export async function getPublishedMarketingCatalogForActor(
           id: p.id,
           name: p.name,
           code: p.code,
+          brandId: p.brand_id || undefined,
+          brand: p.brand || undefined,
           baseUnit: p.base_unit,
           sellingPrice: Number(p.selling_price || 0),
           status: p.status,
@@ -2062,7 +2565,6 @@ export async function getPublishedMarketingCatalogForActor(
         }));
         const mobileCfg = sRes.rows[0]?.extra_settings?.mobileConfig || {};
 
-        // Compute top requested products safely across pg-mem & PostgreSQL
         const demandByProductId = new Map();
         try {
           const invItemsRes = await pool.query(
@@ -2132,6 +2634,21 @@ export async function getPublishedMarketingCatalogForActor(
     .slice(0, 12)
     .map(([pid]) => pid);
 
+  const computedVersion = computeDynamicCatalogVersion({
+    rawState,
+    mostRequestedProductIds,
+    activeProductsCount: activeProducts.length,
+  });
+
+  if (sinceVersion !== null && sinceVersion !== undefined && Number(sinceVersion) === computedVersion) {
+    return {
+      version: computedVersion,
+      notModified: true,
+      generatedAt: nowIso(),
+      allowPriceView,
+    };
+  }
+
   // Determine collections whose entire ancestor chain is active
   const colById = new Map(rawState.collections.map((c) => [c.id, c]));
   const isNodeAndAncestorsActive = (col) => {
@@ -2150,25 +2667,60 @@ export async function getPublishedMarketingCatalogForActor(
     (cp) => activeCollectionIds.has(cp.collectionId) && activeProductMap.has(cp.productId)
   );
 
+  const activeBrandsRaw = (rawState.brands || []).filter((b) => b.isActive !== false);
+  const activeBrandIdSet = new Set(activeBrandsRaw.map((b) => b.id));
+  const activeSectionBrands = (rawState.sectionBrands || []).filter(
+    (sb) => sb.isActive !== false && activeCollectionIds.has(sb.collectionId) && activeBrandIdSet.has(sb.brandId)
+  );
+
+  const brandIdsByColId = new Map();
+  const colIdsByBrandId = new Map();
+  for (const sb of activeSectionBrands) {
+    const bArr = brandIdsByColId.get(sb.collectionId) || [];
+    if (!bArr.includes(sb.brandId)) bArr.push(sb.brandId);
+    brandIdsByColId.set(sb.collectionId, bArr);
+
+    const cArr = colIdsByBrandId.get(sb.brandId) || [];
+    if (!cArr.includes(sb.collectionId)) cArr.push(sb.collectionId);
+    colIdsByBrandId.set(sb.brandId, cArr);
+  }
+  const activeBrandById = new Map(activeBrandsRaw.map((b) => [b.id, b]));
+  const brands = activeBrandsRaw.map((b) => ({
+    id: b.id,
+    name: b.name,
+    normalizedName: b.normalizedName || normalizeBrandKey(b.name),
+    slug: b.slug || '',
+    description: b.description || '',
+    logoUrl: b.logoUrl || '',
+    sortOrder: Number(b.sortOrder || 0),
+    isActive: true,
+    collectionIds: colIdsByBrandId.get(b.id) || [],
+  }));
+
   const lookup = buildMarketingLookup({
     collections: activeCollectionsRaw,
     collectionProducts: activeColProducts,
     offers: rawState.offers,
   });
 
-  const collections = activeCollectionsRaw.map((c) => ({
-    id: c.id,
-    parentId: c.parentId || null,
-    name: c.name,
-    slug: c.slug,
-    description: c.description,
-    imageUrl: c.imageUrl,
-    sortOrder: c.sortOrder,
-    isActive: true,
-    directProductIds: Array.from(lookup.productSetByColId.get(c.id) || []),
-    recursiveProductIds: Array.from(lookup.recursiveProductsByColId.get(c.id) || []),
-    childCount: activeCollectionsRaw.filter((ch) => ch.parentId === c.id).length,
-  }));
+  const collections = activeCollectionsRaw.map((c) => {
+    const bIds = brandIdsByColId.get(c.id) || [];
+    return {
+      id: c.id,
+      parentId: c.parentId || null,
+      name: c.name,
+      slug: c.slug,
+      description: c.description,
+      imageUrl: c.imageUrl,
+      sortOrder: c.sortOrder,
+      isActive: true,
+      directProductIds: Array.from(lookup.productSetByColId.get(c.id) || []),
+      recursiveProductIds: Array.from(lookup.recursiveProductsByColId.get(c.id) || []),
+      brandIds: bIds,
+      brands: bIds.map((bid) => activeBrandById.get(bid)).filter(Boolean),
+      childCount: activeCollectionsRaw.filter((ch) => ch.parentId === c.id).length,
+    };
+  });
 
   const offers = rawState.offers
     .filter((off) => {
@@ -2182,11 +2734,20 @@ export async function getPublishedMarketingCatalogForActor(
     .map((off) => {
       const validColIds = normalizeIdArray(off.targetCollectionIds).filter((cid) => activeCollectionIds.has(cid));
       const validPrimaryColId = off.collectionId && activeCollectionIds.has(off.collectionId) ? off.collectionId : null;
+      const validBrandIds = normalizeIdArray(off.targetBrandIds).filter((bid) => activeBrandIdSet.has(bid));
       const directProdIds = normalizeIdArray(off.targetProductIds).filter((pid) => activeProductMap.has(pid));
       const combinedProdIds = new Set(directProdIds);
       for (const cid of [validPrimaryColId, ...validColIds].filter(Boolean)) {
         for (const pid of lookup.recursiveProductsByColId.get(cid) || []) {
           if (activeProductMap.has(pid)) combinedProdIds.add(pid);
+        }
+      }
+      if (validBrandIds.length > 0) {
+        const brandSet = new Set(validBrandIds);
+        for (const prod of activeProducts) {
+          if (prod.brandId && brandSet.has(prod.brandId)) {
+            combinedProdIds.add(prod.id);
+          }
         }
       }
       if (off.offerType === 'new_arrivals' && combinedProdIds.size === 0) {
@@ -2218,6 +2779,7 @@ export async function getPublishedMarketingCatalogForActor(
         status: deriveOfferStatusFromFlags(off, nowMs),
         targetProductIds: directProdIds,
         targetCollectionIds: validColIds,
+        targetBrandIds: validBrandIds,
         targetCustomerIds: normalizeIdArray(off.targetCustomerIds),
         targetCustomerGroups: normalizeIdArray(off.targetCustomerGroups),
         resolvedProductIds: Array.from(combinedProdIds),
@@ -2245,6 +2807,9 @@ export async function getPublishedMarketingCatalogForActor(
       }
       if (b.targetType === 'collection' || b.targetType === 'section') {
         if (b.targetId && !activeCollectionIds.has(b.targetId)) return false;
+      }
+      if (b.targetType === 'brand') {
+        if (b.targetId && !activeBrandIdSet.has(b.targetId)) return false;
       }
       if (b.targetType === 'product' && b.targetId && !activeProductMap.has(b.targetId)) {
         return false;
@@ -2298,14 +2863,12 @@ export async function getPublishedMarketingCatalogForActor(
   }
 
   return {
-    version: computeDynamicCatalogVersion({
-      rawState,
-      mostRequestedProductIds,
-      activeProductsCount: activeProducts.length,
-    }),
+    version: computedVersion,
     generatedAt: nowIso(),
     allowPriceView,
     collections,
+    brands,
+    sectionBrands: activeSectionBrands,
     offers,
     banners,
     mostRequestedProductIds,

@@ -84,6 +84,13 @@ import { listStockTransferRequests } from './stockTransfersStore.js';
 import { getPublishedStorefront } from './storefrontStore.js';
 import { getPublishedMarketingCatalogForActor } from './marketingStore.js';
 import {
+  listAdminNotifications,
+  listAvailabilityRequests,
+  evaluateBackInStockTransitionsPgTx,
+  evaluateBackInStockTransitionsJsonTx,
+  emitBackInStockEvents,
+} from './stockAvailabilityStore.js';
+import {
   attachRecordToIdentityPgTx,
   attachRecordToIdentityJsonTx,
   assertNoSameRoleDuplicatesPgTx,
@@ -364,7 +371,7 @@ export async function getStaffBootstrapData(actor) {
           extraSettings: enrichedExtra,
         };
 
-    const [personalData, stockCountsList, stockTransferRequestsList, identityOverview, publishedStorefront] = await Promise.all([
+    const [personalData, stockCountsList, stockTransferRequestsList, identityOverview, publishedStorefront, adminNotifData, availReqData] = await Promise.all([
       canViewPersonal ? listPersonalAccountsData() : Promise.resolve({ accounts: [], transactions: [] }),
       isRep ? Promise.resolve([]) : listStockCounts(),
       isRep ? Promise.resolve([]) : listStockTransferRequests(),
@@ -372,6 +379,12 @@ export async function getStaffBootstrapData(actor) {
         ? listIdentitiesOverview()
         : Promise.resolve({ identities: [], identityRoles: [], conflicts: [] }),
       getPublishedStorefront(),
+      !isRep
+        ? listAdminNotifications(actor, { limit: 60 }).catch(() => ({ notifications: [], unreadCount: 0 }))
+        : Promise.resolve({ notifications: [], unreadCount: 0 }),
+      !isRep
+        ? listAvailabilityRequests({ user: actor }).catch(() => ({ requests: [], groupedByProduct: [], openCount: 0 }))
+        : Promise.resolve({ requests: [], groupedByProduct: [], openCount: 0 }),
     ]);
     const publishedMarketing = await getPublishedMarketingCatalogForActor({ user: actor }, { publishedStorefront });
 
@@ -759,6 +772,9 @@ export async function getStaffBootstrapData(actor) {
       dispatchRecipients: await listDispatchRecipients(actor),
       publishedStorefront,
       publishedMarketing,
+      adminNotifications: adminNotifData.notifications || [],
+      adminNotificationsUnreadCount: Number(adminNotifData.unreadCount || 0),
+      availabilityRequestsOpenCount: Number(availReqData.openCount || 0),
       settings,
       auditLogs: audits,
     };
@@ -933,6 +949,15 @@ export async function getStaffBootstrapData(actor) {
     dispatchRecipients: await listDispatchRecipients(actor),
     publishedStorefront: await getPublishedStorefront(),
     publishedMarketing: await getPublishedMarketingCatalogForActor({ user: actor }),
+    adminNotifications: !isRep
+      ? (await listAdminNotifications(actor, { limit: 60 }).catch(() => ({ notifications: [], unreadCount: 0 }))).notifications || []
+      : [],
+    adminNotificationsUnreadCount: !isRep
+      ? Number((await listAdminNotifications(actor, { limit: 60 }).catch(() => ({ unreadCount: 0 }))).unreadCount || 0)
+      : 0,
+    availabilityRequestsOpenCount: !isRep
+      ? Number((await listAvailabilityRequests({ user: actor }).catch(() => ({ openCount: 0 }))).openCount || 0)
+      : 0,
     settings: {
       ...(db.settings || {}),
       extraSettings: {
@@ -1076,16 +1101,25 @@ export async function transferStock({ productId, fromWarehouseId, toWarehouseId,
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'transfer_in',$10,$11,1,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
         [mInId, mInId, dateStr, prod.id, prod.name, toWh.id, toWh.name, fromWh.id, fromWh.name, qty, prod.base_unit, prod.purchase_price, stockMap[toWarehouseId], `تحويل وارد من ${fromWh.name}: ${notes}`, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
+      const backInStockTransition = await evaluateBackInStockTransitionsPgTx(client, {
+        productIds: [productId],
+        triggerSource: 'stock_transfer',
+        triggerDocId: mInId,
+        triggerDocNumber: mInId,
+        actor,
+      });
       const resPayload = { ok: true, productId, fromWarehouseId, toWarehouseId, quantity: qty };
       if (scopedIdem) {
         await savePgIdempotency(client, scopedIdem, actor, endpoint, resPayload);
       }
-      return { deduplicated: false, ...resPayload };
+      return { deduplicated: false, ...resPayload, backInStockTransition };
     });
     if (!out.deduplicated) {
+      emitBackInStockEvents(out.backInStockTransition, actor);
       await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحويل مخزني بين المستودعات`, module: 'المخزون والمستودعات', recordId: productId });
     }
-    return out;
+    const { backInStockTransition: _omit, ...cleanOut } = out;
+    return cleanOut;
   }
 
   const out = await withJsonTransaction(async (db) => {
@@ -1149,16 +1183,25 @@ export async function transferStock({ productId, fromWarehouseId, toWarehouseId,
         createdAt: now,
       }
     );
+    const backInStockTransition = evaluateBackInStockTransitionsJsonTx(db, {
+      productIds: [productId],
+      triggerSource: 'stock_transfer',
+      triggerDocId: `TRF-${productId}-${toWh.id}`,
+      triggerDocNumber: `TRF-${toWh.name}`,
+      actor,
+    });
     const resPayload = { ok: true, productId, fromWarehouseId, toWarehouseId, quantity: qty };
     if (scopedIdem) {
       saveJsonIdempotency(scopedIdem, resPayload);
     }
-    return { deduplicated: false, ...resPayload };
+    return { deduplicated: false, ...resPayload, backInStockTransition };
   });
   if (!out.deduplicated) {
+    emitBackInStockEvents(out.backInStockTransition, actor);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحويل مخزني بين المستودعات`, module: 'المخزون والمستودعات', recordId: productId });
   }
-  return out;
+  const { backInStockTransition: _omitJson, ...cleanOutJson } = out;
+  return cleanOutJson;
 }
 
 export async function adjustStock({ productId, warehouseId, newQuantity, reason = '' }, actor) {
@@ -1170,7 +1213,7 @@ export async function adjustStock({ productId, warehouseId, newQuantity, reason 
   const dateStr = todayIso();
 
   if (await isPgMode()) {
-    await withTransaction(async (client) => {
+    const adjTransitionPg = await withTransaction(async (client) => {
       const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [productId]);
       const prod = pRes.rows[0];
       if (!prod) throw new AppError(404, 'الصنف غير موجود', 'PRODUCT_NOT_FOUND');
@@ -1190,12 +1233,23 @@ export async function adjustStock({ productId, warehouseId, newQuantity, reason 
          VALUES ($1,$2,$3,$4,$5,$6,$7,'adjustment',$8,$9,1,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
         [mvId, mvId, dateStr, prod.id, prod.name, wh.id, wh.name, Math.abs(diff), prod.base_unit, prod.purchase_price, nextQty, `تسوية جردية: الفرق (${diff > 0 ? '+' : ''}${diff}) - ${reason}`, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
+      if (diff > 0) {
+        return evaluateBackInStockTransitionsPgTx(client, {
+          productIds: [productId],
+          triggerSource: 'stock_adjustment',
+          triggerDocId: mvId,
+          triggerDocNumber: mvId,
+          actor,
+        });
+      }
+      return null;
     });
+    emitBackInStockEvents(adjTransitionPg, actor);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تسوية جردية (${reason})`, module: 'المخزون والمستودعات', recordId: productId });
     return { ok: true };
   }
 
-  await withJsonTransaction(async (db) => {
+  const adjTransition = await withJsonTransaction(async (db) => {
     const prod = db.products.find((p) => p.id === productId);
     const wh = db.warehouses.find((w) => w.id === warehouseId);
     if (!prod || !wh) throw new AppError(404, 'الصنف أو المستودع غير موجود', 'NOT_FOUND');
@@ -1203,8 +1257,9 @@ export async function adjustStock({ productId, warehouseId, newQuantity, reason 
     const diff = round3(nextQty - oldQty);
     prod.stockPerWarehouse[warehouseId] = nextQty;
     const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
+    const mvId = generateServerId('SM');
     db.stockMovements.unshift({
-      id: generateServerId('SM'),
+      id: mvId,
       date: dateStr,
       type: 'adjustment',
       productId: prod.id,
@@ -1221,7 +1276,18 @@ export async function adjustStock({ productId, warehouseId, newQuantity, reason 
       actingRole: actorCtxJson.actingRole,
       createdAt: now,
     });
+    if (diff > 0) {
+      return evaluateBackInStockTransitionsJsonTx(db, {
+        productIds: [productId],
+        triggerSource: 'stock_adjustment',
+        triggerDocId: mvId,
+        triggerDocNumber: mvId,
+        actor,
+      });
+    }
+    return null;
   });
+  emitBackInStockEvents(adjTransition, actor);
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تسوية جردية (${reason})`, module: 'المخزون والمستودعات', recordId: productId });
   return { ok: true };
 }
@@ -8128,15 +8194,24 @@ export async function recordRepCustodyReturn(payload, actor, idempotencyKey = ''
         });
       }
 
+      const backInStockTransition = await evaluateBackInStockTransitionsPgTx(client, {
+        productIds: operations.map((op) => op.productId),
+        triggerSource: 'rep_custody_return',
+        triggerDocId: operations[0]?.id || '',
+        triggerDocNumber: operations[0]?.operationNumber || '',
+        actor,
+      });
       const payloadOut = { operations };
       await savePgIdempotency(client, scopedIdem, actor, endpoint, payloadOut);
-      return { deduplicated: false, ...payloadOut };
+      return { deduplicated: false, ...payloadOut, backInStockTransition };
     });
 
     if (!out.deduplicated) {
+      emitBackInStockEvents(out.backInStockTransition, actor);
       await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إرجاع عهدة من المندوب (${rep.name}) إلى المخزن`, module: 'عهدة المنادوبين', recordId: rep.id });
     }
-    return out;
+    const { backInStockTransition: _omitRcr, ...cleanRcr } = out;
+    return cleanRcr;
   }
 
   const out = await withJsonTransaction((db) => {
@@ -8227,15 +8302,24 @@ export async function recordRepCustodyReturn(payload, actor, idempotencyKey = ''
       });
     }
 
+    const backInStockTransition = evaluateBackInStockTransitionsJsonTx(db, {
+      productIds: operations.map((op) => op.productId),
+      triggerSource: 'rep_custody_return',
+      triggerDocId: operations[0]?.id || '',
+      triggerDocNumber: operations[0]?.operationNumber || '',
+      actor,
+    });
     const payloadOut = { operations };
     saveJsonIdempotency(scopedIdem, payloadOut);
-    return { deduplicated: false, ...payloadOut };
+    return { deduplicated: false, ...payloadOut, backInStockTransition };
   });
 
   if (!out.deduplicated) {
+    emitBackInStockEvents(out.backInStockTransition, actor);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إرجاع عهدة من المندوب (${rep.name}) إلى المخزن`, module: 'عهدة المنادوبين', recordId: rep.id });
   }
-  return out;
+  const { backInStockTransition: _omitRcrJson, ...cleanRcrJson } = out;
+  return cleanRcrJson;
 }
 
 export async function recordRepCustodyAdjustment(payload, actor, idempotencyKey = '') {
@@ -9917,10 +10001,19 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
       const nextHeader = (await client.query('SELECT * FROM rep_custody_return_requests WHERE id = $1', [requestId])).rows[0];
       const nextItems = (await client.query('SELECT * FROM rep_custody_return_request_items WHERE request_id = $1 ORDER BY id ASC', [requestId])).rows;
       const request = mapPgRepCustodyReturnRequestRow(nextHeader, nextItems);
+      const backInStockTransition = operations.length > 0
+        ? await evaluateBackInStockTransitionsPgTx(client, {
+            productIds: operations.map((op) => op.productId),
+            triggerSource: 'rep_custody_return_request',
+            triggerDocId: request.id,
+            triggerDocNumber: request.requestNumber,
+            actor,
+          })
+        : null;
       if (scopedIdem) {
         await savePgIdempotency(client, scopedIdem, actor, endpoint, { request, operations });
       }
-      return { request, operations, deduplicated: false };
+      return { request, operations, deduplicated: false, backInStockTransition };
     });
   } else {
     out = await withJsonTransaction((db) => {
@@ -10064,14 +10157,25 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
       req.reviewNotes = reviewNotes;
       req.updatedAt = now;
 
+      const backInStockTransition = operations.length > 0
+        ? evaluateBackInStockTransitionsJsonTx(db, {
+            productIds: operations.map((op) => op.productId),
+            triggerSource: 'rep_custody_return_request',
+            triggerDocId: req.id,
+            triggerDocNumber: req.requestNumber,
+            actor,
+          })
+        : null;
+
       if (scopedIdem) {
         saveJsonIdempotency(scopedIdem, { request: req, operations });
       }
-      return { request: req, operations, deduplicated: false };
+      return { request: req, operations, deduplicated: false, backInStockTransition };
     });
   }
 
   if (!out.deduplicated) {
+    emitBackInStockEvents(out.backInStockTransition, actor);
     await recordAuditLog({
       userId: actor.id,
       userName: actor.fullName,
@@ -10080,7 +10184,8 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
       recordId: out.request.id,
     });
   }
-  return out;
+  const { backInStockTransition: _omitRcrr, ...cleanRcrr } = out;
+  return cleanRcrr;
 }
 
 export async function rejectRepCustodyReturnRequest(requestId, payload = {}, actor) {

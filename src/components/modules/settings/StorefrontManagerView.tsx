@@ -41,11 +41,12 @@ import {
   isStorefrontWindowActive,
   resolveUnitRegularPrice,
 } from '../../../utils/storefront';
-import { FolderTree } from 'lucide-react';
+import { Building2, FolderTree } from 'lucide-react';
 import { CustomerStorefrontHome } from '../mobile/CustomerStorefrontHome';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { MarketingOffersPanel } from './marketing/MarketingOffersPanel';
 import { MarketingCollectionsPanel } from './marketing/MarketingCollectionsPanel';
+import { MarketingBrandsPanel } from './marketing/MarketingBrandsPanel';
 import { MarketingBannersPanel } from './marketing/MarketingBannersPanel';
 import { publishMarketingCatalogApi } from '../../../services/api';
 import { MarketingAdminSnapshot, MarketingCatalogSnapshot } from '../../../types';
@@ -53,6 +54,7 @@ import { MarketingAdminSnapshot, MarketingCatalogSnapshot } from '../../../types
 type CmsTabKey =
   | 'marketing_offers'
   | 'marketing_collections'
+  | 'marketing_brands'
   | 'marketing_banners'
   | 'banners'
   | 'offers'
@@ -186,6 +188,8 @@ export const StorefrontManagerView: React.FC = () => {
     collections: marketingAdmin?.collections || [],
     collectionTree: marketingAdmin?.collectionTree || [],
     collectionProducts: marketingAdmin?.collectionProducts || [],
+    brands: marketingAdmin?.brands || [],
+    sectionBrands: marketingAdmin?.sectionBrands || [],
     offers: marketingAdmin?.offers || [],
     banners: marketingAdmin?.banners || [],
     updatedAt: marketingAdmin?.updatedAt,
@@ -370,6 +374,10 @@ export const StorefrontManagerView: React.FC = () => {
       collections: (localMarketingAdmin.collections || []).filter(
         (c) => previewIncludeDrafts || c.isActive !== false
       ),
+      brands: (localMarketingAdmin.brands || []).filter(
+        (b) => previewIncludeDrafts || b.isActive !== false
+      ),
+      sectionBrands: localMarketingAdmin.sectionBrands || [],
       offers: (localMarketingAdmin.offers || []).filter((o) => {
         if (o.status === 'paused' || o.status === 'ended') return false;
         if (previewIncludeDrafts) return o.isActive !== false;
@@ -730,6 +738,7 @@ export const StorefrontManagerView: React.FC = () => {
           [
             { key: 'marketing_offers', label: `${t('إدارة العروض', 'Offers Manager')} (${localMarketingAdmin.offers.length})`, icon: Tag },
             { key: 'marketing_collections', label: `${t('شجرة المجموعات والأقسام', 'Collections Tree')} (${localMarketingAdmin.collections.length})`, icon: FolderTree },
+            { key: 'marketing_brands', label: `${t('الشركات والعلامات التجارية', 'Brands & Companies')} (${(localMarketingAdmin.brands || []).length})`, icon: Building2 },
             { key: 'marketing_banners', label: `${t('البانرات الإعلانية', 'Banners Slider')} (${localMarketingAdmin.banners.length})`, icon: ImageIcon },
             { key: 'shortcuts', label: `${t('الاختصارات', 'Shortcuts')} (${draft.shortcuts.length})`, icon: Sparkles },
             { key: 'products_sections', label: t('ترتيب الشاشة والمميزة', 'Featured & Layout'), icon: Layers },
@@ -777,6 +786,15 @@ export const StorefrontManagerView: React.FC = () => {
               snapshot={localMarketingAdmin}
               products={products}
               currency={settings.currency || 'ج.م'}
+              onSnapshotChange={handleMarketingSnapshotChange}
+              onFeedback={setFeedback}
+            />
+          )}
+
+          {activeTab === 'marketing_brands' && (
+            <MarketingBrandsPanel
+              snapshot={localMarketingAdmin}
+              products={products}
               onSnapshotChange={handleMarketingSnapshotChange}
               onFeedback={setFeedback}
             />

@@ -34,9 +34,11 @@ import { CustomerLocationViewerModal } from '../../common/CustomerLocationViewer
 interface CustomerMoreScreenProps {
   allowPriceView: boolean;
   ordersCount: number;
+  availabilityCount?: number;
+  backInStockCount?: number;
   invoicesCount: number;
   favoritesCount: number;
-  onOpenSection: (section: 'orders' | 'invoices' | 'statement' | 'favorites') => void;
+  onOpenSection: (section: 'orders' | 'availability' | 'invoices' | 'statement' | 'favorites') => void;
   onOpenNotifications: () => void;
   onOpenServerModal: () => void;
   onLogout: () => void;
@@ -45,6 +47,8 @@ interface CustomerMoreScreenProps {
 export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
   allowPriceView,
   ordersCount,
+  availabilityCount = 0,
+  backInStockCount = 0,
   invoicesCount,
   favoritesCount,
   onOpenSection,
@@ -273,6 +277,26 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           </span>
           <span className="flex items-center gap-1.5 text-slate-500 dark:text-[#97AECE] font-bold awlad-tabular">
             <span>{formatLocaleNumber(ordersCount)}</span>
+            <NavChevron className="w-3.5 h-3.5" />
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenSection('availability')}
+          className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
+        >
+          <span className="flex items-center gap-2 font-black text-slate-800 dark:text-[#F3F7FC]">
+            <ClipboardList className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            <span>{t('طلباتي لتوفير الأصناف', 'My Availability Requests')}</span>
+          </span>
+          <span className="flex items-center gap-1.5 text-slate-500 dark:text-[#97AECE] font-bold awlad-tabular">
+            {backInStockCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black">
+                {t('متوفر الآن', 'Available')} ({formatLocaleNumber(backInStockCount)})
+              </span>
+            )}
+            <span>{formatLocaleNumber(availabilityCount)}</span>
             <NavChevron className="w-3.5 h-3.5" />
           </span>
         </button>

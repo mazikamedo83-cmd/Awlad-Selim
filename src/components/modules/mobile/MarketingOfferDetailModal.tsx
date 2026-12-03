@@ -11,21 +11,24 @@ import {
   FileText,
   Sparkles,
 } from 'lucide-react';
-import { MarketingOffer, Product } from '../../../types';
+import { MarketingOffer, Product, StockAvailabilityRequest, Warehouse } from '../../../types';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
-import { ResolvedProductPromo } from '../../../utils/storefront';
+import { isProductAvailableForStorefront, ResolvedProductPromo } from '../../../utils/storefront';
 import { resolveMarketingAssetUrl, resolveProductMediaUrl } from '../../../services/mediaCache';
 
 interface MarketingOfferDetailModalProps {
   offer: MarketingOffer;
   products: Product[];
+  warehouses?: Warehouse[];
+  availabilityRequests?: StockAvailabilityRequest[];
   currency: string;
   allowPriceView: boolean;
   cachedMarketingMedia?: Record<string, string>;
   cachedProductMedia?: Record<string, string>;
   resolvePromo: (product: Product, unitName?: string) => ResolvedProductPromo;
   onAddToCart: (product: Product, unitName?: string, qty?: number, rect?: DOMRect | null) => void;
+  onRequestAvailability?: (product: Product) => void;
   onOpenCollection?: (collectionId: string) => void;
   onClose: () => void;
   isAdminPreview?: boolean;
@@ -36,12 +39,15 @@ interface MarketingOfferDetailModalProps {
 export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps> = ({
   offer,
   products,
+  warehouses,
+  availabilityRequests = [],
   currency,
   allowPriceView,
   cachedMarketingMedia,
   cachedProductMedia,
   resolvePromo,
   onAddToCart,
+  onRequestAvailability,
   onOpenCollection,
   onClose,
   isAdminPreview = false,
@@ -273,17 +279,19 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                   ];
                   const promo = resolvePromo(prod, unitName);
                   const prodImg = resolveProductMediaUrl(prod, cachedProductMedia);
-                  const available =
-                    typeof prod.inStock === 'boolean'
-                      ? prod.inStock
-                      : typeof prod.availableQty === 'number'
-                      ? prod.availableQty > 0
-                      : Object.values(prod.stockPerWarehouse || {}).reduce((s, v) => s + Number(v || 0), 0) > 0;
+                  const available = isProductAvailableForStorefront(prod, warehouses);
+                  const existingReq = availabilityRequests.find(
+                    (r) =>
+                      r.productId === prod.id &&
+                      ['new', 'waiting_restock', 'back_in_stock', 'reviewed'].includes(r.status)
+                  );
 
                   return (
                     <div
                       key={prod.id}
-                      className="rounded-lg border border-slate-200 dark:border-[#21375C] p-2 flex items-center justify-between gap-2 bg-white dark:bg-[#0E1C36]"
+                      className={`rounded-lg border border-slate-200 dark:border-[#21375C] p-2 flex items-center justify-between gap-2 bg-white dark:bg-[#0E1C36] ${
+                        !available ? 'opacity-90' : ''
+                      }`}
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         <div className="w-11 h-11 rounded bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0 p-0.5">
@@ -292,7 +300,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                               src={prodImg}
                               alt={prod.name}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-contain"
+                              className={`w-full h-full object-contain ${!available ? 'grayscale opacity-75' : ''}`}
                             />
                           ) : (
                             <Package className="w-5 h-5 text-slate-300" />
@@ -303,6 +311,11 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                             {prod.name}
                           </p>
                           <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                            {!available && (
+                              <span className="text-[10px] font-black text-red-600 dark:text-red-400">
+                                {t('غير متوفر حالياً', 'Unavailable')}
+                              </span>
+                            )}
                             {units.length > 1 ? (
                               <select
                                 value={unitName}
@@ -341,28 +354,41 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={!available || isAdminPreview}
-                        onClick={(e) => {
-                          if (isAdminPreview) return;
-                          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                          const qtyToAdd = Math.max(1, Number(offer.minQuantity || 1));
-                          onAddToCart(prod, unitName, qtyToAdd, rect);
-                        }}
-                        className="h-9 px-2.5 rounded-md bg-[#003589] hover:bg-[#011E58] disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
-                      >
-                        <ShoppingCart className="w-3.5 h-3.5" />
-                        <span>
-                          {isAdminPreview
-                            ? t('زر الطلب للعميل', 'Customer CTA')
-                            : available
-                            ? offer.minQuantity && offer.minQuantity > 1
-                              ? t(`أضف ${formatLocaleNumber(offer.minQuantity)} للسلة`, `Add ${formatLocaleNumber(offer.minQuantity)}`)
-                              : t('أضف للسلة', 'Add')
-                            : t('نفد', 'Out')}
-                        </span>
-                      </button>
+                      {!available && !isAdminPreview && onRequestAvailability ? (
+                        <button
+                          type="button"
+                          disabled={Boolean(existingReq)}
+                          onClick={() => onRequestAvailability(prod)}
+                          className="h-9 px-2.5 rounded-md bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-500 dark:disabled:text-[#97AECE] text-white text-[11px] font-black shrink-0 cursor-pointer"
+                        >
+                          {existingReq
+                            ? t('تم إرسال طلبك', 'Requested')
+                            : t('اطلب نوفرهالك', 'Request Item')}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!available || isAdminPreview}
+                          onClick={(e) => {
+                            if (isAdminPreview) return;
+                            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                            const qtyToAdd = Math.max(1, Number(offer.minQuantity || 1));
+                            onAddToCart(prod, unitName, qtyToAdd, rect);
+                          }}
+                          className="h-9 px-2.5 rounded-md bg-[#003589] hover:bg-[#011E58] disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <ShoppingCart className="w-3.5 h-3.5" />
+                          <span>
+                            {isAdminPreview
+                              ? t('زر الطلب للعميل', 'Customer CTA')
+                              : available
+                              ? offer.minQuantity && offer.minQuantity > 1
+                                ? t(`أضف ${formatLocaleNumber(offer.minQuantity)} للسلة`, `Add ${formatLocaleNumber(offer.minQuantity)}`)
+                                : t('أضف للسلة', 'Add')
+                              : t('غير متوفر حالياً', 'Unavailable')}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   );
                 })}

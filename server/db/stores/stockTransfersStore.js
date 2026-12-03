@@ -16,6 +16,11 @@ import {
 import { isPgMode, isoDateOnly, isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
 import { resolveActorIdentityPgTx, resolveActorIdentityJsonTx } from '../identityManager.js';
+import {
+  evaluateBackInStockTransitionsPgTx,
+  evaluateBackInStockTransitionsJsonTx,
+  emitBackInStockEvents,
+} from './stockAvailabilityStore.js';
 
 function mapPgTransferRequest(row, itemRows = []) {
   return {
@@ -555,14 +560,22 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
         `UPDATE stock_transfer_requests SET status = 'executed', executed_by_user_id = $1, executed_by = $2, executed_at = $3, updated_at = $3 WHERE id = $4`,
         [actor.id, actor.fullName, now, id]
       );
+      const backInStockTransition = await evaluateBackInStockTransitionsPgTx(client, {
+        productIds: items.map((it) => it.product_id),
+        triggerSource: 'stock_transfer_request',
+        triggerDocId: row.id,
+        triggerDocNumber: row.transfer_number,
+        actor,
+      });
       const next = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1', [id])).rows[0];
       const itRows = (await client.query('SELECT * FROM stock_transfer_request_items WHERE transfer_id = $1', [id])).rows;
       const transfer = mapPgTransferRequest(next, itRows);
       if (scopedIdem) await savePgIdempotency(client, scopedIdem, actor, endpoint, { transfer });
-      return { transfer, deduplicated: false };
+      return { transfer, deduplicated: false, backInStockTransition };
     });
 
     if (!executed.deduplicated) {
+      emitBackInStockEvents(executed.backInStockTransition, actor);
       await recordAuditLog({
         userId: actor.id,
         userName: actor.fullName,
@@ -571,7 +584,8 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
         recordId: id,
       });
     }
-    return executed;
+    const { backInStockTransition: _omitTrf, ...cleanTrf } = executed;
+    return cleanTrf;
   }
 
   // JSON Ledger mode
@@ -675,11 +689,19 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
     cur.executedBy = actor.fullName;
     cur.executedAt = now;
     cur.updatedAt = now;
+    const backInStockTransition = evaluateBackInStockTransitionsJsonTx(db, {
+      productIds: planned.map((p) => p.prod.id),
+      triggerSource: 'stock_transfer_request',
+      triggerDocId: cur.id,
+      triggerDocNumber: cur.transferNumber,
+      actor,
+    });
     if (scopedIdem) saveJsonIdempotency(scopedIdem, { transfer: cur });
-    return { transfer: cur, deduplicated: false };
+    return { transfer: cur, deduplicated: false, backInStockTransition };
   });
 
   if (!executed.deduplicated) {
+    emitBackInStockEvents(executed.backInStockTransition, actor);
     await recordAuditLog({
       userId: actor.id,
       userName: actor.fullName,
@@ -688,5 +710,6 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
       recordId: id,
     });
   }
-  return executed;
+  const { backInStockTransition: _omitTrfJson, ...cleanTrfJson } = executed;
+  return cleanTrfJson;
 }

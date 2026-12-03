@@ -1,4 +1,4 @@
-import { Product, StorefrontConfig, StorefrontOffer } from '../types';
+import { Product, StorefrontConfig, StorefrontOffer, Warehouse } from '../types';
 
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
   version: 1,
@@ -153,3 +153,54 @@ export function isZeroZeroLocation(lat?: number | null, lng?: number | null): bo
   if (lat === undefined || lat === null || lng === undefined || lng === null) return false;
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001;
 }
+
+export function isRepVanWarehouseClient(wh?: Warehouse | null): boolean {
+  if (!wh || typeof wh !== 'object') return false;
+  const code = String(wh.code || '').trim().toUpperCase();
+  const name = String(wh.name || '').trim();
+  const location = String(wh.location || '').trim();
+  const id = String(wh.id || '').trim().toUpperCase();
+  if (code.startsWith('VAN-') || id.startsWith('WH-VAN')) return true;
+  if (location.includes('سيارة مندوب') || name.startsWith('سيارة المندوب')) return true;
+  return false;
+}
+
+export function computeProductSellableQtyClient(product: Product, warehouses?: Warehouse[]): number {
+  const stockMap = (product && typeof product.stockPerWarehouse === 'object' && product.stockPerWarehouse) || {};
+  if (Array.isArray(warehouses) && warehouses.length > 0) {
+    const whMap = new Map(warehouses.map((w) => [w.id, w]));
+    let sum = 0;
+    for (const [whId, rawQty] of Object.entries(stockMap)) {
+      const wh = whMap.get(whId);
+      if (!wh) continue;
+      if (String(wh.status || 'active') !== 'active') continue;
+      if (isRepVanWarehouseClient(wh)) continue;
+      sum += Number(rawQty || 0);
+    }
+    return Math.round(sum * 1000) / 1000;
+  }
+  let fallbackSum = 0;
+  for (const [whId, rawQty] of Object.entries(stockMap)) {
+    const upperId = String(whId || '').toUpperCase();
+    if (upperId.startsWith('VAN-') || upperId.startsWith('WH-VAN')) continue;
+    fallbackSum += Number(rawQty || 0);
+  }
+  return Math.round(fallbackSum * 1000) / 1000;
+}
+
+export function isProductAvailableForStorefront(product: Product, warehouses?: Warehouse[]): boolean {
+  if (typeof product.isAvailableForOrder === 'boolean') return product.isAvailableForOrder;
+  if (typeof product.inStock === 'boolean') return product.inStock;
+  if (typeof product.availableQty === 'number') return product.availableQty > 0;
+  const sellableQty = computeProductSellableQtyClient(product, warehouses);
+  const minStock = Number(product.minStockLevel || 0);
+  return sellableQty > minStock;
+}
+
+export function normalizeBrandNameClient(name?: string | null): string {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+

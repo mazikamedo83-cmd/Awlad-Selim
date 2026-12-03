@@ -8,6 +8,11 @@ import {
   deleteMarketingCollection,
   setMarketingCollectionProducts,
   assignProductsToCollections,
+  createMarketingBrand,
+  updateMarketingBrand,
+  reorderMarketingBrands,
+  deleteMarketingBrand,
+  setMarketingCollectionBrands,
   createMarketingOffer,
   updateMarketingOffer,
   reorderMarketingOffers,
@@ -76,8 +81,20 @@ router.get(
   '/published',
   asyncHandler(async (req, res) => {
     const publishedStorefront = await getPublishedStorefront();
-    const marketing = await getPublishedMarketingCatalogForActor(req.auth, { publishedStorefront });
-    res.json({ ok: true, marketing });
+    const rawSince = req.query?.sinceVersion;
+    const sinceVersion = rawSince !== undefined && rawSince !== '' && Number.isFinite(Number(rawSince))
+      ? Number(rawSince)
+      : null;
+    const marketing = await getPublishedMarketingCatalogForActor(req.auth, {
+      publishedStorefront,
+      sinceVersion,
+    });
+    res.json({
+      ok: true,
+      notModified: Boolean(marketing.notModified),
+      version: marketing.version,
+      marketing,
+    });
   })
 );
 
@@ -196,6 +213,17 @@ router.put(
   })
 );
 
+router.put(
+  '/collections/:id/brands',
+  ...requireMarketingManager,
+  asyncHandler(async (req, res) => {
+    const brandIds = Array.isArray(req.body?.brandIds) ? req.body.brandIds : [];
+    const result = await setMarketingCollectionBrands(req.params.id, brandIds, req.auth.user);
+    emitMarketingSyncBroadcast(req, `/collections/${req.params.id}/brands`);
+    res.json(result);
+  })
+);
+
 router.delete(
   '/collections/:id',
   ...requireMarketingManager,
@@ -203,6 +231,54 @@ router.delete(
     const force = req.query?.force === 'true' || req.body?.force === true;
     const result = await deleteMarketingCollection(req.params.id, { force }, req.auth.user);
     emitMarketingSyncBroadcast(req, `/collections/${req.params.id}`);
+    res.json(result);
+  })
+);
+
+// --- BRANDS / COMPANIES ---
+router.post(
+  '/brands',
+  ...requireMarketingManager,
+  asyncHandler(async (req, res) => {
+    const idem = checkMarketingIdempotency(req, 'brand');
+    if (idem && !idem.storeKey) {
+      return res.status(200).json({ ok: true, ...idem, deduplicated: true });
+    }
+    const result = await createMarketingBrand(req.body || {}, req.auth.user);
+    if (idem?.storeKey) saveMarketingIdempotency(idem.storeKey, result);
+    emitMarketingSyncBroadcast(req, '/brands');
+    res.status(201).json({ ok: true, ...result });
+  })
+);
+
+router.put(
+  '/brands/reorder',
+  ...requireMarketingManager,
+  asyncHandler(async (req, res) => {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const result = await reorderMarketingBrands(items, req.auth.user);
+    emitMarketingSyncBroadcast(req, '/brands/reorder');
+    res.json({ ok: true, ...result });
+  })
+);
+
+router.put(
+  '/brands/:id',
+  ...requireMarketingManager,
+  asyncHandler(async (req, res) => {
+    const result = await updateMarketingBrand(req.params.id, req.body || {}, req.auth.user);
+    emitMarketingSyncBroadcast(req, `/brands/${req.params.id}`);
+    res.json({ ok: true, ...result });
+  })
+);
+
+router.delete(
+  '/brands/:id',
+  ...requireMarketingManager,
+  asyncHandler(async (req, res) => {
+    const force = req.query?.force === 'true' || req.body?.force === true;
+    const result = await deleteMarketingBrand(req.params.id, { force }, req.auth.user);
+    emitMarketingSyncBroadcast(req, `/brands/${req.params.id}`);
     res.json(result);
   })
 );
