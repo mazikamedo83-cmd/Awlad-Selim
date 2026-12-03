@@ -82,6 +82,7 @@ export const MobilePortal: React.FC = () => {
   const [hasUnsavedRepInvoice, setHasUnsavedRepInvoice] = useState(false);
   const [pendingRepTab, setPendingRepTab] = useState<RepTabKey | null>(null);
   const [customerCartCount, setCustomerCartCount] = useState(0);
+  const [customerFocusRef, setCustomerFocusRef] = useState<string | null>(null);
 
   const notifStorageKey = `awlad_selim_notif_prefs_${currentUser?.id || 'guest'}`;
   const [notifPrefs, setNotifPrefs] = useState<{
@@ -226,6 +227,13 @@ export const MobilePortal: React.FC = () => {
       }
     } else {
       if (
+        item.type === 'product_back_in_stock' ||
+        (item.targetTab as string) === 'availability-requests' ||
+        (item.targetTab as string) === 'availability'
+      ) {
+        setCustomerFocusRef('availability');
+        setCustomerTab('orders');
+      } else if (
         item.targetTab === 'account' ||
         item.targetTab === 'orders' ||
         item.targetTab === 'categories' ||
@@ -234,10 +242,13 @@ export const MobilePortal: React.FC = () => {
         item.targetTab === 'more' ||
         item.targetTab === 'cart'
       ) {
+        setCustomerFocusRef(null);
         setCustomerTab(item.targetTab);
       } else if ((item.targetTab as string) === 'catalog') {
+        setCustomerFocusRef(null);
         setCustomerTab('categories');
       } else {
+        setCustomerFocusRef(null);
         setCustomerTab('orders');
       }
     }
@@ -522,7 +533,11 @@ export const MobilePortal: React.FC = () => {
         ) : (
           <CustomerPortal
             activeTab={customerTab}
-            onTabChange={setCustomerTab}
+            focusReferenceId={customerFocusRef}
+            onTabChange={(nextTab) => {
+              if (nextTab !== 'orders') setCustomerFocusRef(null);
+              setCustomerTab(nextTab);
+            }}
             onCartCountChange={setCustomerCartCount}
             onOpenNotifications={() => {
               setIsNotificationsOpen(true);

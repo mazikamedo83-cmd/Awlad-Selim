@@ -39,6 +39,11 @@ import { getLegacyOwnershipDiagnostics } from '../db/stores/invoicesStore.js';
 import { listAuditLogs } from '../db/stores/authStore.js';
 import { getSystemSettingsSafe, getSupplierProductPriceHistory } from '../db/stores/catalogStore.js';
 import {
+  listAdminNotifications,
+  markAdminNotificationRead,
+  markAllAdminNotificationsRead,
+} from '../db/stores/stockAvailabilityStore.js';
+import {
   listPairingTokens,
   createPairingToken,
   revokePairingToken,
@@ -92,6 +97,36 @@ router.get(
   asyncHandler(async (req, res) => {
     const data = await getStaffBootstrapData(req.auth.user);
     res.json({ ok: true, data });
+  })
+);
+
+router.get(
+  '/notifications',
+  blockRepAndCustomer,
+  asyncHandler(async (req, res) => {
+    const data = await listAdminNotifications(req.auth.user, {
+      unreadOnly: req.query?.unreadOnly,
+      limit: req.query?.limit,
+    });
+    res.json({ ok: true, ...data });
+  })
+);
+
+router.post(
+  '/notifications/read-all',
+  blockRepAndCustomer,
+  asyncHandler(async (req, res) => {
+    const result = await markAllAdminNotificationsRead(req.auth.user);
+    res.json({ ok: true, ...result });
+  })
+);
+
+router.post(
+  '/notifications/:id/read',
+  blockRepAndCustomer,
+  asyncHandler(async (req, res) => {
+    const notification = await markAdminNotificationRead(req.params.id, req.auth.user);
+    res.json({ ok: true, notification });
   })
 );
 

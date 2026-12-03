@@ -45,7 +45,7 @@ export const ImageUploadCropModal: React.FC<ImageUploadCropModalProps> = ({
   const [offsetY, setOffsetY] = useState<number>(0);
   const [rotationDeg, setRotationDeg] = useState<number>(0);
   const [maxDimension, setMaxDimension] = useState<number>(defaultMaxDimension);
-  const [format, setFormat] = useState<'image/webp' | 'image/jpeg'>('image/webp');
+  const [format, setFormat] = useState<'image/webp' | 'image/jpeg' | 'image/png'>('image/webp');
   const [quality, setQuality] = useState<number>(0.86);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
@@ -362,11 +362,12 @@ export const ImageUploadCropModal: React.FC<ImageUploadCropModalProps> = ({
               </select>
               <select
                 value={format}
-                onChange={(e) => setFormat(e.target.value as 'image/webp' | 'image/jpeg')}
+                onChange={(e) => setFormat(e.target.value as 'image/webp' | 'image/jpeg' | 'image/png')}
                 className="border border-slate-300 dark:border-[#2A436E] rounded px-2 py-1 text-xs font-bold bg-white dark:bg-[#0B172C]"
               >
                 <option value="image/webp">WebP ({t('أصغر حجم')})</option>
                 <option value="image/jpeg">JPG ({t('متوافق')})</option>
+                <option value="image/png">PNG ({t('جودة عالية وشفافية')})</option>
               </select>
             </div>
           </div>

@@ -1,9 +1,11 @@
 import type {
+  AdminNotificationItem,
   Customer,
   MarketingCatalogSnapshot,
   MobileConfig,
   Representative,
   SendReceiveHistoryEntry,
+  StockAvailabilityRequest,
   StorefrontConfig,
   SyncConflictRecord,
   SyncDispatchBatch,
@@ -29,6 +31,8 @@ export interface LocalDbSnapshot {
     publishedStorefront?: StorefrontConfig | null;
     publishedMarketing?: MarketingCatalogSnapshot | null;
     customerFavorites?: string[];
+    stockAvailabilityRequests?: StockAvailabilityRequest[];
+    adminNotifications?: AdminNotificationItem[];
   };
 }
 

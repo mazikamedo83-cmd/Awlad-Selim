@@ -91,6 +91,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     [snapshot.offers]
   );
   const collections = snapshot.collections || [];
+  const brands = snapshot.brands || [];
   const activeProducts = useMemo(
     () => products.filter((p) => p.status === 'active'),
     [products]
@@ -138,6 +139,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
   const [sortOrder, setSortOrder] = useState('1');
   const [targetProductIds, setTargetProductIds] = useState<string[]>([]);
   const [targetCollectionIds, setTargetCollectionIds] = useState<string[]>([]);
+  const [targetBrandIds, setTargetBrandIds] = useState<string[]>([]);
   const [targetCustomerIds, setTargetCustomerIds] = useState<string[]>([]);
   const [targetCustomerGroups, setTargetCustomerGroups] = useState<string[]>([]);
   const [customGroupInput, setCustomGroupInput] = useState('');
@@ -179,6 +181,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     setSortOrder(String(offers.length + 1));
     setTargetProductIds([]);
     setTargetCollectionIds([]);
+    setTargetBrandIds([]);
     setTargetCustomerIds([]);
     setTargetCustomerGroups([]);
     setCustomGroupInput('');
@@ -229,6 +232,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
         ? [offer.collectionId]
         : []
     );
+    setTargetBrandIds([...(offer.targetBrandIds || [])]);
     setTargetCustomerIds([...(offer.targetCustomerIds || [])]);
     setTargetCustomerGroups([...(offer.targetCustomerGroups || [])]);
     setCustomGroupInput('');
@@ -456,6 +460,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       unit: offerType === 'single_product' ? unit || singleSelectedProduct?.baseUnit : undefined,
       targetProductIds,
       targetCollectionIds,
+      targetBrandIds,
       targetCustomerIds,
       targetCustomerGroups,
       startsAt: startsAt ? new Date(startsAt).toISOString() : null,
@@ -594,6 +599,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       unit: offerType === 'single_product' ? unit || singleSelectedProduct?.baseUnit : undefined,
       targetProductIds,
       targetCollectionIds,
+      targetBrandIds,
       targetCustomerIds,
       targetCustomerGroups,
       resolvedProductIds: resolveOfferProductIds(targetCollectionIds, targetProductIds, offerType),
@@ -1154,8 +1160,8 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
             )}
           </div>
 
-          {/* Targets: Collections & Products */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          {/* Targets: Collections, Brands & Products */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
             <div className="border border-slate-200 dark:border-[#21375C] rounded-lg p-2.5 space-y-1.5">
               <p className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
                 {t('الأقسام والمجموعات المرتبطة بالعرض', 'Linked Collections / Sections')} ({formatLocaleNumber(targetCollectionIds.length)})
@@ -1183,6 +1189,37 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                 })}
                 {collections.length === 0 && (
                   <p className="text-[11px] text-slate-400">{t('لا توجد أقسام مسجلة بعد.', 'No collections yet.')}</p>
+                )}
+              </div>
+            </div>
+
+            <div className="border border-slate-200 dark:border-[#21375C] rounded-lg p-2.5 space-y-1.5">
+              <p className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
+                {t('الشركات والعلامات المشمولة في العرض', 'Target Brands / Companies')} ({formatLocaleNumber(targetBrandIds.length)})
+              </p>
+              <div className="max-h-40 overflow-y-auto space-y-1">
+                {brands.map((b) => {
+                  const checked = targetBrandIds.includes(b.id);
+                  return (
+                    <label
+                      key={b.id}
+                      className="flex items-center gap-2 text-xs px-1.5 py-1 rounded hover:bg-slate-50 dark:hover:bg-[#10203D] cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setTargetBrandIds((prev) =>
+                            e.target.checked ? [...prev, b.id] : prev.filter((id) => id !== b.id)
+                          )
+                        }
+                      />
+                      <span className="font-bold text-slate-800 dark:text-[#DCE6F5]">{b.name}</span>
+                    </label>
+                  );
+                })}
+                {brands.length === 0 && (
+                  <p className="text-[11px] text-slate-400">{t('لا توجد شركات مسجلة بعد.', 'No brands yet.')}</p>
                 )}
               </div>
             </div>

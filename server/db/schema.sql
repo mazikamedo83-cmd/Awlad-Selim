@@ -24,6 +24,7 @@ CREATE SEQUENCE IF NOT EXISTS seq_rep_custody_return_req_no;
 CREATE SEQUENCE IF NOT EXISTS seq_fin_tx_no;
 CREATE SEQUENCE IF NOT EXISTS seq_rep_transfer_no;
 CREATE SEQUENCE IF NOT EXISTS seq_rep_item_transfer_no;
+CREATE SEQUENCE IF NOT EXISTS seq_stock_availability_req_no;
 
 -- 1. المستخدمون والصلاحيات (Users & Roles)
 CREATE TABLE IF NOT EXISTS users (
@@ -148,8 +149,10 @@ CREATE TABLE IF NOT EXISTS products (
   purchase_price NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
   selling_price NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
   min_stock_level NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+  reorder_level NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
   stock_per_warehouse JSONB NOT NULL DEFAULT '{}'::jsonb,
   image TEXT,
+  brand_id VARCHAR(64),
   brand TEXT DEFAULT '',
   short_description TEXT DEFAULT '',
   wholesale_tiers JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -1533,6 +1536,7 @@ CREATE TABLE IF NOT EXISTS marketing_offers (
   status VARCHAR(24) NOT NULL DEFAULT 'published',
   target_product_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   target_collection_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  target_brand_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   target_customer_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   target_customer_groups JSONB NOT NULL DEFAULT '[]'::jsonb,
   starts_at TIMESTAMPTZ,
@@ -1585,5 +1589,89 @@ CREATE INDEX IF NOT EXISTS idx_mkt_col_prods_prod ON marketing_collection_produc
 CREATE INDEX IF NOT EXISTS idx_mkt_offers_active ON marketing_offers(is_active, is_published, sort_order ASC);
 CREATE INDEX IF NOT EXISTS idx_mkt_offer_images_offer ON marketing_offer_images(offer_id, sort_order ASC);
 CREATE INDEX IF NOT EXISTS idx_mkt_banners_active ON marketing_banners(is_active, sort_order ASC);
+
+-- 58. الشركات والعلامات التجارية (Marketing Brands / Companies)
+CREATE TABLE IF NOT EXISTS marketing_brands (
+  id VARCHAR(64) PRIMARY KEY,
+  name TEXT NOT NULL,
+  normalized_name TEXT UNIQUE NOT NULL,
+  slug TEXT DEFAULT '',
+  description TEXT DEFAULT '',
+  logo_url TEXT DEFAULT '',
+  sort_order INT NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by VARCHAR(64),
+  updated_by VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 59. ربط الشركات بالأقسام التسويقية (Marketing Section <-> Brands)
+CREATE TABLE IF NOT EXISTS marketing_section_brands (
+  id VARCHAR(64) PRIMARY KEY,
+  collection_id VARCHAR(64) NOT NULL REFERENCES marketing_collections(id) ON DELETE CASCADE,
+  brand_id VARCHAR(64) NOT NULL REFERENCES marketing_brands(id) ON DELETE CASCADE,
+  sort_order INT NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (collection_id, brand_id)
+);
+
+-- 60. طلبات توفير الأصناف غير المتوفرة (Stock Availability Requests / اطلب نوفرهالك)
+CREATE TABLE IF NOT EXISTS stock_availability_requests (
+  id VARCHAR(64) PRIMARY KEY,
+  request_number VARCHAR(64) UNIQUE NOT NULL,
+  customer_id VARCHAR(64) NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+  customer_name TEXT NOT NULL DEFAULT '',
+  customer_phone VARCHAR(32) DEFAULT '',
+  user_id VARCHAR(64),
+  product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  product_code VARCHAR(64) DEFAULT '',
+  product_name TEXT NOT NULL DEFAULT '',
+  product_unit VARCHAR(32) DEFAULT '',
+  requested_qty NUMERIC(12, 3) NOT NULL DEFAULT 1.000,
+  notes TEXT DEFAULT '',
+  stock_at_request NUMERIC(12, 3) NOT NULL DEFAULT 0.000,
+  min_stock_at_request NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+  status VARCHAR(32) NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'waiting_restock', 'back_in_stock', 'reviewed', 'customer_notified', 'closed', 'cancelled')),
+  status_history JSONB NOT NULL DEFAULT '[]'::jsonb,
+  became_available_at TIMESTAMPTZ,
+  reviewed_by_user_id VARCHAR(64),
+  reviewed_by_name TEXT DEFAULT '',
+  reviewed_at TIMESTAMPTZ,
+  notified_customer_at TIMESTAMPTZ,
+  closed_at TIMESTAMPTZ,
+  idempotency_key VARCHAR(128) UNIQUE,
+  origin_device_id VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 61. إشعارات الإدارة المستمرة في قاعدة البيانات (Persistent Admin Notifications)
+CREATE TABLE IF NOT EXISTS admin_notifications (
+  id VARCHAR(64) PRIMARY KEY,
+  type VARCHAR(48) NOT NULL DEFAULT 'product_back_in_stock',
+  title TEXT NOT NULL,
+  message TEXT NOT NULL DEFAULT '',
+  entity_type VARCHAR(48) DEFAULT '',
+  entity_id VARCHAR(64) DEFAULT '',
+  dedup_key VARCHAR(160),
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  read_by_user_id VARCHAR(64),
+  read_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_products_brand ON products(brand_id);
+CREATE INDEX IF NOT EXISTS idx_mkt_brands_active ON marketing_brands(is_active, sort_order ASC);
+CREATE INDEX IF NOT EXISTS idx_mkt_sec_brands_col ON marketing_section_brands(collection_id, sort_order ASC);
+CREATE INDEX IF NOT EXISTS idx_mkt_sec_brands_brand ON marketing_section_brands(brand_id);
+CREATE INDEX IF NOT EXISTS idx_stock_avail_req_prod ON stock_availability_requests(product_id, status);
+CREATE INDEX IF NOT EXISTS idx_stock_avail_req_cust ON stock_availability_requests(customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_notif_read ON admin_notifications(is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_notif_dedup ON admin_notifications(dedup_key);
+
 
 

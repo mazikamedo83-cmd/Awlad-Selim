@@ -54,8 +54,12 @@ export const Header: React.FC<HeaderProps> = ({
     customerItemOrders = [],
     mobileNotifications = [],
     unreadNotificationCount = 0,
+    adminNotifications = [],
+    adminNotificationsUnreadCount = 0,
     pendingSendReceiveCount = 0,
     markNotificationsRead,
+    markAdminNotificationRead,
+    markAllAdminNotificationsRead,
     refreshData,
   } = useData();
   const { triggerAction } = useShortcuts();
@@ -166,7 +170,26 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
+  const combinedNotifications: MobileNotificationItem[] = [
+    ...adminNotifications.map((n) => ({
+      id: `admin-db-${n.id}`,
+      type: 'product_back_in_stock' as const,
+      title: n.title,
+      body: n.message,
+      createdAt: n.createdAt,
+      targetTab: 'availability-requests',
+      relatedId: n.id,
+      referenceNumber: n.metadata?.productCode,
+      severity: n.isRead ? ('info' as const) : ('success' as const),
+    })),
+    ...mobileNotifications,
+  ];
+  const combinedUnreadCount = unreadNotificationCount + adminNotificationsUnreadCount;
+
   const handleSelectNotification = (item: MobileNotificationItem) => {
+    if (item.id.startsWith('admin-db-') && item.relatedId) {
+      void markAdminNotificationRead(item.relatedId);
+    }
     const allowedTargets: NavItemKey[] = [
       'customer-orders',
       'customers',
@@ -174,6 +197,7 @@ export const Header: React.FC<HeaderProps> = ({
       'stock-counts',
       'stock-transfers-orders',
       'products',
+      'availability-requests',
       'sales-invoices',
       'purchase-invoices',
       'cashboxes',
@@ -310,9 +334,9 @@ export const Header: React.FC<HeaderProps> = ({
                 aria-label={t('التنبيهات والإشعارات', 'Alerts & Notifications')}
               >
                 <Bell className="w-4 h-4" />
-                {unreadNotificationCount > 0 && (
+                {combinedUnreadCount > 0 && (
                   <span className="absolute -top-1 -end-1 min-w-[16px] h-[16px] px-1 rounded bg-red-600 text-white text-[9px] font-mono tabular-nums font-black flex items-center justify-center">
-                    {unreadNotificationCount}
+                    {combinedUnreadCount}
                   </span>
                 )}
               </button>
@@ -436,9 +460,12 @@ export const Header: React.FC<HeaderProps> = ({
       <MobileNotificationsSheet
         isOpen={isNotificationsOpen}
         onClose={() => setIsNotificationsOpen(false)}
-        notifications={mobileNotifications}
-        unreadCount={unreadNotificationCount}
-        onMarkAllRead={markNotificationsRead}
+        notifications={combinedNotifications}
+        unreadCount={combinedUnreadCount}
+        onMarkAllRead={() => {
+          markNotificationsRead();
+          void markAllAdminNotificationsRead();
+        }}
         onSelectNotification={handleSelectNotification}
       />
 

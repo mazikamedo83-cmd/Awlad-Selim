@@ -45,6 +45,11 @@ import {
   logIdentityConflictPgTx,
   logIdentityConflictJsonTx,
 } from '../identityManager.js';
+import {
+  evaluateBackInStockTransitionsPgTx,
+  evaluateBackInStockTransitionsJsonTx,
+  emitBackInStockEvents,
+} from './stockAvailabilityStore.js';
 
 export const DEFAULT_MOBILE_CONFIG = {
   enableCustomerApp: true,
@@ -2729,6 +2734,8 @@ export function resolveProductUnitJsonTx(db, payload = {}, cur = null) {
 }
 
 export function findProductDuplicateMatchInList(products = [], candidate = {}) {
+  const cleanExcludeId = String(candidate.excludeId || '').trim();
+  const pool = cleanExcludeId ? products.filter((p) => p.id !== cleanExcludeId) : products;
   const cleanBarcode = String(candidate.barcode || '').trim().toLowerCase();
   const cleanCode = String(candidate.code || '').trim().toLowerCase();
   const normName = normalizeArabicProductText(candidate.name || '');
@@ -2739,7 +2746,7 @@ export function findProductDuplicateMatchInList(products = [], candidate = {}) {
   let matchReason = null;
 
   if (cleanBarcode) {
-    const byBarcode = products.find((p) => {
+    const byBarcode = pool.find((p) => {
       if (String(p.barcode || '').trim().toLowerCase() === cleanBarcode) return true;
       return Array.isArray(p.units) && p.units.some((u) => String(u.barcode || '').trim().toLowerCase() === cleanBarcode);
     });
@@ -2750,7 +2757,7 @@ export function findProductDuplicateMatchInList(products = [], candidate = {}) {
   }
 
   if (!exactMatch && cleanCode) {
-    const byCode = products.find((p) => String(p.code || '').trim().toLowerCase() === cleanCode);
+    const byCode = pool.find((p) => String(p.code || '').trim().toLowerCase() === cleanCode);
     if (byCode) {
       exactMatch = byCode;
       matchReason = 'code';
@@ -2758,7 +2765,7 @@ export function findProductDuplicateMatchInList(products = [], candidate = {}) {
   }
 
   if (!exactMatch && normName) {
-    const byComposite = products.find((p) => {
+    const byComposite = pool.find((p) => {
       const pName = normalizeArabicProductText(p.name || '');
       const pCat = normalizeArabicProductText(p.category || 'عام');
       const pUnit = normalizeArabicProductText(p.baseUnit || 'قطعة');
@@ -2772,7 +2779,7 @@ export function findProductDuplicateMatchInList(products = [], candidate = {}) {
 
   const similarMatches = [];
   if (normName && normName.length >= 2) {
-    for (const p of products) {
+    for (const p of pool) {
       if (exactMatch && p.id === exactMatch.id) continue;
       const pName = normalizeArabicProductText(p.name || '');
       if (!pName) continue;
@@ -2797,10 +2804,14 @@ export async function checkProductDuplicate(candidate = {}) {
 
 export async function listProducts({ forCustomer = false, forRepresentative = false, allowCustomerPriceView = true } = {}) {
   let products = [];
+  let warehouses = [];
   if (await isPgMode()) {
     const pool = getPool();
-    const pRes = await pool.query('SELECT * FROM products ORDER BY created_at DESC');
-    const uRes = await pool.query('SELECT * FROM product_units');
+    const [pRes, uRes, wRes] = await Promise.all([
+      pool.query('SELECT * FROM products ORDER BY created_at DESC'),
+      pool.query('SELECT * FROM product_units'),
+      forCustomer ? pool.query('SELECT id, name, code, location, status FROM warehouses') : Promise.resolve({ rows: [] }),
+    ]);
     const unitsByProd = new Map();
     for (const u of uRes.rows) {
       const list = unitsByProd.get(u.product_id) || [];
@@ -2808,12 +2819,23 @@ export async function listProducts({ forCustomer = false, forRepresentative = fa
       unitsByProd.set(u.product_id, list);
     }
     products = pRes.rows.map((p) => mapPgProductRow(p, unitsByProd.get(p.id) || []));
+    warehouses = (wRes.rows || []).map((w) => ({
+      id: w.id,
+      name: w.name,
+      code: w.code,
+      location: w.location || '',
+      status: w.status || 'active',
+    }));
   } else {
-    products = [...readJsonDatabase().products].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    const db = readJsonDatabase();
+    products = [...db.products].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    warehouses = Array.isArray(db.warehouses) ? db.warehouses : [];
   }
 
   if (forCustomer) {
-    return products.filter((p) => p.status === 'active').map((p) => sanitizeProductForCustomer(p, allowCustomerPriceView));
+    return products
+      .filter((p) => p.status === 'active')
+      .map((p) => sanitizeProductForCustomer(p, allowCustomerPriceView, warehouses));
   }
   if (forRepresentative) {
     return products.map(sanitizeProductForRepresentative);
@@ -2918,9 +2940,11 @@ export async function createProduct(payload, actor) {
   const importBatchId = payload.importBatchId ? String(payload.importBatchId).trim() : null;
   const importedFromFile = Boolean(payload.importedFromFile || importBatchId);
   const sourceFileName = payload.sourceFileName ? String(payload.sourceFileName).trim() : null;
-  const cleanBrand = String(payload.brand || '').trim();
+  const cleanBrandId = payload.brandId ? String(payload.brandId).trim() : null;
+  let cleanBrand = String(payload.brand || '').trim();
   const cleanShortDescription = String(payload.shortDescription || '').trim();
   const wholesaleTiers = normalizeWholesaleTiers(payload.wholesaleTiers, id);
+  const reorderLevel = round2(Math.max(0, Number(payload.reorderLevel ?? 0)));
 
   const units = Array.isArray(payload.units)
     ? payload.units.map((u, idx) => ({
@@ -2945,6 +2969,13 @@ export async function createProduct(payload, actor) {
         }
       }
 
+      if (cleanBrandId) {
+        const bRes = await client.query('SELECT id, name FROM marketing_brands WHERE id = $1 LIMIT 1', [cleanBrandId]);
+        if (bRes.rows[0] && !cleanBrand) {
+          cleanBrand = bRes.rows[0].name || '';
+        }
+      }
+
       const resolvedMeta = await resolveProductGroupCategoryPgTx(client, payload, null);
       const resolvedUnit = await resolveProductUnitPgTx(client, payload, null);
       const cleanClass1 = String(payload.class1 || '').trim() || null;
@@ -2952,8 +2983,8 @@ export async function createProduct(payload, actor) {
       const resolvedImage = resolveProductImageInput(id, payload, null) || null;
 
       await client.query(
-        `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, size, color, class1, class2, brand, short_description, wholesale_tiers, purchase_price, selling_price, min_stock_level, stock_per_warehouse, image, notes, status, import_batch_id, imported_from_file, source_file_name, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)`,
+        `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, size, color, class1, class2, brand_id, brand, short_description, wholesale_tiers, purchase_price, selling_price, min_stock_level, reorder_level, stock_per_warehouse, image, notes, status, import_batch_id, imported_from_file, source_file_name, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)`,
         [
           id,
           code,
@@ -2969,12 +3000,14 @@ export async function createProduct(payload, actor) {
           payload.color || null,
           cleanClass1,
           cleanClass2,
+          cleanBrandId,
           cleanBrand,
           cleanShortDescription,
           JSON.stringify(wholesaleTiers),
           round2(payload.purchasePrice || 0),
           round2(payload.sellingPrice || 0),
           round2(payload.minStockLevel || 0),
+          reorderLevel,
           JSON.stringify(payload.stockPerWarehouse || {}),
           resolvedImage,
           payload.notes || '',
@@ -3048,6 +3081,10 @@ export async function createProduct(payload, actor) {
         throw new AppError(409, `الباركود (${barcode}) مستخدم مسبقًا في الصنف (${dupBc.name})`, 'DUPLICATE_PRODUCT_BARCODE');
       }
     }
+    if (cleanBrandId && !cleanBrand) {
+      const matchedBrand = (db.marketingBrands || []).find((b) => b.id === cleanBrandId);
+      if (matchedBrand) cleanBrand = matchedBrand.name || '';
+    }
     const resolvedMeta = resolveProductGroupCategoryJsonTx(db, payload, null);
     const resolvedUnit = resolveProductUnitJsonTx(db, payload, null);
     const resolvedImage = resolveProductImageInput(id, payload, undefined) || undefined;
@@ -3067,12 +3104,14 @@ export async function createProduct(payload, actor) {
       color: payload.color || undefined,
       class1: String(payload.class1 || '').trim() || undefined,
       class2: String(payload.class2 || '').trim() || undefined,
+      brandId: cleanBrandId || undefined,
       brand: cleanBrand || undefined,
       shortDescription: cleanShortDescription || undefined,
       wholesaleTiers,
       purchasePrice: round2(payload.purchasePrice || 0),
       sellingPrice: round2(payload.sellingPrice || 0),
       minStockLevel: round2(payload.minStockLevel || 0),
+      reorderLevel,
       ...(resolvedImage ? { image: resolvedImage } : {}),
       stockPerWarehouse: payload.stockPerWarehouse || {},
       notes: payload.notes || '',
@@ -3121,6 +3160,7 @@ export async function createProduct(payload, actor) {
 export async function updateProduct(productId, updates, actor) {
   const now = nowIso();
   if (await isPgMode()) {
+    let notifResult = null;
     const updated = await withTransaction(async (client) => {
       const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [productId]);
       if (!pRes.rows[0]) throw new AppError(404, 'الصنف غير موجود', 'PRODUCT_NOT_FOUND');
@@ -3148,19 +3188,26 @@ export async function updateProduct(productId, updates, actor) {
       const resolvedUnit = await resolveProductUnitPgTx(client, updates || {}, cur);
       const nextClass1 = updates.class1 !== undefined ? (String(updates.class1 || '').trim() || null) : (cur.class1 || null);
       const nextClass2 = updates.class2 !== undefined ? (String(updates.class2 || '').trim() || null) : (cur.class2 || null);
-      const nextBrand = updates.brand !== undefined ? String(updates.brand || '').trim() : (cur.brand || '');
+      const nextBrandId = updates.brandId !== undefined ? (String(updates.brandId || '').trim() || null) : (cur.brandId || null);
+      let nextBrand = updates.brand !== undefined ? String(updates.brand || '').trim() : (cur.brand || '');
+      if (nextBrandId && updates.brand === undefined) {
+        const bRes = await client.query('SELECT id, name FROM marketing_brands WHERE id = $1 LIMIT 1', [nextBrandId]);
+        if (bRes.rows[0]) nextBrand = bRes.rows[0].name || '';
+      }
       const nextShortDesc = updates.shortDescription !== undefined ? String(updates.shortDescription || '').trim() : (cur.shortDescription || '');
       const nextWholesaleTiers = updates.wholesaleTiers !== undefined
         ? normalizeWholesaleTiers(updates.wholesaleTiers, productId)
         : (Array.isArray(cur.wholesaleTiers) ? cur.wholesaleTiers : []);
+      const nextMinStockLevel = round2(updates.minStockLevel ?? cur.minStockLevel);
+      const nextReorderLevel = round2(updates.reorderLevel ?? cur.reorderLevel ?? 0);
       const nextImage = resolveProductImageInput(productId, updates || {}, cur.image || null);
 
       await client.query(
         `UPDATE products SET
           code = $1, barcode = $2, name = $3, category = $4, category_id = $5, group_id = $6, group_name = $7, base_unit = $8, unit_id = $9,
-          size = $10, color = $11, class1 = $12, class2 = $13, brand = $14, short_description = $15, wholesale_tiers = $16, purchase_price = $17, selling_price = $18, min_stock_level = $19,
-          image = $20, notes = $21, status = $22, import_batch_id = $23, imported_from_file = $24, source_file_name = $25, version = COALESCE(version, 1) + 1, updated_at = $26
-         WHERE id = $27`,
+          size = $10, color = $11, class1 = $12, class2 = $13, brand_id = $14, brand = $15, short_description = $16, wholesale_tiers = $17, purchase_price = $18, selling_price = $19, min_stock_level = $20, reorder_level = $21,
+          image = $22, notes = $23, status = $24, import_batch_id = $25, imported_from_file = $26, source_file_name = $27, version = COALESCE(version, 1) + 1, updated_at = $28
+         WHERE id = $29`,
         [
           nextCode,
           nextBarcode,
@@ -3175,12 +3222,14 @@ export async function updateProduct(productId, updates, actor) {
           updates.color ?? cur.color ?? null,
           nextClass1,
           nextClass2,
+          nextBrandId,
           nextBrand,
           nextShortDesc,
           JSON.stringify(nextWholesaleTiers),
           round2(updates.purchasePrice ?? cur.purchasePrice),
           round2(updates.sellingPrice ?? cur.sellingPrice),
-          round2(updates.minStockLevel ?? cur.minStockLevel),
+          nextMinStockLevel,
+          nextReorderLevel,
           nextImage ?? null,
           updates.notes ?? cur.notes ?? '',
           updates.status ?? cur.status,
@@ -3212,14 +3261,26 @@ export async function updateProduct(productId, updates, actor) {
         }
       }
 
+      if (nextMinStockLevel < Number(cur.minStockLevel || 0) || updates.status === 'active') {
+        notifResult = await evaluateBackInStockTransitionsPgTx(client, {
+          productIds: [productId],
+          triggerSource: 'product_update',
+          triggerDocId: `prod:${productId}:min:${nextMinStockLevel}`,
+          triggerDocNumber: nextCode,
+          actor,
+        });
+      }
+
       const nextP = await client.query('SELECT * FROM products WHERE id = $1', [productId]);
       const nextU = await client.query('SELECT * FROM product_units WHERE product_id = $1', [productId]);
       return mapPgProductRow(nextP.rows[0], nextU.rows);
     });
+    emitBackInStockEvents(notifResult, actor);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث بيانات صنف (${updated.name})`, module: 'المخزون', recordId: productId });
     return updated;
   }
 
+  let notifResultJson = null;
   const updated = await withJsonTransaction(async (db) => {
     const idx = db.products.findIndex((p) => p.id === productId);
     if (idx === -1) throw new AppError(404, 'الصنف غير موجود', 'PRODUCT_NOT_FOUND');
@@ -3240,11 +3301,20 @@ export async function updateProduct(productId, updates, actor) {
       }
     }
 
+    const nextBrandId = updates.brandId !== undefined ? (String(updates.brandId || '').trim() || undefined) : cur.brandId;
+    let nextBrand = updates.brand !== undefined ? (String(updates.brand || '').trim() || undefined) : cur.brand;
+    if (nextBrandId && updates.brand === undefined) {
+      const matchedBrand = (db.marketingBrands || []).find((b) => b.id === nextBrandId);
+      if (matchedBrand) nextBrand = matchedBrand.name || nextBrand;
+    }
+
     const resolvedMeta = resolveProductGroupCategoryJsonTx(db, updates || {}, cur);
     const resolvedUnit = resolveProductUnitJsonTx(db, updates || {}, cur);
     const nextWholesaleTiers = updates.wholesaleTiers !== undefined
       ? normalizeWholesaleTiers(updates.wholesaleTiers, productId)
       : (Array.isArray(cur.wholesaleTiers) ? cur.wholesaleTiers : []);
+    const nextMinStockLevel = round2(updates.minStockLevel ?? cur.minStockLevel);
+    const nextReorderLevel = round2(updates.reorderLevel ?? cur.reorderLevel ?? 0);
     const nextImage = resolveProductImageInput(productId, updates || {}, cur.image);
     const { image: _ignoredImg, imageUrl: _ignoredImgUrl, clearImage: _ignoredClearImg, ...safeUpdates } = updates || {};
     const { image: _ignoredCurImg, ...safeCur } = cur;
@@ -3263,16 +3333,31 @@ export async function updateProduct(productId, updates, actor) {
       unitId: resolvedUnit.unitId || undefined,
       class1: updates.class1 !== undefined ? (String(updates.class1 || '').trim() || undefined) : cur.class1,
       class2: updates.class2 !== undefined ? (String(updates.class2 || '').trim() || undefined) : cur.class2,
-      brand: updates.brand !== undefined ? (String(updates.brand || '').trim() || undefined) : cur.brand,
+      brandId: nextBrandId,
+      brand: nextBrand,
       shortDescription: updates.shortDescription !== undefined ? (String(updates.shortDescription || '').trim() || undefined) : cur.shortDescription,
       wholesaleTiers: nextWholesaleTiers,
+      minStockLevel: nextMinStockLevel,
+      reorderLevel: nextReorderLevel,
       ...(nextImage ? { image: nextImage } : {}),
       stockPerWarehouse: cur.stockPerWarehouse, // Protect stock map from direct override via product edit
       version: Number(cur.version || 1) + 1,
       updatedAt: now,
     };
+
+    if (nextMinStockLevel < Number(cur.minStockLevel || 0) || updates.status === 'active') {
+      notifResultJson = evaluateBackInStockTransitionsJsonTx(db, {
+        productIds: [productId],
+        triggerSource: 'product_update',
+        triggerDocId: `prod:${productId}:min:${nextMinStockLevel}`,
+        triggerDocNumber: nextCode,
+        actor,
+      });
+    }
+
     return db.products[idx];
   });
+  emitBackInStockEvents(notifResultJson, actor);
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث بيانات صنف (${updated.name})`, module: 'المخزون', recordId: productId });
   return updated;
 }

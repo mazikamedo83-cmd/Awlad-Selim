@@ -347,6 +347,10 @@ export const CORE_REQUIRED_TABLES = [
   'marketing_offers',
   'marketing_offer_images',
   'marketing_banners',
+  'marketing_brands',
+  'marketing_section_brands',
+  'stock_availability_requests',
+  'admin_notifications',
   'schema_migrations',
   'identities',
   'identity_roles',
@@ -747,6 +751,7 @@ export async function initializeSchema(customPool = null, options = {}) {
       "CREATE SEQUENCE IF NOT EXISTS seq_fin_tx_no",
       "CREATE SEQUENCE IF NOT EXISTS seq_rep_transfer_no",
       "CREATE SEQUENCE IF NOT EXISTS seq_rep_item_transfer_no",
+      "CREATE SEQUENCE IF NOT EXISTS seq_stock_availability_req_no",
       "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS extra_settings JSONB NOT NULL DEFAULT '{}'::jsonb",
       "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS branch_number VARCHAR(64)",
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_algo VARCHAR(24) NOT NULL DEFAULT 'bcrypt'",
@@ -765,6 +770,8 @@ export async function initializeSchema(customPool = null, options = {}) {
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
       "ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS description TEXT",
       "ALTER TABLE products ADD COLUMN IF NOT EXISTS category_id VARCHAR(64)",
+      "ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64)",
+      "ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 2) NOT NULL DEFAULT 0.00",
       "ALTER TABLE products ADD COLUMN IF NOT EXISTS image TEXT",
       "ALTER TABLE products ADD COLUMN IF NOT EXISTS import_batch_id VARCHAR(64)",
       "ALTER TABLE products ADD COLUMN IF NOT EXISTS imported_from_file BOOLEAN NOT NULL DEFAULT FALSE",
@@ -2198,7 +2205,147 @@ export async function initializeSchema(customPool = null, options = {}) {
       if (!hasColumn('marketing_offers', 'target_customer_groups')) {
         await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_customer_groups JSONB NOT NULL DEFAULT '[]'::jsonb`);
       }
+      if (!hasColumn('marketing_offers', 'target_brand_ids')) {
+        await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_brand_ids JSONB NOT NULL DEFAULT '[]'::jsonb`);
+      }
     }, currentPool);
+    });
+
+    await runTrackedMigrationStep('09b_v24_brands_availability_notifications', 'v24', async () => {
+      await withTransaction(async (txClient) => {
+        const existingTableSet = await listSchemaTables(txClient, activeSchema);
+        const colRes = await txClient.query(
+          `SELECT table_name, column_name
+           FROM information_schema.columns
+           WHERE table_schema = $1`,
+          [activeSchema]
+        );
+        const colsByTable = new Map();
+        for (const r of colRes.rows) {
+          if (!colsByTable.has(r.table_name)) colsByTable.set(r.table_name, new Set());
+          colsByTable.get(r.table_name).add(r.column_name);
+        }
+        const hasCol = (tbl, col) => Boolean(colsByTable.get(tbl)?.has(col));
+        let existingIndexNames = new Set();
+        try {
+          const idxRes = await txClient.query(
+            `SELECT indexname FROM pg_indexes WHERE schemaname = $1`,
+            [activeSchema]
+          );
+          existingIndexNames = new Set(idxRes.rows.map((r) => r.indexname));
+        } catch {
+          existingIndexNames = new Set();
+        }
+
+        if (!hasCol('products', 'brand_id')) {
+          await txClient.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64)`);
+        }
+        if (!hasCol('products', 'reorder_level')) {
+          await txClient.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 2) NOT NULL DEFAULT 0.00`);
+        }
+        if (!hasCol('marketing_offers', 'target_brand_ids')) {
+          await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_brand_ids JSONB NOT NULL DEFAULT '[]'::jsonb`);
+        }
+
+        if (!existingTableSet.has('marketing_brands')) {
+          await txClient.query(`
+            CREATE TABLE IF NOT EXISTS marketing_brands (
+              id VARCHAR(64) PRIMARY KEY,
+              name TEXT NOT NULL,
+              normalized_name TEXT UNIQUE NOT NULL,
+              slug TEXT DEFAULT '',
+              description TEXT DEFAULT '',
+              logo_url TEXT DEFAULT '',
+              sort_order INT NOT NULL DEFAULT 0,
+              is_active BOOLEAN NOT NULL DEFAULT TRUE,
+              created_by VARCHAR(64),
+              updated_by VARCHAR(64),
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+          `);
+        }
+        if (!existingTableSet.has('marketing_section_brands')) {
+          await txClient.query(`
+            CREATE TABLE IF NOT EXISTS marketing_section_brands (
+              id VARCHAR(64) PRIMARY KEY,
+              collection_id VARCHAR(64) NOT NULL REFERENCES marketing_collections(id) ON DELETE CASCADE,
+              brand_id VARCHAR(64) NOT NULL REFERENCES marketing_brands(id) ON DELETE CASCADE,
+              sort_order INT NOT NULL DEFAULT 0,
+              is_active BOOLEAN NOT NULL DEFAULT TRUE,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              UNIQUE (collection_id, brand_id)
+            )
+          `);
+        }
+        if (!existingTableSet.has('stock_availability_requests')) {
+          await txClient.query(`
+            CREATE TABLE IF NOT EXISTS stock_availability_requests (
+              id VARCHAR(64) PRIMARY KEY,
+              request_number VARCHAR(64) UNIQUE NOT NULL,
+              customer_id VARCHAR(64) NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+              customer_name TEXT NOT NULL DEFAULT '',
+              customer_phone VARCHAR(32) DEFAULT '',
+              user_id VARCHAR(64),
+              product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+              product_code VARCHAR(64) DEFAULT '',
+              product_name TEXT NOT NULL DEFAULT '',
+              product_unit VARCHAR(32) DEFAULT '',
+              requested_qty NUMERIC(12, 3) NOT NULL DEFAULT 1.000,
+              notes TEXT DEFAULT '',
+              stock_at_request NUMERIC(12, 3) NOT NULL DEFAULT 0.000,
+              min_stock_at_request NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+              status VARCHAR(32) NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'waiting_restock', 'back_in_stock', 'reviewed', 'customer_notified', 'closed', 'cancelled')),
+              status_history JSONB NOT NULL DEFAULT '[]'::jsonb,
+              became_available_at TIMESTAMPTZ,
+              reviewed_by_user_id VARCHAR(64),
+              reviewed_by_name TEXT DEFAULT '',
+              reviewed_at TIMESTAMPTZ,
+              notified_customer_at TIMESTAMPTZ,
+              closed_at TIMESTAMPTZ,
+              idempotency_key VARCHAR(128) UNIQUE,
+              origin_device_id VARCHAR(64),
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+          `);
+        }
+        if (!existingTableSet.has('admin_notifications')) {
+          await txClient.query(`
+            CREATE TABLE IF NOT EXISTS admin_notifications (
+              id VARCHAR(64) PRIMARY KEY,
+              type VARCHAR(48) NOT NULL DEFAULT 'product_back_in_stock',
+              title TEXT NOT NULL,
+              message TEXT NOT NULL DEFAULT '',
+              entity_type VARCHAR(48) DEFAULT '',
+              entity_id VARCHAR(64) DEFAULT '',
+              dedup_key VARCHAR(160),
+              metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+              is_read BOOLEAN NOT NULL DEFAULT FALSE,
+              read_by_user_id VARCHAR(64),
+              read_at TIMESTAMPTZ,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+          `);
+        }
+
+        const v24Indexes = [
+          ['idx_products_brand', 'CREATE INDEX IF NOT EXISTS idx_products_brand ON products(brand_id)'],
+          ['idx_mkt_brands_active', 'CREATE INDEX IF NOT EXISTS idx_mkt_brands_active ON marketing_brands(is_active, sort_order ASC)'],
+          ['idx_mkt_sec_brands_col', 'CREATE INDEX IF NOT EXISTS idx_mkt_sec_brands_col ON marketing_section_brands(collection_id, sort_order ASC)'],
+          ['idx_mkt_sec_brands_brand', 'CREATE INDEX IF NOT EXISTS idx_mkt_sec_brands_brand ON marketing_section_brands(brand_id)'],
+          ['idx_stock_avail_req_prod', 'CREATE INDEX IF NOT EXISTS idx_stock_avail_req_prod ON stock_availability_requests(product_id, status)'],
+          ['idx_stock_avail_req_cust', 'CREATE INDEX IF NOT EXISTS idx_stock_avail_req_cust ON stock_availability_requests(customer_id, created_at DESC)'],
+          ['idx_admin_notif_read', 'CREATE INDEX IF NOT EXISTS idx_admin_notif_read ON admin_notifications(is_read, created_at DESC)'],
+          ['idx_admin_notif_dedup', 'CREATE INDEX IF NOT EXISTS idx_admin_notif_dedup ON admin_notifications(dedup_key)'],
+        ];
+        for (const [idxName, idxSql] of v24Indexes) {
+          if (!existingIndexNames.has(idxName)) {
+            await txClient.query(idxSql);
+          }
+        }
+      }, currentPool);
     });
 
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {

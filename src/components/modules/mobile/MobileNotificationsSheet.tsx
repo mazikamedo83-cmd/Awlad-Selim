@@ -92,33 +92,44 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
               <p>{t('تظهر هنا تحديثات الطلبات والفواتير والتحويلات المخزنية والنقدية فور حدوثها.', 'Order, invoice, stock transfer, and cash updates appear here as they happen.')}</p>
             </div>
           ) : (
-            notifications.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  onSelectNotification(item);
-                  onClose();
-                }}
-                className="w-full text-start px-2.5 py-2 hover:bg-slate-50 active:bg-slate-100 transition-colors flex items-start justify-between gap-2 cursor-pointer"
-              >
-                <div className="space-y-0.5 flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className="font-black text-slate-900">{t(item.title)}</span>
-                    {item.referenceNumber && (
-                      <span className="font-mono text-[11px] text-blue-800">
-                        · {item.referenceNumber}
-                      </span>
-                    )}
+            notifications.map((item) => {
+              const isBackInStock = item.type === 'product_back_in_stock';
+              const isUnreadSuccess = item.severity === 'success' && isBackInStock;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectNotification(item);
+                    onClose();
+                  }}
+                  className={`w-full text-start px-2.5 py-2 hover:bg-slate-50 dark:hover:bg-[#1A3461] active:bg-slate-100 transition-colors flex items-start justify-between gap-2 cursor-pointer ${
+                    isUnreadSuccess ? 'bg-emerald-50/70 dark:bg-emerald-950/25' : ''
+                  }`}
+                >
+                  <div className="space-y-0.5 flex-1 min-w-0">
+                    <div className="flex items-center flex-wrap gap-1.5 text-xs">
+                      {isBackInStock && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9.5px] font-black shrink-0">
+                          {t('توفر بالمخزون', 'Back in Stock')}
+                        </span>
+                      )}
+                      <span className="font-black text-slate-900 dark:text-[#F3F7FC]">{t(item.title)}</span>
+                      {item.referenceNumber && (
+                        <span className="font-mono text-[11px] text-blue-800 dark:text-[#85B8FF]">
+                          · {item.referenceNumber}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-[#A9BCD9] leading-snug">{t(item.body)}</p>
+                    <p className="text-[10px] text-slate-400 dark:text-[#849BBF] font-mono">
+                      {formatLocaleDateTime(item.createdAt)}
+                    </p>
                   </div>
-                  <p className="text-xs text-slate-600 leading-snug">{t(item.body)}</p>
-                  <p className="text-[10px] text-slate-400 font-mono">
-                    {formatLocaleDateTime(item.createdAt)}
-                  </p>
-                </div>
-                <NavArrow className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-1" />
-              </button>
-            ))
+                  <NavArrow className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-1" />
+                </button>
+              );
+            })
           )}
         </div>
       </div>

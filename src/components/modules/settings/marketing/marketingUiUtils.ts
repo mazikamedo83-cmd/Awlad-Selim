@@ -60,6 +60,7 @@ export const BANNER_TARGET_OPTIONS: Array<{
   { value: 'offer', labelAr: 'فتح عرض محدد', labelEn: 'Open Specific Offer' },
   { value: 'collection', labelAr: 'فتح مجموعة رئيسية', labelEn: 'Open Collection / Group' },
   { value: 'section', labelAr: 'فتح قسم فرعي', labelEn: 'Open Sub-Section' },
+  { value: 'brand', labelAr: 'فتح شركة / علامة تجارية', labelEn: 'Open Brand / Company' },
   { value: 'product', labelAr: 'فتح منتج محدد', labelEn: 'Open Specific Product' },
   { value: 'offers', labelAr: 'شاشة كل العروض', labelEn: 'All Offers Screen' },
   { value: 'none', labelAr: 'عرض بصري فقط (بدون انتقال)', labelEn: 'Visual Only (No Link)' },
@@ -79,7 +80,7 @@ export async function compressImageFileToDataUrl(file: File, maxDim = 1280): Pro
 
 export async function uploadMarketingDataUrl(
   dataUrl: string,
-  scope: 'collection' | 'offer' | 'banner',
+  scope: 'collection' | 'offer' | 'banner' | 'brand',
   entityId?: string
 ): Promise<string> {
   const res = await uploadMarketingMediaApi({ dataUrl, scope, entityId });
@@ -88,7 +89,7 @@ export async function uploadMarketingDataUrl(
 
 export async function uploadCompressedMarketingFile(
   file: File,
-  scope: 'collection' | 'offer' | 'banner',
+  scope: 'collection' | 'offer' | 'banner' | 'brand',
   entityId?: string,
   maxDim = 1280
 ): Promise<string> {

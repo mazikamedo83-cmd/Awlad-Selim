@@ -52,9 +52,44 @@ export function sanitizeUser(user) {
   };
 }
 
-export function sanitizeProductForCustomer(product, allowPriceView = true) {
-  const stockMap = product.stockPerWarehouse || {};
-  const totalStock = Object.values(stockMap).reduce((sum, val) => sum + Number(val || 0), 0);
+export function isRepVanWarehouse(wh) {
+  if (!wh || typeof wh !== 'object') return false;
+  const code = String(wh.code || '').trim().toUpperCase();
+  const name = String(wh.name || '').trim();
+  const location = String(wh.location || '').trim();
+  const id = String(wh.id || '').trim().toUpperCase();
+  if (code.startsWith('VAN-') || id.startsWith('WH-VAN')) return true;
+  if (location.includes('سيارة مندوب') || name.startsWith('سيارة المندوب')) return true;
+  return false;
+}
+
+export function computeProductSellableQty(product, warehouses = null) {
+  const stockMap = (product && typeof product.stockPerWarehouse === 'object' && product.stockPerWarehouse) || {};
+  if (Array.isArray(warehouses) && warehouses.length > 0) {
+    const whMap = new Map(warehouses.map((w) => [w.id, w]));
+    let sum = 0;
+    for (const [whId, rawQty] of Object.entries(stockMap)) {
+      const wh = whMap.get(whId);
+      if (!wh) continue;
+      if (String(wh.status || 'active') !== 'active') continue;
+      if (isRepVanWarehouse(wh)) continue;
+      sum += Number(rawQty || 0);
+    }
+    return round3(sum);
+  }
+  let fallbackSum = 0;
+  for (const [whId, rawQty] of Object.entries(stockMap)) {
+    const upperId = String(whId || '').toUpperCase();
+    if (upperId.startsWith('VAN-') || upperId.startsWith('WH-VAN')) continue;
+    fallbackSum += Number(rawQty || 0);
+  }
+  return round3(fallbackSum);
+}
+
+export function sanitizeProductForCustomer(product, allowPriceView = true, warehouses = null) {
+  const sellableQty = computeProductSellableQty(product, warehouses);
+  const minStock = Number(product.minStockLevel || 0);
+  const isAvailable = sellableQty > minStock;
   return {
     id: product.id,
     code: product.code,
@@ -64,6 +99,7 @@ export function sanitizeProductForCustomer(product, allowPriceView = true) {
     categoryId: product.categoryId,
     groupId: product.groupId,
     groupName: product.groupName || '',
+    brandId: product.brandId || undefined,
     brand: product.brand || undefined,
     shortDescription: product.shortDescription || undefined,
     baseUnit: product.baseUnit,
@@ -92,8 +128,9 @@ export function sanitizeProductForCustomer(product, allowPriceView = true) {
     image: product.image || undefined,
     sellingPrice: allowPriceView ? Number(product.sellingPrice || 0) : 0,
     hidePrices: !allowPriceView,
-    inStock: totalStock > 0,
-    availableQty: Math.max(0, round3(totalStock)),
+    inStock: isAvailable,
+    isAvailableForOrder: isAvailable,
+    availableQty: Math.max(0, round3(sellableQty)),
     status: product.status || 'active',
     notes: product.notes || '',
     createdAt: product.createdAt,

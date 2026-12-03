@@ -1,6 +1,8 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import {
+  Building2,
   Package,
+  PackageSearch,
   ShoppingCart,
   Search,
   Plus,
@@ -37,6 +39,7 @@ import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber } from '../.
 import {
   CustomerPriceHistoryEntry,
   Invoice,
+  MarketingBrand,
   MarketingCollection,
   MarketingOffer,
   Product,
@@ -48,7 +51,11 @@ import {
   openAppLocationSettings,
   openDeviceLocationSettings,
 } from '../../../services/native';
-import { isZeroZeroLocation } from '../../../utils/storefront';
+import {
+  isProductAvailableForStorefront,
+  isZeroZeroLocation,
+  normalizeBrandNameClient,
+} from '../../../utils/storefront';
 import { exportHtmlToPdf } from '../../common/PdfExporter';
 import { exportToExcel } from '../../common/ExcelExporter';
 import { QuantityInput } from '../../common/QuantityInput';
@@ -137,6 +144,7 @@ const createClientIdempotencyKey = () =>
 
 export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   activeTab,
+  focusReferenceId,
   onTabChange,
   onCartCountChange,
   onOpenNotifications,
@@ -156,15 +164,31 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const isNative = isNativeCapacitor();
   const storefront = data.publishedStorefront;
 
-  // Search & group/category filter + marketing hierarchy drill-down
+  // Search & group/category filter + marketing hierarchy drill-down (Section -> Brand -> Products)
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedDisplayProductIds, setSelectedDisplayProductIds] = useState<string[] | null>(null);
   const [selectedMarketingCollectionId, setSelectedMarketingCollectionId] = useState<string | null>(null);
+  const [selectedBrandId, setSelectedBrandId] = useState<string | null>(null);
+  const [showAllSectionProducts, setShowAllSectionProducts] = useState<boolean>(false);
   const [selectedMarketingOffer, setSelectedMarketingOffer] = useState<MarketingOffer | null>(null);
   const [selectedUnitsByProd, setSelectedUnitsByProd] = useState<Record<string, string>>({});
   const [isBarcodeScannerOpen, setIsBarcodeScannerOpen] = useState(false);
+
+  // Unavailable item ("اطلب نوفرهالك") request modal state
+  const [availModalProduct, setAvailModalProduct] = useState<Product | null>(null);
+  const [availModalQty, setAvailModalQty] = useState<number>(1);
+  const [availModalNotes, setAvailModalNotes] = useState<string>('');
+  const [availModalSubmitting, setAvailModalSubmitting] = useState<boolean>(false);
+
+  // Orders vs Availability Requests sub-tab
+  const [ordersSubTab, setOrdersSubTab] = useState<'orders' | 'availability'>('orders');
+  useEffect(() => {
+    if (focusReferenceId === 'availability') {
+      setOrdersSubTab('availability');
+    }
+  }, [focusReferenceId]);
 
   // Cart state
   const [cartItems, setCartItems] = useState<CustomerCartItem[]>([]);
@@ -216,6 +240,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
     for (const c of marketingCatalog?.collections || []) {
       if (c.imageUrl) urls.push(c.imageUrl);
+    }
+    for (const br of marketingCatalog?.brands || []) {
+      if (br.logoUrl) urls.push(br.logoUrl);
     }
     for (const o of marketingCatalog?.offers || []) {
       for (const img of o.images || []) {
@@ -378,10 +405,56 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     return price > 0 ? price : null;
   };
 
-  const isProductAvailable = (prod: Product): boolean => {
-    if (typeof prod.inStock === 'boolean') return prod.inStock;
-    if (typeof prod.availableQty === 'number') return prod.availableQty > 0;
-    return Object.values(prod.stockPerWarehouse || {}).reduce((sum, v) => sum + Number(v || 0), 0) > 0;
+  const isProductAvailable = (prod: Product): boolean =>
+    isProductAvailableForStorefront(prod, data.warehouses);
+
+  const openAvailabilityModal = (prod: Product) => {
+    setAvailModalProduct(prod);
+    setAvailModalQty(1);
+    setAvailModalNotes('');
+  };
+
+  const handleSubmitAvailabilityRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!availModalProduct || availModalSubmitting) return;
+    setAvailModalSubmitting(true);
+    try {
+      const res = await data.createAvailabilityRequest({
+        productId: availModalProduct.id,
+        customerId: customer?.id,
+        requestedQty: Math.max(1, Number(availModalQty || 1)),
+        notes: availModalNotes.trim() || undefined,
+      });
+      if (res.success) {
+        setAvailModalProduct(null);
+        setAvailModalNotes('');
+        setFeedback({
+          type: res.queuedOffline ? 'warning' : 'success',
+          text: res.queuedOffline
+            ? t(
+                'تم حفظ طلب توفير الصنف محلياً في طابور المزامنة وسيُرسل تلقائياً فور عودة الاتصال.',
+                'Availability request saved locally and will sync automatically when online.'
+              )
+            : res.deduplicated
+            ? t(
+                'لديك طلب مفتوح بالفعل لهذا الصنف – بانتظار التوفير.',
+                'You already have an open availability request for this product.'
+              )
+            : t(
+                'تم إرسال طلب توفير الصنف بنجاح – سيتم متابعته وإبلاغك فور توفره.',
+                'Availability request submitted — we will follow up once back in stock.'
+              ),
+        });
+        window.setTimeout(() => setFeedback(null), 3500);
+      } else {
+        setFeedback({
+          type: 'error',
+          text: res.error || t('تعذر إرسال طلب التوفير', 'Unable to submit availability request'),
+        });
+      }
+    } finally {
+      setAvailModalSubmitting(false);
+    }
   };
 
   const triggerFlyDot = (originRect?: DOMRect | null) => {
@@ -497,6 +570,24 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     );
   };
 
+  const marketingBrands = useMemo(
+    () =>
+      (marketingCatalog?.brands || [])
+        .filter((b) => b.isActive !== false)
+        .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
+    [marketingCatalog?.brands]
+  );
+
+  const marketingBrandById = useMemo(
+    () => new Map(marketingBrands.map((b) => [b.id, b])),
+    [marketingBrands]
+  );
+
+  const selectedBrandObj: MarketingBrand | null = useMemo(
+    () => (selectedBrandId ? marketingBrandById.get(selectedBrandId) || null : null),
+    [selectedBrandId, marketingBrandById]
+  );
+
   const marketingCollections = useMemo(
     () =>
       (marketingCatalog?.collections || [])
@@ -514,6 +605,78 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     () => (selectedMarketingCollectionId ? marketingCollectionById.get(selectedMarketingCollectionId) || null : null),
     [selectedMarketingCollectionId, marketingCollectionById]
   );
+
+  const selectedSectionDescendantIds = useMemo(() => {
+    if (!selectedMarketingCollection) return new Set<string>();
+    const ids = new Set<string>([selectedMarketingCollection.id]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const col of marketingCollections) {
+        if (col.parentId && ids.has(col.parentId) && !ids.has(col.id)) {
+          ids.add(col.id);
+          added = true;
+        }
+      }
+    }
+    return ids;
+  }, [selectedMarketingCollection, marketingCollections]);
+
+  const selectedSectionProductIdSet = useMemo(() => {
+    if (!selectedMarketingCollection) return null;
+    return new Set(
+      selectedMarketingCollection.recursiveProductIds ||
+        selectedMarketingCollection.directProductIds ||
+        selectedMarketingCollection.productIds ||
+        []
+    );
+  }, [selectedMarketingCollection]);
+
+  const productMatchesBrand = (prod: Product, brand: MarketingBrand): boolean => {
+    if (prod.brandId && prod.brandId === brand.id) return true;
+    const normProd = normalizeBrandNameClient(prod.brand);
+    const normBrand = brand.normalizedName || normalizeBrandNameClient(brand.name);
+    return Boolean(normProd && normBrand && normProd === normBrand);
+  };
+
+  // Active Brands belonging to the selected Section (strictly scoped to Section's linked brands or Section products' brands)
+  const currentSectionBrands = useMemo(() => {
+    if (!selectedMarketingCollection) return [];
+    const linkedBrandIds = new Set<string>();
+    for (const sb of marketingCatalog?.sectionBrands || []) {
+      if (sb.isActive !== false && selectedSectionDescendantIds.has(sb.collectionId)) {
+        linkedBrandIds.add(sb.brandId);
+      }
+    }
+    for (const cid of selectedSectionDescendantIds) {
+      const col = marketingCollectionById.get(cid);
+      for (const bid of col?.brandIds || []) {
+        linkedBrandIds.add(bid);
+      }
+    }
+    const sectionProducts = selectedSectionProductIdSet
+      ? activeProducts.filter((p) => selectedSectionProductIdSet.has(p.id))
+      : [];
+
+    let candidates: MarketingBrand[];
+    if (linkedBrandIds.size > 0) {
+      candidates = marketingBrands.filter((b) => linkedBrandIds.has(b.id));
+    } else {
+      candidates = marketingBrands.filter((b) => sectionProducts.some((p) => productMatchesBrand(p, b)));
+    }
+    return candidates.map((b) => ({
+      brand: b,
+      sectionProductCount: sectionProducts.filter((p) => productMatchesBrand(p, b)).length,
+    }));
+  }, [
+    selectedMarketingCollection,
+    marketingCatalog?.sectionBrands,
+    selectedSectionDescendantIds,
+    marketingCollectionById,
+    selectedSectionProductIdSet,
+    activeProducts,
+    marketingBrands,
+  ]);
 
   const marketingBreadcrumb = useMemo(() => {
     const trail: MarketingCollection[] = [];
@@ -536,17 +699,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     const q = searchQuery.trim().toLowerCase();
     let pool = activeProducts;
 
-    if (selectedMarketingCollection) {
-      const linkedSet = new Set(
-        selectedMarketingCollection.recursiveProductIds ||
-          selectedMarketingCollection.directProductIds ||
-          selectedMarketingCollection.productIds ||
-          []
-      );
-      pool = activeProducts.filter((p) => linkedSet.has(p.id));
+    if (selectedMarketingCollection && selectedSectionProductIdSet) {
+      // Strict Section filter
+      pool = pool.filter((p) => selectedSectionProductIdSet.has(p.id));
     } else if (selectedDisplayProductIds) {
-      pool = activeProducts.filter((p) => selectedDisplayProductIds.includes(p.id));
-    } else {
+      pool = pool.filter((p) => selectedDisplayProductIds.includes(p.id));
+    } else if (!selectedBrandObj) {
       pool = filterProductsByGroupCategory(
         activeProducts,
         data.productGroups || [],
@@ -554,6 +712,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         selectedGroupId,
         selectedCategory === 'all' ? 'all' : selectedCategory
       );
+    }
+
+    // Strict Brand intersection: ONLY products belonging to BOTH selected Section (if active) AND selected Brand
+    if (selectedBrandObj) {
+      pool = pool.filter((p) => productMatchesBrand(p, selectedBrandObj));
     }
 
     return pool.filter((p) => {
@@ -579,6 +742,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     selectedCategory,
     selectedDisplayProductIds,
     selectedMarketingCollection,
+    selectedSectionProductIdSet,
+    selectedBrandObj,
   ]);
 
   const offerItems = useMemo(() => {
@@ -894,11 +1059,20 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     const available = isProductAvailable(prod);
     const isFav = (data.customerFavorites || []).includes(prod.id);
     const cartEntry = cartItems.find((c) => c.product.id === prod.id && c.unitName === activeUnit);
+    const openAvailReq = !available
+      ? (data.stockAvailabilityRequests || []).find(
+          (r) =>
+            r.productId === prod.id &&
+            ['new', 'waiting_restock', 'back_in_stock', 'reviewed'].includes(r.status)
+        )
+      : undefined;
 
     return (
       <div
         key={`${prod.id}-${activeUnit}`}
-        className="relative bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-1.5 flex flex-col justify-between gap-1"
+        className={`relative bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-1.5 flex flex-col justify-between gap-1 ${
+          !available ? 'opacity-90' : ''
+        }`}
       >
         {promo.hasPromo && (
           <div className="absolute top-1.5 start-1.5 z-10 bg-[#C81E1E] text-white text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs awlad-tabular">
@@ -928,12 +1102,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               <img
                 src={imgSrc}
                 alt={prod.name}
-                className="w-full h-full object-contain"
+                className={`w-full h-full object-contain ${!available ? 'grayscale opacity-75' : ''}`}
                 loading="lazy"
                 onError={() => setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))}
               />
             ) : (
-              <Package className="w-7 h-7 text-slate-300 dark:text-[#6E89B2]" />
+              <Package className={`w-7 h-7 text-slate-300 dark:text-[#6E89B2] ${!available ? 'opacity-60' : ''}`} />
             );
           })()}
         </div>
@@ -968,7 +1142,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   {activeUnit}
                 </span>
               )}
-              {!available && <span className="text-[10px] font-bold text-red-600 dark:text-red-400">{t('غير متاح', 'Unavailable')}</span>}
+              {!available && (
+                <span className="text-[10px] font-black text-red-600 dark:text-red-400">
+                  {t('غير متوفر حالياً', 'Unavailable')}
+                </span>
+              )}
             </div>
           </div>
 
@@ -994,7 +1172,20 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             <p className="text-[10px] text-slate-400 pt-0.5">{t('السعر عند الاعتماد', 'Price upon approval')}</p>
           )}
 
-          {cartEntry ? (
+          {!available ? (
+            <button
+              type="button"
+              disabled={Boolean(openAvailReq)}
+              onClick={() => openAvailabilityModal(prod)}
+              className="w-full h-8 rounded-md bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-500 dark:disabled:text-[#97AECE] text-white text-[10.5px] font-black flex items-center justify-center gap-1 px-1.5 cursor-pointer transition-colors"
+            >
+              <span className="truncate">
+                {openAvailReq
+                  ? t('تم إرسال طلبك – بانتظار التوفير', 'Requested – Waiting Restock')
+                  : t('اطلب نوفرهالك', 'Request Availability')}
+              </span>
+            </button>
+          ) : cartEntry ? (
             <div className="flex items-center justify-between gap-1 bg-[#EEF3FA] dark:bg-[#132544] border border-[#003589]/30 dark:border-[#2A436E] rounded-lg p-0.5">
               <button
                 type="button"
@@ -1019,15 +1210,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           ) : (
             <button
               type="button"
-              disabled={!available}
               onClick={(e) => {
                 const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                 handleAddToCart(prod, activeUnit, 1, rect);
               }}
-              className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#011E58] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-400 dark:disabled:text-[#849BBF] text-white text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#011E58] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition-colors"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
-              <span>{available ? t('إضافة للسلة', 'Add to cart') : t('نفد المخزون', 'Out of stock')}</span>
+              <span>{t('إضافة للسلة', 'Add to cart')}</span>
             </button>
           )}
         </div>
@@ -1103,13 +1293,15 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         </div>
       )}
 
-      {/* TAB 1: STOREFRONT HOME (Main Banner -> Search Bar -> Shortcuts -> Customer Offers -> Categories -> New Arrivals -> Most Requested -> Offers -> Featured) */}
+      {/* TAB 1: STOREFRONT HOME */}
       {activeTab === 'home' && (
         <CustomerStorefrontHome
           storefront={storefront}
           marketingCatalog={marketingCatalog}
           products={activeProducts}
           categories={data.categories || []}
+          warehouses={data.warehouses}
+          availabilityRequests={data.stockAvailabilityRequests || []}
           currency={data.settings.currency}
           allowPriceView={allowPriceView}
           favoriteIds={data.customerFavorites || []}
@@ -1124,9 +1316,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           onAddToCart={(prod, unit, qty, rect) => handleAddToCart(prod, unit, qty, rect)}
           onUpdateCartItemQty={handleUpdateCartByKey}
           onToggleFavorite={(pid) => data.toggleCustomerFavorite(pid)}
+          onRequestAvailability={openAvailabilityModal}
           onNavigateTab={(tab) => onTabChange(tab)}
           onOpenCategory={(catName, displayProductIds) => {
             setSelectedMarketingCollectionId(null);
+            setSelectedBrandId(null);
+            setShowAllSectionProducts(false);
             setSelectedGroupId('all');
             setSelectedCategory(catName);
             setSelectedDisplayProductIds(displayProductIds || null);
@@ -1134,6 +1329,17 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           }}
           onOpenMarketingCollection={(colId) => {
             setSelectedMarketingCollectionId(colId);
+            setSelectedBrandId(null);
+            setShowAllSectionProducts(false);
+            setSelectedGroupId('all');
+            setSelectedCategory('all');
+            setSelectedDisplayProductIds(null);
+            onTabChange('categories');
+          }}
+          onOpenMarketingBrand={(brandId, colId) => {
+            setSelectedMarketingCollectionId(colId || null);
+            setSelectedBrandId(brandId);
+            setShowAllSectionProducts(false);
             setSelectedGroupId('all');
             setSelectedCategory('all');
             setSelectedDisplayProductIds(null);
@@ -1144,11 +1350,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         />
       )}
 
-      {/* TAB 2: CATEGORIES (تسوق حسب الأقسام المتداخلة + المجموعات + الأقسام المصورة + المنتجات) */}
+      {/* TAB 2: CATEGORIES (القسم الرئيسي -> الشركة / العلامة التجارية -> المنتجات) */}
       {activeTab === 'categories' && (
         <div className="space-y-2">
-          {/* Marketing Hierarchical Collections Drill-Down */}
-          {marketingCollections.length > 0 && (
+          {/* Marketing Hierarchical Drill-Down */}
+          {(marketingCollections.length > 0 || selectedBrandObj) && (
             <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-2 space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1 flex-wrap text-xs font-black">
@@ -1156,11 +1362,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     type="button"
                     onClick={() => {
                       setSelectedMarketingCollectionId(null);
+                      setSelectedBrandId(null);
+                      setShowAllSectionProducts(false);
                       setSelectedCategory('all');
                       setSelectedDisplayProductIds(null);
                     }}
                     className={`px-2 py-1 rounded-md cursor-pointer ${
-                      !selectedMarketingCollection
+                      !selectedMarketingCollection && !selectedBrandObj
                         ? 'bg-[#003589] text-white'
                         : 'bg-slate-100 dark:bg-[#132544] text-[#011E58] dark:text-[#85B8FF]'
                     }`}
@@ -1168,13 +1376,17 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     {t('الرئيسية', 'Home')}
                   </button>
                   {marketingBreadcrumb.map((node, i) => {
-                    const isLast = i === marketingBreadcrumb.length - 1;
+                    const isLast = i === marketingBreadcrumb.length - 1 && !selectedBrandObj;
                     return (
                       <React.Fragment key={node.id}>
                         <span className="text-slate-400">{isRtl ? '←' : '→'}</span>
                         <button
                           type="button"
-                          onClick={() => setSelectedMarketingCollectionId(node.id)}
+                          onClick={() => {
+                            setSelectedMarketingCollectionId(node.id);
+                            setSelectedBrandId(null);
+                            setShowAllSectionProducts(false);
+                          }}
                           className={`px-2 py-1 rounded-md cursor-pointer ${
                             isLast
                               ? 'bg-[#003589] text-white'
@@ -1186,13 +1398,30 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       </React.Fragment>
                     );
                   })}
+                  {selectedBrandObj && (
+                    <>
+                      <span className="text-slate-400">{isRtl ? '←' : '→'}</span>
+                      <span className="px-2 py-1 rounded-md bg-[#003589] text-white inline-flex items-center gap-1">
+                        <Building2 className="w-3 h-3" />
+                        <span>{selectedBrandObj.name}</span>
+                      </span>
+                    </>
+                  )}
                 </div>
-                {selectedMarketingCollection && (
+
+                {(selectedMarketingCollection || selectedBrandObj) && (
                   <button
                     type="button"
-                    onClick={() =>
-                      setSelectedMarketingCollectionId(selectedMarketingCollection.parentId || null)
-                    }
+                    onClick={() => {
+                      if (selectedBrandObj) {
+                        setSelectedBrandId(null);
+                        setShowAllSectionProducts(false);
+                      } else if (selectedMarketingCollection) {
+                        setSelectedMarketingCollectionId(selectedMarketingCollection.parentId || null);
+                        setSelectedBrandId(null);
+                        setShowAllSectionProducts(false);
+                      }
+                    }}
                     className="text-[11px] font-black text-[#003589] dark:text-[#85B8FF] flex items-center gap-1 cursor-pointer"
                   >
                     <BackArrow className="w-3.5 h-3.5" />
@@ -1218,6 +1447,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC] truncate">
                       {selectedMarketingCollection.name}
+                      {selectedBrandObj ? ` · ${selectedBrandObj.name}` : ''}
                     </h2>
                     {selectedMarketingCollection.description && (
                       <p className="text-[11px] text-slate-600 dark:text-[#A9BCD9] line-clamp-2">
@@ -1226,6 +1456,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     )}
                     <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold text-[#011E58] dark:text-[#85B8FF] awlad-tabular">
                       <span>{formatLocaleNumber(filteredProducts.length)} {t('منتج', 'products')}</span>
+                      {currentSectionBrands.length > 0 && (
+                        <span>· {formatLocaleNumber(currentSectionBrands.length)} {t('شركات', 'brands')}</span>
+                      )}
                       {currentSubCollections.length > 0 && (
                         <span>· {formatLocaleNumber(currentSubCollections.length)} {t('أقسام فرعية', 'sub-sections')}</span>
                       )}
@@ -1234,43 +1467,116 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 </div>
               )}
 
-              {currentSubCollections.length > 0 && (
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5 pt-1">
-                  {currentSubCollections.map((sub) => {
-                    const subImg = sub.imageUrl
-                      ? resolveMarketingAssetUrl(sub.imageUrl, cachedMarketingMedia)
-                      : '';
-                    return (
+              {/* Subsections inside current Section (or Root Sections at top level) */}
+              {currentSubCollections.length > 0 && !selectedBrandObj && (
+                <div className="space-y-1 pt-1">
+                  {selectedMarketingCollection && (
+                    <p className="text-[11px] font-black text-slate-700 dark:text-[#A9BCD9] px-0.5">
+                      {t('الأقسام الفرعية', 'Subsections')}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
+                    {currentSubCollections.map((sub) => {
+                      const subImg = sub.imageUrl
+                        ? resolveMarketingAssetUrl(sub.imageUrl, cachedMarketingMedia)
+                        : '';
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedMarketingCollectionId(sub.id);
+                            setSelectedBrandId(null);
+                            setShowAllSectionProducts(false);
+                            setSelectedGroupId('all');
+                            setSelectedCategory('all');
+                            setSelectedDisplayProductIds(null);
+                          }}
+                          className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
+                        >
+                          <div className="w-full aspect-square rounded-full bg-white dark:bg-[#132544] border-2 border-slate-100 dark:border-[#21375C] group-hover:border-[#003589] shadow-xs overflow-hidden flex items-center justify-center transition-colors">
+                            {subImg ? (
+                              <img
+                                src={subImg}
+                                alt={sub.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <FolderTree className="w-7 h-7 text-[#003589]/70 dark:text-[#85B8FF]" />
+                            )}
+                          </div>
+                          <span className="text-[11px] font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-tight min-h-[1.75rem]">
+                            {sub.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Strict Level 2: Linked Brands / Companies inside Selected Section */}
+              {selectedMarketingCollection && currentSectionBrands.length > 0 && !selectedBrandObj && (
+                <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-[#1B2F52]">
+                  <div className="flex items-center justify-between px-0.5">
+                    <h3 className="text-xs font-black text-[#011E58] dark:text-[#85B8FF] flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5" />
+                      <span>{t('اختر الشركة / العلامة التجارية داخل القسم', 'Select Company / Brand in Section')}</span>
+                    </h3>
+                    {filteredProducts.length > 0 && (
                       <button
-                        key={sub.id}
                         type="button"
-                        onClick={() => {
-                          setSelectedMarketingCollectionId(sub.id);
-                          setSelectedGroupId('all');
-                          setSelectedCategory('all');
-                          setSelectedDisplayProductIds(null);
-                        }}
-                        className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
+                        onClick={() => setShowAllSectionProducts((v) => !v)}
+                        className="text-[11px] font-bold text-[#003589] dark:text-[#85B8FF] cursor-pointer"
                       >
-                        <div className="w-full aspect-square rounded-full bg-white dark:bg-[#132544] border-2 border-slate-100 dark:border-[#21375C] group-hover:border-[#003589] shadow-xs overflow-hidden flex items-center justify-center transition-colors">
-                          {subImg ? (
-                            <img
-                              src={subImg}
-                              alt={sub.name}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <FolderTree className="w-7 h-7 text-[#003589]/70 dark:text-[#85B8FF]" />
-                          )}
-                        </div>
-                        <span className="text-[11px] font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-tight min-h-[1.75rem]">
-                          {sub.name}
-                        </span>
+                        {showAllSectionProducts
+                          ? t('إخفاء قائمة الأصناف', 'Hide All Products')
+                          : t('عرض كل أصناف القسم', 'Show All Section Items')}
                       </button>
-                    );
-                  })}
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                    {currentSectionBrands.map(({ brand, sectionProductCount }) => {
+                      const logoSrc = brand.logoUrl
+                        ? resolveMarketingAssetUrl(brand.logoUrl, cachedMarketingMedia)
+                        : '';
+                      return (
+                        <button
+                          key={brand.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedBrandId(brand.id);
+                            setShowAllSectionProducts(true);
+                          }}
+                          className="p-2 rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[#003589] bg-slate-50/70 dark:bg-[#10203D] flex items-center gap-2 text-start cursor-pointer transition-colors"
+                        >
+                          <div className="w-10 h-10 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0 p-0.5">
+                            {logoSrc ? (
+                              <img
+                                src={logoSrc}
+                                alt={brand.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-contain"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <Building2 className="w-5 h-5 text-[#003589]/70 dark:text-[#85B8FF]" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <span className="block text-xs font-black text-slate-900 dark:text-[#F3F7FC] truncate">
+                              {brand.name}
+                            </span>
+                            <span className="block text-[10px] font-bold text-slate-500 dark:text-[#97AECE] awlad-tabular">
+                              {formatLocaleNumber(sectionProductCount)} {t('صنف', 'items')}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -1413,25 +1719,35 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <h3 className="text-xs font-black text-slate-600 dark:text-[#A9BCD9] px-0.5">
-              {selectedMarketingCollection
-                ? selectedMarketingCollection.name
-                : selectedCategory === 'all'
-                ? t('جميع المنتجات', 'All Products')
-                : selectedCategory}{' '}
-              ({formatLocaleNumber(filteredProducts.length)})
-            </h3>
-            {filteredProducts.length === 0 ? (
-              <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
-                {t('لا توجد أصناف مطابقة في هذا القسم.', 'No matching products in this category.')}
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
-                {filteredProducts.map((p) => renderStoreProductCard(p))}
-              </div>
-            )}
-          </div>
+          {(!selectedMarketingCollection ||
+            selectedBrandObj ||
+            currentSectionBrands.length === 0 ||
+            showAllSectionProducts ||
+            searchQuery.trim().length > 0) && (
+            <div className="space-y-1.5">
+              <h3 className="text-xs font-black text-slate-600 dark:text-[#A9BCD9] px-0.5">
+                {selectedMarketingCollection && selectedBrandObj
+                  ? `${selectedMarketingCollection.name} · ${selectedBrandObj.name}`
+                  : selectedBrandObj
+                  ? selectedBrandObj.name
+                  : selectedMarketingCollection
+                  ? selectedMarketingCollection.name
+                  : selectedCategory === 'all'
+                  ? t('جميع المنتجات', 'All Products')
+                  : selectedCategory}{' '}
+                ({formatLocaleNumber(filteredProducts.length)})
+              </h3>
+              {filteredProducts.length === 0 ? (
+                <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
+                  {t('لا توجد أصناف مطابقة في هذا القسم.', 'No matching products in this category.')}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+                  {filteredProducts.map((p) => renderStoreProductCard(p))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1582,11 +1898,20 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         <CustomerMoreScreen
           allowPriceView={allowPriceView}
           ordersCount={myOrders.length}
+          availabilityCount={(data.stockAvailabilityRequests || []).length}
+          backInStockCount={
+            (data.stockAvailabilityRequests || []).filter((r) => r.status === 'back_in_stock').length
+          }
           invoicesCount={myInvoices.length}
           favoritesCount={favoriteProducts.length}
           onOpenSection={(section) => {
-            if (section === 'orders') onTabChange('orders');
-            else if (section === 'favorites') onTabChange('favorites');
+            if (section === 'orders') {
+              setOrdersSubTab('orders');
+              onTabChange('orders');
+            } else if (section === 'availability') {
+              setOrdersSubTab('availability');
+              onTabChange('orders');
+            } else if (section === 'favorites') onTabChange('favorites');
             else if (section === 'invoices') {
               setAccountSubTab('invoices');
               onTabChange('account');
@@ -1848,7 +2173,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         </form>
       )}
 
-      {/* ORDERS LIFECYCLE VIEW */}
+      {/* ORDERS & AVAILABILITY REQUESTS VIEW */}
       {activeTab === 'orders' && (
         <div className="space-y-2">
           <div className="flex items-center justify-between bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] px-2.5 py-1">
@@ -1860,10 +2185,129 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               <BackArrow className="w-3.5 h-3.5" />
               <span>{t('رجوع إلى المزيد', 'Back to More')}</span>
             </button>
-            <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">{t('طلباتي', 'My Orders')} ({formatLocaleNumber(myOrders.length)})</span>
+            <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
+              {ordersSubTab === 'availability'
+                ? `${t('طلباتي لتوفير الأصناف', 'Availability Requests')} (${formatLocaleNumber((data.stockAvailabilityRequests || []).length)})`
+                : `${t('طلباتي', 'My Orders')} (${formatLocaleNumber(myOrders.length)})`}
+            </span>
           </div>
 
-          {myOrders.length === 0 ? (
+          <div className="grid grid-cols-2 gap-1.5 bg-white dark:bg-[#0E1C36] p-1 rounded-lg border border-slate-200 dark:border-[#21375C]">
+            <button
+              type="button"
+              onClick={() => setOrdersSubTab('orders')}
+              className={`h-8 rounded-md text-xs font-black cursor-pointer ${
+                ordersSubTab === 'orders'
+                  ? 'bg-[#003589] dark:bg-[#1659C8] text-white'
+                  : 'text-slate-600 dark:text-[#A9BCD9]'
+              }`}
+            >
+              {t('طلبات الشراء', 'Purchase Orders')} ({formatLocaleNumber(myOrders.length)})
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrdersSubTab('availability')}
+              className={`h-8 rounded-md text-xs font-black cursor-pointer flex items-center justify-center gap-1 ${
+                ordersSubTab === 'availability'
+                  ? 'bg-[#003589] dark:bg-[#1659C8] text-white'
+                  : 'text-slate-600 dark:text-[#A9BCD9]'
+              }`}
+            >
+              <span>{t('طلباتي لتوفير الأصناف', 'Restock Requests')}</span>
+              <span className="font-mono">
+                ({formatLocaleNumber((data.stockAvailabilityRequests || []).length)})
+              </span>
+            </button>
+          </div>
+
+          {ordersSubTab === 'availability' ? (
+            <div className="space-y-1.5">
+              {(data.stockAvailabilityRequests || []).length === 0 ? (
+                <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-4 text-center space-y-1.5 text-xs text-slate-500 dark:text-[#97AECE]">
+                  <PackageSearch className="w-7 h-7 text-slate-300 dark:text-[#6E89B2] mx-auto" />
+                  <p className="font-bold">{t('لا توجد طلبات توفير أصناف مسجلة حتى الآن.', 'No availability requests submitted yet.')}</p>
+                </div>
+              ) : (
+                (data.stockAvailabilityRequests || []).map((req) => {
+                  const matchedProd = activeProducts.find((p) => p.id === req.productId);
+                  const nowAvailable = matchedProd
+                    ? isProductAvailable(matchedProd)
+                    : Boolean(req.isCurrentlyAvailable);
+                  const isBackInStock = req.status === 'back_in_stock';
+                  return (
+                    <div
+                      key={req.id}
+                      className={`bg-white dark:bg-[#0E1C36] rounded-lg border p-2.5 space-y-1.5 text-xs ${
+                        isBackInStock
+                          ? 'border-emerald-400 dark:border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/20'
+                          : 'border-slate-200 dark:border-[#21375C]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-mono text-[10.5px] font-black text-[#011E58] dark:text-[#85B8FF] block">
+                            {req.requestNumber} · {formatLocaleDate(req.createdAt)}
+                          </span>
+                          <h4 className="font-black text-slate-900 dark:text-[#F3F7FC] truncate">
+                            {req.productName}
+                          </h4>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded border text-[10.5px] font-black shrink-0 ${
+                            isBackInStock
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : req.status === 'customer_notified'
+                              ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-200 border-teal-200'
+                              : req.status === 'closed'
+                              ? 'bg-slate-100 dark:bg-[#132544] text-slate-700 dark:text-[#A9BCD9] border-slate-200'
+                              : req.status === 'cancelled'
+                              ? 'bg-red-50 dark:bg-red-950/50 text-red-700 border-red-200'
+                              : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border-amber-200'
+                          }`}
+                        >
+                          {isBackInStock
+                            ? t('أصبح المنتج متوفرًا', 'Product Back in Stock')
+                            : req.status === 'new' || req.status === 'waiting_restock'
+                            ? t('بانتظار التوفير', 'Waiting Restock')
+                            : req.status === 'reviewed'
+                            ? t('تمت المراجعة', 'Reviewed')
+                            : req.status === 'customer_notified'
+                            ? t('تم إبلاغك بالتوفر', 'Notified')
+                            : req.status === 'closed'
+                            ? t('مغلق', 'Closed')
+                            : t('ملغى', 'Cancelled')}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-[#A9BCD9]">
+                        <span className="font-mono awlad-tabular">
+                          {t('الكمية المطلوبة:', 'Requested Qty:')} {formatLocaleNumber(req.requestedQty)} {req.productUnit || ''}
+                        </span>
+                        {matchedProd && nowAvailable && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                              handleAddToCart(matchedProd, matchedProd.baseUnit, Math.max(1, req.requestedQty || 1), rect);
+                            }}
+                            className="h-7 px-2.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                          >
+                            <ShoppingCart className="w-3 h-3" />
+                            <span>{t('اطلبه الآن للسلة', 'Add to Cart Now')}</span>
+                          </button>
+                        )}
+                      </div>
+                      {req.notes && (
+                        <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
+                          {t('ملاحظات:', 'Notes:')} {req.notes}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          ) : myOrders.length === 0 ? (
             <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
               {t('لا توجد طلبات مسجلة حتى الآن.', 'No orders recorded yet.')}
             </div>
@@ -2397,14 +2841,19 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         <MarketingOfferDetailModal
           offer={selectedMarketingOffer}
           products={activeProducts}
+          warehouses={data.warehouses}
+          availabilityRequests={data.stockAvailabilityRequests || []}
           currency={data.settings.currency}
           allowPriceView={allowPriceView}
           cachedMarketingMedia={cachedMarketingMedia}
           cachedProductMedia={cachedProductMedia}
           resolvePromo={data.resolveActiveOfferForProduct}
           onAddToCart={(prod, unit, qty, rect) => handleAddToCart(prod, unit, qty, rect)}
+          onRequestAvailability={openAvailabilityModal}
           onOpenCollection={(colId) => {
             setSelectedMarketingCollectionId(colId);
+            setSelectedBrandId(null);
+            setShowAllSectionProducts(false);
             setSelectedGroupId('all');
             setSelectedCategory('all');
             setSelectedDisplayProductIds(null);
@@ -2412,6 +2861,101 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           }}
           onClose={() => setSelectedMarketingOffer(null)}
         />
+      )}
+
+      {/* Confirm "اطلب نوفرهالك" Modal */}
+      {availModalProduct && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-3"
+          onClick={() => !availModalSubmitting && setAvailModalProduct(null)}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSubmitAvailabilityRequest}
+            className="w-full sm:max-w-md bg-white dark:bg-[#0E1C36] rounded-t-xl sm:rounded-lg border border-slate-200 dark:border-[#21375C] p-3 space-y-2.5 shadow-2xl pb-safe text-xs"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 dark:border-[#1B2F52] pb-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                  <PackageSearch className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC]">
+                    {t('اطلب نوفرهالك', 'Request Product Availability')}
+                  </h3>
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9]">
+                    {availModalProduct.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={availModalSubmitting}
+                onClick={() => setAvailModalProduct(null)}
+                className="p-1 rounded-md bg-slate-100 dark:bg-[#132544] text-slate-600 dark:text-[#DCE6F5] cursor-pointer"
+                aria-label={t('إغلاق', 'Close')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-[11px] text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
+              {t(
+                'هذا الصنف غير متوفر بالمخزون حالياً. سيتم إرسال طلب توفير للإدارة ومتابعتك فور توفره دون إضافة أي مبلغ لحسابك.',
+                'This item is currently unavailable in warehouse stock. Your restock request will be sent to management with no balance impact.'
+              )}
+            </p>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-1">
+                {t('الكمية المطلوبة (اختياري):', 'Desired Quantity (Optional):')}
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="any"
+                value={availModalQty}
+                onChange={(e) => setAvailModalQty(Math.max(1, Number(e.target.value) || 1))}
+                className="w-full h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5 font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-1">
+                {t('ملاحظات إضافية (اختياري):', 'Additional Notes (Optional):')}
+              </label>
+              <input
+                type="text"
+                value={availModalNotes}
+                onChange={(e) => setAvailModalNotes(e.target.value)}
+                placeholder={t('مثال: مطلوب خلال هذا الأسبوع...', 'e.g. Needed this week...')}
+                className="w-full h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={availModalSubmitting}
+                className="flex-1 h-9 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black disabled:opacity-50 cursor-pointer"
+              >
+                {availModalSubmitting
+                  ? t('جاري إرسال الطلب...', 'Sending...')
+                  : t('تأكيد طلب التوفير', 'Confirm Availability Request')}
+              </button>
+              <button
+                type="button"
+                disabled={availModalSubmitting}
+                onClick={() => setAvailModalProduct(null)}
+                className="h-9 px-3 rounded-lg bg-slate-100 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] font-bold cursor-pointer"
+              >
+                {t('إلغاء', 'Cancel')}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

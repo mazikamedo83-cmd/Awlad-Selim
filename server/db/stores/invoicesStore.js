@@ -39,6 +39,11 @@ import {
   syncCustomerPriceHistoryCacheJsonTx,
 } from './catalogStore.js';
 import { resolveActorIdentityPgTx, resolveActorIdentityJsonTx } from '../identityManager.js';
+import {
+  evaluateBackInStockTransitionsPgTx,
+  evaluateBackInStockTransitionsJsonTx,
+  emitBackInStockEvents,
+} from './stockAvailabilityStore.js';
 
 async function nextFinTxNoPg(client) {
   const seqRes = await client.query(`SELECT nextval('seq_fin_tx_no') AS n`);
@@ -384,7 +389,15 @@ export async function applyConfirmedEffectsPgTx(client, invoice, actor, options 
         ]
       );
     }
+    return evaluateBackInStockTransitionsPgTx(client, {
+      productIds: (invoice.items || []).map((it) => it.productId),
+      triggerSource: 'purchase_invoice',
+      triggerDocId: invoice.id,
+      triggerDocNumber: invoice.invoiceNumber,
+      actor,
+    });
   }
+  return { updatedRequests: [], createdNotifications: [] };
 }
 
 export function applyConfirmedEffectsJsonTx(db, invoice, actor) {
@@ -584,7 +597,15 @@ export function applyConfirmedEffectsJsonTx(db, invoice, actor) {
         createdAt: now,
       });
     }
+    return evaluateBackInStockTransitionsJsonTx(db, {
+      productIds: (invoice.items || []).map((it) => it.productId),
+      triggerSource: 'purchase_invoice',
+      triggerDocId: invoice.id,
+      triggerDocNumber: invoice.invoiceNumber,
+      actor,
+    });
   }
+  return { updatedRequests: [], createdNotifications: [] };
 }
 
 async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [], now) {
@@ -1108,14 +1129,15 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
     createdAt: now,
   };
 
+  let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
   if (status === 'confirmed') {
-    await applyConfirmedEffectsPgTx(client, invoiceObj, actor);
+    backInStockTransition = await applyConfirmedEffectsPgTx(client, invoiceObj, actor);
     if (type === 'sales' && invoiceObj.customerId) {
       await syncCustomerPriceHistoryCachePgTx(client, invoiceObj.customerId, now);
     }
   }
 
-  return invoiceObj;
+  return { ...invoiceObj, _backInStockTransition: backInStockTransition };
 }
 
 export function createInvoiceInsideJsonTx(db, type, payload, actor) {
@@ -1285,15 +1307,16 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
     createdAt: now,
   };
 
+  let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
   if (status === 'confirmed') {
-    applyConfirmedEffectsJsonTx(db, newInvoice, actor);
+    backInStockTransition = applyConfirmedEffectsJsonTx(db, newInvoice, actor);
   }
 
   db.invoices.unshift(newInvoice);
   if (status === 'confirmed' && type === 'sales' && newInvoice.customerId) {
     syncCustomerPriceHistoryCacheJsonTx(db, newInvoice.customerId);
   }
-  return newInvoice;
+  return { ...newInvoice, _backInStockTransition: backInStockTransition };
 }
 
 export async function createSalesInvoice(payload, actor, idempotencyKey = '') {
@@ -1392,19 +1415,22 @@ export async function createPurchaseInvoice(payload, actor, idempotencyKey = '')
     ? await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
         if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
-        const invoice = await createInvoiceInsidePgTx(client, 'purchase', enrichedPayload, actor);
+        const rawInv = await createInvoiceInsidePgTx(client, 'purchase', enrichedPayload, actor);
+        const { _backInStockTransition: backInStockTransition, ...invoice } = rawInv;
         await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice });
-        return { deduplicated: false, invoice };
+        return { deduplicated: false, invoice, backInStockTransition };
       })
     : await withJsonTransaction((db) => {
         const dup = findJsonIdempotency(scopedIdem);
         if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
-        const invoice = createInvoiceInsideJsonTx(db, 'purchase', enrichedPayload, actor);
+        const rawInv = createInvoiceInsideJsonTx(db, 'purchase', enrichedPayload, actor);
+        const { _backInStockTransition: backInStockTransition, ...invoice } = rawInv;
         saveJsonIdempotency(scopedIdem, { invoice });
-        return { deduplicated: false, invoice };
+        return { deduplicated: false, invoice, backInStockTransition };
       });
 
   if (!out.deduplicated) {
+    emitBackInStockEvents(out.backInStockTransition, actor);
     const actionLabel =
       out.invoice.status === 'draft'
         ? out.invoice.dispatchStatus === 'sent'
@@ -1639,6 +1665,7 @@ export async function receivePurchaseInvoice(invoiceId, payload = {}, actor, ide
           });
         }
 
+        let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
         if (confirmNow) {
           const invToConfirm = {
             ...inv,
@@ -1646,7 +1673,7 @@ export async function receivePurchaseInvoice(invoiceId, payload = {}, actor, ide
             warehouseName: targetWarehouseName,
             cashboxId: targetCashboxId,
           };
-          await applyConfirmedEffectsPgTx(client, invToConfirm, actor);
+          backInStockTransition = await applyConfirmedEffectsPgTx(client, invToConfirm, actor);
           nextHistory.push({
             id: generateServerId('DSP'),
             action: 'confirmed',
@@ -1709,7 +1736,7 @@ export async function receivePurchaseInvoice(invoiceId, payload = {}, actor, ide
 
         const updatedInv = await fetchFullInvoicePg(client, invoiceId);
         await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice: updatedInv, confirmedNow: confirmNow });
-        return { deduplicated: false, invoice: updatedInv, confirmedNow: confirmNow };
+        return { deduplicated: false, invoice: updatedInv, confirmedNow: confirmNow, backInStockTransition };
       })
     : await withJsonTransaction((db) => {
         const dup = findJsonIdempotency(scopedIdem);
@@ -1762,8 +1789,9 @@ export async function receivePurchaseInvoice(invoiceId, payload = {}, actor, ide
         if (!inv.receivedByUserId) inv.receivedByUserId = actor.id;
         if (!inv.receivedAt) inv.receivedAt = now;
 
+        let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
         if (confirmNow) {
-          applyConfirmedEffectsJsonTx(db, inv, actor);
+          backInStockTransition = applyConfirmedEffectsJsonTx(db, inv, actor);
           inv.status = 'confirmed';
           inv.dispatchStatus = 'confirmed';
           nextHistory.push({
@@ -1783,10 +1811,11 @@ export async function receivePurchaseInvoice(invoiceId, payload = {}, actor, ide
         inv.updatedAt = now;
 
         saveJsonIdempotency(scopedIdem, { invoice: inv, confirmedNow: confirmNow });
-        return { deduplicated: false, invoice: inv, confirmedNow: confirmNow };
+        return { deduplicated: false, invoice: inv, confirmedNow: confirmNow, backInStockTransition };
       });
 
   if (!out.deduplicated) {
+    emitBackInStockEvents(out.backInStockTransition, actor);
     await recordAuditLog({
       userId: actor.id,
       userName: actor.fullName,
@@ -2303,7 +2332,7 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
         inv.cashboxId = cbRow.id;
       }
 
-      await applyConfirmedEffectsPgTx(client, inv, actor);
+      const backInStockTransition = await applyConfirmedEffectsPgTx(client, inv, actor);
       const nextReviewStatus =
         inv.type === 'sales' && actor?.role === 'representative'
           ? 'needs_review'
@@ -2350,7 +2379,8 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
           [invoiceId, inv.linkedCustomerOrderId]
         );
       }
-      return fetchFullInvoicePg(client, invoiceId);
+      const fetched = await fetchFullInvoicePg(client, invoiceId);
+      return { ...fetched, _backInStockTransition: backInStockTransition };
     });
   } else {
     confirmedInvoice = await withJsonTransaction(async (db) => {
@@ -2409,7 +2439,7 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
         inv.cashboxId = cb.id;
       }
 
-      applyConfirmedEffectsJsonTx(db, inv, actor);
+      const backInStockTransition = applyConfirmedEffectsJsonTx(db, inv, actor);
       inv.status = 'confirmed';
       if (inv.type === 'purchase') {
         inv.dispatchStatus = 'confirmed';
@@ -2444,18 +2474,21 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
           }
         }
       }
-      return inv;
+      return { ...inv, _backInStockTransition: backInStockTransition };
     });
   }
+
+  const { _backInStockTransition: backInStockTransition, ...cleanConfirmedInvoice } = confirmedInvoice;
+  emitBackInStockEvents(backInStockTransition, actor);
 
   await recordAuditLog({
     userId: actor.id,
     userName: actor.fullName,
-    action: `اعتماد فاتورة وخصم/تحديث المخزون (${confirmedInvoice.invoiceNumber})`,
-    module: confirmedInvoice.type === 'sales' ? 'المبيعات' : 'المشتريات',
-    recordId: confirmedInvoice.id,
+    action: `اعتماد فاتورة وخصم/تحديث المخزون (${cleanConfirmedInvoice.invoiceNumber})`,
+    module: cleanConfirmedInvoice.type === 'sales' ? 'المبيعات' : 'المشتريات',
+    recordId: cleanConfirmedInvoice.id,
   });
-  return actor?.role === 'representative' ? sanitizeInvoiceForRepresentative(confirmedInvoice) : confirmedInvoice;
+  return actor?.role === 'representative' ? sanitizeInvoiceForRepresentative(cleanConfirmedInvoice) : cleanConfirmedInvoice;
 }
 
 export async function editSalesInvoice(invoiceId, updates, actor) {
@@ -2546,6 +2579,8 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
         notes: inv.notes || '',
       };
 
+      let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
+      const returnedToStockProductIds = [];
       if (inv.status === 'confirmed' && inv.type !== 'quote') {
         const oldBaseByProd = new Map();
         const newBaseByProd = new Map();
@@ -2577,6 +2612,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
             continue;
           }
           if (deltaOut === 0) continue;
+          if (deltaOut < 0) returnedToStockProductIds.push(prod.id);
 
           const stockMap = { ...(prod.stock_per_warehouse || {}) };
           const curQty = Number(stockMap[inv.warehouseId] || 0);
@@ -2705,13 +2741,23 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
         );
       }
 
+      if (returnedToStockProductIds.length > 0) {
+        backInStockTransition = await evaluateBackInStockTransitionsPgTx(client, {
+          productIds: returnedToStockProductIds,
+          triggerSource: 'sales_invoice_edit',
+          triggerDocId: inv.id,
+          triggerDocNumber: inv.invoiceNumber,
+          actor,
+        });
+      }
       if (inv.customerId && inv.status === 'confirmed') {
         await syncCustomerPriceHistoryCachePgTx(client, inv.customerId, now);
       }
       const updatedInv = await fetchFullInvoicePg(client, invoiceId);
-      return { updatedInv, beforeSnapshot, afterSnapshot };
+      return { updatedInv, beforeSnapshot, afterSnapshot, backInStockTransition };
     });
 
+    emitBackInStockEvents(out.backInStockTransition, actor);
     await recordAuditLog({
       userId: actor.id,
       userName: actor.fullName,
@@ -2815,6 +2861,8 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
       notes: inv.notes || '',
     };
 
+    let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
+    const returnedToStockProductIds = [];
     if (inv.status === 'confirmed' && inv.type !== 'quote') {
       const oldBaseByProd = new Map();
       const newBaseByProd = new Map();
@@ -2844,6 +2892,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
           continue;
         }
         if (deltaOut === 0) continue;
+        if (deltaOut < 0) returnedToStockProductIds.push(prod.id);
 
         const curQty = Number(prod.stockPerWarehouse?.[inv.warehouseId] || 0);
         const nextQty = round3(curQty - deltaOut);
@@ -2935,12 +2984,22 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
     inv.version = Number(inv.version || 1) + 1;
     inv.updatedAt = now;
     inv.notes = afterSnapshot.notes;
+    if (returnedToStockProductIds.length > 0) {
+      backInStockTransition = evaluateBackInStockTransitionsJsonTx(db, {
+        productIds: returnedToStockProductIds,
+        triggerSource: 'sales_invoice_edit',
+        triggerDocId: inv.id,
+        triggerDocNumber: inv.invoiceNumber,
+        actor,
+      });
+    }
     if (inv.customerId && inv.status === 'confirmed') {
       syncCustomerPriceHistoryCacheJsonTx(db, inv.customerId);
     }
-    return { updatedInv: inv, beforeSnapshot, afterSnapshot };
+    return { updatedInv: inv, beforeSnapshot, afterSnapshot, backInStockTransition };
   });
 
+  emitBackInStockEvents(out.backInStockTransition, actor);
   await recordAuditLog({
     userId: actor.id,
     userName: actor.fullName,
@@ -3105,6 +3164,8 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
         notes: inv.notes || '',
       };
 
+      let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
+      const increasedProductIds = [];
       if (inv.status === 'confirmed') {
         const oldBaseByProd = new Map();
         const newBaseByProd = new Map();
@@ -3144,6 +3205,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
 
           if (sameWarehouse) {
             const deltaIn = round3(newBase - oldBase);
+            if (deltaIn > 0) increasedProductIds.push(prod.id);
             if (deltaIn !== 0) {
               const curQty = Number(stockMap[inv.warehouseId] || 0);
               const nextQty = round3(curQty + deltaIn);
@@ -3237,6 +3299,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
               );
             }
             if (newBase > 0) {
+              increasedProductIds.push(prod.id);
               const curNewQty = Number(stockMap[nextWarehouseId] || 0);
               const nextNewQty = round3(curNewQty + newBase);
               stockMap[nextWarehouseId] = nextNewQty;
@@ -3381,10 +3444,21 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
         );
       }
 
+      if (increasedProductIds.length > 0) {
+        backInStockTransition = await evaluateBackInStockTransitionsPgTx(client, {
+          productIds: increasedProductIds,
+          triggerSource: 'purchase_invoice_edit',
+          triggerDocId: inv.id,
+          triggerDocNumber: inv.invoiceNumber,
+          actor,
+        });
+      }
+
       const updatedInv = await fetchFullInvoicePg(client, invoiceId);
-      return { updatedInv, beforeSnapshot, afterSnapshot };
+      return { updatedInv, beforeSnapshot, afterSnapshot, backInStockTransition };
     });
 
+    emitBackInStockEvents(out.backInStockTransition, actor);
     await recordAuditLog({
       userId: actor.id,
       userName: actor.fullName,
@@ -3530,6 +3604,8 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
       notes: inv.notes || '',
     };
 
+    let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
+    const increasedProductIds = [];
     if (inv.status === 'confirmed') {
       const oldBaseByProd = new Map();
       const newBaseByProd = new Map();
@@ -3567,6 +3643,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
         const editPurActorCtxJson = resolveActorIdentityJsonTx(db, actor);
         if (sameWarehouse) {
           const deltaIn = round3(newBase - oldBase);
+          if (deltaIn > 0) increasedProductIds.push(prod.id);
           if (deltaIn !== 0) {
             const curQty = Number(prod.stockPerWarehouse?.[inv.warehouseId] || 0);
             const nextQty = round3(curQty + deltaIn);
@@ -3650,6 +3727,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
             });
           }
           if (newBase > 0) {
+            increasedProductIds.push(prod.id);
             const curNewQty = Number(prod.stockPerWarehouse?.[nextWarehouseId] || 0);
             const nextNewQty = round3(curNewQty + newBase);
             prod.stockPerWarehouse = { ...(prod.stockPerWarehouse || {}), [nextWarehouseId]: nextNewQty };
@@ -3760,10 +3838,20 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
     inv.returnedQuantityByItem = nextReturnedMap;
     inv.version = Number(inv.version || 1) + 1;
     inv.updatedAt = now;
+    if (increasedProductIds.length > 0) {
+      backInStockTransition = evaluateBackInStockTransitionsJsonTx(db, {
+        productIds: increasedProductIds,
+        triggerSource: 'purchase_invoice_edit',
+        triggerDocId: inv.id,
+        triggerDocNumber: inv.invoiceNumber,
+        actor,
+      });
+    }
     inv.notes = afterSnapshot.notes;
-    return { updatedInv: inv, beforeSnapshot, afterSnapshot };
+    return { updatedInv: inv, beforeSnapshot, afterSnapshot, backInStockTransition };
   });
 
+  emitBackInStockEvents(out.backInStockTransition, actor);
   await recordAuditLog({
     userId: actor.id,
     userName: actor.fullName,
@@ -4074,6 +4162,16 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
         `UPDATE invoices SET status = 'cancelled', notes = $1, cancelled_by = $2, cancelled_at = $3, cancel_reason = $4, version = COALESCE(version, 1) + 1, updated_at = $3 WHERE id = $5`,
         [nextNotes, actor.fullName, now, cleanReason, invoiceId]
       );
+      let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
+      if (cur.type === 'sales' && cur.status === 'confirmed') {
+        backInStockTransition = await evaluateBackInStockTransitionsPgTx(client, {
+          productIds: (cur.items || []).map((it) => it.productId),
+          triggerSource: 'sales_invoice_cancel',
+          triggerDocId: cur.id,
+          triggerDocNumber: cur.invoiceNumber,
+          actor,
+        });
+      }
       if (cur.type === 'sales' && cur.customerId) {
         await syncCustomerPriceHistoryCachePgTx(client, cur.customerId, now);
       }
@@ -4081,6 +4179,7 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
       return {
         updatedInv,
         beforeSnapshot,
+        backInStockTransition,
         newValues: {
           status: 'cancelled',
           cancelReason: cleanReason,
@@ -4092,6 +4191,7 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
       };
     });
 
+    emitBackInStockEvents(out.backInStockTransition, actor);
     await recordAuditLog({
       userId: actor.id,
       userName: actor.fullName,
@@ -4250,6 +4350,16 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
       }
     }
 
+    let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
+    if (cur.type === 'sales' && cur.status === 'confirmed') {
+      backInStockTransition = evaluateBackInStockTransitionsJsonTx(db, {
+        productIds: (cur.items || []).map((it) => it.productId),
+        triggerSource: 'sales_invoice_cancel',
+        triggerDocId: cur.id,
+        triggerDocNumber: cur.invoiceNumber,
+        actor,
+      });
+    }
     cur.status = 'cancelled';
     cur.cancelledBy = actor.fullName;
     cur.cancelledAt = now;
@@ -4263,6 +4373,7 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
     return {
       updatedInv: cur,
       beforeSnapshot,
+      backInStockTransition,
       newValues: {
         status: 'cancelled',
         cancelReason: cleanReason,
@@ -4274,6 +4385,7 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
     };
   });
 
+  emitBackInStockEvents(out.backInStockTransition, actor);
   await recordAuditLog({
     userId: actor.id,
     userName: actor.fullName,
@@ -5189,6 +5301,17 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
         await syncCustomerPriceHistoryCachePgTx(client, orig.customerId, now);
       }
 
+      let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
+      if (isSalesReturn) {
+        backInStockTransition = await evaluateBackInStockTransitionsPgTx(client, {
+          productIds: normalizedItems.map((it) => it.productId),
+          triggerSource: 'sales_return',
+          triggerDocId: retId,
+          triggerDocNumber: returnNumber,
+          actor,
+        });
+      }
+
       const createdReturn = {
         id: retId,
         returnNumber,
@@ -5213,10 +5336,11 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
         createdAt: now,
       };
       await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoiceReturn: createdReturn });
-      return { deduplicated: false, invoiceReturn: createdReturn };
+      return { deduplicated: false, invoiceReturn: createdReturn, backInStockTransition };
     });
 
     if (!out.deduplicated) {
+      emitBackInStockEvents(out.backInStockTransition, actor);
       await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إنشاء سند مرتجع (${out.invoiceReturn.returnNumber})`, module: 'المرتجعات', recordId: out.invoiceReturn.id });
     }
     if (!canViewCashboxBalances(actor) && out.invoiceReturn?.cashboxId !== undefined) {
@@ -5481,14 +5605,25 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
       createdAt: now,
     };
     db.invoiceReturns.unshift(newRet);
+    let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
+    if (isSalesReturn) {
+      backInStockTransition = evaluateBackInStockTransitionsJsonTx(db, {
+        productIds: normalizedItems.map((it) => it.productId),
+        triggerSource: 'sales_return',
+        triggerDocId: retId,
+        triggerDocNumber: returnNumber,
+        actor,
+      });
+    }
     if (isSalesReturn && orig.customerId) {
       syncCustomerPriceHistoryCacheJsonTx(db, orig.customerId);
     }
     saveJsonIdempotency(scopedIdem, { invoiceReturn: newRet });
-    return { deduplicated: false, invoiceReturn: newRet };
+    return { deduplicated: false, invoiceReturn: newRet, backInStockTransition };
   });
 
   if (!out.deduplicated) {
+    emitBackInStockEvents(out.backInStockTransition, actor);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إنشاء سند مرتجع (${out.invoiceReturn.returnNumber})`, module: 'المرتجعات', recordId: out.invoiceReturn.id });
   }
   if (!canViewCashboxBalances(actor) && out.invoiceReturn?.cashboxId !== undefined) {
@@ -7209,9 +7344,16 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           createdByUserId: actor.id,
           createdAt: now,
         };
+        const backInStockTransition = await evaluateBackInStockTransitionsPgTx(client, {
+          productIds: normalizedItems.map((it) => it.productId),
+          triggerSource: 'sales_return_approved',
+          triggerDocId: retId,
+          triggerDocNumber: returnNumber,
+          actor,
+        });
         const resultPayload = { request: updatedReq, invoiceReturn: createdReturn };
         await savePgIdempotency(client, scopedIdem, actor, endpoint, resultPayload);
-        return { deduplicated: false, ...resultPayload };
+        return { deduplicated: false, ...resultPayload, backInStockTransition };
       })
     : await withJsonTransaction((db) => {
         const dup = findJsonIdempotency(scopedIdem);
@@ -7418,12 +7560,21 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
         if (approveNotes) reqObj.notes = approveNotes;
         reqObj.updatedAt = now;
 
+        const backInStockTransition = evaluateBackInStockTransitionsJsonTx(db, {
+          productIds: normalizedItems.map((it) => it.productId),
+          triggerSource: 'sales_return_approved',
+          triggerDocId: retId,
+          triggerDocNumber: returnNumber,
+          actor,
+        });
+
         const resultPayload = { request: reqObj, invoiceReturn: createdReturn };
         saveJsonIdempotency(scopedIdem, resultPayload);
-        return { deduplicated: false, ...resultPayload };
+        return { deduplicated: false, ...resultPayload, backInStockTransition };
       });
 
   if (!out.deduplicated) {
+    emitBackInStockEvents(out.backInStockTransition, actor);
     await recordAuditLog({
       userId: actor.id,
       userName: actor.fullName,

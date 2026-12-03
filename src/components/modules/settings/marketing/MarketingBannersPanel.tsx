@@ -62,6 +62,7 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
   );
   const offers = snapshot.offers || [];
   const collections = snapshot.collections || [];
+  const brands = snapshot.brands || [];
   const activeProducts = useMemo(
     () => products.filter((p) => p.status === 'active'),
     [products]
@@ -589,6 +590,19 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
                     {collections.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : targetType === 'brand' ? (
+                  <select
+                    value={targetId}
+                    onChange={(e) => setTargetId(e.target.value)}
+                    className="w-full h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold"
+                  >
+                    <option value="">{t('-- اختر الشركة / العلامة --', '-- Select Brand --')}</option>
+                    {brands.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
                       </option>
                     ))}
                   </select>

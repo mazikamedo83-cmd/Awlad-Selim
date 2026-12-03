@@ -8,6 +8,12 @@ import {
   setCustomerFavorites,
   toggleCustomerFavorite,
 } from '../db/stores/storefrontStore.js';
+import {
+  createAvailabilityRequest,
+  listAvailabilityRequests,
+  updateAvailabilityRequestStatus,
+} from '../db/stores/stockAvailabilityStore.js';
+import { broadcastRealtimeEvent } from '../realtime/hub.js';
 import { requireAuth, requireStaff, requireAnyPermission, asyncHandler } from '../middleware/auth.js';
 import { AppError } from '../utils/errors.js';
 
@@ -92,6 +98,115 @@ router.post(
     }
     const result = await toggleCustomerFavorite(req.auth.customerProfile.id, req.body?.productId);
     res.json({ ok: true, ...result });
+  })
+);
+
+// --- Stock Availability Requests ("اطلب نوفرهالك") ---
+router.get(
+  '/availability-requests',
+  asyncHandler(async (req, res) => {
+    const data = await listAvailabilityRequests(req.auth, {
+      status: req.query?.status,
+      productId: req.query?.productId,
+      search: req.query?.search,
+    });
+    res.json({ ok: true, ...data });
+  })
+);
+
+router.post(
+  '/availability-requests',
+  asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    if (
+      u.role !== 'customer' &&
+      u.role !== 'admin' &&
+      !u.permissions?.canManageSales &&
+      !u.permissions?.canManageInventory &&
+      !u.permissions?.canAdd
+    ) {
+      throw new AppError(403, 'ليس لديك صلاحية تسجيل طلبات توفير الأصناف', 'FORBIDDEN');
+    }
+    const idempotencyKey = String(req.get('x-idempotency-key') || req.body?.idempotencyKey || '').trim();
+    const out = await createAvailabilityRequest(
+      {
+        ...(req.body || {}),
+        idempotencyKey,
+        originDeviceId: req.get('x-device-id') || req.auth.deviceId || '',
+      },
+      req.auth
+    );
+    try {
+      broadcastRealtimeEvent({
+        type: 'data_changed',
+        entity: 'availability_requests',
+        method: 'POST',
+        path: '/api/storefront/availability-requests',
+        originDeviceId: String(req.get('x-device-id') || req.auth.deviceId || ''),
+        actorUserId: String(req.auth.user?.id || ''),
+        targetCustomerId: out.request?.customerId || undefined,
+      });
+    } catch {
+      // non-fatal realtime broadcast
+    }
+    res.status(out.deduplicated ? 200 : 201).json({ ok: true, ...out });
+  })
+);
+
+router.get(
+  '/admin/availability-requests',
+  requireStaff,
+  requireAnyPermission(
+    'canManageInventory',
+    'canManageSales',
+    'canManagePurchases',
+    'canManageMarketing',
+    'canViewReports',
+    'canApprove'
+  ),
+  asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'representative') {
+      throw new AppError(403, 'هذا المسار مخصص للإدارة فقط', 'FORBIDDEN');
+    }
+    const data = await listAvailabilityRequests(req.auth, {
+      status: req.query?.status,
+      productId: req.query?.productId,
+      search: req.query?.search,
+    });
+    res.json({ ok: true, ...data });
+  })
+);
+
+router.patch(
+  '/admin/availability-requests/:id/status',
+  requireStaff,
+  requireAnyPermission(
+    'canManageInventory',
+    'canManageSales',
+    'canManagePurchases',
+    'canManageMarketing',
+    'canViewReports',
+    'canApprove'
+  ),
+  asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'representative') {
+      throw new AppError(403, 'هذا المسار مخصص للإدارة فقط', 'FORBIDDEN');
+    }
+    const request = await updateAvailabilityRequestStatus(req.params.id, req.body || {}, req.auth.user);
+    try {
+      broadcastRealtimeEvent({
+        type: 'data_changed',
+        entity: 'availability_requests',
+        method: 'PATCH',
+        path: `/api/storefront/admin/availability-requests/${req.params.id}/status`,
+        originDeviceId: String(req.get('x-device-id') || req.auth.deviceId || ''),
+        actorUserId: String(req.auth.user?.id || ''),
+        targetCustomerId: request?.customerId || undefined,
+      });
+    } catch {
+      // non-fatal realtime broadcast
+    }
+    res.json({ ok: true, request });
   })
 );
 

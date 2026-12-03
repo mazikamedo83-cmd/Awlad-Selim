@@ -90,6 +90,7 @@ export type ShortcutActionId =
   | 'nav:migration'
   | 'nav:shortcuts-settings'
   | 'nav:storefront-manager'
+  | 'nav:availability-requests'
   | 'action:save_invoice'
   | 'action:print_document'
   | 'action:focus_product_search'
@@ -235,6 +236,7 @@ export interface Product {
   categoryId?: string;
   groupId?: string;
   groupName?: string;
+  brandId?: string;
   brand?: string;
   shortDescription?: string;
   baseUnit: string;     // الوحدة المسجلة للصنف
@@ -248,11 +250,13 @@ export interface Product {
   purchasePrice: number;
   sellingPrice: number;
   minStockLevel: number;
+  reorderLevel?: number;
   stockPerWarehouse: Record<string, number>; // warehouseId -> quantity in base unit
   image?: string;
   imageUrl?: string;
   clearImage?: boolean;
   inStock?: boolean;
+  isAvailableForOrder?: boolean;
   availableQty?: number;
   status: 'active' | 'archived'; // active = نشط، archived = موقوف منطقياً
   notes?: string;
@@ -1074,9 +1078,35 @@ export type MarketingBannerTargetType =
   | 'offer'
   | 'collection'
   | 'section'
+  | 'brand'
   | 'product'
   | 'offers'
   | 'internal_page';
+
+export interface MarketingBrand {
+  id: string;
+  name: string;
+  normalizedName?: string;
+  slug?: string;
+  description?: string;
+  logoUrl?: string;
+  clearLogo?: boolean;
+  sortOrder: number;
+  isActive: boolean;
+  collectionIds?: string[];
+  productCount?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface MarketingSectionBrand {
+  id: string;
+  collectionId: string;
+  brandId: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt?: string;
+}
 
 export interface MarketingOfferImage {
   id: string;
@@ -1100,6 +1130,8 @@ export interface MarketingCollection {
   productIds?: string[];
   directProductIds?: string[];
   recursiveProductIds?: string[];
+  brandIds?: string[];
+  brands?: MarketingBrand[];
   childCount?: number;
   children?: MarketingCollection[];
   createdAt?: string;
@@ -1127,6 +1159,7 @@ export interface MarketingOffer {
   status?: MarketingOfferStatus;
   targetProductIds: string[];
   targetCollectionIds: string[];
+  targetBrandIds?: string[];
   targetCustomerIds?: string[];
   targetCustomerGroups?: string[];
   resolvedProductIds?: string[];
@@ -1172,9 +1205,12 @@ export interface MarketingProductUnitPricing {
 
 export interface MarketingCatalogSnapshot {
   version: number;
+  notModified?: boolean;
   generatedAt?: string;
   allowPriceView: boolean;
   collections: MarketingCollection[];
+  brands?: MarketingBrand[];
+  sectionBrands?: MarketingSectionBrand[];
   offers: MarketingOffer[];
   banners: MarketingBanner[];
   mostRequestedProductIds?: string[];
@@ -1193,8 +1229,102 @@ export interface MarketingAdminSnapshot {
     productId: string;
     sortOrder: number;
   }>;
+  brands?: MarketingBrand[];
+  sectionBrands?: MarketingSectionBrand[];
   offers: MarketingOffer[];
   banners: MarketingBanner[];
+  updatedAt?: string;
+}
+
+export type StockAvailabilityRequestStatus =
+  | 'new'
+  | 'waiting_restock'
+  | 'back_in_stock'
+  | 'reviewed'
+  | 'customer_notified'
+  | 'closed'
+  | 'cancelled';
+
+export interface StockAvailabilityStatusHistoryEntry {
+  status: StockAvailabilityRequestStatus;
+  byUserId?: string;
+  byName?: string;
+  notes?: string;
+  at: string;
+}
+
+export interface StockAvailabilityRequest {
+  id: string;
+  requestNumber: string;
+  customerId: string;
+  customerName: string;
+  customerPhone?: string;
+  userId?: string;
+  productId: string;
+  productCode?: string;
+  productName: string;
+  productUnit?: string;
+  requestedQty: number;
+  notes?: string;
+  stockAtRequest: number;
+  minStockAtRequest: number;
+  currentSellableQty?: number;
+  currentMinStockLevel?: number;
+  isCurrentlyAvailable?: boolean;
+  status: StockAvailabilityRequestStatus;
+  statusHistory: StockAvailabilityStatusHistoryEntry[];
+  becameAvailableAt?: string;
+  reviewedByUserId?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  notifiedCustomerAt?: string;
+  closedAt?: string;
+  idempotencyKey?: string;
+  originDeviceId?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface StockAvailabilityProductSummary {
+  productId: string;
+  productCode: string;
+  productName: string;
+  productUnit?: string;
+  currentSellableQty: number;
+  minStockLevel: number;
+  isCurrentlyAvailable: boolean;
+  waitingCustomersCount: number;
+  openRequestsCount: number;
+  backInStockCount: number;
+  totalRequestedQty: number;
+  latestRequestAt?: string;
+}
+
+export interface AdminNotificationItem {
+  id: string;
+  type: 'product_back_in_stock' | string;
+  title: string;
+  message: string;
+  entityType?: string;
+  entityId?: string;
+  dedupKey?: string;
+  metadata?: {
+    productId?: string;
+    productName?: string;
+    productCode?: string;
+    availableQty?: number;
+    minStockLevel?: number;
+    waitingCount?: number;
+    requestIds?: string[];
+    customerNames?: string[];
+    triggerSource?: string;
+    triggerDocNumber?: string;
+    [key: string]: any;
+  };
+  isRead: boolean;
+  readByUserId?: string;
+  readAt?: string;
+  createdAt: string;
   updatedAt?: string;
 }
 
@@ -1927,7 +2057,8 @@ export interface MobileNotificationItem {
     | 'rep_purchase_confirmed'
     | 'sync_dispatch_incoming'
     | 'sync_dispatch_confirmed'
-    | 'sync_dispatch_failed';
+    | 'sync_dispatch_failed'
+    | 'product_back_in_stock';
   title: string;
   body: string;
   createdAt: string;
@@ -2043,6 +2174,7 @@ export type SyncQueueStatus = 'local' | 'pending' | 'syncing' | 'synced' | 'fail
 
 export type SyncOperationType =
   | 'create_order'
+  | 'create_availability_request'
   | 'create_sales_invoice'
   | 'create_sales_quote'
   | 'edit_sales_invoice'

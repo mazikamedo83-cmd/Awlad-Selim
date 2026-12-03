@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Building2,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -38,6 +39,7 @@ import {
   createMarketingCollectionApi,
   deleteMarketingCollectionApi,
   reorderMarketingCollectionsApi,
+  setMarketingCollectionBrandsApi,
   setMarketingCollectionProductsApi,
   updateMarketingCollectionApi,
 } from '../../../../services/api';
@@ -176,14 +178,15 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
     errorMessage?: string;
   } | null>(null);
 
-  // Product linking search & multi-collection assignment state
+  // Product & Brand linking search & multi-collection assignment state
   const [productSearch, setProductSearch] = useState('');
   const [draftProductIds, setDraftProductIds] = useState<string[] | null>(null);
+  const [draftBrandIds, setDraftBrandIds] = useState<string[] | null>(null);
   const [bulkTargetCollectionIds, setBulkTargetCollectionIds] = useState<string[]>([]);
 
   useRegisterUnsavedChanges(
     'mkt-collections',
-    createOpen || editModeId !== null || draftProductIds !== null,
+    createOpen || editModeId !== null || draftProductIds !== null || draftBrandIds !== null,
     t('الأقسام والمجموعات التسويقية')
   );
 
@@ -196,6 +199,16 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
       []
     );
   }, [selectedCollection, draftProductIds, directProductsByCollection]);
+
+  const selectedLinkedBrandIds = useMemo(() => {
+    if (!selectedCollection) return [];
+    if (draftBrandIds !== null) return draftBrandIds;
+    const fromSectionBrands = (snapshot.sectionBrands || [])
+      .filter((sb) => sb.collectionId === selectedCollection.id && sb.isActive !== false)
+      .map((sb) => sb.brandId);
+    if (fromSectionBrands.length > 0) return fromSectionBrands;
+    return selectedCollection.brandIds || [];
+  }, [selectedCollection, draftBrandIds, snapshot.sectionBrands]);
 
   const childrenByParent = useMemo(() => {
     const map = new Map<string, MarketingCollection[]>();
@@ -223,6 +236,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
   const startEditingNode = (col: MarketingCollection) => {
     setSelectedId(col.id);
     setDraftProductIds(null);
+    setDraftBrandIds(null);
     setEditModeId(col.id);
     setEditName(col.name || '');
     setEditDesc(col.description || '');
@@ -234,6 +248,7 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
   const handleSelectNode = (col: MarketingCollection) => {
     setSelectedId(col.id);
     setDraftProductIds(null);
+    setDraftBrandIds(null);
     if (editModeId && editModeId !== col.id) {
       setEditModeId(null);
     }
@@ -484,6 +499,33 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
         });
         setPendingDelete(null);
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveSelectedCollectionBrands = async () => {
+    if (!selectedCollection) return;
+    setBusy(true);
+    try {
+      const res = await setMarketingCollectionBrandsApi(
+        selectedCollection.id,
+        selectedLinkedBrandIds
+      );
+      onSnapshotChange(res.snapshot);
+      setDraftBrandIds(null);
+      onFeedback({
+        type: 'success',
+        text: t(
+          `تم ربط (${formatLocaleNumber(selectedLinkedBrandIds.length)}) شركة بالقسم "${selectedCollection.name}" لتطبيق Android.`,
+          `Saved ${selectedLinkedBrandIds.length} linked brands to "${selectedCollection.name}".`
+        ),
+      });
+    } catch (err: any) {
+      onFeedback({
+        type: 'error',
+        text: err?.message || t('تعذر حفظ ربط الشركات بالقسم', 'Failed to save brand links'),
+      });
     } finally {
       setBusy(false);
     }
@@ -1324,6 +1366,71 @@ export const MarketingCollectionsPanel: React.FC<MarketingCollectionsPanelProps>
                     </div>
                   </form>
                 )}
+              </div>
+
+              {/* Brand Assignment for Section -> Brand -> Product Drill-Down */}
+              <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5">
+                      <Building2 className="w-4 h-4 text-[#003589] dark:text-[#85B8FF]" />
+                      <span>
+                        {t('الشركات والعلامات التجارية داخل القسم:', 'Brands Linked to Section:')} {selectedCollection.name} ({formatLocaleNumber(selectedLinkedBrandIds.length)})
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
+                      {t(
+                        'يظهر للعميل عند فتح هذا القسم هذه الشركات فقط، ثم عند اختيار شركة تظهر أصنافها داخل هذا القسم.',
+                        'Customers opening this section see these brands, then products belonging to both section and brand.'
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy || draftBrandIds === null}
+                    onClick={handleSaveSelectedCollectionBrands}
+                    className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-400 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{t('حفظ ربط الشركات', 'Save Brand Links')}</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                  {(snapshot.brands || []).map((b) => {
+                    const picked = selectedLinkedBrandIds.includes(b.id);
+                    return (
+                      <label
+                        key={b.id}
+                        className={`px-2 py-1 rounded border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer ${
+                          picked
+                            ? 'bg-[#EEF3FA] dark:bg-[#16366B] border-[#003589] text-[#011E58] dark:text-[#85B8FF]'
+                            : 'bg-slate-50 dark:bg-[#10203D] border-slate-200 dark:border-[#21375C] text-slate-700 dark:text-[#DCE6F5]'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={picked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...selectedLinkedBrandIds, b.id]
+                              : selectedLinkedBrandIds.filter((id) => id !== b.id);
+                            setDraftBrandIds(next);
+                          }}
+                        />
+                        <span>{b.name}</span>
+                        {b.isActive === false && (
+                          <span className="text-[9px] text-slate-400">({t('مخفية')})</span>
+                        )}
+                      </label>
+                    );
+                  })}
+                  {(snapshot.brands || []).length === 0 && (
+                    <span className="text-[11px] text-slate-400">
+                      {t('لم تتم إضافة شركات بعد — انتقل لتبويب الشركات والعلامات التجارية لإضافتها.', 'No brands created yet.')}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Product Assignment Without Duplication */}

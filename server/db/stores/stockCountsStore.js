@@ -9,6 +9,11 @@ import { AppError, nowIso, todayIso, round3 } from '../../utils/errors.js';
 import { isPgMode, isoDateOnly, isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
 import { resolveActorIdentityPgTx, resolveActorIdentityJsonTx } from '../identityManager.js';
+import {
+  evaluateBackInStockTransitionsPgTx,
+  evaluateBackInStockTransitionsJsonTx,
+  emitBackInStockEvents,
+} from './stockAvailabilityStore.js';
 
 function classifyVariance(varianceQty) {
   if (Math.abs(varianceQty) < 0.0001) return 'matched';
@@ -365,6 +370,7 @@ export async function approveStockCount(id, { reconcileMode = null, notes = '' }
       }
 
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
+      const surplusProductIds = [];
       for (const it of items) {
         const { prod, stockMap, liveQty } = productSnapshots.get(it.product_id);
         const varianceQty = round3(Number(it.variance_qty || 0));
@@ -381,6 +387,9 @@ export async function approveStockCount(id, { reconcileMode = null, notes = '' }
         await client.query(`UPDATE stock_count_items SET live_qty_at_approval = $1 WHERE id = $2`, [liveQty, it.id]);
 
         if (Math.abs(appliedDelta) > 0.0001) {
+          if (appliedDelta > 0) {
+            surplusProductIds.push(prod.id);
+          }
           stockMap[cur.warehouse_id] = targetQty;
           await client.query(`UPDATE products SET stock_per_warehouse = $1, updated_at = $2 WHERE id = $3`, [
             JSON.stringify(stockMap),
@@ -421,18 +430,28 @@ export async function approveStockCount(id, { reconcileMode = null, notes = '' }
 
       const cRow = (await client.query('SELECT * FROM stock_counts WHERE id = $1', [id])).rows[0];
       const iRows = (await client.query('SELECT * FROM stock_count_items WHERE count_id = $1', [id])).rows;
-      return mapPgStockCount(cRow, iRows);
+      const backInStockTransition = surplusProductIds.length > 0
+        ? await evaluateBackInStockTransitionsPgTx(client, {
+            productIds: surplusProductIds,
+            triggerSource: 'stock_count',
+            triggerDocId: cur.id,
+            triggerDocNumber: cur.count_number,
+            actor,
+          })
+        : null;
+      return { approved: mapPgStockCount(cRow, iRows), backInStockTransition };
     });
 
+    emitBackInStockEvents(approved.backInStockTransition, actor);
     await recordAuditLog({
       userId: actor.id,
       userName: actor.fullName,
-      action: `اعتماد جرد المخزن (${approved.countNumber}) وتحديث الأرصدة`,
+      action: `اعتماد جرد المخزن (${approved.approved.countNumber}) وتحديث الأرصدة`,
       module: 'جرد المخزن',
       recordId: id,
-      newValues: { reconcileMode: reconcileMode || 'exact', itemsCount: approved.items.length },
+      newValues: { reconcileMode: reconcileMode || 'exact', itemsCount: approved.approved.items.length },
     });
-    return approved;
+    return approved.approved;
   }
 
   // JSON Ledger mode
@@ -472,6 +491,7 @@ export async function approveStockCount(id, { reconcileMode = null, notes = '' }
       );
     }
 
+    const surplusProductIdsJson = [];
     const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
     for (const it of cur.items) {
       const { prod, liveQty } = liveMap.get(it.productId);
@@ -486,6 +506,7 @@ export async function approveStockCount(id, { reconcileMode = null, notes = '' }
       it.liveQtyAtApproval = liveQty;
 
       if (Math.abs(appliedDelta) > 0.0001) {
+        if (appliedDelta > 0) surplusProductIdsJson.push(prod.id);
         prod.stockPerWarehouse = { ...(prod.stockPerWarehouse || {}), [cur.warehouseId]: targetQty };
         db.stockMovements.unshift({
           id: generateServerId('SM'),
@@ -516,18 +537,28 @@ export async function approveStockCount(id, { reconcileMode = null, notes = '' }
     cur.approvedByName = actor.fullName;
     cur.approvedAt = now;
     cur.updatedAt = now;
-    return cur;
+    const backInStockTransition = surplusProductIdsJson.length > 0
+      ? evaluateBackInStockTransitionsJsonTx(db, {
+          productIds: surplusProductIdsJson,
+          triggerSource: 'stock_count',
+          triggerDocId: cur.id,
+          triggerDocNumber: cur.countNumber,
+          actor,
+        })
+      : null;
+    return { approved: cur, backInStockTransition };
   });
 
+  emitBackInStockEvents(approved.backInStockTransition, actor);
   await recordAuditLog({
     userId: actor.id,
     userName: actor.fullName,
-    action: `اعتماد جرد المخزن (${approved.countNumber}) وتحديث الأرصدة`,
+    action: `اعتماد جرد المخزن (${approved.approved.countNumber}) وتحديث الأرصدة`,
     module: 'جرد المخزن',
     recordId: id,
-    newValues: { reconcileMode: reconcileMode || 'exact', itemsCount: approved.items.length },
+    newValues: { reconcileMode: reconcileMode || 'exact', itemsCount: approved.approved.items.length },
   });
-  return approved;
+  return approved.approved;
 }
 
 export async function rejectStockCount(id, { reason }, actor) {

@@ -50,6 +50,7 @@ export type NavItemKey =
   | 'stock-counts'
   | 'damaged-stock'
   | 'stock-movements'
+  | 'availability-requests'
   | 'item-movement-report'
   | 'abu-selim-import'
   | 'accounts'
@@ -119,7 +120,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileDrawer = false,
 }) => {
   const { hasPermission, currentUser } = useAuth();
-  const { customerItemOrders = [], pendingSendReceiveCount = 0 } = useData();
+  const {
+    customerItemOrders = [],
+    pendingSendReceiveCount = 0,
+    availabilityRequestsOpenCount = 0,
+  } = useData();
   const { dir, t, language } = usePreferences();
   const isLtr = dir === 'ltr';
   const pendingOrdersCount = customerItemOrders.filter((o) => o.status === 'pending').length;
@@ -189,6 +194,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           { key: 'stock-adjustments', label: t('تسوية سريعة للمخزون', 'Quick Stock Adjustment') },
           { key: 'damaged-stock', label: t('بضاعة تالفة ومنتهية', 'Damaged & Expired Stock') },
           { key: 'stock-movements', label: t('سجل حركة الأصناف', 'Stock Movement Log') },
+          {
+            key: 'availability-requests',
+            label: t('طلبات توفير الأصناف', 'Availability Requests'),
+            permission: ['canManageInventory', 'canManageSales', 'canManagePurchases', 'canManageMarketing', 'canViewReports', 'canApprove'],
+            badge: availabilityRequestsOpenCount > 0 ? `${availabilityRequestsOpenCount}` : undefined,
+          },
         ],
       },
       {
@@ -311,7 +322,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ],
       },
     ],
-    [pendingOrdersCount, pendingSendReceiveCount, language]
+    [pendingOrdersCount, pendingSendReceiveCount, availabilityRequestsOpenCount, language]
   );
 
   // Auto-open ONLY the section owning the current page when navigating (keep all others closed)

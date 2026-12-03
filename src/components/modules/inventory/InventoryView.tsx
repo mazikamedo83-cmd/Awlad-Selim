@@ -3,13 +3,14 @@ import {
   Boxes, Plus, ArrowLeftRight,
   Trash2, Edit, Download, Printer,
   Tag, Ruler, Warehouse as WarehouseIcon, History, Package, Power, Layers,
-  Upload, Camera, X, Eye, Crop, CheckCircle2
+  Upload, Camera, X, Eye, Crop, CheckCircle2, AlertTriangle
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
 import { useShortcuts } from '../../../context/ShortcutsContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { useRegisterUnsavedChanges } from '../../../context/UnsavedChangesContext';
+import { checkProductDuplicateGetApi } from '../../../services/api';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { Product, ProductCategory, ProductGroup, ProductUnit, UnitCatalogItem, Warehouse, WholesalePriceTier } from '../../../types';
 import { compressImageFileToDataUrl, isSupportedImageFile } from '../../../utils/image';
@@ -47,6 +48,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     addCategory, updateCategory, deleteCategory, renameCategoryGlobal, toggleCategoryStatus,
     addProductUnit, updateProductUnit, deleteProductUnit, toggleProductUnitStatus,
     addWarehouse, updateWarehouse, toggleWarehouseStatus,
+    marketingAdmin, publishedMarketing, refreshMarketingAdmin,
   } = useData();
   const { currentUser, hasPermission } = useAuth();
   const { registerHandler, consumePendingAction } = useShortcuts();
@@ -160,6 +162,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   const [isProductImgDragOver, setIsProductImgDragOver] = useState(false);
   const [isProductFormDirty, setIsProductFormDirty] = useState(false);
   const [modalNoticeBanner, setModalNoticeBanner] = useState<string | null>(null);
+  const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   const productGalleryInputRef = useRef<HTMLInputElement | null>(null);
   const productCameraInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -195,6 +198,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     code: string;
     barcode: string;
     name: string;
+    brandId: string;
     brand: string;
     shortDescription: string;
     status: 'active' | 'archived';
@@ -213,6 +217,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     purchasePrice: number | '';
     sellingPrice: number | '';
     minStockLevel: number | '';
+    reorderLevel: number | '';
     notes: string;
     image?: string;
     clearImage?: boolean;
@@ -221,6 +226,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     code: '',
     barcode: '',
     name: '',
+    brandId: '',
     brand: '',
     shortDescription: '',
     status: 'active',
@@ -239,11 +245,75 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     purchasePrice: '',
     sellingPrice: '',
     minStockLevel: '',
+    reorderLevel: '',
     notes: '',
     image: '',
     clearImage: false,
     initialStockPerWarehouse: {},
   });
+
+  const brandCatalogOptions = useMemo(() => {
+    const raw =
+      (marketingAdmin?.brands && marketingAdmin.brands.length > 0
+        ? marketingAdmin.brands
+        : publishedMarketing?.brands) || [];
+    return raw.filter((b) => b.isActive !== false || b.id === formData.brandId);
+  }, [marketingAdmin?.brands, publishedMarketing?.brands, formData.brandId]);
+
+  useEffect(() => {
+    if (isAddModalOpen && !marketingAdmin) {
+      void refreshMarketingAdmin();
+    }
+  }, [isAddModalOpen, marketingAdmin, refreshMarketingAdmin]);
+
+  useEffect(() => {
+    if (!isAddModalOpen) {
+      setDuplicateWarning(null);
+      return;
+    }
+    const cleanCode = formData.code.trim();
+    const cleanBarcode = formData.barcode.trim();
+    const cleanName = formData.name.trim();
+    if (!cleanCode && !cleanBarcode && cleanName.length < 3) {
+      setDuplicateWarning(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await checkProductDuplicateGetApi({
+          code: cleanCode || undefined,
+          barcode: cleanBarcode || undefined,
+          name: cleanName.length >= 3 ? cleanName : undefined,
+          excludeId: editingProduct?.id,
+        });
+        if (cancelled) return;
+        if (res.exactMatch) {
+          setDuplicateWarning(
+            t(
+              `تنبيه تطابق مباشر: الكود أو الباركود أو الاسم مستخدم بالفعل للصنف "${res.exactMatch.name}" (${res.exactMatch.code})`,
+              `Duplicate warning: code, barcode, or name already used by "${res.exactMatch.name}" (${res.exactMatch.code})`
+            )
+          );
+        } else if (res.similarMatches && res.similarMatches.length > 0) {
+          setDuplicateWarning(
+            t(
+              `أصناف مشابهة مسجلة: ${res.similarMatches.slice(0, 2).map((m) => `${m.name} (${m.code})`).join('، ')}`,
+              `Similar products exist: ${res.similarMatches.slice(0, 2).map((m) => `${m.name} (${m.code})`).join(', ')}`
+            )
+          );
+        } else {
+          setDuplicateWarning(null);
+        }
+      } catch {
+        if (!cancelled) setDuplicateWarning(null);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isAddModalOpen, formData.code, formData.barcode, formData.name, editingProduct?.id, t]);
 
   useEffect(() => {
     let active = true;
@@ -382,10 +452,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   }, [initialTab]);
 
   const resetBlankProductForm = (preserveClassification = false) => {
+    setDuplicateWarning(null);
     setFormData((prev) => ({
       code: '',
       barcode: '',
       name: '',
+      brandId: preserveClassification ? prev.brandId : '',
       brand: preserveClassification ? prev.brand : '',
       shortDescription: '',
       status: 'active',
@@ -404,6 +476,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       purchasePrice: '',
       sellingPrice: '',
       minStockLevel: '',
+      reorderLevel: '',
       notes: '',
       image: '',
       clearImage: false,
@@ -433,11 +506,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     const matchedUnit = (productUnits || []).find(
       (u) => (p.unitId && u.id === p.unitId) || normalizeArabicSearchText(u.name) === normalizeArabicSearchText(p.baseUnit)
     );
+    const matchedBrand = brandCatalogOptions.find(
+      (b) => (p.brandId && b.id === p.brandId) || (p.brand && normalizeArabicSearchText(b.name) === normalizeArabicSearchText(p.brand))
+    );
     setFormData({
       code: p.code,
       barcode: p.barcode || '',
       name: p.name,
-      brand: p.brand || '',
+      brandId: p.brandId || matchedBrand?.id || '',
+      brand: matchedBrand?.name || p.brand || '',
       shortDescription: p.shortDescription || '',
       status: p.status || 'active',
       groupId: resolvedGroupId,
@@ -455,11 +532,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       purchasePrice: p.purchasePrice,
       sellingPrice: p.sellingPrice,
       minStockLevel: p.minStockLevel,
+      reorderLevel: p.reorderLevel !== undefined ? p.reorderLevel : '',
       notes: p.notes || '',
       image: resolveProductMediaUrl(p, cachedProductMedia) || '',
       clearImage: false,
       initialStockPerWarehouse: p.stockPerWarehouse,
     });
+    setDuplicateWarning(null);
     setProductModalError(null);
     setModalNoticeBanner(null);
     setEditingProduct(p);
@@ -544,6 +623,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     const purchasePriceVal = canViewPurchaseCost ? Number(formData.purchasePrice || 0) : Number(editingProduct?.purchasePrice || 0);
     const sellingPriceVal = Number(formData.sellingPrice || 0);
     const minStockVal = Number(formData.minStockLevel || 0);
+    const reorderLevelVal = formData.reorderLevel !== '' ? Number(formData.reorderLevel) : undefined;
     if (purchasePriceVal < 0 || sellingPriceVal < 0) {
       setProductModalError(t('لا يمكن أن تكون أسعار الشراء أو البيع سالبة', 'Purchase or selling prices cannot be negative'));
       return;
@@ -579,6 +659,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           name: cleanName,
           code: cleanCode,
           barcode: cleanBarcode,
+          brandId: formData.brandId || undefined,
           brand: formData.brand.trim(),
           shortDescription: formData.shortDescription.trim(),
           status: formData.status,
@@ -597,6 +678,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           purchasePrice: purchasePriceVal,
           sellingPrice: sellingPriceVal,
           minStockLevel: minStockVal,
+          reorderLevel: reorderLevelVal,
           notes: formData.notes.trim(),
           ...(formData.clearImage ? { image: '', clearImage: true } : nextImg ? { image: nextImg, clearImage: false } : {}),
         });
@@ -605,6 +687,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           code: cleanCode,
           barcode: cleanBarcode,
           name: cleanName,
+          brandId: formData.brandId || undefined,
           brand: formData.brand.trim() || undefined,
           shortDescription: formData.shortDescription.trim() || undefined,
           groupId: formData.groupId || undefined,
@@ -622,6 +705,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           purchasePrice: purchasePriceVal,
           sellingPrice: sellingPriceVal,
           minStockLevel: minStockVal,
+          reorderLevel: reorderLevelVal,
           stockPerWarehouse: formData.initialStockPerWarehouse,
           status: formData.status,
           notes: formData.notes.trim(),
@@ -2993,15 +3077,44 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                   />
                 </div>
                 <div className="sm:col-span-4">
-                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('العلامة التجارية:', 'Brand (Optional):')}</label>
-                  <input
-                    type="text"
-                    value={formData.brand}
-                    onChange={(e) => updateProductField((p) => ({ ...p, brand: e.target.value }))}
-                    placeholder={t('شيبسي / جهينة / إيديتا...', 'Chipsy / Juhayna...')}
-                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2.5 font-bold"
-                  />
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('الشركة / العلامة التجارية:', 'Brand / Company:')}</label>
+                  <select
+                    value={formData.brandId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const found = brandCatalogOptions.find((b) => b.id === nextId);
+                      updateProductField((p) => ({
+                        ...p,
+                        brandId: nextId,
+                        brand: found ? found.name : nextId ? p.brand : '',
+                      }));
+                    }}
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-bold mb-1"
+                  >
+                    <option value="">{t('-- اختر الشركة / علامة تجارية --', '-- Select Brand / Company --')}</option>
+                    {brandCatalogOptions.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                  {!formData.brandId && (
+                    <input
+                      type="text"
+                      value={formData.brand}
+                      onChange={(e) => updateProductField((p) => ({ ...p, brand: e.target.value }))}
+                      placeholder={t('أو اكتب اسم العلامة يدوياً...', 'Or type brand manually...')}
+                      className="w-full h-7 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] rounded-md px-2 text-[11px] font-bold"
+                    />
+                  )}
                 </div>
+
+                {duplicateWarning && (
+                  <div className="sm:col-span-12 px-2.5 py-1.5 rounded-md bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-600/40 text-amber-800 dark:text-amber-200 text-[11px] font-bold flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{duplicateWarning}</span>
+                  </div>
+                )}
 
                 <div className="sm:col-span-12">
                   <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('وصف مختصر للصنف (يظهر في بطاقة المتجر):', 'Short Storefront Description:')}</label>
@@ -3156,7 +3269,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               </div>
 
               {/* Pricing & Cost (cost gated by purchase permission) */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
                 {canViewPurchaseCost && (
                   <div>
                     <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('سعر شراء / تكلفة الوحدة:', 'Unit Cost / Purchase Price:')}</label>
@@ -3183,12 +3296,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('حد الطلب الأدنى للتنبيه:', 'Min Stock Alert Level:')}</label>
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('الحد الأدنى للمخزون (أمان المتجر):', 'Min Stock Alert Level:')}</label>
                   <input
                     type="number"
                     min="0"
                     value={formData.minStockLevel}
                     onChange={(e) => updateProductField((p) => ({ ...p, minStockLevel: e.target.value === '' ? '' : Number(e.target.value) }))}
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">{t('حد إعادة الطلب:', 'Reorder Level:')}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formData.reorderLevel}
+                    onChange={(e) => updateProductField((p) => ({ ...p, reorderLevel: e.target.value === '' ? '' : Number(e.target.value) }))}
+                    placeholder={t('اختياري', 'Optional')}
                     className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold"
                   />
                 </div>

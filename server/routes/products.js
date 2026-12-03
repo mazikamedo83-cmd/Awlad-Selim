@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Router } from 'express';
 import {
   listProducts,
@@ -44,8 +45,19 @@ router.get(
     if (!found) {
       return res.status(404).json({ ok: false, code: 'PRODUCT_IMAGE_NOT_FOUND', error: 'صورة الصنف غير موجودة' });
     }
+    try {
+      const stat = fs.statSync(found.filePath);
+      const etag = `"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+      res.setHeader('ETag', etag);
+      if (req.get('if-none-match') === etag) {
+        return res.status(304).end();
+      }
+    } catch {
+      // Fallback if stat fails
+    }
     res.setHeader('Content-Type', found.mimeType);
-    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.sendFile(found.filePath);
   })
 );
@@ -202,6 +214,40 @@ router.delete(
   asyncHandler(async (req, res) => {
     await deleteProductUnit(req.params.id, req.auth.user);
     res.json({ ok: true });
+  })
+);
+
+router.get(
+  '/check-duplicate',
+  requireStaff,
+  asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    if (u.role !== 'admin' && !u.permissions?.canManageInventory && !u.permissions?.canManagePurchases) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN_PERMISSION',
+        error: 'ليس لديك صلاحية فحص تكرار الأصناف',
+      });
+    }
+    const result = await checkProductDuplicate({
+      code: req.query?.code,
+      barcode: req.query?.barcode,
+      name: req.query?.name,
+      category: req.query?.category,
+      baseUnit: req.query?.baseUnit,
+      excludeId: req.query?.excludeId,
+    });
+    if (u.role === 'representative') {
+      return res.json({
+        ok: true,
+        ...result,
+        exactMatch: sanitizeProductForRepresentative(result.exactMatch),
+        similarMatches: Array.isArray(result.similarMatches)
+          ? result.similarMatches.map(sanitizeProductForRepresentative)
+          : [],
+      });
+    }
+    res.json({ ok: true, ...result });
   })
 );
 

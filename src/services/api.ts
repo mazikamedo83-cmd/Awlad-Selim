@@ -1351,11 +1351,16 @@ export async function toggleCustomerFavoriteApi(productId: string): Promise<{
   });
 }
 
-export async function fetchPublishedMarketingApi(): Promise<{
+export async function fetchPublishedMarketingApi(sinceVersion?: number): Promise<{
   ok: boolean;
+  notModified?: boolean;
+  version?: number;
   marketing: import('../types').MarketingCatalogSnapshot;
 }> {
-  return apiRequest('/api/marketing/published');
+  const qs = typeof sinceVersion === 'number' && Number.isFinite(sinceVersion)
+    ? `?sinceVersion=${encodeURIComponent(String(sinceVersion))}`
+    : '';
+  return apiRequest(`/api/marketing/published${qs}`);
 }
 
 export async function fetchAdminMarketingApi(): Promise<{
@@ -1741,3 +1746,201 @@ export async function fetchSyncSourceDocumentApi(
   return apiRequest(`/api/sync/source-document?${qs.toString()}`);
 }
 
+export async function setMarketingCollectionBrandsApi(
+  collectionId: string,
+  brandIds: string[]
+): Promise<{
+  ok: boolean;
+  collectionId: string;
+  brandIds: string[];
+  snapshot: import('../types').MarketingAdminSnapshot;
+}> {
+  return apiRequest(`/api/marketing/collections/${encodeURIComponent(collectionId)}/brands`, {
+    method: 'PUT',
+    body: { brandIds },
+  });
+}
+
+export async function createMarketingBrandApi(payload: {
+  name: string;
+  description?: string;
+  logoUrl?: string;
+  sortOrder?: number;
+  isActive?: boolean;
+  collectionIds?: string[];
+}): Promise<{
+  ok: boolean;
+  brand: import('../types').MarketingBrand;
+  snapshot: import('../types').MarketingAdminSnapshot;
+}> {
+  const idempotencyKey = `mkt-brd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  return apiRequest('/api/marketing/brands', {
+    method: 'POST',
+    body: payload,
+    idempotencyKey,
+  });
+}
+
+export async function updateMarketingBrandApi(
+  id: string,
+  payload: Partial<import('../types').MarketingBrand> & { collectionIds?: string[]; clearLogo?: boolean }
+): Promise<{
+  ok: boolean;
+  brand: import('../types').MarketingBrand;
+  snapshot: import('../types').MarketingAdminSnapshot;
+}> {
+  return apiRequest(`/api/marketing/brands/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export async function reorderMarketingBrandsApi(
+  items: Array<{ id: string; sortOrder: number }>
+): Promise<{ ok: boolean; snapshot: import('../types').MarketingAdminSnapshot }> {
+  return apiRequest('/api/marketing/brands/reorder', {
+    method: 'PUT',
+    body: { items },
+  });
+}
+
+export async function deleteMarketingBrandApi(
+  id: string,
+  force = false
+): Promise<{ ok: boolean; snapshot: import('../types').MarketingAdminSnapshot }> {
+  return apiRequest(`/api/marketing/brands/${encodeURIComponent(id)}${force ? '?force=true' : ''}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function checkProductDuplicateGetApi(params: {
+  code?: string;
+  barcode?: string;
+  name?: string;
+  category?: string;
+  baseUnit?: string;
+  excludeId?: string;
+}): Promise<{
+  ok: boolean;
+  hasDuplicate?: boolean;
+  reason?: string;
+  exactMatch?: import('../types').Product | null;
+  similarMatches?: import('../types').Product[];
+}> {
+  const qs = new URLSearchParams();
+  if (params.code) qs.set('code', params.code);
+  if (params.barcode) qs.set('barcode', params.barcode);
+  if (params.name) qs.set('name', params.name);
+  if (params.category) qs.set('category', params.category);
+  if (params.baseUnit) qs.set('baseUnit', params.baseUnit);
+  if (params.excludeId) qs.set('excludeId', params.excludeId);
+  const query = qs.toString();
+  return apiRequest(`/api/products/check-duplicate${query ? `?${query}` : ''}`);
+}
+
+export async function fetchAvailabilityRequestsApi(params?: {
+  status?: string;
+  productId?: string;
+  search?: string;
+}): Promise<{
+  ok: boolean;
+  requests: import('../types').StockAvailabilityRequest[];
+  productSummaries: import('../types').StockAvailabilityProductSummary[];
+  openCount: number;
+}> {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set('status', params.status);
+  if (params?.productId) qs.set('productId', params.productId);
+  if (params?.search) qs.set('search', params.search);
+  const query = qs.toString();
+  return apiRequest(`/api/storefront/availability-requests${query ? `?${query}` : ''}`);
+}
+
+export async function createAvailabilityRequestApi(payload: {
+  productId: string;
+  customerId?: string;
+  requestedQty?: number;
+  notes?: string;
+  idempotencyKey?: string;
+}): Promise<{
+  ok: boolean;
+  deduplicated?: boolean;
+  request: import('../types').StockAvailabilityRequest;
+}> {
+  const idempotencyKey =
+    payload.idempotencyKey || `avreq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  return apiRequest('/api/storefront/availability-requests', {
+    method: 'POST',
+    body: { ...payload, idempotencyKey },
+    idempotencyKey,
+  });
+}
+
+export async function fetchAdminAvailabilityRequestsApi(params?: {
+  status?: string;
+  productId?: string;
+  search?: string;
+}): Promise<{
+  ok: boolean;
+  requests: import('../types').StockAvailabilityRequest[];
+  productSummaries: import('../types').StockAvailabilityProductSummary[];
+  openCount: number;
+}> {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set('status', params.status);
+  if (params?.productId) qs.set('productId', params.productId);
+  if (params?.search) qs.set('search', params.search);
+  const query = qs.toString();
+  return apiRequest(`/api/storefront/admin/availability-requests${query ? `?${query}` : ''}`);
+}
+
+export async function updateAvailabilityRequestStatusApi(
+  id: string,
+  payload: {
+    status: import('../types').StockAvailabilityRequestStatus;
+    notes?: string;
+  }
+): Promise<{
+  ok: boolean;
+  request: import('../types').StockAvailabilityRequest;
+}> {
+  return apiRequest(`/api/storefront/admin/availability-requests/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function fetchAdminNotificationsApi(params?: {
+  unreadOnly?: boolean;
+  limit?: number;
+}): Promise<{
+  ok: boolean;
+  notifications: import('../types').AdminNotificationItem[];
+  unreadCount: number;
+}> {
+  const qs = new URLSearchParams();
+  if (params?.unreadOnly) qs.set('unreadOnly', 'true');
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return apiRequest(`/api/admin/notifications${query ? `?${query}` : ''}`);
+}
+
+export async function markAdminNotificationReadApi(id: string): Promise<{
+  ok: boolean;
+  notification: import('../types').AdminNotificationItem;
+}> {
+  return apiRequest(`/api/admin/notifications/${encodeURIComponent(id)}/read`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function markAllAdminNotificationsReadApi(): Promise<{
+  ok: boolean;
+  updatedCount?: number;
+}> {
+  return apiRequest('/api/admin/notifications/read-all', {
+    method: 'POST',
+    body: {},
+  });
+}

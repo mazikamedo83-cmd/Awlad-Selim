@@ -27,6 +27,13 @@ import {
   toggleCustomerFavoriteApi,
   fetchPublishedMarketingApi,
   fetchAdminMarketingApi,
+  fetchAvailabilityRequestsApi,
+  createAvailabilityRequestApi,
+  fetchAdminAvailabilityRequestsApi,
+  updateAvailabilityRequestStatusApi,
+  fetchAdminNotificationsApi,
+  markAdminNotificationReadApi,
+  markAllAdminNotificationsReadApi,
   fetchRepresentativeStatementApi,
   fetchSupplierPriceHistoryApi,
   createRepCustodyReturnRequestApi,
@@ -127,6 +134,10 @@ import {
   StorefrontConfig,
   MarketingCatalogSnapshot,
   MarketingAdminSnapshot,
+  StockAvailabilityRequest,
+  StockAvailabilityProductSummary,
+  StockAvailabilityRequestStatus,
+  AdminNotificationItem,
   SyncDispatchBatch,
   DispatchRecipientOption,
   ServerUserSyncState,
@@ -540,6 +551,11 @@ export interface DataContextType extends DatabaseState {
   publishedMarketing: MarketingCatalogSnapshot;
   marketingAdmin: MarketingAdminSnapshot | null;
   customerFavorites: string[];
+  stockAvailabilityRequests: StockAvailabilityRequest[];
+  availabilityProductSummaries: StockAvailabilityProductSummary[];
+  availabilityRequestsOpenCount: number;
+  adminNotifications: AdminNotificationItem[];
+  adminNotificationsUnreadCount: number;
   refreshStorefrontAdmin: () => Promise<{ success: boolean; draft?: StorefrontConfig; published?: StorefrontConfig; error?: string }>;
   refreshMarketingAdmin: () => Promise<{ success: boolean; snapshot?: MarketingAdminSnapshot; error?: string }>;
   refreshPublishedMarketing: () => Promise<{ success: boolean; marketing?: MarketingCatalogSnapshot; error?: string }>;
@@ -547,6 +563,26 @@ export interface DataContextType extends DatabaseState {
   publishStorefront: (config?: Partial<StorefrontConfig>) => Promise<{ success: boolean; draft?: StorefrontConfig; published?: StorefrontConfig; error?: string }>;
   toggleCustomerFavorite: (productId: string) => Promise<{ success: boolean; favoriteProductIds: string[]; isFavorite: boolean; queuedOffline?: boolean; error?: string }>;
   resolveActiveOfferForProduct: (product: Product, unitName?: string) => ResolvedProductPromo;
+  refreshAvailabilityRequests: () => Promise<{ success: boolean; requests?: StockAvailabilityRequest[]; error?: string }>;
+  createAvailabilityRequest: (payload: {
+    productId: string;
+    customerId?: string;
+    requestedQty?: number;
+    notes?: string;
+  }) => Promise<{
+    success: boolean;
+    request?: StockAvailabilityRequest;
+    deduplicated?: boolean;
+    queuedOffline?: boolean;
+    error?: string;
+  }>;
+  updateAvailabilityRequestStatus: (
+    id: string,
+    payload: { status: StockAvailabilityRequestStatus; notes?: string }
+  ) => Promise<{ success: boolean; request?: StockAvailabilityRequest; error?: string }>;
+  refreshAdminNotifications: () => Promise<void>;
+  markAdminNotificationRead: (id: string) => Promise<void>;
+  markAllAdminNotificationsRead: () => Promise<void>;
 }
 
 const DEFAULT_MARKETING_CATALOG: MarketingCatalogSnapshot = {
@@ -1952,6 +1988,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [publishedMarketing, setPublishedMarketing] = useState<MarketingCatalogSnapshot>(DEFAULT_MARKETING_CATALOG);
   const [marketingAdmin, setMarketingAdmin] = useState<MarketingAdminSnapshot | null>(null);
   const [customerFavorites, setCustomerFavorites] = useState<string[]>([]);
+  const [stockAvailabilityRequests, setStockAvailabilityRequests] = useState<StockAvailabilityRequest[]>([]);
+  const [availabilityProductSummaries, setAvailabilityProductSummaries] = useState<StockAvailabilityProductSummary[]>([]);
+  const [availabilityRequestsOpenCount, setAvailabilityRequestsOpenCount] = useState<number>(0);
+  const [adminNotifications, setAdminNotifications] = useState<AdminNotificationItem[]>([]);
+  const [adminNotificationsUnreadCount, setAdminNotificationsUnreadCount] = useState<number>(0);
 
   const hydratedUserRef = useRef<string | null>(null);
   const baselineDbStateRef = useRef<DatabaseState | null>(null);
@@ -2157,8 +2198,66 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPublishedStorefront(nextStorefront);
 
       const nextMarketing: MarketingCatalogSnapshot =
-        pullData.publishedMarketing || DEFAULT_MARKETING_CATALOG;
+        pullData.publishedMarketing && !pullData.publishedMarketing.notModified
+          ? pullData.publishedMarketing
+          : snapshotMetaRef.current.publishedMarketing || DEFAULT_MARKETING_CATALOG;
       setPublishedMarketing(nextMarketing);
+
+      const serverAvailReqs: StockAvailabilityRequest[] = Array.isArray(pullData.stockAvailabilityRequests)
+        ? pullData.stockAvailabilityRequests
+        : [];
+      const offlineAvailOps = currentQueue.filter(
+        (q) => q.status !== 'synced' && q.operationType === 'create_availability_request'
+      );
+      const mergedAvailReqs: StockAvailabilityRequest[] = [...serverAvailReqs];
+      for (const op of offlineAvailOps) {
+        const p = op.payload || {};
+        const reqId = op.localId || op.entityId || op.operationId;
+        if (!mergedAvailReqs.some((r) => r.id === reqId || r.idempotencyKey === op.operationId)) {
+          const prodObj = (nextStateBase.products || []).find((pr) => pr.id === p.productId);
+          mergedAvailReqs.unshift({
+            id: reqId,
+            requestNumber: `LOC-AVR-${op.operationId.slice(-5)}`,
+            customerId: p.customerId || '',
+            customerName: p.customerName || activeUser.fullName || 'عميل',
+            customerPhone: p.customerPhone || '',
+            userId: activeUser.id,
+            productId: p.productId,
+            productCode: prodObj?.code || '',
+            productName: prodObj?.name || p.productName || 'صنف',
+            productUnit: prodObj?.baseUnit || '',
+            requestedQty: Number(p.requestedQty || 1),
+            notes: p.notes || '',
+            stockAtRequest: 0,
+            minStockAtRequest: 0,
+            status: 'new',
+            statusHistory: [{ status: 'new', byUserId: activeUser.id, byName: activeUser.fullName, at: op.createdAt }],
+            idempotencyKey: op.operationId,
+            originDeviceId: op.deviceId,
+            createdAt: op.createdAt,
+            updatedAt: op.createdAt,
+          });
+        }
+      }
+      setStockAvailabilityRequests(mergedAvailReqs);
+      if (Array.isArray(pullData.availabilityProductSummaries)) {
+        setAvailabilityProductSummaries(pullData.availabilityProductSummaries);
+      }
+      const openAvailCount =
+        typeof pullData.availabilityRequestsOpenCount === 'number'
+          ? pullData.availabilityRequestsOpenCount
+          : mergedAvailReqs.filter((r) => ['new', 'waiting_restock', 'back_in_stock', 'reviewed'].includes(r.status)).length;
+      setAvailabilityRequestsOpenCount(openAvailCount);
+
+      const nextAdminNotifs: AdminNotificationItem[] = Array.isArray(pullData.adminNotifications)
+        ? pullData.adminNotifications
+        : [];
+      setAdminNotifications(nextAdminNotifs);
+      setAdminNotificationsUnreadCount(
+        typeof pullData.adminNotificationsUnreadCount === 'number'
+          ? pullData.adminNotificationsUnreadCount
+          : nextAdminNotifs.filter((n) => !n.isRead).length
+      );
 
       const favFromQueue = [...currentQueue]
         .reverse()
@@ -2240,6 +2339,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           publishedStorefront: nextStorefront,
           publishedMarketing: nextMarketing,
           customerFavorites: nextFavorites,
+          stockAvailabilityRequests: mergedAvailReqs,
+          adminNotifications: nextAdminNotifs,
         },
       });
 
@@ -2367,15 +2468,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPublishedMarketing(DEFAULT_MARKETING_CATALOG);
         setMarketingAdmin(null);
         setCustomerFavorites([]);
+        setStockAvailabilityRequests([]);
+        setAvailabilityProductSummaries([]);
+        setAvailabilityRequestsOpenCount(0);
+        setAdminNotifications([]);
+        setAdminNotificationsUnreadCount(0);
+        setMobileNotifications([]);
         setSyncQueue([]);
         setSyncConflicts([]);
         setSyncDispatchBatches([]);
         setDispatchRecipients([]);
-        setMobileNotifications([]);
         setServerSyncState({ ...EMPTY_USER_SYNC_STATE });
-        setLastSendSummary(null);
-        setLastReceiveSummary(null);
-        setSendReceiveHistory([]);
         setLastCloudSyncResult(null);
         setLastRefreshError(null);
         setLastServerSyncAt(null);
@@ -2385,101 +2488,91 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      if (hydratedUserRef.current !== currentUser.id) {
-        hydratedUserRef.current = currentUser.id;
-        baselineDbStateRef.current = null;
-        snapshotMetaRef.current = {};
-        setData(getEmptyClientDatabaseState());
-        setCustomerStatement(null);
-        setPublishedStorefront(DEFAULT_STOREFRONT_CONFIG);
-        setStorefrontDraft(null);
-        setStorefrontPublishedAdmin(null);
-        setPublishedMarketing(DEFAULT_MARKETING_CATALOG);
-        setMarketingAdmin(null);
-        setCustomerFavorites([]);
-        setMobileNotifications([]);
-        setSyncQueue([]);
-        setSyncConflicts([]);
-        setSyncDispatchBatches([]);
-        setDispatchRecipients([]);
-        setServerSyncState({ ...EMPTY_USER_SYNC_STATE });
-        setLastCloudSyncResult(null);
-        setLastRefreshError(null);
-        setLastServerSyncAt(null);
-        setIsUsingOfflineCache(false);
-        setLastCacheTimestamp(null);
+      if (hydratedUserRef.current === currentUser.id) return;
+      hydratedUserRef.current = currentUser.id;
 
-        const [snap, queue, conflicts, dispatchBatches, lastSyncMeta, storedSyncState, history] = await Promise.all([
-          localDb.getSnapshot(currentUser.id),
-          localDb.listSyncQueue(currentUser.id),
-          localDb.listConflicts(currentUser.id),
-          localDb.listDispatchBatches(currentUser.id),
-          localDb.getMeta<string>(`last_sync_at:${currentUser.id}`),
-          getStoredUserSyncState(currentUser.id),
-          getSendReceiveHistory(currentUser.id),
-        ]);
-        if (cancelled) return;
+      const [snap, queue, conflicts, dispatchBatches, lastSyncMeta, storedSyncState, history] = await Promise.all([
+        localDb.getSnapshot(currentUser.id),
+        localDb.listSyncQueue(currentUser.id),
+        localDb.listConflicts(currentUser.id),
+        localDb.listDispatchBatches(currentUser.id),
+        localDb.getMeta<string>(`last_sync_at:${currentUser.id}`),
+        getStoredUserSyncState(currentUser.id),
+        getSendReceiveHistory(currentUser.id),
+      ]);
+      if (cancelled) return;
 
-        setSyncQueue(queue);
-        setSyncConflicts(conflicts);
-        setSyncDispatchBatches(dispatchBatches);
-        setLastServerSyncAt(lastSyncMeta || null);
-        setServerSyncState(storedSyncState);
-        setSendReceiveHistory(history);
+      setSyncQueue(queue);
+      setSyncConflicts(conflicts);
+      setSyncDispatchBatches(dispatchBatches);
+      setLastServerSyncAt(lastSyncMeta || null);
+      setServerSyncState(storedSyncState);
+      setSendReceiveHistory(history);
 
-        const expectedOrigin = normalizeServerOrigin(getConfiguredApiBaseUrl());
-        const expectedInstallationId = getStoredInstallationId();
-        const snapshotMatchesServer =
-          snap?.data?.dbState &&
-          (!snap.serverOrigin || snap.serverOrigin === expectedOrigin) &&
-          (!expectedInstallationId || !snap.installationId || snap.installationId === expectedInstallationId);
+      const expectedOrigin = normalizeServerOrigin(getConfiguredApiBaseUrl());
+      const expectedInstallationId = getStoredInstallationId();
+      const snapshotMatchesServer =
+        snap?.data?.dbState &&
+        (!snap.serverOrigin || snap.serverOrigin === expectedOrigin) &&
+        (!expectedInstallationId || !snap.installationId || snap.installationId === expectedInstallationId);
 
-        if (snapshotMatchesServer && snap?.data?.dbState) {
-          baselineDbStateRef.current = snap.data.dbState;
-          snapshotMetaRef.current = {
-            installationId: snap.installationId || expectedInstallationId || undefined,
-            serverTime: snap.serverTime,
-            customerProfile: snap.customerProfile ?? null,
-            representativeProfile: snap.representativeProfile ?? null,
-            mobileConfig: snap.mobileConfig,
-            publishedStorefront: snap.data.publishedStorefront,
-            publishedMarketing: snap.data.publishedMarketing,
-            customerFavorites: snap.data.customerFavorites,
-          };
-          const effective = overlayPendingQueueOnState(snap.data.dbState, queue);
-          setData(effective);
-          if (Array.isArray(snap.data.dbState.dispatchRecipients)) {
-            setDispatchRecipients(snap.data.dbState.dispatchRecipients);
-          }
-          if ((!dispatchBatches || dispatchBatches.length === 0) && Array.isArray(snap.data.dbState.syncDispatchBatches)) {
-            setSyncDispatchBatches(snap.data.dbState.syncDispatchBatches);
-          }
-          if (snap.data.customerStatement) {
-            setCustomerStatement(snap.data.customerStatement);
-          }
-          if (snap.data.publishedStorefront) {
-            setPublishedStorefront(snap.data.publishedStorefront);
-          } else if (snap.data.dbState.settings?.extraSettings?.storefrontPublished) {
-            setPublishedStorefront(snap.data.dbState.settings.extraSettings.storefrontPublished);
-          }
-          if (snap.data.publishedMarketing) {
-            setPublishedMarketing(snap.data.publishedMarketing);
-          }
-          if (Array.isArray(snap.data.customerFavorites)) {
-            setCustomerFavorites(snap.data.customerFavorites.map(String));
-          }
-          const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
-          const hasPendingOps = queue.some((q) => q.status !== 'synced');
-          const hasUnresolvedConflicts = conflicts.some((c) => c.status === 'needs_review');
-          setIsServerReachable(onlineNow);
-          setNetworkStatus(!onlineNow ? 'disconnected' : (hasPendingOps || hasUnresolvedConflicts) ? 'pending' : 'connected');
-          setIsUsingOfflineCache(!onlineNow);
-          setLastCacheTimestamp(snap.cachedAt);
-          setIsInitialLoaded(true);
-        } else {
-          // Brand new device/login with no cached snapshot: run one-time read-only baseline bootstrap
-          await loadRoleScopedData();
+      if (snapshotMatchesServer && snap?.data?.dbState) {
+        baselineDbStateRef.current = snap.data.dbState;
+        snapshotMetaRef.current = {
+          installationId: snap.installationId || expectedInstallationId || undefined,
+          serverTime: snap.serverTime,
+          customerProfile: snap.customerProfile ?? null,
+          representativeProfile: snap.representativeProfile ?? null,
+          mobileConfig: snap.mobileConfig,
+          publishedStorefront: snap.data.publishedStorefront,
+          publishedMarketing: snap.data.publishedMarketing,
+          customerFavorites: snap.data.customerFavorites,
+        };
+        const effective = overlayPendingQueueOnState(snap.data.dbState, queue);
+        setData(effective);
+        if (Array.isArray(snap.data.dbState.dispatchRecipients)) {
+          setDispatchRecipients(snap.data.dbState.dispatchRecipients);
         }
+        if ((!dispatchBatches || dispatchBatches.length === 0) && Array.isArray(snap.data.dbState.syncDispatchBatches)) {
+          setSyncDispatchBatches(snap.data.dbState.syncDispatchBatches);
+        }
+        if (snap.data.customerStatement) {
+          setCustomerStatement(snap.data.customerStatement);
+        }
+        if (snap.data.publishedStorefront) {
+          setPublishedStorefront(snap.data.publishedStorefront);
+        } else if (snap.data.dbState.settings?.extraSettings?.storefrontPublished) {
+          setPublishedStorefront(snap.data.dbState.settings.extraSettings.storefrontPublished);
+        }
+        if (snap.data.publishedMarketing) {
+          setPublishedMarketing(snap.data.publishedMarketing);
+        }
+        if (Array.isArray(snap.data.customerFavorites)) {
+          setCustomerFavorites(snap.data.customerFavorites.map(String));
+        }
+        if (Array.isArray(snap.data.stockAvailabilityRequests)) {
+          setStockAvailabilityRequests(snap.data.stockAvailabilityRequests);
+          setAvailabilityRequestsOpenCount(
+            snap.data.stockAvailabilityRequests.filter((r) =>
+              ['new', 'waiting_restock', 'back_in_stock', 'reviewed'].includes(r.status)
+            ).length
+          );
+        }
+        if (Array.isArray(snap.data.adminNotifications)) {
+          setAdminNotifications(snap.data.adminNotifications);
+          setAdminNotificationsUnreadCount(snap.data.adminNotifications.filter((n) => !n.isRead).length);
+        }
+        const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+        const hasPendingOps = queue.some((q) => q.status !== 'synced');
+        const hasUnresolvedConflicts = conflicts.some((c) => c.status === 'needs_review');
+        setIsServerReachable(onlineNow);
+        setNetworkStatus(!onlineNow ? 'disconnected' : (hasPendingOps || hasUnresolvedConflicts) ? 'pending' : 'connected');
+        setIsUsingOfflineCache(!onlineNow);
+        setLastCacheTimestamp(snap.cachedAt);
+        setIsInitialLoaded(true);
+      } else {
+        // Brand new device/login with no cached snapshot: run one-time read-only baseline bootstrap
+        await loadRoleScopedData();
       }
     };
 
@@ -6799,6 +6892,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         collections: res.collections || [],
         collectionTree: res.collectionTree || [],
         collectionProducts: res.collectionProducts || [],
+        brands: res.brands || [],
+        sectionBrands: res.sectionBrands || [],
         offers: res.offers || [],
         banners: res.banners || [],
         updatedAt: res.updatedAt,
@@ -6946,6 +7041,172 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [publishedStorefront, publishedMarketing, currentUser?.role, data.customers]
   );
+
+  const refreshAvailabilityRequests = useCallback(async () => {
+    if (!isAuthenticated || !currentUser) {
+      return { success: false, error: tr('المستخدم غير مسجل', 'User is not logged in') };
+    }
+    try {
+      const res =
+        currentUser.role === 'customer'
+          ? await fetchAvailabilityRequestsApi()
+          : await fetchAdminAvailabilityRequestsApi();
+      setStockAvailabilityRequests(res.requests || []);
+      setAvailabilityProductSummaries(res.productSummaries || []);
+      setAvailabilityRequestsOpenCount(Number(res.openCount || 0));
+      return { success: true, requests: res.requests || [] };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message ? tr(err.message) : tr('تعذر تحميل طلبات توفير الأصناف', 'Could not load availability requests'),
+      };
+    }
+  }, [isAuthenticated, currentUser]);
+
+  const createAvailabilityRequest = useCallback(
+    async (payload: { productId: string; customerId?: string; requestedQty?: number; notes?: string }) => {
+      if (!isAuthenticated || !currentUser) {
+        return { success: false, error: tr('يرجى تسجيل الدخول أولاً', 'Please sign in first') };
+      }
+      const cleanProductId = String(payload.productId || '').trim();
+      if (!cleanProductId) {
+        return { success: false, error: tr('يرجى تحديد الصنف المطلوب', 'Product is required') };
+      }
+      const idempotencyKey = `avreq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      try {
+        const res = await createAvailabilityRequestApi({ ...payload, idempotencyKey });
+        if (res?.request) {
+          setStockAvailabilityRequests((prev) => {
+            const existsIdx = prev.findIndex((r) => r.id === res.request.id);
+            if (existsIdx >= 0) {
+              const next = [...prev];
+              next[existsIdx] = res.request;
+              return next;
+            }
+            return [res.request, ...prev];
+          });
+          setAvailabilityRequestsOpenCount((prev) => (res.deduplicated ? prev : prev + 1));
+        }
+        return {
+          success: true,
+          request: res.request,
+          deduplicated: Boolean(res.deduplicated),
+        };
+      } catch (err: any) {
+        if (isNetworkFailure(err) && currentUser) {
+          const prodObj = (data.products || []).find((pr) => pr.id === cleanProductId);
+          const custObj =
+            (payload.customerId && (data.customers || []).find((c) => c.id === payload.customerId)) ||
+            data.customers[0];
+          const localId = `LOC-AVR-${Date.now().toString(36).toUpperCase()}`;
+          await queueOfflineOp({
+            operationType: 'create_availability_request',
+            entityType: 'availability_request',
+            entityId: cleanProductId,
+            localId,
+            summaryAr: `طلب توفير الصنف: ${prodObj?.name || cleanProductId}`,
+            payload: {
+              productId: cleanProductId,
+              productName: prodObj?.name || '',
+              customerId: custObj?.id || payload.customerId || '',
+              customerName: custObj?.name || currentUser.fullName,
+              customerPhone: custObj?.phone || currentUser.phone || '',
+              requestedQty: Math.max(1, Number(payload.requestedQty || 1)),
+              notes: payload.notes || '',
+            },
+          });
+          const localReq: StockAvailabilityRequest = {
+            id: localId,
+            requestNumber: `LOC-${Date.now().toString(36).slice(-5).toUpperCase()}`,
+            customerId: custObj?.id || payload.customerId || '',
+            customerName: custObj?.name || currentUser.fullName,
+            customerPhone: custObj?.phone || currentUser.phone || '',
+            userId: currentUser.id,
+            productId: cleanProductId,
+            productCode: prodObj?.code || '',
+            productName: prodObj?.name || 'صنف',
+            productUnit: prodObj?.baseUnit || '',
+            requestedQty: Math.max(1, Number(payload.requestedQty || 1)),
+            notes: payload.notes || '',
+            stockAtRequest: 0,
+            minStockAtRequest: 0,
+            status: 'new',
+            statusHistory: [
+              { status: 'new', byUserId: currentUser.id, byName: currentUser.fullName, at: new Date().toISOString() },
+            ],
+            idempotencyKey,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          setStockAvailabilityRequests((prev) => [localReq, ...prev]);
+          setAvailabilityRequestsOpenCount((prev) => prev + 1);
+          return {
+            success: true,
+            request: localReq,
+            queuedOffline: true,
+          };
+        }
+        return {
+          success: false,
+          error: err?.message ? tr(err.message) : tr('تعذر إرسال طلب توفير الصنف', 'Could not submit availability request'),
+        };
+      }
+    },
+    [isAuthenticated, currentUser, data.products, data.customers, queueOfflineOp]
+  );
+
+  const updateAvailabilityRequestStatus = useCallback(
+    async (id: string, payload: { status: StockAvailabilityRequestStatus; notes?: string }) => {
+      try {
+        const res = await updateAvailabilityRequestStatusApi(id, payload);
+        if (res?.request) {
+          setStockAvailabilityRequests((prev) => prev.map((r) => (r.id === id ? res.request : r)));
+        }
+        await refreshAvailabilityRequests().catch(() => {});
+        return { success: true, request: res.request };
+      } catch (err: any) {
+        return {
+          success: false,
+          error: err?.message ? tr(err.message) : tr('تعذر تحديث حالة الطلب', 'Could not update request status'),
+        };
+      }
+    },
+    [refreshAvailabilityRequests]
+  );
+
+  const refreshAdminNotifications = useCallback(async () => {
+    if (!isAuthenticated || !currentUser || currentUser.role === 'customer' || currentUser.role === 'representative') {
+      return;
+    }
+    try {
+      const res = await fetchAdminNotificationsApi();
+      setAdminNotifications(res.notifications || []);
+      setAdminNotificationsUnreadCount(Number(res.unreadCount || 0));
+    } catch {
+      // ignore transient offline notification fetch errors
+    }
+  }, [isAuthenticated, currentUser]);
+
+  const markAdminNotificationRead = useCallback(async (id: string) => {
+    if (!id) return;
+    setAdminNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    setAdminNotificationsUnreadCount((prev) => Math.max(0, prev - 1));
+    try {
+      await markAdminNotificationReadApi(id);
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  const markAllAdminNotificationsRead = useCallback(async () => {
+    setAdminNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setAdminNotificationsUnreadCount(0);
+    try {
+      await markAllAdminNotificationsReadApi();
+    } catch {
+      // ignore transient error
+    }
+  }, []);
 
   const pendingSyncCount = syncQueue.filter((q) =>
     q.status === 'local' || q.status === 'pending' || q.status === 'syncing' || q.status === 'failed'
@@ -7239,6 +7500,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         publishedMarketing,
         marketingAdmin,
         customerFavorites,
+        stockAvailabilityRequests,
+        availabilityProductSummaries,
+        availabilityRequestsOpenCount,
+        adminNotifications,
+        adminNotificationsUnreadCount,
         refreshStorefrontAdmin,
         refreshMarketingAdmin,
         refreshPublishedMarketing,
@@ -7246,6 +7512,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         publishStorefront,
         toggleCustomerFavorite,
         resolveActiveOfferForProduct,
+        refreshAvailabilityRequests,
+        createAvailabilityRequest,
+        updateAvailabilityRequestStatus,
+        refreshAdminNotifications,
+        markAdminNotificationRead,
+        markAllAdminNotificationsRead,
       }}
     >
       {children}
