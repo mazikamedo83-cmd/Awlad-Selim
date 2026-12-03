@@ -22,13 +22,17 @@ import {
   saveFallbackEndpoints,
   saveStoredConnectionProfiles,
   setConfiguredApiBaseUrl,
+  setConfiguredApiBaseUrlAsync,
   testServerHealth,
   validateConnectionUrl,
 } from '../../../services/api';
 import {
   claimPairingInvitation,
   discoverServerCandidates,
+  getLanDiscoveryDiagnosticHint,
+  type ClaimPairingResult,
   type DiscoveredServerCandidate,
+  type PairingProgressStep,
 } from '../../../services/discovery';
 import { useAuth } from '../../../context/AuthContext';
 import { usePreferences } from '../../../context/PreferencesContext';
@@ -123,6 +127,8 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
   const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
   const [showQrScanner, setShowQrScanner] = useState(false);
   const [claimingQr, setClaimingQr] = useState(false);
+  const [pairingProgressText, setPairingProgressText] = useState<string | null>(null);
+  const [qrVerifiedResult, setQrVerifiedResult] = useState<ClaimPairingResult | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{
     ok?: boolean;
@@ -143,6 +149,8 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
       setFormError(null);
       setTestResult({});
       setDiscoveryNotice(null);
+      setPairingProgressText(null);
+      setQrVerifiedResult(null);
     }
   }, [isOpen, nativeApp]);
 
@@ -160,6 +168,23 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isOpen, showQrScanner, onClose]);
 
+  const progressLabel = (step: PairingProgressStep): string => {
+    switch (step) {
+      case 'validating_qr':
+        return t('1/4 فحص صيغة رمز QR وتوقيع السيرفر...', '1/4 Validating QR payload and server signature...');
+      case 'probing_server':
+        return t('2/4 فحص اتصال السيرفر و /api/health و /api/auth/status...', '2/4 Checking server connectivity, /api/health & /api/auth/status...');
+      case 'rediscovering_lan':
+        return t('3/4 البحث التلقائي في الشبكة المحلية عن السيرفر المطابق...', '3/4 Running automatic LAN discovery for matching server...');
+      case 'claiming_pairing':
+        return t('4/4 تسجيل الجهاز وتأكيد الربط التلقائي...', '4/4 Registering device and confirming automatic pairing...');
+      case 'verified':
+        return t('تم الاتصال والتحقق من السيرفر بنجاح!', 'Server connected and verified successfully!');
+      default:
+        return t('جاري الربط...', 'Pairing...');
+    }
+  };
+
   const handleAutoDiscover = async () => {
     setFormError(null);
     setDiscoveryNotice(null);
@@ -168,7 +193,8 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
       const results = await discoverServerCandidates();
       setDiscoveredServers(results);
       if (results.length === 0) {
-        setDiscoveryNotice(t('لم يتم العثور على سيرفر يعمل على الشبكة الحالية تلقائياً. تأكد من الاتصال بنفس Wi-Fi أو استخدم رابط QR.', 'No running server was auto-discovered on the current network. Make sure you are on the same Wi-Fi or use a QR link.'));
+        const hint = await getLanDiscoveryDiagnosticHint();
+        setDiscoveryNotice(hint);
       } else {
         setDiscoveryNotice(t(`تم اكتشاف (${results.length}) عنوان سيرفر متاح. اضغط على أي عنوان لتطبيقه فوراً.`, `Discovered ${formatLocaleNumber(results.length)} available server(s). Tap any address to apply immediately.`));
       }
@@ -189,7 +215,7 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
     const mode = detectModeFromUrl(candidate.url, candidate.profiles || profiles);
     setSelectedMode(mode);
     setUseSameOrigin(false);
-    setConfiguredApiBaseUrl(candidate.url);
+    await setConfiguredApiBaseUrlAsync(candidate.url);
     onClose();
     await onSaved();
   };
@@ -197,20 +223,32 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
   const handleQrDetected = async (rawText: string) => {
     setShowQrScanner(false);
     setFormError(null);
+    setQrVerifiedResult(null);
     setClaimingQr(true);
-    const res = await claimPairingInvitation(rawText, { clearExistingAuth: true });
+    setPairingProgressText(progressLabel('validating_qr'));
+    const res = await claimPairingInvitation(rawText, {
+      clearExistingAuth: true,
+      onProgress: (step) => setPairingProgressText(progressLabel(step)),
+    });
     setClaimingQr(false);
+    setPairingProgressText(null);
     if (!res.ok) {
       setFormError(res.error ? t(res.error) : t('تعذر ربط الجهاز عبر الرمز المدخل', 'Unable to pair device using the entered code'));
       return;
     }
+
+    const updatedProfiles = getStoredConnectionProfiles();
+    setProfiles(updatedProfiles);
+    if (res.connectionMode) setSelectedMode(res.connectionMode);
+    setUseSameOrigin(false);
+    setQrVerifiedResult(res);
+
     setPairingBanner({
       type: res.requiresAdminApproval ? 'warning' : 'success',
       message: res.requiresAdminApproval
-        ? t(`تم إعداد السيرفر (${res.companyName || ''}). هذا الجهاز بانتظار موافقة مدير النظام، وبعدها يمكنك تسجيل الدخول بحسابك.`, `Server (${res.companyName || ''}) configured. This device is awaiting admin approval before you can sign in.`)
-        : t(`تم ربط الجهاز بسيرفر (${res.companyName || ''}) بنجاح (${res.endpointUrl}). أدخل اسم المستخدم وكلمة المرور للدخول.`, `Device paired with (${res.companyName || ''}) (${res.endpointUrl}). Enter your username and password to sign in.`),
+        ? t(`تم الاتصال والتحقق من السيرفر (${res.companyName || ''}) (${res.endpointUrl}). هذا الجهاز بانتظار موافقة مدير النظام، وبعدها يمكنك تسجيل الدخول بحسابك.`, `Server (${res.companyName || ''}) verified & connected (${res.endpointUrl}). This device is awaiting admin approval before sign-in.`)
+        : t(`تم الاتصال بالسيرفر والتحقق من /api/health بنجاح (${res.companyName || ''} — ${res.endpointUrl}). أدخل اسم المستخدم وكلمة المرور للدخول.`, `Connected & verified /api/health (${res.companyName || ''} — ${res.endpointUrl}). Enter your username and password to sign in.`),
     });
-    onClose();
     await onSaved();
   };
 
@@ -374,6 +412,50 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
             <span>{discovering ? t('جاري البحث في الشبكة...', 'Scanning network...') : t('اكتشاف السيرفر تلقائياً', 'Auto-Discover Server')}</span>
           </button>
         </div>
+
+        {pairingProgressText && (
+          <div className="p-2.5 rounded-lg bg-[#EEF3FA] border border-[#DCE6F5] text-[#011E58] text-xs font-bold flex items-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#003589]" />
+            <span>{pairingProgressText}</span>
+          </div>
+        )}
+
+        {qrVerifiedResult?.ok && (
+          <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-950 space-y-2">
+            <div className="flex items-start gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="text-xs font-black text-emerald-900">
+                  {t('تم الاتصال والتحقق من السيرفر تلقائياً بنجاح', 'Server Connected & Verified Automatically')}
+                </div>
+                <div className="text-[11px] font-bold text-emerald-800">
+                  {qrVerifiedResult.companyName || 'AWLAD SELIM Server'}
+                  {qrVerifiedResult.latencyMs ? ` • ${qrVerifiedResult.latencyMs}ms` : ''}
+                </div>
+                {qrVerifiedResult.endpointUrl && (
+                  <div className="text-[11px] font-mono text-emerald-900 break-all" dir="ltr">
+                    {qrVerifiedResult.endpointUrl}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2 pt-0.5 text-[10px] font-bold text-emerald-800">
+                  <span>✓ /api/health</span>
+                  <span>✓ /api/auth/status</span>
+                  {qrVerifiedResult.switchedViaRediscovery && (
+                    <span>✓ {t('تحديث عنوان الشبكة تلقائياً', 'LAN IP Auto-Updated')}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full h-8 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{t('تم — المتابعة إلى شاشة الدخول', 'Done — Continue to Sign In')}</span>
+            </button>
+          </div>
+        )}
 
         {discoveryNotice && (
           <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">

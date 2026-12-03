@@ -79,7 +79,9 @@
     },
     "@electron/universal": {
       "minimatch": "^11.0.9"
-    }
+    },
+    "cross-spawn": "^7.1.0",
+    "tar": "^8.0.2"
   },
   "trustedDependencies": [
     "electron",

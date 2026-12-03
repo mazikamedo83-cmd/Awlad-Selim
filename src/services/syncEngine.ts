@@ -1517,14 +1517,31 @@ export async function sendDispatchBatchToServer(params: {
     filtered.unshift(serverBatch);
     await localDb.saveDispatchBatches(userId, filtered);
 
+    const opResultsList = Array.isArray(res.opResults) ? res.opResults : [];
+    const batchFailedCount = opResultsList.filter((r) => r.status === 'failed').length;
+    const batchConflictCount = opResultsList.filter((r) => r.status === 'needs_review').length;
+    const batchSyncedCount = Math.max(0, orderedOps.length - batchFailedCount - batchConflictCount);
+    const batchAllClean = batchFailedCount === 0 && batchConflictCount === 0;
+
     await recordSyncRefreshSummary('last_send_summary', userId, {
       at: new Date().toISOString(),
-      count: orderedOps.length,
-      failedCount: 0,
-      conflictCount: (res.opResults || []).filter((r) => r.status === 'needs_review').length,
-      ok: true,
+      count: batchSyncedCount,
+      failedCount: batchFailedCount,
+      conflictCount: batchConflictCount,
+      ok: batchAllClean,
+      error: !batchAllClean
+        ? tr(
+            'بعض العمليات داخل الدفعة تحتاج مراجعة أو إعادة محاولة',
+            'Some operations inside the batch require review or retry'
+          )
+        : undefined,
     });
-    onProgress?.({ percent: 100, stage: tr('اكتمل الإرسال بنجاح', 'Sent successfully') });
+    onProgress?.({
+      percent: 100,
+      stage: batchAllClean
+        ? tr('اكتمل الإرسال بنجاح', 'Sent successfully')
+        : tr('تم إرسال الدفعة مع وجود عمليات تحتاج مراجعة', 'Batch sent with items needing review'),
+    });
 
     return { ok: true, batch: serverBatch };
   } catch (err: any) {

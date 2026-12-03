@@ -8,21 +8,19 @@ import {
   ArrowUpCircle,
   TrendingUp,
   Tag,
+  LayoutDashboard,
+  ShoppingBag,
+  Truck,
+  Boxes,
+  Landmark,
+  FileSpreadsheet,
+  Users,
+  UserCheck,
+  BarChart3,
+  ShieldCheck,
+  Settings,
   X,
 } from 'lucide-react';
-import {
-  DashboardHomeIcon,
-  SalesInvoiceIcon,
-  SuppliersTruckIcon,
-  WarehouseBoxesIcon,
-  SafeVaultIcon,
-  ChequesIcon,
-  RepsFleetIcon,
-  EmployeesHrIcon,
-  ReportsChartIcon,
-  UsersShieldIcon,
-  SettingsTwinGearsIcon,
-} from '../common/AppIcons';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { usePreferences } from '../../context/PreferencesContext';
@@ -100,8 +98,6 @@ interface NavSection {
   id: string;
   title: string;
   icon: React.ElementType;
-  headerGradient: string;
-  iconAccent: string;
   permission?: string | string[];
   items: Array<{
     key: NavItemKey;
@@ -137,9 +133,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         id: 'sales',
         title: t('المبيعات والعملاء', 'Sales & Customers'),
-        icon: SalesInvoiceIcon,
-        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
-        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
+        icon: ShoppingBag,
         permission: 'canManageSales',
         items: [
           {
@@ -158,9 +152,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         id: 'purchases',
         title: t('المشتريات والموردون', 'Purchases & Suppliers'),
-        icon: SuppliersTruckIcon,
-        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
-        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
+        icon: Truck,
         permission: ['canManagePurchases', 'canCreatePurchase'],
         items: [
           { key: 'purchase-invoices', label: t('فواتير المشتريات', 'Purchase Invoices') },
@@ -172,9 +164,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         id: 'inventory',
         title: t('المخازن والمنتجات', 'Inventory & Products'),
-        icon: WarehouseBoxesIcon,
-        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
-        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
+        icon: Boxes,
         permission: 'canManageInventory',
         items: [
           { key: 'products', label: t('المنتجات والأسعار', 'Products & Pricing') },
@@ -204,9 +194,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         id: 'finance',
         title: t('الحسابات والخزائن', 'Finance & Cashboxes'),
-        icon: SafeVaultIcon,
-        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
-        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
+        icon: Landmark,
         permission: ['canManageCashboxes', 'canManageAccounts'],
         items: [
           {
@@ -232,9 +220,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         id: 'cheques-inst',
         title: t('الشيكات والأقساط', 'Cheques & Installments'),
-        icon: ChequesIcon,
-        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
-        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
+        icon: FileSpreadsheet,
         permission: 'canManageAccounts',
         items: [
           { key: 'cheques', label: t('الشيكات (واردة / صادرة)', 'Cheques (Incoming / Outgoing)') },
@@ -244,9 +230,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         id: 'representatives',
         title: t('المندوبون والتحويلات', 'Representatives & Transfers'),
-        icon: RepsFleetIcon,
-        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
-        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
+        icon: UserCheck,
         permission: ['canManageReps', 'canManageTransfers'],
         items: [
           {
@@ -262,9 +246,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         id: 'employees',
         title: t('الموظفون', 'Employees'),
-        icon: EmployeesHrIcon,
-        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
-        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
+        icon: Users,
         permission: 'canManageEmployees',
         items: [
           { key: 'employees', label: t('شؤون الموظفين', 'HR & Payroll') },
@@ -273,9 +255,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         id: 'reports',
         title: t('التقارير المحاسبية', 'Accounting Reports'),
-        icon: ReportsChartIcon,
-        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
-        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
+        icon: BarChart3,
         permission: 'canViewReports',
         items: [
           { key: 'reports', label: t('جميع التقارير والأرباح', 'All Reports & Profit') },
@@ -289,9 +269,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         id: 'management',
         title: t('المستخدمون والصلاحيات', 'Users & Permissions'),
-        icon: UsersShieldIcon,
-        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
-        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
+        icon: ShieldCheck,
         permission: 'canManageUsers',
         items: [
           { key: 'users', label: t('إدارة المستخدمين', 'Users Management') },
@@ -302,8 +280,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         id: 'marketing',
         title: t('العروض والتسويق', 'Offers & Marketing'),
         icon: Tag,
-        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
-        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
         permission: 'canManageMarketing',
         items: [
           {
@@ -316,9 +292,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         id: 'settings',
         title: t('الإعدادات والنسخ الاحتياطي', 'Settings & Backup'),
-        icon: SettingsTwinGearsIcon,
-        headerGradient: 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-[var(--awlad-blue-tint-100)] dark:border-[#21375C]',
-        iconAccent: 'bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]',
+        icon: Settings,
         permission: 'canManageSettings',
         items: [
           { key: 'system-settings', label: t('إعدادات النظام والحساب', 'System & Account Settings'), allowAllStaff: true },
@@ -408,20 +382,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Backdrop Overlay for Mobile Sliding Drawer ONLY */}
       {mobileDrawer && isOpen && (
         <div
-          className="fixed inset-0 z-40 bg-slate-950/40 dark:bg-[#040B17]/70 backdrop-blur-[2px] transition-opacity no-print"
+          className="fixed inset-0 z-40 bg-slate-950/50 dark:bg-[#040B17]/75 backdrop-blur-[2px] transition-opacity no-print"
           onClick={onClose}
           aria-hidden="true"
         />
       )}
 
-      {/* Vertical Sidebar: Docked push sibling on Desktop/Tablet (>=768px), Responsive sliding drawer on Mobile */}
+      {/* Compact Dark Navy Vertical Sidebar */}
       <aside
         id="system-sections-drawer"
         aria-label={t('قائمة الأقسام الجانبية', 'Sidebar Sections Menu')}
         aria-hidden={!isOpen}
         className={`${
           mobileDrawer
-            ? `fixed top-0 bottom-0 ${isLtr ? 'left-0 border-r' : 'right-0 border-l'} z-50 w-[82vw] max-w-[280px] shadow-2xl transition-transform duration-200 ease-out ${
+            ? `fixed top-0 bottom-0 ${isLtr ? 'left-0 border-r' : 'right-0 border-l'} z-50 w-[78vw] max-w-[260px] shadow-2xl transition-transform duration-200 ease-out ${
                 isOpen
                   ? 'translate-x-0 pointer-events-auto'
                   : isLtr
@@ -429,52 +403,72 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   : 'translate-x-full pointer-events-none'
               }`
             : `relative shrink-0 h-full ${isLtr ? 'border-r' : 'border-l'} ${
-                isCollapsed ? 'w-12' : 'w-[162px] sm:w-56'
-              } shadow-xs`
-        } bg-white dark:bg-[#0E1C36] text-slate-800 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C] flex flex-col pt-safe pb-safe no-print`}
+                isCollapsed ? 'w-12' : 'w-[186px] sm:w-[214px]'
+              }`
+        } bg-[#011E58] dark:bg-[#081326] text-white border-[#0A2D6E] dark:border-[#1E355E] flex flex-col pt-safe pb-safe select-none no-print`}
       >
-        {/* Sidebar Header Strip (Logo Navy/Royal Gradient) */}
-        <div className="h-10 flex items-center justify-between px-1.5 sm:px-2 awlad-brand-gradient text-white border-b border-[var(--awlad-royal-500)]/40 dark:border-[#2A4D86] shrink-0">
-          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+        {/* Top Brand Identity Header */}
+        <div className="h-11 flex items-center justify-between px-2.5 bg-[#001A49] dark:bg-[#060E1D] border-b border-white/10 shrink-0">
+          <div className={`flex items-center gap-2 min-w-0 ${isCollapsed ? 'lg:hidden' : ''}`}>
             <img
               src="/awlad-selim-logo.png"
               alt={t('أولاد سليم', 'Awlad Selim')}
-              className="h-6 w-6 object-contain bg-white no-dark-surface rounded-md p-0.5 shrink-0"
+              className="h-7 w-7 object-contain bg-white no-dark-surface rounded-md p-0.5 shrink-0"
             />
-            <div className="text-start min-w-0">
-              <span className="block font-black text-[11px] sm:text-xs text-white tracking-wide truncate">
-                {t('أقسام النظام', 'System Sections')}
+            <div className="text-start min-w-0 leading-tight">
+              <span className="block font-black text-xs text-white tracking-wide truncate">
+                {t('أولاد سليم', 'AWLAD SELIM')}
+              </span>
+              <span className="block text-[10px] font-semibold text-blue-200/80 truncate">
+                {t('للمحاسبة والأعمال', 'Accounting ERP')}
               </span>
             </div>
           </div>
 
-          <button
-            type="button"
-            data-testid="sidebar-close-btn"
-            onClick={onClose}
-            className="h-7 px-2 flex items-center justify-center gap-1 rounded-md bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
-            aria-label={t('إغلاق قائمة الأقسام', 'Close Sections Menu')}
-            title={t('إغلاق القائمة الجانبية', 'Close Sidebar')}
-          >
-            <X className="w-3.5 h-3.5 shrink-0" />
-            <span>{t('إغلاق', 'Close')}</span>
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {!mobileDrawer && onToggleCollapse && (
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                className="hidden lg:flex h-7 w-7 items-center justify-center rounded-md text-blue-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label={isCollapsed ? t('توسيع القائمة', 'Expand Sidebar') : t('طي القائمة', 'Collapse Sidebar')}
+                title={isCollapsed ? t('توسيع القائمة', 'Expand Sidebar') : t('طي القائمة', 'Collapse Sidebar')}
+              >
+                {isLtr ? (
+                  isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />
+                ) : (
+                  isCollapsed ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="sidebar-close-btn"
+              onClick={onClose}
+              className={`h-7 ${isCollapsed ? 'w-7 px-0' : 'px-2'} flex items-center justify-center gap-1 rounded-md bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0`}
+              aria-label={t('إغلاق قائمة الأقسام', 'Close Sections Menu')}
+              title={t('إغلاق القائمة الجانبية', 'Close Sidebar')}
+            >
+              <X className="w-3.5 h-3.5 shrink-0" />
+              {!isCollapsed && <span>{t('إغلاق', 'Close')}</span>}
+            </button>
+          </div>
         </div>
 
         {/* Collapsed Slim Rail Mode (Desktop lg+) */}
         {isCollapsed && (
-          <div className="hidden lg:flex flex-col items-center flex-1 overflow-y-auto py-1.5 gap-1 no-scrollbar">
+          <div className="hidden lg:flex flex-col items-center flex-1 overflow-y-auto py-2 gap-1 no-scrollbar">
             <button
               type="button"
               onClick={() => handleItemClick('dashboard')}
-              title={t('لوحة التحكم الرئيسية', 'Main Dashboard')}
-              className={`w-9 h-9 rounded-md flex items-center justify-center border transition-colors cursor-pointer ${
+              title={t('الصفحة الرئيسية', 'Home Dashboard')}
+              className={`w-9 h-9 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                 currentPage === 'dashboard'
-                  ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40'
-                  : 'bg-white dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C] hover:bg-[var(--awlad-blue-tint-50)] dark:hover:bg-[#1A3461]'
+                  ? 'bg-[#1659C8] text-white'
+                  : 'text-blue-200 hover:text-white hover:bg-white/10'
               }`}
             >
-              <DashboardHomeIcon className="w-4 h-4" />
+              <LayoutDashboard className="w-4 h-4" />
             </button>
             {filteredSections.map((section) => {
               const SectionIcon = section.icon;
@@ -488,10 +482,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     const firstItem = section.items[0];
                     if (firstItem) handleItemClick(firstItem.key);
                   }}
-                  className={`w-9 h-9 rounded-md flex items-center justify-center border transition-colors cursor-pointer ${
+                  className={`w-9 h-9 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                     hasActiveChild
-                      ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40'
-                      : 'bg-white dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C] hover:bg-[var(--awlad-blue-tint-50)] dark:hover:bg-[#1A3461]'
+                      ? 'bg-[#1659C8] text-white'
+                      : 'text-blue-200 hover:text-white hover:bg-white/10'
                   }`}
                 >
                   <SectionIcon className="w-4 h-4" />
@@ -501,46 +495,116 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {/* Expanded Sections Container */}
-        <div className={`flex-1 overflow-y-auto overscroll-contain p-1 space-y-1 ${isCollapsed ? 'lg:hidden' : ''}`}>
-          {/* Quick Link: Dashboard */}
+        {/* Clean Single-Line Dark Navy Sections List */}
+        <nav
+          className={`flex-1 overflow-y-auto overscroll-contain px-1.5 py-2 space-y-0.5 ${isCollapsed ? 'lg:hidden' : ''}`}
+          aria-label={t('روابط الأقسام', 'Sections Navigation')}
+        >
+          {/* Main Dashboard Link */}
           <button
             type="button"
             onClick={() => handleItemClick('dashboard')}
-            className={`w-full min-h-[30px] flex items-center justify-between px-2 py-1 rounded-md font-bold text-xs border transition-all cursor-pointer ${
+            className={`w-full h-8 flex items-center justify-between px-2.5 rounded-md text-xs transition-colors cursor-pointer ${
               currentPage === 'dashboard'
-                ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40 font-black'
-                : 'bg-white dark:bg-[#132544] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C] hover:bg-[var(--awlad-blue-tint-50)] dark:hover:bg-[#1A3461]'
+                ? 'bg-[#1659C8] text-white font-black'
+                : 'text-blue-100 hover:bg-white/10 hover:text-white font-bold'
             }`}
           >
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="w-5 h-5 rounded bg-white dark:bg-[#172E56] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E] flex items-center justify-center shrink-0">
-                <DashboardHomeIcon className="w-3.5 h-3.5" />
-              </span>
-              <span className="truncate">{t('لوحة التحكم الرئيسية', 'Main Dashboard')}</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <LayoutDashboard className="w-4 h-4 shrink-0" />
+              <span className="truncate">{t('الصفحة الرئيسية', 'Home')}</span>
             </div>
             {isLtr ? (
-              <ChevronRight
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  currentPage === 'dashboard' ? 'text-blue-100' : 'text-slate-400 dark:text-[#849BBF]'
-                }`}
-              />
+              <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
             ) : (
-              <ChevronLeft
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  currentPage === 'dashboard' ? 'text-blue-100' : 'text-slate-400 dark:text-[#849BBF]'
-                }`}
-              />
+              <ChevronLeft className="w-3.5 h-3.5 shrink-0 opacity-70" />
             )}
           </button>
 
-          {/* Quick Cash Operations (Direct Execution, Permission-Gated — non-duplicated actions only) */}
+          {/* Subtle Divider */}
+          <div className="my-1.5 border-t border-white/10" />
+
+          {/* Clean Flat Sections List */}
+          <div className="divide-y divide-white/8">
+            {filteredSections.map((section) => {
+              const SectionIcon = section.icon;
+              const isExpanded = openSectionId === section.id;
+              const hasActiveChild = section.items.some((item) => item.key === currentPage);
+
+              return (
+                <div key={section.id} className="py-0.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(section.id)}
+                    aria-expanded={isExpanded}
+                    className={`w-full h-8 flex items-center justify-between px-2.5 rounded-md text-xs transition-colors cursor-pointer ${
+                      hasActiveChild
+                        ? 'bg-[#003589] dark:bg-[#1659C8]/90 text-white font-black'
+                        : isExpanded
+                        ? 'bg-white/12 text-white font-bold'
+                        : 'text-blue-100/90 hover:bg-white/10 hover:text-white font-bold'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <SectionIcon
+                        className={`w-4 h-4 shrink-0 ${
+                          hasActiveChild || isExpanded ? 'text-white' : 'text-blue-200/80'
+                        }`}
+                      />
+                      <span className="truncate">{section.title}</span>
+                    </div>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 shrink-0 opacity-75 transition-transform duration-150 ${
+                        isExpanded ? 'rotate-180 text-white' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {isExpanded && (
+                    <div className="mt-0.5 mb-1 ms-3 ps-2 border-s border-white/15 space-y-0.5">
+                      {section.items.map((item) => {
+                        const isActive = currentPage === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => handleItemClick(item.key)}
+                            className={`w-full min-h-[28px] flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11.5px] transition-colors cursor-pointer text-start ${
+                              isActive
+                                ? 'bg-[#1659C8] text-white font-black'
+                                : 'text-blue-100/80 hover:bg-white/10 hover:text-white font-medium'
+                            }`}
+                          >
+                            <span className="truncate">{item.label}</span>
+
+                            {item.badge && (
+                              <span
+                                className={`text-[10px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                                  isActive
+                                    ? 'bg-white/25 text-white'
+                                    : 'bg-[#003589] text-blue-100 border border-white/15'
+                                }`}
+                              >
+                                {item.badge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Compact Quick Cash Operations (non-duplicated actions only) */}
           {checkPerm('canManageCashboxes') && onOpenCashOp && (
-            <div className="rounded-lg bg-[var(--awlad-blue-tint-50)]/70 dark:bg-[#132544] border border-[var(--awlad-blue-tint-100)] dark:border-[#21375C] p-1 space-y-1">
-              <p className="text-[11px] font-black text-[var(--awlad-navy-900)] dark:text-[#F3F7FC] flex items-center gap-1">
-                <Wallet className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#60A5FA]" />
-                <span>{t('العمليات النقدية السريعة', 'Quick Cash Operations')}</span>
-              </p>
+            <div className="pt-2 mt-1 border-t border-white/10 px-1 space-y-1">
+              <div className="flex items-center gap-1.5 px-1 text-[10.5px] font-bold text-blue-200/80">
+                <Wallet className="w-3 h-3 shrink-0" />
+                <span>{t('العمليات النقدية', 'Cash Operations')}</span>
+              </div>
               <div className="grid grid-cols-2 gap-1 text-[11px] font-bold">
                 <button
                   type="button"
@@ -548,10 +612,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onOpenCashOp('cash_deposit');
                     if (mobileDrawer) onClose();
                   }}
-                  className="h-6.5 flex items-center justify-center gap-1 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] hover:bg-[var(--awlad-blue-tint-50)] dark:hover:bg-[#1A3461] transition-colors cursor-pointer"
+                  className="h-7 flex items-center justify-center gap-1 rounded bg-white/10 hover:bg-white/18 text-white transition-colors cursor-pointer"
                 >
-                  <ArrowDownCircle className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                  <span>{t('إيداع نقدي', 'Cash Deposit')}</span>
+                  <ArrowDownCircle className="w-3 h-3 text-emerald-300 shrink-0" />
+                  <span className="truncate">{t('إيداع نقدي', 'Deposit')}</span>
                 </button>
                 <button
                   type="button"
@@ -559,10 +623,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onOpenCashOp('cash_withdrawal');
                     if (mobileDrawer) onClose();
                   }}
-                  className="h-6.5 flex items-center justify-center gap-1 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] hover:bg-[var(--awlad-blue-tint-50)] dark:hover:bg-[#1A3461] transition-colors cursor-pointer"
+                  className="h-7 flex items-center justify-center gap-1 rounded bg-white/10 hover:bg-white/18 text-white transition-colors cursor-pointer"
                 >
-                  <ArrowUpCircle className="w-3 h-3 text-red-700 dark:text-red-400 shrink-0" />
-                  <span>{t('سحب نقدي', 'Cash Withdrawal')}</span>
+                  <ArrowUpCircle className="w-3 h-3 text-rose-300 shrink-0" />
+                  <span className="truncate">{t('سحب نقدي', 'Withdraw')}</span>
                 </button>
                 <button
                   type="button"
@@ -570,95 +634,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onOpenCashOp('profit_deposit');
                     if (mobileDrawer) onClose();
                   }}
-                  className="col-span-2 h-6.5 flex items-center justify-center gap-1 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] hover:bg-[var(--awlad-blue-tint-50)] dark:hover:bg-[#1A3461] transition-colors cursor-pointer"
+                  className="col-span-2 h-7 flex items-center justify-center gap-1 rounded bg-white/10 hover:bg-white/18 text-white transition-colors cursor-pointer"
                 >
-                  <TrendingUp className="w-3 h-3 text-[var(--awlad-royal-700)] dark:text-[#60A5FA] shrink-0" />
-                  <span>{t('إيداع ربحي', 'Profit Deposit')}</span>
+                  <TrendingUp className="w-3 h-3 text-blue-200 shrink-0" />
+                  <span className="truncate">{t('إيداع ربحي', 'Profit Deposit')}</span>
                 </button>
               </div>
             </div>
           )}
+        </nav>
 
-          {/* Expandable / Collapsible Sections List */}
-          {filteredSections.map((section) => {
-            const SectionIcon = section.icon;
-            const isExpanded = openSectionId === section.id;
-            const hasActiveChild = section.items.some((item) => item.key === currentPage);
-
-            return (
-              <div
-                key={section.id}
-                className={`rounded-lg border overflow-hidden bg-white dark:bg-[#0E1C36] transition-colors ${
-                  hasActiveChild ? 'border-[var(--awlad-royal-700)] dark:border-[#3B82F6]' : 'border-slate-200 dark:border-[#21375C]'
-                }`}
-              >
-                {/* Accordion Header */}
-                <button
-                  type="button"
-                  onClick={() => toggleSection(section.id)}
-                  aria-expanded={isExpanded}
-                  className={`w-full min-h-[28px] flex items-center justify-between px-2 py-0.5 text-xs font-black transition-colors cursor-pointer ${
-                    section.headerGradient
-                  } ${isExpanded ? 'border-b border-slate-200 dark:border-[#21375C]' : ''}`}
-                >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className={`w-5 h-5 rounded flex items-center justify-center shrink-0 p-0.5 ${section.iconAccent}`}
-                    >
-                      <SectionIcon className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="truncate">{section.title}</span>
-                  </div>
-
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-[#849BBF] transition-transform duration-150 ${
-                      isExpanded ? 'rotate-180 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]' : ''
-                    }`}
-                  />
-                </button>
-
-                {/* Collapsible Submenu Items */}
-                {isExpanded && (
-                  <div className="p-1 space-y-0.5 bg-white dark:bg-[#0E1C36]">
-                    {section.items.map((item) => {
-                      const isActive = currentPage === item.key;
-                      return (
-                        <button
-                          key={item.key}
-                          type="button"
-                          onClick={() => handleItemClick(item.key)}
-                          className={`w-full min-h-[28px] flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11.5px] transition-colors cursor-pointer ${
-                            isActive
-                              ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white font-black'
-                              : 'text-slate-700 dark:text-[#C9D7EC] hover:bg-[var(--awlad-blue-tint-50)] dark:hover:bg-[#1A3461] hover:text-[var(--awlad-navy-900)] dark:hover:text-[#F3F7FC] font-semibold'
-                          }`}
-                        >
-                          <span className="truncate">{item.label}</span>
-
-                          {item.badge && (
-                            <span
-                              className={`text-[10px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
-                                isActive
-                                  ? 'bg-white/20 text-white'
-                                  : 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#16366B] text-[var(--awlad-navy-900)] dark:text-[#85B8FF] border border-[var(--awlad-blue-tint-100)] dark:border-[#2A436E]'
-                              }`}
-                            >
-                              {item.badge}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Clean Drawer Footer */}
-        <div className={`p-1.5 border-t border-slate-200 dark:border-[#21375C] bg-slate-50 dark:bg-[#0A162B] text-center shrink-0 ${isCollapsed ? 'lg:hidden' : ''}`}>
-          <div className="text-[10px] text-[var(--awlad-brand-silver)] dark:text-[#849BBF] font-semibold">
+        {/* Clean Dark Navy Footer */}
+        <div
+          className={`px-2 py-1.5 border-t border-white/10 bg-[#001746] dark:bg-[#060E1D] text-center shrink-0 ${
+            isCollapsed ? 'lg:hidden' : ''
+          }`}
+        >
+          <div className="text-[10px] text-blue-200/75 font-semibold">
             <span>{t('أولاد سليم للمحاسبة • v3.0.0', 'AWLAD SELIM Accounting • v3.0.0')}</span>
           </div>
         </div>

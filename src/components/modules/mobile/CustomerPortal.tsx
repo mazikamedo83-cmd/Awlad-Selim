@@ -41,7 +41,13 @@ import {
   MarketingOffer,
   Product,
 } from '../../../types';
-import { getCurrentLocationSafe, isNativeCapacitor } from '../../../services/native';
+import {
+  getCurrentLocationSafe,
+  GpsCaptureResult,
+  isNativeCapacitor,
+  openAppLocationSettings,
+  openDeviceLocationSettings,
+} from '../../../services/native';
 import { isZeroZeroLocation } from '../../../utils/storefront';
 import { exportHtmlToPdf } from '../../common/PdfExporter';
 import { exportToExcel } from '../../common/ExcelExporter';
@@ -173,6 +179,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [checkoutLng, setCheckoutLng] = useState<number | undefined>(undefined);
   const [orderNotes, setOrderNotes] = useState('');
   const [isLocating, setIsLocating] = useState(false);
+  const [checkoutGpsResult, setCheckoutGpsResult] = useState<GpsCaptureResult | null>(null);
   const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
@@ -605,16 +612,23 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const handleCaptureLocation = async () => {
     setIsLocating(true);
+    setCheckoutGpsResult(null);
     setFeedback(null);
     const res = await getCurrentLocationSafe();
+    setCheckoutGpsResult(res);
     setIsLocating(false);
     if (res.ok && res.coords) {
       setCheckoutGeo(res.coords);
-      if (res.latitude && res.longitude) {
+      if (res.latitude !== undefined && res.longitude !== undefined) {
         setCheckoutLat(res.latitude);
         setCheckoutLng(res.longitude);
       }
-      setFeedback({ type: 'success', text: t('تم تحديد الموقع الجغرافي (GPS) بنجاح', 'GPS location captured successfully') });
+      setFeedback({
+        type: res.approximateOnly ? 'warning' : 'success',
+        text: res.approximateOnly
+          ? t('تم تحديد موقع تقريبي — يمكنك مراجعة العلامة من زر "الخريطة".', 'Approximate GPS location captured — you can fine-tune on Map.')
+          : t('تم تحديد الموقع الجغرافي (GPS) بنجاح', 'GPS location captured successfully'),
+      });
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر تحديد الموقع الجغرافي', 'Failed to capture GPS location') });
     }
@@ -1779,6 +1793,38 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   <span>{isLocating ? t('تحديد...', 'Locating...') : 'GPS'}</span>
                 </button>
                 </div>
+                {checkoutGpsResult && !checkoutGpsResult.ok && (
+                  <div className="mt-1.5 p-2 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 space-y-1">
+                    <p className="text-[11px] font-bold text-amber-900 dark:text-amber-200">{checkoutGpsResult.error}</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {checkoutGpsResult.canOpenLocationSettings && (
+                        <button
+                          type="button"
+                          onClick={() => { void openDeviceLocationSettings(); }}
+                          className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          {t('فتح إعدادات GPS', 'Location Settings')}
+                        </button>
+                      )}
+                      {checkoutGpsResult.canOpenAppSettings && (
+                        <button
+                          type="button"
+                          onClick={() => { void openAppLocationSettings(); }}
+                          className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          {t('إعدادات التطبيق', 'App Settings')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsLocationPickerOpen(true)}
+                        className="h-6 px-2 rounded bg-white dark:bg-[#132544] border border-amber-300 dark:border-[#2A436E] text-slate-800 dark:text-[#DCE6F5] text-[10px] font-bold cursor-pointer"
+                      >
+                        {t('التحديد على الخريطة', 'Pick on Map')}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {allowPriceView && cartEstimatedTotal > 0 && (

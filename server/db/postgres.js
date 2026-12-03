@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { normalizePhoneDigits } from '../utils/errors.js';
+import { autoBackupBeforeMigration } from './pgBackup.js';
 
 const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -117,6 +118,16 @@ export function setInjectedPool(customPool) {
 
 export function isUsingInjectedPool() {
   return Boolean(injectedPool);
+}
+
+export function resolveDefaultPgBackupsDir() {
+  if (process.env.AWLAD_PG_BACKUPS_DIR) {
+    return path.resolve(process.env.AWLAD_PG_BACKUPS_DIR);
+  }
+  if (process.env.AWLAD_DATA_DIR) {
+    return path.join(path.resolve(process.env.AWLAD_DATA_DIR), 'pg-backups');
+  }
+  return path.join(__dirname, '..', 'data', 'pg-backups');
 }
 
 export function getPostgresConfig() {
@@ -593,6 +604,47 @@ export async function initializeSchema(customPool = null, options = {}) {
 
   try {
     const activeSchema = await resolveActiveSchema(currentPool);
+
+    const shouldRunPreMigrationBackup =
+      options?.preMigrationBackup !== false &&
+      (Boolean(options?.backupsDir) ||
+        typeof options?.backupRunner === 'function' ||
+        options?.requireBackupOnExistingData === true ||
+        Boolean(process.env.AWLAD_PG_BACKUPS_DIR) ||
+        (!customPool && !injectedPool && isStrictPostgresMode()));
+
+    if (shouldRunPreMigrationBackup) {
+      const backupsDir = options?.backupsDir || resolveDefaultPgBackupsDir();
+      try {
+        const backupRes =
+          typeof options?.backupRunner === 'function'
+            ? await options.backupRunner({
+                pool: currentPool,
+                backupsDir,
+                schema: activeSchema,
+                reason: options?.backupReason || 'pre_migration',
+              })
+            : await autoBackupBeforeMigration({
+                pool: currentPool,
+                backupsDir,
+                pgConfig: getPostgresConfig(),
+                reason: options?.backupReason || 'pre_migration',
+                schema: activeSchema,
+                requireBackupsDir: true,
+              });
+        if (!backupRes?.ok) {
+          throw new Error(backupRes?.error || 'فشل إنشاء أو التحقق من النسخة الاحتياطية قبل الترحيل.');
+        }
+      } catch (backupErr) {
+        const err = new Error(
+          `تم إيقاف الترحيل لحماية البيانات — فشل النسخ الاحتياطي قبل الترحيل: ${backupErr?.message || backupErr}`
+        );
+        err.code = 'DB_PRE_MIGRATION_BACKUP_FAILED';
+        err.migrationStep = 'pre_migration_backup';
+        throw err;
+      }
+    }
+
     await ensureSchemaMigrationsTable(currentPool);
     const appliedMap = await getAppliedMigrationMap(currentPool);
 
@@ -2175,6 +2227,7 @@ export async function initializeSchema(customPool = null, options = {}) {
     console.error(`[postgres] initializeSchema error at step [${failedMigrationStep}]:`, safeError);
     return {
       success: false,
+      code: err?.code || 'DB_MIGRATION_FAILED',
       error: safeError,
       failedMigrationStep,
     };

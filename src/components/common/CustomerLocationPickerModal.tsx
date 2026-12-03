@@ -6,9 +6,16 @@ import {
   Pin,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
-import { Check, LocateFixed, MapPin, Search, X, AlertTriangle } from 'lucide-react';
+import { Check, LocateFixed, MapPin, Search, Settings, X, AlertTriangle } from 'lucide-react';
 import { fetchMapsClientConfigApi, geocodeAddressViaServerApi, getConfiguredApiBaseUrl } from '../../services/api';
-import { getCurrentLocationSafe, parseLatLngCoords, reverseGeocodeCoords } from '../../services/native';
+import {
+  getCurrentLocationSafe,
+  GpsCaptureResult,
+  openAppLocationSettings,
+  openDeviceLocationSettings,
+  parseLatLngCoords,
+  reverseGeocodeCoords,
+} from '../../services/native';
 import { isZeroZeroLocation } from '../../utils/storefront';
 import { usePreferences } from '../../context/PreferencesContext';
 
@@ -210,7 +217,9 @@ export const CustomerLocationPickerModal: React.FC<CustomerLocationPickerModalPr
   const [governorate, setGovernorate] = useState(initialGovernorate);
   const [locatingGps, setLocatingGps] = useState(false);
   const [searchingAddr, setSearchingAddr] = useState(false);
-  const [showGpsRationale, setShowGpsRationale] = useState(false);
+  const [gpsDiagnostics, setGpsDiagnostics] = useState<GpsCaptureResult | null>(null);
+  const [mapsAuthFailed, setMapsAuthFailed] = useState(false);
+  const [manualCoordsText, setManualCoordsText] = useState('');
   const [statusMsg, setStatusMsg] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
 
@@ -225,11 +234,14 @@ export const CustomerLocationPickerModal: React.FC<CustomerLocationPickerModalPr
       initialLng !== undefined && !isZeroZeroLocation(initialLat, initialLng)
         ? initialLng
         : pInit?.lng;
-    setPinPos(initLat !== undefined && initLng !== undefined ? { lat: initLat, lng: initLng } : null);
+    const resolvedPin = initLat !== undefined && initLng !== undefined ? { lat: initLat, lng: initLng } : null;
+    setPinPos(resolvedPin);
+    setManualCoordsText(resolvedPin ? `${resolvedPin.lat.toFixed(6)}, ${resolvedPin.lng.toFixed(6)}` : '');
     setAddress(initialAddress || '');
     setCity(initialCity || '');
     setArea(initialArea || '');
     setGovernorate(initialGovernorate || '');
+    setGpsDiagnostics(null);
     setErrorMsg('');
     setStatusMsg('');
   }, [isOpen, initialLat, initialLng, initialGeoCoordinates, initialAddress, initialCity, initialArea, initialGovernorate]);
@@ -247,35 +259,69 @@ export const CustomerLocationPickerModal: React.FC<CustomerLocationPickerModalPr
       .finally(() => setConfigLoaded(true));
   }, [isOpen, configLoaded, mapsKey]);
 
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+    setMapsAuthFailed(false);
+    const w = window as any;
+    const prev = w.gm_authFailure;
+    w.gm_authFailure = () => {
+      setMapsAuthFailed(true);
+      if (typeof prev === 'function') {
+        try {
+          prev();
+        } catch {
+          // ignore
+        }
+      }
+    };
+    return () => {
+      if (w.gm_authFailure !== prev) {
+        w.gm_authFailure = prev;
+      }
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
-  const applyReverseGeocode = async (lat: number, lng: number) => {
+  const applyReverseGeocode = async (lat: number, lng: number, isApproximate = false) => {
     if (isZeroZeroLocation(lat, lng)) {
       setErrorMsg(t('إحداثيات (0, 0) غير صالحة؛ يرجى اختيار موقع حقيقي على الخريطة.', 'Coordinates (0, 0) are invalid; please select a real map location.'));
       return;
     }
-    setPinPos({ lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
+    const cleanLat = Number(lat.toFixed(6));
+    const cleanLng = Number(lng.toFixed(6));
+    setPinPos({ lat: cleanLat, lng: cleanLng });
+    setManualCoordsText(`${cleanLat.toFixed(6)}, ${cleanLng.toFixed(6)}`);
     setErrorMsg('');
     setStatusMsg(t('جاري قراءة العنوان من الإحداثيات...', 'Reading address from coordinates...'));
-    const rev = await reverseGeocodeCoords(lat, lng, getConfiguredApiBaseUrl());
+    const rev = await reverseGeocodeCoords(cleanLat, cleanLng, getConfiguredApiBaseUrl());
     if (rev.ok) {
       if (rev.address) setAddress(rev.address);
       if (rev.area) setArea(rev.area);
       if (rev.city) setCity(rev.city);
       if (rev.governorate) setGovernorate(rev.governorate);
-      setStatusMsg(t('تم تحديث العنوان تلقائياً من الخريطة.', 'Address automatically updated from map.'));
+      setStatusMsg(
+        isApproximate
+          ? t('تم تحديد موقع تقريبي وتحديث العنوان — يمكنك تحريك العلامة على الخريطة لضبط الدقة.', 'Approximate location captured and address updated — drag the pin on the map to fine-tune.')
+          : t('تم تحديث العنوان تلقائياً من الخريطة.', 'Address automatically updated from map.')
+      );
     } else {
-      setStatusMsg(t('تم تثبيت الإحداثيات بنجاح — يمكنك مراجعة العنوان يدوياً أدناه.', 'Coordinates pinned — you can review the address manually below.'));
+      setStatusMsg(
+        isApproximate
+          ? t('تم التقاط إحداثيات تقريبية؛ يمكنك ضبط الدبوس على الخريطة أو تعديل العنوان يدوياً أدناه.', 'Approximate coordinates captured — adjust the pin on the map or edit the address manually below.')
+          : t('تم تثبيت الإحداثيات بنجاح — يمكنك مراجعة العنوان يدوياً أدناه.', 'Coordinates pinned — you can review the address manually below.')
+      );
     }
   };
 
   const runGpsCapture = async () => {
-    setShowGpsRationale(false);
     setLocatingGps(true);
+    setGpsDiagnostics(null);
     setErrorMsg('');
     setStatusMsg(t('جاري تحديد موقعك الحالي عبر GPS...', 'Detecting your current location via GPS...'));
     try {
       const gps = await getCurrentLocationSafe();
+      setGpsDiagnostics(gps);
       if (!gps.ok || !gps.coords) {
         setErrorMsg(gps.error || t('تعذر الحصول على الموقع الحالي من GPS.', 'Could not get current GPS location.'));
         setStatusMsg('');
@@ -287,7 +333,7 @@ export const CustomerLocationPickerModal: React.FC<CustomerLocationPickerModalPr
         setStatusMsg('');
         return;
       }
-      await applyReverseGeocode(parsed.lat, parsed.lng);
+      await applyReverseGeocode(parsed.lat, parsed.lng, Boolean(gps.approximateOnly));
     } finally {
       setLocatingGps(false);
     }
@@ -334,7 +380,8 @@ export const CustomerLocationPickerModal: React.FC<CustomerLocationPickerModalPr
   };
 
   const mapCenter = pinPos || DEFAULT_EGYPT_CENTER;
-  const canRenderGoogleMap = Boolean(mapsKey) && typeof navigator !== 'undefined' && navigator.onLine !== false;
+  const canRenderGoogleMap =
+    Boolean(mapsKey) && !mapsAuthFailed && typeof navigator !== 'undefined' && navigator.onLine !== false;
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/60 dark:bg-[#040B17]/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-3">
@@ -362,8 +409,8 @@ export const CustomerLocationPickerModal: React.FC<CustomerLocationPickerModalPr
             <button
               type="button"
               disabled={locatingGps}
-              onClick={() => setShowGpsRationale(true)}
-              className="h-8 px-2.5 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1.5 hover:bg-[#DCE6F5] dark:hover:bg-[#1A3461] cursor-pointer"
+              onClick={runGpsCapture}
+              className="h-8 px-2.5 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] text-xs font-black flex items-center gap-1.5 hover:bg-[#DCE6F5] dark:hover:bg-[#1A3461] cursor-pointer disabled:opacity-60"
             >
               <LocateFixed className={`w-3.5 h-3.5 ${locatingGps ? 'animate-spin' : ''}`} />
               <span>{locatingGps ? t('جاري التحديد...', 'Locating...') : t('تحديد موقعي الحالي (GPS)', 'Use Current Location (GPS)')}</span>
@@ -375,23 +422,47 @@ export const CustomerLocationPickerModal: React.FC<CustomerLocationPickerModalPr
             )}
           </div>
 
-          {showGpsRationale && (
-            <div className="p-2 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-1.5">
-              <span className="font-bold">{t('سيطلب التطبيق الوصول لموقع الجهاز (GPS) لتحديد إحداثيات المحل وتسهيل التوصيل.', 'The app will request device location (GPS) to pin shop coordinates for delivery.')}</span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setShowGpsRationale(false)}
-                  className="h-7 px-2 rounded-md bg-white dark:bg-[#132544] border border-amber-300 dark:border-[#2A436E] text-slate-700 dark:text-[#DCE6F5] text-[11px] font-bold cursor-pointer"
-                >
-                  {t('إلغاء', 'Cancel')}
-                </button>
+          {gpsDiagnostics && !gpsDiagnostics.ok && (
+            <div className="p-2 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 text-xs text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5 flex-1 min-w-[200px]">
+                <p className="font-black">
+                  {gpsDiagnostics.status === 'location_disabled'
+                    ? t('خدمة تحديد الموقع (GPS) مغلقة على الهاتف', 'Device Location Services (GPS) are turned off')
+                    : gpsDiagnostics.status === 'permanently_denied'
+                    ? t('تم رفض إذن الموقع بشكل دائم', 'Location permission is permanently denied')
+                    : t('تعذر التقاط موقع GPS تلقائياً', 'Could not capture GPS automatically')}
+                </p>
+                <p className="text-[11px] font-semibold">
+                  {gpsDiagnostics.error || t('يمكنك تفعيل الإذن أو تحديد موقع المحل يدوياً بالضغط على الخريطة أدناه.', 'Enable permission or manually tap on the map below.')}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {gpsDiagnostics.canOpenLocationSettings && (
+                  <button
+                    type="button"
+                    onClick={() => { void openDeviceLocationSettings(); }}
+                    className="h-7 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Settings className="w-3 h-3" />
+                    <span>{t('فتح إعدادات GPS', 'Open Location Settings')}</span>
+                  </button>
+                )}
+                {gpsDiagnostics.canOpenAppSettings && (
+                  <button
+                    type="button"
+                    onClick={() => { void openAppLocationSettings(); }}
+                    className="h-7 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Settings className="w-3 h-3" />
+                    <span>{t('فتح إعدادات التطبيق', 'Open App Settings')}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={runGpsCapture}
-                  className="h-7 px-2 rounded-md bg-[#003589] hover:bg-[#0049B0] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-[11px] font-bold cursor-pointer"
+                  className="h-7 px-2.5 rounded-md bg-white dark:bg-[#132544] border border-amber-300 dark:border-[#2A436E] text-slate-800 dark:text-[#DCE6F5] text-[11px] font-bold cursor-pointer"
                 >
-                  {t('موافق، حدّد موقعي', 'Allow & Locate Me')}
+                  {t('إعادة المحاولة', 'Retry')}
                 </button>
               </div>
             </div>
@@ -404,7 +475,10 @@ export const CustomerLocationPickerModal: React.FC<CustomerLocationPickerModalPr
                   searching={searchingAddr}
                   onSearchFallback={handleServerGeocodeSearch}
                   onSelectPlace={(loc) => {
-                    setPinPos({ lat: Number(loc.lat.toFixed(6)), lng: Number(loc.lng.toFixed(6)) });
+                    const cleanLat = Number(loc.lat.toFixed(6));
+                    const cleanLng = Number(loc.lng.toFixed(6));
+                    setPinPos({ lat: cleanLat, lng: cleanLng });
+                    setManualCoordsText(`${cleanLat.toFixed(6)}, ${cleanLng.toFixed(6)}`);
                     if (loc.address) setAddress(loc.address);
                     if (loc.area) setArea(loc.area);
                     if (loc.city) setCity(loc.city);
@@ -450,13 +524,15 @@ export const CustomerLocationPickerModal: React.FC<CustomerLocationPickerModalPr
               </div>
             </APIProvider>
           ) : (
-            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] text-xs space-y-1.5">
-              <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-black">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] text-xs space-y-2">
+              <div className="flex items-start gap-1.5 text-amber-700 dark:text-amber-300 font-black">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
-                  {!mapsKey
-                    ? t('عرض الخريطة التفاعلية غير مفعّل (مفتاح الخرائط غير مضبوط) — يمكنك استخدام زر GPS أعلاه أو إدخال العنوان يدوياً.', 'Interactive map display is disabled (Maps key not configured) — you can use the GPS button above or enter address manually.')
-                    : t('الاتصال بالإنترنت غير متاح لعرض الخريطة — يمكنك التقاط موقع GPS أو كتابة العنوان يدوياً.', 'No internet connection to display map — you can capture GPS location or type the address manually.')}
+                  {mapsAuthFailed
+                    ? t('تعذر مصادقة خرائط جوجل (تحقق من مفتاح Google Maps API وصلاحيته) — يمكنك التقاط GPS أعلاه أو إدخال الإحداثيات والعنوان يدوياً.', 'Google Maps authentication failed (check API key/restrictions) — you can use GPS above or enter coordinates & address manually.')
+                    : !mapsKey
+                    ? t('عرض الخريطة التفاعلية غير مفعّل (مفتاح الخرائط غير مضبوط) — يمكنك استخدام زر GPS أعلاه أو إدخال الإحداثيات/العنوان يدوياً.', 'Interactive map display is disabled (Maps key not configured) — you can use the GPS button above or enter coordinates/address manually.')
+                    : t('الاتصال بالإنترنت غير متاح لعرض الخريطة — يمكنك التقاط موقع GPS أو كتابة الإحداثيات والعنوان يدوياً.', 'No internet connection to display map — you can capture GPS location or enter coordinates/address manually.')}
                 </span>
               </div>
               <div className="flex gap-1.5">
@@ -481,6 +557,27 @@ export const CustomerLocationPickerModal: React.FC<CustomerLocationPickerModalPr
                 >
                   {t('بحث', 'Search')}
                 </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={manualCoordsText}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setManualCoordsText(raw);
+                    const parsed = parseLatLngCoords(raw);
+                    if (parsed && !isZeroZeroLocation(parsed.lat, parsed.lng)) {
+                      setPinPos({ lat: Number(parsed.lat.toFixed(6)), lng: Number(parsed.lng.toFixed(6)) });
+                      setErrorMsg('');
+                    }
+                  }}
+                  placeholder="30.044400, 31.235700"
+                  className="flex-1 h-8 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-mono text-slate-900 dark:text-[#EEF4FC]"
+                />
+                <span className="text-[10.5px] font-bold text-slate-500 dark:text-[#97AECE] shrink-0">
+                  {t('إحداثيات يدوية', 'Manual Lat, Lng')}
+                </span>
               </div>
             </div>
           )}

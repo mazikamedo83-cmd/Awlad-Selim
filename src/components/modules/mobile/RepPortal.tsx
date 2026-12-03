@@ -41,7 +41,15 @@ import {
 } from '../../../types';
 import { apiRequest, fetchRepSummaryReport } from '../../../services/api';
 import { exportHtmlToPdf } from '../../common/PdfExporter';
-import { getCurrentLocationSafe, isNativeCapacitor, parseLatLngCoords, reverseGeocodeCoords } from '../../../services/native';
+import {
+  getCurrentLocationSafe,
+  GpsCaptureResult,
+  isNativeCapacitor,
+  openAppLocationSettings,
+  openDeviceLocationSettings,
+  parseLatLngCoords,
+  reverseGeocodeCoords,
+} from '../../../services/native';
 import { QuantityInput } from '../../common/QuantityInput';
 import { computeLineTotal, roundCurrency } from '../../../utils/quantity';
 import { compressImageFileToDataUrl } from '../../../utils/image';
@@ -614,6 +622,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [isUploadingCustPhoto, setIsUploadingCustPhoto] = useState(false);
   const [custPhoneNotice, setCustPhoneNotice] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
   const [custMapNotice, setCustMapNotice] = useState<string | null>(null);
+  const [custGpsResult, setCustGpsResult] = useState<GpsCaptureResult | null>(null);
   const [isSavingCustomer, setIsSavingCustomer] = useState(false);
   const custCameraInputRef = useRef<HTMLInputElement | null>(null);
   const custGalleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -639,6 +648,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [isUploadingEditCustPhoto, setIsUploadingEditCustPhoto] = useState(false);
   const [editCustPhoneNotice, setEditCustPhoneNotice] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
   const [editCustMapNotice, setEditCustMapNotice] = useState<string | null>(null);
+  const [editCustGpsResult, setEditCustGpsResult] = useState<GpsCaptureResult | null>(null);
   const [isSavingEditCustomer, setIsSavingEditCustomer] = useState(false);
   const editCustCameraInputRef = useRef<HTMLInputElement | null>(null);
   const editCustGalleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -3256,10 +3266,15 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleCaptureCustLocation = async () => {
     setIsLocatingCust(true);
+    setCustGpsResult(null);
     try {
       const res = await getCurrentLocationSafe();
+      setCustGpsResult(res);
       if (res.ok && res.coords) {
         setNewCustGeo(res.coords);
+        if (res.latitude !== undefined) setNewCustLat(res.latitude);
+        if (res.longitude !== undefined) setNewCustLng(res.longitude);
+        setNewCustLocAt(new Date().toISOString());
         setCustMapNotice(null);
         const parsed = parseLatLngCoords(res.coords);
         if (parsed) {
@@ -3268,7 +3283,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             setNewCustAddress((prev) => prev.trim() || rev.address);
             if (rev.area) setNewCustArea((prev) => prev.trim() || rev.area || '');
             if (rev.governorate) setNewCustGovernorate((prev) => prev.trim() || rev.governorate || '');
-            setFeedback({ type: 'success', text: t('تم التقاط إحداثيات GPS وجلب العنوان والمحافظة تلقائياً.', 'GPS coordinates captured and address/governorate fetched automatically.') });
+            setFeedback({
+              type: res.approximateOnly ? 'warning' : 'success',
+              text: res.approximateOnly
+                ? t('تم تحديد موقع تقريبي وجلب العنوان؛ يمكنك ضبط الدبوس من زر "خريطة".', 'Approximate location captured and address fetched; you can adjust the pin via Map.')
+                : t('تم التقاط إحداثيات GPS وجلب العنوان والمحافظة تلقائياً.', 'GPS coordinates captured and address/governorate fetched automatically.'),
+            });
             return;
           }
           setCustMapNotice(rev.error);
@@ -3277,6 +3297,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         }
         setFeedback({ type: 'success', text: t('تم التقاط إحداثيات GPS للعميل.', 'Customer GPS coordinates captured.') });
       } else {
+        setCustMapNotice(res.error || t('تعذر تحديد الموقع الجغرافي', 'Failed to determine geographic location'));
         setFeedback({ type: 'error', text: res.error || t('تعذر تحديد الموقع الجغرافي', 'Failed to determine geographic location') });
       }
     } finally {
@@ -3439,10 +3460,15 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleCaptureEditCustLocation = async () => {
     setIsLocatingEditCust(true);
+    setEditCustGpsResult(null);
     try {
       const res = await getCurrentLocationSafe();
+      setEditCustGpsResult(res);
       if (res.ok && res.coords) {
         setEditCustGeo(res.coords);
+        if (res.latitude !== undefined) setEditCustLat(res.latitude);
+        if (res.longitude !== undefined) setEditCustLng(res.longitude);
+        setEditCustLocAt(new Date().toISOString());
         setEditCustMapNotice(null);
         const parsed = parseLatLngCoords(res.coords);
         if (parsed) {
@@ -3451,7 +3477,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             setEditCustAddress((prev) => (prev.trim() && prev.trim() !== '-' ? prev : rev.address));
             if (rev.area) setEditCustArea((prev) => prev.trim() || rev.area || '');
             if (rev.governorate) setEditCustGovernorate((prev) => prev.trim() || rev.governorate || '');
-            setFeedback({ type: 'success', text: t('تم تحديث إحداثيات GPS وجلب العنوان والمحافظة تلقائياً.', 'GPS coordinates updated and address/governorate fetched automatically.') });
+            setFeedback({
+              type: res.approximateOnly ? 'warning' : 'success',
+              text: res.approximateOnly
+                ? t('تم تحديد موقع تقريبي وجلب العنوان؛ يمكنك ضبط الدبوس من زر "خريطة".', 'Approximate location captured and address fetched; you can adjust the pin via Map.')
+                : t('تم تحديث إحداثيات GPS وجلب العنوان والمحافظة تلقائياً.', 'GPS coordinates updated and address/governorate fetched automatically.'),
+            });
             return;
           }
           setEditCustMapNotice(rev.error);
@@ -3460,6 +3491,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         }
         setFeedback({ type: 'success', text: t('تم تحديث إحداثيات GPS للعميل.', 'Customer GPS coordinates updated.') });
       } else {
+        setEditCustMapNotice(res.error || t('تعذر تحديد الموقع الجغرافي', 'Failed to determine geographic location'));
         setFeedback({ type: 'error', text: res.error || t('تعذر تحديد الموقع الجغرافي', 'Failed to determine geographic location') });
       }
     } finally {
@@ -9060,7 +9092,40 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   GPS: {newCustGeo}
                 </p>
               )}
-              {custMapNotice && <p className="text-[11px] font-bold text-red-600 mt-0.5">{custMapNotice}</p>}
+              {custMapNotice && (
+                <div className="mt-1 space-y-1">
+                  <p className="text-[11px] font-bold text-red-600">{custMapNotice}</p>
+                  {custGpsResult && !custGpsResult.ok && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {custGpsResult.canOpenLocationSettings && (
+                        <button
+                          type="button"
+                          onClick={() => { void openDeviceLocationSettings(); }}
+                          className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          {t('فتح إعدادات GPS', 'Location Settings')}
+                        </button>
+                      )}
+                      {custGpsResult.canOpenAppSettings && (
+                        <button
+                          type="button"
+                          onClick={() => { void openAppLocationSettings(); }}
+                          className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          {t('إعدادات التطبيق', 'App Settings')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setLocationPickerTarget('new')}
+                        className="h-6 px-2 rounded bg-slate-100 border border-slate-300 text-slate-800 text-[10px] font-bold cursor-pointer"
+                      >
+                        {t('التحديد على الخريطة', 'Pick on Map')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* 5. Governorate & Area */}
@@ -14405,7 +14470,40 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     GPS: {editCustGeo}
                   </p>
                 )}
-                {editCustMapNotice && <p className="text-[11px] font-bold text-red-600 mt-0.5">{t(editCustMapNotice)}</p>}
+                {editCustMapNotice && (
+                  <div className="mt-1 space-y-1">
+                    <p className="text-[11px] font-bold text-red-600">{t(editCustMapNotice)}</p>
+                    {editCustGpsResult && !editCustGpsResult.ok && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {editCustGpsResult.canOpenLocationSettings && (
+                          <button
+                            type="button"
+                            onClick={() => { void openDeviceLocationSettings(); }}
+                            className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            {t('فتح إعدادات GPS', 'Location Settings')}
+                          </button>
+                        )}
+                        {editCustGpsResult.canOpenAppSettings && (
+                          <button
+                            type="button"
+                            onClick={() => { void openAppLocationSettings(); }}
+                            className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            {t('إعدادات التطبيق', 'App Settings')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setLocationPickerTarget('edit')}
+                          className="h-6 px-2 rounded bg-slate-100 border border-slate-300 text-slate-800 text-[10px] font-bold cursor-pointer"
+                        >
+                          {t('التحديد على الخريطة', 'Pick on Map')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-1.5">

@@ -12,7 +12,14 @@ import { useShortcuts } from '../../../context/ShortcutsContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { apiRequest } from '../../../services/api';
-import { getCurrentLocationSafe, parseLatLngCoords, reverseGeocodeCoords } from '../../../services/native';
+import {
+  getCurrentLocationSafe,
+  GpsCaptureResult,
+  openAppLocationSettings,
+  openDeviceLocationSettings,
+  parseLatLngCoords,
+  reverseGeocodeCoords,
+} from '../../../services/native';
 import { Customer, CustomerPhoneEntry, Invoice, CustomerItemOrderRequest } from '../../../types';
 import { Modal } from '../../common/Modal';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
@@ -86,6 +93,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
   const [customerBanner, setCustomerBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [phoneActionNotice, setPhoneActionNotice] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
   const [mapActionWarning, setMapActionWarning] = useState<string | null>(null);
+  const [gpsActionResult, setGpsActionResult] = useState<GpsCaptureResult | null>(null);
   const [isLocatingGeo, setIsLocatingGeo] = useState(false);
   const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
   const [locationViewerCustomer, setLocationViewerCustomer] = useState<Customer | null>(null);
@@ -621,8 +629,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
   const handleCaptureCustomerGeo = async () => {
     setIsLocatingGeo(true);
     setMapActionWarning(null);
+    setGpsActionResult(null);
     try {
       const res = await getCurrentLocationSafe();
+      setGpsActionResult(res);
       if (!res.ok || !res.coords) {
         setMapActionWarning(res.error || t('تعذر الحصول على إحداثيات GPS من الجهاز.', 'Failed to get GPS coordinates from device.'));
         return;
@@ -3065,7 +3075,38 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                 </button>
               </div>
               {mapActionWarning ? (
-                <span className="text-[11px] font-bold text-red-600 mt-1 block">{mapActionWarning}</span>
+                <div className="mt-1 space-y-1">
+                  <span className="text-[11px] font-bold text-red-600 block">{mapActionWarning}</span>
+                  {gpsActionResult && !gpsActionResult.ok && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {gpsActionResult.canOpenLocationSettings && (
+                        <button
+                          type="button"
+                          onClick={() => { void openDeviceLocationSettings(); }}
+                          className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          {t('فتح إعدادات GPS', 'Location Settings')}
+                        </button>
+                      )}
+                      {gpsActionResult.canOpenAppSettings && (
+                        <button
+                          type="button"
+                          onClick={() => { void openAppLocationSettings(); }}
+                          className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          {t('إعدادات التطبيق', 'App Settings')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsLocationPickerOpen(true)}
+                        className="h-6 px-2 rounded bg-slate-100 border border-slate-300 text-slate-800 text-[10px] font-bold cursor-pointer"
+                      >
+                        {t('التحديد على الخريطة', 'Pick on Map')}
+                      </button>
+                    </div>
+                  )}
+                </div>
               ) : (
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
                   {t('يستخدم العنوان أو إحداثيات GPS لفتح موقع المحل مباشرة على خرائط Google Maps', 'Uses address or GPS coordinates to open shop location directly on Google Maps')}

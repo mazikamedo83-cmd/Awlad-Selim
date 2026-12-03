@@ -9,6 +9,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApiApp, initializeServerRuntime } from './app.js';
 import { flushJsonWrites, getDataPaths } from './db/jsonLedger.js';
 import { closePostgresPool } from './db/postgres.js';
+import { getAuthStatus } from './db/stores/authStore.js';
+import { getSystemSettingsSafe } from './db/stores/catalogStore.js';
+import { setLanDiscoveryStatusProvider } from './db/stores/connectionPairingStore.js';
+import { listValidLanInterfaces, startLanDiscoveryService } from './discovery/lanDiscoveryService.js';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -57,16 +61,11 @@ function loadEnvCandidates(extraEnvFiles = []) {
 }
 
 export function getLanAddresses(activePort) {
-  const nets = os.networkInterfaces();
-  const ips = [];
-  for (const name of Object.keys(nets)) {
-    for (const net of nets[name] || []) {
-      if (net && net.family === 'IPv4' && !net.internal) {
-        ips.push(net.address);
-      }
-    }
-  }
-  return ips.map((ip) => ({ ip, url: `http://${ip}:${activePort}` }));
+  return listValidLanInterfaces(activePort).map((c) => ({
+    ip: c.ip,
+    url: c.url,
+    ifaceName: c.ifaceName,
+  }));
 }
 
 function listenWithFallback(httpServer, host, requestedPort, allowPortFallback) {
@@ -133,6 +132,30 @@ export async function startStandaloneServer(options = {}) {
   const activePort = await listenWithFallback(httpServer, host, requestedPort, allowPortFallback);
   process.env.AWLAD_ACTIVE_PORT = String(activePort);
 
+  let lanDiscovery = null;
+  if (!options.disableDiscovery) {
+    const discoveryOpts =
+      options.discovery ||
+      (process.env.NODE_ENV === 'test' ? { udpPort: 0, mdnsEnabled: false, beaconIntervalMs: 0 } : {});
+    try {
+      lanDiscovery = await startLanDiscoveryService({
+        httpPort: activePort,
+        getServerMeta: async () => {
+          const authStatus = await getAuthStatus().catch(() => null);
+          const sys = await getSystemSettingsSafe().catch(() => null);
+          return {
+            serverId: authStatus?.installationId || '',
+            companyName: sys?.companyName || 'مؤسسة أولاد سليم للتجارة والتوزيع',
+          };
+        },
+        ...discoveryOpts,
+      });
+      setLanDiscoveryStatusProvider(() => lanDiscovery.getStatus());
+    } catch (err) {
+      console.warn('[LAN Discovery Warning]:', err?.message || err);
+    }
+  }
+
   const lanUrls = getLanAddresses(activePort);
   const dataPaths = getDataPaths();
   console.log(`AWLAD SELIM Enterprise Server listening on http://${host}:${activePort} (data: ${dataPaths.dataDir})`);
@@ -141,6 +164,11 @@ export async function startStandaloneServer(options = {}) {
   const close = async () => {
     if (closed) return;
     closed = true;
+    setLanDiscoveryStatusProvider(null);
+    if (lanDiscovery) {
+      await lanDiscovery.close().catch(() => {});
+      lanDiscovery = null;
+    }
     await flushJsonWrites();
     await new Promise((resolve) => {
       const timeout = setTimeout(() => {
@@ -173,6 +201,7 @@ export async function startStandaloneServer(options = {}) {
     distDir,
     dataPaths,
     lanUrls,
+    lanDiscovery,
     localUrl: `http://127.0.0.1:${activePort}`,
     close,
   };

@@ -1,0 +1,394 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { newDb } from 'pg-mem';
+
+import {
+  inspectPgTableSnapshotOrder,
+  createPostgreSqlBackup,
+  verifyPostgreSqlBackupFile,
+  restorePostgreSqlBackup,
+  autoBackupBeforeMigration,
+} from '../db/pgBackup.js';
+import { initializeSchema } from '../db/postgres.js';
+import {
+  parseLatLngCoords,
+  buildGoogleMapsDirectionsUrl,
+  getCurrentLocationSafe,
+} from '../../src/services/native.ts';
+import {
+  isValidScannedPayload,
+  createScanStabilityTracker,
+} from '../../src/utils/qrValidation.ts';
+
+const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.resolve(__dirname, '..', '..');
+
+const networkService = require(path.join(projectRoot, 'electron', 'smartSetup', 'networkService.cjs'));
+const postgresProvisioner = require(path.join(projectRoot, 'electron', 'smartSetup', 'postgresProvisioner.cjs'));
+
+function createMockPgPool() {
+  const mem = newDb({ autoCreateForeignKeyIndices: true });
+  const pg = mem.adapters.createPg();
+  const pool = new pg.Pool();
+  return pool;
+}
+
+async function runTests() {
+  console.log('\n=== AWLAD SELIM Repair Audit Regression Tests ===');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'awlad-repair-audit-'));
+
+  try {
+    // 1. PostgreSQL Backup, Tamper Detection, Clean Restore, Preserve Upsert & Auto-Backup
+    {
+      const pool = createMockPgPool();
+      const backupsDir = path.join(tmpRoot, 'pg-backups');
+
+      const emptyRes = await autoBackupBeforeMigration({ pool, backupsDir });
+      assert.equal(emptyRes.ok, true);
+      assert.equal(emptyRes.skipped, true);
+      assert.equal(emptyRes.reason, 'fresh_empty_schema');
+
+      await pool.query(`
+        CREATE SEQUENCE IF NOT EXISTS receipt_seq START 10;
+        CREATE TABLE users (
+          id TEXT PRIMARY KEY,
+          username TEXT NOT NULL,
+          role TEXT NOT NULL
+        );
+        CREATE TABLE customers (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          current_balance NUMERIC(14,2) NOT NULL DEFAULT 0
+        );
+        CREATE TABLE invoices (
+          id TEXT PRIMARY KEY,
+          invoice_number TEXT NOT NULL,
+          customer_id TEXT NOT NULL REFERENCES customers(id),
+          grand_total NUMERIC(14,2) NOT NULL DEFAULT 0
+        );
+      `);
+
+      const emptyRowsRes = await autoBackupBeforeMigration({ pool, backupsDir });
+      assert.equal(emptyRowsRes.ok, true);
+      assert.equal(emptyRowsRes.skipped, true);
+
+      await pool.query(`INSERT INTO users (id, username, role) VALUES ('U-1', 'admin', 'admin')`);
+      await pool.query(
+        `INSERT INTO customers (id, name, current_balance) VALUES ('C-1', 'عميل التحقق', 1540.75)`
+      );
+      await pool.query(
+        `INSERT INTO invoices (id, invoice_number, customer_id, grand_total) VALUES ('INV-1', 'SL-1001', 'C-1', 1540.75)`
+      );
+
+      const inspected = await inspectPgTableSnapshotOrder(pool);
+      assert.ok(
+        inspected.tableOrder.indexOf('customers') < inspected.tableOrder.indexOf('invoices'),
+        'Parent table customers must precede child table invoices in topological backup order'
+      );
+
+      const autoRes = await autoBackupBeforeMigration({ pool, backupsDir, reason: 'upgrade_test' });
+      assert.equal(autoRes.ok, true);
+      assert.equal(autoRes.skipped, false);
+      if (!('snapshotPath' in autoRes) || !autoRes.snapshotPath) {
+        throw new Error('Expected snapshotPath on non-skipped autoBackupBeforeMigration result');
+      }
+      const snapshotPath = autoRes.snapshotPath;
+      assert.ok(fs.existsSync(snapshotPath));
+
+      const verified = verifyPostgreSqlBackupFile(snapshotPath);
+      assert.equal(verified.ok, true);
+      assert.equal(verified.totalRows, 3);
+
+      // Tamper detection check
+      const tamperedPath = path.join(tmpRoot, 'tampered.awladpg.json');
+      const rawObj = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
+      rawObj.payload.tables.customers[0].current_balance = '999999.00';
+      fs.writeFileSync(tamperedPath, JSON.stringify(rawObj), 'utf8');
+      assert.throws(() => verifyPostgreSqlBackupFile(tamperedPath), /SHA-256/);
+
+      // Mutate live DB & restore cleanly without dropping tables
+      await pool.query(`DELETE FROM invoices`);
+      await pool.query(`UPDATE customers SET current_balance = 0 WHERE id = 'C-1'`);
+      const cleanRes = await restorePostgreSqlBackup({
+        pool,
+        backupPath: snapshotPath,
+        mode: 'clean_restore',
+      });
+      assert.equal(cleanRes.ok, true);
+      assert.equal(cleanRes.restoredRows, 3);
+
+      const custRow = (await pool.query(`SELECT current_balance FROM customers WHERE id = 'C-1'`)).rows[0];
+      assert.equal(Number(custRow.current_balance), 1540.75);
+
+      // Upsert restore check
+      await pool.query(`UPDATE customers SET current_balance = 12.00 WHERE id = 'C-1'`);
+      await restorePostgreSqlBackup({
+        pool,
+        backupPath: snapshotPath,
+        mode: 'preserve_upsert',
+      });
+      const upsertedRow = (await pool.query(`SELECT current_balance FROM customers WHERE id = 'C-1'`)).rows[0];
+      assert.equal(Number(upsertedRow.current_balance), 1540.75);
+
+      console.log('  [PASS] 1. PostgreSQL backup, SHA-256 verification, tamper rejection & clean/upsert restore');
+    }
+
+    // 2. Windows Installer NSIS & Live LAN Connectivity Probe
+    {
+      const nshPath = path.join(projectRoot, 'build', 'installer.nsh');
+      assert.ok(fs.existsSync(nshPath), 'build/installer.nsh must exist');
+      const nsh = fs.readFileSync(nshPath, 'utf8');
+      assert.ok(nsh.includes('--smart-setup --installer'));
+      assert.ok(nsh.includes('AWLAD_SELIM_Central_Server'));
+      assert.ok(!/RMDir\s+\/r\s+["']?\$APPDATA/i.test(nsh));
+      assert.ok(!/RMDir\s+\/r\s+["']?\$ProgramData/i.test(nsh));
+
+      const netDir = path.join(tmpRoot, 'smart-setup');
+      fs.mkdirSync(netDir, { recursive: true });
+      const fakePaths = {
+        configDir: netDir,
+        networkStatusPath: path.join(netDir, 'network-status.json'),
+      };
+
+      const blockedLanRes = await networkService.verifyLiveConnection({
+        paths: fakePaths,
+        port: 3000,
+        fetchImpl: async (url: string) => {
+          if (url.startsWith('http://127.0.0.1:3000/api/health')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                ok: true,
+                strictMode: true,
+                databaseAvailable: true,
+                mode: 'postgresql-enterprise',
+                service: 'AWLAD SELIM Enterprise Server',
+              }),
+            };
+          }
+          if (url.startsWith('http://127.0.0.1:3000/api/auth/status')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ ok: true, needsAdminSetup: false, usersCount: 2 }),
+            };
+          }
+          throw new Error('EHOSTUNREACH');
+        },
+      });
+      assert.equal(blockedLanRes.ok, true);
+      assert.equal(blockedLanRes.lanReachable, false);
+      assert.ok(typeof blockedLanRes.lanWarning === 'string' && blockedLanRes.lanWarning.length > 0);
+      console.log('  [PASS] 2. Windows NSIS installer safety & accurate LAN probe status reporting');
+    }
+
+    // 3. Android GPS Fallback, Strict Coord Parsing, External Maps Guard & QR Stability
+    {
+      assert.equal(parseLatLngCoords('0, 0'), null);
+      assert.equal(parseLatLngCoords('0.00001, -0.00001'), null);
+      assert.deepEqual(parseLatLngCoords('30.044420, 31.235712'), {
+        lat: 30.04442,
+        lng: 31.235712,
+      });
+      assert.equal(buildGoogleMapsDirectionsUrl(0, 0), '');
+      assert.equal(
+        buildGoogleMapsDirectionsUrl(30.04442, 31.235712),
+        'https://www.google.com/maps/dir/?api=1&destination=30.044420%2C31.235712'
+      );
+
+      // Simulate browser high-accuracy timeout -> coarse network fallback
+      const origNavDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+      try {
+        Object.defineProperty(globalThis, 'navigator', {
+          configurable: true,
+          value: {
+            geolocation: {
+              getCurrentPosition(success: any, error: any, opts: any) {
+                if (opts?.enableHighAccuracy) {
+                  error({ code: 3, message: 'Timeout' });
+                } else {
+                  success({ coords: { latitude: 30.056123, longitude: 31.330111, accuracy: 48 } });
+                }
+              },
+            },
+          },
+        });
+        const coarseRes = await getCurrentLocationSafe();
+        assert.equal(coarseRes.ok, true);
+        assert.equal(coarseRes.status, 'approximate_only');
+        assert.equal(coarseRes.approximateOnly, true);
+        assert.equal(coarseRes.accuracyMeters, 48);
+
+        // Simulate PERMISSION_DENIED -> stops immediately without coarse retry
+        Object.defineProperty(globalThis, 'navigator', {
+          configurable: true,
+          value: {
+            geolocation: {
+              getCurrentPosition(_success: any, error: any) {
+                error({ code: 1, message: 'User denied' });
+              },
+            },
+          },
+        });
+        const deniedRes = await getCurrentLocationSafe();
+        assert.equal(deniedRes.ok, false);
+        assert.equal(deniedRes.status, 'permission_denied');
+
+        // Simulate (0,0) null-island GPS rejection
+        Object.defineProperty(globalThis, 'navigator', {
+          configurable: true,
+          value: {
+            geolocation: {
+              getCurrentPosition(success: any) {
+                success({ coords: { latitude: 0, longitude: 0, accuracy: 5 } });
+              },
+            },
+          },
+        });
+        const zeroRes = await getCurrentLocationSafe();
+        assert.equal(zeroRes.ok, false);
+        assert.equal(zeroRes.status, 'zero_zero');
+      } finally {
+        if (origNavDescriptor) {
+          Object.defineProperty(globalThis, 'navigator', origNavDescriptor);
+        } else {
+          delete (globalThis as any).navigator;
+        }
+      }
+
+      // Check Android native plugin, MainActivity & Manifest hardening
+      const pluginJava = fs.readFileSync(
+        path.join(projectRoot, 'android/app/src/main/java/com/awladselim/erp/DeviceSettingsPlugin.java'),
+        'utf8'
+      );
+      assert.ok(pluginJava.includes('ACTION_APPLICATION_DETAILS_SETTINGS'));
+      assert.ok(pluginJava.includes('ACTION_LOCATION_SOURCE_SETTINGS'));
+      assert.ok(pluginJava.includes('Intent.ACTION_VIEW'));
+      assert.ok(pluginJava.includes('"https"') && pluginJava.includes('"geo"'));
+
+      const manifestXml = fs.readFileSync(
+        path.join(projectRoot, 'android/app/src/main/AndroidManifest.xml'),
+        'utf8'
+      );
+      assert.ok(manifestXml.includes('<queries>'));
+      assert.ok(manifestXml.includes('com.google.android.apps.maps'));
+
+      // Check QR scanner stability tracker & payload validation
+      assert.equal(isValidScannedPayload('random text', 'qr'), false);
+      assert.equal(
+        isValidScannedPayload('http://192.168.1.50:3000/?pair_token=TOKEN1234567', 'qr'),
+        true
+      );
+      assert.equal(isValidScannedPayload('6221000100023', 'barcode'), true);
+      assert.equal(isValidScannedPayload('x', 'barcode'), false);
+
+      const tracker = createScanStabilityTracker({ requiredHits: 2, windowMs: 1200 });
+      assert.equal(tracker.pushFrame('garbage', 'qr', 1000).status, 'invalid_format');
+      const hit1 = tracker.pushFrame('awladselim://pair?token=ABC123456789&server=http://192.168.1.50:3000', 'qr', 1100);
+      assert.equal(hit1.status, 'stabilizing');
+      const hit2 = tracker.pushFrame('awladselim://pair?token=ABC123456789&server=http://192.168.1.50:3000', 'qr', 1350);
+      assert.equal(hit2.status, 'confirmed');
+
+      console.log('  [PASS] 3. Android GPS coarse fallback, (0,0) guard, Manifest queries & QR stability');
+    }
+
+    // 4. Mandatory Pre-Migration Backup Gate Blocks initializeSchema & SmartSetup Migrations on Failure
+    {
+      const blockedPool = createMockPgPool();
+      await blockedPool.query(`
+        CREATE TABLE customers (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          current_balance NUMERIC(14,2) NOT NULL DEFAULT 0
+        );
+        INSERT INTO customers (id, name, current_balance) VALUES ('C-LOCK', 'عميل محمي', 4321.50);
+      `);
+
+      // Case A: initializeSchema must refuse to run any migration step if backupRunner throws
+      const failInit = await initializeSchema(blockedPool, {
+        backupsDir: path.join(tmpRoot, 'blocked-backups'),
+        backupRunner: async () => {
+          throw new Error('simulated disk full during pg_dump');
+        },
+      });
+      assert.equal(failInit.success, false);
+      assert.equal(failInit.code, 'DB_PRE_MIGRATION_BACKUP_FAILED');
+      assert.equal(failInit.failedMigrationStep, 'pre_migration_backup');
+
+      // Verify schema_migrations / new tables were NOT created and existing customer balance stayed intact
+      const tblsAfterBlock = await blockedPool.query(
+        `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
+      );
+      const tblSet = new Set(tblsAfterBlock.rows.map((r: any) => String(r.table_name)));
+      assert.equal(tblSet.has('schema_migrations'), false, 'Migration must abort before creating schema_migrations');
+      assert.equal(tblSet.has('invoices'), false, 'Migration must abort before applying schema.sql');
+      const keptCust = await blockedPool.query(`SELECT current_balance FROM customers WHERE id = 'C-LOCK'`);
+      assert.equal(Number(keptCust.rows[0].current_balance), 4321.5);
+
+      // Case B: initializeSchema must also block if backupsDir path collides with a regular file (unwritable dir)
+      const collidingFilePath = path.join(tmpRoot, 'not-a-directory-backup-target');
+      fs.writeFileSync(collidingFilePath, 'lock-file', 'utf8');
+      const unwritableInit = await initializeSchema(blockedPool, {
+        backupsDir: collidingFilePath,
+      });
+      assert.equal(unwritableInit.success, false);
+      assert.equal(unwritableInit.code, 'DB_PRE_MIGRATION_BACKUP_FAILED');
+      assert.equal(unwritableInit.failedMigrationStep, 'pre_migration_backup');
+
+      // Case C: Smart Setup runDatabaseMigrations must reject with DB_PRE_MIGRATION_BACKUP_FAILED when backup fails
+      await assert.rejects(
+        () =>
+          postgresProvisioner.runDatabaseMigrations({
+            appRoot: projectRoot,
+            pool: blockedPool,
+            backupsDir: collidingFilePath,
+          }),
+        (err: any) =>
+          err?.code === 'DB_PRE_MIGRATION_BACKUP_FAILED' && err?.migrationStep === 'pre_migration_backup'
+      );
+
+      // Case D: Valid backup in Smart Setup runDatabaseMigrations allows migration & preserves existing data cleanly
+      const upgradePool = createMockPgPool();
+      const rawSchemaSql = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'schema.sql'), 'utf8');
+      const syncLogsMarkerIdx = rawSchemaSql.indexOf('-- 43. سجل منع تكرار عمليات المزامنة');
+      assert.ok(syncLogsMarkerIdx > 0);
+      await upgradePool.query(rawSchemaSql.slice(0, syncLogsMarkerIdx));
+      await upgradePool.query(
+        `INSERT INTO customers (id, code, name, phone, current_balance) VALUES ('C-LOCK', 'C-LOCK', 'عميل محمي', '01099887700', 4321.50)`
+      );
+      const goodBackupsDir = path.join(tmpRoot, 'valid-smartsetup-backups');
+      const okSmartRes = await postgresProvisioner.runDatabaseMigrations({
+        appRoot: projectRoot,
+        pool: upgradePool,
+        backupsDir: goodBackupsDir,
+      });
+      assert.equal(okSmartRes.ok, true);
+      const backupFiles = fs.readdirSync(goodBackupsDir).filter((f) => f.endsWith('.json'));
+      assert.ok(backupFiles.length >= 1, 'Expected verified pre-migration backup snapshot created');
+      const postMigCust = await upgradePool.query(`SELECT current_balance FROM customers WHERE id = 'C-LOCK'`);
+      assert.equal(Number(postMigCust.rows[0].current_balance), 4321.5);
+      const restoredSyncTbl = await upgradePool.query(
+        `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'sync_operation_logs'`
+      );
+      assert.equal(restoredSyncTbl.rows.length, 1, 'Migration must create missing sync_operation_logs after verified backup');
+
+      console.log('  [PASS] 4. Pre-migration backup gate blocks migration on failure & preserves existing data cleanly');
+    }
+
+    console.log('\nALL REPAIR AUDIT REGRESSION TESTS PASSED (4 groups)!');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+}
+
+runTests().catch((err) => {
+  console.error('REPAIR AUDIT REGRESSION TEST FAILED:', err);
+  process.exit(1);
+});

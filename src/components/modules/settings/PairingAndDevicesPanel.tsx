@@ -21,6 +21,7 @@ import {
   apiRequest,
   getConnectionModeLabel,
   getStoredConnectionProfiles,
+  isLoopbackServerHost,
   resolvePairingEndpointForMode,
   validateConnectionUrl,
 } from '../../../services/api';
@@ -33,10 +34,12 @@ import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import type {
   ConnectionMode,
   ConnectionProfilesConfig,
+  LanDiscoveryRuntimeStatus,
   PairedDevice,
   PairedDevicesSummary,
   PairingCreateResponse,
   PairingTokenRecord,
+  TunnelRuntimeStatus,
   User,
 } from '../../../types';
 
@@ -88,6 +91,13 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
   const [summary, setSummary] = useState<PairedDevicesSummary>(DEFAULT_SUMMARY);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [serverRuntimeInfo, setServerRuntimeInfo] = useState<{
+    lanUrls: Array<{ url: string; ip: string; name?: string }>;
+    tunnelStatus?: TunnelRuntimeStatus;
+    lanDiscovery?: LanDiscoveryRuntimeStatus;
+    installationId?: string;
+    port?: number;
+  } | null>(null);
 
   // Create Pairing Form
   const [targetUserId, setTargetUserId] = useState('');
@@ -110,13 +120,30 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const [tokRes, devRes] = await Promise.all([
+      const [tokRes, devRes, srvRes] = await Promise.all([
         apiRequest<{ ok: boolean; tokens: PairingTokenRecord[] }>('/api/admin/pairing/tokens'),
         apiRequest<{ ok: boolean; devices: PairedDevice[]; summary: PairedDevicesSummary }>('/api/admin/devices'),
+        apiRequest<{
+          ok: boolean;
+          lanUrls?: Array<{ url: string; ip: string; name?: string }>;
+          tunnelStatus?: TunnelRuntimeStatus;
+          lanDiscovery?: LanDiscoveryRuntimeStatus;
+          port?: number;
+          installInfo?: { installationId?: string };
+        }>('/api/admin/server-info').catch(() => null),
       ]);
       setTokens(Array.isArray(tokRes.tokens) ? tokRes.tokens : []);
       setDevices(Array.isArray(devRes.devices) ? devRes.devices : []);
       setSummary(devRes.summary || DEFAULT_SUMMARY);
+      if (srvRes?.ok) {
+        setServerRuntimeInfo({
+          lanUrls: Array.isArray(srvRes.lanUrls) ? srvRes.lanUrls : [],
+          tunnelStatus: srvRes.tunnelStatus,
+          lanDiscovery: srvRes.lanDiscovery,
+          port: srvRes.port,
+          installationId: srvRes.installInfo?.installationId,
+        });
+      }
     } catch (err: any) {
       setError(err?.message || t('تعذر تحميل قائمة الأجهزة وروابط الربط', 'Failed to load paired devices and pairing tokens'));
     } finally {
@@ -129,17 +156,22 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
   }, [loadAll]);
 
   const effectiveProfiles = profiles || getStoredConnectionProfiles();
+  const detectedLanUrls = serverRuntimeInfo?.lanUrls?.map((x) => x.url) || [];
   const autoPairingTarget = resolvePairingEndpointForMode({
     selectedMode: 'auto',
     activeMode,
     profiles: effectiveProfiles,
     activeEndpoint,
+    tunnelStatus: serverRuntimeInfo?.tunnelStatus || null,
+    detectedLanUrls,
   });
   const pairingTarget = resolvePairingEndpointForMode({
     selectedMode: connectionMode,
     activeMode,
     profiles: effectiveProfiles,
     activeEndpoint,
+    tunnelStatus: serverRuntimeInfo?.tunnelStatus || null,
+    detectedLanUrls,
   });
   const targetUrlValidation = validateConnectionUrl(
     pairingTarget.effectiveMode,
@@ -161,6 +193,15 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
       );
       return;
     }
+    if (targetDeviceType !== 'windows' && isLoopbackServerHost(targetUrlValidation.normalizedUrl)) {
+      setError(
+        t(
+          'لا يمكن إصدار رمز QR للهاتف بعنوان localhost أو 127.0.0.1. اتصل بشبكة Wi-Fi أو فعّل النفق الخارجي HTTPS.',
+          'Cannot generate a mobile QR code with localhost or 127.0.0.1. Connect to Wi-Fi LAN or enable HTTPS tunnel.'
+        )
+      );
+      return;
+    }
     setCreating(true);
     try {
       const res = await apiRequest<PairingCreateResponse>('/api/admin/pairing/tokens', {
@@ -174,6 +215,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
           requireAdminApproval,
           notes,
           serverBaseUrl: targetUrlValidation.normalizedUrl,
+          rejectLoopback: targetDeviceType !== 'windows',
         },
       });
       setCreatedInvite(res);
@@ -246,6 +288,8 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
       activeMode,
       profiles: effectiveProfiles,
       activeEndpoint,
+      tunnelStatus: serverRuntimeInfo?.tunnelStatus || null,
+      detectedLanUrls,
     });
     const resendCheck = validateConnectionUrl(
       resendTarget.effectiveMode,
@@ -273,6 +317,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
           body: {
             connectionMode: resendTarget.effectiveMode,
             serverBaseUrl: resendCheck.normalizedUrl,
+            rejectLoopback: device.deviceType !== 'windows',
           },
         }
       );
@@ -368,6 +413,21 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
                 'Automatically configures the server URL on Android, iPhone, and Windows and opens the regular login screen — no passwords or secrets are included in the link.'
               )}
             </p>
+            {serverRuntimeInfo?.lanDiscovery && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-bold">
+                <span className={`px-1.5 py-0.5 rounded border ${serverRuntimeInfo.lanDiscovery.udpActive ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                  UDP {serverRuntimeInfo.lanDiscovery.udpPort}: {serverRuntimeInfo.lanDiscovery.udpActive ? t('نشط', 'Active') : t('متوقف', 'Inactive')}
+                </span>
+                <span className={`px-1.5 py-0.5 rounded border ${serverRuntimeInfo.lanDiscovery.mdnsActive ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                  mDNS {serverRuntimeInfo.lanDiscovery.mdnsPort}: {serverRuntimeInfo.lanDiscovery.mdnsActive ? t('نشط', 'Active') : t('متوقف', 'Inactive')}
+                </span>
+                {detectedLanUrls[0] && (
+                  <span className="px-1.5 py-0.5 rounded border bg-[#EEF3FA] text-[#011E58] border-[#DCE6F5] font-mono" dir="ltr">
+                    LAN: {detectedLanUrls[0]}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
           <button
             type="button"

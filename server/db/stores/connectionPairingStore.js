@@ -2,14 +2,47 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { getPool, withTransaction } from '../postgres.js';
 import { readJsonDatabase, readJsonSessions, writeJsonSessions, withJsonTransaction } from '../jsonLedger.js';
-import { generateServerId, sha256Hex } from '../../utils/crypto.js';
+import { getJwtSecret, generateServerId, sha256Hex } from '../../utils/crypto.js';
 import { AppError, nowIso } from '../../utils/errors.js';
 import { isPgMode, ensureStrictPgReady, isoTimestamp } from './mode.js';
 import { getAuthStatus, recordAuditLog } from './authStore.js';
 import { getSystemSettingsSafe } from './catalogStore.js';
 import { disconnectRealtimeClients } from '../../realtime/hub.js';
+import {
+  isLoopbackOrInvalidAddress,
+  listValidLanInterfaces,
+} from '../../discovery/lanDiscoveryService.js';
 
 const CONNECTION_MODES = new Set(['local_network', 'free_remote', 'pro_remote', 'cloud_vps']);
+
+let lanDiscoveryStatusProvider = null;
+
+export function setLanDiscoveryStatusProvider(provider) {
+  lanDiscoveryStatusProvider = typeof provider === 'function' ? provider : null;
+}
+
+export function getLanDiscoveryRuntimeStatus() {
+  if (!lanDiscoveryStatusProvider) {
+    return {
+      udpActive: false,
+      udpPort: 41234,
+      mdnsActive: false,
+      mdnsPort: 5353,
+      serviceType: '_awladselim._tcp.local',
+    };
+  }
+  try {
+    return lanDiscoveryStatusProvider();
+  } catch {
+    return {
+      udpActive: false,
+      udpPort: 41234,
+      mdnsActive: false,
+      mdnsPort: 5353,
+      serviceType: '_awladselim._tcp.local',
+    };
+  }
+}
 
 let tunnelRuntimeState = {
   status: 'offline',
@@ -63,25 +96,7 @@ export function parseValidAndroidSha256Fingerprints(rawInput = '') {
 }
 
 function getLanUrlsList(portNum) {
-  const port = Number(portNum || process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000) || 3000;
-  const nets = os.networkInterfaces();
-  const candidates = [];
-  for (const [ifaceName, list] of Object.entries(nets)) {
-    if (!Array.isArray(list)) continue;
-    for (const iface of list) {
-      if (!iface || iface.family !== 'IPv4' || iface.internal) continue;
-      const ip = String(iface.address || '').trim();
-      if (!ip || ip.startsWith('169.254.')) continue;
-      const lower = String(ifaceName || '').toLowerCase();
-      const isVirtual = /virtual|vmware|vbox|hyper-v|wsl|docker|vethernet|loopback|tailscale|zerotier|tun|tap/i.test(lower);
-      let score = isVirtual ? 0 : 100;
-      if (isLocalOrIpHostname(ip)) score += 50;
-      if (ip.startsWith('192.168.')) score += 10;
-      candidates.push({ ip, url: `http://${ip}:${port}`, score });
-    }
-  }
-  candidates.sort((a, b) => b.score - a.score);
-  return candidates.map((c) => c.url);
+  return listValidLanInterfaces(portNum).map((c) => c.url);
 }
 
 function normalizeServerUrl(rawUrl) {
@@ -108,14 +123,78 @@ function isLocalOrIpHostname(hostname) {
   return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
 }
 
+function isLoopbackUrl(rawUrl) {
+  if (!rawUrl) return false;
+  try {
+    const u = new URL(rawUrl);
+    return isLoopbackOrInvalidAddress(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function canonicalPairingSignatureMessage({ token, serverUrl, port, serverId, ts }) {
+  const cleanUrl = normalizeServerUrl(serverUrl);
+  let resolvedPort = Number(port || 0);
+  if (!resolvedPort && cleanUrl) {
+    try {
+      const u = new URL(cleanUrl);
+      resolvedPort = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
+    } catch {
+      resolvedPort = 0;
+    }
+  }
+  return [
+    'AWLAD_SELIM_QR_V2',
+    String(token || '').trim(),
+    cleanUrl,
+    String(resolvedPort || 0),
+    String(serverId || '').trim(),
+    String(ts || '').trim(),
+  ].join('|');
+}
+
+export function signPairingPayload({ token, serverUrl, port, serverId, ts }) {
+  const message = canonicalPairingSignatureMessage({ token, serverUrl, port, serverId, ts });
+  return crypto
+    .createHmac('sha256', `${getJwtSecret()}:awlad-selim-pairing-v2`)
+    .update(message)
+    .digest('base64url');
+}
+
+export function verifyPairingSignature({ token, serverUrl, port, serverId, ts }, suppliedSig) {
+  const sig = String(suppliedSig || '').trim();
+  if (!sig) return false;
+  const expected = signPairingPayload({ token, serverUrl, port, serverId, ts });
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
 export function resolveSafeConnectionProfiles(sysSettings = {}, lanUrlsInput = null, portInput = null, options = {}) {
   const port = Number(portInput || process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000) || 3000;
   const lanUrls = Array.isArray(lanUrlsInput) && lanUrlsInput.length > 0
     ? lanUrlsInput.map((u) => (typeof u === 'string' ? u : u?.url)).filter(Boolean)
     : getLanUrlsList(port);
+  const liveIps = new Set(
+    lanUrls
+      .map((u) => {
+        try {
+          return new URL(u).hostname;
+        } catch {
+          return String(u).replace(/^https?:\/\//i, '').split(':')[0];
+        }
+      })
+      .filter((ip) => ip && !isLoopbackOrInvalidAddress(ip))
+  );
   const firstLanIp = lanUrls[0]
     ? lanUrls[0].replace(/^https?:\/\//i, '').split(':')[0]
-    : '192.168.1.100';
+    : '';
 
   const stored = sysSettings?.extraSettings?.connectionConfig || {};
   const activeMode = CONNECTION_MODES.has(stored.activeMode) ? stored.activeMode : 'local_network';
@@ -125,10 +204,16 @@ export function resolveSafeConnectionProfiles(sysSettings = {}, lanUrlsInput = n
       ? normalizeServerUrl(tunnelRuntimeState.tunnelUrl)
       : '';
 
-  const storedIp = String(stored.localNetwork?.ip || '').trim();
-  const useLiveLanIp = Boolean(options?.autoDetectIp) || !storedIp || storedIp === '192.168.1.100';
-  const localIpRaw = String((useLiveLanIp ? firstLanIp : storedIp) || firstLanIp || '192.168.1.100').trim();
-  const cleanLocalIp = localIpRaw.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0] || '192.168.1.100';
+  const storedIp = String(stored.localNetwork?.ip || '').trim().replace(/^https?:\/\//i, '').split('/')[0].split(':')[0];
+  const storedIpStale = Boolean(storedIp && liveIps.size > 0 && !liveIps.has(storedIp));
+  const useLiveLanIp =
+    Boolean(options?.autoDetectIp) ||
+    !storedIp ||
+    storedIp === '192.168.1.100' ||
+    isLoopbackOrInvalidAddress(storedIp) ||
+    storedIpStale;
+  const localIpRaw = String((useLiveLanIp ? firstLanIp || storedIp : storedIp) || firstLanIp || '').trim();
+  const cleanLocalIp = localIpRaw.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0] || '';
   const localPort = Math.min(65535, Math.max(1, Number(stored.localNetwork?.port || port) || port));
 
   return {
@@ -140,7 +225,7 @@ export function resolveSafeConnectionProfiles(sysSettings = {}, lanUrlsInput = n
       hostname: String(stored.localNetwork?.hostname || os.hostname() || 'awlad-selim-server').slice(0, 120),
     },
     freeRemote: {
-      tunnelUrl: normalizeServerUrl(stored.freeRemote?.tunnelUrl || '') || tunnelRuntimeUrl || '',
+      tunnelUrl: tunnelRuntimeUrl || normalizeServerUrl(stored.freeRemote?.tunnelUrl || '') || '',
       autoDetect: stored.freeRemote?.autoDetect !== false,
     },
     proRemote: {
@@ -156,7 +241,7 @@ export function resolveSafeConnectionProfiles(sysSettings = {}, lanUrlsInput = n
   };
 }
 
-function buildFallbackEndpoints(profiles) {
+function buildFallbackEndpoints(profiles, liveLanUrls = []) {
   const list = [];
   if (profiles.proRemote?.domainUrl) {
     list.push({
@@ -172,36 +257,60 @@ function buildFallbackEndpoints(profiles) {
       label: 'السيرفر السحابي الدائم (Cloud VPS)',
     });
   }
-  if (profiles.freeRemote?.tunnelUrl) {
+  if (profiles.freeRemote?.tunnelUrl && tunnelRuntimeState.status === 'online') {
     list.push({
       mode: 'free_remote',
       url: profiles.freeRemote.tunnelUrl,
       label: 'الاتصال الخارجي المجاني (Quick Tunnel)',
     });
   }
-  if (profiles.localNetwork?.ip) {
+  const primaryLan =
+    liveLanUrls[0] ||
+    (profiles.localNetwork?.ip && !isLoopbackOrInvalidAddress(profiles.localNetwork.ip)
+      ? `http://${profiles.localNetwork.ip}:${profiles.localNetwork.port || 3000}`
+      : '');
+  if (primaryLan) {
     list.push({
       mode: 'local_network',
-      url: `http://${profiles.localNetwork.ip}:${profiles.localNetwork.port || 3000}`,
+      url: primaryLan,
       label: 'الشبكة المحلية (Local Network)',
     });
+  }
+  for (const altUrl of liveLanUrls) {
+    if (altUrl && altUrl !== primaryLan) {
+      list.push({
+        mode: 'local_network',
+        url: altUrl,
+        label: 'واجهة شبكة محلية بديلة (LAN)',
+      });
+    }
   }
   return list;
 }
 
-function resolveActiveEndpointFromProfiles(profiles, fallbackOrigin = '') {
+function resolveActiveEndpointFromProfiles(profiles, fallbackOrigin = '', options = {}) {
+  const lanCandidate =
+    profiles.localNetwork?.ip && !isLoopbackOrInvalidAddress(profiles.localNetwork.ip)
+      ? `http://${profiles.localNetwork.ip}:${profiles.localNetwork.port || 3000}`
+      : '';
+  const safeFallback =
+    options?.avoidLoopback && isLoopbackUrl(fallbackOrigin)
+      ? lanCandidate || ''
+      : fallbackOrigin;
+
   switch (profiles.activeMode) {
     case 'pro_remote':
-      return profiles.proRemote?.domainUrl || fallbackOrigin;
+      return profiles.proRemote?.domainUrl || lanCandidate || safeFallback;
     case 'cloud_vps':
-      return profiles.cloudVps?.vpsUrl || fallbackOrigin;
+      return profiles.cloudVps?.vpsUrl || lanCandidate || safeFallback;
     case 'free_remote':
-      return profiles.freeRemote?.tunnelUrl || fallbackOrigin;
+      if (options?.requireOnlineTunnel && tunnelRuntimeState.status !== 'online') {
+        return lanCandidate || safeFallback;
+      }
+      return (tunnelRuntimeState.status === 'online' ? tunnelRuntimeState.tunnelUrl || profiles.freeRemote?.tunnelUrl : profiles.freeRemote?.tunnelUrl) || lanCandidate || safeFallback;
     case 'local_network':
     default:
-      return profiles.localNetwork?.ip
-        ? `http://${profiles.localNetwork.ip}:${profiles.localNetwork.port || 3000}`
-        : fallbackOrigin;
+      return lanCandidate || safeFallback;
   }
 }
 
@@ -292,21 +401,36 @@ function mapPairedDeviceRecord(r) {
 export async function getConnectionDiscoveryPayload(req = null) {
   await ensureStrictPgReady();
   const port = Number(process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000) || 3000;
-  const lanUrls = getLanUrlsList(port);
+  const lanInterfaces = listValidLanInterfaces(port);
+  const lanUrls = lanInterfaces.map((c) => c.url);
   const sys = await getSystemSettingsSafe();
   const authStatus = await getAuthStatus();
-  const profiles = resolveSafeConnectionProfiles(sys, lanUrls, port);
-  const currentHostUrl = normalizeServerUrl(resolveRequestOrigin(req)) || resolveActiveEndpointFromProfiles(profiles, lanUrls[0] || `http://127.0.0.1:${port}`);
-  const httpsActive = Boolean(req?.secure || String(req?.get?.('x-forwarded-proto') || '').toLowerCase().includes('https') || /^https:\/\//i.test(currentHostUrl));
-  const fallbackEndpoints = buildFallbackEndpoints(profiles);
-  const activeEndpoint = resolveActiveEndpointFromProfiles(profiles, currentHostUrl);
+  const profiles = resolveSafeConnectionProfiles(sys, lanUrls, port, { autoDetectIp: false });
+  const reqOrigin = normalizeServerUrl(resolveRequestOrigin(req));
+  const currentHostUrl =
+    (reqOrigin && !isLoopbackUrl(reqOrigin) ? reqOrigin : '') ||
+    resolveActiveEndpointFromProfiles(profiles, lanUrls[0] || reqOrigin || `http://127.0.0.1:${port}`, {
+      requireOnlineTunnel: true,
+    });
+  const httpsActive = Boolean(
+    req?.secure ||
+      String(req?.get?.('x-forwarded-proto') || '').toLowerCase().includes('https') ||
+      /^https:\/\//i.test(currentHostUrl)
+  );
+  const fallbackEndpoints = buildFallbackEndpoints(profiles, lanUrls);
+  const activeEndpoint = resolveActiveEndpointFromProfiles(profiles, currentHostUrl, {
+    requireOnlineTunnel: true,
+    avoidLoopback: lanUrls.length > 0,
+  });
 
   return {
     ok: true,
     service: 'AWLAD SELIM Enterprise Server',
     version: '3.0.0',
+    protocolVersion: '2',
     timestamp: nowIso(),
     installationId: authStatus.installationId,
+    serverId: authStatus.installationId,
     companyName: sys?.companyName || 'مؤسسة أولاد سليم للتجارة والتوزيع',
     activeMode: profiles.activeMode,
     configVersion: profiles.configVersion || 1,
@@ -314,11 +438,13 @@ export async function getConnectionDiscoveryPayload(req = null) {
     port,
     httpsActive,
     activeEndpoint,
+    primaryLanUrl: lanUrls[0] || '',
     currentHostUrl,
     lanUrls,
     profiles,
     fallbackEndpoints,
     tunnelStatus: getTunnelRuntimeStatus(),
+    lanDiscovery: getLanDiscoveryRuntimeStatus(),
   };
 }
 
@@ -338,9 +464,10 @@ export async function listPairingTokens() {
 
 export async function createPairingToken(input = {}, actor = null, req = null) {
   const sys = await getSystemSettingsSafe();
+  const authStatus = await getAuthStatus();
   const port = Number(process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000) || 3000;
   const lanUrls = getLanUrlsList(port);
-  const profiles = resolveSafeConnectionProfiles(sys, lanUrls, port);
+  const profiles = resolveSafeConnectionProfiles(sys, lanUrls, port, { autoDetectIp: true });
 
   const requestedModeRaw = String(input.connectionMode || 'auto').trim();
   const connectionMode =
@@ -348,18 +475,52 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
       ? requestedModeRaw
       : profiles.activeMode;
 
+  let effectiveMode = connectionMode === 'auto' ? profiles.activeMode : connectionMode;
+  if (connectionMode === 'auto' && effectiveMode === 'free_remote' && tunnelRuntimeState.status !== 'online') {
+    effectiveMode = 'local_network';
+  }
+
+  if (effectiveMode === 'free_remote' && tunnelRuntimeState.status !== 'online' && !input.serverBaseUrl) {
+    throw new AppError(
+      400,
+      'نفق الاتصال السريع (Quick Tunnel) متوقف حالياً. قم بتشغيل النفق أو اختر وضع الشبكة المحلية (LAN).',
+      'TUNNEL_OFFLINE'
+    );
+  }
+
   const requestOrigin = normalizeServerUrl(resolveRequestOrigin(req));
-  const candidateBaseUrl = normalizeServerUrl(
-    input.serverBaseUrl ||
-      (connectionMode !== 'auto'
-        ? resolveActiveEndpointFromProfiles({ ...profiles, activeMode: connectionMode }, requestOrigin)
-        : resolveActiveEndpointFromProfiles(profiles, requestOrigin)) ||
-      lanUrls[0] ||
-      `http://127.0.0.1:${port}`
+  const explicitBaseUrl = normalizeServerUrl(input.serverBaseUrl || '');
+  const resolvedModeBase = normalizeServerUrl(
+    resolveActiveEndpointFromProfiles({ ...profiles, activeMode: effectiveMode }, lanUrls[0] || requestOrigin, {
+      requireOnlineTunnel: true,
+      avoidLoopback: lanUrls.length > 0,
+    }) || lanUrls[0] || ''
   );
 
+  let candidateBaseUrl = explicitBaseUrl || resolvedModeBase || requestOrigin;
+
+  const isTestMode = process.env.NODE_ENV === 'test';
+  const targetDeviceType = ['any', 'windows', 'android', 'ios'].includes(String(input.targetDeviceType || 'any'))
+    ? String(input.targetDeviceType || 'any')
+    : 'any';
+  if (candidateBaseUrl && isLoopbackUrl(candidateBaseUrl)) {
+    if (lanUrls[0] && (!isTestMode || !explicitBaseUrl || input.rejectLoopback)) {
+      candidateBaseUrl = lanUrls[0];
+    } else if (input.rejectLoopback) {
+      throw new AppError(
+        400,
+        'تعذر تحديد عنوان الشبكة المحلية (Wi-Fi / LAN) لجهاز السيرفر؛ لا يمكن إصدار رمز QR للهاتف بعنوان 127.0.0.1.',
+        'NO_LAN_ADDRESS_AVAILABLE'
+      );
+    }
+  }
+
   if (!candidateBaseUrl) {
-    throw new AppError(400, 'عنوان السيرفر المختار لإنشاء رابط الربط غير صالح.', 'INVALID_SERVER_URL');
+    throw new AppError(
+      400,
+      'عنوان السيرفر المختار لإنشاء رابط الربط غير متاح حالياً. تأكد من اتصال السيرفر بشبكة Wi-Fi أو من رابط النفق.',
+      'INVALID_SERVER_URL'
+    );
   }
 
   let parsedBase;
@@ -369,7 +530,6 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
     throw new AppError(400, 'صيغة عنوان السيرفر غير صالحة.', 'INVALID_SERVER_URL');
   }
 
-  const effectiveMode = connectionMode === 'auto' ? profiles.activeMode : connectionMode;
   if (
     effectiveMode !== 'local_network' &&
     profiles.enforceHttpsForRemote !== false &&
@@ -385,9 +545,7 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
     throw new AppError(400, 'يُمنع إنشاء رابط HTTP لنطاق خارجي غير محلي.', 'HTTPS_REQUIRED_FOR_REMOTE');
   }
 
-  const targetDeviceType = ['any', 'windows', 'android', 'ios'].includes(String(input.targetDeviceType || 'any'))
-    ? String(input.targetDeviceType || 'any')
-    : 'any';
+  const parsedPort = Number(parsedBase.port || (parsedBase.protocol === 'https:' ? 443 : 80));
   const ttlMinutes = Math.min(43200, Math.max(5, Number(input.ttlMinutes || 60) || 60));
   const singleUse = input.singleUse !== false;
   const requireAdminApproval = Boolean(input.requireAdminApproval);
@@ -399,6 +557,30 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
   const id = generateServerId('PAIR');
   const now = nowIso();
   const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000).toISOString();
+  const serverId = authStatus.installationId;
+  const sig = signPairingPayload({
+    token: rawToken,
+    serverUrl: candidateBaseUrl,
+    port: parsedPort,
+    serverId,
+    ts: now,
+  });
+
+  const qrPayloadObj = {
+    app: 'awlad_selim',
+    v: 2,
+    token: rawToken,
+    serverUrl: candidateBaseUrl,
+    port: parsedPort,
+    serverId,
+    mode: effectiveMode,
+    lanUrls,
+    ts: now,
+    sig,
+  };
+  const qrPayload = JSON.stringify(qrPayloadObj);
+  const directInviteUrl = `${candidateBaseUrl}/pair/${rawToken}`;
+  const deepLinkUrl = `awladselim://pair?token=${encodeURIComponent(rawToken)}&server=${encodeURIComponent(candidateBaseUrl)}&port=${parsedPort}&serverId=${encodeURIComponent(serverId)}&mode=${encodeURIComponent(effectiveMode)}&v=2&ts=${encodeURIComponent(now)}&sig=${encodeURIComponent(sig)}`;
 
   let targetUser = null;
   const cleanTargetUserId = String(input.targetUserId || '').trim();
@@ -458,16 +640,19 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
       recordId: id,
     });
 
-    const directInviteUrl = `${candidateBaseUrl}/pair/${rawToken}`;
-    const deepLinkUrl = `awladselim://pair?token=${encodeURIComponent(rawToken)}&server=${encodeURIComponent(candidateBaseUrl)}&mode=${encodeURIComponent(effectiveMode)}`;
     return {
       ok: true,
       tokenRecord,
       rawToken,
       serverBaseUrl: candidateBaseUrl,
+      port: parsedPort,
+      serverId,
+      protocolVersion: 2,
+      lanUrls,
+      signature: sig,
       directInviteUrl,
       deepLinkUrl,
-      qrPayload: directInviteUrl,
+      qrPayload,
     };
   }
 
@@ -511,16 +696,19 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
     recordId: id,
   });
 
-  const directInviteUrl = `${candidateBaseUrl}/pair/${rawToken}`;
-  const deepLinkUrl = `awladselim://pair?token=${encodeURIComponent(rawToken)}&server=${encodeURIComponent(candidateBaseUrl)}&mode=${encodeURIComponent(effectiveMode)}`;
   return {
     ok: true,
     tokenRecord,
     rawToken,
     serverBaseUrl: candidateBaseUrl,
+    port: parsedPort,
+    serverId,
+    protocolVersion: 2,
+    lanUrls,
+    signature: sig,
     directInviteUrl,
     deepLinkUrl,
-    qrPayload: directInviteUrl,
+    qrPayload,
   };
 }
 
@@ -614,10 +802,68 @@ export async function claimPairingToken(input = {}, req = null) {
   const discovery = await getConnectionDiscoveryPayload(req);
   const profiles = discovery.profiles;
 
+  const expectedServerId = String(input.expectedServerId || input.serverId || '').trim();
+  if (expectedServerId && discovery.installationId && expectedServerId !== discovery.installationId) {
+    throw new AppError(
+      409,
+      'السيرفر المستهدف لا يطابق هوية السيرفر الموجودة في رمز QR.',
+      'SERVER_IDENTITY_MISMATCH'
+    );
+  }
+
+  const suppliedSig = String(input.sig || input.signature || '').trim();
+  const qrSignedTs = String(input.ts || '').trim();
+  const qrSignedUrl = normalizeServerUrl(input.qrServerUrl || input.signedServerUrl || input.serverUrlUsed || '');
+  const qrSignedPort = Number(input.qrPort || input.port || 0) || undefined;
+
+  const verifySignatureAgainstToken = (tokServerUrl, tokCreatedAt) => {
+    if (!suppliedSig) return;
+    const okPrimary = verifyPairingSignature(
+      {
+        token: rawToken,
+        serverUrl: qrSignedUrl || tokServerUrl,
+        port: qrSignedPort,
+        serverId: discovery.installationId,
+        ts: qrSignedTs || isoTimestamp(tokCreatedAt),
+      },
+      suppliedSig
+    );
+    const okFallback =
+      okPrimary ||
+      verifyPairingSignature(
+        {
+          token: rawToken,
+          serverUrl: tokServerUrl,
+          port: qrSignedPort,
+          serverId: discovery.installationId,
+          ts: isoTimestamp(tokCreatedAt),
+        },
+        suppliedSig
+      );
+    if (!okFallback) {
+      throw new AppError(
+        403,
+        'توقيع رمز QR غير صالح أو تالف ولا يطابق السيرفر الحالي.',
+        'INVALID_QR_SIGNATURE'
+      );
+    }
+  };
+
+  const resolveClaimEndpointUrl = (tokBaseUrl) => {
+    const reachedUrl = normalizeServerUrl(input.serverUrlUsed || '');
+    const liveLanSet = new Set(discovery.lanUrls || []);
+    const cleanTok = normalizeServerUrl(tokBaseUrl);
+    if (reachedUrl && (!cleanTok || (liveLanSet.has(reachedUrl) && !liveLanSet.has(cleanTok)))) {
+      return reachedUrl;
+    }
+    return normalizeServerUrl(cleanTok || reachedUrl || discovery.activeEndpoint || discovery.currentHostUrl);
+  };
+
   const validateTokenState = (tok) => {
     if (!tok) {
       throw new AppError(404, 'رابط أو رمز الربط غير صحيح أو غير موجود.', 'PAIRING_TOKEN_NOT_FOUND');
     }
+    verifySignatureAgainstToken(tok.serverBaseUrl || tok.server_base_url, tok.createdAt || tok.created_at);
     const status = computeTokenStatus(tok);
     if (status === 'revoked') {
       throw new AppError(410, 'تم إلغاء رابط الربط هذا من قِبل الإدارة.', 'PAIRING_TOKEN_REVOKED');
@@ -649,9 +895,7 @@ export async function claimPairingToken(input = {}, req = null) {
         [now, tokRow.id]
       );
 
-      const endpointUrl = normalizeServerUrl(
-        tokRow.server_base_url || input.serverUrlUsed || discovery.activeEndpoint || discovery.currentHostUrl
-      );
+      const endpointUrl = resolveClaimEndpointUrl(tokRow.server_base_url);
       const connectionMode =
         tokRow.connection_mode && tokRow.connection_mode !== 'auto'
           ? tokRow.connection_mode
@@ -746,11 +990,13 @@ export async function claimPairingToken(input = {}, req = null) {
       ok: true,
       companyName: discovery.companyName,
       installationId: discovery.installationId,
+      serverId: discovery.installationId,
       endpointUrl: result.endpointUrl,
       serverBaseUrl: result.endpointUrl,
       connectionMode: result.connectionMode,
       requiresAdminApproval: result.requiresAdminApproval,
       configVersion: discovery.configVersion,
+      lanUrls: discovery.lanUrls,
       profiles: discovery.profiles,
       fallbackEndpoints: discovery.fallbackEndpoints,
       device: result.device,
@@ -766,9 +1012,7 @@ export async function claimPairingToken(input = {}, req = null) {
     tok.usedCount = Number(tok.usedCount || 0) + 1;
     tok.lastUsedAt = now;
 
-    const endpointUrl = normalizeServerUrl(
-      tok.serverBaseUrl || input.serverUrlUsed || discovery.activeEndpoint || discovery.currentHostUrl
-    );
+    const endpointUrl = resolveClaimEndpointUrl(tok.serverBaseUrl);
     const connectionMode =
       tok.connectionMode && tok.connectionMode !== 'auto' ? tok.connectionMode : profiles.activeMode;
     const deviceStatus = tok.requireAdminApproval ? 'pending_approval' : 'active';
@@ -831,11 +1075,13 @@ export async function claimPairingToken(input = {}, req = null) {
     ok: true,
     companyName: discovery.companyName,
     installationId: discovery.installationId,
+    serverId: discovery.installationId,
     endpointUrl: result.endpointUrl,
     serverBaseUrl: result.endpointUrl,
     connectionMode: result.connectionMode,
     requiresAdminApproval: result.requiresAdminApproval,
     configVersion: discovery.configVersion,
+    lanUrls: discovery.lanUrls,
     profiles: discovery.profiles,
     fallbackEndpoints: discovery.fallbackEndpoints,
     device: result.device,

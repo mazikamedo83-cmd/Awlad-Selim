@@ -1,9 +1,27 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
-  AlertTriangle, ArrowLeftRight, Calendar, ChevronLeft, ChevronRight, Eye, EyeOff
+  AlertTriangle,
+  ArrowDownCircle,
+  ArrowLeftRight,
+  ArrowUpCircle,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FilePlus2,
+  PackageX,
+  Printer,
+  RotateCcw,
+  RotateCw,
+  ShoppingCart,
+  Truck,
+  UserPlus,
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
+import { useOptionalShortcuts } from '../../../context/ShortcutsContext';
 import {
   DashboardBalanceSectionKey,
   MASKED_BALANCE_TEXT,
@@ -11,20 +29,40 @@ import {
 } from '../../../context/PreferencesContext';
 import { NavItemKey } from '../../layout/Sidebar';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
-import { Cashbox, Invoice } from '../../../types';
+import { Modal } from '../../common/Modal';
+import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
+import { CashOperationType, Cashbox, UserPermissions } from '../../../types';
 import { formatLocaleDate, formatLocaleNumber } from '../../../i18n/translator';
+import {
+  buildRecentMovements,
+  DashboardMovementFilter,
+  getAllowedMovementFilters,
+  UnifiedRecentMovementKind,
+  UnifiedRecentMovementRow,
+} from '../../../utils/recentTransactions';
 
 interface DashboardViewProps {
   onNavigate: (page: NavItemKey) => void;
   onViewInvoice?: (invoiceId: string) => void;
+  onOpenCashOp?: (mode: CashOperationType) => void;
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
+export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpenCashOp }) => {
   const {
-    invoices, products, customers, suppliers, cashboxes,
-    repTransfers, expenseIncomes, settings, pendingSendReceiveCount = 0,
+    invoices,
+    invoiceReturns = [],
+    stockMovements = [],
+    products,
+    customers,
+    suppliers,
+    cashboxes,
+    repTransfers,
+    expenseIncomes,
+    settings,
+    pendingSendReceiveCount = 0,
   } = useData();
-  const { currentUser } = useAuth();
+  const { currentUser, hasPermission } = useAuth();
+  const shortcuts = useOptionalShortcuts();
   const {
     language,
     dir,
@@ -213,8 +251,329 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     );
   };
 
+  const checkPerm = (perm?: keyof UserPermissions | Array<keyof UserPermissions>) => {
+    if (!perm) return true;
+    if (currentUser?.role === 'admin') return true;
+    if (Array.isArray(perm)) return perm.some((p) => hasPermission(p));
+    return hasPermission(perm);
+  };
+
+  const movementPermissions = useMemo(
+    () => ({
+      canViewSales: checkPerm('canManageSales'),
+      canViewPurchases: checkPerm(['canManagePurchases', 'canCreatePurchase']),
+      canViewDamaged: checkPerm('canManageInventory'),
+    }),
+    [currentUser?.role, hasPermission]
+  );
+
+  const allowedMovementFilters = useMemo(
+    () => getAllowedMovementFilters(movementPermissions),
+    [movementPermissions]
+  );
+
+  const [recentMovementFilter, setRecentMovementFilter] = useState<DashboardMovementFilter>('all');
+  const [selectedMovement, setSelectedMovement] = useState<UnifiedRecentMovementRow | null>(null);
+  const [printModalData, setPrintModalData] = useState<PrintData | null>(null);
+
+  useEffect(() => {
+    if (allowedMovementFilters.length > 0 && !allowedMovementFilters.includes(recentMovementFilter)) {
+      setRecentMovementFilter(allowedMovementFilters[0]);
+    }
+  }, [allowedMovementFilters, recentMovementFilter]);
+
+  const movementFilterCounts = useMemo(() => {
+    const allRows = buildRecentMovements({
+      invoices,
+      invoiceReturns,
+      stockMovements,
+      cashboxes,
+      filter: 'all',
+      permissions: movementPermissions,
+    });
+    const counts: Record<DashboardMovementFilter, number> = {
+      all: allRows.length,
+      sales: 0,
+      sales_return: 0,
+      purchase: 0,
+      purchase_return: 0,
+      damaged: 0,
+    };
+    for (const row of allRows) {
+      counts[row.kind] = (counts[row.kind] || 0) + 1;
+    }
+    return counts;
+  }, [invoices, invoiceReturns, stockMovements, cashboxes, movementPermissions]);
+
+  const recentMovementRows = useMemo(
+    () =>
+      buildRecentMovements({
+        invoices,
+        invoiceReturns,
+        stockMovements,
+        cashboxes,
+        filter: recentMovementFilter,
+        permissions: movementPermissions,
+      }),
+    [invoices, invoiceReturns, stockMovements, cashboxes, recentMovementFilter, movementPermissions]
+  );
+
+  const quickShortcuts = useMemo(
+    () =>
+      [
+        {
+          id: 'cash_deposit',
+          label: t('إيداع نقدي', 'Cash Deposit'),
+          icon: ArrowDownCircle,
+          allowed: checkPerm('canManageCashboxes'),
+          colorClass:
+            'bg-[#0B2C6D] hover:bg-[#0E3787] border-[#1A4394] text-white dark:bg-[#0D2E70] dark:hover:bg-[#133D91] dark:border-[#2C56A8]',
+          onClick: () =>
+            onOpenCashOp ? onOpenCashOp('cash_deposit') : shortcuts?.triggerAction('action:cash_deposit'),
+        },
+        {
+          id: 'cash_withdrawal',
+          label: t('سحب نقدي', 'Cash Withdrawal'),
+          icon: ArrowUpCircle,
+          allowed: checkPerm('canManageCashboxes'),
+          colorClass:
+            'bg-[#8B1E32] hover:bg-[#A1233B] border-[#A83248] text-white dark:bg-[#7F1D2E] dark:hover:bg-[#9B2439] dark:border-[#B63D52]',
+          onClick: () =>
+            onOpenCashOp ? onOpenCashOp('cash_withdrawal') : shortcuts?.triggerAction('action:cash_withdrawal'),
+        },
+        {
+          id: 'new_supplier',
+          label: t('مورد جديد', 'New Supplier'),
+          icon: Truck,
+          allowed: checkPerm(['canManagePurchases', 'canCreatePurchase']) && checkPerm('canAdd'),
+          colorClass:
+            'bg-[#166564] hover:bg-[#1C7A79] border-[#268584] text-white dark:bg-[#145C5B] dark:hover:bg-[#1A7372] dark:border-[#2C8E8C]',
+          onClick: () =>
+            shortcuts ? shortcuts.triggerAction('action:add_supplier') : onNavigate('suppliers'),
+        },
+        {
+          id: 'new_customer',
+          label: t('عميل جديد', 'New Customer'),
+          icon: UserPlus,
+          allowed: checkPerm('canManageSales') && checkPerm('canAdd'),
+          colorClass:
+            'bg-[#1465A6] hover:bg-[#1978C4] border-[#2A86CF] text-white dark:bg-[#135A94] dark:hover:bg-[#186EB4] dark:border-[#3288CE]',
+          onClick: () =>
+            shortcuts ? shortcuts.triggerAction('action:new_customer') : onNavigate('customers'),
+        },
+        {
+          id: 'damaged_stock',
+          label: t('تالف', 'Damaged'),
+          icon: PackageX,
+          allowed: checkPerm('canManageInventory'),
+          colorClass:
+            'bg-[#A32727] hover:bg-[#BA2E2E] border-[#C44242] text-white dark:bg-[#8E2222] dark:hover:bg-[#AA2B2B] dark:border-[#BE4848]',
+          onClick: () => onNavigate('damaged-stock'),
+        },
+        {
+          id: 'stock_transfer',
+          label: t('تحويل الأصناف', 'Transfer Items'),
+          icon: ArrowLeftRight,
+          allowed: checkPerm([
+            'canCreateStockTransfer',
+            'canApproveStockTransfer',
+            'canExecuteStockTransfer',
+            'canManageInventory',
+          ]),
+          colorClass:
+            'bg-[#2D4570] hover:bg-[#375385] border-[#456399] text-white dark:bg-[#23385E] dark:hover:bg-[#2D4775] dark:border-[#416099]',
+          onClick: () => onNavigate('stock-transfers-orders'),
+        },
+        {
+          id: 'purchase_return',
+          label: t('مرتجع شراء', 'Purchase Return'),
+          icon: RotateCw,
+          allowed: checkPerm('canManagePurchases'),
+          colorClass:
+            'bg-[#785319] hover:bg-[#8E6320] border-[#9C702B] text-white dark:bg-[#6B4A16] dark:hover:bg-[#835B1D] dark:border-[#9E732F]',
+          onClick: () => onNavigate('purchase-returns'),
+        },
+        {
+          id: 'purchase_invoice',
+          label: t('فاتورة شراء', 'Purchase Invoice'),
+          icon: ShoppingCart,
+          allowed: checkPerm(['canManagePurchases', 'canCreatePurchase']),
+          colorClass:
+            'bg-[#146C53] hover:bg-[#198264] border-[#259474] text-white dark:bg-[#115E48] dark:hover:bg-[#17775B] dark:border-[#278F71]',
+          onClick: () => onNavigate('new-purchase'),
+        },
+        {
+          id: 'sales_return',
+          label: t('مرتجع بيع', 'Sales Return'),
+          icon: RotateCcw,
+          allowed: checkPerm('canManageSales'),
+          colorClass:
+            'bg-[#9F2B48] hover:bg-[#B73354] border-[#C44766] text-white dark:bg-[#8D243F] dark:hover:bg-[#A82C4B] dark:border-[#BF4563]',
+          onClick: () => onNavigate('sales-returns'),
+        },
+        {
+          id: 'sales_invoice',
+          label: t('فاتورة بيع', 'Sales Invoice'),
+          icon: FilePlus2,
+          allowed: checkPerm('canManageSales'),
+          colorClass:
+            'bg-[#003589] hover:bg-[#0046B3] border-[#1659C8] text-white dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] dark:border-[#60A5FA]/50',
+          onClick: () => onNavigate('new-sale'),
+        },
+      ].filter((sc) => sc.allowed),
+    [currentUser?.role, hasPermission, language, onNavigate, onOpenCashOp, shortcuts]
+  );
+
+  const kindLabelMap: Record<UnifiedRecentMovementKind, string> = {
+    sales: t('بيع', 'Sale'),
+    sales_return: t('مرتجع بيع', 'Sales Return'),
+    purchase: t('شراء', 'Purchase'),
+    purchase_return: t('مرتجع شراء', 'Purchase Return'),
+    damaged: t('تالف', 'Damaged'),
+  };
+
+  const kindBadgeClassMap: Record<UnifiedRecentMovementKind, string> = {
+    sales:
+      'bg-[#EEF3FA] dark:bg-[#16366B] text-[var(--awlad-royal-700)] dark:text-[#85B8FF] border border-[#DCE6F5] dark:border-[#2A436E]',
+    sales_return:
+      'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-400/30',
+    purchase:
+      'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-400/30',
+    purchase_return:
+      'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-400/30',
+    damaged:
+      'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-400/30',
+  };
+
+  const filterButtonMeta: Array<{ key: DashboardMovementFilter; label: string }> = [
+    { key: 'all', label: t('الكل', 'All') },
+    { key: 'sales', label: t('بيع', 'Sales') },
+    { key: 'sales_return', label: t('مرتجع بيع', 'Sales Return') },
+    { key: 'purchase', label: t('شراء', 'Purchase') },
+    { key: 'purchase_return', label: t('مرتجع شراء', 'Purchase Return') },
+    { key: 'damaged', label: t('تالف', 'Damaged') },
+  ];
+
+  const handlePrintSelectedMovement = (row: UnifiedRecentMovementRow) => {
+    if (row.sourceInvoice) {
+      const inv = row.sourceInvoice;
+      setPrintModalData({
+        title: inv.type === 'sales' ? t('فاتورة مبيعات', 'Sales Invoice') : t('فاتورة مشتريات', 'Purchase Invoice'),
+        docNumber: inv.invoiceNumber,
+        docType: inv.type === 'sales' ? t('مبيعات', 'Sales') : t('مشتريات', 'Purchases'),
+        date: inv.date,
+        partyName: inv.customerName || inv.supplierName || t('نقدي / عام', 'Cash / General'),
+        warehouseName: inv.warehouseName ? t(inv.warehouseName) : undefined,
+        paymentType:
+          inv.paymentType === 'cash'
+            ? t('نقدي', 'Cash')
+            : inv.paymentType === 'partial'
+            ? t('جزئي', 'Partial')
+            : t('آجل', 'Credit'),
+        items: (inv.items || []).map((it) => ({
+          name: it.productName,
+          unit: t(it.unit),
+          quantity: it.quantity,
+          price: it.unitPrice,
+          discount: it.discount,
+          total: it.total,
+        })),
+        subtotal: inv.subtotal,
+        discountTotal: inv.discountTotal,
+        taxTotal: inv.taxTotal,
+        grandTotal: inv.grandTotal,
+        paidAmount: inv.paidAmount,
+        remainingAmount: inv.remainingAmount,
+        notes: inv.notes || undefined,
+        isDraft: inv.status === 'draft',
+      });
+      return;
+    }
+
+    if (row.sourceReturn) {
+      const ret = row.sourceReturn;
+      setPrintModalData({
+        title:
+          ret.type === 'sales_return'
+            ? t('مستند مرتجع مبيعات', 'Sales Return Document')
+            : t('مستند مرتجع مشتريات', 'Purchase Return Document'),
+        docNumber: ret.returnNumber,
+        docType: ret.type === 'sales_return' ? t('مرتجع بيع', 'Sales Return') : t('مرتجع شراء', 'Purchase Return'),
+        date: ret.date,
+        partyName: ret.partyName,
+        warehouseName: ret.warehouseName ? t(ret.warehouseName) : undefined,
+        paymentType: ret.refundType === 'cash' ? t('رد نقدي', 'Cash Refund') : t('خصم من الرصيد', 'Balance Credit'),
+        items: (ret.items || []).map((it) => ({
+          name: it.productName,
+          unit: t(it.unit),
+          quantity: it.quantity,
+          price: it.unitPrice,
+          total: it.total,
+        })),
+        grandTotal: ret.grandTotal,
+        paidAmount: ret.refundType === 'cash' ? ret.grandTotal : 0,
+        notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${ret.originalInvoiceNumber}${
+          ret.reason ? ` | ${t('السبب:', 'Reason:')} ${ret.reason}` : ''
+        }`,
+      });
+      return;
+    }
+
+    if (row.sourceDamaged) {
+      const dmg = row.sourceDamaged;
+      const qty = Number(dmg.quantity || 0);
+      const unitCost = Number(dmg.unitCost || 0);
+      setPrintModalData({
+        title: t('محضر إثبات وخصم بضاعة تالفة', 'Damaged Goods Voucher'),
+        docNumber: row.docNumber,
+        docType: t('تالف', 'Damaged Stock'),
+        date: dmg.date,
+        partyName: dmg.productName,
+        warehouseName: dmg.warehouseName ? t(dmg.warehouseName) : undefined,
+        items: [
+          {
+            name: dmg.productName,
+            unit: row.unit ? t(row.unit) : t('وحدة', 'Unit'),
+            quantity: qty,
+            price: unitCost,
+            total: row.grandTotal,
+          },
+        ],
+        grandTotal: row.grandTotal,
+        notes: dmg.notes || undefined,
+      });
+    }
+  };
+
   return (
     <div dir={dir} className="space-y-2.5">
+      {/* Top Quick Operation Shortcuts Bar */}
+      {quickShortcuts.length > 0 && (
+        <section
+          data-testid="dashboard-quick-shortcuts"
+          aria-label={t('شريط الاختصارات السريعة', 'Quick Operations Shortcuts')}
+          className="grid grid-cols-2 sm:grid-cols-5 xl:grid-flow-col xl:auto-cols-fr gap-1.5"
+        >
+          {quickShortcuts.map((sc) => {
+            const Icon = sc.icon;
+            return (
+              <button
+                key={sc.id}
+                type="button"
+                data-testid={`dashboard-shortcut-${sc.id}`}
+                onClick={sc.onClick}
+                className={`min-h-[54px] px-2 py-1.5 rounded-md border flex flex-col items-center justify-center gap-1 text-center transition-colors shadow-2xs cursor-pointer ${sc.colorClass}`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="text-[11.5px] font-bold leading-tight whitespace-nowrap truncate max-w-full">
+                  {sc.label}
+                </span>
+              </button>
+            );
+          })}
+        </section>
+      )}
+
       {/* Compact Header, Balance Visibility Master Control & Period Filter */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 bg-white dark:bg-[#0E1C36] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#21375C]">
         <div>
@@ -702,151 +1061,468 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         />
       </div>
 
-      {/* Recent Invoices Table */}
-      <UnifiedDataTable<Invoice>
-        title={t('أحدث الفواتير المسجلة', 'Recent Recorded Invoices')}
-        data={invoices}
-        rowKey={(inv) => inv.id}
-        compact
-        defaultPageSize={10}
-        pageSizeOptions={[10, 25, 50]}
-        exportFilename={t('أحدث-الفواتير', 'recent-invoices')}
-        pdfTitle={t('أحدث الفواتير المسجلة', 'Recent Recorded Invoices')}
-        searchPlaceholder={t('ابحث برقم الفاتورة أو اسم العميل أو المورد...', 'Search by invoice number, customer or supplier...')}
-        headerActions={
-          <div className="flex items-center gap-1.5">
-            {renderCardEyeButton('invoicesTable', t('مبالغ أحدث الفواتير', 'Recent invoice amounts'))}
-            <button
-              type="button"
-              onClick={() => onNavigate('sales-invoices')}
-              className="text-xs text-blue-900 dark:text-[#85B8FF] font-bold hover:underline flex items-center gap-1 cursor-pointer whitespace-nowrap"
-            >
-              {t('عرض جميع الفواتير', 'View All Invoices')} <NavArrow className="w-3.5 h-3.5" />
-            </button>
+      {/* Recent Invoices & Movements Section with 6 Standalone Rectangular Filter Buttons */}
+      <section aria-label={t('أحدث الفواتير والحركات المسجلة', 'Recent Recorded Invoices & Movements')} className="space-y-2">
+        {allowedMovementFilters.length > 0 && (
+          <div
+            data-testid="dashboard-invoices-filters"
+            role="tablist"
+            aria-label={t('فلاتر آخر الفواتير', 'Latest Invoices Filters')}
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {filterButtonMeta
+              .filter((btn) => allowedMovementFilters.includes(btn.key))
+              .map((btn) => {
+                const isActive = recentMovementFilter === btn.key;
+                const count = movementFilterCounts[btn.key] ?? 0;
+                return (
+                  <button
+                    key={btn.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    data-testid={`dashboard-invoices-filter-${btn.key}`}
+                    onClick={() => setRecentMovementFilter(btn.key)}
+                    className={`h-8 px-3 rounded-md border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#003589] hover:bg-[#0046B3] text-white border-[#003589] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] dark:text-white dark:border-[#60A5FA]/50 shadow-2xs font-black'
+                        : 'bg-white hover:bg-[#EEF3FA] text-slate-700 border-slate-300 dark:bg-[#0E1C36] dark:hover:bg-[#1A3461] dark:text-[#DCE6F5] dark:border-[#2A436E]'
+                    }`}
+                  >
+                    <span>{btn.label}</span>
+                    <span
+                      className={`text-[11px] font-mono tabular-nums ${
+                        isActive ? 'text-blue-100' : 'text-slate-500 dark:text-[#97AECE]'
+                      }`}
+                    >
+                      ({formatLocaleNumber(count)})
+                    </span>
+                  </button>
+                );
+              })}
           </div>
-        }
-        columns={[
-          {
-            key: 'invoiceNumber',
-            header: t('رقم الفاتورة', 'Invoice #'),
-            align: 'right',
-            sortValue: (inv) => inv.invoiceNumber,
-            exportValue: (inv) => inv.invoiceNumber,
-            render: (inv) => <span className="font-bold text-blue-900 dark:text-[#85B8FF] font-mono whitespace-nowrap">{inv.invoiceNumber}</span>,
-          },
-          {
-            key: 'type',
-            header: t('النوع', 'Type'),
-            align: 'center',
-            sortValue: (inv) => inv.type,
-            exportValue: (inv) => (inv.type === 'sales' ? t('مبيعات', 'Sales') : t('مشتريات', 'Purchases')),
-            render: (inv) =>
-              inv.type === 'sales' ? (
-                <span className="px-1.5 py-0.5 rounded bg-[#EEF3FA] dark:bg-[#16366B] text-[var(--awlad-royal-700)] dark:text-[#85B8FF] border border-[#DCE6F5] dark:border-[#2A436E] text-[10px] font-bold">{t('مبيعات', 'Sales')}</span>
-              ) : (
-                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#172B4D] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border border-slate-300 dark:border-[#2A436E] text-[10px] font-bold">{t('مشتريات', 'Purchases')}</span>
-              ),
-          },
-          {
-            key: 'party',
-            header: t('العميل / المورد', 'Customer / Supplier'),
-            align: 'right',
-            sortValue: (inv) => inv.customerName || inv.supplierName || t('نقدي / عام', 'Cash / General'),
-            exportValue: (inv) => inv.customerName || inv.supplierName || t('نقدي / عام', 'Cash / General'),
-            render: (inv) => (
-              <span className="font-semibold text-slate-800 dark:text-[#F3F7FC]">{inv.customerName || inv.supplierName || t('نقدي / عام', 'Cash / General')}</span>
-            ),
-          },
-          {
-            key: 'date',
-            header: t('التاريخ', 'Date'),
-            align: 'center',
-            sortValue: (inv) => inv.date,
-            exportValue: (inv) => inv.date,
-            render: (inv) => <span className="text-slate-500 dark:text-[#97AECE] font-mono tabular-nums whitespace-nowrap">{inv.date}</span>,
-          },
-          {
-            key: 'warehouseName',
-            header: t('المستودع', 'Warehouse'),
-            align: 'right',
-            sortValue: (inv) => inv.warehouseName || '',
-            exportValue: (inv) => inv.warehouseName || '',
-            render: (inv) => <span className="text-slate-600 dark:text-[#A9BCD9]">{inv.warehouseName ? t(inv.warehouseName) : ''}</span>,
-          },
-          {
-            key: 'grandTotal',
-            header: t('الإجمالي', 'Total'),
-            align: 'center',
-            sortValue: (inv) => (invoicesTableHidden ? 0 : inv.grandTotal),
-            exportValue: (inv) => (invoicesTableHidden ? MASKED_BALANCE_TEXT : inv.grandTotal),
-            render: (inv) => (
-              <span className="font-black text-slate-900 dark:text-[#F3F7FC] font-mono tabular-nums whitespace-nowrap">
-                {invoicesTableHidden ? (
-                  <span className="tracking-widest text-[#003589] dark:text-[#85B8FF]">{MASKED_BALANCE_TEXT}</span>
-                ) : (
-                  `${formatLocaleNumber(inv.grandTotal)} ${currencyLabel}`
-                )}
-              </span>
-            ),
-          },
-          {
-            key: 'paidAmount',
-            header: t('المدفوع', 'Paid'),
-            align: 'center',
-            sortValue: (inv) => (invoicesTableHidden ? 0 : inv.paidAmount),
-            exportValue: (inv) => (invoicesTableHidden ? MASKED_BALANCE_TEXT : inv.paidAmount),
-            render: (inv) => (
-              <span className="font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums whitespace-nowrap">
-                {invoicesTableHidden ? MASKED_BALANCE_TEXT : formatLocaleNumber(inv.paidAmount)}
-              </span>
-            ),
-          },
-          {
-            key: 'remainingAmount',
-            header: t('المتبقي', 'Remaining'),
-            align: 'center',
-            sortValue: (inv) => (invoicesTableHidden ? 0 : inv.remainingAmount),
-            exportValue: (inv) => (invoicesTableHidden ? MASKED_BALANCE_TEXT : inv.remainingAmount),
-            render: (inv) => (
-              <span className="font-bold text-red-600 dark:text-rose-400 font-mono tabular-nums whitespace-nowrap">
-                {invoicesTableHidden ? MASKED_BALANCE_TEXT : formatLocaleNumber(inv.remainingAmount)}
-              </span>
-            ),
-          },
-          {
-            key: 'status',
-            header: t('الحالة', 'Status'),
-            align: 'center',
-            sortValue: (inv) => inv.status,
-            exportValue: (inv) => (inv.status === 'confirmed' ? t('مؤكدة', 'Confirmed') : inv.status === 'draft' ? t('مسودة', 'Draft') : t('ملغاة', 'Cancelled')),
-            render: (inv) =>
-              inv.status === 'confirmed' ? (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-400/30 text-[10px] font-bold">{t('مؤكدة', 'Confirmed')}</span>
-              ) : inv.status === 'draft' ? (
-                <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-400/30 text-[10px] font-bold">{t('مسودة', 'Draft')}</span>
-              ) : (
-                <span className="px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-400/30 text-[10px] font-bold">{t('ملغاة', 'Cancelled')}</span>
-              ),
-          },
-          {
-            key: 'actions',
-            header: t('الإجراءات', 'Actions'),
-            align: 'center',
-            sortable: false,
-            render: (inv) => (
+        )}
+
+        <UnifiedDataTable<UnifiedRecentMovementRow>
+          title={t('آخر الفواتير والحركات المسجلة', 'Latest Recorded Invoices & Movements')}
+          data={recentMovementRows}
+          rowKey={(row) => row.rowKey}
+          compact
+          defaultPageSize={10}
+          pageSizeOptions={[10, 25, 50]}
+          exportFilename={t('أحدث-الفواتير', 'recent-invoices')}
+          pdfTitle={t('آخر الفواتير والحركات المسجلة', 'Latest Recorded Invoices & Movements')}
+          searchPlaceholder={t(
+            'ابحث برقم المستند أو اسم العميل أو المورد أو الصنف...',
+            'Search by doc #, customer, supplier or item...'
+          )}
+          searchFilter={(row, q) =>
+            `${row.docNumber} ${row.originalDocNumber || ''} ${row.partyName} ${row.warehouseName} ${row.notes || ''} ${row.date}`
+              .toLowerCase()
+              .includes(q)
+          }
+          onRowClick={(row) => setSelectedMovement(row)}
+          headerActions={
+            <div className="flex items-center gap-1.5">
+              {renderCardEyeButton('invoicesTable', t('مبالغ أحدث الفواتير', 'Recent invoice amounts'))}
               <button
                 type="button"
-                onClick={() => onNavigate(inv.type === 'sales' ? 'sales-invoices' : 'purchase-invoices')}
-                className="p-1.5 rounded text-slate-600 dark:text-[#A9BCD9] hover:text-blue-900 dark:hover:text-[#85B8FF] hover:bg-blue-50 dark:hover:bg-[#1A3461] transition-colors cursor-pointer"
-                title={t('عرض الفاتورة', 'View Invoice')}
+                onClick={() =>
+                  onNavigate(
+                    recentMovementFilter === 'purchase'
+                      ? 'purchase-invoices'
+                      : recentMovementFilter === 'sales_return'
+                      ? 'sales-returns'
+                      : recentMovementFilter === 'purchase_return'
+                      ? 'purchase-returns'
+                      : recentMovementFilter === 'damaged'
+                      ? 'stock-movements'
+                      : 'sales-invoices'
+                  )
+                }
+                className="text-xs text-blue-900 dark:text-[#85B8FF] font-bold hover:underline flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
-                <Eye className="w-4 h-4" />
+                {t('عرض الكل في القسم المختص', 'Open Full Section')} <NavArrow className="w-3.5 h-3.5" />
               </button>
-            ),
-          },
-        ]}
+            </div>
+          }
+          columns={[
+            {
+              key: 'docNumber',
+              header: t('رقم الفاتورة / المستند', 'Doc / Invoice #'),
+              align: 'right',
+              sortValue: (row) => row.docNumber,
+              exportValue: (row) => row.docNumber,
+              render: (row) => (
+                <div className="whitespace-nowrap">
+                  <span className="font-bold text-blue-900 dark:text-[#85B8FF] font-mono">{row.docNumber}</span>
+                  {row.originalDocNumber && (
+                    <span className="block text-[10px] text-slate-500 dark:text-[#97AECE] font-mono">
+                      {t('أصل:', 'Orig:')} {row.originalDocNumber}
+                    </span>
+                  )}
+                </div>
+              ),
+            },
+            {
+              key: 'kind',
+              header: t('النوع', 'Type'),
+              align: 'center',
+              sortValue: (row) => row.kind,
+              exportValue: (row) => kindLabelMap[row.kind],
+              render: (row) => (
+                <span className={`px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${kindBadgeClassMap[row.kind]}`}>
+                  {kindLabelMap[row.kind]}
+                </span>
+              ),
+            },
+            {
+              key: 'partyName',
+              header: t('العميل / المورد / الصنف', 'Customer / Supplier / Item'),
+              align: 'right',
+              sortValue: (row) => row.partyName,
+              exportValue: (row) => row.partyName,
+              render: (row) => (
+                <span className="font-semibold text-slate-800 dark:text-[#F3F7FC]">
+                  {t(row.partyName)}
+                </span>
+              ),
+            },
+            {
+              key: 'date',
+              header: t('التاريخ', 'Date'),
+              align: 'center',
+              sortValue: (row) => `${row.date} ${row.createdAt}`,
+              exportValue: (row) => row.date,
+              render: (row) => (
+                <span className="text-slate-500 dark:text-[#97AECE] font-mono tabular-nums whitespace-nowrap">
+                  {row.date}
+                </span>
+              ),
+            },
+            {
+              key: 'warehouseName',
+              header: t('المستودع', 'Warehouse'),
+              align: 'right',
+              sortValue: (row) => row.warehouseName || '',
+              exportValue: (row) => row.warehouseName || '',
+              render: (row) => (
+                <span className="text-slate-600 dark:text-[#A9BCD9]">
+                  {row.warehouseName ? t(row.warehouseName) : '—'}
+                </span>
+              ),
+            },
+            {
+              key: 'grandTotal',
+              header: t('الإجمالي / القيمة', 'Total / Value'),
+              align: 'center',
+              sortValue: (row) => (invoicesTableHidden ? 0 : row.grandTotal),
+              exportValue: (row) => (invoicesTableHidden ? MASKED_BALANCE_TEXT : row.grandTotal),
+              render: (row) => (
+                <span className="font-black text-slate-900 dark:text-[#F3F7FC] font-mono tabular-nums whitespace-nowrap">
+                  {invoicesTableHidden ? (
+                    <span className="tracking-widest text-[#003589] dark:text-[#85B8FF]">{MASKED_BALANCE_TEXT}</span>
+                  ) : row.kind === 'damaged' ? (
+                    <span>
+                      {formatLocaleNumber(row.grandTotal)} {currencyLabel}
+                      {row.quantity ? (
+                        <span className="block text-[10px] font-semibold text-red-600 dark:text-rose-300">
+                          {formatLocaleNumber(row.quantity)} {row.unit ? t(row.unit) : t('وحدة', 'unit')}
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : (
+                    `${formatLocaleNumber(row.grandTotal)} ${currencyLabel}`
+                  )}
+                </span>
+              ),
+            },
+            {
+              key: 'paidAmount',
+              header: t('المدفوع', 'Paid'),
+              align: 'center',
+              sortValue: (row) => (invoicesTableHidden ? 0 : row.paidAmount),
+              exportValue: (row) => (invoicesTableHidden ? MASKED_BALANCE_TEXT : row.paidAmount),
+              render: (row) => (
+                <span className="font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums whitespace-nowrap">
+                  {invoicesTableHidden ? MASKED_BALANCE_TEXT : formatLocaleNumber(row.paidAmount)}
+                </span>
+              ),
+            },
+            {
+              key: 'remainingAmount',
+              header: t('المتبقي', 'Remaining'),
+              align: 'center',
+              sortValue: (row) => (invoicesTableHidden ? 0 : row.remainingAmount),
+              exportValue: (row) => (invoicesTableHidden ? MASKED_BALANCE_TEXT : row.remainingAmount),
+              render: (row) => (
+                <span className="font-bold text-red-600 dark:text-rose-400 font-mono tabular-nums whitespace-nowrap">
+                  {invoicesTableHidden ? MASKED_BALANCE_TEXT : formatLocaleNumber(row.remainingAmount)}
+                </span>
+              ),
+            },
+            {
+              key: 'status',
+              header: t('الحالة', 'Status'),
+              align: 'center',
+              sortValue: (row) => row.status,
+              exportValue: (row) =>
+                row.status === 'confirmed'
+                  ? t('مؤكدة', 'Confirmed')
+                  : row.status === 'draft'
+                  ? t('مسودة', 'Draft')
+                  : row.status === 'recorded'
+                  ? t('مسجل', 'Recorded')
+                  : t('ملغاة', 'Cancelled'),
+              render: (row) =>
+                row.status === 'confirmed' ? (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-400/30 text-[10px] font-bold">
+                    {t('مؤكدة', 'Confirmed')}
+                  </span>
+                ) : row.status === 'draft' ? (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-400/30 text-[10px] font-bold">
+                    {t('مسودة', 'Draft')}
+                  </span>
+                ) : row.status === 'recorded' ? (
+                  <span className="px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-400/30 text-[10px] font-bold">
+                    {t('خصم تالف', 'Deducted')}
+                  </span>
+                ) : (
+                  <span className="px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-400/30 text-[10px] font-bold">
+                    {t('ملغاة', 'Cancelled')}
+                  </span>
+                ),
+            },
+            {
+              key: 'actions',
+              header: t('الإجراءات', 'Actions'),
+              align: 'center',
+              sortable: false,
+              render: (row) => (
+                <div className="inline-flex items-center gap-1" data-no-row-activate="true">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMovement(row)}
+                    className="p-1.5 rounded text-slate-600 dark:text-[#A9BCD9] hover:text-blue-900 dark:hover:text-[#85B8FF] hover:bg-blue-50 dark:hover:bg-[#1A3461] transition-colors cursor-pointer"
+                    title={t('عرض التفاصيل', 'View Details')}
+                    aria-label={t('عرض التفاصيل', 'View Details')}
+                  >
+                    <Eye className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(row.targetNavPage)}
+                    className="p-1.5 rounded text-slate-500 dark:text-[#97AECE] hover:text-blue-900 dark:hover:text-[#85B8FF] hover:bg-blue-50 dark:hover:bg-[#1A3461] transition-colors cursor-pointer"
+                    title={t('فتح في الشاشة المختصة', 'Open Module')}
+                    aria-label={t('فتح في الشاشة المختصة', 'Open Module')}
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ),
+            },
+          ]}
+        />
+      </section>
+
+      {/* Selected Document Details Preview Modal */}
+      <Modal
+        isOpen={Boolean(selectedMovement)}
+        onClose={() => setSelectedMovement(null)}
+        title={
+          selectedMovement
+            ? `${kindLabelMap[selectedMovement.kind]} — ${selectedMovement.docNumber}`
+            : ''
+        }
+        subtitle={
+          selectedMovement
+            ? `${t(selectedMovement.partyName)} • ${selectedMovement.date}${
+                selectedMovement.warehouseName ? ` • ${t(selectedMovement.warehouseName)}` : ''
+              }`
+            : undefined
+        }
+        maxWidth="3xl"
+      >
+        {selectedMovement && (
+          <div className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50 dark:bg-[#132544] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
+              <div>
+                <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('النوع', 'Type')}</span>
+                <span className="font-black text-[#011E58] dark:text-[#F3F7FC]">{kindLabelMap[selectedMovement.kind]}</span>
+              </div>
+              <div>
+                <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('الطرف / الصنف', 'Party / Item')}</span>
+                <span className="font-bold text-slate-800 dark:text-[#DCE6F5]">{t(selectedMovement.partyName)}</span>
+              </div>
+              <div>
+                <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('المستودع', 'Warehouse')}</span>
+                <span className="font-bold text-slate-800 dark:text-[#DCE6F5]">
+                  {selectedMovement.warehouseName ? t(selectedMovement.warehouseName) : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('التاريخ', 'Date')}</span>
+                <span className="font-mono font-bold text-slate-800 dark:text-[#DCE6F5] tabular-nums">{selectedMovement.date}</span>
+              </div>
+            </div>
+
+            {selectedMovement.sourceInvoice && (
+              <>
+                <div className="overflow-x-auto border border-slate-200 dark:border-[#21375C] rounded-lg">
+                  <table className="w-full text-xs">
+                    <thead className="bg-[#011E58] dark:bg-[#172E56] text-white">
+                      <tr>
+                        <th className="p-2 text-start font-bold">{t('الصنف', 'Item')}</th>
+                        <th className="p-2 text-center font-bold">{t('الوحدة', 'Unit')}</th>
+                        <th className="p-2 text-center font-bold">{t('الكمية', 'Qty')}</th>
+                        <th className="p-2 text-center font-bold">{t('السعر', 'Price')}</th>
+                        <th className="p-2 text-center font-bold">{t('الإجمالي', 'Total')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
+                      {(selectedMovement.sourceInvoice.items || []).map((it, idx) => (
+                        <tr key={`${it.productId}-${idx}`} className="bg-white dark:bg-[#0E1C36]">
+                          <td className="p-2 font-bold text-slate-800 dark:text-[#F3F7FC]">{it.productName}</td>
+                          <td className="p-2 text-center">{t(it.unit)}</td>
+                          <td className="p-2 text-center font-mono tabular-nums">{formatLocaleNumber(it.quantity)}</td>
+                          <td className="p-2 text-center font-mono tabular-nums">{formatLocaleNumber(it.unitPrice)}</td>
+                          <td className="p-2 text-center font-mono font-bold tabular-nums">{formatLocaleNumber(it.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#EEF3FA]/70 dark:bg-[#132544] p-2.5 rounded-lg border border-[#DCE6F5] dark:border-[#2A436E] tabular-nums">
+                  <div>
+                    <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('الخصم', 'Discount')}</span>
+                    <span className="font-mono font-bold">
+                      {invoicesTableHidden ? MASKED_BALANCE_TEXT : `${formatLocaleNumber(selectedMovement.discountAmount)} ${currencyLabel}`}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('الإجمالي', 'Grand Total')}</span>
+                    <span className="font-mono font-black text-[#011E58] dark:text-[#85B8FF]">
+                      {invoicesTableHidden ? MASKED_BALANCE_TEXT : `${formatLocaleNumber(selectedMovement.grandTotal)} ${currencyLabel}`}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('المدفوع', 'Paid')}</span>
+                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                      {invoicesTableHidden ? MASKED_BALANCE_TEXT : `${formatLocaleNumber(selectedMovement.paidAmount)} ${currencyLabel}`}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('المتبقي', 'Remaining')}</span>
+                    <span className="font-mono font-bold text-red-600 dark:text-rose-400">
+                      {invoicesTableHidden ? MASKED_BALANCE_TEXT : `${formatLocaleNumber(selectedMovement.remainingAmount)} ${currencyLabel}`}
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {selectedMovement.sourceReturn && (
+              <>
+                <div className="overflow-x-auto border border-slate-200 dark:border-[#21375C] rounded-lg">
+                  <table className="w-full text-xs">
+                    <thead className="bg-[#011E58] dark:bg-[#172E56] text-white">
+                      <tr>
+                        <th className="p-2 text-start font-bold">{t('الصنف المرتجع', 'Returned Item')}</th>
+                        <th className="p-2 text-center font-bold">{t('الوحدة', 'Unit')}</th>
+                        <th className="p-2 text-center font-bold">{t('الكمية', 'Qty')}</th>
+                        <th className="p-2 text-center font-bold">{t('السعر', 'Price')}</th>
+                        <th className="p-2 text-center font-bold">{t('الإجمالي', 'Total')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
+                      {(selectedMovement.sourceReturn.items || []).map((it, idx) => (
+                        <tr key={`${it.productId}-${idx}`} className="bg-white dark:bg-[#0E1C36]">
+                          <td className="p-2 font-bold text-slate-800 dark:text-[#F3F7FC]">{it.productName}</td>
+                          <td className="p-2 text-center">{t(it.unit)}</td>
+                          <td className="p-2 text-center font-mono tabular-nums">{formatLocaleNumber(it.quantity)}</td>
+                          <td className="p-2 text-center font-mono tabular-nums">{formatLocaleNumber(it.unitPrice)}</td>
+                          <td className="p-2 text-center font-mono font-bold tabular-nums">{formatLocaleNumber(it.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#EEF3FA]/70 dark:bg-[#132544] p-2.5 rounded-lg border border-[#DCE6F5] dark:border-[#2A436E]">
+                  <span>
+                    {t('الفاتورة الأصلية:', 'Original Invoice:')}{' '}
+                    <strong className="font-mono">{selectedMovement.sourceReturn.originalInvoiceNumber}</strong>
+                  </span>
+                  <span>
+                    {t('إجمالي المرتجع:', 'Return Total:')}{' '}
+                    <strong className="font-mono text-[#011E58] dark:text-[#85B8FF]">
+                      {invoicesTableHidden ? MASKED_BALANCE_TEXT : `${formatLocaleNumber(selectedMovement.grandTotal)} ${currencyLabel}`}
+                    </strong>
+                  </span>
+                </div>
+              </>
+            )}
+
+            {selectedMovement.sourceDamaged && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-red-50/70 dark:bg-red-500/10 p-3 rounded-lg border border-red-200 dark:border-red-400/30">
+                <div>
+                  <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('الكمية التالفة', 'Damaged Qty')}</span>
+                  <span className="font-mono font-black text-red-700 dark:text-rose-300 tabular-nums">
+                    {formatLocaleNumber(selectedMovement.quantity || 0)} {selectedMovement.unit ? t(selectedMovement.unit) : ''}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('تكلفة التالف المقدرة', 'Estimated Cost')}</span>
+                  <span className="font-mono font-black text-slate-900 dark:text-[#F3F7FC] tabular-nums">
+                    {invoicesTableHidden ? MASKED_BALANCE_TEXT : `${formatLocaleNumber(selectedMovement.grandTotal)} ${currencyLabel}`}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('سُجل بواسطة', 'Recorded By')}</span>
+                  <span className="font-bold">{selectedMovement.sourceDamaged.createdBy || '—'}</span>
+                </div>
+              </div>
+            )}
+
+            {selectedMovement.notes && (
+              <div className="p-2 rounded bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] text-slate-700 dark:text-[#DCE6F5]">
+                <strong>{t('ملاحظات / السبب:', 'Notes / Reason:')}</strong> {selectedMovement.notes}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
+              <button
+                type="button"
+                onClick={() => handlePrintSelectedMovement(selectedMovement)}
+                className="h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] hover:bg-slate-50 dark:hover:bg-[#1A3461] text-slate-800 dark:text-[#F3F7FC] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('طباعة المستند', 'Print Document')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const page = selectedMovement.targetNavPage;
+                  setSelectedMovement(null);
+                  onNavigate(page);
+                }}
+                className="h-8 px-3.5 rounded-md bg-[#003589] hover:bg-[#0046B3] text-white dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>{t('فتح الشاشة المختصة', 'Open Full Screen')}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <PrintDocumentModal
+        isOpen={Boolean(printModalData)}
+        onClose={() => setPrintModalData(null)}
+        data={printModalData}
       />
     </div>
   );
 };
+
 

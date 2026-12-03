@@ -284,6 +284,9 @@ async function configureBackendService({
 
 function buildFirewallCommands(port = 3000) {
   const p = Number(port || 3000);
+  const publicSubnetRule = `AWLAD SELIM Central Server LAN Subnet (TCP ${p})`;
+  const udpDiscoveryRule = 'AWLAD SELIM LAN Discovery (UDP 41234)';
+  const mdnsRule = 'AWLAD SELIM mDNS Discovery (UDP 5353)';
   return {
     ruleName: FIREWALL_RULE_NAME,
     deleteArgs: ['advfirewall', 'firewall', 'delete', 'rule', `name=${FIREWALL_RULE_NAME}`],
@@ -299,6 +302,62 @@ function buildFirewallCommands(port = 3000) {
       `localport=${p}`,
       'profile=private,domain',
       'enable=yes',
+    ],
+    extraRules: [
+      {
+        ruleName: publicSubnetRule,
+        deleteArgs: ['advfirewall', 'firewall', 'delete', 'rule', `name=${publicSubnetRule}`],
+        addArgs: [
+          'advfirewall',
+          'firewall',
+          'add',
+          'rule',
+          `name=${publicSubnetRule}`,
+          'dir=in',
+          'action=allow',
+          'protocol=TCP',
+          `localport=${p}`,
+          'remoteip=localsubnet',
+          'profile=public',
+          'enable=yes',
+        ],
+      },
+      {
+        ruleName: udpDiscoveryRule,
+        deleteArgs: ['advfirewall', 'firewall', 'delete', 'rule', `name=${udpDiscoveryRule}`],
+        addArgs: [
+          'advfirewall',
+          'firewall',
+          'add',
+          'rule',
+          `name=${udpDiscoveryRule}`,
+          'dir=in',
+          'action=allow',
+          'protocol=UDP',
+          'localport=41234',
+          'remoteip=localsubnet',
+          'profile=private,domain,public',
+          'enable=yes',
+        ],
+      },
+      {
+        ruleName: mdnsRule,
+        deleteArgs: ['advfirewall', 'firewall', 'delete', 'rule', `name=${mdnsRule}`],
+        addArgs: [
+          'advfirewall',
+          'firewall',
+          'add',
+          'rule',
+          `name=${mdnsRule}`,
+          'dir=in',
+          'action=allow',
+          'protocol=UDP',
+          'localport=5353',
+          'remoteip=localsubnet',
+          'profile=private,domain,public',
+          'enable=yes',
+        ],
+      },
     ],
   };
 }
@@ -320,10 +379,16 @@ async function configureLocalNetworkAndFirewall({
         `تعذر إضافة استثناء جدار الحماية (Windows Firewall) للمنفذ TCP ${port}: ${(addRes.stderr || addRes.stdout || '').trim()}`
       );
     }
+    for (const extra of fw.extraRules || []) {
+      spawnSync('netsh.exe', extra.deleteArgs, { encoding: 'utf8', windowsHide: true });
+      spawnSync('netsh.exe', extra.addArgs, { encoding: 'utf8', windowsHide: true });
+    }
     firewallApplied = true;
-    logger?.success(`تم فتح المنفذ TCP ${port} في جدار حماية Windows للشبكة المحلية (Private/Domain) مع إبقاء منفذ 5432 مغلقًا.`);
+    logger?.success(
+      `تم فتح المنافذ المحلية (TCP ${port} + UDP 41234 / 5353 للاكتشاف التلقائي) في جدار حماية Windows مع إبقاء منفذ PostgreSQL 5432 مغلقًا.`
+    );
   } else {
-    logger?.info(`تم تجهيز قاعدة جدار الحماية (${fw.ruleName}) ومنع التعرض الخارجي لمنفذ 5432.`);
+    logger?.info(`تم تجهيز قواعد جدار الحماية (${fw.ruleName} + UDP 41234/5353) ومنع التعرض الخارجي لمنفذ 5432.`);
   }
 
   const netStatus = writeNetworkStatusSnapshot({ paths, port });
@@ -334,6 +399,7 @@ async function configureLocalNetworkAndFirewall({
   return {
     ok: true,
     firewallRuleName: fw.ruleName,
+    extraFirewallRules: (fw.extraRules || []).map((r) => r.ruleName),
     firewallApplied,
     networkStatus: netStatus,
   };
@@ -370,20 +436,36 @@ async function verifyLiveConnection({
 
   const netStatus = writeNetworkStatusSnapshot({ paths, port });
   let lanReachable = false;
+  let lanProbeStatus = 0;
+  let lanWarning = null;
   if (netStatus.primaryLanIp) {
     try {
       const lanProbe = await fetchImpl(`${netStatus.primaryLanUrl}/api/health`, {
         headers: { Accept: 'application/json' },
       });
-      lanReachable = lanProbe.ok;
-    } catch {
+      lanProbeStatus = Number(lanProbe?.status || 0);
+      const lanBody = lanProbe?.ok ? await lanProbe.json().catch(() => null) : null;
+      lanReachable = Boolean(lanProbe?.ok && lanBody?.ok && lanBody?.service === 'AWLAD SELIM Enterprise Server');
+      if (!lanReachable) {
+        lanWarning = `تعذر التحقق من الوصول عبر عنوان الشبكة المحلية (${netStatus.primaryLanUrl}) — تأكد من قاعدة جدار الحماية TCP ${port}.`;
+      }
+    } catch (err) {
       lanReachable = false;
+      lanWarning = `عنوان الشبكة المحلية (${netStatus.primaryLanUrl}) غير قابل للوصول حالياً: ${err?.message || 'connection failed'}`;
     }
+  } else {
+    lanWarning = 'لم يتم اكتشاف عنوان شبكة محلية (Wi-Fi / Ethernet) على الجهاز حتى الآن.';
   }
 
-  logger?.success(
-    `اكتمل اختبار الاتصال الحي: PostgreSQL (${health.mode}) متصل | السيرفر المحلي يعمل على ${baseUrl} | الشبكة المحلية: ${netStatus.primaryLanUrl}`
-  );
+  if (lanReachable) {
+    logger?.success(
+      `اكتمل اختبار الاتصال الحي: PostgreSQL (${health.mode}) متصل | السيرفر المحلي يعمل على ${baseUrl} | الشبكة المحلية مؤكدة: ${netStatus.primaryLanUrl}`
+    );
+  } else {
+    logger?.warn?.(
+      `السيرفر المحلي متصل على ${baseUrl} وقاعدة البيانات (${health.mode}) تعمل، ولكن ${lanWarning}`
+    );
+  }
 
   return {
     ok: true,
@@ -391,6 +473,8 @@ async function verifyLiveConnection({
     authStatus,
     networkStatus: netStatus,
     lanReachable,
+    lanProbeStatus,
+    lanWarning,
     needsFirstAdminSetup: Boolean(authStatus.needsAdminSetup) && Number(authStatus.usersCount || 0) === 0,
   };
 }

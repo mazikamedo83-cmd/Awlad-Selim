@@ -2109,7 +2109,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
             <PairingAndDevicesPanel
               users={users || []}
               activeMode={connProfiles.activeMode}
-              activeEndpoint={activeEndpoint || (connProfiles.activeMode === 'local_network' ? currentDeviceUrl : '')}
+              activeEndpoint={
+                (activeEndpoint && !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::|\/|$)/i.test(activeEndpoint)
+                  ? activeEndpoint
+                  : '') ||
+                serverInfo?.lanUrls?.[0]?.url ||
+                (connProfiles.activeMode === 'local_network' &&
+                currentDeviceUrl &&
+                !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::|\/|$)/i.test(currentDeviceUrl)
+                  ? currentDeviceUrl
+                  : '')
+              }
               profiles={connProfiles}
               onShowToast={showSavedBanner}
             />

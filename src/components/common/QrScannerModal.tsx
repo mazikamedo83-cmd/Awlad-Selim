@@ -3,6 +3,7 @@ import jsQR from 'jsqr';
 import { Camera, Upload, Link2, X, AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { requestCameraStreamForQr } from '../../services/native';
 import { usePreferences } from '../../context/PreferencesContext';
+import { createScanStabilityTracker, isValidScannedPayload } from '../../utils/qrValidation';
 
 interface QrScannerModalProps {
   isOpen: boolean;
@@ -22,6 +23,10 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const [manualInput, setManualInput] = useState('');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [scanHint, setScanHint] = useState<string | null>(null);
+  const [scanHintTone, setScanHintTone] = useState<'info' | 'warning' | 'error'>('warning');
+  const [stabilityProgress, setStabilityProgress] = useState<number>(0);
+  const [manualCapturing, setManualCapturing] = useState<boolean>(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraRetryKey, setCameraRetryKey] = useState(0);
 
@@ -30,6 +35,13 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const detectedOnceRef = useRef(false);
+  const buildTracker = (scanMode: 'qr' | 'barcode') =>
+    createScanStabilityTracker(
+      scanMode === 'qr'
+        ? { requiredHits: 4, windowMs: 2200, minHoldMs: 1200 }
+        : { requiredHits: 2, windowMs: 1200, minHoldMs: 250 }
+    );
+  const stabilityRef = useRef(buildTracker(mode));
   const onDetectedRef = useRef(onDetected);
   onDetectedRef.current = onDetected;
 
@@ -60,17 +72,26 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   };
 
   useEffect(() => {
+    stabilityRef.current = buildTracker(mode);
     if (!isOpen) {
       stopCamera();
       setTab('camera');
       setManualInput('');
       setCameraError(null);
       setFileError(null);
+      setScanHint(null);
+      setScanHintTone('warning');
+      setStabilityProgress(0);
+      setManualCapturing(false);
       detectedOnceRef.current = false;
+      stabilityRef.current.reset();
       return;
     }
     detectedOnceRef.current = false;
-  }, [isOpen]);
+    setScanHint(null);
+    setStabilityProgress(0);
+    stabilityRef.current.reset();
+  }, [isOpen, mode]);
 
   useEffect(() => {
     if (!isOpen || tab !== 'camera') {
@@ -79,9 +100,47 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     }
 
     let cancelled = false;
+    stabilityRef.current = buildTracker(mode);
+    stabilityRef.current.reset();
+    setStabilityProgress(0);
+
+    const handleCandidateDecode = (rawText: string): boolean => {
+      if (detectedOnceRef.current) return true;
+      const outcome = stabilityRef.current.pushFrame(rawText, mode);
+      if (outcome.status === 'invalid_format') {
+        setStabilityProgress(0);
+        setScanHintTone('error');
+        setScanHint(
+          outcome.reason ||
+            (mode === 'barcode'
+              ? t('الرمز المقروء قصير جداً أو غير صالح كباركود صنف — قرّب الكاميرا قليلاً.', 'Scanned code is too short or invalid as an item barcode — move closer.')
+              : t('تم التقاط رمز QR لا يخص رابط ربط أولاد سليم — وجّه الكاميرا نحو QR الدعوة.', 'Scanned QR is not an AWLAD SELIM pairing link — aim at the invitation QR.'))
+        );
+        return false;
+      }
+      if (outcome.status === 'stabilizing') {
+        setStabilityProgress(outcome.progress);
+        setScanHintTone('info');
+        setScanHint(
+          t(
+            `جاري تثبيت القراءة والتحقق التلقائي (${outcome.progress}%)... ثبّت الهاتف لحظة`,
+            `Stabilizing and verifying scan (${outcome.progress}%)... hold steady`
+          )
+        );
+        return false;
+      }
+      detectedOnceRef.current = true;
+      setStabilityProgress(100);
+      setScanHint(null);
+      stopCamera();
+      onDetectedRef.current(outcome.value);
+      return true;
+    };
 
     const startScanner = async () => {
       setCameraError(null);
+      setScanHint(null);
+      setStabilityProgress(0);
       try {
         const camRes = await requestCameraStreamForQr();
         if (!camRes.ok) {
@@ -121,34 +180,36 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             return;
           }
 
+          let handled = false;
           try {
             if (BarcodeDet) {
               const codes = await BarcodeDet.detect(vid);
               if (Array.isArray(codes) && codes[0]?.rawValue) {
-                detectedOnceRef.current = true;
-                stopCamera();
-                onDetectedRef.current(String(codes[0].rawValue));
-                return;
+                handled = true;
+                if (handleCandidateDecode(String(codes[0].rawValue))) {
+                  return;
+                }
               }
             }
           } catch {
             // fallback cleanly to jsQR canvas decode below
           }
 
-          canvas.width = vid.videoWidth;
-          canvas.height = vid.videoHeight;
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          if (ctx) {
-            ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            const decoded = jsQR(imgData.data, imgData.width, imgData.height, {
-              inversionAttempts: 'dontInvert',
-            });
-            if (decoded?.data) {
-              detectedOnceRef.current = true;
-              stopCamera();
-              onDetectedRef.current(decoded.data);
-              return;
+          if (!handled) {
+            canvas.width = vid.videoWidth;
+            canvas.height = vid.videoHeight;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const decoded = jsQR(imgData.data, imgData.width, imgData.height, {
+                inversionAttempts: 'attemptBoth',
+              });
+              if (decoded?.data) {
+                if (handleCandidateDecode(decoded.data)) {
+                  return;
+                }
+              }
             }
           }
 
@@ -174,7 +235,87 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       cancelled = true;
       stopCamera();
     };
-  }, [isOpen, tab, cameraRetryKey]);
+  }, [isOpen, tab, cameraRetryKey, mode]);
+
+  const handleManualFrameCapture = async () => {
+    if (manualCapturing || detectedOnceRef.current) return;
+    const vid = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!vid || !canvas || vid.readyState < 2 || vid.videoWidth === 0) {
+      setScanHintTone('warning');
+      setScanHint(t('الكاميرا لا تزال قيد التجهيز، انتظر لحظة وحاول مرة أخرى.', 'Camera frame is not ready yet. Wait a moment and try again.'));
+      return;
+    }
+
+    setManualCapturing(true);
+    setFileError(null);
+    try {
+      let decodedText = '';
+      try {
+        if ((window as any).BarcodeDetector) {
+          const det = new (window as any).BarcodeDetector({
+            formats:
+              mode === 'barcode'
+                ? ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code']
+                : ['qr_code'],
+          });
+          const codes = await det.detect(vid);
+          if (Array.isArray(codes) && codes[0]?.rawValue) {
+            decodedText = String(codes[0].rawValue).trim();
+          }
+        }
+      } catch {
+        // fallback to jsQR
+      }
+
+      if (!decodedText) {
+        canvas.width = vid.videoWidth;
+        canvas.height = vid.videoHeight;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (ctx) {
+          ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const decoded = jsQR(imgData.data, imgData.width, imgData.height, {
+            inversionAttempts: 'attemptBoth',
+          });
+          if (decoded?.data) {
+            decodedText = decoded.data.trim();
+          }
+        }
+      }
+
+      if (!decodedText) {
+        setScanHintTone('warning');
+        setScanHint(
+          t(
+            'لم يُرصد رمز QR واضح داخل الإطار حالياً — ثبّت المربع على الرمز ثم اضغط مرة أخرى.',
+            'No clear QR code found in the frame yet — center the QR inside the box and try again.'
+          )
+        );
+        return;
+      }
+
+      if (!isValidScannedPayload(decodedText, mode)) {
+        setStabilityProgress(0);
+        setScanHintTone('error');
+        setScanHint(
+          mode === 'barcode'
+            ? t('الباركود المقروء غير صالح.', 'Scanned barcode is invalid.')
+            : t('رمز QR المقروء تالف أو لا يخص سيرفر أولاد سليم.', 'Scanned QR is invalid or not an AWLAD SELIM pairing QR.')
+        );
+        return;
+      }
+
+      if (detectedOnceRef.current) return;
+      detectedOnceRef.current = true;
+      setStabilityProgress(100);
+      setScanHint(null);
+      stopCamera();
+      onDetectedRef.current(decodedText);
+    } finally {
+      setManualCapturing(false);
+    }
+  };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFileError(null);
@@ -196,10 +337,22 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         }
         ctx.drawImage(img, 0, 0);
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const decoded = jsQR(imgData.data, imgData.width, imgData.height);
+        const decoded = jsQR(imgData.data, imgData.width, imgData.height, {
+          inversionAttempts: 'attemptBoth',
+        });
         if (decoded?.data) {
+          if (!isValidScannedPayload(decoded.data, mode)) {
+            setFileError(
+              mode === 'barcode'
+                ? t('الرمز داخل الصورة غير صالح كباركود صنف.', 'Code inside image is not a valid barcode.')
+                : t('رمز QR داخل الصورة لا يطابق رابط ربط أولاد سليم.', 'QR code inside image is not a valid pairing link.')
+            );
+            return;
+          }
+          if (detectedOnceRef.current) return;
+          detectedOnceRef.current = true;
           stopCamera();
-          onDetected(decoded.data);
+          onDetected(decoded.data.trim());
         } else {
           setFileError(t('لم يتم العثور على رمز QR واضح داخل الصورة المختارة.', 'No clear QR code found inside the selected image.'));
         }
@@ -212,8 +365,19 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setFileError(null);
     const trimmed = manualInput.trim();
     if (!trimmed) return;
+    if (!isValidScannedPayload(trimmed, mode)) {
+      setFileError(
+        mode === 'barcode'
+          ? t('أدخل كود باركود صالحاً (حرفين أو رقمين على الأقل).', 'Enter a valid barcode (at least 2 characters).')
+          : t('الرابط أو الرمز المدخل غير صالح لربط أولاد سليم.', 'Entered link or token is not a valid pairing invitation.')
+      );
+      return;
+    }
+    if (detectedOnceRef.current) return;
+    detectedOnceRef.current = true;
     stopCamera();
     onDetected(trimmed);
   };
@@ -266,7 +430,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setTab('paste')}
+              onClick={() => {
+                setFileError(null);
+                setScanHint(null);
+                setTab('paste');
+              }}
               className={`h-8 rounded-md flex items-center justify-center gap-1 cursor-pointer ${
                 tab === 'paste' ? 'bg-white dark:bg-[#0E1C36] text-slate-900 dark:text-[#F3F7FC] border border-slate-200 dark:border-[#2A436E] font-black' : 'text-slate-600 dark:text-[#A9BCD9]'
               }`}
@@ -278,7 +446,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
           {tab === 'camera' ? (
             <div className="space-y-1.5">
-              <div className="relative rounded-md overflow-hidden bg-slate-900 aspect-square max-h-56 w-full flex items-center justify-center border border-slate-800">
+              <div className="relative rounded-md overflow-hidden bg-slate-900 aspect-square max-h-60 w-full flex items-center justify-center border border-slate-800">
                 <video
                   ref={videoRef}
                   autoPlay
@@ -287,9 +455,22 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                   className={`w-full h-full object-cover ${cameraActive ? 'opacity-100' : 'opacity-20'}`}
                 />
                 <canvas ref={canvasRef} className="hidden" />
-                {cameraActive && (
-                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                    <div className="w-40 h-40 border-2 border-[#0053BE] rounded-lg shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]" />
+                {cameraActive && !cameraError && (
+                  <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center">
+                    <div className="relative w-44 h-44 rounded-lg shadow-[0_0_0_9999px_rgba(15,23,42,0.48)] border border-white/25">
+                      <span className="absolute -top-0.5 -left-0.5 w-6 h-6 border-t-4 border-l-4 border-[#38BDF8] rounded-tl-md" />
+                      <span className="absolute -top-0.5 -right-0.5 w-6 h-6 border-t-4 border-r-4 border-[#38BDF8] rounded-tr-md" />
+                      <span className="absolute -bottom-0.5 -left-0.5 w-6 h-6 border-b-4 border-l-4 border-[#38BDF8] rounded-bl-md" />
+                      <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 border-b-4 border-r-4 border-[#38BDF8] rounded-br-md" />
+                      {stabilityProgress > 0 && (
+                        <div className="absolute inset-x-2 bottom-2 h-1.5 bg-slate-900/80 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-400 transition-all duration-150"
+                            style={{ width: `${stabilityProgress}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
                 {cameraError && (
@@ -309,6 +490,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                         type="button"
                         onClick={() => {
                           stopCamera();
+                          setFileError(null);
                           setTab('paste');
                         }}
                         className="h-8 px-2.5 rounded-md bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
@@ -320,6 +502,37 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                   </div>
                 )}
               </div>
+
+              {cameraActive && !cameraError && (
+                <button
+                  type="button"
+                  disabled={manualCapturing}
+                  onClick={handleManualFrameCapture}
+                  className="w-full h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>
+                    {mode === 'barcode'
+                      ? t('التقاط وفحص الباركود الآن', 'Capture & Verify Barcode Now')
+                      : t('مسح QR / التقاط وفحص الآن', 'Scan QR / Capture & Verify')}
+                  </span>
+                </button>
+              )}
+
+              {scanHint && (
+                <div
+                  className={`p-2 rounded-md border text-xs font-bold flex items-center gap-1.5 ${
+                    scanHintTone === 'error'
+                      ? 'bg-red-50 dark:bg-red-500/15 border-red-200 dark:border-red-400/30 text-red-700 dark:text-red-200'
+                      : scanHintTone === 'info'
+                      ? 'bg-blue-50 dark:bg-blue-500/15 border-blue-200 dark:border-blue-400/30 text-blue-900 dark:text-blue-200'
+                      : 'bg-amber-50 dark:bg-amber-500/15 border-amber-200 dark:border-amber-400/30 text-amber-900 dark:text-amber-200'
+                  }`}
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{scanHint}</span>
+                </div>
+              )}
 
               <label className="w-full h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-[#132544] dark:hover:bg-[#1A3461] text-slate-800 dark:text-[#DCE6F5] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border border-slate-200 dark:border-[#21375C]">
                 <Upload className="w-3.5 h-3.5 text-slate-700 dark:text-[#A9BCD9]" />
@@ -346,10 +559,19 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                   rows={mode === 'barcode' ? 2 : 3}
                   dir="ltr"
                   value={manualInput}
-                  onChange={(e) => setManualInput(e.target.value)}
+                  onChange={(e) => {
+                    setManualInput(e.target.value);
+                    if (fileError) setFileError(null);
+                  }}
                   className="w-full rounded-md border border-slate-300 dark:border-[#2A436E] p-2 text-xs font-mono text-left focus:border-[#003589] outline-hidden"
                 />
               </div>
+              {fileError && (
+                <div className="p-2 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs font-bold flex items-center gap-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{fileError}</span>
+                </div>
+              )}
               <button
                 type="submit"
                 disabled={!manualInput.trim()}
