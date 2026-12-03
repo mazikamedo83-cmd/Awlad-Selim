@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { Geolocation } from '@capacitor/geolocation';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
@@ -7,6 +7,66 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { Network } from '@capacitor/network';
 import { App as CapacitorApp } from '@capacitor/app';
 import { getActiveLanguage, tr } from '../i18n/translator';
+
+export interface LocationDiagnosticsResult {
+  fineGranted: boolean;
+  coarseGranted: boolean;
+  granted: boolean;
+  approximateOnly: boolean;
+  locationServicesEnabled: boolean;
+  shouldShowRationale: boolean;
+  hasAskedBefore: boolean;
+  permanentlyDenied: boolean;
+}
+
+interface DeviceSettingsPluginInterface {
+  getLocationDiagnostics(): Promise<LocationDiagnosticsResult>;
+  requestLocationPermission(): Promise<LocationDiagnosticsResult>;
+  openAppSettings(): Promise<{ opened: boolean }>;
+  openLocationSettings(): Promise<{ opened: boolean }>;
+  openExternalUrl(options: { url: string }): Promise<{ opened: boolean }>;
+}
+
+export interface NativeLanDiagnostics {
+  ok?: boolean;
+  hasNetwork: boolean;
+  isWifi: boolean;
+  isEthernet: boolean;
+  isCellular: boolean;
+  wifiEnabled: boolean;
+  localIp: string;
+  prefixLength: number;
+  subnetPrefix: string;
+  broadcastIp: string;
+  interfaceName: string;
+}
+
+export interface NativeDiscoveredLanServer {
+  url: string;
+  port: number;
+  serverId?: string;
+  installationId?: string;
+  companyName?: string;
+  hostname?: string;
+  source: 'udp_broadcast' | 'mdns';
+  latencyMs: number;
+}
+
+interface LanDiscoveryPluginInterface {
+  getNetworkDiagnostics(): Promise<NativeLanDiagnostics>;
+  discoverServers(options?: {
+    timeoutMs?: number;
+    udpPort?: number;
+    serviceType?: string;
+  }): Promise<{
+    ok: boolean;
+    diagnostics?: NativeLanDiagnostics;
+    servers?: NativeDiscoveredLanServer[];
+  }>;
+}
+
+const DeviceSettings = registerPlugin<DeviceSettingsPluginInterface>('DeviceSettings');
+const LanDiscovery = registerPlugin<LanDiscoveryPluginInterface>('LanDiscovery');
 
 export function isNativeCapacitor(): boolean {
   try {
@@ -176,73 +236,345 @@ export async function hydrateNativePreferences(keys: string[]): Promise<void> {
   }
 }
 
-export async function getCurrentLocationSafe(): Promise<{
+export type GpsCaptureStatus =
+  | 'granted'
+  | 'approximate_only'
+  | 'permission_denied'
+  | 'permanently_denied'
+  | 'location_disabled'
+  | 'gps_timeout'
+  | 'zero_zero'
+  | 'unsupported'
+  | 'error';
+
+export interface GpsCaptureResult {
   ok: boolean;
+  status: GpsCaptureStatus;
   coords?: string;
   latitude?: number;
   longitude?: number;
+  accuracyMeters?: number;
+  approximateOnly?: boolean;
+  canOpenAppSettings?: boolean;
+  canOpenLocationSettings?: boolean;
   error?: string;
+}
+
+function isAndroidDeviceSettingsAvailable(): boolean {
+  try {
+    return (
+      isNativeCapacitor() &&
+      getNativePlatform() === 'android' &&
+      Capacitor.isPluginAvailable('DeviceSettings')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function openAppLocationSettings(): Promise<boolean> {
+  if (!isAndroidDeviceSettingsAvailable()) return false;
+  try {
+    const res = await DeviceSettings.openAppSettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
+}
+
+export async function openDeviceLocationSettings(): Promise<boolean> {
+  if (!isAndroidDeviceSettingsAvailable()) return false;
+  try {
+    const res = await DeviceSettings.openLocationSettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
+}
+
+export async function getNativeNetworkDiagnostics(): Promise<NativeLanDiagnostics | null> {
+  try {
+    if (
+      !isNativeCapacitor() ||
+      getNativePlatform() !== 'android' ||
+      !Capacitor.isPluginAvailable('LanDiscovery')
+    ) {
+      return null;
+    }
+    return await LanDiscovery.getNetworkDiagnostics();
+  } catch {
+    return null;
+  }
+}
+
+export async function discoverNativeLanServers(timeoutMs = 2200): Promise<{
+  diagnostics: NativeLanDiagnostics | null;
+  servers: NativeDiscoveredLanServer[];
 }> {
-  if (isNativeCapacitor()) {
+  try {
+    if (
+      !isNativeCapacitor() ||
+      getNativePlatform() !== 'android' ||
+      !Capacitor.isPluginAvailable('LanDiscovery')
+    ) {
+      return { diagnostics: null, servers: [] };
+    }
+    const res = await LanDiscovery.discoverServers({ timeoutMs });
+    return {
+      diagnostics: res?.diagnostics || null,
+      servers: Array.isArray(res?.servers) ? res.servers : [],
+    };
+  } catch {
+    return { diagnostics: null, servers: [] };
+  }
+}
+
+export function buildGoogleMapsDirectionsUrl(lat: number, lng: number): string {
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180 ||
+    (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001)
+  ) {
+    return '';
+  }
+  const coords = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(coords)}`;
+}
+
+export async function openExternalMapsUrl(url: string): Promise<boolean> {
+  const cleanUrl = String(url || '').trim();
+  if (!cleanUrl) return false;
+
+  if (isAndroidDeviceSettingsAvailable()) {
     try {
-      const perm = await Geolocation.checkPermissions();
-      if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
-        const req = await Geolocation.requestPermissions();
-        if (req.location !== 'granted' && req.coarseLocation !== 'granted') {
-          return { ok: false, error: tr('تم رفض صلاحية تحديد الموقع الجغرافي (GPS).') };
+      const res = await DeviceSettings.openExternalUrl({ url: cleanUrl });
+      if (res?.opened) return true;
+    } catch {
+      // Fall through cleanly if custom handler unavailable
+    }
+  }
+
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    try {
+      const a = document.createElement('a');
+      a.href = cleanUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+function formatGpsPositionResult(
+  pos: { coords: { latitude: number; longitude: number; accuracy?: number | null } },
+  approximateOnly = false
+): GpsCaptureResult {
+  const lat = Number(pos.coords.latitude.toFixed(6));
+  const lng = Number(pos.coords.longitude.toFixed(6));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001)) {
+    return {
+      ok: false,
+      status: 'zero_zero',
+      error: tr('تمت قراءة إحداثيات غير صالحة (0, 0). يرجى المحاولة في مكان مفتوح أو اختيار الموقع يدوياً على الخريطة.'),
+    };
+  }
+  const accuracy =
+    typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
+      ? Math.round(pos.coords.accuracy)
+      : undefined;
+  return {
+    ok: true,
+    status: approximateOnly ? 'approximate_only' : 'granted',
+    approximateOnly,
+    coords: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+    latitude: lat,
+    longitude: lng,
+    accuracyMeters: accuracy,
+  };
+}
+
+function classifyNativeGpsError(err: any): GpsCaptureResult {
+  const rawMsg = String(err?.message || '');
+  const code = String(err?.code || '');
+  const combined = `${code} ${rawMsg}`.toLowerCase();
+
+  if (
+    code === 'OS-PLUG-GLOC-0007' ||
+    combined.includes('location services are not enabled') ||
+    combined.includes('gps is disabled') ||
+    combined.includes('location disabled')
+  ) {
+    return {
+      ok: false,
+      status: 'location_disabled',
+      canOpenLocationSettings: isAndroidDeviceSettingsAvailable(),
+      error: tr('خدمة الموقع (GPS) مغلقة على الهاتف. قم بتفعيل الموقع من الإعدادات ثم أعد المحاولة أو حدّد الموقع يدوياً على الخريطة.'),
+    };
+  }
+
+  if (
+    code === 'OS-PLUG-GLOC-0003' ||
+    combined.includes('permission') ||
+    combined.includes('denied')
+  ) {
+    return {
+      ok: false,
+      status: 'permission_denied',
+      canOpenAppSettings: isAndroidDeviceSettingsAvailable(),
+      error: tr('تم رفض صلاحية الوصول إلى الموقع الجغرافي. يمكنك منح الإذن أو التحديد يدوياً على الخريطة.'),
+    };
+  }
+
+  if (
+    code === 'OS-PLUG-GLOC-0010' ||
+    combined.includes('timeout') ||
+    combined.includes('timed out')
+  ) {
+    return {
+      ok: false,
+      status: 'gps_timeout',
+      error: tr('استغرق قفل إشارة GPS وقتاً طويلاً (قد تكون الإشارة ضعيفة داخل المبنى). جرب في مكان مفتوح أو حدّد الموقع يدوياً على الخريطة.'),
+    };
+  }
+
+  return {
+    ok: false,
+    status: 'error',
+    error: rawMsg || tr('تعذر الحصول على الإحداثيات الحالية من GPS الهاتف.'),
+  };
+}
+
+export async function getCurrentLocationSafe(): Promise<GpsCaptureResult> {
+  if (isNativeCapacitor()) {
+    let approximateOnly = false;
+    try {
+      if (isAndroidDeviceSettingsAvailable()) {
+        let diag = await DeviceSettings.getLocationDiagnostics();
+        if (!diag.granted) {
+          diag = await DeviceSettings.requestLocationPermission();
+        }
+        if (!diag.granted) {
+          return {
+            ok: false,
+            status: diag.permanentlyDenied ? 'permanently_denied' : 'permission_denied',
+            canOpenAppSettings: Boolean(diag.permanentlyDenied || diag.hasAskedBefore),
+            error: diag.permanentlyDenied
+              ? tr('تم رفض إذن الموقع بشكل دائم. افتح إعدادات التطبيق وفعّل إذن الموقع، أو حدّد الموقع يدوياً على الخريطة.')
+              : tr('تم رفض صلاحية تحديد الموقع الجغرافي (GPS). يرجى السماح بالوصول إلى الموقع أو التحديد يدوياً على الخريطة.'),
+          };
+        }
+        if (!diag.locationServicesEnabled) {
+          return {
+            ok: false,
+            status: 'location_disabled',
+            canOpenLocationSettings: true,
+            error: tr('خدمة تحديد الموقع (GPS) مغلقة على الهاتف. اضغط "فتح إعدادات الموقع" لتشغيلها أو حدّد الموقع يدوياً على الخريطة.'),
+          };
+        }
+        approximateOnly = Boolean(diag.approximateOnly && !diag.fineGranted);
+      } else {
+        const perm = await Geolocation.checkPermissions();
+        if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
+          const req = await Geolocation.requestPermissions();
+          if (req.location !== 'granted' && req.coarseLocation !== 'granted') {
+            return {
+              ok: false,
+              status: 'permission_denied',
+              error: tr('تم رفض صلاحية تحديد الموقع الجغرافي (GPS).'),
+            };
+          }
+          approximateOnly = req.location !== 'granted' && req.coarseLocation === 'granted';
+        } else {
+          approximateOnly = perm.location !== 'granted' && perm.coarseLocation === 'granted';
         }
       }
-      const pos = await Geolocation.getCurrentPosition({
-        enableHighAccuracy: true,
-        timeout: 12000,
-      });
-      const lat = Number(pos.coords.latitude.toFixed(6));
-      const lng = Number(pos.coords.longitude.toFixed(6));
-      if (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) {
-        return { ok: false, error: tr('تمت قراءة إحداثيات غير صالحة (0, 0). يرجى المحاولة في مكان مفتوح أو اختيار الموقع على الخريطة.') };
+
+      if (!approximateOnly) {
+        try {
+          const highAccuracyPos = await Geolocation.getCurrentPosition({
+            enableHighAccuracy: true,
+            timeout: 12000,
+            maximumAge: 15000,
+          });
+          const formatted = formatGpsPositionResult(highAccuracyPos, false);
+          if (formatted.ok || formatted.status === 'zero_zero') {
+            return formatted;
+          }
+        } catch (highErr: any) {
+          const classified = classifyNativeGpsError(highErr);
+          if (classified.status === 'location_disabled' || classified.status === 'permission_denied') {
+            return classified;
+          }
+          // Fall through cleanly to network/coarse location fallback
+        }
       }
-      const coords = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-      return { ok: true, coords, latitude: lat, longitude: lng };
+
+      const fallbackPos = await Geolocation.getCurrentPosition({
+        enableHighAccuracy: false,
+        timeout: 15000,
+        maximumAge: 60000,
+      });
+      return formatGpsPositionResult(fallbackPos, approximateOnly || true);
     } catch (err: any) {
-      return {
-        ok: false,
-        error: err?.message || tr('تعذر الحصول على الإحداثيات الحالية من GPS الهاتف.'),
-      };
+      return classifyNativeGpsError(err);
     }
   }
 
   if (typeof navigator !== 'undefined' && navigator.geolocation) {
-    return new Promise((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const lat = Number(pos.coords.latitude.toFixed(6));
-          const lng = Number(pos.coords.longitude.toFixed(6));
-          if (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) {
-            resolve({
-              ok: false,
-              error: tr('تمت قراءة إحداثيات غير صالحة (0, 0). يرجى اختيار الموقع يدوياً على الخريطة.'),
-            });
-            return;
+    const queryBrowserPosition = (highAccuracy: boolean, timeoutMs: number): Promise<GpsCaptureResult> =>
+      new Promise((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve(formatGpsPositionResult(pos, !highAccuracy)),
+          (err) => {
+            if (err?.code === 1) {
+              resolve({
+                ok: false,
+                status: 'permission_denied',
+                error: tr('تم رفض صلاحية الوصول إلى الموقع الجغرافي في المتصفح. يمكنك التحديد يدوياً على الخريطة.'),
+              });
+            } else if (err?.code === 3) {
+              resolve({
+                ok: false,
+                status: 'gps_timeout',
+                error: tr('انتهت مهلة تحديد الموقع. جرب مرة أخرى أو اختر الموقع يدوياً على الخريطة.'),
+              });
+            } else {
+              resolve({
+                ok: false,
+                status: 'error',
+                error: err?.message || tr('تعذر الحصول على الموقع من المتصفح.'),
+              });
+            }
+          },
+          {
+            enableHighAccuracy: highAccuracy,
+            timeout: timeoutMs,
+            maximumAge: highAccuracy ? 15000 : 60000,
           }
-          resolve({
-            ok: true,
-            coords: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
-            latitude: lat,
-            longitude: lng,
-          });
-        },
-        (err) => {
-          resolve({
-            ok: false,
-            error: err?.message || tr('يرجى السماح للمتصفح بالوصول إلى الموقع الجغرافي.'),
-          });
-        },
-        { enableHighAccuracy: true, timeout: 10000 }
-      );
-    });
+        );
+      });
+
+    const first = await queryBrowserPosition(true, 10000);
+    if (first.ok || first.status === 'permission_denied' || first.status === 'zero_zero') {
+      return first;
+    }
+    return queryBrowserPosition(false, 10000);
   }
 
-  return { ok: false, error: tr('خدمة تحديد الموقع غير مدعومة على هذا الجهاز.') };
+  return {
+    ok: false,
+    status: 'unsupported',
+    error: tr('خدمة تحديد الموقع غير مدعومة على هذا الجهاز.'),
+  };
 }
 
 export function parseLatLngCoords(raw: string): { lat: number; lng: number } | null {

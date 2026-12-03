@@ -531,44 +531,88 @@ export function resolvePairingEndpointForMode(options: {
   activeMode: ConnectionMode;
   profiles?: ConnectionProfilesConfig;
   activeEndpoint?: string;
+  tunnelStatus?: { status?: string; tunnelUrl?: string } | null;
+  detectedLanUrls?: string[];
 }): { effectiveMode: ConnectionMode; endpointUrl: string } {
   const enforceHttps = options.profiles?.enforceHttpsForRemote !== false;
+  const detectedLanList = Array.isArray(options.detectedLanUrls)
+    ? options.detectedLanUrls.map((u) => normalizeServerUrl(u)).filter((u) => Boolean(u) && !isLoopbackServerHost(u))
+    : [];
+  const primaryLanFallback = detectedLanList[0] || '';
+  const isTunnelOffline =
+    Boolean(options.tunnelStatus) && options.tunnelStatus?.status !== 'online';
+
+  const pickBestLanUrl = (candidate: string): string => {
+    const clean = normalizeServerUrl(candidate);
+    if (!clean) return primaryLanFallback;
+    if (isLoopbackServerHost(clean) && primaryLanFallback) {
+      return primaryLanFallback;
+    }
+    if (
+      primaryLanFallback &&
+      /^http:\/\/192\.168\.1\.100(?::\d+)?$/i.test(clean) &&
+      !detectedLanList.includes(clean)
+    ) {
+      return primaryLanFallback;
+    }
+    return clean;
+  };
 
   if (options.selectedMode !== 'auto') {
     const effectiveMode: ConnectionMode = options.selectedMode;
-    const profileUrl = options.profiles
+    const rawProfileUrl = options.profiles
       ? resolveModeEndpointUrl(effectiveMode, options.profiles)
       : '';
+    const endpointUrl =
+      effectiveMode === 'local_network'
+        ? pickBestLanUrl(rawProfileUrl)
+        : normalizeServerUrl(rawProfileUrl);
     return {
       effectiveMode,
-      endpointUrl: normalizeServerUrl(profileUrl),
+      endpointUrl,
     };
   }
 
-  // Auto mode: prefer activeMode's configured URL (or activeEndpoint if valid for activeMode),
-  // then fall back to any other valid configured profile in priority order.
-  const activeProfileUrl = options.profiles
-    ? resolveModeEndpointUrl(options.activeMode, options.profiles)
-    : '';
-  const activeFallbackUrl = normalizeServerUrl(options.activeEndpoint || '');
+  // Auto mode: prefer activeMode's configured URL (skipping offline free_remote tunnels
+  // and replacing stale/loopback LAN URLs with live detected LAN NICs).
+  const preferredMode: ConnectionMode =
+    options.activeMode === 'free_remote' && isTunnelOffline
+      ? 'local_network'
+      : options.activeMode;
 
-  if (activeProfileUrl) {
-    const check = validateConnectionUrl(options.activeMode, activeProfileUrl, enforceHttps);
-    if (check.valid) {
-      return { effectiveMode: options.activeMode, endpointUrl: check.normalizedUrl };
+  const rawActiveProfileUrl = options.profiles
+    ? resolveModeEndpointUrl(preferredMode, options.profiles)
+    : '';
+  const activeProfileUrl =
+    preferredMode === 'local_network'
+      ? pickBestLanUrl(rawActiveProfileUrl)
+      : rawActiveProfileUrl;
+  const rawActiveFallback = normalizeServerUrl(options.activeEndpoint || '');
+  const activeFallbackUrl =
+    rawActiveFallback && (!isLoopbackServerHost(rawActiveFallback) || !primaryLanFallback)
+      ? rawActiveFallback
+      : primaryLanFallback;
+
+  if (activeProfileUrl && !(preferredMode === 'free_remote' && isTunnelOffline)) {
+    const check = validateConnectionUrl(preferredMode, activeProfileUrl, enforceHttps);
+    if (check.valid && (preferredMode !== 'local_network' || !isLoopbackServerHost(check.normalizedUrl) || !primaryLanFallback)) {
+      return { effectiveMode: preferredMode, endpointUrl: check.normalizedUrl };
     }
   }
-  if (activeFallbackUrl) {
-    const check = validateConnectionUrl(options.activeMode, activeFallbackUrl, enforceHttps);
+  if (activeFallbackUrl && !(preferredMode === 'free_remote' && isTunnelOffline)) {
+    const check = validateConnectionUrl(preferredMode, activeFallbackUrl, enforceHttps);
     if (check.valid) {
-      return { effectiveMode: options.activeMode, endpointUrl: check.normalizedUrl };
+      return { effectiveMode: preferredMode, endpointUrl: check.normalizedUrl };
     }
   }
 
   if (options.profiles) {
     const priorityOrder: ConnectionMode[] = ['pro_remote', 'cloud_vps', 'free_remote', 'local_network'];
     for (const candidateMode of priorityOrder) {
-      const candidateUrl = resolveModeEndpointUrl(candidateMode, options.profiles);
+      if (candidateMode === 'free_remote' && isTunnelOffline) continue;
+      const rawCandidate = resolveModeEndpointUrl(candidateMode, options.profiles);
+      const candidateUrl =
+        candidateMode === 'local_network' ? pickBestLanUrl(rawCandidate) : rawCandidate;
       if (!candidateUrl) continue;
       const check = validateConnectionUrl(candidateMode, candidateUrl, enforceHttps);
       if (check.valid) {
@@ -579,14 +623,23 @@ export function resolvePairingEndpointForMode(options: {
 
   if (activeFallbackUrl) {
     const inferredMode = detectModeFromUrl(activeFallbackUrl, options.profiles);
-    const check = validateConnectionUrl(inferredMode, activeFallbackUrl, enforceHttps);
-    if (check.valid) {
-      return { effectiveMode: inferredMode, endpointUrl: check.normalizedUrl };
+    if (!(inferredMode === 'free_remote' && isTunnelOffline)) {
+      const check = validateConnectionUrl(inferredMode, activeFallbackUrl, enforceHttps);
+      if (check.valid) {
+        return { effectiveMode: inferredMode, endpointUrl: check.normalizedUrl };
+      }
     }
   }
 
+  if (primaryLanFallback) {
+    return {
+      effectiveMode: 'local_network',
+      endpointUrl: primaryLanFallback,
+    };
+  }
+
   return {
-    effectiveMode: options.activeMode,
+    effectiveMode: preferredMode,
     endpointUrl: activeProfileUrl || activeFallbackUrl || '',
   };
 }

@@ -1,7 +1,7 @@
 # Security Summary
 
-**Reviewed Files**: 42  
-**Issues Resolved**: 29
+**Reviewed Files**: 56  
+**Issues Resolved**: 33
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -27,6 +27,10 @@
 | Order Advance & Stage Cashbox/Cost Isolation | `server/db/stores/ordersStore.js`, `src/components/modules/orders/CustomerRepOrdersView.tsx` | 43 | `recordOrderAdvancePayment` and `enrichOrderCollection` exposed `cashboxId`/`cashboxName` to representatives, `advanceOrderStage` returned unsanitized invoice cost fields after collection, and non-treasury sales staff could pass custom `cashboxId` on order advance payments. | High | Fixed | Blocked non-treasury employees from diverting order advance payments to non-default cashboxes (`FORBIDDEN_TREASURY_PERMISSION`), stripped `cashboxId`/`cashboxName`/`cashboxBalance` for representatives across order payment & stage responses, sanitized invoice cost fields returned by `advanceOrderStage`, and aligned `CustomerRepOrdersView.tsx` defaults with treasury permissions. |
 | Employee Unlink TypeScript Interface & Implementation Parity | `src/context/DataContext.tsx` | 338, 4412 | `updateEmployee` intersected `Partial<Employee> & { userId?: string \| null }`, collapsing `userId` to `string \| undefined` and breaking TypeScript (`tsc --noEmit`) when unlinking (`userId: null`) from `EmployeesView.tsx`. | Medium | Fixed | Updated both the `DataContextType` interface and `updateEmployee` implementation to use `Omit<Partial<Employee>, 'userId'> & { userId?: string \| null }`, enabling strict `tsc --noEmit` build pass. |
 | Transactional PostgreSQL v14 Strict 1:1 Employee<->User Migration | `server/db/postgres.js` | 987 | The v14 Employee<->User 1:1 legacy audit, conflict logging, symmetric backfill, and unique index/FK DDL ran as separate pool queries without an explicit database transaction boundary. | Medium | Fixed | Pre-queried existing constraints/indexes and wrapped the entire v14 Employee<->User normalization, non-destructive `identity_conflicts` logging, unambiguous 1:1 symmetric backfill, and unique index/FK DDL inside `withTransaction`. |
+| Transitive `cross-spawn` (Critical) & `tar` (High/Moderate) Advisories | `package.json`, `bun.lock` | 83 | `bun audit` flagged 19 transitive advisories (1 Critical command injection in `cross-spawn@7.0.6` on Windows batch spawn, plus 17 High + 1 Moderate archive/symlink path-escape issues in `tar@7.5.23`) pulled by `electron-builder` and `@capacitor/cli`. | Critical | Fixed | Added root `overrides` pinning `cross-spawn` to `^7.1.0` and `tar` to `^8.0.2`, refreshed `bun.lock`, verified `npx cap sync android` and `vite build`, and confirmed `bun audit` reports 0 vulnerabilities across 571 packages. |
+| Android External Maps Intent Scheme Filtering | `android/app/src/main/java/com/awladselim/erp/DeviceSettingsPlugin.java`, `android/app/src/main/java/com/awladselim/erp/MainActivity.java` | 150 | Opening external URLs from the Capacitor WebView required validating scheme boundaries so untrusted URIs cannot invoke arbitrary Android intents, while permitting Maps, `geo:`, `tel:`, `mailto:`, and LAN pairing URLs cleanly. | Medium | Fixed | Implemented explicit scheme allowlist (`https`, `geo`, `tel`, `mailto`, plus validated LAN `http` URLs) in `DeviceSettingsPlugin.openExternalUrl` and restricted external `shouldOverrideUrlLoading` routing in `MainActivity` to Maps and safe utility schemes. |
+| Tamper-Evident Pre-Migration PostgreSQL Backup Verification | `server/db/pgBackup.js`, `electron/smartSetup/postgresProvisioner.cjs` | 117 | Schema initialization before installer upgrades needed an atomic, tamper-checked snapshot preserving foreign-key order without destructive `DROP TABLE` operations. | Medium | Fixed | Implemented transactional PostgreSQL backup/restore (`pgBackup.js`) with SHA-256 verification and `pg_dump -Fc` support when available, wired `autoBackupBeforeMigration` into `postgresProvisioner.cjs`, and verified tamper detection and clean/upsert restore in tests. |
+| Dispatch Batch Sync Summary Error Accounting | `src/services/syncEngine.ts` | 1520 | `sendDispatchBatchToServer` recorded `failedCount: 0, ok: true` in `last_send_summary` even when individual operations returned `failed` or `needs_review` inside `opResults`. | Low | Fixed | Computed exact `batchSyncedCount`, `batchFailedCount`, and `batchConflictCount` from `res.opResults` before persisting `last_send_summary`. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
@@ -152,30 +156,32 @@ Enforced strict `actor.role === 'customer'` ownership scoping on customer record
 
 ---
 
-### 6. Local Automated Verification Summary
-All 21 backend, client, Electron, and **real PostgreSQL 16 (`16.16`)** suites passed locally after the final edits:
-- `node server/tests/runAllTests.mjs` — PASS
-- `node server/tests/repPurchaseCustomerRbacTests.mjs` — PASS
-- `node server/tests/masterRepairVerificationTests.mjs` — PASS
-- `node server/tests/comprehensiveReportsTests.mjs` — PASS
-- `node server/tests/auditVerificationTests.mjs` — PASS
-- `npx tsx server/tests/pairingVerificationTests.mts` — PASS
-- `node server/tests/strictPostgresModeTests.mjs` — PASS
-- `npx tsx server/tests/strictClientBehaviorTests.mts` — PASS
-- `node server/tests/verifyElectronBootstrap.mjs` — PASS
-- `node server/tests/securityCompletionTests.mjs` — PASS
-- `npx tsx server/tests/clientSecurityCompletionTests.mts` — PASS
-- `node server/tests/fullCompletionSuite.mjs` — PASS
-- `node server/tests/finalSecurityAuditTests.mjs` — PASS
-- `node server/tests/productionReadinessAuditTests.mjs` — PASS
-- `node server/tests/identityAndFiltersTests.mjs` — PASS
-- `node server/tests/branchCollectionAndAuditTests.mjs` — PASS
-- `node server/tests/storefrontAndLocationTests.mjs` — PASS
-- `node server/tests/offlineRefreshAndDispatchTests.mjs` — PASS
-- `npx tsx server/tests/offlineClientFlowChecks.mts` — PASS
-- `npx tsx server/tests/diagnosticsTests.mts` — PASS
-- `DATABASE_URL="postgres://postgres:ci_postgres_password@127.0.0.1:5432/awlad_selim_ci" AWLAD_REQUIRE_POSTGRES=true node server/tests/postgresRealIntegrationTests.mjs` — **PASS (7/7 checks on live PostgreSQL 16.16)**, including fixed `closePostgresPool` / login flow and Check 7 real PG16 v14 Employee<->User legacy migration verification (non-destructive conflict logging, asymmetric 1:1 backfill, empty-string cleanup, idempotent re-run, and post-cleanup unique index + FK creation).
-- `bun install --frozen-lockfile`, `bun audit` (0 vulnerabilities), `tsc --noEmit`, `npm run build` (`vite build`), and `npx cap sync android` — PASS
-- Compact UI Audit & Tightening (`CustomersView.tsx`, `SettingsView.tsx`, `PairingAndDevicesPanel.tsx`, `SalesInvoicesView.tsx`, `NewSaleInvoiceModal.tsx`, `PurchaseInvoicesView.tsx`, `CustomerPortal.tsx`, `RepPortal.tsx`, `MobileNotificationsSheet.tsx`, `MobilePortal.tsx`, `MobileServerModal.tsx`, `QrScannerModal.tsx`, `Modal.tsx`) — PASS (compiled cleanly via `tsc --noEmit` + `vite build` + `cap sync android`).
-- Container Blockers Logged Honestly: No `.git` directory or GitHub credentials exist in container (Git push / PR / GitHub Actions remain `BLOCKED`), no Wine/NSIS/Windows runner or JDK/Android SDK/keystore secrets exist locally for `.exe` / signed `.apk`/`.aab` generation (`BLOCKED`), and no physical Windows 10 x64 or Android devices exist in container (`NOT TESTED`).
+### 6. External Maps Intent Scheme Validation & Pre-Migration Backup Integrity
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Transitive Dev Tooling RCE/Path-Traversal Advisories, Intent Scheme Boundary & Migration Safety |
+| Impact | Critical |
+| Affected File | `package.json`, `bun.lock`, `server/db/pgBackup.js`, `electron/smartSetup/postgresProvisioner.cjs`, `android/app/src/main/java/com/awladselim/erp/DeviceSettingsPlugin.java` |
+| Test Scenario | Run `bun audit`; verify tampered backup snapshot rejection and non-destructive FK-ordered restore (`pgBackup.js`); verify scheme allowlist in `DeviceSettingsPlugin.java` and Windows NSIS upgrade safety (`build/installer.nsh`). |
+
+#### How It Was Fixed
+- Upgraded transitive dependencies via `package.json` `overrides` (`cross-spawn@^7.1.0`, `tar@^8.0.2`) and regenerated `bun.lock` so `bun audit` passes cleanly with zero vulnerabilities.
+- Added SHA-256 tamper verification, topological foreign-key table ordering, sequence state restoration, and pre-migration snapshot hooks (`autoBackupBeforeMigration`) with non-destructive `DELETE`/`INSERT`/`ON CONFLICT DO UPDATE` restore modes.
+- Restricted `DeviceSettingsPlugin.openExternalUrl` to vetted URL schemes (`https`, `geo`, `tel`, `mailto`, local `http`) before calling `Intent.ACTION_VIEW`.
+
+#### Conclusion
+**Fix Verified** - Verified by `bun audit` (`0 vulnerabilities across 571 packages`), `npx cap sync android`, and `server/tests/repairAuditRegressionTests.mts` Group 1–3.
+
+---
+
+### 7. Local Automated Verification Summary
+All 39 backend, client, Electron, NSIS/Smart-Setup, backup/restore, GPS/QR, and mocked PostgreSQL (`pg-mem`) suites executed via `node scripts/run-all-server-tests.mjs` passed cleanly in this session:
+- `node scripts/run-all-server-tests.mjs` — **39/39 PASS, 0 SKIP, 0 FAIL** (includes `windowsSmartSetupTests.mjs` 15/15 PASS after recreating `build/installer.nsh`, and `repairAuditRegressionTests.mts` 3/3 groups PASS)
+- `npx tsc --noEmit` — **PASS (0 errors)**
+- `npm run build` (`vite build`) — **PASS (built in 2.31s)**
+- `bun audit` — **PASS (0 vulnerabilities across 571 packages)**
+- `npx cap sync android` — **PASS**
+- Container Environment Boundaries Noted Honestly: No `.git` repository directory, live PostgreSQL daemon (`psql`/`pg_dump`), JDK/Gradle/Android SDK, Chromium/Playwright browser engine, or Windows host exists in this Linux container; therefore live PostgreSQL 16/18 integration, Gradle APK compilation, Electron `.exe` NSIS execution, and physical device GPS/camera tests require execution on the host build environment / CI runners.
 

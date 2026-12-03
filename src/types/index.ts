@@ -1617,16 +1617,34 @@ export interface PairingCreateResponse {
   tokenRecord: PairingTokenRecord;
   rawToken: string;
   serverBaseUrl: string;
+  port?: number;
+  serverId?: string;
+  protocolVersion?: number;
+  lanUrls?: string[];
+  signature?: string;
   directInviteUrl: string;
   deepLinkUrl: string;
   qrPayload: string;
+}
+
+export interface LanDiscoveryRuntimeStatus {
+  udpActive: boolean;
+  udpPort: number;
+  mdnsActive: boolean;
+  mdnsPort: number;
+  serviceType: string;
+  lastProbeAt?: string | null;
+  lastBeaconAt?: string | null;
 }
 
 export interface ConnectionDiscoveryResponse {
   ok: boolean;
   service: string;
   version: string;
+  protocolVersion?: string;
   timestamp: string;
+  installationId?: string;
+  serverId?: string;
   companyName: string;
   activeMode: ConnectionMode;
   configVersion: number;
@@ -1634,11 +1652,13 @@ export interface ConnectionDiscoveryResponse {
   port: number;
   httpsActive: boolean;
   activeEndpoint: string;
+  primaryLanUrl?: string;
   currentHostUrl?: string;
   lanUrls: string[];
   profiles: ConnectionProfilesConfig;
   fallbackEndpoints: Array<{ mode: ConnectionMode; url: string; label: string }>;
   tunnelStatus?: TunnelRuntimeStatus;
+  lanDiscovery?: LanDiscoveryRuntimeStatus;
 }
 
 // إعدادات السيرفر والاتصال المحلي والشبكة

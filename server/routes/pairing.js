@@ -146,7 +146,12 @@ async function handlePublicPairingLanding(req, res) {
       return res.json({
         ok: inspection.valid,
         status: inspection.status,
+        protocolVersion: '2',
+        serverId: discovery.installationId,
+        installationId: discovery.installationId,
         companyName: discovery.companyName,
+        port: discovery.port,
+        lanUrls: discovery.lanUrls,
         serverBaseUrl: inspection.tokenRecord?.serverBaseUrl || discovery.currentHostUrl,
         deepLinkUrl,
         tokenPreview: inspection.tokenRecord?.tokenPreview || null,

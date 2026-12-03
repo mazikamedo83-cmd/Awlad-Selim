@@ -14,7 +14,12 @@ import {
   saveStoredConnectionProfiles,
   setConfiguredApiBaseUrl,
 } from '../../../services/api';
-import { claimPairingInvitation, discoverServerCandidates } from '../../../services/discovery';
+import {
+  claimPairingInvitation,
+  discoverServerCandidates,
+  getLanDiscoveryDiagnosticHint,
+  type PairingProgressStep,
+} from '../../../services/discovery';
 import { isNativeCapacitor } from '../../../services/native';
 import { QrScannerModal } from '../../common/QrScannerModal';
 import { MobileServerModal } from '../mobile/MobileServerModal';
@@ -154,15 +159,28 @@ export const LoginView: React.FC = () => {
       } else if (results.length > 1) {
         setShowServerModal(true);
       } else {
-        setError(
-          t(
-            'لم يتم العثور على سيرفر على الشبكة المحلية. تأكد من الاتصال بالـ Wi-Fi أو استخدم رمز QR / رابط الدعوة.',
-            'No server found on the local network. Ensure Wi-Fi connection or use QR code / invite link.'
-          )
-        );
+        const hint = await getLanDiscoveryDiagnosticHint();
+        setError(hint);
       }
     } finally {
       setIsDiscovering(false);
+    }
+  };
+
+  const pairingStepMessage = (step: PairingProgressStep): string => {
+    switch (step) {
+      case 'validating_qr':
+        return t('1/4 فحص صيغة رمز QR وتوقيع السيرفر...', '1/4 Validating QR payload and server signature...');
+      case 'probing_server':
+        return t('2/4 فحص اتصال السيرفر و /api/health و /api/auth/status...', '2/4 Verifying server connectivity, /api/health & /api/auth/status...');
+      case 'rediscovering_lan':
+        return t('3/4 البحث في الشبكة المحلية عن السيرفر المطابق...', '3/4 Searching local network for matching server...');
+      case 'claiming_pairing':
+        return t('4/4 تسجيل الجهاز وتأكيد الربط التلقائي...', '4/4 Registering device and confirming pairing...');
+      case 'verified':
+        return t('تم الاتصال والتحقق من السيرفر بنجاح!', 'Server connected and verified!');
+      default:
+        return t('جاري الربط...', 'Pairing...');
     }
   };
 
@@ -171,8 +189,12 @@ export const LoginView: React.FC = () => {
     setError(null);
     clearPairingBanner();
     setIsClaimingQr(true);
-    const res = await claimPairingInvitation(rawText);
+    setInfoNotice(pairingStepMessage('validating_qr'));
+    const res = await claimPairingInvitation(rawText, {
+      onProgress: (step) => setInfoNotice(pairingStepMessage(step)),
+    });
     setIsClaimingQr(false);
+    setInfoNotice(null);
     if (!res.ok) {
       setError(res.error ? t(res.error) : t('تعذر ربط الجهاز عبر الرمز أو الرابط.', 'Could not pair device via code or link.'));
       return;
@@ -181,12 +203,12 @@ export const LoginView: React.FC = () => {
       type: res.requiresAdminApproval ? 'warning' : 'success',
       message: res.requiresAdminApproval
         ? t(
-            `تم إعداد السيرفر (${res.companyName || ''}). هذا الجهاز بانتظار موافقة مدير النظام، وبعدها يمكنك تسجيل الدخول بحسابك.`,
-            `Server configured (${res.companyName || ''}). This device is awaiting admin approval before you can sign in.`
+            `تم الاتصال والتحقق من السيرفر (${res.companyName || ''} — ${res.endpointUrl}). هذا الجهاز بانتظار موافقة مدير النظام، وبعدها يمكنك تسجيل الدخول بحسابك.`,
+            `Connected & verified (${res.companyName || ''} — ${res.endpointUrl}). This device is awaiting admin approval before you can sign in.`
           )
         : t(
-            `تم ربط الجهاز بسيرفر (${res.companyName || ''}) بنجاح (${res.endpointUrl}). أدخل اسم المستخدم وكلمة المرور للدخول.`,
-            `Device paired with server (${res.companyName || ''}) successfully (${res.endpointUrl}). Enter your username and password to sign in.`
+            `تم الاتصال بالسيرفر والتحقق من /api/health بنجاح (${res.companyName || ''} — ${res.endpointUrl}${res.latencyMs ? ` • ${res.latencyMs}ms` : ''}). أدخل اسم المستخدم وكلمة المرور للدخول.`,
+            `Connected & verified /api/health (${res.companyName || ''} — ${res.endpointUrl}${res.latencyMs ? ` • ${res.latencyMs}ms` : ''}). Enter your username and password to sign in.`
           ),
     });
     await refreshAuthContext();

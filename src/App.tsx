@@ -46,17 +46,26 @@ import {
   isNativeCapacitor,
   isWindowsDesktopApp,
   registerAndroidBackButton,
+  subscribeAppForeground,
   subscribeDeepLinks,
+  subscribeNetworkStatus,
   syncNativeStatusBarStyle,
 } from './services/native';
 import {
+  getConfiguredApiBaseUrl,
   hasConfiguredServerUrl,
   hydrateServerUrlFromNative,
   saveFallbackEndpoints,
   saveStoredConnectionProfiles,
-  setConfiguredApiBaseUrl,
+  setConfiguredApiBaseUrlAsync,
+  setStoredInstallationIdAsync,
 } from './services/api';
-import { claimPairingInvitation, discoverServerCandidates, parsePairingInput } from './services/discovery';
+import {
+  attemptAutoReconnect,
+  claimPairingInvitation,
+  discoverServerCandidates,
+  parsePairingInput,
+} from './services/discovery';
 import { logDiagnostic } from './services/diagnostics';
 import { canUserAccessSync } from './utils/syncPermissions';
 
@@ -164,6 +173,7 @@ const MainAppContent: React.FC = () => {
     typeof window !== 'undefined' ? window.innerWidth < 768 || isNativeCapacitor() : false
   );
   const [isSectionsOpen, setIsSectionsOpen] = useState<boolean>(true);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [cashOpModal, setCashOpModal] = useState<{ open: boolean; mode: CashOperationType }>({
     open: false,
     mode: 'cash_deposit',
@@ -327,13 +337,14 @@ const MainAppContent: React.FC = () => {
           const first = found[0];
           if (first.profiles) saveStoredConnectionProfiles(first.profiles);
           if (Array.isArray(first.fallbackEndpoints)) saveFallbackEndpoints(first.fallbackEndpoints);
-          setConfiguredApiBaseUrl(first.url);
+          if (first.installationId) await setStoredInstallationIdAsync(first.installationId);
+          await setConfiguredApiBaseUrlAsync(first.url);
           logDiagnostic({
             category: 'app_event',
             severity: 'info',
             source: 'app.lanDiscovery',
             message: `تم اكتشاف السيرفر المركزي تلقائياً (${first.url})`,
-            details: { candidateCount: found.length },
+            details: { candidateCount: found.length, source: first.source },
           });
           setPairingBanner({
             type: 'success',
@@ -353,6 +364,74 @@ const MainAppContent: React.FC = () => {
       unsubscribeLinks();
     };
   }, [refreshAuthContext, setPairingBanner]);
+
+  // Automatic transport reconnection on Wi-Fi recovery, foreground resume, and laptop DHCP IP changes
+  // Preserves saved pairing config across temporary drops and never auto-dispatches offline queues.
+  const autoReconnectInFlightRef = useRef(false);
+  const lastAutoReconnectAtRef = useRef(0);
+  useEffect(() => {
+    if (!isNativeCapacitor() && !getConfiguredApiBaseUrl()) {
+      return;
+    }
+
+    let disposed = false;
+    const runReconnect = async (force = false) => {
+      if (disposed || autoReconnectInFlightRef.current) return;
+      const now = Date.now();
+      if (!force && now - lastAutoReconnectAtRef.current < 4000) return;
+      if (!hasConfiguredServerUrl() && !isNativeCapacitor()) return;
+
+      autoReconnectInFlightRef.current = true;
+      lastAutoReconnectAtRef.current = now;
+      try {
+        await hydrateServerUrlFromNative();
+        if (disposed) return;
+        if (!hasConfiguredServerUrl()) return;
+        const res = await attemptAutoReconnect({ triggerHeartbeat: true });
+        if (disposed || !res.ok) return;
+        if (res.recovered || res.switchedUrl) {
+          logDiagnostic({
+            category: 'app_event',
+            severity: 'info',
+            source: 'app.autoReconnect',
+            message: `تمت إعادة الاتصال التلقائي بالسيرفر (${res.activeUrl || ''})`,
+            details: { switchedUrl: res.switchedUrl },
+          });
+          await refreshAuthContext().catch(() => {});
+          if (isAuthenticated) {
+            await refreshData().catch(() => {});
+          }
+        }
+      } finally {
+        autoReconnectInFlightRef.current = false;
+      }
+    };
+
+    const unsubNet = subscribeNetworkStatus((connected) => {
+      if (connected) {
+        runReconnect(true).catch(() => {});
+      }
+    });
+    const unsubFg = subscribeAppForeground(() => {
+      runReconnect(false).catch(() => {});
+    });
+
+    const retryTimer =
+      networkStatus === 'disconnected'
+        ? window.setInterval(() => {
+            runReconnect(true).catch(() => {});
+          }, 12000)
+        : null;
+
+    return () => {
+      disposed = true;
+      unsubNet();
+      unsubFg();
+      if (retryTimer !== null) {
+        window.clearInterval(retryTimer);
+      }
+    };
+  }, [isAuthenticated, networkStatus, refreshAuthContext, refreshData]);
 
   useEffect(() => {
     if (!isAuthenticated || currentUser?.role === 'customer' || currentUser?.role === 'representative') {
@@ -486,7 +565,12 @@ const MainAppContent: React.FC = () => {
 
     switch (currentPage) {
       case 'dashboard':
-        return <DashboardView onNavigate={(page) => setCurrentPage(page)} />;
+        return (
+          <DashboardView
+            onNavigate={(page) => setCurrentPage(page)}
+            onOpenCashOp={(mode) => setCashOpModal({ open: true, mode })}
+          />
+        );
 
       case 'customer-orders':
         return <CustomerRepOrdersView />;
@@ -653,7 +737,12 @@ const MainAppContent: React.FC = () => {
         return <StorefrontManagerView />;
 
       default:
-        return <DashboardView onNavigate={(page) => setCurrentPage(page)} />;
+        return (
+          <DashboardView
+            onNavigate={(page) => setCurrentPage(page)}
+            onOpenCashOp={(mode) => setCashOpModal({ open: true, mode })}
+          />
+        );
     }
   };
 
@@ -730,6 +819,8 @@ const MainAppContent: React.FC = () => {
               onNavigate={(page) => setCurrentPage(page)}
               isOpen={isSectionsOpen}
               onClose={() => setIsSectionsOpen(false)}
+              isCollapsed={isSidebarCollapsed}
+              onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
               onOpenCashOp={(mode) => setCashOpModal({ open: true, mode })}
             />
 

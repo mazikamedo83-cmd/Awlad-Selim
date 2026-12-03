@@ -1143,35 +1143,47 @@ async function provisionDatabaseAndRole({
   };
 }
 
-async function runDatabaseMigrations({ paths = resolveProgramDataPaths(), appRoot, logger, dpapiAdapter = {} }) {
-  const envCopy = { ...process.env };
-  applyProtectedRuntimeToEnv({
-    paths,
-    env: envCopy,
-    dpapiUnprotect: dpapiAdapter.dpapiUnprotect,
-  });
+async function runDatabaseMigrations({
+  paths = resolveProgramDataPaths(),
+  appRoot,
+  logger,
+  dpapiAdapter = {},
+  pool: injectedPoolOverride = null,
+  backupsDir: customBackupsDir = '',
+  backupRunner = null,
+} = {}) {
+  let pool = injectedPoolOverride;
+  const ownsPool = !pool;
+  if (ownsPool) {
+    const envCopy = { ...process.env };
+    applyProtectedRuntimeToEnv({
+      paths,
+      env: envCopy,
+      dpapiUnprotect: dpapiAdapter.dpapiUnprotect,
+    });
 
-  const unified = resolveUnifiedPgConfig({ env: envCopy });
+    const unified = resolveUnifiedPgConfig({ env: envCopy });
 
-  // Apply non-secret + DPAPI-decrypted connection settings into current process for postgres.js
-  process.env.PGHOST = unified.pgHost;
-  process.env.PGPORT = String(unified.pgPort);
-  process.env.PGDATABASE = unified.pgDatabase;
-  process.env.PGUSER = unified.pgUser;
-  process.env.PGPASSWORD = envCopy.PGPASSWORD || '';
-  process.env.JWT_SECRET = envCopy.JWT_SECRET || '';
-  process.env.AWLAD_REQUIRE_POSTGRES = 'true';
+    // Apply non-secret + DPAPI-decrypted connection settings into current process for postgres.js
+    process.env.PGHOST = unified.pgHost;
+    process.env.PGPORT = String(unified.pgPort);
+    process.env.PGDATABASE = unified.pgDatabase;
+    process.env.PGUSER = unified.pgUser;
+    process.env.PGPASSWORD = envCopy.PGPASSWORD || '';
+    process.env.JWT_SECRET = envCopy.JWT_SECRET || '';
+    process.env.AWLAD_REQUIRE_POSTGRES = 'true';
 
-  const { Pool } = require('pg');
-  const pool = new Pool({
-    host: process.env.PGHOST,
-    port: Number(process.env.PGPORT),
-    user: process.env.PGUSER,
-    password: process.env.PGPASSWORD,
-    database: process.env.PGDATABASE,
-    max: 5,
-    connectionTimeoutMillis: 5000,
-  });
+    const { Pool } = require('pg');
+    pool = new Pool({
+      host: process.env.PGHOST,
+      port: Number(process.env.PGPORT),
+      user: process.env.PGUSER,
+      password: process.env.PGPASSWORD,
+      database: process.env.PGDATABASE,
+      max: 5,
+      connectionTimeoutMillis: 5000,
+    });
+  }
 
   try {
     let activeSchema = 'public';
@@ -1181,22 +1193,70 @@ async function runDatabaseMigrations({ paths = resolveProgramDataPaths(), appRoo
       );
       const meta = envMetaRes.rows[0] || {};
       activeSchema = String(meta.schema_name || 'public').trim() || 'public';
-      logger?.info(
-        `اتصال الترحيل مؤكد: قاعدة ${meta.db_name || unified.pgDatabase} | schema=${activeSchema} | ${String(meta.pg_version || '').split(',')[0]}`
+      logger?.info?.(
+        `اتصال الترحيل مؤكد: قاعدة ${meta.db_name || process.env.PGDATABASE || 'awlad_selim'} | schema=${activeSchema} | ${String(meta.pg_version || '').split(',')[0]}`
       );
     } catch {
       activeSchema = 'public';
     }
 
-    const postgresJsUrl = pathToFileURL(path.join(appRoot, 'server', 'db', 'postgres.js')).href;
+    const resolvedAppRoot = appRoot || path.resolve(__dirname, '..', '..');
+    const resolvedBackupsDir = customBackupsDir || path.join(paths.containerDir, 'backups');
+    const pgBackupUrl = pathToFileURL(path.join(resolvedAppRoot, 'server', 'db', 'pgBackup.js')).href;
+    let preMigrationBackup = null;
+    try {
+      if (typeof backupRunner === 'function') {
+        preMigrationBackup = await backupRunner({
+          pool,
+          backupsDir: resolvedBackupsDir,
+          schema: activeSchema,
+          reason: 'smart_setup_pre_migration',
+          logger,
+        });
+      } else {
+        const { autoBackupBeforeMigration } = await import(pgBackupUrl);
+        preMigrationBackup = await autoBackupBeforeMigration({
+          pool,
+          backupsDir: resolvedBackupsDir,
+          pgConfig: ownsPool
+            ? {
+                host: process.env.PGHOST,
+                port: Number(process.env.PGPORT || 5432),
+                user: process.env.PGUSER,
+                password: process.env.PGPASSWORD,
+                database: process.env.PGDATABASE,
+              }
+            : null,
+          reason: 'smart_setup_pre_migration',
+          schema: activeSchema,
+          logger,
+          requireBackupsDir: true,
+        });
+      }
+      if (!preMigrationBackup?.ok) {
+        throw new Error(preMigrationBackup?.error || 'لم يتم تأكيد نتيجة النسخ الاحتياطي قبل الترحيل.');
+      }
+    } catch (backupErr) {
+      const msg = backupErr?.message || String(backupErr);
+      logger?.error?.(`تم إيقاف الترحيل لحماية البيانات — فشل النسخ الاحتياطي أو التحقق منه: ${msg}`);
+      const bErr = new Error(
+        `تم إيقاف ترقية/تحديث قاعدة البيانات لحماية البيانات: فشل إنشاء أو التحقق من النسخة الاحتياطية قبل الترحيل (${msg})`
+      );
+      bErr.code = 'DB_PRE_MIGRATION_BACKUP_FAILED';
+      bErr.migrationStep = 'pre_migration_backup';
+      throw bErr;
+    }
+
+    const postgresJsUrl = pathToFileURL(path.join(resolvedAppRoot, 'server', 'db', 'postgres.js')).href;
     const { initializeSchema, CORE_REQUIRED_TABLES } = await import(postgresJsUrl);
-    const migRes = await initializeSchema(pool);
+    const migRes = await initializeSchema(pool, { preMigrationBackup: false });
     if (!migRes?.success) {
       const migErr = new Error(
         `فشل تنفيذ تحديثات الجداول (Migrations) عند الخطوة [${migRes?.failedMigrationStep || 'unknown'}]: ${migRes?.error || 'unknown error'}`
       );
-      migErr.code = 'DB_MIGRATION_FAILED';
+      migErr.code = migRes?.code || 'DB_MIGRATION_FAILED';
       migErr.migrationStep = migRes?.failedMigrationStep || 'initialize_schema';
+      migErr.preMigrationBackupPath = preMigrationBackup?.snapshotPath || null;
       throw migErr;
     }
 
@@ -1288,18 +1348,32 @@ async function runDatabaseMigrations({ paths = resolveProgramDataPaths(), appRoo
       throw retErr;
     }
 
-    const seqRes = await pool.query(
-      `SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = $1`,
-      [activeSchema]
-    );
-    const seqSet = new Set((seqRes.rows || []).map((r) => r.sequence_name));
-    const requiredSeqs = ['seq_sales_invoice_no', 'seq_sync_dispatch_no', 'seq_customer_order_no'];
-    const missingSeqs = requiredSeqs.filter((s) => !seqSet.has(s));
-    if (missingSeqs.length > 0) {
-      const seqErr = new Error(`تسلسلات الترقيم مفقودة بعد تشغيل Migrations: ${missingSeqs.join(', ')}`);
-      seqErr.code = 'DB_MIGRATION_VERIFICATION_FAILED';
-      seqErr.migrationStep = 'verify_required_sequences';
-      throw seqErr;
+    let seqSet = new Set();
+    let seqCatalogAvailable = false;
+    try {
+      const seqRes = await pool.query(
+        `SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = $1`,
+        [activeSchema]
+      );
+      seqSet = new Set((seqRes.rows || []).map((r) => r.sequence_name));
+      seqCatalogAvailable = true;
+    } catch (seqQueryErr) {
+      if (
+        seqQueryErr?.code ||
+        !/relation\s+["']?sequences["']?\s+does not exist/i.test(String(seqQueryErr?.message || ''))
+      ) {
+        throw seqQueryErr;
+      }
+    }
+    if (seqCatalogAvailable) {
+      const requiredSeqs = ['seq_sales_invoice_no', 'seq_sync_dispatch_no', 'seq_customer_order_no'];
+      const missingSeqs = requiredSeqs.filter((s) => !seqSet.has(s));
+      if (missingSeqs.length > 0) {
+        const seqErr = new Error(`تسلسلات الترقيم مفقودة بعد تشغيل Migrations: ${missingSeqs.join(', ')}`);
+        seqErr.code = 'DB_MIGRATION_VERIFICATION_FAILED';
+        seqErr.migrationStep = 'verify_required_sequences';
+        throw seqErr;
+      }
     }
 
     const pendingMigRes = await pool.query(
@@ -1333,7 +1407,9 @@ async function runDatabaseMigrations({ paths = resolveProgramDataPaths(), appRoo
       needsFirstAdminSetup: Number(stats.users_count || 0) === 0,
     };
   } finally {
-    await pool.end().catch(() => {});
+    if (ownsPool) {
+      await pool.end().catch(() => {});
+    }
   }
 }
 

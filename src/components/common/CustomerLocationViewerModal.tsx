@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { APIProvider, Map as GoogleMap, AdvancedMarker, Pin } from '@vis.gl/react-google-maps';
 import { Copy, Check, ExternalLink, MapPin, X, AlertTriangle } from 'lucide-react';
 import { fetchMapsClientConfigApi } from '../../services/api';
-import { parseLatLngCoords } from '../../services/native';
+import { buildGoogleMapsDirectionsUrl, openExternalMapsUrl, parseLatLngCoords } from '../../services/native';
 import { isZeroZeroLocation } from '../../utils/storefront';
 import { usePreferences } from '../../context/PreferencesContext';
 
@@ -40,6 +40,7 @@ export const CustomerLocationViewerModal: React.FC<CustomerLocationViewerModalPr
     String((import.meta as any).env?.VITE_GOOGLE_MAPS_API_KEY || '').trim()
   );
   const [mapId, setMapId] = useState<string>('DEMO_MAP_ID');
+  const [mapsAuthFailed, setMapsAuthFailed] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -52,6 +53,28 @@ export const CustomerLocationViewerModal: React.FC<CustomerLocationViewerModalPr
       .catch(() => {});
   }, [isOpen, mapsKey]);
 
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+    setMapsAuthFailed(false);
+    const w = window as any;
+    const prev = w.gm_authFailure;
+    w.gm_authFailure = () => {
+      setMapsAuthFailed(true);
+      if (typeof prev === 'function') {
+        try {
+          prev();
+        } catch {
+          // ignore
+        }
+      }
+    };
+    return () => {
+      if (w.gm_authFailure !== prev) {
+        w.gm_authFailure = prev;
+      }
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const parsed = parseLatLngCoords(geoCoordinates || '');
@@ -59,7 +82,7 @@ export const CustomerLocationViewerModal: React.FC<CustomerLocationViewerModalPr
   const lng = longitude !== undefined && !isZeroZeroLocation(latitude, longitude) ? longitude : parsed?.lng;
   const hasValidCoords = lat !== undefined && lng !== undefined && !isZeroZeroLocation(lat, lng);
   const coordText = hasValidCoords ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : '';
-  const navUrl = hasValidCoords ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(coordText)}` : '';
+  const navUrl = hasValidCoords ? buildGoogleMapsDirectionsUrl(lat, lng) : '';
 
   const handleCopy = async () => {
     if (!coordText) return;
@@ -104,7 +127,7 @@ export const CustomerLocationViewerModal: React.FC<CustomerLocationViewerModalPr
             </div>
           ) : (
             <>
-              {mapsKey && typeof navigator !== 'undefined' && navigator.onLine !== false ? (
+              {mapsKey && !mapsAuthFailed && typeof navigator !== 'undefined' && navigator.onLine !== false ? (
                 <APIProvider apiKey={mapsKey} language={language} region="EG">
                   <div className="w-full h-56 rounded-md overflow-hidden border border-slate-200 dark:border-[#21375C]">
                     <GoogleMap
@@ -123,9 +146,16 @@ export const CustomerLocationViewerModal: React.FC<CustomerLocationViewerModalPr
                   </div>
                 </APIProvider>
               ) : (
-                <div className="p-2.5 rounded-md bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] text-xs font-bold text-slate-700 dark:text-[#DCE6F5]">
-                  {t('الإحداثيات المحفوظة:', 'Saved Coordinates:')}{' '}
-                  <span className="awlad-tabular" dir="ltr">{coordText}</span>
+                <div className="p-2.5 rounded-md bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] text-xs space-y-1">
+                  {mapsAuthFailed && (
+                    <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                      {t('تعذر عرض الخريطة المضمنة (تحقق من صلاحية مفتاح Google Maps API). يمكنك فتح الموقع مباشرة عبر زر التوجيه أدناه.', 'Embedded map failed to authenticate (check Google Maps API key). You can still open the location directly using Directions below.')}
+                    </p>
+                  )}
+                  <div className="font-bold text-slate-700 dark:text-[#DCE6F5]">
+                    {t('الإحداثيات المحفوظة:', 'Saved Coordinates:')}{' '}
+                    <span className="awlad-tabular" dir="ltr">{coordText}</span>
+                  </div>
                 </div>
               )}
 
@@ -150,15 +180,14 @@ export const CustomerLocationViewerModal: React.FC<CustomerLocationViewerModalPr
                       <span>{copied ? t('تم النسخ', 'Copied') : t('نسخ الإحداثيات', 'Copy Coordinates')}</span>
                     </button>
                     {navUrl && (
-                      <a
-                        href={navUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="h-7 px-2 rounded-md bg-[#003589] hover:bg-[#0049B0] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-[11px] font-bold flex items-center gap-1"
+                      <button
+                        type="button"
+                        onClick={() => { void openExternalMapsUrl(navUrl); }}
+                        className="h-7 px-2 rounded-md bg-[#003589] hover:bg-[#0049B0] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <ExternalLink className="w-3 h-3" />
                         <span>{t('التوجيه على الخريطة', 'Directions on Map')}</span>
-                      </a>
+                      </button>
                     )}
                   </div>
                 </div>

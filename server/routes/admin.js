@@ -48,10 +48,12 @@ import {
   pushConnectionConfigUpdate,
   updateTunnelRuntimeStatus,
   getTunnelRuntimeStatus,
+  getLanDiscoveryRuntimeStatus,
   resolveSafeConnectionProfiles,
   parseValidAndroidSha256Fingerprints,
 } from '../db/stores/connectionPairingStore.js';
-import { checkPostgresHealth, initializeSchema, isStrictPostgresMode } from '../db/postgres.js';
+import { listValidLanInterfaces } from '../discovery/lanDiscoveryService.js';
+import { checkPostgresHealth, initializeSchema, isStrictPostgresMode, resolveDefaultPgBackupsDir } from '../db/postgres.js';
 import { runDataMigration, rollbackMigration, readMigrationLogs } from '../db/migrator.js';
 import {
   listIdentitiesOverview,
@@ -99,25 +101,9 @@ router.get(
   requirePermission('canManageSettings'),
   asyncHandler(async (req, res) => {
     const port = Number(process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000);
-    const nets = os.networkInterfaces();
-    const lanCandidates = [];
-    for (const [ifaceName, list] of Object.entries(nets)) {
-      if (!Array.isArray(list)) continue;
-      for (const iface of list) {
-        if (!iface || iface.family !== 'IPv4' || iface.internal) continue;
-        const ip = String(iface.address || '').trim();
-        if (!ip || ip.startsWith('169.254.')) continue;
-        const lower = String(ifaceName || '').toLowerCase();
-        const isVirtual = /virtual|vmware|vbox|hyper-v|wsl|docker|vethernet|loopback|tailscale|zerotier|tun|tap/i.test(lower);
-        let score = isVirtual ? 0 : 100;
-        if (/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)) score += 50;
-        if (ip.startsWith('192.168.')) score += 10;
-        lanCandidates.push({ ip, url: `http://${ip}:${port}`, score });
-      }
-    }
-    lanCandidates.sort((a, b) => b.score - a.score);
+    const lanCandidates = listValidLanInterfaces(port);
     const lanIps = lanCandidates.map((c) => c.ip);
-    const lanUrls = lanCandidates.map((c) => ({ ip: c.ip, url: c.url }));
+    const lanUrls = lanCandidates.map((c) => ({ ip: c.ip, url: c.url, ifaceName: c.ifaceName }));
 
     let installInfo = null;
     try {
@@ -160,10 +146,11 @@ router.get(
       ok: true,
       hostname: os.hostname(),
       port,
+      listeningHost: '0.0.0.0',
       lanIps,
       lanUrls,
       detectedPrimaryLanIp: lanIps[0] || null,
-      detectedPrimaryLanUrl: lanUrls[0]?.url || `http://127.0.0.1:${port}`,
+      detectedPrimaryLanUrl: lanUrls[0]?.url || '',
       dataDir,
       isElectron: process.env.AWLAD_ELECTRON === 'true',
       electronDesktop: process.env.AWLAD_ELECTRON === 'true',
@@ -182,6 +169,7 @@ router.get(
       httpsActive: forwardedProto === 'https' || Boolean(req.secure),
       trustProxy: Boolean(req.app.get('trust proxy')),
       tunnelStatus: getTunnelRuntimeStatus(),
+      lanDiscovery: getLanDiscoveryRuntimeStatus(),
       connectionConfig,
       devicesSummary,
       appLinksConfigured: {
@@ -595,8 +583,12 @@ router.get('/db/health', blockRepAndCustomer, requirePermission('canManageSettin
   res.json({ ok: true, health });
 }));
 router.post('/db/init-schema', blockRepAndCustomer, requireAdmin, asyncHandler(async (_req, res) => {
-  const result = await initializeSchema();
-  if (!result.success) return res.status(500).json({ ok: false, error: result.error });
+  const result = await initializeSchema(null, {
+    backupsDir: resolveDefaultPgBackupsDir(),
+    requireBackupOnExistingData: true,
+    backupReason: 'admin_db_init_schema',
+  });
+  if (!result.success) return res.status(500).json({ ok: false, code: result.code, error: result.error });
   res.json({ ok: true, message: result.message });
 }));
 router.get('/diagnostics/legacy-ownership', blockRepAndCustomer, requireAdmin, asyncHandler(async (_req, res) => {

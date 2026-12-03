@@ -31,6 +31,11 @@ const {
   isStrictPostgresMode,
   setInjectedPool,
 } = await import('../db/postgres.js');
+const {
+  autoBackupBeforeMigration,
+  verifyPostgreSqlBackupFile,
+  restorePostgreSqlBackup,
+} = await import('../db/pgBackup.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
 const { createApiApp } = await import('../app.js');
 const { loadFullReportDataset } = await import('../db/stores/reportsStore.js');
@@ -623,6 +628,212 @@ try {
       await adminPg.query(`DROP DATABASE IF EXISTS "${legacyDbName}" WITH (FORCE)`).catch(() => {});
       await adminPg.end().catch(() => {});
     }
+  });
+
+  await test('8. Real PG 16 pre-upgrade backup blocks migration on backup failure and restores identically into a separate test DB (tables, FKs, indexes, sequences, balances)', async () => {
+    const srcPool = getPool();
+    assert.ok(srcPool, 'Source PG pool must be active');
+
+    // A. Verify initializeSchema aborts when pre-migration backup fails on real PG 16
+    const beforeCounts = await srcPool.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM customers) AS customers_cnt,
+        (SELECT COUNT(*)::int FROM invoices) AS invoices_cnt,
+        (SELECT COALESCE(SUM(current_balance), 0)::numeric(14,2) FROM cashboxes) AS cashboxes_sum
+    `);
+    const blockedRes = await initializeSchema(srcPool, {
+      backupsDir: path.join(tempDataDir, 'blocked-pg-backups'),
+      backupRunner: async () => {
+        throw new Error('forced real PG pre-migration backup error');
+      },
+    });
+    assert.equal(blockedRes.success, false);
+    assert.equal(blockedRes.code, 'DB_PRE_MIGRATION_BACKUP_FAILED');
+    assert.equal(blockedRes.failedMigrationStep, 'pre_migration_backup');
+
+    const afterBlockCounts = await srcPool.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM customers) AS customers_cnt,
+        (SELECT COUNT(*)::int FROM invoices) AS invoices_cnt,
+        (SELECT COALESCE(SUM(current_balance), 0)::numeric(14,2) FROM cashboxes) AS cashboxes_sum
+    `);
+    assert.deepEqual(afterBlockCounts.rows[0], beforeCounts.rows[0]);
+
+    // B. Create verified real PG 16 backup & reject corrupted copy
+    const realBackupsDir = path.join(tempDataDir, 'real-pg-backups');
+    const preUpgradeSnap = await autoBackupBeforeMigration({
+      pool: srcPool,
+      backupsDir: realBackupsDir,
+      reason: 'real_pg16_pre_upgrade_check',
+      requireBackupsDir: true,
+    });
+    assert.equal(preUpgradeSnap.ok, true);
+    assert.equal(preUpgradeSnap.skipped, false);
+    assert.ok(fs.existsSync(preUpgradeSnap.snapshotPath));
+    const verifiedSnap = verifyPostgreSqlBackupFile(preUpgradeSnap.snapshotPath);
+    assert.equal(verifiedSnap.ok, true);
+
+    const corruptPath = path.join(tempDataDir, 'corrupt-pg16-backup.json');
+    const parsedSnap = JSON.parse(fs.readFileSync(preUpgradeSnap.snapshotPath, 'utf8'));
+    parsedSnap.payload.tables.cashboxes[0].current_balance = '0.00';
+    fs.writeFileSync(corruptPath, JSON.stringify(parsedSnap), 'utf8');
+    assert.throws(() => verifyPostgreSqlBackupFile(corruptPath), /SHA-256/);
+
+    // C. Restore snapshot into a completely separate fresh real PostgreSQL 16 database and verify full parity
+    const { Pool } = (await import('pg')).default;
+    const baseCfgUrl = new URL(process.env.DATABASE_URL || process.env.PG_CONNECTION_STRING);
+    const restoreDbName = `awlad_restore_verify_${Date.now()}`;
+    const adminPg = new Pool({ connectionString: baseCfgUrl.toString() });
+    let restorePool = null;
+
+    try {
+      await adminPg.query(`CREATE DATABASE "${restoreDbName}"`);
+      const restoreUrl = new URL(baseCfgUrl.toString());
+      restoreUrl.pathname = `/${restoreDbName}`;
+      restorePool = new Pool({ connectionString: restoreUrl.toString() });
+
+      const initTarget = await initializeSchema(restorePool, { preMigrationBackup: false });
+      assert.equal(initTarget.success, true, initTarget.error || 'Target restore DB schema init failed');
+
+      const restoreRes = await restorePostgreSqlBackup({
+        pool: restorePool,
+        backupPath: preUpgradeSnap.snapshotPath,
+        mode: 'clean_restore',
+      });
+      assert.equal(restoreRes.ok, true);
+      assert.equal(restoreRes.restoredRows, preUpgradeSnap.totalRows);
+
+      // Compare tables, FKs, indexes, sequences & financial balances between source and restored DBs
+      const metaQuery = `
+        SELECT
+          (SELECT COUNT(*)::int FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE') AS table_cnt,
+          (SELECT COUNT(*)::int FROM information_schema.table_constraints WHERE table_schema = 'public' AND constraint_type = 'FOREIGN KEY') AS fk_cnt,
+          (SELECT COUNT(*)::int FROM pg_indexes WHERE schemaname = 'public') AS idx_cnt,
+          (SELECT COUNT(*)::int FROM information_schema.sequences WHERE sequence_schema = 'public') AS seq_cnt
+      `;
+      const [srcMeta, dstMeta] = await Promise.all([srcPool.query(metaQuery), restorePool.query(metaQuery)]);
+      assert.deepEqual(dstMeta.rows[0], srcMeta.rows[0], 'Restored DB must match tables, FKs, indexes & sequences');
+
+      const ledgerQuery = `
+        SELECT
+          (SELECT COUNT(*)::int FROM users) AS users_cnt,
+          (SELECT COUNT(*)::int FROM customers) AS cust_cnt,
+          (SELECT COUNT(*)::int FROM invoices) AS inv_cnt,
+          (SELECT COUNT(*)::int FROM financial_transactions) AS ft_cnt,
+          (SELECT COALESCE(SUM(current_balance), 0)::numeric(14,2) FROM cashboxes) AS cb_sum,
+          (SELECT COALESCE(SUM(current_balance), 0)::numeric(14,2) FROM customers) AS cust_sum,
+          (SELECT COALESCE(SUM(current_balance), 0)::numeric(14,2) FROM suppliers) AS sup_sum,
+          (SELECT COALESCE(SUM(grand_total), 0)::numeric(14,2) FROM invoices WHERE COALESCE(status, 'confirmed') <> 'cancelled') AS inv_sum
+      `;
+      const [srcLedger, dstLedger] = await Promise.all([srcPool.query(ledgerQuery), restorePool.query(ledgerQuery)]);
+      assert.deepEqual(dstLedger.rows[0], srcLedger.rows[0], 'Restored DB balances and counts must match source exactly');
+
+      // Verify sequence value continuity (nextval advances past restored sequence last_value)
+      const [srcSeqVal, dstSeqVal] = await Promise.all([
+        srcPool.query(`SELECT last_value FROM public.seq_sales_invoice_no`),
+        restorePool.query(`SELECT last_value FROM public.seq_sales_invoice_no`),
+      ]);
+      assert.equal(Number(dstSeqVal.rows[0].last_value), Number(srcSeqVal.rows[0].last_value));
+    } finally {
+      if (restorePool) await restorePool.end().catch(() => {});
+      await adminPg.query(`DROP DATABASE IF EXISTS "${restoreDbName}" WITH (FORCE)`).catch(() => {});
+      await adminPg.end().catch(() => {});
+    }
+  });
+
+  await test('9. Full POST /api/orders/:id/stage lifecycle, warehouse transfer & rep custody/cash transfer reconcile on real PG 16', async () => {
+    const boot0 = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+    const cbBefore = Number(boot0.cashboxes.find((c) => c.id === cbMainId).currentBalance);
+    const custBefore = Number(boot0.customers.find((c) => c.id === customerId).currentBalance);
+
+    // 9a. Branch warehouse & multi-item stock transfer (approve + execute)
+    const whBranch = await req(baseUrl, 'POST', '/api/inventory/warehouses', {
+      token: adminToken,
+      body: { name: 'مخزن فرع PG', code: 'PG-BR-2' },
+    });
+    assert.equal(whBranch.status, 201);
+    const branchWhId = whBranch.json.warehouse.id;
+
+    const strRes = await req(baseUrl, 'POST', '/api/stock-transfers', {
+      token: adminToken,
+      headers: { 'Idempotency-Key': `PG16-STR-${Date.now()}` },
+      body: {
+        sourceWarehouseId: mainWhId,
+        targetWarehouseId: branchWhId,
+        items: [{ productId, requestedQty: 10 }],
+        reason: 'نقل فعلي على PG 16',
+      },
+    });
+    assert.equal(strRes.status, 201);
+    const strId = strRes.json.transfer.id;
+    assert.equal((await req(baseUrl, 'POST', `/api/stock-transfers/${strId}/submit`, { token: adminToken })).status, 200);
+    assert.equal((await req(baseUrl, 'POST', `/api/stock-transfers/${strId}/approve`, { token: adminToken, body: {} })).status, 200);
+    assert.equal((await req(baseUrl, 'POST', `/api/stock-transfers/${strId}/execute`, { token: adminToken })).status, 200);
+
+    // 9b. Rep financial transfer (owner_to_rep -> confirm by rep)
+    const repFinRes = await req(baseUrl, 'POST', '/api/inventory/rep-transfers', {
+      token: adminToken,
+      headers: { 'Idempotency-Key': `PG16-RT-${Date.now()}` },
+      body: { direction: 'owner_to_rep', receiverId: repId, amount: 300, cashboxId: cbMainId },
+    });
+    assert.equal(repFinRes.status, 201);
+    assert.equal(
+      (await req(baseUrl, 'POST', `/api/inventory/rep-transfers/${repFinRes.json.transfer.id}/confirm`, {
+        token: repToken,
+        body: { note: 'استلام نقدية PG16' },
+      })).status,
+      200
+    );
+
+    // 9c. Full customer order stage lifecycle: pending -> approved -> preparing -> rep_assigned -> out_for_delivery -> delivered -> invoiced -> collected -> closed
+    const ordCreate = await req(baseUrl, 'POST', '/api/orders', {
+      token: adminToken,
+      body: {
+        customerId,
+        items: [{ productId, unit: 'كيس', quantity: 4, unitPrice: 15 }],
+        notes: 'اختبار مراحل الطلب على PG16',
+      },
+    });
+    assert.equal(ordCreate.status, 201);
+    const ordId = ordCreate.json.order.id;
+
+    assert.equal((await req(baseUrl, 'POST', `/api/orders/${ordId}/approve`, { token: adminToken, body: {} })).status, 200);
+    assert.equal((await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, { token: adminToken, body: { status: 'preparing' } })).status, 200);
+    assert.equal((await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, { token: adminToken, body: { status: 'rep_assigned', deliveryRepId: repId } })).status, 200);
+    assert.equal((await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, { token: adminToken, body: { status: 'out_for_delivery', deliveryRepId: repId } })).status, 200);
+    assert.equal((await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, { token: adminToken, body: { status: 'delivered' } })).status, 200);
+
+    const invStage = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+      token: adminToken,
+      body: { status: 'invoiced', warehouseId: mainWhId, paidAtInvoice: 0, paymentType: 'credit' },
+    });
+    assert.equal(invStage.status, 200);
+    assert.equal(invStage.json.order.status, 'invoiced');
+
+    const collectStage = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+      token: adminToken,
+      headers: { 'Idempotency-Key': `PG16-COLLECT-${Date.now()}` },
+      body: { status: 'collected', collectedAmount: 60, cashboxId: cbMainId, paymentMethod: 'cash' },
+    });
+    assert.equal(collectStage.status, 200);
+    assert.equal(collectStage.json.order.status, 'collected');
+
+    const closeStage = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+      token: adminToken,
+      body: { status: 'closed', notes: 'إغلاق نهائي على PG16' },
+    });
+    assert.equal(closeStage.status, 200);
+    assert.equal(closeStage.json.order.status, 'closed');
+
+    const bootAfter = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+    const prodAfter = bootAfter.products.find((p) => p.id === productId);
+    const cbAfter = Number(bootAfter.cashboxes.find((c) => c.id === cbMainId).currentBalance);
+    const custAfter = Number(bootAfter.customers.find((c) => c.id === customerId).currentBalance);
+
+    assert.equal(Number(prodAfter.stockPerWarehouse[branchWhId]), 10);
+    assert.equal(Number(prodAfter.stockPerWarehouse[mainWhId]), 88); // 102 - 10 transfer - 4 order
+    assert.equal(Number((cbAfter - cbBefore).toFixed(2)), -240); // -300 owner_to_rep + 60 collection
+    assert.equal(Number((custAfter - custBefore).toFixed(2)), 0); // +60 invoice - 60 collected
   });
 
   console.log(`\n[SUCCESS] Real PostgreSQL 16 integration suite passed (${passed} checks).\n`);
