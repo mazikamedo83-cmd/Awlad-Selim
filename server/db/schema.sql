@@ -166,6 +166,25 @@ CREATE TABLE IF NOT EXISTS products (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- ضمان وجود جميع أعمدة الترقية في جدول الأصناف قبل إنشاء الفهارس أو القيود على قواعد البيانات القائمة
+ALTER TABLE products ADD COLUMN IF NOT EXISTS category_id VARCHAR(64);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS group_id VARCHAR(64);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS group_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS unit_id VARCHAR(64);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS class1 TEXT DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS class2 TEXT DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS image TEXT;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS short_description TEXT DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_tiers JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS import_batch_id VARCHAR(64);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS imported_from_file BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS source_file_name TEXT;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
 -- 6. وحدات التعبئة الإضافية للأصناف (Product Units)
 CREATE TABLE IF NOT EXISTS product_units (
   id VARCHAR(64) PRIMARY KEY,
@@ -719,6 +738,17 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
 );
 
 -- ==============================================================================
+-- ضمان الأعمدة الأساسية المرجعية قبل إنشاء الفهارس عند الترقية من إصدارات أقدم
+-- ==============================================================================
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(32);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS user_id VARCHAR(64);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS phone VARCHAR(32);
+ALTER TABLE representatives ADD COLUMN IF NOT EXISTS user_id VARCHAR(64);
+ALTER TABLE representatives ADD COLUMN IF NOT EXISTS phone VARCHAR(32);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_customer_order_id VARCHAR(64);
+
+-- ==============================================================================
 -- فهارس تحسين الأداء (Indexes for High-Performance Wholesale Queries)
 -- ==============================================================================
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
@@ -932,6 +962,8 @@ CREATE TABLE IF NOT EXISTS paired_devices (
   notes TEXT DEFAULT ''
 );
 
+ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS device_id VARCHAR(64);
+
 CREATE INDEX IF NOT EXISTS idx_pairing_tokens_expires ON pairing_tokens(expires_at DESC);
 CREATE INDEX IF NOT EXISTS idx_paired_devices_status ON paired_devices(status);
 CREATE INDEX IF NOT EXISTS idx_sessions_device ON user_sessions(device_id);
@@ -1027,6 +1059,20 @@ CREATE TABLE IF NOT EXISTS rep_custody_operations (
 CREATE INDEX IF NOT EXISTS idx_rep_custody_ops_rep ON rep_custody_operations(representative_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_rep_custody_ops_prod ON rep_custody_operations(product_id);
 CREATE INDEX IF NOT EXISTS idx_rep_custody_ops_date_prod ON rep_custody_operations(date DESC, product_id);
+
+-- Ensure normalized_phone & created_by_user_id exist on pre-existing DBs before index creation
+ALTER TABLE users ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT '';
+ALTER TABLE representatives ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT '';
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS representative_id VARCHAR(64);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
+ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
+ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
+ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
+ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
+ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
+ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
 
 -- Phone lookup indexes for fast targeted registration & user linking
 CREATE INDEX IF NOT EXISTS idx_users_role_norm_phone ON users(role, normalized_phone);
@@ -1550,6 +1596,17 @@ CREATE TABLE IF NOT EXISTS marketing_offers (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- ضمان حقول العروض والتسويق عند الترقية من v22 إلى v23/v24
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS internal_name TEXT DEFAULT '';
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS status VARCHAR(24) NOT NULL DEFAULT 'published';
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS min_quantity NUMERIC(12, 3) NOT NULL DEFAULT 1.000;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS buy_qty INT NOT NULL DEFAULT 0;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS get_qty INT NOT NULL DEFAULT 0;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS terms TEXT DEFAULT '';
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS allow_stacking BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_customer_groups JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_brand_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+
 -- 56. صور العروض المتعددة مع الترتيب (Marketing Offer Images)
 CREATE TABLE IF NOT EXISTS marketing_offer_images (
   id VARCHAR(64) PRIMARY KEY,
@@ -1664,6 +1721,41 @@ CREATE TABLE IF NOT EXISTS admin_notifications (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- ضمان الأعمدة والربط المرجعي للشركات والعلامات التجارية قبل الفهارس والقيود
+ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
+ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS product_id VARCHAR(64);
+ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS customer_id VARCHAR(64);
+ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'new';
+ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS dedup_key VARCHAR(160);
+ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS is_read BOOLEAN NOT NULL DEFAULT FALSE;
+
+UPDATE products SET brand_id = NULL WHERE brand_id = '';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'products'
+      AND constraint_name = 'fk_products_brand_id'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM products p
+    LEFT JOIN marketing_brands b ON b.id = p.brand_id
+    WHERE p.brand_id IS NOT NULL
+      AND b.id IS NULL
+  ) THEN
+    ALTER TABLE products
+      ADD CONSTRAINT fk_products_brand_id
+      FOREIGN KEY (brand_id) REFERENCES marketing_brands(id) ON DELETE SET NULL;
+  END IF;
+END
+$$;
+
 CREATE INDEX IF NOT EXISTS idx_products_brand ON products(brand_id);
 CREATE INDEX IF NOT EXISTS idx_mkt_brands_active ON marketing_brands(is_active, sort_order ASC);
 CREATE INDEX IF NOT EXISTS idx_mkt_sec_brands_col ON marketing_section_brands(collection_id, sort_order ASC);
@@ -1672,6 +1764,3 @@ CREATE INDEX IF NOT EXISTS idx_stock_avail_req_prod ON stock_availability_reques
 CREATE INDEX IF NOT EXISTS idx_stock_avail_req_cust ON stock_availability_requests(customer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_admin_notif_read ON admin_notifications(is_read, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_admin_notif_dedup ON admin_notifications(dedup_key);
-
-
-
