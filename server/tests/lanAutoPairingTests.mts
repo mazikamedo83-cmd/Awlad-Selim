@@ -355,7 +355,9 @@ try {
     assert.equal(recovered.activeUrl, baseUrl);
     assert.equal(getConfiguredApiBaseUrl(), baseUrl);
 
-    // Simulate complete temporary network outage — saved URL and installationId must NEVER be deleted
+    // Simulate complete temporary network outage — shut down live server so saved LAN profiles
+    // are also unreachable, and verify saved URL and installationId are NEVER deleted
+    await srv.close();
     await saveFallbackEndpointsAsync([]);
     await setConfiguredApiBaseUrlAsync('http://127.0.0.1:19');
     const offlineAttempt = await attemptAutoReconnect({ triggerHeartbeat: false });
