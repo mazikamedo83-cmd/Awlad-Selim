@@ -69,6 +69,13 @@ jobs:
               exit 1
             }
           }
+          $nshContent = Get-Content "build/installer.nsh" -Raw
+          foreach ($marker in @("!macro preInit", "!macro customInstall", "!macro customUnInstall", "--smart-setup")) {
+            if (-not $nshContent.Contains($marker)) {
+              Write-Error "build/installer.nsh is missing required NSIS marker: $marker"
+              exit 1
+            }
+          }
           Get-Item "build/icon.ico", "build/icon.png", "build/installer.nsh" | Select-Object Name, Length
 
       - name: Run TypeScript check

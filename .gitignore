@@ -31,6 +31,7 @@ android/*.apk
 android/*.aab
 build/icon.ico
 build/icon.png
+!build/installer.nsh
 dist-android/
 server/data/.jwt_secret
 server/data/*.json
