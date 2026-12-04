@@ -81,17 +81,16 @@ jobs:
       - name: Verify Windows icon & NSIS assets
         shell: pwsh
         run: |
-          if (-not (Test-Path "build/icon.ico")) {
-            Write-Error "Missing required icon file: build/icon.ico"
-            exit 1
-          }
-          if (-not (Test-Path "build/icon.png")) {
-            Write-Error "Missing required icon file: build/icon.png"
-            exit 1
-          }
-          if (-not (Test-Path "build/installer.nsh")) {
-            Write-Error "Missing required NSIS installer script: build/installer.nsh"
-            exit 1
+          foreach ($req in @("build/icon.ico", "build/icon.png", "build/installer.nsh")) {
+            if (-not (Test-Path $req)) {
+              Write-Error "Missing required Windows build asset: $req"
+              exit 1
+            }
+            $item = Get-Item $req
+            if ($item.Length -le 0) {
+              Write-Error "Windows build asset is empty (0 bytes): $req"
+              exit 1
+            }
           }
           Get-Item "build/icon.ico", "build/icon.png", "build/installer.nsh" | Select-Object Name, Length
 

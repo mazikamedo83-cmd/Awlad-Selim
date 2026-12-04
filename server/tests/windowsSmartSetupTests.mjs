@@ -620,6 +620,7 @@ try {
   // 12. Scenario 6 & NSIS --installer non-blocking handoff: Cold-start server with DPAPI vault + /api/health + admin bootstrap + login
   assert.ok(nshSrc.includes('--smart-setup --installer'), 'build/installer.nsh must pass --smart-setup --installer');
   assert.ok(mainSrc.includes('isInstallerInvocation'), 'electron/main.cjs must spawn main window detached in --installer mode');
+  assert.ok(mainSrc.includes('releaseSingleInstanceLock'), 'electron/main.cjs must release single-instance lock before detached spawn');
 
   const scenario6Root = path.join(sandbox, 'Scenario6_Reboot_PD');
   const scenario6Paths = resolveProgramDataPaths({ programDataRoot: scenario6Root });

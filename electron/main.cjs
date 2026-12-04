@@ -842,8 +842,13 @@ async function bootstrapApplication() {
       autoLaunchOnComplete: true,
       onCompletedLaunchMain: async () => {
         if (isInstallerInvocation) {
-          // Spawn main desktop window detached and exit the setup child process cleanly
-          // so NSIS ExecWait finishes immediately instead of blocking the Windows Setup Wizard.
+          // Release single-instance lock BEFORE spawning main desktop window detached
+          // so the new process acquires the lock cleanly while setup exits for NSIS ExecWait.
+          try {
+            app.releaseSingleInstanceLock();
+          } catch {
+            // ignore lock release error
+          }
           const { spawn } = require('node:child_process');
           const child = spawn(process.execPath, [], {
             detached: true,
