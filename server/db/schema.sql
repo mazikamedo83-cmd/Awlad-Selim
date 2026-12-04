@@ -1723,7 +1723,12 @@ CREATE TABLE IF NOT EXISTS admin_notifications (
 
 -- ضمان الأعمدة والربط المرجعي للشركات والعلامات التجارية قبل الفهارس والقيود
 ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
+ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS collection_id VARCHAR(64);
+ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64);
 ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
 ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS product_id VARCHAR(64);

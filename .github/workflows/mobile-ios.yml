@@ -44,11 +44,8 @@ jobs:
       - name: Run TypeScript check
         run: bun run lint
 
-      - name: Generate Windows icons for packaging verification tests
-        run: node scripts/generate-win-icon.mjs
-
-      - name: Run ALL verification test suites
-        run: node scripts/run-all-server-tests.mjs
+      - name: Run iOS & shared backend/PostgreSQL verification tests
+        run: node scripts/run-all-server-tests.mjs --platform=ios
 
       - name: Build production web bundle
         run: |
@@ -56,7 +53,6 @@ jobs:
           test -f dist/awlad-selim-logo.png
           test ! -e dist/product-images
           test ! -e dist/assets/aistudio
-          node server/tests/verifyElectronBootstrap.mjs
 
       - name: Sync Capacitor iOS project
         run: |

@@ -657,23 +657,28 @@ await test('Frontend storefront availability helpers enforce stock > minStockLev
   assert.equal(isProductAvailableForStorefront(makeProd(0, 5), whs), false);
 });
 
-await test('Problem 4: Windows NSIS installer script & Electron config valid and non-destructive', () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
-  assert.equal(pkg.build?.nsis?.include, 'build/installer.nsh');
-  assert.equal(pkg.build?.nsis?.deleteAppDataOnUninstall, false);
+const testTargetPlatform = (process.env.AWLAD_TEST_TARGET || 'all').trim().toLowerCase();
+const isMobileTestTarget = testTargetPlatform === 'android' || testTargetPlatform === 'mobile' || testTargetPlatform === 'ios';
 
-  const nshPath = path.join(projectRoot, 'build', 'installer.nsh');
-  assert.ok(fs.existsSync(nshPath), 'build/installer.nsh must exist');
-  const nshContent = fs.readFileSync(nshPath, 'utf8');
-  assert.ok(nshContent.includes('!macro preInit'));
-  assert.ok(nshContent.includes('!macro customInstall'));
-  assert.ok(nshContent.includes('!macro customUnInstall'));
-  assert.ok(nshContent.includes('--smart-setup --installer'));
-  assert.ok(!/RMDir\s+\/r\s+["']?\$APPDATA/i.test(nshContent));
-  assert.ok(!/RMDir\s+\/r\s+["']?\$ProgramData/i.test(nshContent));
-  assert.ok(fs.existsSync(path.join(projectRoot, 'build', 'icon.ico')));
-  assert.ok(fs.existsSync(path.join(projectRoot, 'build', 'icon.png')));
-});
+if (!isMobileTestTarget) {
+  await test('Problem 4: Windows NSIS installer script & Electron config valid and non-destructive', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
+    assert.equal(pkg.build?.nsis?.include, 'build/installer.nsh');
+    assert.equal(pkg.build?.nsis?.deleteAppDataOnUninstall, false);
+
+    const nshPath = path.join(projectRoot, 'build', 'installer.nsh');
+    assert.ok(fs.existsSync(nshPath), 'build/installer.nsh must exist');
+    const nshContent = fs.readFileSync(nshPath, 'utf8');
+    assert.ok(nshContent.includes('!macro preInit'));
+    assert.ok(nshContent.includes('!macro customInstall'));
+    assert.ok(nshContent.includes('!macro customUnInstall'));
+    assert.ok(nshContent.includes('--smart-setup --installer'));
+    assert.ok(!/RMDir\s+\/r\s+["']?\$APPDATA/i.test(nshContent));
+    assert.ok(!/RMDir\s+\/r\s+["']?\$ProgramData/i.test(nshContent));
+    assert.ok(fs.existsSync(path.join(projectRoot, 'build', 'icon.ico')));
+    assert.ok(fs.existsSync(path.join(projectRoot, 'build', 'icon.png')));
+  });
+}
 
 try {
   await runBackendSuite('JSON_LEDGER', null);

@@ -139,15 +139,19 @@ async function runTests() {
       console.log('  [PASS] 1. PostgreSQL backup, SHA-256 verification, tamper rejection & clean/upsert restore');
     }
 
-    // 2. Windows Installer NSIS & Live LAN Connectivity Probe
+    // 2. Windows Installer NSIS (Windows/All targets) & Live LAN Connectivity Probe
     {
-      const nshPath = path.join(projectRoot, 'build', 'installer.nsh');
-      assert.ok(fs.existsSync(nshPath), 'build/installer.nsh must exist');
-      const nsh = fs.readFileSync(nshPath, 'utf8');
-      assert.ok(nsh.includes('--smart-setup --installer'));
-      assert.ok(nsh.includes('AWLAD_SELIM_Central_Server'));
-      assert.ok(!/RMDir\s+\/r\s+["']?\$APPDATA/i.test(nsh));
-      assert.ok(!/RMDir\s+\/r\s+["']?\$ProgramData/i.test(nsh));
+      const testTarget = (process.env.AWLAD_TEST_TARGET || 'all').trim().toLowerCase();
+      const isMobileTarget = testTarget === 'android' || testTarget === 'mobile' || testTarget === 'ios';
+      if (!isMobileTarget) {
+        const nshPath = path.join(projectRoot, 'build', 'installer.nsh');
+        assert.ok(fs.existsSync(nshPath), 'build/installer.nsh must exist');
+        const nsh = fs.readFileSync(nshPath, 'utf8');
+        assert.ok(nsh.includes('--smart-setup --installer'));
+        assert.ok(nsh.includes('AWLAD_SELIM_Central_Server'));
+        assert.ok(!/RMDir\s+\/r\s+["']?\$APPDATA/i.test(nsh));
+        assert.ok(!/RMDir\s+\/r\s+["']?\$ProgramData/i.test(nsh));
+      }
 
       const netDir = path.join(tmpRoot, 'smart-setup');
       fs.mkdirSync(netDir, { recursive: true });

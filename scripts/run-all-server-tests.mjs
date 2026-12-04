@@ -8,9 +8,19 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '..');
 const testsDir = path.join(projectRoot, 'server', 'tests');
 const require = createRequire(import.meta.url);
-const args = new Set(process.argv.slice(2));
-const includeRealPg = args.has('--include-real-pg');
-const requireRealPg = args.has('--require-real-pg');
+const args = process.argv.slice(2);
+const argSet = new Set(args);
+const includeRealPg = argSet.has('--include-real-pg');
+const requireRealPg = argSet.has('--require-real-pg');
+const platformArg = args.find((a) => a.startsWith('--platform=') || a.startsWith('--target='));
+const targetPlatform = platformArg
+  ? String(platformArg.split('=')[1] || '').trim().toLowerCase()
+  : 'all';
+
+const WINDOWS_ONLY_TEST_SUITES = new Set([
+  'windowsSmartSetupTests.mjs',
+  'verifyElectronBootstrap.mjs',
+]);
 
 const tsxCliPath = require.resolve('tsx/cli');
 
@@ -23,6 +33,9 @@ const testFiles = allEntries.filter((name) => {
   if (name === 'postgresRealIntegrationTests.mjs') {
     return includeRealPg || requireRealPg;
   }
+  if ((targetPlatform === 'android' || targetPlatform === 'mobile' || targetPlatform === 'ios') && WINDOWS_ONLY_TEST_SUITES.has(name)) {
+    return false;
+  }
   return true;
 });
 
@@ -31,7 +44,9 @@ if (testFiles.length === 0) {
   process.exit(1);
 }
 
-console.log(`\n=== AWLAD SELIM Complete Server/Client Test Runner (${testFiles.length} suites) ===\n`);
+console.log(
+  `\n=== AWLAD SELIM Complete Server/Client Test Runner (${testFiles.length} suites | target=${targetPlatform}) ===\n`
+);
 
 const results = [];
 let failedCount = 0;
@@ -44,7 +59,10 @@ for (const fileName of testFiles) {
   const proc = spawnSync(process.execPath, cmdArgs, {
     cwd: projectRoot,
     encoding: 'utf8',
-    env: process.env,
+    env: {
+      ...process.env,
+      AWLAD_TEST_TARGET: targetPlatform,
+    },
     maxBuffer: 32 * 1024 * 1024,
   });
   const elapsedMs = Date.now() - startedAt;
