@@ -22,8 +22,9 @@
   SetRegView 64
   SetShellVarContext all
 
-  ; Ensure ProgramData container directories exist without modifying or
-  ; overwriting any existing runtime.env, DPAPI vault, .env, or DB files.
+  ; Ensure %ProgramData%\AWLAD SELIM (mapped to $APPDATA via SetShellVarContext all)
+  ; container directories exist without modifying or overwriting any existing
+  ; runtime.env, DPAPI vault, .env, or DB files.
   CreateDirectory "$APPDATA\AWLAD SELIM"
   CreateDirectory "$APPDATA\AWLAD SELIM\config"
   CreateDirectory "$APPDATA\AWLAD SELIM\secrets"
@@ -66,7 +67,7 @@
   ; serviceHost.cjs process inside $INSTDIR so binaries can be replaced or
   ; uninstalled without file-lock errors.
   nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /End /TN "AWLAD_SELIM_Central_Server"'
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ''*serviceHost.cjs*'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"'
+  nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process -Filter 'CommandLine LIKE ''%serviceHost.cjs%''' | Invoke-CimMethod -MethodName Terminate -ErrorAction SilentlyContinue | Out-Null"`
 
   ${If} ${isUpdated}
     ; Upgrade/reinstall path: preserve scheduled task registration, firewall

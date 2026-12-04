@@ -675,7 +675,13 @@ try {
 
     const corruptPath = path.join(tempDataDir, 'corrupt-pg16-backup.json');
     const parsedSnap = JSON.parse(fs.readFileSync(preUpgradeSnap.snapshotPath, 'utf8'));
-    parsedSnap.payload.tables.cashboxes[0].current_balance = '0.00';
+    assert.ok(
+      Array.isArray(parsedSnap.payload?.tables?.cashboxes) && parsedSnap.payload.tables.cashboxes.length > 0,
+      'Backup snapshot must include cashboxes rows for integrity tamper verification'
+    );
+    const originalBalance = String(parsedSnap.payload.tables.cashboxes[0].current_balance ?? '');
+    parsedSnap.payload.tables.cashboxes[0].current_balance =
+      originalBalance === '9999999.99' ? '8888888.88' : '9999999.99';
     fs.writeFileSync(corruptPath, JSON.stringify(parsedSnap), 'utf8');
     assert.throws(() => verifyPostgreSqlBackupFile(corruptPath), /SHA-256/);
 
