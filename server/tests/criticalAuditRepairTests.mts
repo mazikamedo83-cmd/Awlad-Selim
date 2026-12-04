@@ -673,6 +673,7 @@ if (!isMobileTestTarget) {
     assert.ok(nshContent.includes('!macro customInstall'));
     assert.ok(nshContent.includes('!macro customUnInstall'));
     assert.ok(nshContent.includes('--smart-setup --installer'));
+    assert.equal(/(^|[^$])\$_(?:\.|[A-Za-z0-9_]*)/.test(nshContent), false);
     assert.ok(!/RMDir\s+\/r\s+["']?\$APPDATA/i.test(nshContent));
     assert.ok(!/RMDir\s+\/r\s+["']?\$ProgramData/i.test(nshContent));
     assert.ok(fs.existsSync(path.join(projectRoot, 'build', 'icon.ico')));

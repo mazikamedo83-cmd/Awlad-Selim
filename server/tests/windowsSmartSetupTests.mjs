@@ -371,6 +371,7 @@ try {
   assert.ok(nshSrc.includes('--smart-setup'));
   assert.ok(nshSrc.includes('AWLAD_SELIM_Central_Server'));
   assert.ok(nshSrc.includes('AWLAD SELIM Central Server (TCP 3000)'));
+  assert.equal(/(^|[^$])\$_(?:\.|[A-Za-z0-9_]*)/.test(nshSrc), false, 'NSIS MUST NOT contain unescaped $_ variables (makensis warning 6000 treated as error)');
   assert.equal(/RMDir\s+\/r.*(ProgramData|APPDATA|PostgreSQL)/i.test(nshSrc), false, 'NSIS MUST NOT recursively delete ProgramData/AppData/PostgreSQL');
 
   const mainSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'main.cjs'), 'utf8');
