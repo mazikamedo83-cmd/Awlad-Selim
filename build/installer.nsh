@@ -13,8 +13,9 @@
   nsExec::ExecToLog 'netsh.exe advfirewall firewall add rule name="AWLAD SELIM Central Server (TCP 3000)" dir=in action=allow protocol=TCP localport=3000 profile=private,domain enable=yes'
 
   ; Launch Smart Setup Wizard in installer mode unless running silent (/S)
-  IfSilent +2 0
+  ${ifNot} ${Silent}
     ExecWait '"$INSTDIR\AWLAD SELIM.exe" --smart-setup --installer'
+  ${endIf}
 !macroend
 
 !macro customUnInstall
