@@ -62,6 +62,9 @@ jobs:
           test ! -e dist/product-images
           test ! -e dist/assets/aistudio
 
+      - name: Generate Windows icons for packaging verification tests
+        run: node scripts/generate-win-icon.mjs
+
       - name: Run full backend, reports, audit, pairing & client verification suites
         run: node scripts/run-all-server-tests.mjs
 

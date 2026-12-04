@@ -29,8 +29,8 @@ ANDROID_KEYSTORE_BASE64*.txt
 *.ipa
 android/*.apk
 android/*.aab
-build/*
-!build/installer.nsh
+build/icon.ico
+build/icon.png
 dist-android/
 server/data/.jwt_secret
 server/data/*.json
