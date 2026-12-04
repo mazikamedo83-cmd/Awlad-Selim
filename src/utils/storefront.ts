@@ -188,13 +188,20 @@ export function computeProductSellableQtyClient(product: Product, warehouses?: W
   return Math.round(fallbackSum * 1000) / 1000;
 }
 
+export function getProductAvailableQtyClient(product: Product, warehouses?: Warehouse[]): number {
+  if (typeof product.availableQty === 'number') {
+    return Math.round(Number(product.availableQty) * 1000) / 1000;
+  }
+  return computeProductSellableQtyClient(product, warehouses);
+}
+
 export function isProductAvailableForStorefront(product: Product, warehouses?: Warehouse[]): boolean {
+  if (!product || (product.status && product.status !== 'active')) return false;
   if (typeof product.isAvailableForOrder === 'boolean') return product.isAvailableForOrder;
   if (typeof product.inStock === 'boolean') return product.inStock;
-  if (typeof product.availableQty === 'number') return product.availableQty > 0;
-  const sellableQty = computeProductSellableQtyClient(product, warehouses);
+  const sellableQty = getProductAvailableQtyClient(product, warehouses);
   const minStock = Number(product.minStockLevel || 0);
-  return sellableQty > minStock;
+  return sellableQty > 0 && sellableQty > minStock;
 }
 
 export function normalizeBrandNameClient(name?: string | null): string {

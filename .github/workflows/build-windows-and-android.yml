@@ -78,7 +78,7 @@ jobs:
         shell: pwsh
         run: node scripts/generate-win-icon.mjs
 
-      - name: Verify Windows icon assets
+      - name: Verify Windows icon & NSIS assets
         shell: pwsh
         run: |
           if (-not (Test-Path "build/icon.ico")) {
@@ -89,7 +89,11 @@ jobs:
             Write-Error "Missing required icon file: build/icon.png"
             exit 1
           }
-          Get-Item "build/icon.ico", "build/icon.png" | Select-Object Name, Length
+          if (-not (Test-Path "build/installer.nsh")) {
+            Write-Error "Missing required NSIS installer script: build/installer.nsh"
+            exit 1
+          }
+          Get-Item "build/icon.ico", "build/icon.png", "build/installer.nsh" | Select-Object Name, Length
 
       - name: Run TypeScript check
         shell: pwsh

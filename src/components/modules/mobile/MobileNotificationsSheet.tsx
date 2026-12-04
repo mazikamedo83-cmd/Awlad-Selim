@@ -121,7 +121,26 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-[#A9BCD9] leading-snug">{t(item.body)}</p>
+                    <p className="text-xs text-slate-600 dark:text-[#A9BCD9] leading-snug whitespace-pre-line">{t(item.body)}</p>
+                    {isBackInStock && item.metadata && (
+                      <div className="flex flex-wrap gap-1 pt-0.5 text-[10px] font-bold">
+                        {item.metadata.requestedQty !== undefined && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-[#132544] text-blue-900 dark:text-[#85B8FF]">
+                            {t('المطلوب:', 'Req:')} {formatLocaleNumber(Number(item.metadata.requestedQty))}
+                          </span>
+                        )}
+                        {item.metadata.totalRequestedQty !== undefined && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300">
+                            {t('الإجمالي:', 'Total:')} {formatLocaleNumber(Number(item.metadata.totalRequestedQty))}
+                          </span>
+                        )}
+                        {item.metadata.availableQty !== undefined && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200">
+                            {t('المتاح:', 'Avail:')} {formatLocaleNumber(Number(item.metadata.availableQty))}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <p className="text-[10px] text-slate-400 dark:text-[#849BBF] font-mono">
                       {formatLocaleDateTime(item.createdAt)}
                     </p>

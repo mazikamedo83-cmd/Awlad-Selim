@@ -44,6 +44,12 @@ import {
   evaluateBackInStockTransitionsJsonTx,
   emitBackInStockEvents,
 } from './stockAvailabilityStore.js';
+import {
+  withInventoryLock,
+  aggregateRequestedBaseQtyByProduct,
+  validateSalesAvailabilityPgTx,
+  validateSalesAvailabilityJsonTx,
+} from '../../utils/stockAvailabilityGuard.js';
 
 async function nextFinTxNoPg(client) {
   const seqRes = await client.query(`SELECT nextval('seq_fin_tx_no') AS n`);
@@ -912,6 +918,19 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
   const whRow = (await client.query(`SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1`, [warehouseId])).rows[0];
   if (!whRow) throw new AppError(404, 'المستودع غير موجود', 'WAREHOUSE_NOT_FOUND');
 
+  if (type === 'sales') {
+    const stRes = await client.query(`SELECT allow_negative_stock FROM system_settings LIMIT 1`);
+    const allowNeg = Boolean(stRes.rows[0]?.allow_negative_stock) && Boolean(actor?.permissions?.canAllowNegativeInventory);
+    await validateSalesAvailabilityPgTx(client, {
+      requestedBaseByProd: aggregateRequestedBaseQtyByProduct(totals.items),
+      targetWarehouseId: whRow.id,
+      mode: 'invoice',
+      invoiceStatus: status,
+      excludeOrderId: payload.linkedCustomerOrderId || null,
+      allowNegative: allowNeg,
+    });
+  }
+
   let cashboxId = actor?.role === 'representative' ? undefined : payload.cashboxId;
   if (!cashboxId) {
     const defCb = await client.query(`SELECT id FROM cashboxes WHERE is_default = TRUE LIMIT 1`);
@@ -1162,6 +1181,17 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
 
   const wh = (payload.warehouseId ? db.warehouses.find((w) => w.id === payload.warehouseId) : null) || db.warehouses.find((w) => w.isDefault) || db.warehouses[0];
   if (!wh) throw new AppError(400, 'لا يوجد مستودع متاح', 'WAREHOUSE_REQUIRED');
+  if (type === 'sales') {
+    const allowNeg = Boolean(db.settings?.allowNegativeStock) && Boolean(actor?.permissions?.canAllowNegativeInventory);
+    validateSalesAvailabilityJsonTx(db, {
+      requestedBaseByProd: aggregateRequestedBaseQtyByProduct(totals.items),
+      targetWarehouseId: wh.id,
+      mode: 'invoice',
+      invoiceStatus: status,
+      excludeOrderId: payload.linkedCustomerOrderId || null,
+      allowNegative: allowNeg,
+    });
+  }
   const requestedCashboxId = actor?.role === 'representative' ? undefined : payload.cashboxId;
   const cb = requestedCashboxId
     ? db.cashboxes.find((c) => c.id === requestedCashboxId)
@@ -1344,22 +1374,25 @@ export async function createSalesInvoice(payload, actor, idempotencyKey = '') {
 
   const endpoint = 'POST /api/invoices/sales';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
+  const lockProductIds = (enrichedPayload.items || []).map((i) => i?.productId).filter(Boolean);
 
-  const out = (await isPgMode())
-    ? await withTransaction(async (client) => {
-        const dup = await findPgIdempotency(client, scopedIdem);
-        if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
-        const invoice = await createInvoiceInsidePgTx(client, 'sales', enrichedPayload, actor);
-        await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice });
-        return { deduplicated: false, invoice };
-      })
-    : await withJsonTransaction((db) => {
-        const dup = findJsonIdempotency(scopedIdem);
-        if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
-        const invoice = createInvoiceInsideJsonTx(db, 'sales', enrichedPayload, actor);
-        saveJsonIdempotency(scopedIdem, { invoice });
-        return { deduplicated: false, invoice };
-      });
+  const out = await withInventoryLock(lockProductIds, async () =>
+    (await isPgMode())
+      ? await withTransaction(async (client) => {
+          const dup = await findPgIdempotency(client, scopedIdem);
+          if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
+          const invoice = await createInvoiceInsidePgTx(client, 'sales', enrichedPayload, actor);
+          await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice });
+          return { deduplicated: false, invoice };
+        })
+      : await withJsonTransaction((db) => {
+          const dup = findJsonIdempotency(scopedIdem);
+          if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
+          const invoice = createInvoiceInsideJsonTx(db, 'sales', enrichedPayload, actor);
+          saveJsonIdempotency(scopedIdem, { invoice });
+          return { deduplicated: false, invoice };
+        })
+  );
 
   if (!out.deduplicated) {
     await recordAuditLog({
@@ -2015,8 +2048,19 @@ export async function convertQuoteToInvoice(quoteId, overrides = {}, actor, idem
     );
   }
 
-  const out = (await isPgMode())
-    ? await withTransaction(async (client) => {
+  let quoteLockPids = (Array.isArray(safeOverrides.items) ? safeOverrides.items : []).map((it) => it?.productId).filter(Boolean);
+  if (await isPgMode()) {
+    const qItemRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [quoteId])).rows;
+    quoteLockPids = [...quoteLockPids, ...qItemRows.map((r) => r.product_id).filter(Boolean)];
+  } else {
+    const snap = readJsonDatabase();
+    const preQ = (snap.invoices || []).find((i) => i.id === quoteId);
+    quoteLockPids = [...quoteLockPids, ...(preQ?.items || []).map((it) => it?.productId).filter(Boolean)];
+  }
+
+  const out = await withInventoryLock(quoteLockPids, async () =>
+    (await isPgMode())
+      ? await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
         if (dup?.invoice) return { deduplicated: true, ...dup };
         const quote = await fetchFullInvoicePg(client, quoteId);
@@ -2242,7 +2286,8 @@ export async function convertQuoteToInvoice(quoteId, overrides = {}, actor, idem
         const resultPayload = { invoice: createdInv, quoteId, customerChangeAudit: `${customerChangeAudit}${repChangeAudit}` };
         saveJsonIdempotency(scopedIdem, resultPayload);
         return { deduplicated: false, ...resultPayload };
-      });
+      })
+  );
 
   if (!out.deduplicated) {
     await recordAuditLog({
@@ -2273,9 +2318,19 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
   const overrideCashboxId =
     actor?.role !== 'representative' && payload?.cashboxId ? String(payload.cashboxId).trim() : '';
 
+  let confirmLockPids = [];
+  if (await isPgMode()) {
+    const preRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [invoiceId])).rows;
+    confirmLockPids = preRows.map((r) => r.product_id).filter(Boolean);
+  } else {
+    const snap = readJsonDatabase();
+    const preInv = (snap.invoices || []).find((i) => i.id === invoiceId);
+    confirmLockPids = (preInv?.items || []).map((it) => it?.productId).filter(Boolean);
+  }
+
   let confirmedInvoice;
   if (await isPgMode()) {
-    confirmedInvoice = await withTransaction(async (client) => {
+    confirmedInvoice = await withInventoryLock(confirmLockPids, () => withTransaction(async (client) => {
       const inv = await fetchFullInvoicePg(client, invoiceId);
       if (!inv) throw new AppError(404, 'الفاتورة غير موجودة', 'INVOICE_NOT_FOUND');
       if (inv.status === 'confirmed') throw new AppError(409, 'تم اعتماد هذه الفاتورة مسبقًا (ممنوع تكرار خصم المخزون)', 'ALREADY_CONFIRMED');
@@ -2315,6 +2370,20 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
             'LINKED_TRANSFER_NOT_EXECUTED'
           );
         }
+      }
+
+      if (inv.type === 'sales') {
+        const stRes = await client.query(`SELECT allow_negative_stock FROM system_settings LIMIT 1`);
+        const allowNeg = Boolean(stRes.rows[0]?.allow_negative_stock) && Boolean(actor?.permissions?.canAllowNegativeInventory);
+        await validateSalesAvailabilityPgTx(client, {
+          requestedBaseByProd: aggregateRequestedBaseQtyByProduct(inv.items),
+          targetWarehouseId: inv.warehouseId,
+          mode: 'invoice',
+          invoiceStatus: 'confirmed',
+          excludeInvoiceId: inv.id,
+          excludeOrderId: inv.linkedCustomerOrderId || null,
+          allowNegative: allowNeg,
+        });
       }
 
       if (overrideCashboxId) {
@@ -2381,9 +2450,9 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
       }
       const fetched = await fetchFullInvoicePg(client, invoiceId);
       return { ...fetched, _backInStockTransition: backInStockTransition };
-    });
+    }));
   } else {
-    confirmedInvoice = await withJsonTransaction(async (db) => {
+    confirmedInvoice = await withInventoryLock(confirmLockPids, () => withJsonTransaction(async (db) => {
       const inv = db.invoices.find((i) => i.id === invoiceId);
       if (!inv) throw new AppError(404, 'الفاتورة غير موجودة', 'INVOICE_NOT_FOUND');
       if (inv.status === 'confirmed') throw new AppError(409, 'تم اعتماد هذه الفاتورة مسبقًا (ممنوع تكرار خصم المخزون)', 'ALREADY_CONFIRMED');
@@ -2422,6 +2491,19 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
             'LINKED_TRANSFER_NOT_EXECUTED'
           );
         }
+      }
+
+      if (inv.type === 'sales') {
+        const allowNeg = Boolean(db.settings?.allowNegativeStock) && Boolean(actor?.permissions?.canAllowNegativeInventory);
+        validateSalesAvailabilityJsonTx(db, {
+          requestedBaseByProd: aggregateRequestedBaseQtyByProduct(inv.items),
+          targetWarehouseId: inv.warehouseId,
+          mode: 'invoice',
+          invoiceStatus: 'confirmed',
+          excludeInvoiceId: inv.id,
+          excludeOrderId: inv.linkedCustomerOrderId || null,
+          allowNegative: allowNeg,
+        });
       }
 
       if (overrideCashboxId) {
@@ -2475,7 +2557,7 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
         }
       }
       return { ...inv, _backInStockTransition: backInStockTransition };
-    });
+    }));
   }
 
   const { _backInStockTransition: backInStockTransition, ...cleanConfirmedInvoice } = confirmedInvoice;
@@ -2502,8 +2584,18 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
     throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
   }
 
+  let editLockPids = (Array.isArray(updates?.items) ? updates.items : []).map((it) => it?.productId).filter(Boolean);
   if (await isPgMode()) {
-    const out = await withTransaction(async (client) => {
+    const preRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [invoiceId])).rows;
+    editLockPids = [...editLockPids, ...preRows.map((r) => r.product_id).filter(Boolean)];
+  } else {
+    const snap = readJsonDatabase();
+    const preInv = (snap.invoices || []).find((i) => i.id === invoiceId);
+    editLockPids = [...editLockPids, ...(preInv?.items || []).map((it) => it?.productId).filter(Boolean)];
+  }
+
+  if (await isPgMode()) {
+    const out = await withInventoryLock(editLockPids, () => withTransaction(async (client) => {
       const inv = await fetchFullInvoicePg(client, invoiceId);
       if (!inv) throw new AppError(404, 'الفاتورة غير موجودة', 'INVOICE_NOT_FOUND');
       if (inv.type === 'purchase') {
@@ -2581,6 +2673,17 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
 
       let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
       const returnedToStockProductIds = [];
+      if (inv.status === 'draft' && inv.type === 'sales') {
+        await validateSalesAvailabilityPgTx(client, {
+          requestedBaseByProd: aggregateRequestedBaseQtyByProduct(totals.items),
+          targetWarehouseId: inv.warehouseId,
+          mode: 'invoice',
+          invoiceStatus: 'draft',
+          excludeInvoiceId: inv.id,
+          excludeOrderId: inv.linkedCustomerOrderId || null,
+          allowNegative: allowNeg,
+        });
+      }
       if (inv.status === 'confirmed' && inv.type !== 'quote') {
         const oldBaseByProd = new Map();
         const newBaseByProd = new Map();
@@ -2595,6 +2698,25 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
           const baseQty = round3(newItem.quantity * (newItem.unitFactor || 1));
           newBaseByProd.set(newItem.productId, round3((newBaseByProd.get(newItem.productId) || 0) + baseQty));
           metaByProd.set(newItem.productId, newItem);
+        }
+
+        const deltaOutByProd = new Map();
+        for (const [pid, newBase] of newBaseByProd.entries()) {
+          const oldBase = Number(oldBaseByProd.get(pid) || 0);
+          const deltaOut = round3(newBase - oldBase);
+          if (deltaOut > 0) {
+            deltaOutByProd.set(pid, deltaOut);
+          }
+        }
+        if (deltaOutByProd.size > 0 && inv.type === 'sales') {
+          await validateSalesAvailabilityPgTx(client, {
+            requestedBaseByProd: deltaOutByProd,
+            targetWarehouseId: inv.warehouseId,
+            mode: 'invoice',
+            invoiceStatus: 'confirmed',
+            excludeInvoiceId: inv.id,
+            allowNegative: allowNeg,
+          });
         }
 
         const whRes = await client.query(`SELECT name FROM warehouses WHERE id = $1 LIMIT 1`, [inv.warehouseId]);
@@ -2755,7 +2877,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
       }
       const updatedInv = await fetchFullInvoicePg(client, invoiceId);
       return { updatedInv, beforeSnapshot, afterSnapshot, backInStockTransition };
-    });
+    }));
 
     emitBackInStockEvents(out.backInStockTransition, actor);
     await recordAuditLog({
@@ -2771,7 +2893,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
     return repActor ? sanitizeInvoiceForRepresentative(out.updatedInv) : out.updatedInv;
   }
 
-  const out = await withJsonTransaction(async (db) => {
+  const out = await withInventoryLock(editLockPids, () => withJsonTransaction(async (db) => {
     const inv = db.invoices.find((i) => i.id === invoiceId);
     if (!inv) throw new AppError(404, 'الفاتورة غير موجودة', 'INVOICE_NOT_FOUND');
     if (inv.type === 'purchase') {
@@ -2863,6 +2985,17 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
 
     let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
     const returnedToStockProductIds = [];
+    if (inv.status === 'draft' && inv.type === 'sales') {
+      validateSalesAvailabilityJsonTx(db, {
+        requestedBaseByProd: aggregateRequestedBaseQtyByProduct(totals.items),
+        targetWarehouseId: inv.warehouseId,
+        mode: 'invoice',
+        invoiceStatus: 'draft',
+        excludeInvoiceId: inv.id,
+        excludeOrderId: inv.linkedCustomerOrderId || null,
+        allowNegative: allowNeg,
+      });
+    }
     if (inv.status === 'confirmed' && inv.type !== 'quote') {
       const oldBaseByProd = new Map();
       const newBaseByProd = new Map();
@@ -2877,6 +3010,25 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
         const baseQty = round3(newItem.quantity * (newItem.unitFactor || 1));
         newBaseByProd.set(newItem.productId, round3((newBaseByProd.get(newItem.productId) || 0) + baseQty));
         metaByProd.set(newItem.productId, newItem);
+      }
+
+      const deltaOutByProd = new Map();
+      for (const [pid, newBase] of newBaseByProd.entries()) {
+        const oldBase = Number(oldBaseByProd.get(pid) || 0);
+        const deltaOut = round3(newBase - oldBase);
+        if (deltaOut > 0) {
+          deltaOutByProd.set(pid, deltaOut);
+        }
+      }
+      if (deltaOutByProd.size > 0 && inv.type === 'sales') {
+        validateSalesAvailabilityJsonTx(db, {
+          requestedBaseByProd: deltaOutByProd,
+          targetWarehouseId: inv.warehouseId,
+          mode: 'invoice',
+          invoiceStatus: 'confirmed',
+          excludeInvoiceId: inv.id,
+          allowNegative: allowNeg,
+        });
       }
 
       const whName = db.warehouses.find((w) => w.id === inv.warehouseId)?.name || inv.warehouseName || '';
@@ -2997,7 +3149,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
       syncCustomerPriceHistoryCacheJsonTx(db, inv.customerId);
     }
     return { updatedInv: inv, beforeSnapshot, afterSnapshot, backInStockTransition };
-  });
+  }));
 
   emitBackInStockEvents(out.backInStockTransition, actor);
   await recordAuditLog({

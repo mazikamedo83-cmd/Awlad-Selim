@@ -52,6 +52,7 @@ import {
   openDeviceLocationSettings,
 } from '../../../services/native';
 import {
+  getProductAvailableQtyClient,
   isProductAvailableForStorefront,
   isZeroZeroLocation,
   normalizeBrandNameClient,
@@ -432,8 +433,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
             ? t(
-                'تم حفظ طلب توفير الصنف محلياً في طابور المزامنة وسيُرسل تلقائياً فور عودة الاتصال.',
-                'Availability request saved locally and will sync automatically when online.'
+                'الإنترنت غير متصل حاليًا — تم حفظ طلب التوفير محليًا وسيتم إرساله تلقائيًا فور عودة الاتصال.',
+                'Offline mode — availability request saved locally and will be sent automatically once back online.'
               )
             : res.deduplicated
             ? t(
@@ -481,7 +482,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     if (!isProductAvailable(prod)) {
       setFeedback({
         type: 'error',
-        text: t(`الصنف (${prod.name}) غير متوفر بالمخزون حالياً.`, `Product (${prod.name}) is currently out of stock.`),
+        text: t(`الصنف (${prod.name}) غير متوفر حالياً بالمخزون.`, `Product (${prod.name}) is currently unavailable.`),
       });
       return;
     }
@@ -492,6 +493,20 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       factor: 1,
       sellingPrice: prod.sellingPrice,
     };
+    const maxAvailBase = getProductAvailableQtyClient(prod, data.warehouses);
+    const existingBase = cartItems
+      .filter((it) => it.product.id === prod.id)
+      .reduce((sum, it) => sum + it.quantity * (it.unitFactor || 1), 0);
+    if (maxAvailBase > 0 && round3(existingBase + safeQty * unitMeta.factor) > maxAvailBase) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          `الكمية المتاحة من (${prod.name}) هي ${maxAvailBase} ${prod.baseUnit} فقط.`,
+          `Only ${maxAvailBase} ${prod.baseUnit} available for (${prod.name}).`
+        ),
+      });
+      return;
+    }
     const effectivePrice = getEffectiveCustomerPrice(prod, unitMeta.name, unitMeta.factor);
 
     rotateIdempotencyKey();
@@ -536,21 +551,45 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   };
 
   const setCartQuantity = (idx: number, nextQty: number) => {
+    const target = cartItems[idx];
+    if (!target) return;
+    const clamped = round3(nextQty);
+    if (clamped > 0) {
+      const liveProd = activeProducts.find((p) => p.id === target.product.id) || target.product;
+      if (!isProductAvailable(liveProd)) {
+        setFeedback({
+          type: 'error',
+          text: t(`الصنف (${liveProd.name}) لم يعد متوفراً حالياً.`, `Product (${liveProd.name}) is no longer available.`),
+        });
+        return;
+      }
+      const maxAvailBase = getProductAvailableQtyClient(liveProd, data.warehouses);
+      const otherBase = cartItems
+        .filter((it, i) => i !== idx && it.product.id === target.product.id)
+        .reduce((sum, it) => sum + it.quantity * (it.unitFactor || 1), 0);
+      if (maxAvailBase > 0 && round3(otherBase + clamped * (target.unitFactor || 1)) > maxAvailBase) {
+        setFeedback({
+          type: 'error',
+          text: t(
+            `الكمية المتاحة من (${liveProd.name}) هي ${maxAvailBase} ${liveProd.baseUnit} فقط.`,
+            `Only ${maxAvailBase} ${liveProd.baseUnit} available for (${liveProd.name}).`
+          ),
+        });
+        return;
+      }
+    }
     rotateIdempotencyKey();
     setCartItems((prev) =>
       prev
-        .map((it, i) => (i === idx ? { ...it, quantity: round3(nextQty) } : it))
+        .map((it, i) => (i === idx ? { ...it, quantity: clamped } : it))
         .filter((it) => it.quantity > 0)
     );
   };
 
   const updateCartQuantity = (idx: number, delta: number) => {
-    rotateIdempotencyKey();
-    setCartItems((prev) =>
-      prev
-        .map((it, i) => (i === idx ? { ...it, quantity: round3(it.quantity + delta) } : it))
-        .filter((it) => it.quantity > 0)
-    );
+    const target = cartItems[idx];
+    if (!target) return;
+    setCartQuantity(idx, round3(target.quantity + delta));
   };
 
   const updateCartUnit = (idx: number, unitName: string) => {
@@ -803,6 +842,34 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     e.preventDefault();
     if (!cartItems.length || isSubmitting) return;
 
+    const requestedBaseByProd = new Map<string, number>();
+    for (const it of cartItems) {
+      const liveProd = activeProducts.find((p) => p.id === it.product.id);
+      if (!liveProd || !isProductAvailable(liveProd)) {
+        setFeedback({
+          type: 'error',
+          text: t(
+            `المنتج (${it.product.name}) غير متوفر حالياً بالمخزون ولا يمكن إتمام الطلب، يرجى حذفه من السلة.`,
+            `Product (${it.product.name}) is currently unavailable and cannot be ordered. Please remove it from cart.`
+          ),
+        });
+        return;
+      }
+      const nextBase = round3((requestedBaseByProd.get(liveProd.id) || 0) + it.quantity * (it.unitFactor || 1));
+      requestedBaseByProd.set(liveProd.id, nextBase);
+      const maxAvail = getProductAvailableQtyClient(liveProd, data.warehouses);
+      if (maxAvail > 0 && nextBase > maxAvail) {
+        setFeedback({
+          type: 'error',
+          text: t(
+            `الكمية المطلوبة من (${liveProd.name}) تتجاوز الرصيد المتاح حالياً (${maxAvail} ${liveProd.baseUnit}).`,
+            `Requested quantity for (${liveProd.name}) exceeds currently available stock (${maxAvail} ${liveProd.baseUnit}).`
+          ),
+        });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     setFeedback(null);
     const res = await data.createCustomerItemOrder({
@@ -856,35 +923,65 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   };
 
   const handleReorder = (order: typeof data.customerItemOrders extends Array<infer U> ? U : any) => {
-    const mapped = (order.items || [])
-      .map((oi: any) => {
-        const prod = activeProducts.find((p) => p.id === oi.productId);
-        if (!prod) return null;
-        const unitMeta = getProductUnits(prod).find((u) => u.name === oi.unit) || {
-          name: oi.unit || prod.baseUnit,
-          factor: oi.unitFactor || 1,
-          sellingPrice: prod.sellingPrice,
-        };
-        return {
-          product: prod,
-          quantity: Number(oi.quantity) || 1,
-          unitName: unitMeta.name,
-          unitFactor: unitMeta.factor,
-          unitPrice: getEffectiveCustomerPrice(prod, unitMeta.name, unitMeta.factor),
-        };
-      })
-      .filter(Boolean) as CustomerCartItem[];
+    const unavailableNames: string[] = [];
+    const mapped: CustomerCartItem[] = [];
+
+    for (const oi of order.items || []) {
+      const prod = activeProducts.find((p) => p.id === oi.productId);
+      if (!prod || !isProductAvailable(prod)) {
+        unavailableNames.push(oi.productName || prod?.name || oi.productId);
+        continue;
+      }
+      const unitMeta = getProductUnits(prod).find((u) => u.name === oi.unit) || {
+        name: prod.baseUnit,
+        factor: 1,
+        sellingPrice: prod.sellingPrice,
+      };
+      const maxAvail = getProductAvailableQtyClient(prod, data.warehouses);
+      let reqQty = Math.max(0.001, Number(oi.quantity) || 1);
+      if (maxAvail > 0 && reqQty * unitMeta.factor > maxAvail) {
+        const clampedQty = Math.floor((maxAvail / Math.max(0.001, unitMeta.factor)) * 1000) / 1000;
+        if (clampedQty <= 0) {
+          unavailableNames.push(prod.name);
+          continue;
+        }
+        reqQty = clampedQty;
+      }
+      mapped.push({
+        product: prod,
+        quantity: reqQty,
+        unitName: unitMeta.name,
+        unitFactor: unitMeta.factor,
+        unitPrice: getEffectiveCustomerPrice(prod, unitMeta.name, unitMeta.factor),
+      });
+    }
 
     if (!mapped.length) {
-      setFeedback({ type: 'error', text: t('الأصناف في هذا الطلب لم تعد متاحة حالياً.', 'Items in this order are no longer available.') });
+      setFeedback({
+        type: 'error',
+        text: t(
+          'المنتجات في هذا الطلب غير متوفرة حالياً بالمخزون أو وصلت للحد الأدنى — يمكنك طلب توفيرها من المتجر.',
+          'Products in this order are currently unavailable or at minimum stock level.'
+        ),
+      });
       return;
     }
     rotateIdempotencyKey();
     setCartItems(mapped);
-    setFeedback({
-      type: 'success',
-      text: t('تم نسخ أصناف الطلب إلى السلة — يمكنك تعديل الكميات والإرسال.', 'Order items copied to cart — you can adjust quantities and submit.'),
-    });
+    if (unavailableNames.length > 0) {
+      setFeedback({
+        type: 'warning',
+        text: t(
+          `تمت إضافة المنتجات المتوفرة فقط إلى السلة، واستبعاد غير المتوفرة حالياً: ${unavailableNames.join('، ')}`,
+          `Only available products were added to cart; unavailable items skipped: ${unavailableNames.join(', ')}`
+        ),
+      });
+    } else {
+      setFeedback({
+        type: 'success',
+        text: t('تم نسخ أصناف الطلب إلى السلة — يمكنك تعديل الكميات والإرسال.', 'Order items copied to cart — you can adjust quantities and submit.'),
+      });
+    }
     onTabChange('cart');
   };
 
@@ -1181,7 +1278,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             >
               <span className="truncate">
                 {openAvailReq
-                  ? t('تم إرسال طلبك – بانتظار التوفير', 'Requested – Waiting Restock')
+                  ? openAvailReq.isLocalPending ||
+                    openAvailReq.syncStatus === 'pending' ||
+                    openAvailReq.syncStatus === 'failed'
+                    ? t('محفوظ محليًا – سيُرسل عند عودة الإنترنت', 'Saved locally – sends when online')
+                    : t('تم إرسال طلبك – بانتظار التوفير', 'Requested – Waiting Restock')
                   : t('اطلب نوفرهالك', 'Request Availability')}
               </span>
             </button>
@@ -2222,6 +2323,16 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
           {ordersSubTab === 'availability' ? (
             <div className="space-y-1.5">
+              {(data.stockAvailabilityRequests || []).some(
+                (r) => r.isLocalPending || r.syncStatus === 'pending' || r.syncStatus === 'failed'
+              ) && (
+                <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg px-2.5 py-2 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                  {t(
+                    'الطلبات المحفوظة محليًا غير مؤكدة بعد من الخادم، وسيتم إرسالها وتأكيدها تلقائيًا فور استقرار الاتصال بالإنترنت.',
+                    'Locally saved requests are not yet confirmed by the server and will be sent automatically once online.'
+                  )}
+                </div>
+              )}
               {(data.stockAvailabilityRequests || []).length === 0 ? (
                 <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-4 text-center space-y-1.5 text-xs text-slate-500 dark:text-[#97AECE]">
                   <PackageSearch className="w-7 h-7 text-slate-300 dark:text-[#6E89B2] mx-auto" />
@@ -2233,13 +2344,18 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   const nowAvailable = matchedProd
                     ? isProductAvailable(matchedProd)
                     : Boolean(req.isCurrentlyAvailable);
-                  const isBackInStock = req.status === 'back_in_stock';
+                  const isLocalFailed = req.syncStatus === 'failed';
+                  const isLocalQueued =
+                    !isLocalFailed && (Boolean(req.isLocalPending) || req.syncStatus === 'pending');
+                  const isBackInStock = !isLocalQueued && !isLocalFailed && req.status === 'back_in_stock';
                   return (
                     <div
                       key={req.id}
                       className={`bg-white dark:bg-[#0E1C36] rounded-lg border p-2.5 space-y-1.5 text-xs ${
                         isBackInStock
                           ? 'border-emerald-400 dark:border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/20'
+                          : isLocalQueued || isLocalFailed
+                          ? 'border-amber-300 dark:border-amber-700 bg-amber-50/30 dark:bg-amber-950/15'
                           : 'border-slate-200 dark:border-[#21375C]'
                       }`}
                     >
@@ -2254,7 +2370,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         </div>
                         <span
                           className={`px-2 py-0.5 rounded border text-[10.5px] font-black shrink-0 ${
-                            isBackInStock
+                            isLocalFailed
+                              ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
+                              : isLocalQueued
+                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                              : isBackInStock
                               ? 'bg-emerald-600 text-white border-emerald-600'
                               : req.status === 'customer_notified'
                               ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-200 border-teal-200'
@@ -2265,7 +2385,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                               : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border-amber-200'
                           }`}
                         >
-                          {isBackInStock
+                          {isLocalFailed
+                            ? t('تعذر الإرسال – إعادة المحاولة تلقائيًا', 'Send failed – retrying automatically')
+                            : isLocalQueued
+                            ? t('محفوظ محليًا – سيُرسل عند عودة الإنترنت', 'Saved locally – pending internet')
+                            : isBackInStock
                             ? t('أصبح المنتج متوفرًا', 'Product Back in Stock')
                             : req.status === 'new' || req.status === 'waiting_restock'
                             ? t('بانتظار التوفير', 'Waiting Restock')
@@ -2278,6 +2402,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                             : t('ملغى', 'Cancelled')}
                         </span>
                       </div>
+
+                      {req.lastSyncError && (isLocalQueued || isLocalFailed) && (
+                        <p className="text-[10.5px] font-bold text-amber-800 dark:text-amber-300">
+                          {req.lastSyncError}
+                        </p>
+                      )}
 
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-[#A9BCD9]">
                         <span className="font-mono awlad-tabular">

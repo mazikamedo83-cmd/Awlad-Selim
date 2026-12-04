@@ -28,6 +28,10 @@ import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { computeLineTotal } from '../../../utils/quantity';
 import { formatCustomerPriceHistoryForDisplay } from '../../../utils/customerPriceHistory';
 import { handleDocumentKeyDown, handleFormEnterAdvance } from '../../../utils/keyboardForm';
+import {
+  computeProductSellableQtyClient,
+  isProductAvailableForStorefront,
+} from '../../../utils/storefront';
 
 export interface SalesInvoicesViewProps {
   initialStatusFilter?: 'all' | 'confirmed' | 'draft' | 'cancelled';
@@ -482,8 +486,38 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       return;
     }
     setEditError(null);
-    setIsSubmittingEdit(true);
     const targetInv = editModalInvoice;
+    const isDraftEdit = targetInv.status === 'draft';
+    const nextByProd = new Map<string, number>();
+    for (const it of editItems) {
+      nextByProd.set(it.productId, (nextByProd.get(it.productId) || 0) + it.quantity * (it.unitFactor || 1));
+    }
+    const prevByProd = new Map<string, number>();
+    for (const it of targetInv.items || []) {
+      prevByProd.set(it.productId, (prevByProd.get(it.productId) || 0) + it.quantity * (it.unitFactor || 1));
+    }
+    for (const [pid, nextBase] of nextByProd.entries()) {
+      const prevBase = prevByProd.get(pid) || 0;
+      const deltaOut = isDraftEdit ? nextBase : Math.max(0, nextBase - prevBase);
+      if (isDraftEdit || deltaOut > 0) {
+        const prod = products.find((p) => p.id === pid);
+        if (!prod || !isProductAvailableForStorefront(prod, warehouses)) {
+          setEditError('هذا الصنف غير متوفر حاليًا، يمكنك استخدام اطلب نوفرهالك من متجر العملاء');
+          return;
+        }
+        const sellable = computeProductSellableQtyClient(prod, warehouses);
+        if (deltaOut > sellable + 0.0001) {
+          setEditError(
+            t(
+              `الكمية المتاحة من (${prod.name}) هي ${sellable} ${prod.baseUnit} فقط.`,
+              `Available stock for (${prod.name}) is ${sellable} ${t(prod.baseUnit)}.`
+            )
+          );
+          return;
+        }
+      }
+    }
+    setIsSubmittingEdit(true);
     const res = await editSalesInvoice(targetInv.id, {
       date: editDate,
       discountTotal: editDiscount,

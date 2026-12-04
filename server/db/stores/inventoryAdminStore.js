@@ -3341,6 +3341,30 @@ export async function getMobileNotifications(authContext) {
         createdAt: new Date().toISOString().split('T')[0],
       });
     }
+
+    const avlRes = await listAvailabilityRequests(authContext, { status: 'back_in_stock' });
+    for (const reqItem of (avlRes?.requests || []).slice(0, 15)) {
+      notifications.push({
+        id: `notif-cust-avl-${reqItem.id}`,
+        type: 'product_back_in_stock',
+        severity: 'success',
+        title: `المنتج أصبح متوفرًا في المخزن (${reqItem.productName})`,
+        body: `الصنف: ${reqItem.productName} · الكمية المطلوبة: ${round3(Number(reqItem.requestedQty || 1))} ${reqItem.productUnit || ''} — يمكنك الآن إضافته إلى السلة وإتمام الطلب.`,
+        relatedId: reqItem.productId,
+        referenceId: reqItem.id,
+        referenceNumber: reqItem.requestNumber,
+        targetTab: 'orders',
+        metadata: {
+          productId: reqItem.productId,
+          productName: reqItem.productName,
+          productUnit: reqItem.productUnit || '',
+          requestedQty: round3(Number(reqItem.requestedQty || 1)),
+          requestDate: reqItem.createdAt,
+          requestStatus: reqItem.status,
+        },
+        createdAt: reqItem.becameAvailableAt || reqItem.updatedAt || reqItem.createdAt,
+      });
+    }
   } else if (actor.role === 'representative') {
     const rep = authContext.representativeProfile || (await getRepresentativeByUserId(actor.id));
     if (!rep) {
@@ -3791,6 +3815,36 @@ export async function getMobileNotifications(authContext) {
               createdAt: p.createdAt,
             });
           }
+        }
+      }
+    }
+
+    if (
+      isAdmin ||
+      actor.role === 'manager' ||
+      perms.canManageInventory ||
+      perms.canManageSales ||
+      perms.canManagePurchases ||
+      perms.canViewReports ||
+      perms.canManageMarketing ||
+      perms.canApprove
+    ) {
+      const adminNotifRes = await listAdminNotifications(actor, { limit: 20 });
+      for (const n of adminNotifRes?.notifications || []) {
+        if (n.type === 'product_back_in_stock') {
+          notifications.push({
+            id: `notif-admin-avl-${n.id}`,
+            type: 'product_back_in_stock',
+            severity: n.isRead ? 'info' : 'success',
+            title: n.title,
+            body: n.message,
+            relatedId: n.entityId || n.metadata?.productId,
+            referenceId: n.id,
+            referenceNumber: n.metadata?.productCode,
+            targetTab: 'availability-requests',
+            metadata: n.metadata || {},
+            createdAt: n.createdAt,
+          });
         }
       }
     }

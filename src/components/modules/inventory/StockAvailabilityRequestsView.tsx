@@ -16,6 +16,7 @@ import { useData } from '../../../context/DataContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
 import {
+  AdminNotificationItem,
   StockAvailabilityProductSummary,
   StockAvailabilityRequest,
   StockAvailabilityRequestStatus,
@@ -85,6 +86,7 @@ export const StockAvailabilityRequestsView: React.FC = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [detailRequest, setDetailRequest] = useState<StockAvailabilityRequest | null>(null);
+  const [selectedNotification, setSelectedNotification] = useState<AdminNotificationItem | null>(null);
   const [actionNotes, setActionNotes] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -489,35 +491,71 @@ export const StockAvailabilityRequestsView: React.FC = () => {
             )}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-1.5">
-            {adminNotifications.slice(0, 6).map((notif) => (
-              <button
-                key={notif.id}
-                type="button"
-                onClick={() => {
-                  if (!notif.isRead) void markAdminNotificationRead(notif.id);
-                  if (notif.metadata?.productId) {
-                    setSelectedProductIdFilter(notif.metadata.productId);
-                  }
-                }}
-                className={`text-start p-2 rounded-md border transition-colors cursor-pointer ${
-                  notif.isRead
-                    ? 'bg-white/75 dark:bg-[#0E1C36]/75 border-emerald-200/70 dark:border-[#21375C] opacity-80'
-                    : 'bg-white dark:bg-[#0E1C36] border-emerald-400 dark:border-emerald-600 shadow-2xs'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] font-black text-emerald-900 dark:text-emerald-200 truncate">
-                    {notif.title}
-                  </span>
-                  {!notif.isRead && (
-                    <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
-                  )}
-                </div>
-                <p className="text-[10.5px] text-slate-600 dark:text-[#A9BCD9] line-clamp-2 mt-0.5">
-                  {notif.message}
-                </p>
-              </button>
-            ))}
+            {adminNotifications.slice(0, 9).map((notif) => {
+              const meta = notif.metadata || {};
+              const unitLabel = meta.productUnit || '';
+              return (
+                <button
+                  key={notif.id}
+                  type="button"
+                  data-testid={`admin-notif-card-${notif.id}`}
+                  onClick={() => {
+                    if (!notif.isRead) void markAdminNotificationRead(notif.id);
+                    setSelectedNotification(notif);
+                    if (meta.productId) {
+                      setSelectedProductIdFilter(meta.productId);
+                    }
+                  }}
+                  className={`text-start p-2 rounded-md border transition-colors cursor-pointer space-y-1 ${
+                    notif.isRead
+                      ? 'bg-white/75 dark:bg-[#0E1C36]/75 border-emerald-200/70 dark:border-[#21375C] opacity-85'
+                      : 'bg-white dark:bg-[#0E1C36] border-emerald-400 dark:border-emerald-600 shadow-2xs'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-black text-emerald-900 dark:text-emerald-200 truncate">
+                      {notif.title}
+                    </span>
+                    {!notif.isRead && (
+                      <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
+                    )}
+                  </div>
+                  <div className="text-[10px] text-slate-600 dark:text-[#A9BCD9] flex flex-wrap gap-x-2 gap-y-0.5">
+                    {meta.customerName && (
+                      <span>
+                        <strong className="text-slate-800 dark:text-[#DCE6F5]">{t('العميل:', 'Customer:')}</strong>{' '}
+                        {meta.customerName}
+                      </span>
+                    )}
+                    {(meta.brand || meta.category) && (
+                      <span>
+                        {[meta.brand, meta.category].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px] font-bold awlad-tabular">
+                    {meta.requestedQty !== undefined && (
+                      <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-[#132544] text-blue-900 dark:text-[#85B8FF]">
+                        {t('المطلوب:', 'Req:')} {formatLocaleNumber(Number(meta.requestedQty))} {unitLabel}
+                      </span>
+                    )}
+                    {meta.totalRequestedQty !== undefined && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200">
+                        {t('إجمالي الطلبات:', 'Total Req:')} {formatLocaleNumber(Number(meta.totalRequestedQty))} {unitLabel}
+                      </span>
+                    )}
+                    {meta.availableQty !== undefined && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200">
+                        {t('المتاح:', 'Avail:')} {formatLocaleNumber(Number(meta.availableQty))} {unitLabel}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-[#97AECE] truncate">
+                    {meta.requestStatus || t('في انتظار معالجة المسؤول', 'Awaiting admin action')}
+                  </p>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -864,6 +902,137 @@ export const StockAvailabilityRequestsView: React.FC = () => {
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Notification Details Modal */}
+      {selectedNotification && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/60 backdrop-blur-xs"
+          onClick={() => setSelectedNotification(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+          >
+            <div className="px-3.5 py-2.5 bg-emerald-800 text-white flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-black truncate">
+                  {selectedNotification.title || t('تفاصيل إشعار توفر الصنف', 'Back-in-Stock Notification Details')}
+                </h3>
+                <p className="text-[10.5px] text-emerald-100 font-mono">
+                  {formatLocaleDateTime(selectedNotification.createdAt)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedNotification(null)}
+                className="p-1 rounded hover:bg-white/15 cursor-pointer"
+                aria-label={t('إغلاق', 'Close')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {(() => {
+              const meta = selectedNotification.metadata || {};
+              const unitLabel = meta.productUnit || '';
+              const requestsList = Array.isArray(meta.requests) ? meta.requests : [];
+              return (
+                <div className="p-3 space-y-3 overflow-y-auto flex-1 text-xs">
+                  <div className="grid grid-cols-2 gap-2 bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
+                    <div>
+                      <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('الصنف', 'Product')}</span>
+                      <strong className="font-black text-slate-900 dark:text-[#F3F7FC]">
+                        {meta.productName || '-'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('الشركة / القسم', 'Brand / Section')}</span>
+                      <strong className="font-bold text-slate-800 dark:text-[#DCE6F5]">
+                        {[meta.brand, meta.category || meta.section].filter(Boolean).join(' · ') || '-'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('اسم العميل', 'Customer Name')}</span>
+                      <strong className="font-black text-slate-900 dark:text-[#F3F7FC]">
+                        {meta.customerName || (meta.customerNames || []).join('، ') || '-'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('رقم العميل', 'Customer Phone / Code')}</span>
+                      <strong className="font-mono font-bold text-slate-800 dark:text-[#DCE6F5]" dir="ltr">
+                        {[meta.customerPhone, meta.customerCode].filter(Boolean).join(' · ') || '-'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('الكمية المطلوبة من العميل', 'Customer Requested Qty')}</span>
+                      <strong className="font-mono font-black text-[#011E58] dark:text-[#85B8FF]">
+                        {meta.requestedQty !== undefined ? `${formatLocaleNumber(Number(meta.requestedQty))} ${unitLabel}` : '-'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('إجمالي الكمية المطلوبة', 'Total Requested Qty')}</span>
+                      <strong className="font-mono font-black text-amber-700 dark:text-amber-300">
+                        {meta.totalRequestedQty !== undefined ? `${formatLocaleNumber(Number(meta.totalRequestedQty))} ${unitLabel}` : '-'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('الكمية المتاحة حاليًا بالمخزن', 'Available Warehouse Stock')}</span>
+                      <strong className="font-mono font-black text-emerald-700 dark:text-emerald-300">
+                        {meta.availableQty !== undefined ? `${formatLocaleNumber(Number(meta.availableQty))} ${unitLabel}` : '-'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('تاريخ الطلب', 'Request Date')}</span>
+                      <strong className="font-mono text-slate-800 dark:text-[#DCE6F5]">
+                        {meta.requestDate ? formatLocaleDateTime(meta.requestDate) : formatLocaleDateTime(selectedNotification.createdAt)}
+                      </strong>
+                    </div>
+                    <div className="col-span-2">
+                      <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('حالة طلب التوفير', 'Availability Request Status')}</span>
+                      <strong className="font-black text-emerald-800 dark:text-emerald-300">
+                        {meta.requestStatus || t('في انتظار معالجة المسؤول', 'Awaiting admin action')}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {requestsList.length > 0 && (
+                    <div className="space-y-1.5">
+                      <h4 className="font-black text-slate-900 dark:text-[#F3F7FC]">
+                        {t('تفاصيل طلبات العملاء لهذا الصنف', 'Customer Requests Breakdown')} ({formatLocaleNumber(requestsList.length)})
+                      </h4>
+                      <div className="space-y-1 max-h-44 overflow-y-auto">
+                        {requestsList.map((r) => (
+                          <div
+                            key={r.requestId}
+                            className="p-2 rounded border border-slate-200 dark:border-[#21375C] bg-slate-50/70 dark:bg-[#10203D] flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-black text-slate-900 dark:text-[#F3F7FC] truncate">
+                                {r.customerName} {r.customerPhone ? `· ${r.customerPhone}` : ''}
+                              </p>
+                              <p className="text-[10px] text-slate-500 dark:text-[#97AECE] font-mono">
+                                {r.requestNumber} · {r.requestDate ? formatLocaleDateTime(r.requestDate) : ''}
+                              </p>
+                            </div>
+                            <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-[#132544] text-[#011E58] dark:text-[#85B8FF] font-mono font-black shrink-0">
+                              {formatLocaleNumber(Number(r.requestedQty))} {unitLabel}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="p-2 rounded bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/50 whitespace-pre-line text-slate-800 dark:text-[#DCE6F5]">
+                    {selectedNotification.message}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

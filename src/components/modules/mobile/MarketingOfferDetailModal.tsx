@@ -362,7 +362,11 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                           className="h-9 px-2.5 rounded-md bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-500 dark:disabled:text-[#97AECE] text-white text-[11px] font-black shrink-0 cursor-pointer"
                         >
                           {existingReq
-                            ? t('تم إرسال طلبك', 'Requested')
+                            ? existingReq.isLocalPending ||
+                              existingReq.syncStatus === 'pending' ||
+                              existingReq.syncStatus === 'failed'
+                              ? t('محفوظ محليًا', 'Saved locally')
+                              : t('تم إرسال طلبك', 'Requested')
                             : t('اطلب نوفرهالك', 'Request Item')}
                         </button>
                       ) : (

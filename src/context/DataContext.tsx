@@ -62,6 +62,7 @@ import {
   executeManualReceivePreview,
   executeManualSendSync,
   fetchReceivePreviewApi,
+  flushAvailabilitySyncQueue,
   getSendReceiveHistory,
   getStoredUserSyncState,
   getSyncRefreshStats,
@@ -604,6 +605,96 @@ export function isNetworkFailure(err: any): boolean {
     return false;
   }
   return err?.status === 0 || (typeof navigator !== 'undefined' && navigator.onLine === false);
+}
+
+function mergeAvailabilityRequestsWithQueue(
+  baseReqs: StockAvailabilityRequest[],
+  queue: SyncQueueItem[],
+  products: Product[],
+  activeUser?: User | null
+): StockAvailabilityRequest[] {
+  const pendingAvailOps = (queue || []).filter(
+    (q) => q.operationType === 'create_availability_request' && q.status !== 'synced'
+  );
+  const pendingOpById = new Map<string, SyncQueueItem>();
+  for (const op of pendingAvailOps) {
+    pendingOpById.set(op.operationId, op);
+  }
+
+  const normalizedBase: StockAvailabilityRequest[] = [];
+  for (const req of baseReqs || []) {
+    const reqOpKey = req.operationId || req.idempotencyKey || '';
+    const isLocalArtifact = Boolean(req.isLocalPending || String(req.id || '').startsWith('LOC-AVR-'));
+    if (isLocalArtifact) {
+      const queuedItem = reqOpKey ? pendingOpById.get(reqOpKey) : undefined;
+      if (!queuedItem) {
+        // Already synced or removed from pending queue: skip stale local placeholder
+        continue;
+      }
+      normalizedBase.push({
+        ...req,
+        syncStatus: queuedItem.status === 'failed' ? 'failed' : 'pending',
+        isLocalPending: true,
+        operationId: queuedItem.operationId,
+        lastSyncError: queuedItem.lastError,
+      });
+      continue;
+    }
+    normalizedBase.push({
+      ...req,
+      syncStatus: 'synced',
+      isLocalPending: false,
+    });
+  }
+
+  for (const op of pendingAvailOps) {
+    const p = op.payload || {};
+    const reqId = op.localId || `LOC-AVR-${op.operationId.slice(-6)}`;
+    const alreadyInList = normalizedBase.some(
+      (r) =>
+        (!r.isLocalPending && r.idempotencyKey === op.operationId) ||
+        r.operationId === op.operationId ||
+        r.id === reqId
+    );
+    if (!alreadyInList) {
+      const prodObj = (products || []).find((pr) => pr.id === p.productId);
+      normalizedBase.unshift({
+        id: reqId,
+        requestNumber: `LOC-${op.operationId.slice(-5).toUpperCase()}`,
+        customerId: p.customerId || '',
+        customerName: p.customerName || activeUser?.fullName || 'عميل',
+        customerPhone: p.customerPhone || '',
+        userId: activeUser?.id,
+        productId: p.productId,
+        productCode: prodObj?.code || '',
+        productName: prodObj?.name || p.productName || 'صنف',
+        productUnit: prodObj?.baseUnit || '',
+        requestedQty: Math.max(1, Number(p.requestedQty || 1)),
+        notes: p.notes || '',
+        stockAtRequest: 0,
+        minStockAtRequest: 0,
+        status: 'new',
+        statusHistory: [
+          {
+            status: 'new',
+            byUserId: activeUser?.id,
+            byName: activeUser?.fullName,
+            at: op.createdAt,
+          },
+        ],
+        idempotencyKey: op.operationId,
+        originDeviceId: op.deviceId,
+        syncStatus: op.status === 'failed' ? 'failed' : 'pending',
+        isLocalPending: true,
+        operationId: op.operationId,
+        lastSyncError: op.lastError,
+        createdAt: op.createdAt,
+        updatedAt: op.updatedAt || op.createdAt,
+      });
+    }
+  }
+
+  return normalizedBase;
 }
 
 /**
@@ -1995,6 +2086,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [adminNotificationsUnreadCount, setAdminNotificationsUnreadCount] = useState<number>(0);
 
   const hydratedUserRef = useRef<string | null>(null);
+  const stockAvailabilityRequestsRef = useRef<StockAvailabilityRequest[]>([]);
+  stockAvailabilityRequestsRef.current = stockAvailabilityRequests;
   const baselineDbStateRef = useRef<DatabaseState | null>(null);
   const snapshotMetaRef = useRef<{
     installationId?: string;
@@ -2011,6 +2104,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshPromiseRef = useRef<Promise<{ ok: boolean; error?: string }> | null>(null);
   const cloudSyncPromiseRef = useRef<Promise<CloudSyncResult> | null>(null);
   const loadRoleScopedDataRef = useRef<(() => Promise<void>) | null>(null);
+  const flushCustomerAvailabilityRequestsRef = useRef<
+    ((options?: { ignoreBackoff?: boolean }) => Promise<void>) | null
+  >(null);
 
   // Full manual control mode: mandatory countdown & background auto-sync are permanently disabled
   const mandatorySendEnabled = false;
@@ -2206,39 +2302,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const serverAvailReqs: StockAvailabilityRequest[] = Array.isArray(pullData.stockAvailabilityRequests)
         ? pullData.stockAvailabilityRequests
         : [];
-      const offlineAvailOps = currentQueue.filter(
-        (q) => q.status !== 'synced' && q.operationType === 'create_availability_request'
+      const mergedAvailReqs = mergeAvailabilityRequestsWithQueue(
+        serverAvailReqs,
+        currentQueue,
+        nextStateBase.products || [],
+        activeUser
       );
-      const mergedAvailReqs: StockAvailabilityRequest[] = [...serverAvailReqs];
-      for (const op of offlineAvailOps) {
-        const p = op.payload || {};
-        const reqId = op.localId || op.entityId || op.operationId;
-        if (!mergedAvailReqs.some((r) => r.id === reqId || r.idempotencyKey === op.operationId)) {
-          const prodObj = (nextStateBase.products || []).find((pr) => pr.id === p.productId);
-          mergedAvailReqs.unshift({
-            id: reqId,
-            requestNumber: `LOC-AVR-${op.operationId.slice(-5)}`,
-            customerId: p.customerId || '',
-            customerName: p.customerName || activeUser.fullName || 'عميل',
-            customerPhone: p.customerPhone || '',
-            userId: activeUser.id,
-            productId: p.productId,
-            productCode: prodObj?.code || '',
-            productName: prodObj?.name || p.productName || 'صنف',
-            productUnit: prodObj?.baseUnit || '',
-            requestedQty: Number(p.requestedQty || 1),
-            notes: p.notes || '',
-            stockAtRequest: 0,
-            minStockAtRequest: 0,
-            status: 'new',
-            statusHistory: [{ status: 'new', byUserId: activeUser.id, byName: activeUser.fullName, at: op.createdAt }],
-            idempotencyKey: op.operationId,
-            originDeviceId: op.deviceId,
-            createdAt: op.createdAt,
-            updatedAt: op.createdAt,
-          });
-        }
-      }
       setStockAvailabilityRequests(mergedAvailReqs);
       if (Array.isArray(pullData.availabilityProductSummaries)) {
         setAvailabilityProductSummaries(pullData.availabilityProductSummaries);
@@ -2378,6 +2447,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsRefreshing(true);
       try {
         if (currentUser.role === 'customer') {
+          await flushCustomerAvailabilityRequestsRef.current?.({ ignoreBackoff: true }).catch(() => {});
           const outcome = await runSyncCycle({ userId: currentUser.id, forceAll: false, mode: 'receive_only', silent: true });
           await refreshQueueAndConflictsFromLocal(currentUser.id);
           if (outcome.authRevoked) {
@@ -2550,26 +2620,37 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (Array.isArray(snap.data.customerFavorites)) {
           setCustomerFavorites(snap.data.customerFavorites.map(String));
         }
-        if (Array.isArray(snap.data.stockAvailabilityRequests)) {
-          setStockAvailabilityRequests(snap.data.stockAvailabilityRequests);
-          setAvailabilityRequestsOpenCount(
-            snap.data.stockAvailabilityRequests.filter((r) =>
-              ['new', 'waiting_restock', 'back_in_stock', 'reviewed'].includes(r.status)
-            ).length
-          );
-        }
+        const mergedSnapAvailReqs = mergeAvailabilityRequestsWithQueue(
+          Array.isArray(snap.data.stockAvailabilityRequests) ? snap.data.stockAvailabilityRequests : [],
+          queue,
+          effective.products || [],
+          currentUser
+        );
+        setStockAvailabilityRequests(mergedSnapAvailReqs);
+        setAvailabilityRequestsOpenCount(
+          mergedSnapAvailReqs.filter((r) =>
+            ['new', 'waiting_restock', 'back_in_stock', 'reviewed'].includes(r.status)
+          ).length
+        );
         if (Array.isArray(snap.data.adminNotifications)) {
           setAdminNotifications(snap.data.adminNotifications);
           setAdminNotificationsUnreadCount(snap.data.adminNotifications.filter((n) => !n.isRead).length);
         }
         const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
         const hasPendingOps = queue.some((q) => q.status !== 'synced');
+        const hasPendingAvailOps = queue.some(
+          (q) => q.operationType === 'create_availability_request' && q.status !== 'synced'
+        );
         const hasUnresolvedConflicts = conflicts.some((c) => c.status === 'needs_review');
         setIsServerReachable(onlineNow);
         setNetworkStatus(!onlineNow ? 'disconnected' : (hasPendingOps || hasUnresolvedConflicts) ? 'pending' : 'connected');
         setIsUsingOfflineCache(!onlineNow);
         setLastCacheTimestamp(snap.cachedAt);
         setIsInitialLoaded(true);
+
+        if (onlineNow && hasPendingAvailOps) {
+          flushCustomerAvailabilityRequestsRef.current?.({ ignoreBackoff: true }).catch(() => {});
+        }
       } else {
         // Brand new device/login with no cached snapshot: run one-time read-only baseline bootstrap
         await loadRoleScopedData();
@@ -3372,8 +3453,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [currentUser?.id]);
 
-  // Full Manual Control: only track network reachability indicator changes;
-  // NEVER auto-send, auto-receive, auto-sync on reconnect/foreground, or run periodic/countdown timers.
+  // Track network reachability and automatically flush offline customer availability requests
+  // upon reconnect (without exposing staff sync UI or permissions, and never auto-sending staff financial ops).
   useEffect(() => {
     if (!isAuthenticated || !currentUser) return;
     const unsubscribeNet = subscribeNetworkStatus((connected) => {
@@ -3382,6 +3463,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setNetworkStatus('disconnected');
       } else {
         setNetworkStatus((prev) => (prev === 'disconnected' ? 'connected' : prev));
+        flushCustomerAvailabilityRequestsRef.current?.({ ignoreBackoff: true }).catch(() => {});
         if (currentUser.role === 'customer') {
           refreshPublishedMarketing().catch(() => {});
         }
@@ -3391,6 +3473,28 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubscribeNet();
     };
   }, [isAuthenticated, currentUser?.id, currentUser?.role, refreshPublishedMarketing]);
+
+  const hasPendingAvailabilitySync = syncQueue.some(
+    (q) =>
+      q.operationType === 'create_availability_request' &&
+      q.status !== 'synced' &&
+      q.status !== 'needs_review'
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser?.id || !hasPendingAvailabilitySync) return;
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      flushCustomerAvailabilityRequestsRef.current?.({ ignoreBackoff: false }).catch(() => {});
+    }
+    const timer = window.setInterval(() => {
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        flushCustomerAvailabilityRequestsRef.current?.({ ignoreBackoff: false }).catch(() => {});
+      }
+    }, 12000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [isAuthenticated, currentUser?.id, hasPendingAvailabilitySync]);
 
   const triggerMandatorySendNow = useCallback(async () => {
     return {
@@ -3967,6 +4071,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const queueOfflineOp = useCallback(
     async (params: {
+      operationId?: string;
       operationType: SyncQueueItem['operationType'];
       entityType: string;
       entityId?: string;
@@ -7063,6 +7168,83 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [isAuthenticated, currentUser]);
 
+  const flushCustomerAvailabilityRequests = useCallback(
+    async (options?: { ignoreBackoff?: boolean }) => {
+      if (!isAuthenticated || !currentUser?.id) return;
+      const outcome = await flushAvailabilitySyncQueue({
+        userId: currentUser.id,
+        ignoreBackoff: Boolean(options?.ignoreBackoff),
+      });
+
+      if (outcome.authRevoked) {
+        await handleServerAuthRevoked(outcome.revokeReason);
+        return;
+      }
+
+      const nextQueue = await localDb.listSyncQueue(currentUser.id);
+      setSyncQueue(nextQueue);
+      setIsServerReachable(outcome.serverReachable);
+
+      if (outcome.syncedCount > 0 || outcome.failedCount > 0) {
+        const syncedMap = new Map(
+          outcome.syncedResults
+            .filter((r) => r.request && r.request.id)
+            .map((r) => [r.operationId, r.request as StockAvailabilityRequest])
+        );
+
+        const baseList = stockAvailabilityRequestsRef.current || [];
+        const rawMerged = mergeAvailabilityRequestsWithQueue(
+          baseList.map((item) => {
+            const itemOpKey = item.operationId || item.idempotencyKey || '';
+            const confirmed = itemOpKey ? syncedMap.get(itemOpKey) : undefined;
+            if (confirmed) {
+              return { ...confirmed, syncStatus: 'synced' as const, isLocalPending: false };
+            }
+            return item;
+          }),
+          nextQueue,
+          data.products || [],
+          currentUser
+        );
+        const seenIds = new Set<string>();
+        const updatedList = rawMerged.filter((item) => {
+          if (!item?.id || seenIds.has(item.id)) return false;
+          seenIds.add(item.id);
+          return true;
+        });
+        setStockAvailabilityRequests(updatedList);
+
+        const existingSnap = await localDb.getSnapshot(currentUser.id).catch(() => null);
+        if (existingSnap) {
+          await localDb
+            .saveSnapshot({
+              ...existingSnap,
+              cachedAt: new Date().toISOString(),
+              data: {
+                ...existingSnap.data,
+                stockAvailabilityRequests: updatedList,
+              },
+            })
+            .catch(() => {});
+        }
+
+        if (outcome.syncedCount > 0) {
+          await refreshAvailabilityRequests().catch(() => {});
+        }
+      }
+
+      const stillPending = nextQueue.some((q) => q.status !== 'synced');
+      if (outcome.serverReachable) {
+        setNetworkStatus(stillPending ? 'pending' : 'connected');
+      } else {
+        setNetworkStatus('disconnected');
+      }
+    },
+    [isAuthenticated, currentUser, data.products, handleServerAuthRevoked, refreshAvailabilityRequests]
+  );
+
+  flushCustomerAvailabilityRequestsRef.current = flushCustomerAvailabilityRequests;
+
   const createAvailabilityRequest = useCallback(
     async (payload: { productId: string; customerId?: string; requestedQty?: number; notes?: string }) => {
       if (!isAuthenticated || !currentUser) {
@@ -7072,18 +7254,140 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!cleanProductId) {
         return { success: false, error: tr('يرجى تحديد الصنف المطلوب', 'Product is required') };
       }
-      const idempotencyKey = `avreq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const custObj =
+        (payload.customerId && (data.customers || []).find((c) => c.id === payload.customerId)) ||
+        data.customers[0];
+      const resolvedCustomerId = custObj?.id || payload.customerId || '';
+      const prodObj = (data.products || []).find((pr) => pr.id === cleanProductId);
+      const requestedQty = Math.max(1, Number(payload.requestedQty || 1));
+      const operationId = `OP-AVR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+
+      const enqueueLocalPendingRequest = async (): Promise<{
+        success: true;
+        request: StockAvailabilityRequest;
+        queuedOffline: true;
+        deduplicated?: boolean;
+      }> => {
+        const currentQueue = await localDb.listSyncQueue(currentUser.id).catch(() => []);
+        const existingPendingOp = currentQueue.find(
+          (q) =>
+            q.operationType === 'create_availability_request' &&
+            q.status !== 'synced' &&
+            String(q.payload?.productId || '') === cleanProductId &&
+            String(q.payload?.customerId || '') === resolvedCustomerId
+        );
+
+        const queued =
+          existingPendingOp ||
+          (await queueOfflineOp({
+            operationId,
+            operationType: 'create_availability_request',
+            entityType: 'availability_request',
+            entityId: cleanProductId,
+            localId: `LOC-AVR-${Date.now().toString(36).toUpperCase()}`,
+            summaryAr: `طلب توفير الصنف: ${prodObj?.name || cleanProductId}`,
+            payload: {
+              productId: cleanProductId,
+              productName: prodObj?.name || '',
+              customerId: resolvedCustomerId,
+              customerName: custObj?.name || currentUser.fullName,
+              customerPhone: custObj?.phone || currentUser.phone || '',
+              requestedQty,
+              notes: payload.notes || '',
+            },
+          }));
+
+        const localId = queued.localId || `LOC-AVR-${queued.operationId.slice(-6)}`;
+        const localReq: StockAvailabilityRequest = {
+          id: localId,
+          requestNumber: `LOC-${queued.operationId.slice(-5).toUpperCase()}`,
+          customerId: resolvedCustomerId,
+          customerName: custObj?.name || currentUser.fullName,
+          customerPhone: custObj?.phone || currentUser.phone || '',
+          userId: currentUser.id,
+          productId: cleanProductId,
+          productCode: prodObj?.code || '',
+          productName: prodObj?.name || 'صنف',
+          productUnit: prodObj?.baseUnit || '',
+          requestedQty: Number(queued.payload?.requestedQty || requestedQty),
+          notes: String(queued.payload?.notes || payload.notes || ''),
+          stockAtRequest: 0,
+          minStockAtRequest: 0,
+          status: 'new',
+          statusHistory: [
+            { status: 'new', byUserId: currentUser.id, byName: currentUser.fullName, at: queued.createdAt },
+          ],
+          idempotencyKey: queued.operationId,
+          originDeviceId: queued.deviceId,
+          syncStatus: queued.status === 'failed' ? 'failed' : 'pending',
+          isLocalPending: true,
+          operationId: queued.operationId,
+          lastSyncError: queued.lastError,
+          createdAt: queued.createdAt,
+          updatedAt: queued.updatedAt || queued.createdAt,
+        };
+
+        const latestQueue = await localDb.listSyncQueue(currentUser.id).catch(() => [queued]);
+        const currentList = stockAvailabilityRequestsRef.current || [];
+        const withoutDup = currentList.filter(
+          (r) =>
+            r.id !== localReq.id &&
+            r.operationId !== queued.operationId &&
+            r.idempotencyKey !== queued.operationId
+        );
+        const nextList = mergeAvailabilityRequestsWithQueue(
+          [localReq, ...withoutDup],
+          latestQueue,
+          data.products || [],
+          currentUser
+        );
+        setStockAvailabilityRequests(nextList);
+        if (!existingPendingOp) {
+          setAvailabilityRequestsOpenCount((prev) => prev + 1);
+        }
+
+        const snap = await localDb.getSnapshot(currentUser.id).catch(() => null);
+        if (snap) {
+          await localDb
+            .saveSnapshot({
+              ...snap,
+              cachedAt: new Date().toISOString(),
+              data: {
+                ...snap.data,
+                stockAvailabilityRequests: nextList.length > 0 ? nextList : [localReq],
+              },
+            })
+            .catch(() => {});
+        }
+
+        return {
+          success: true,
+          request: localReq,
+          queuedOffline: true,
+          deduplicated: Boolean(existingPendingOp),
+        };
+      };
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return enqueueLocalPendingRequest();
+      }
+
       try {
-        const res = await createAvailabilityRequestApi({ ...payload, idempotencyKey });
+        const res = await createAvailabilityRequestApi({ ...payload, requestedQty, idempotencyKey: operationId });
         if (res?.request) {
+          const confirmedReq: StockAvailabilityRequest = {
+            ...res.request,
+            syncStatus: 'synced',
+            isLocalPending: false,
+          };
           setStockAvailabilityRequests((prev) => {
-            const existsIdx = prev.findIndex((r) => r.id === res.request.id);
+            const existsIdx = prev.findIndex((r) => r.id === confirmedReq.id);
             if (existsIdx >= 0) {
               const next = [...prev];
-              next[existsIdx] = res.request;
+              next[existsIdx] = confirmedReq;
               return next;
             }
-            return [res.request, ...prev];
+            return [confirmedReq, ...prev];
           });
           setAvailabilityRequestsOpenCount((prev) => (res.deduplicated ? prev : prev + 1));
         }
@@ -7094,57 +7398,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       } catch (err: any) {
         if (isNetworkFailure(err) && currentUser) {
-          const prodObj = (data.products || []).find((pr) => pr.id === cleanProductId);
-          const custObj =
-            (payload.customerId && (data.customers || []).find((c) => c.id === payload.customerId)) ||
-            data.customers[0];
-          const localId = `LOC-AVR-${Date.now().toString(36).toUpperCase()}`;
-          await queueOfflineOp({
-            operationType: 'create_availability_request',
-            entityType: 'availability_request',
-            entityId: cleanProductId,
-            localId,
-            summaryAr: `طلب توفير الصنف: ${prodObj?.name || cleanProductId}`,
-            payload: {
-              productId: cleanProductId,
-              productName: prodObj?.name || '',
-              customerId: custObj?.id || payload.customerId || '',
-              customerName: custObj?.name || currentUser.fullName,
-              customerPhone: custObj?.phone || currentUser.phone || '',
-              requestedQty: Math.max(1, Number(payload.requestedQty || 1)),
-              notes: payload.notes || '',
-            },
-          });
-          const localReq: StockAvailabilityRequest = {
-            id: localId,
-            requestNumber: `LOC-${Date.now().toString(36).slice(-5).toUpperCase()}`,
-            customerId: custObj?.id || payload.customerId || '',
-            customerName: custObj?.name || currentUser.fullName,
-            customerPhone: custObj?.phone || currentUser.phone || '',
-            userId: currentUser.id,
-            productId: cleanProductId,
-            productCode: prodObj?.code || '',
-            productName: prodObj?.name || 'صنف',
-            productUnit: prodObj?.baseUnit || '',
-            requestedQty: Math.max(1, Number(payload.requestedQty || 1)),
-            notes: payload.notes || '',
-            stockAtRequest: 0,
-            minStockAtRequest: 0,
-            status: 'new',
-            statusHistory: [
-              { status: 'new', byUserId: currentUser.id, byName: currentUser.fullName, at: new Date().toISOString() },
-            ],
-            idempotencyKey,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          };
-          setStockAvailabilityRequests((prev) => [localReq, ...prev]);
-          setAvailabilityRequestsOpenCount((prev) => prev + 1);
-          return {
-            success: true,
-            request: localReq,
-            queuedOffline: true,
-          };
+          return enqueueLocalPendingRequest();
         }
         return {
           success: false,
