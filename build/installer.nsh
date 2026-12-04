@@ -1,22 +1,26 @@
-; AWLAD SELIM v3.0.0 — Enterprise Windows Installer NSIS Hooks
-; Non-destructive service lifecycle management & Smart Setup handoff
+; AWLAD SELIM v3.0.0 - NSIS Installer Custom Hooks
+; Preserves PostgreSQL databases, %ProgramData%\AWLAD SELIM, and %APPDATA%\AWLAD SELIM across upgrades & uninstalls.
 
 !macro preInit
-  ; Stop running background service task cleanly before replacing application binaries (never delete data or PostgreSQL)
+  ; Safely pause any running background server task or desktop instance prior to binary upgrade
   nsExec::ExecToLog 'schtasks.exe /End /TN "AWLAD_SELIM_Central_Server"'
   nsExec::ExecToLog 'taskkill.exe /F /IM "AWLAD SELIM.exe" /T'
 !macroend
 
 !macro customInstall
-  ; Invoke integrated Smart Setup Wizard (PostgreSQL check/provision + strict migrations + service + firewall)
-  IfSilent +3 0
-    DetailPrint "Starting AWLAD SELIM Smart Setup & PostgreSQL Migration Wizard..."
-    ExecWait '"$INSTDIR\AWLAD SELIM.exe" --smart-setup --installer' $0
+  ; Ensure Windows Firewall allows inbound LAN access on TCP 3000 (Private/Domain) while keeping PostgreSQL 5432 local-only
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall add rule name="AWLAD SELIM Central Server (TCP 3000)" dir=in action=allow protocol=TCP localport=3000 profile=private,domain enable=yes'
+
+  ; Launch Smart Setup Wizard in installer mode unless running silent (/S)
+  IfSilent +2 0
+    ExecWait '"$INSTDIR\AWLAD SELIM.exe" --smart-setup --installer'
 !macroend
 
 !macro customUnInstall
-  ; Remove only scheduled task and TCP 3000 firewall rule; preserve all user data, ProgramData vault, backups, and PostgreSQL
+  ; Stop background scheduled task cleanly on uninstall without touching PostgreSQL or accounting ledgers
   nsExec::ExecToLog 'schtasks.exe /End /TN "AWLAD_SELIM_Central_Server"'
   nsExec::ExecToLog 'schtasks.exe /Delete /TN "AWLAD_SELIM_Central_Server" /F'
   nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
+  ; Data protection: %APPDATA%\AWLAD SELIM, %ProgramData%\AWLAD SELIM, and PostgreSQL data are intentionally preserved.
 !macroend
