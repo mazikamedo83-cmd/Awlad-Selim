@@ -358,9 +358,37 @@ export const CORE_REQUIRED_TABLES = [
   'system_bootstrap_lock',
 ];
 
-function splitTopLevelSqlStatements(sqlText) {
+export const CORE_REQUIRED_COLUMNS = {
+  users: ['id', 'username', 'role', 'normalized_phone', 'employee_id'],
+  user_sessions: ['id', 'user_id', 'device_id'],
+  customers: ['id', 'code', 'name', 'normalized_phone', 'user_id'],
+  representatives: ['id', 'name', 'normalized_phone', 'user_id'],
+  products: [
+    'id',
+    'code',
+    'name',
+    'category',
+    'category_id',
+    'group_id',
+    'unit_id',
+    'reorder_level',
+    'brand_id',
+    'brand',
+    'short_description',
+    'wholesale_tiers',
+  ],
+  invoices: ['id', 'invoice_number', 'type', 'status', 'created_by_user_id', 'linked_customer_order_id'],
+  marketing_collections: ['id', 'parent_id', 'name', 'is_active'],
+  marketing_brands: ['id', 'name', 'normalized_name', 'logo_url', 'is_active'],
+  marketing_section_brands: ['id', 'collection_id', 'brand_id', 'sort_order', 'is_active'],
+  marketing_offers: ['id', 'title', 'target_brand_ids', 'target_customer_groups'],
+  stock_availability_requests: ['id', 'request_number', 'customer_id', 'product_id', 'requested_qty', 'status'],
+  admin_notifications: ['id', 'type', 'title', 'entity_id', 'dedup_key', 'is_read'],
+};
+
+function splitTopLevelSqlStatementsWithSpans(sqlText) {
   const statements = [];
-  let current = '';
+  let start = 0;
   let i = 0;
   let inSingle = false;
   let inDouble = false;
@@ -373,16 +401,13 @@ function splitTopLevelSqlStatements(sqlText) {
     const next = sqlText[i + 1] || '';
 
     if (inLineComment) {
-      current += ch;
       if (ch === '\n') inLineComment = false;
       i += 1;
       continue;
     }
 
     if (inBlockComment) {
-      current += ch;
       if (ch === '*' && next === '/') {
-        current += '/';
         inBlockComment = false;
         i += 2;
         continue;
@@ -393,20 +418,16 @@ function splitTopLevelSqlStatements(sqlText) {
 
     if (dollarTag !== null) {
       if (sqlText.startsWith(dollarTag, i)) {
-        current += dollarTag;
         i += dollarTag.length;
         dollarTag = null;
         continue;
       }
-      current += ch;
       i += 1;
       continue;
     }
 
     if (inSingle) {
-      current += ch;
       if (ch === "'" && next === "'") {
-        current += "'";
         i += 2;
         continue;
       }
@@ -416,9 +437,7 @@ function splitTopLevelSqlStatements(sqlText) {
     }
 
     if (inDouble) {
-      current += ch;
       if (ch === '"' && next === '"') {
-        current += '"';
         i += 2;
         continue;
       }
@@ -429,28 +448,24 @@ function splitTopLevelSqlStatements(sqlText) {
 
     if (ch === '-' && next === '-') {
       inLineComment = true;
-      current += '--';
       i += 2;
       continue;
     }
 
     if (ch === '/' && next === '*') {
       inBlockComment = true;
-      current += '/*';
       i += 2;
       continue;
     }
 
     if (ch === "'") {
       inSingle = true;
-      current += ch;
       i += 1;
       continue;
     }
 
     if (ch === '"') {
       inDouble = true;
-      current += ch;
       i += 1;
       continue;
     }
@@ -460,28 +475,104 @@ function splitTopLevelSqlStatements(sqlText) {
       const tagMatch = rest.match(/^(\$[a-zA-Z0-9_]*\$)/);
       if (tagMatch) {
         dollarTag = tagMatch[1];
-        current += dollarTag;
         i += dollarTag.length;
         continue;
       }
     }
 
     if (ch === ';') {
-      const trimmed = current.trim();
-      if (trimmed) statements.push(trimmed);
-      current = '';
+      const raw = sqlText.slice(start, i);
+      const trimmed = raw.trim();
+      if (trimmed) {
+        statements.push({ sql: trimmed, start, end: i + 1 });
+      }
+      start = i + 1;
       i += 1;
       continue;
     }
 
-    current += ch;
     i += 1;
   }
 
-  const tail = current.trim();
-  if (tail) statements.push(tail);
+  const tail = sqlText.slice(start).trim();
+  if (tail) {
+    statements.push({ sql: tail, start, end: sqlText.length });
+  }
   return statements;
 }
+
+function splitTopLevelSqlStatements(sqlText) {
+  return splitTopLevelSqlStatementsWithSpans(sqlText).map((item) => item.sql);
+}
+
+function findStatementAtPosition(sqlText, posValue) {
+  const pos = Number(posValue);
+  if (!Number.isFinite(pos) || pos <= 0) return '';
+  const spans = splitTopLevelSqlStatementsWithSpans(sqlText);
+  const offset = pos - 1;
+  const matched = spans.find((s) => offset >= s.start && offset <= s.end);
+  return matched ? matched.sql : '';
+}
+
+function extractPgErrorDiagnostics(err, stmt = '', fallbackStep = '') {
+  const msg = String(err?.message || '');
+  const rawStmt = String(stmt || '');
+  const isMultiStatement = splitTopLevelSqlStatements(rawStmt).length > 1;
+  const cleanStmt = isMultiStatement ? '' : rawStmt.replace(/\s+/g, ' ').trim();
+  let failedTable = err?.table ? String(err.table).trim() : null;
+  let failedColumn = err?.column ? String(err.column).trim() : null;
+  const failedConstraint = err?.constraint ? String(err.constraint).trim() : null;
+
+  if (!failedColumn) {
+    const colMsgMatch =
+      msg.match(/column\s+"([^"]+)"/i) ||
+      msg.match(/column\s+([a-zA-Z_][a-zA-Z0-9_]*)\s+does not exist/i);
+    if (colMsgMatch) failedColumn = colMsgMatch[1];
+  }
+  if (!failedTable) {
+    const tblMsgMatch =
+      msg.match(/of relation\s+"([^"]+)"/i) ||
+      msg.match(/relation\s+"([^"]+)"/i) ||
+      msg.match(/on table\s+"([^"]+)"/i);
+    if (tblMsgMatch) failedTable = tblMsgMatch[1];
+  }
+  if (!failedTable && cleanStmt) {
+    const stmtTblMatch =
+      cleanStmt.match(/CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?[a-zA-Z0-9_"]+\s+ON\s+"?([a-zA-Z_][a-zA-Z0-9_]*)"?/i) ||
+      cleanStmt.match(/ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?"?([a-zA-Z_][a-zA-Z0-9_]*)"?/i) ||
+      cleanStmt.match(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([a-zA-Z_][a-zA-Z0-9_]*)"?/i) ||
+      cleanStmt.match(/UPDATE\s+"?([a-zA-Z_][a-zA-Z0-9_]*)"?/i);
+    if (stmtTblMatch) failedTable = stmtTblMatch[1];
+  }
+  if (!failedColumn && cleanStmt) {
+    const stmtColMatch =
+      cleanStmt.match(/ALTER\s+TABLE\s+[^\s]+\s+ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([a-zA-Z_][a-zA-Z0-9_]*)"?/i) ||
+      cleanStmt.match(/CREATE\s+(?:UNIQUE\s+)?INDEX\s+[^\(]+\(\s*"?([a-zA-Z_][a-zA-Z0-9_]*)"?/i) ||
+      cleanStmt.match(/FOREIGN\s+KEY\s*\(\s*"?([a-zA-Z_][a-zA-Z0-9_]*)"?/i);
+    if (stmtColMatch) failedColumn = stmtColMatch[1];
+  }
+
+  return {
+    migrationStep: err?.migrationStep || fallbackStep || null,
+    failedTable,
+    failedColumn,
+    failedConstraint,
+    failedStatement: cleanStmt ? cleanStmt.slice(0, 260) : null,
+  };
+}
+
+function attachPgErrorDiagnostics(err, stmt = '', fallbackStep = '') {
+  if (!err || typeof err !== 'object') return err;
+  const diag = extractPgErrorDiagnostics(err, stmt, fallbackStep);
+  if (!err.migrationStep && diag.migrationStep) err.migrationStep = diag.migrationStep;
+  if (!err.failedTable && diag.failedTable) err.failedTable = diag.failedTable;
+  if (!err.failedColumn && diag.failedColumn) err.failedColumn = diag.failedColumn;
+  if (!err.failedConstraint && diag.failedConstraint) err.failedConstraint = diag.failedConstraint;
+  if (!err.failedStatement && diag.failedStatement) err.failedStatement = diag.failedStatement;
+  return err;
+}
+
+// Legacy splitTopLevelSqlStatements helper replaced by splitTopLevelSqlStatementsWithSpans above
 
 async function resolveActiveSchema(queryable) {
   try {
@@ -680,7 +771,7 @@ export async function initializeSchema(customPool = null, options = {}) {
       }
     };
 
-    const execSchemaSqlFragment = async (sqlFragment) => {
+    const execSchemaSqlFragment = async (sqlFragment, stepName = '01_base_schema_sql') => {
       try {
         await currentPool.query(sqlFragment);
       } catch (err) {
@@ -699,7 +790,7 @@ export async function initializeSchema(customPool = null, options = {}) {
                 if (!doErr?.code && /plpgsql|Unkonwn language|Unknown language/i.test(doMsg)) {
                   continue;
                 }
-                throw doErr;
+                throw attachPgErrorDiagnostics(doErr, stmt, stepName);
               }
               continue;
             }
@@ -707,13 +798,14 @@ export async function initializeSchema(customPool = null, options = {}) {
               await currentPool.query(stmt);
             } catch (stmtErr) {
               if (!isIdempotentDdlError(stmtErr, stmt)) {
-                throw stmtErr;
+                throw attachPgErrorDiagnostics(stmtErr, stmt, stepName);
               }
             }
           }
           return;
         }
-        throw err;
+        const stmtAtPos = findStatementAtPosition(sqlFragment, err?.position);
+        throw attachPgErrorDiagnostics(err, stmtAtPos || sqlFragment, stepName);
       }
     };
 
@@ -797,6 +889,8 @@ export async function initializeSchema(customPool = null, options = {}) {
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS allowed_rep_ids JSONB NOT NULL DEFAULT '[]'::jsonb",
       "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS received_by VARCHAR(64)",
       "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS received_at TIMESTAMPTZ",
+      "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(32) NOT NULL DEFAULT 'cash'",
+      "ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS payment_method VARCHAR(32) NOT NULL DEFAULT 'cash'",
       "ALTER TABLE invoices ALTER COLUMN payment_method TYPE VARCHAR(32)",
       "ALTER TABLE invoice_payments ALTER COLUMN payment_method TYPE VARCHAR(32)",
       "ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS device_id VARCHAR(64)",
@@ -848,6 +942,8 @@ export async function initializeSchema(customPool = null, options = {}) {
       "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ",
       "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS rejection_reason TEXT DEFAULT ''",
       "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS dispatch_history JSONB NOT NULL DEFAULT '[]'::jsonb",
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(32)",
+      "ALTER TABLE representatives ADD COLUMN IF NOT EXISTS phone VARCHAR(32)",
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''",
       "ALTER TABLE representatives ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''",
@@ -885,7 +981,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         } catch (err) {
           if (!isIdempotentDdlError(err, stmt)) {
             console.error('[postgres] Migration ALTER statement failed:', stmt, err);
-            throw err;
+            throw attachPgErrorDiagnostics(err, stmt, '02_core_alter_and_sequences');
           }
         }
       }
@@ -899,7 +995,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         const v4Marker = '-- 34. الحسابات الشخصية';
         const idx = sql.indexOf(v4Marker);
         if (idx !== -1) {
-          await execSchemaSqlFragment(sql.slice(idx));
+          await execSchemaSqlFragment(sql.slice(idx), '03_v4_to_v7_legacy_upgrades');
         }
       }
 
@@ -908,7 +1004,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         const v5Marker = '-- 40. روابط الربط الذكي';
         const idx5 = sql.indexOf(v5Marker);
         if (idx5 !== -1) {
-          await execSchemaSqlFragment(sql.slice(idx5));
+          await execSchemaSqlFragment(sql.slice(idx5), '03_v4_to_v7_legacy_upgrades');
         }
       }
 
@@ -923,7 +1019,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         const v6Marker = '-- 41. الدفعات المقدمة لطلبات العملاء';
         const idx6 = sql.indexOf(v6Marker);
         if (idx6 !== -1) {
-          await execSchemaSqlFragment(sql.slice(idx6));
+          await execSchemaSqlFragment(sql.slice(idx6), '03_v4_to_v7_legacy_upgrades');
         }
       }
 
@@ -932,7 +1028,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         const v7Marker = '-- 44. سجل عمليات عهدة المندوب';
         const idx7 = sql.indexOf(v7Marker);
         if (idx7 !== -1) {
-          await execSchemaSqlFragment(sql.slice(idx7));
+          await execSchemaSqlFragment(sql.slice(idx7), '03_v4_to_v7_legacy_upgrades');
         }
       }
     });
@@ -2240,6 +2336,9 @@ export async function initializeSchema(customPool = null, options = {}) {
         if (!hasCol('products', 'brand_id')) {
           await txClient.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64)`);
         }
+        if (!hasCol('products', 'brand')) {
+          await txClient.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT ''`);
+        }
         if (!hasCol('products', 'reorder_level')) {
           await txClient.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 2) NOT NULL DEFAULT 0.00`);
         }
@@ -2277,6 +2376,13 @@ export async function initializeSchema(customPool = null, options = {}) {
               UNIQUE (collection_id, brand_id)
             )
           `);
+        } else {
+          if (!hasCol('marketing_section_brands', 'sort_order')) {
+            await txClient.query(`ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0`);
+          }
+          if (!hasCol('marketing_section_brands', 'is_active')) {
+            await txClient.query(`ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE`);
+          }
         }
         if (!existingTableSet.has('stock_availability_requests')) {
           await txClient.query(`
@@ -2328,6 +2434,41 @@ export async function initializeSchema(customPool = null, options = {}) {
               updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
           `);
+        } else if (!hasCol('admin_notifications', 'dedup_key')) {
+          await txClient.query(`ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS dedup_key VARCHAR(160)`);
+        }
+
+        // Safely clean empty string brand_id and add fk_products_brand_id when no orphan brand_id exists
+        await txClient.query(
+          `UPDATE products SET brand_id = NULL WHERE brand_id = ''`
+        );
+        const fkRes = await txClient.query(
+          `SELECT constraint_name
+           FROM information_schema.table_constraints
+           WHERE table_schema = $1
+             AND table_name = 'products'
+             AND constraint_name = 'fk_products_brand_id'`,
+          [activeSchema]
+        );
+        if ((fkRes.rows || []).length === 0) {
+          const orphanBrandRes = await txClient.query(
+            `SELECT p.id, p.brand_id
+             FROM products p
+             LEFT JOIN marketing_brands b ON b.id = p.brand_id
+             WHERE p.brand_id IS NOT NULL
+               AND b.id IS NULL
+             LIMIT 1`
+          );
+          if ((orphanBrandRes.rows || []).length === 0) {
+            await txClient.query(
+              `ALTER TABLE products ADD CONSTRAINT fk_products_brand_id FOREIGN KEY (brand_id) REFERENCES marketing_brands(id) ON DELETE SET NULL`
+            );
+          } else {
+            console.warn(
+              '[postgres] Skipped fk_products_brand_id due to existing non-matching products.brand_id (preserved data):',
+              orphanBrandRes.rows[0]
+            );
+          }
         }
 
         const v24Indexes = [
@@ -2352,11 +2493,39 @@ export async function initializeSchema(customPool = null, options = {}) {
       const tableSet = await listSchemaTables(currentPool, activeSchema);
       const missingTables = CORE_REQUIRED_TABLES.filter((t) => !tableSet.has(t));
       if (missingTables.length > 0) {
-        throw new Error(`جداول أساسية مفقودة بعد إتمام الترحيلات (${activeSchema}): ${missingTables.join(', ')}`);
+        const tblErr = new Error(`جداول أساسية مفقودة بعد إتمام الترحيلات (${activeSchema}): ${missingTables.join(', ')}`);
+        tblErr.code = 'DB_SCHEMA_TABLE_MISSING';
+        tblErr.failedTable = missingTables[0];
+        throw tblErr;
       }
       const retiredFound = ['advances_deductions', 'attendance', 'payrolls'].filter((t) => tableSet.has(t));
       if (retiredFound.length > 0) {
-        throw new Error(`تعارض في المخطط: الجداول الملغاة ما زالت موجودة (${retiredFound.join(', ')}).`);
+        const retErr = new Error(`تعارض في المخطط: الجداول الملغاة ما زالت موجودة (${retiredFound.join(', ')}).`);
+        retErr.code = 'DB_SCHEMA_RETIRED_TABLE_PRESENT';
+        retErr.failedTable = retiredFound[0];
+        throw retErr;
+      }
+      const colsRes = await currentPool.query(
+        `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = $1`,
+        [activeSchema]
+      );
+      const colMap = new Map();
+      for (const row of colsRes.rows || []) {
+        if (!colMap.has(row.table_name)) colMap.set(row.table_name, new Set());
+        colMap.get(row.table_name).add(row.column_name);
+      }
+      for (const [tblName, requiredCols] of Object.entries(CORE_REQUIRED_COLUMNS)) {
+        const present = colMap.get(tblName) || new Set();
+        const missingCols = requiredCols.filter((c) => !present.has(c));
+        if (missingCols.length > 0) {
+          const colErr = new Error(
+            `أعمدة أساسية مفقودة في الجدول "${tblName}" بعد الترحيل: ${missingCols.join(', ')}`
+          );
+          colErr.code = 'DB_SCHEMA_COLUMN_MISSING';
+          colErr.failedTable = tblName;
+          colErr.failedColumn = missingCols[0];
+          throw colErr;
+        }
       }
       return tableSet;
     });
@@ -2369,14 +2538,24 @@ export async function initializeSchema(customPool = null, options = {}) {
       message: 'تم تطبيق والتحقق من جميع الجداول والفهارس والتسلسلات وسجل الترحيلات في PostgreSQL بنجاح.',
     };
   } catch (err) {
+    const diag = attachPgErrorDiagnostics(err, err?.failedStatement || '', err?.migrationStep || 'initialize_schema');
     const safeError = sanitizePgErrorMessage(err?.message || String(err));
-    const failedMigrationStep = err?.migrationStep || 'initialize_schema';
-    console.error(`[postgres] initializeSchema error at step [${failedMigrationStep}]:`, safeError);
+    const failedMigrationStep = diag?.migrationStep || 'initialize_schema';
+    const failedTable = diag?.failedTable || null;
+    const failedColumn = diag?.failedColumn || null;
+    const failedConstraint = diag?.failedConstraint || null;
+    console.error(
+      `[postgres] initializeSchema error at step [${failedMigrationStep}]${failedTable ? ` table=${failedTable}` : ''}${failedColumn ? ` column=${failedColumn}` : ''}:`,
+      safeError
+    );
     return {
       success: false,
       code: err?.code || 'DB_MIGRATION_FAILED',
       error: safeError,
       failedMigrationStep,
+      failedTable,
+      failedColumn,
+      failedConstraint,
     };
   }
 }

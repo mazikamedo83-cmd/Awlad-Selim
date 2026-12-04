@@ -49,6 +49,9 @@ function createStageRunner({
     failed: false,
     failedStageId: null,
     failedMigrationStep: null,
+    failedTable: null,
+    failedColumn: null,
+    failedConstraint: null,
     errorCode: null,
     errorMessage: null,
     progressPercent: 0,
@@ -106,6 +109,9 @@ function createStageRunner({
     state.failed = false;
     state.failedStageId = null;
     state.failedMigrationStep = null;
+    state.failedTable = null;
+    state.failedColumn = null;
+    state.failedConstraint = null;
     state.errorCode = null;
     state.errorMessage = null;
     state.progressPercent = 2;
@@ -302,21 +308,30 @@ function createStageRunner({
         const msg = err?.message || String(err);
         const code = err?.code || 'SETUP_STAGE_FAILED';
         const migrationStep = err?.migrationStep || null;
+        const failedTable = err?.failedTable || null;
+        const failedColumn = err?.failedColumn || null;
+        const failedConstraint = err?.failedConstraint || null;
         state.running = false;
         state.failed = true;
         state.failedStageId = step.id;
         state.failedMigrationStep = migrationStep;
+        state.failedTable = failedTable;
+        state.failedColumn = failedColumn;
+        state.failedConstraint = failedConstraint;
         state.errorCode = code;
         state.errorMessage = msg;
         updateStage(step.id, { status: 'failed', error: msg });
         logger.error(
-          `فشل في المرحلة [${step.id}]${migrationStep ? ` (خطوة: ${migrationStep})` : ''}: ${msg}`
+          `فشل في المرحلة [${step.id}]${migrationStep ? ` (خطوة: ${migrationStep})` : ''}${failedTable ? ` | الجدول: ${failedTable}` : ''}${failedColumn ? ` | العمود: ${failedColumn}` : ''}: ${msg}`
         );
         emit();
         return {
           ok: false,
           failedStageId: step.id,
           failedMigrationStep: migrationStep,
+          failedTable,
+          failedColumn,
+          failedConstraint,
           errorCode: code,
           errorMessage: msg,
           state: JSON.parse(JSON.stringify(state)),

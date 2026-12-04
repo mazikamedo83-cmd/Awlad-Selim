@@ -21,6 +21,7 @@ const {
 const {
   selectBestPostgreSqlInstance,
   verifyDownloadedPgInstaller,
+  runDatabaseMigrations,
 } = require('../../electron/smartSetup/postgresProvisioner.cjs');
 const {
   detectPrimaryLanIps,
@@ -32,7 +33,7 @@ const {
 } = require('../../electron/smartSetup/networkService.cjs');
 const { runSmartSetupOrchestration } = require('../../electron/smartSetup/orchestrator.cjs');
 const { resolveWindowsPackagedStartupPlan } = require('../../electron/dataBootstrap.cjs');
-const { initializeSchema, getPostgresConfig, CORE_REQUIRED_TABLES } = await import('../db/postgres.js');
+const { initializeSchema, getPostgresConfig, CORE_REQUIRED_TABLES, CORE_REQUIRED_COLUMNS } = await import('../db/postgres.js');
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'awlad_smart_setup_tests_'));
 console.log('=== Windows Smart Installer & Provisioning Verification ===');
@@ -812,7 +813,137 @@ try {
   assert.equal(Number(retryCustCheck.rows[0]?.current_balance || 0), 1500, 'Retry must preserve existing customer rows');
   console.log('  [PASS] 15. Failed migration step tracking, orchestrator stage lock & clean non-destructive retry verified');
 
-  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (15/15)');
+  // 16. Exact pre-v24 upgrade reproduction (missing products.brand_id) + data preservation + FK/columns + CRUD
+  const preV24Raw = fs.readFileSync(path.join(process.cwd(), 'server', 'db', 'schema.sql'), 'utf8');
+  const v24CutIdx = preV24Raw.indexOf('-- 58. الشركات والعلامات التجارية');
+  assert.ok(v24CutIdx > 0, 'schema.sql must contain section 58 marker');
+  const preV24SeedSql = preV24Raw
+    .slice(0, v24CutIdx)
+    .replace(/,\s*brand_id VARCHAR\(64\)/g, '')
+    .replace(/,\s*reorder_level NUMERIC\(12, 2\) NOT NULL DEFAULT 0\.00/g, '')
+    .replace(/,\s*target_brand_ids JSONB NOT NULL DEFAULT '\[\]'::jsonb/g, '')
+    .replace(/ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id[^\n]*\n/g, '')
+    .replace(/ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level[^\n]*\n/g, '')
+    .replace(/ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_brand_ids[^\n]*\n/g, '')
+    .replace(/DO \$\$[\s\S]*?\$\$;/g, '');
+
+  const upgMem = newDb({ autoCreateForeignKeyIndices: true });
+  const upgPool = new (upgMem.adapters.createPg().Pool)();
+  await upgPool.query(preV24SeedSql);
+  await upgPool.query(`INSERT INTO customers (id, code, name, current_balance) VALUES ('CUST-V24-PRE', 'C24', 'عميل قبل الترقية', 3750.50)`);
+  await upgPool.query(`INSERT INTO warehouses (id, code, name) VALUES ('WH-V24-PRE', 'W24', 'مخزن الترقية')`);
+  await upgPool.query(`INSERT INTO cashboxes (id, name, current_balance) VALUES ('CB-V24-PRE', 'خزينة الترقية', 9000.00)`);
+  await upgPool.query(`INSERT INTO products (id, code, name, category, base_unit, selling_price) VALUES ('PRD-V24-PRE', 'P24', 'منتج قبل v24', 'مقرمشات', 'كرتونة', 85.00)`);
+  await upgPool.query(`INSERT INTO invoices (id, invoice_number, type, date, warehouse_id, warehouse_name, customer_id, payment_type, cashbox_id, subtotal, grand_total, created_by) VALUES ('INV-V24-PRE', 'S-240', 'sales', '2026-01-20', 'WH-V24-PRE', 'مخزن الترقية', 'CUST-V24-PRE', 'cash', 'CB-V24-PRE', 850, 850, 'admin')`);
+
+  const preBrandCol = await upgPool.query(`SELECT column_name FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'brand_id'`);
+  assert.equal(preBrandCol.rows.length, 0, 'Pre-v24 fixture must start WITHOUT products.brand_id');
+
+  const upgInit = await initializeSchema(upgPool);
+  assert.equal(upgInit.success, true, `Pre-v24 upgrade must succeed cleanly: ${upgInit.error}`);
+  const upgRerun = await initializeSchema(upgPool);
+  assert.equal(upgRerun.success, true, `Idempotent post-upgrade re-run failed: ${upgRerun.error}`);
+
+  const upgColsRes = await upgPool.query(`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()`);
+  const upgColsMap = new Map();
+  for (const r of upgColsRes.rows) {
+    if (!upgColsMap.has(r.table_name)) upgColsMap.set(r.table_name, new Set());
+    upgColsMap.get(r.table_name).add(r.column_name);
+  }
+  for (const [tbl, reqCols] of Object.entries(CORE_REQUIRED_COLUMNS)) {
+    const present = upgColsMap.get(tbl) || new Set();
+    for (const col of reqCols) {
+      assert.ok(present.has(col), `Missing upgraded column ${tbl}.${col}`);
+    }
+  }
+  assert.equal(Number((await upgPool.query(`SELECT current_balance FROM customers WHERE id = 'CUST-V24-PRE'`)).rows[0].current_balance), 3750.5);
+  assert.equal(Number((await upgPool.query(`SELECT grand_total FROM invoices WHERE id = 'INV-V24-PRE'`)).rows[0].grand_total), 850);
+
+  // CRUD across Suppliers, Sections, Brands, Section-Brand links, and Products with FK enforcement
+  await upgPool.query(`INSERT INTO suppliers (id, code, name, phone) VALUES ('SUP-T1', 'S-1', 'شركة التوريد الذهبية', '01000011223')`);
+  await upgPool.query(`INSERT INTO marketing_collections (id, name, slug, is_active) VALUES ('COL-T1', 'قسم المقرمشات', 'snacks', TRUE)`);
+  await upgPool.query(`INSERT INTO marketing_brands (id, name, normalized_name, is_active) VALUES ('BRD-T1', 'شيبسي', 'شيبسي', TRUE)`);
+  await upgPool.query(`INSERT INTO marketing_section_brands (id, collection_id, brand_id, sort_order, is_active) VALUES ('MSB-T1', 'COL-T1', 'BRD-T1', 1, TRUE)`);
+  await upgPool.query(`INSERT INTO products (id, code, name, category, base_unit, selling_price, brand_id, brand) VALUES ('PRD-T1', 'T1-1', 'شيبسي ملح وخل', 'مقرمشات', 'كرتونة', 95.00, 'BRD-T1', 'شيبسي')`);
+  await assert.rejects(
+    () => upgPool.query(`INSERT INTO products (id, code, name, category, base_unit, brand_id) VALUES ('PRD-ORPHAN', 'ORPH-1', 'منتج يتيم', 'عام', 'قطعة', 'BRD-MISSING')`),
+    /fk_products_brand_id|foreign key/i
+  );
+  const joinedCrud = await upgPool.query(`
+    SELECT p.name AS product_name, b.name AS brand_name, c.name AS section_name
+    FROM products p
+    JOIN marketing_brands b ON b.id = p.brand_id
+    JOIN marketing_section_brands sb ON sb.brand_id = b.id
+    JOIN marketing_collections c ON c.id = sb.collection_id
+    WHERE p.id = 'PRD-T1'
+  `);
+  assert.equal(joinedCrud.rows[0]?.brand_name, 'شيبسي');
+  assert.equal(joinedCrud.rows[0]?.section_name, 'قسم المقرمشات');
+  console.log('  [PASS] 16. Pre-v24 upgrade (missing brand_id), column completeness, data preservation, FK, and CRUD verified');
+
+  // 17. PostgreSQL 18 selection, SQL startup readiness wait, structured error diagnostics, and setupUi LTR isolation
+  const pg18Pick = selectBestPostgreSqlInstance(
+    [{ Name: 'postgresql-x64-18', State: 'Running', PathName: '"C:\\Program Files\\PostgreSQL\\18\\bin\\pg_ctl.exe"' }],
+    [{ ServiceId: 'postgresql-x64-18', Version: '18.1', BaseDir: 'C:\\Program Files\\PostgreSQL\\18' }]
+  );
+  assert.equal(pg18Pick.found, true);
+  assert.equal(pg18Pick.compatible, true);
+  assert.equal(pg18Pick.majorVersion, 18);
+
+  const readinessMem = newDb({ autoCreateForeignKeyIndices: true });
+  const readinessPool = new (readinessMem.adapters.createPg().Pool)();
+  let probeAttempts = 0;
+  const origQuery = readinessPool.query.bind(readinessPool);
+  readinessPool.query = async (sqlText, params) => {
+    if (probeAttempts === 0 && typeof sqlText === 'string' && sqlText.includes('current_database()')) {
+      probeAttempts += 1;
+      const err = new Error('the database system is starting up');
+      err.code = '57P03';
+      throw err;
+    }
+    return origQuery(sqlText, params);
+  };
+  const readyMigRes = await runDatabaseMigrations({
+    paths: resolveProgramDataPaths({ programDataRoot: path.join(sandbox, 'PG18_Ready_PD') }),
+    appRoot: process.cwd(),
+    pool: readinessPool,
+    readyTimeoutMs: 6000,
+    backupRunner: async () => ({ ok: true, skipped: true }),
+  });
+  assert.equal(readyMigRes.ok, true);
+  assert.equal(probeAttempts, 1, 'runDatabaseMigrations must wait through transient 57P03 startup state');
+
+  // Verify structured table & column diagnostics bubble through orchestrator and setupUi uses <bdi> dir="ltr"
+  const diagMem = newDb({ autoCreateForeignKeyIndices: true });
+  const diagPool = new (diagMem.adapters.createPg().Pool)();
+  const origDiagQuery = diagPool.query.bind(diagPool);
+  diagPool.query = async (sqlText, params) => {
+    if (typeof sqlText === 'string' && sqlText.includes('CREATE INDEX IF NOT EXISTS idx_products_brand ON products(brand_id)')) {
+      const idx = sqlText.indexOf('CREATE INDEX IF NOT EXISTS idx_products_brand ON products(brand_id)');
+      const err = new Error('column "brand_id" does not exist');
+      err.code = '42703';
+      err.position = String(idx + 1);
+      throw err;
+    }
+    return origDiagQuery(sqlText, params);
+  };
+  await assert.rejects(
+    () =>
+      runDatabaseMigrations({
+        paths: resolveProgramDataPaths({ programDataRoot: path.join(sandbox, 'Diag_Fail_PD') }),
+        appRoot: process.cwd(),
+        pool: diagPool,
+        backupRunner: async () => ({ ok: true, skipped: true }),
+      }),
+    (err) => err?.failedColumn === 'brand_id' && err?.migrationStep === '01_base_schema_sql' && err?.failedTable === 'products'
+  );
+
+  const setupUiHtml = fs.readFileSync(path.join(process.cwd(), 'electron', 'smartSetup', 'setupUi.html'), 'utf8');
+  assert.ok(setupUiHtml.includes("stepBdi.dir = 'ltr'"), 'setupUi.html must isolate migration step IDs in LTR <bdi>');
+  assert.ok(setupUiHtml.includes('state.failedTable') && setupUiHtml.includes('state.failedColumn'), 'setupUi.html must render table & column diagnostics');
+  console.log('  [PASS] 17. PG 18 readiness wait, structured table/column error attribution, and LTR UI isolation verified');
+
+  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (17/17)');
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }

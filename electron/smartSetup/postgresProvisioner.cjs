@@ -1151,6 +1151,7 @@ async function runDatabaseMigrations({
   pool: injectedPoolOverride = null,
   backupsDir: customBackupsDir = '',
   backupRunner = null,
+  readyTimeoutMs = 20000,
 } = {}) {
   let pool = injectedPoolOverride;
   const ownsPool = !pool;
@@ -1186,18 +1187,54 @@ async function runDatabaseMigrations({
   }
 
   try {
+    // Wait until PostgreSQL finishes startup/recovery and accepts SQL queries
+    const readyDeadline = Date.now() + Math.max(1000, Number(readyTimeoutMs || 20000));
     let activeSchema = 'public';
-    try {
-      const envMetaRes = await pool.query(
-        'SELECT current_database() AS db_name, current_schema() AS schema_name, version() AS pg_version'
-      );
-      const meta = envMetaRes.rows[0] || {};
-      activeSchema = String(meta.schema_name || 'public').trim() || 'public';
-      logger?.info?.(
-        `اتصال الترحيل مؤكد: قاعدة ${meta.db_name || process.env.PGDATABASE || 'awlad_selim'} | schema=${activeSchema} | ${String(meta.pg_version || '').split(',')[0]}`
-      );
-    } catch {
-      activeSchema = 'public';
+    let lastConnectErr = null;
+    let sqlReady = false;
+    while (Date.now() < readyDeadline) {
+      try {
+        const envMetaRes = await pool.query(
+          'SELECT current_database() AS db_name, current_schema() AS schema_name, version() AS pg_version'
+        );
+        const meta = envMetaRes.rows[0] || {};
+        activeSchema = String(meta.schema_name || 'public').trim() || 'public';
+        logger?.info?.(
+          `اتصال الترحيل مؤكد: قاعدة ${meta.db_name || process.env.PGDATABASE || 'awlad_selim'} | schema=${activeSchema} | ${String(meta.pg_version || '').split(',')[0]}`
+        );
+        sqlReady = true;
+        break;
+      } catch (connErr) {
+        lastConnectErr = connErr;
+        const code = String(connErr?.code || '').toUpperCase();
+        const msg = String(connErr?.message || '');
+        // pg-mem or lightweight mocks may not support version()/current_database() even when SQL is already ready
+        if (!code && /pg-mem|version|current_database/i.test(msg)) {
+          try {
+            await pool.query('SELECT 1');
+            sqlReady = true;
+            break;
+          } catch (probeErr) {
+            lastConnectErr = probeErr;
+          }
+        }
+        const transient =
+          ['ECONNREFUSED', 'ETIMEDOUT', '57P03', '08001', '08006'].includes(code) ||
+          /starting up|ECONNREFUSED|timeout/i.test(msg);
+        if (!transient) break;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+    if (!sqlReady) {
+      try {
+        await pool.query('SELECT 1');
+      } catch (finalProbeErr) {
+        const reason = finalProbeErr?.message || lastConnectErr?.message || 'PostgreSQL not ready';
+        const notReadyErr = new Error(`خادم PostgreSQL غير جاهز لاستقبال الترحيلات بعد الانتظار: ${reason}`);
+        notReadyErr.code = finalProbeErr?.code || lastConnectErr?.code || 'PG_NOT_READY';
+        notReadyErr.migrationStep = 'pg_readiness_check';
+        throw notReadyErr;
+      }
     }
 
     const resolvedAppRoot = appRoot || path.resolve(__dirname, '..', '..');
@@ -1248,14 +1285,20 @@ async function runDatabaseMigrations({
     }
 
     const postgresJsUrl = pathToFileURL(path.join(resolvedAppRoot, 'server', 'db', 'postgres.js')).href;
-    const { initializeSchema, CORE_REQUIRED_TABLES } = await import(postgresJsUrl);
+    const { initializeSchema, CORE_REQUIRED_TABLES, CORE_REQUIRED_COLUMNS } = await import(postgresJsUrl);
     const migRes = await initializeSchema(pool, { preMigrationBackup: false });
     if (!migRes?.success) {
+      const stepName = migRes?.failedMigrationStep || 'unknown';
+      const tblPart = migRes?.failedTable ? ` | الجدول: ${migRes.failedTable}` : '';
+      const colPart = migRes?.failedColumn ? ` | العمود: ${migRes.failedColumn}` : '';
       const migErr = new Error(
-        `فشل تنفيذ تحديثات الجداول (Migrations) عند الخطوة [${migRes?.failedMigrationStep || 'unknown'}]: ${migRes?.error || 'unknown error'}`
+        `فشل تنفيذ تحديثات الجداول (Migrations) عند الخطوة [${stepName}]${tblPart}${colPart}: ${migRes?.error || 'unknown error'}`
       );
       migErr.code = migRes?.code || 'DB_MIGRATION_FAILED';
       migErr.migrationStep = migRes?.failedMigrationStep || 'initialize_schema';
+      migErr.failedTable = migRes?.failedTable || null;
+      migErr.failedColumn = migRes?.failedColumn || null;
+      migErr.failedConstraint = migRes?.failedConstraint || null;
       migErr.preMigrationBackupPath = preMigrationBackup?.snapshotPath || null;
       throw migErr;
     }
@@ -1322,6 +1365,10 @@ async function runDatabaseMigrations({
             'marketing_offers',
             'marketing_offer_images',
             'marketing_banners',
+            'marketing_brands',
+            'marketing_section_brands',
+            'stock_availability_requests',
+            'admin_notifications',
             'audit_logs',
             'migration_logs',
             'schema_migrations',
@@ -1337,7 +1384,34 @@ async function runDatabaseMigrations({
       const verErr = new Error(`جداول أساسية مفقودة بعد تشغيل Migrations (${activeSchema}): ${missing.join(', ')}`);
       verErr.code = 'DB_MIGRATION_VERIFICATION_FAILED';
       verErr.migrationStep = 'verify_required_tables';
+      verErr.failedTable = missing[0];
       throw verErr;
+    }
+
+    if (CORE_REQUIRED_COLUMNS && typeof CORE_REQUIRED_COLUMNS === 'object') {
+      const colsRes = await pool.query(
+        `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = $1`,
+        [activeSchema]
+      );
+      const colMap = new Map();
+      for (const r of colsRes.rows || []) {
+        if (!colMap.has(r.table_name)) colMap.set(r.table_name, new Set());
+        colMap.get(r.table_name).add(r.column_name);
+      }
+      for (const [tblName, reqCols] of Object.entries(CORE_REQUIRED_COLUMNS)) {
+        const present = colMap.get(tblName) || new Set();
+        const missingCols = (reqCols || []).filter((c) => !present.has(c));
+        if (missingCols.length > 0) {
+          const colErr = new Error(
+            `أعمدة أساسية مفقودة بعد تشغيل Migrations | الجدول: ${tblName} | العمود: ${missingCols[0]} (المفقود: ${missingCols.join(', ')})`
+          );
+          colErr.code = 'DB_SCHEMA_COLUMN_MISSING';
+          colErr.migrationStep = 'verify_required_columns';
+          colErr.failedTable = tblName;
+          colErr.failedColumn = missingCols[0];
+          throw colErr;
+        }
+      }
     }
 
     const retiredFound = ['advances_deductions', 'attendance', 'payrolls'].filter((t) => tableSet.has(t));
@@ -1345,6 +1419,7 @@ async function runDatabaseMigrations({
       const retErr = new Error(`تعارض في المخطط: الجداول الملغاة ما زالت موجودة (${retiredFound.join(', ')}).`);
       retErr.code = 'DB_MIGRATION_VERIFICATION_FAILED';
       retErr.migrationStep = 'verify_retired_tables_removed';
+      retErr.failedTable = retiredFound[0];
       throw retErr;
     }
 

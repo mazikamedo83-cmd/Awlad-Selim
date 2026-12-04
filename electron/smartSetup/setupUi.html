@@ -590,9 +590,50 @@
 
       if (state.failed) {
         errorBox.classList.add('show');
-        const stepSuffix = state.failedMigrationStep ? ' [' + state.failedMigrationStep + ']' : '';
-        const stagePrefix = activeStage ? activeStage.titleAr + stepSuffix + ': ' : '';
-        errorMsg.textContent = stagePrefix + (state.errorMessage || 'حدث خطأ أثناء التثبيت.');
+        errorMsg.textContent = '';
+
+        if (activeStage) {
+          const titleSpan = document.createElement('span');
+          titleSpan.textContent = activeStage.titleAr;
+          errorMsg.appendChild(titleSpan);
+        }
+
+        if (state.failedMigrationStep) {
+          errorMsg.appendChild(document.createTextNode(' ['));
+          const stepBdi = document.createElement('bdi');
+          stepBdi.dir = 'ltr';
+          stepBdi.style.fontFamily = 'Consolas, monospace';
+          stepBdi.textContent = state.failedMigrationStep;
+          errorMsg.appendChild(stepBdi);
+          errorMsg.appendChild(document.createTextNode(']'));
+        }
+
+        if (state.failedTable) {
+          errorMsg.appendChild(document.createTextNode(' | الجدول: '));
+          const tblBdi = document.createElement('bdi');
+          tblBdi.dir = 'ltr';
+          tblBdi.style.fontFamily = 'Consolas, monospace';
+          tblBdi.textContent = state.failedTable;
+          errorMsg.appendChild(tblBdi);
+        }
+
+        if (state.failedColumn) {
+          errorMsg.appendChild(document.createTextNode(' | العمود: '));
+          const colBdi = document.createElement('bdi');
+          colBdi.dir = 'ltr';
+          colBdi.style.fontFamily = 'Consolas, monospace';
+          colBdi.textContent = state.failedColumn;
+          errorMsg.appendChild(colBdi);
+        }
+
+        if (activeStage || state.failedMigrationStep || state.failedTable || state.failedColumn) {
+          errorMsg.appendChild(document.createTextNode(': '));
+        }
+
+        const reasonSpan = document.createElement('span');
+        reasonSpan.textContent = state.errorMessage || 'حدث خطأ أثناء التثبيت.';
+        errorMsg.appendChild(reasonSpan);
+
         retryBtn.style.display = 'inline-block';
         retryBtn.disabled = false;
         successBox.classList.remove('show');

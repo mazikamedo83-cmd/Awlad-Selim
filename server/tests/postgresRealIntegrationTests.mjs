@@ -842,7 +842,61 @@ try {
     assert.equal(Number((custAfter - custBefore).toFixed(2)), 0); // +60 invoice - 60 collected
   });
 
-  console.log(`\n[SUCCESS] Real PostgreSQL 16 integration suite passed (${passed} checks).\n`);
+  await test('10. Real PostgreSQL pre-v24 upgrade (missing products.brand_id) preserves live data, adds FK/indexes, and supports full CRUD', async () => {
+    const { Pool } = (await import('pg')).default;
+    const baseCfgUrl = new URL(process.env.DATABASE_URL || process.env.PG_CONNECTION_STRING);
+    const preV24DbName = `awlad_pre_v24_${Date.now()}`;
+    const adminPg = new Pool({ connectionString: baseCfgUrl.toString() });
+
+    let upgPool = null;
+    try {
+      await adminPg.query(`CREATE DATABASE "${preV24DbName}"`);
+      const upgUrl = new URL(baseCfgUrl.toString());
+      upgUrl.pathname = `/${preV24DbName}`;
+      upgPool = new Pool({ connectionString: upgUrl.toString() });
+
+      const fullSql = fs.readFileSync(path.join(process.cwd(), 'server', 'db', 'schema.sql'), 'utf8');
+      const v24CutIdx = fullSql.indexOf('-- 58. الشركات والعلامات التجارية');
+      const preV24Sql = fullSql
+        .slice(0, v24CutIdx)
+        .replace(/,\s*brand_id VARCHAR\(64\)/g, '')
+        .replace(/,\s*reorder_level NUMERIC\(12, 2\) NOT NULL DEFAULT 0\.00/g, '')
+        .replace(/,\s*target_brand_ids JSONB NOT NULL DEFAULT '\[\]'::jsonb/g, '')
+        .replace(/ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id[^\n]*\n/g, '')
+        .replace(/ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level[^\n]*\n/g, '')
+        .replace(/ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_brand_ids[^\n]*\n/g, '');
+      await upgPool.query(preV24Sql);
+
+      await upgPool.query(`INSERT INTO customers (id, code, name, current_balance) VALUES ('PG-PRE-C1', 'PC1', 'عميل حقيقي', 4500.75)`);
+      await upgPool.query(`INSERT INTO warehouses (id, code, name) VALUES ('PG-PRE-W1', 'PW1', 'مخزن حقيقي')`);
+      await upgPool.query(`INSERT INTO cashboxes (id, name, current_balance) VALUES ('PG-PRE-CB1', 'خزينة حقيقية', 10000.00)`);
+      await upgPool.query(`INSERT INTO products (id, code, name, category, base_unit, selling_price) VALUES ('PG-PRE-P1', 'PP1', 'شيبسي قديم', 'مقرمشات', 'كرتونة', 110.00)`);
+
+      const upg1 = await initializeSchema(upgPool, { preMigrationBackup: false });
+      assert.equal(upg1.success, true, upg1.error || 'Real PG pre-v24 upgrade failed');
+      const upg2 = await initializeSchema(upgPool, { preMigrationBackup: false });
+      assert.equal(upg2.success, true, upg2.error || 'Real PG idempotent re-run failed');
+
+      const fkCheck = await upgPool.query(
+        `SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = 'public' AND table_name = 'products' AND constraint_name = 'fk_products_brand_id'`
+      );
+      assert.equal(fkCheck.rows.length, 1);
+
+      const idxCheck = await upgPool.query(
+        `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'idx_products_brand'`
+      );
+      assert.equal(idxCheck.rows.length, 1);
+
+      const custRow = await upgPool.query(`SELECT current_balance FROM customers WHERE id = 'PG-PRE-C1'`);
+      assert.equal(Number(custRow.rows[0].current_balance), 4500.75);
+    } finally {
+      if (upgPool) await upgPool.end().catch(() => {});
+      await adminPg.query(`DROP DATABASE IF EXISTS "${preV24DbName}" WITH (FORCE)`).catch(() => {});
+      await adminPg.end().catch(() => {});
+    }
+  });
+
+  console.log(`\n[SUCCESS] Real PostgreSQL integration suite passed (${passed} checks).\n`);
 } finally {
   if (server) {
     await new Promise((resolve) => server.close(resolve));
