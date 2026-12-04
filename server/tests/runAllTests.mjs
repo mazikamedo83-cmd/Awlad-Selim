@@ -2159,7 +2159,7 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(amalMe.json.linkWarning, null);
 
       const bootAuto = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
-      const prodAny = bootAuto.products[0];
+      const prodAny = bootAuto.products.find((p) => p.code === 'P-100') || bootAuto.products[0];
       const amalOrd = await req(baseUrl, 'POST', '/api/orders', {
         token: amalToken,
         body: { items: [{ productId: prodAny.id, unit: prodAny.baseUnit, quantity: 1 }] },

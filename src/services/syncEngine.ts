@@ -162,7 +162,27 @@ function buildOperationId(): string {
   return `OP-${Date.now().toString(36).toUpperCase()}-${rand}`;
 }
 
+const availabilitySyncLocks = new Map<string, Promise<AvailabilitySyncOutcome>>();
+
+export interface AvailabilitySyncOutcome {
+  ok: boolean;
+  serverReachable: boolean;
+  authRevoked?: boolean;
+  revokeReason?: string;
+  syncedCount: number;
+  deduplicatedCount: number;
+  failedCount: number;
+  remainingCount: number;
+  syncedResults: Array<{
+    operationId: string;
+    deduplicated?: boolean;
+    request?: any;
+  }>;
+  error?: string;
+}
+
 export async function enqueueSyncOperation(params: {
+  operationId?: string;
   userId: string;
   operationType: SyncOperationType;
   entityType: string;
@@ -175,7 +195,7 @@ export async function enqueueSyncOperation(params: {
 }): Promise<SyncQueueItem> {
   const nowIso = new Date().toISOString();
   const item: SyncQueueItem = {
-    operationId: buildOperationId(),
+    operationId: params.operationId || buildOperationId(),
     userId: params.userId,
     deviceId: getOrCreatePersistentDeviceId(),
     operationType: params.operationType,
@@ -739,6 +759,220 @@ export function runSyncCycle(params: {
     activeLocks.delete(lockKey);
   });
   activeLocks.set(lockKey, job);
+  return job;
+}
+
+const PERMANENT_AVAILABILITY_ERROR_CODES = new Set([
+  'PRODUCT_NOT_FOUND',
+  'PRODUCT_ALREADY_IN_STOCK',
+  'CUSTOMER_PROFILE_REQUIRED',
+  'CUSTOMER_NOT_FOUND',
+  'FORBIDDEN',
+  'INVALID_SYNC_PAYLOAD',
+]);
+
+async function executeAvailabilitySyncFlush(params: {
+  userId: string;
+  ignoreBackoff?: boolean;
+}): Promise<AvailabilitySyncOutcome> {
+  const { userId, ignoreBackoff = false } = params;
+  const nowMs = Date.now();
+  const queue = await localDb.listSyncQueue(userId);
+  const allAvailPending = queue.filter(
+    (item) => item.operationType === 'create_availability_request' && item.status !== 'synced'
+  );
+
+  if (allAvailPending.length === 0) {
+    return {
+      ok: true,
+      serverReachable: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+      syncedCount: 0,
+      deduplicatedCount: 0,
+      failedCount: 0,
+      remainingCount: 0,
+      syncedResults: [],
+    };
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      ok: false,
+      serverReachable: false,
+      syncedCount: 0,
+      deduplicatedCount: 0,
+      failedCount: 0,
+      remainingCount: allAvailPending.length,
+      syncedResults: [],
+      error: tr('الاتصال بالإنترنت غير متاح حالياً', 'Internet connection is currently offline'),
+    };
+  }
+
+  const dueOps = allAvailPending
+    .filter((item) => {
+      if (item.status === 'needs_review') return false;
+      if (item.status === 'failed' && PERMANENT_AVAILABILITY_ERROR_CODES.has(String(item.lastErrorCode || ''))) {
+        return false;
+      }
+      if (!ignoreBackoff && item.nextRetryAt && nowMs < item.nextRetryAt) {
+        return false;
+      }
+      return item.status === 'pending' || item.status === 'local' || item.status === 'syncing' || item.status === 'failed';
+    })
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+
+  if (dueOps.length === 0) {
+    return {
+      ok: true,
+      serverReachable: true,
+      syncedCount: 0,
+      deduplicatedCount: 0,
+      failedCount: allAvailPending.filter((q) => q.status === 'failed').length,
+      remainingCount: allAvailPending.length,
+      syncedResults: [],
+    };
+  }
+
+  try {
+    const pushRes = await apiRequest<{
+      ok: boolean;
+      results: Array<{
+        operationId: string;
+        status: 'synced' | 'failed' | 'needs_review';
+        deduplicated?: boolean;
+        code?: string;
+        error?: string;
+        result?: any;
+      }>;
+    }>('/api/sync/push', {
+      method: 'POST',
+      body: { operations: dueOps },
+    });
+
+    const resultMap = new Map(
+      (Array.isArray(pushRes?.results) ? pushRes.results : []).map((r) => [r.operationId, r])
+    );
+
+    const latestQueue = await localDb.listSyncQueue(userId);
+    const updateTimestamp = new Date().toISOString();
+    let syncedCount = 0;
+    let deduplicatedCount = 0;
+    let failedCount = 0;
+    const syncedResults: AvailabilitySyncOutcome['syncedResults'] = [];
+
+    const updatedQueue = latestQueue.map((item) => {
+      const r = resultMap.get(item.operationId);
+      if (!r) return item;
+      if (r.status === 'synced') {
+        syncedCount += 1;
+        if (r.deduplicated) deduplicatedCount += 1;
+        syncedResults.push({
+          operationId: item.operationId,
+          deduplicated: Boolean(r.deduplicated),
+          request: r.result?.request || r.result,
+        });
+        return {
+          ...item,
+          status: 'synced' as const,
+          holdForDispatchBatch: false,
+          lastError: undefined,
+          lastErrorCode: undefined,
+          nextRetryAt: undefined,
+          updatedAt: updateTimestamp,
+        };
+      }
+
+      failedCount += 1;
+      const errCode = String(r.code || '');
+      const isPermanent = PERMANENT_AVAILABILITY_ERROR_CODES.has(errCode);
+      const attempts = (item.attempts || 0) + 1;
+      const backoffMs = Math.min(120000, Math.pow(2, Math.min(attempts, 5)) * 4000);
+      return {
+        ...item,
+        status: 'failed' as const,
+        attempts,
+        lastError: r.error || tr('تعذر إرسال طلب التوفير للخادم', 'Could not deliver availability request'),
+        lastErrorCode: errCode || undefined,
+        nextRetryAt: isPermanent ? undefined : Date.now() + backoffMs,
+        updatedAt: updateTimestamp,
+      };
+    });
+
+    await localDb.saveSyncQueue(userId, updatedQueue);
+    const remainingCount = updatedQueue.filter(
+      (q) => q.operationType === 'create_availability_request' && q.status !== 'synced'
+    ).length;
+
+    return {
+      ok: failedCount === 0,
+      serverReachable: true,
+      syncedCount,
+      deduplicatedCount,
+      failedCount,
+      remainingCount,
+      syncedResults,
+    };
+  } catch (err: any) {
+    if (isAuthRevokedError(err)) {
+      return {
+        ok: false,
+        serverReachable: true,
+        authRevoked: true,
+        revokeReason: err?.message,
+        syncedCount: 0,
+        deduplicatedCount: 0,
+        failedCount: dueOps.length,
+        remainingCount: allAvailPending.length,
+        syncedResults: [],
+        error: err?.message,
+      };
+    }
+
+    const unreachable = isUnreachableError(err);
+    const latestQueue = await localDb.listSyncQueue(userId);
+    const dueIds = new Set(dueOps.map((d) => d.operationId));
+    const updateTimestamp = new Date().toISOString();
+    const retryWaitMs = unreachable ? 8000 : 15000;
+    const errMsg = err?.message
+      ? tr(err.message)
+      : tr('تعذر الاتصال بالخادم — محفوظ محليًا للمحاولة التلقائية عند عودة الإنترنت', 'Connection unavailable — saved locally for automatic retry');
+
+    const updatedQueue = latestQueue.map((item) => {
+      if (!dueIds.has(item.operationId) || item.status === 'synced') return item;
+      return {
+        ...item,
+        status: 'pending' as const,
+        attempts: (item.attempts || 0) + 1,
+        lastError: errMsg,
+        nextRetryAt: Date.now() + retryWaitMs,
+        updatedAt: updateTimestamp,
+      };
+    });
+    await localDb.saveSyncQueue(userId, updatedQueue).catch(() => {});
+
+    return {
+      ok: false,
+      serverReachable: !unreachable,
+      syncedCount: 0,
+      deduplicatedCount: 0,
+      failedCount: dueOps.length,
+      remainingCount: allAvailPending.length,
+      syncedResults: [],
+      error: errMsg,
+    };
+  }
+}
+
+export function flushAvailabilitySyncQueue(params: {
+  userId: string;
+  ignoreBackoff?: boolean;
+}): Promise<AvailabilitySyncOutcome> {
+  const existing = availabilitySyncLocks.get(params.userId);
+  if (existing) return existing;
+
+  const job = executeAvailabilitySyncFlush(params).finally(() => {
+    availabilitySyncLocks.delete(params.userId);
+  });
+  availabilitySyncLocks.set(params.userId, job);
   return job;
 }
 

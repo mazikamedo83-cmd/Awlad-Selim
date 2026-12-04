@@ -243,6 +243,50 @@ export async function evaluateBackInStockTransitionsPgTx(
     return { updatedRequests: [], createdNotifications: [] };
   }
 
+  const brandIds = Array.from(new Set(prodRes.rows.map((p) => p.brand_id).filter(Boolean)));
+  const brandNameById = new Map();
+  if (brandIds.length > 0) {
+    const bParams = [];
+    const bPred = buildPgInPredicate('id', brandIds, bParams);
+    const bRes = await client.query(`SELECT id, name FROM marketing_brands WHERE ${bPred}`, bParams);
+    for (const b of bRes.rows) {
+      brandNameById.set(b.id, b.name || '');
+    }
+  }
+
+  const sectionByProductId = new Map();
+  {
+    const secParams = [];
+    const secPred = buildPgInPredicate('mcp.product_id', cleanIds, secParams);
+    const secRes = await client.query(
+      `SELECT mcp.product_id, mc.name AS section_name
+       FROM marketing_collection_products mcp
+       JOIN marketing_collections mc ON mc.id = mcp.collection_id
+       WHERE ${secPred}
+       ORDER BY mcp.sort_order ASC, mcp.created_at ASC`,
+      secParams
+    );
+    for (const s of secRes.rows) {
+      if (!sectionByProductId.has(s.product_id) && s.section_name) {
+        sectionByProductId.set(s.product_id, s.section_name);
+      }
+    }
+  }
+
+  const reqCustIds = Array.from(new Set(openReqRes.rows.map((r) => r.customer_id).filter(Boolean)));
+  const customerById = new Map();
+  if (reqCustIds.length > 0) {
+    const cParams = [];
+    const cPred = buildPgInPredicate('id', reqCustIds, cParams);
+    const cRes = await client.query(
+      `SELECT id, code, name, phone, shop_name FROM customers WHERE ${cPred}`,
+      cParams
+    );
+    for (const c of cRes.rows) {
+      customerById.set(c.id, c);
+    }
+  }
+
   const reqsByProduct = new Map();
   for (const row of openReqRes.rows) {
     if (!reqsByProduct.has(row.product_id)) reqsByProduct.set(row.product_id, []);
@@ -263,8 +307,8 @@ export async function evaluateBackInStockTransitionsPgTx(
     const waitingRows = reqsByProduct.get(product.id) || [];
     if (waitingRows.length === 0) continue;
 
+    const transitionedRows = [];
     const transitionedIds = [];
-    const customerNameSet = new Set();
 
     for (const reqRow of waitingRows) {
       const currentHistory = Array.isArray(reqRow.status_history) ? reqRow.status_history : [];
@@ -294,14 +338,70 @@ export async function evaluateBackInStockTransitionsPgTx(
       if (updRes.rows[0]) {
         const mapped = mapPgAvailabilityRequestRow(updRes.rows[0]);
         updatedRequests.push(mapped);
+        transitionedRows.push(mapped);
         transitionedIds.push(mapped.id);
-        if (mapped.customerName) customerNameSet.add(mapped.customerName);
       }
     }
 
     if (transitionedIds.length === 0) continue;
 
-    const customerNames = Array.from(customerNameSet);
+    // Fetch ALL open/waiting back_in_stock requests for this product so totalRequestedQty reflects total demand across all customers
+    const allOpenProdRes = await client.query(
+      `SELECT * FROM stock_availability_requests
+       WHERE product_id = $1 AND status IN ('new', 'waiting_restock', 'back_in_stock')
+       ORDER BY created_at ASC`,
+      [product.id]
+    );
+    const allOpenRows = allOpenProdRes.rows.map(mapPgAvailabilityRequestRow);
+    const missingCustIds = Array.from(
+      new Set(allOpenRows.map((r) => r.customerId).filter((cid) => cid && !customerById.has(cid)))
+    );
+    if (missingCustIds.length > 0) {
+      const mcParams = [];
+      const mcPred = buildPgInPredicate('id', missingCustIds, mcParams);
+      const mcRes = await client.query(
+        `SELECT id, code, name, phone, shop_name FROM customers WHERE ${mcPred}`,
+        mcParams
+      );
+      for (const c of mcRes.rows) {
+        customerById.set(c.id, c);
+      }
+    }
+
+    const totalRequestedQty = round3(
+      allOpenRows.reduce((sum, r) => sum + Number(r.requestedQty || 1), 0)
+    );
+    const requestDetails = (allOpenRows.length > 0 ? allOpenRows : transitionedRows).map((r) => {
+      const cust = customerById.get(r.customerId);
+      const resolvedPhone = r.customerPhone || cust?.phone || '';
+      const resolvedName = r.customerName || cust?.name || '';
+      return {
+        requestId: r.id,
+        requestNumber: r.requestNumber,
+        customerId: r.customerId,
+        customerName: resolvedName,
+        customerPhone: resolvedPhone,
+        customerCode: cust?.code || '',
+        requestedQty: round3(Number(r.requestedQty || 1)),
+        requestDate: r.createdAt,
+        status: 'في انتظار معالجة المسؤول',
+        rawStatus: r.status,
+      };
+    });
+
+    const primaryDetail =
+      requestDetails.find((d) => transitionedIds.includes(d.requestId)) || requestDetails[0];
+    const customerNames = Array.from(
+      new Set(requestDetails.map((d) => d.customerName).filter(Boolean))
+    );
+    const resolvedBrand =
+      String(product.brand || '').trim() ||
+      (product.brandId ? String(brandNameById.get(product.brandId) || '').trim() : '');
+    const resolvedSection =
+      String(sectionByProductId.get(product.id) || '').trim() ||
+      String(product.category || product.groupName || '').trim();
+    const resolvedCategory = String(product.category || resolvedSection || '').trim();
+
     const dedupSeed = triggerDocId
       ? `doc:${triggerDocId}`
       : `reqs:${transitionedIds.slice().sort().join(',').slice(0, 60)}`;
@@ -314,19 +414,49 @@ export async function evaluateBackInStockTransitionsPgTx(
     if (existingNotifRes.rows.length > 0) continue;
 
     const notifId = generateServerId('NTF');
-    const title = `توفر صنف مطلوب: ${product.name}`;
-    const customerPreview = customerNames.slice(0, 3).join('، ') + (customerNames.length > 3 ? ` وآخرين` : '');
-    const message = `أصبح الصنف (${product.code || product.name}) متوفرًا بكمية (${sellableQty} ${product.baseUnit || ''})، ويوجد ${customerNames.length || transitionedIds.length} عميل (${transitionedIds.length} طلب) في انتظار التوفير: ${customerPreview}.`;
+    const unitLabel = product.baseUnit || 'وحدة';
+    const requestStatusText = 'في انتظار معالجة المسؤول';
+    const title = `المنتج أصبح متوفرًا في المخزن: ${product.name}`;
+    const customerSummaryLine =
+      requestDetails.length === 1
+        ? `العميل: ${primaryDetail?.customerName || 'عميل'}${primaryDetail?.customerPhone ? ` (${primaryDetail.customerPhone})` : ''}`
+        : `العملاء (${customerNames.length}): ${requestDetails
+            .map((d) => `${d.customerName} (${d.requestedQty})`)
+            .join('، ')}`;
+    const message = [
+      `المنتج أصبح متوفرًا في المخزن`,
+      `الصنف: ${product.name}${resolvedBrand ? ` · الشركة: ${resolvedBrand}` : ''}${resolvedCategory ? ` · القسم: ${resolvedCategory}` : ''}`,
+      customerSummaryLine,
+      `الكمية المطلوبة من العميل: ${primaryDetail?.requestedQty ?? totalRequestedQty} ${unitLabel}`,
+      `إجمالي طلبات العملاء لهذا الصنف: ${totalRequestedQty} ${unitLabel}`,
+      `المتاح حاليًا: ${sellableQty} ${unitLabel}`,
+      `الحالة: ${requestStatusText}`,
+    ].join('\n');
+
     const metadata = {
       productId: product.id,
       productName: product.name,
       productCode: product.code || '',
+      productUnit: unitLabel,
+      brand: resolvedBrand,
+      category: resolvedCategory,
+      section: resolvedSection,
+      customerId: primaryDetail?.customerId || '',
+      customerName: primaryDetail?.customerName || customerNames[0] || '',
+      customerPhone: primaryDetail?.customerPhone || '',
+      customerCode: primaryDetail?.customerCode || '',
+      requestedQty: Number(primaryDetail?.requestedQty ?? totalRequestedQty),
+      totalRequestedQty,
       availableQty: sellableQty,
       minStockLevel: minStock,
-      waitingCount: customerNames.length || transitionedIds.length,
-      requestsCount: transitionedIds.length,
-      requestIds: transitionedIds,
+      requestDate: primaryDetail?.requestDate || now,
+      requestStatus: requestStatusText,
+      waitingCount: customerNames.length || requestDetails.length,
+      requestsCount: requestDetails.length,
+      requestIds: requestDetails.map((d) => d.requestId),
+      transitionedRequestIds: transitionedIds,
       customerNames,
+      requests: requestDetails,
       triggerSource,
       triggerDocId: triggerDocId || undefined,
       triggerDocNumber: triggerDocNumber || undefined,
@@ -372,6 +502,12 @@ export function evaluateBackInStockTransitionsJsonTx(
   if (!Array.isArray(db.adminNotifications)) db.adminNotifications = [];
 
   const warehouses = Array.isArray(db.warehouses) ? db.warehouses : [];
+  const customers = Array.isArray(db.customers) ? db.customers : [];
+  const marketingBrands = Array.isArray(db.marketingBrands) ? db.marketingBrands : [];
+  const marketingCollections = Array.isArray(db.marketingCollections) ? db.marketingCollections : [];
+  const customerById = new Map(customers.map((c) => [c.id, c]));
+  const brandNameById = new Map(marketingBrands.map((b) => [b.id, b.name || '']));
+
   const now = nowIso();
   const updatedRequests = [];
   const createdNotifications = [];
@@ -390,7 +526,6 @@ export function evaluateBackInStockTransitionsJsonTx(
     if (waitingReqs.length === 0) continue;
 
     const transitionedIds = [];
-    const customerNameSet = new Set();
 
     for (const reqItem of waitingReqs) {
       reqItem.status = 'back_in_stock';
@@ -408,12 +543,50 @@ export function evaluateBackInStockTransitionsJsonTx(
       });
       updatedRequests.push({ ...reqItem });
       transitionedIds.push(reqItem.id);
-      if (reqItem.customerName) customerNameSet.add(reqItem.customerName);
     }
 
     if (transitionedIds.length === 0) continue;
 
-    const customerNames = Array.from(customerNameSet);
+    const allOpenReqs = db.stockAvailabilityRequests
+      .filter((r) => r.productId === pid && ['new', 'waiting_restock', 'back_in_stock'].includes(r.status))
+      .slice()
+      .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+    const totalRequestedQty = round3(
+      allOpenReqs.reduce((sum, r) => sum + Number(r.requestedQty || 1), 0)
+    );
+
+    const requestDetails = (allOpenReqs.length > 0 ? allOpenReqs : updatedRequests.filter((r) => r.productId === pid)).map((r) => {
+      const cust = customerById.get(r.customerId);
+      return {
+        requestId: r.id,
+        requestNumber: r.requestNumber,
+        customerId: r.customerId,
+        customerName: r.customerName || cust?.name || '',
+        customerPhone: r.customerPhone || cust?.phone || '',
+        customerCode: cust?.code || '',
+        requestedQty: round3(Number(r.requestedQty || 1)),
+        requestDate: r.createdAt,
+        status: 'في انتظار معالجة المسؤول',
+        rawStatus: r.status,
+      };
+    });
+
+    const primaryDetail =
+      requestDetails.find((d) => transitionedIds.includes(d.requestId)) || requestDetails[0];
+    const customerNames = Array.from(
+      new Set(requestDetails.map((d) => d.customerName).filter(Boolean))
+    );
+    const resolvedBrand =
+      String(product.brand || '').trim() ||
+      (product.brandId ? String(brandNameById.get(product.brandId) || '').trim() : '');
+    const matchedCol = marketingCollections.find(
+      (c) => Array.isArray(c.productIds) && c.productIds.includes(product.id)
+    );
+    const resolvedSection =
+      String(matchedCol?.name || '').trim() ||
+      String(product.category || product.groupName || '').trim();
+    const resolvedCategory = String(product.category || resolvedSection || '').trim();
+
     const dedupSeed = triggerDocId
       ? `doc:${triggerDocId}`
       : `reqs:${transitionedIds.slice().sort().join(',').slice(0, 60)}`;
@@ -422,9 +595,24 @@ export function evaluateBackInStockTransitionsJsonTx(
     const duplicate = db.adminNotifications.some((n) => n.dedupKey === dedupKey);
     if (duplicate) continue;
 
-    const title = `توفر صنف مطلوب: ${product.name}`;
-    const customerPreview = customerNames.slice(0, 3).join('، ') + (customerNames.length > 3 ? ` وآخرين` : '');
-    const message = `أصبح الصنف (${product.code || product.name}) متوفرًا بكمية (${sellableQty} ${product.baseUnit || ''})، ويوجد ${customerNames.length || transitionedIds.length} عميل (${transitionedIds.length} طلب) في انتظار التوفير: ${customerPreview}.`;
+    const unitLabel = product.baseUnit || 'وحدة';
+    const requestStatusText = 'في انتظار معالجة المسؤول';
+    const title = `المنتج أصبح متوفرًا في المخزن: ${product.name}`;
+    const customerSummaryLine =
+      requestDetails.length === 1
+        ? `العميل: ${primaryDetail?.customerName || 'عميل'}${primaryDetail?.customerPhone ? ` (${primaryDetail.customerPhone})` : ''}`
+        : `العملاء (${customerNames.length}): ${requestDetails
+            .map((d) => `${d.customerName} (${d.requestedQty})`)
+            .join('، ')}`;
+    const message = [
+      `المنتج أصبح متوفرًا في المخزن`,
+      `الصنف: ${product.name}${resolvedBrand ? ` · الشركة: ${resolvedBrand}` : ''}${resolvedCategory ? ` · القسم: ${resolvedCategory}` : ''}`,
+      customerSummaryLine,
+      `الكمية المطلوبة من العميل: ${primaryDetail?.requestedQty ?? totalRequestedQty} ${unitLabel}`,
+      `إجمالي طلبات العملاء لهذا الصنف: ${totalRequestedQty} ${unitLabel}`,
+      `المتاح حاليًا: ${sellableQty} ${unitLabel}`,
+      `الحالة: ${requestStatusText}`,
+    ].join('\n');
 
     const notif = {
       id: generateServerId('NTF'),
@@ -438,12 +626,26 @@ export function evaluateBackInStockTransitionsJsonTx(
         productId: product.id,
         productName: product.name,
         productCode: product.code || '',
+        productUnit: unitLabel,
+        brand: resolvedBrand,
+        category: resolvedCategory,
+        section: resolvedSection,
+        customerId: primaryDetail?.customerId || '',
+        customerName: primaryDetail?.customerName || customerNames[0] || '',
+        customerPhone: primaryDetail?.customerPhone || '',
+        customerCode: primaryDetail?.customerCode || '',
+        requestedQty: Number(primaryDetail?.requestedQty ?? totalRequestedQty),
+        totalRequestedQty,
         availableQty: sellableQty,
         minStockLevel: minStock,
-        waitingCount: customerNames.length || transitionedIds.length,
-        requestsCount: transitionedIds.length,
-        requestIds: transitionedIds,
+        requestDate: primaryDetail?.requestDate || now,
+        requestStatus: requestStatusText,
+        waitingCount: customerNames.length || requestDetails.length,
+        requestsCount: requestDetails.length,
+        requestIds: requestDetails.map((d) => d.requestId),
+        transitionedRequestIds: transitionedIds,
         customerNames,
+        requests: requestDetails,
         triggerSource,
         triggerDocId: triggerDocId || undefined,
         triggerDocNumber: triggerDocNumber || undefined,

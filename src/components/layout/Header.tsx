@@ -170,6 +170,7 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
+  const adminNotifIds = new Set(adminNotifications.map((n) => n.id));
   const combinedNotifications: MobileNotificationItem[] = [
     ...adminNotifications.map((n) => ({
       id: `admin-db-${n.id}`,
@@ -180,9 +181,12 @@ export const Header: React.FC<HeaderProps> = ({
       targetTab: 'availability-requests',
       relatedId: n.id,
       referenceNumber: n.metadata?.productCode,
+      metadata: n.metadata,
       severity: n.isRead ? ('info' as const) : ('success' as const),
     })),
-    ...mobileNotifications,
+    ...mobileNotifications.filter(
+      (m) => !(m.type === 'product_back_in_stock' && m.referenceId && adminNotifIds.has(m.referenceId))
+    ),
   ];
   const combinedUnreadCount = unreadNotificationCount + adminNotificationsUnreadCount;
 

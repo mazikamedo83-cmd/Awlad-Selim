@@ -937,6 +937,7 @@ router.post(
           operationId: op.operationId,
           status: 'synced',
           deduplicated: true,
+          result: existingResult,
         });
         continue;
       }

@@ -459,9 +459,19 @@ try {
     assert.equal(salesLogin.status, 200);
     const salesToken = salesLogin.json.accessToken;
 
+    const bootInfoRes = await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken });
+    const defaultWhId = bootInfoRes.json?.data?.warehouses?.[0]?.id || 'WH-1';
     const prodForOrderRes = await req(baseUrl, 'POST', '/api/products', {
       token: adminToken,
-      body: { code: 'SSE-ORD-PRD', name: 'صنف طلب خاص', baseUnit: 'قطعة', purchasePrice: 10, sellingPrice: 25 },
+      body: {
+        code: 'SSE-ORD-PRD',
+        name: 'صنف طلب خاص',
+        baseUnit: 'قطعة',
+        purchasePrice: 10,
+        sellingPrice: 25,
+        minStockLevel: 5,
+        stockPerWarehouse: { [defaultWhId]: 20 },
+      },
     });
     assert.equal(prodForOrderRes.status, 201);
     const ordProd = prodForOrderRes.json.product;

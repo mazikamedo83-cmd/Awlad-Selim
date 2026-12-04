@@ -26,6 +26,13 @@ import { CustomerLastPricesBar } from '../../common/CustomerLastPricesBar';
 import { computeLineTotal, roundCurrency } from '../../../utils/quantity';
 import { formatCustomerPriceHistoryForDisplay } from '../../../utils/customerPriceHistory';
 import { handleDocumentKeyDown } from '../../../utils/keyboardForm';
+import {
+  computeProductSellableQtyClient,
+  isProductAvailableForStorefront,
+} from '../../../utils/storefront';
+
+const UNAVAILABLE_SALE_ITEM_MESSAGE =
+  'هذا الصنف غير متوفر حاليًا، يمكنك استخدام اطلب نوفرهالك من متجر العملاء';
 
 interface NewSaleInvoiceModalProps {
   isOpen: boolean;
@@ -280,9 +287,20 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
   ]);
 
   const handleProductSelect = (prodId: string) => {
-    setSelectedProductId(prodId);
     const prod = products.find((p) => p.id === prodId);
-    if (!prod) return;
+    if (!prod) {
+      setSelectedProductId(prodId);
+      return;
+    }
+    if (!isProductAvailableForStorefront(prod, warehouses)) {
+      setSelectedProductId('');
+      setSelectedUnitName('');
+      setInputQuantity('');
+      setInputUnitPrice('');
+      setError(UNAVAILABLE_SALE_ITEM_MESSAGE);
+      return;
+    }
+    setSelectedProductId(prodId);
     const opts = [
       { name: prod.baseUnit, conversionFactor: 1, sellingPrice: prod.sellingPrice },
       ...(prod.units || []).map((u) => ({
@@ -322,6 +340,15 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     );
 
     if (prod) {
+      if (!isProductAvailableForStorefront(prod, warehouses)) {
+        setSelectedProductId('');
+        setSelectedUnitName('');
+        setInputQuantity('');
+        setInputUnitPrice('');
+        setBarcodeInput('');
+        setError(UNAVAILABLE_SALE_ITEM_MESSAGE);
+        return;
+      }
       const matchedUnit = prod.units.find((u) => u.barcode === barcode);
       setSelectedProductId(prod.id);
       if (matchedUnit) {
@@ -378,12 +405,28 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       }
     }
 
-    const availInWh = selectedProduct.stockPerWarehouse[selectedWarehouseId] || 0;
+    if (!isProductAvailableForStorefront(selectedProduct, warehouses)) {
+      setError(UNAVAILABLE_SALE_ITEM_MESSAGE);
+      return;
+    }
+
+    const availInWh = selectedWarehouseId ? (selectedProduct.stockPerWarehouse[selectedWarehouseId] || 0) : 0;
+    const sellableQty = computeProductSellableQtyClient(selectedProduct, warehouses);
     const reqBase = qtyVal * unitFactor;
     const existingBaseForProduct = items
       .filter((it) => it.productId === selectedProduct.id)
       .reduce((sum, it) => sum + it.quantity * (it.unitFactor || 1), 0);
     const isRepInvoice = Boolean(selectedRepId || currentUser?.role === 'representative');
+
+    if (existingBaseForProduct + reqBase > sellableQty + 0.0001 && !isRepInvoice) {
+      setError(
+        t(
+          `الكمية المتاحة للبيع من (${selectedProduct.name}) هي ${sellableQty} ${selectedProduct.baseUnit} فقط، ولا تكفي لإجمالي الكمية المطلوبة (${existingBaseForProduct + reqBase}).`,
+          `Total sellable quantity for (${selectedProduct.name}) is ${sellableQty} ${t(selectedProduct.baseUnit)}, which is insufficient for requested (${existingBaseForProduct + reqBase}).`
+        )
+      );
+      return;
+    }
 
     if (
       invoiceStatusMode === 'confirmed' &&
@@ -570,6 +613,33 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       const canNegative =
         Boolean(settings.allowNegativeStock) &&
         (currentUser?.role === 'admin' || Boolean(currentUser?.permissions?.canAllowNegativeInventory));
+      const isRepInvoice = Boolean(selectedRepId || currentUser?.role === 'representative');
+
+      const requestedByProd = new Map<string, number>();
+      for (const it of items) {
+        requestedByProd.set(
+          it.productId,
+          (requestedByProd.get(it.productId) || 0) + it.quantity * (it.unitFactor || 1)
+        );
+      }
+
+      for (const [pid, reqBase] of requestedByProd.entries()) {
+        const prod = products.find((p) => p.id === pid);
+        if (!prod || !isProductAvailableForStorefront(prod, warehouses)) {
+          setError(UNAVAILABLE_SALE_ITEM_MESSAGE);
+          return;
+        }
+        const sellableQty = computeProductSellableQtyClient(prod, warehouses);
+        if (!canNegative && !isRepInvoice && reqBase > sellableQty + 0.0001) {
+          setError(
+            t(
+              `الكمية المتاحة للبيع من (${prod.name}) هي ${sellableQty} ${prod.baseUnit} فقط، ولا تكفي لإجمالي الكمية المطلوبة (${reqBase}).`,
+              `Sellable stock for (${prod.name}) is only ${sellableQty} ${t(prod.baseUnit)}, insufficient for requested (${reqBase}).`
+            )
+          );
+          return;
+        }
+      }
 
       if (invoiceStatusMode === 'confirmed' && shortageItems.length > 0 && !canNegative) {
         const names = shortageItems
@@ -1124,12 +1194,37 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
             setFocusedGridRowIndex(typeof idx === 'number' && idx >= 0 ? idx : null);
           }}
           onUpdateRow={(idx, patch) => {
+            const targetRow = items[idx];
+            if (!targetRow) return;
+            const prod = products.find((p) => p.id === targetRow.productId);
+            const nextUnit = patch.unit ?? targetRow.unit;
+            const nextFactor = patch.unitFactor ?? targetRow.unitFactor;
+            const nextQty = patch.quantity !== undefined ? Math.max(0.001, patch.quantity) : targetRow.quantity;
+            if (!prod || !isProductAvailableForStorefront(prod, warehouses)) {
+              setError(UNAVAILABLE_SALE_ITEM_MESSAGE);
+              return;
+            }
+            const totalForProd = items.reduce(
+              (sum, r, i) =>
+                r.productId !== targetRow.productId
+                  ? sum
+                  : sum + (i === idx ? nextQty * (nextFactor || 1) : r.quantity * (r.unitFactor || 1)),
+              0
+            );
+            const sellableQty = computeProductSellableQtyClient(prod, warehouses);
+            if (totalForProd > sellableQty + 0.0001 && !selectedRepId && currentUser?.role !== 'representative') {
+              setError(
+                t(
+                  `الكمية المتاحة للبيع من (${prod.name}) هي ${sellableQty} ${prod.baseUnit} فقط.`,
+                  `Sellable stock for (${prod.name}) is only ${sellableQty} ${t(prod.baseUnit)}.`
+                )
+              );
+              return;
+            }
+            setError(null);
             setItems((prev) =>
               prev.map((row, i) => {
                 if (i !== idx) return row;
-                const nextUnit = patch.unit ?? row.unit;
-                const nextFactor = patch.unitFactor ?? row.unitFactor;
-                const nextQty = patch.quantity !== undefined ? Math.max(0.001, patch.quantity) : row.quantity;
                 const nextPrice = patch.unitPrice !== undefined ? Math.max(0, patch.unitPrice) : row.unitPrice;
                 const nextDisc = patch.discount !== undefined ? Math.max(0, patch.discount) : (row.discount || 0);
                 return {
@@ -1147,10 +1242,32 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           }}
           onDeleteRow={handleRemoveItem}
           onDuplicateRow={(idx) => {
+            const target = items[idx];
+            if (!target) return;
+            const prod = products.find((p) => p.id === target.productId);
+            if (!prod || !isProductAvailableForStorefront(prod, warehouses)) {
+              setError(UNAVAILABLE_SALE_ITEM_MESSAGE);
+              return;
+            }
+            const totalAfterDup =
+              items
+                .filter((r) => r.productId === target.productId)
+                .reduce((sum, r) => sum + r.quantity * (r.unitFactor || 1), 0) +
+              target.quantity * (target.unitFactor || 1);
+            const sellableQty = computeProductSellableQtyClient(prod, warehouses);
+            if (totalAfterDup > sellableQty + 0.0001 && !selectedRepId && currentUser?.role !== 'representative') {
+              setError(
+                t(
+                  `الكمية المتاحة للبيع من (${prod.name}) هي ${sellableQty} ${prod.baseUnit} فقط.`,
+                  `Sellable stock for (${prod.name}) is only ${sellableQty} ${t(prod.baseUnit)}.`
+                )
+              );
+              return;
+            }
             setItems((prev) => {
-              const target = prev[idx];
-              if (!target) return prev;
-              const copy = { ...target };
+              const row = prev[idx];
+              if (!row) return prev;
+              const copy = { ...row };
               return [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)];
             });
           }}

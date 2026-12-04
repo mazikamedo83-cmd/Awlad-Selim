@@ -37,6 +37,12 @@ import {
   resolveActorIdentityPgTx,
   resolveActorIdentityJsonTx,
 } from '../identityManager.js';
+import {
+  withInventoryLock,
+  aggregateRequestedBaseQtyByProduct,
+  validateSalesAvailabilityPgTx,
+  validateSalesAvailabilityJsonTx,
+} from '../../utils/stockAvailabilityGuard.js';
 
 function normalizeStatusFilter(rawStatus) {
   const s = String(rawStatus || '').trim().toLowerCase();
@@ -467,9 +473,14 @@ export async function createCustomerOrder(payload, authContext) {
   const idempotencyKey = payload.idempotencyKey ? String(payload.idempotencyKey).trim().slice(0, 128) : null;
   const now = nowIso();
   const orderId = generateServerId('ORD');
+  const lockProductIds = rawItems.map((i) => i?.productId).filter(Boolean);
+  const [publishedStorefront, publishedMarketingLookup] = await Promise.all([
+    getPublishedStorefront(),
+    getRawPublishedMarketingData(),
+  ]);
 
   if (await isPgMode()) {
-    const result = await withTransaction(async (client) => {
+    const result = await withInventoryLock(lockProductIds, () => withTransaction(async (client) => {
       if (idempotencyKey) {
         const dup = await client.query(`SELECT * FROM customer_item_orders WHERE idempotency_key = $1 LIMIT 1`, [idempotencyKey]);
         if (dup.rows[0]) {
@@ -492,10 +503,6 @@ export async function createCustomerOrder(payload, authContext) {
         }
       }
 
-      const [publishedStorefront, publishedMarketingLookup] = await Promise.all([
-        getPublishedStorefront(),
-        getRawPublishedMarketingData(),
-      ]);
       const customerPriceCtx = {
         id: cust.id,
         customerGroup: cust.customer_group || '',
@@ -548,6 +555,11 @@ export async function createCustomerOrder(payload, authContext) {
           unitPrice: referenceUnitPrice,
         });
       }
+
+      await validateSalesAvailabilityPgTx(client, {
+        requestedBaseByProd: aggregateRequestedBaseQtyByProduct(resolvedItems),
+        mode: 'order',
+      });
 
       const totalAmount = round2(
         resolvedItems.reduce((sum, it) => sum + Number(it.unitPrice || 0) * Number(it.quantity || 0), 0)
@@ -631,7 +643,7 @@ export async function createCustomerOrder(payload, authContext) {
       const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
       const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]);
       return { order: mapPgOrderRow(ordRes.rows[0], itemsRes.rows, histRes.rows), deduplicated: false };
-    });
+    }));
 
     if (!result.deduplicated) {
       await recordAuditLog({
@@ -646,7 +658,7 @@ export async function createCustomerOrder(payload, authContext) {
   }
 
   // JSON Ledger fallback
-  const result = await withJsonTransaction(async (db) => {
+  const result = await withInventoryLock(lockProductIds, () => withJsonTransaction(async (db) => {
     if (idempotencyKey) {
       const existing = db.customerItemOrders.find((o) => o.idempotencyKey === idempotencyKey);
       if (existing) {
@@ -666,10 +678,6 @@ export async function createCustomerOrder(payload, authContext) {
       }
     }
 
-    const [publishedStorefront, publishedMarketingLookup] = await Promise.all([
-      getPublishedStorefront(),
-      getRawPublishedMarketingData(),
-    ]);
     const resolvedItems = [];
     for (const item of rawItems) {
       const qty = round3(item.quantity);
@@ -700,6 +708,11 @@ export async function createCustomerOrder(payload, authContext) {
         unitPrice: referenceUnitPrice,
       });
     }
+
+    validateSalesAvailabilityJsonTx(db, {
+      requestedBaseByProd: aggregateRequestedBaseQtyByProduct(resolvedItems),
+      mode: 'order',
+    });
 
     const totalAmount = round2(
       resolvedItems.reduce((sum, it) => sum + Number(it.unitPrice || 0) * Number(it.quantity || 0), 0)
@@ -754,7 +767,7 @@ export async function createCustomerOrder(payload, authContext) {
 
     db.customerItemOrders.unshift(newOrder);
     return { order: newOrder, deduplicated: false };
-  });
+  }));
 
   if (!result.deduplicated) {
     await recordAuditLog({
@@ -802,8 +815,13 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
     throw new AppError(400, 'يجب إضافة صنف واحد على الأقل إلى الطلب', 'EMPTY_ORDER_ITEMS');
   }
 
+  const lockUpdatePids = hasItems ? rawItems.map((i) => i?.productId).filter(Boolean) : [];
+  const [updPublishedStorefront, updPublishedMarketingLookup] = hasItems
+    ? await Promise.all([getPublishedStorefront(), getRawPublishedMarketingData()])
+    : [null, null];
+
   if (await isPgMode()) {
-    const order = await withTransaction(async (client) => {
+    const order = await withInventoryLock(lockUpdatePids, () => withTransaction(async (client) => {
       const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [orderId]);
       const row = ordRes.rows[0];
       if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
@@ -812,11 +830,7 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
       let nextTotalAmount = Number(row.total_amount || 0);
       let resolvedItems = null;
       if (hasItems) {
-        const [publishedStorefront, publishedMarketingLookup, custRowRes] = await Promise.all([
-          getPublishedStorefront(),
-          getRawPublishedMarketingData(),
-          client.query(`SELECT id, price_history, customer_group, governorate, area FROM customers WHERE id = $1 LIMIT 1`, [row.customer_id]),
-        ]);
+        const custRowRes = await client.query(`SELECT id, price_history, customer_group, governorate, area FROM customers WHERE id = $1 LIMIT 1`, [row.customer_id]);
         const custRow = custRowRes.rows[0];
         const customerPriceCtx = custRow
           ? {
@@ -854,8 +868,8 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
           const promoInfo = resolveActiveMarketingPromoForProduct(
             prodObj,
             unitName,
-            publishedMarketingLookup,
-            { customerId: row.customer_id, customer: customerPriceCtx, publishedStorefront, quantity: qty }
+            updPublishedMarketingLookup,
+            { customerId: row.customer_id, customer: customerPriceCtx, publishedStorefront: updPublishedStorefront, quantity: qty }
           );
           const referenceUnitPrice = promoInfo.hasPromo
             ? round2(promoInfo.effectivePrice)
@@ -871,6 +885,11 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
             unitPrice: referenceUnitPrice,
           });
         }
+        await validateSalesAvailabilityPgTx(client, {
+          requestedBaseByProd: aggregateRequestedBaseQtyByProduct(resolvedItems),
+          mode: 'order',
+          excludeOrderId: orderId,
+        });
         nextTotalAmount = round2(
           resolvedItems.reduce((sum, it) => sum + Number(it.unitPrice || 0) * Number(it.quantity || 0), 0)
         );
@@ -914,7 +933,7 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
       const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
       const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]);
       return mapPgOrderRow(updated.rows[0], itemsRes.rows, histRes.rows);
-    });
+    }));
 
     await recordAuditLog({
       userId: actor.id,
@@ -926,16 +945,12 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
     return getOrderById(orderId, authContext);
   }
 
-  const order = await withJsonTransaction(async (db) => {
+  const order = await withInventoryLock(lockUpdatePids, () => withJsonTransaction(async (db) => {
     const ord = db.customerItemOrders.find((o) => o.id === orderId);
     if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
     assertPendingOrderOwnership(ord, authContext);
 
     if (hasItems) {
-      const [publishedStorefront, publishedMarketingLookup] = await Promise.all([
-        getPublishedStorefront(),
-        getRawPublishedMarketingData(),
-      ]);
       const cust = db.customers.find((c) => c.id === ord.customerId) || null;
       const resolvedItems = [];
       for (const item of rawItems) {
@@ -951,8 +966,8 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
         const promoInfo = resolveActiveMarketingPromoForProduct(
           prod,
           unitName,
-          publishedMarketingLookup,
-          { customerId: ord.customerId, customer: cust, publishedStorefront, quantity: qty }
+          updPublishedMarketingLookup,
+          { customerId: ord.customerId, customer: cust, publishedStorefront: updPublishedStorefront, quantity: qty }
         );
         const referenceUnitPrice = promoInfo.hasPromo
           ? round2(promoInfo.effectivePrice)
@@ -967,6 +982,11 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
           unitPrice: referenceUnitPrice,
         });
       }
+      validateSalesAvailabilityJsonTx(db, {
+        requestedBaseByProd: aggregateRequestedBaseQtyByProduct(resolvedItems),
+        mode: 'order',
+        excludeOrderId: orderId,
+      });
       ord.items = resolvedItems;
       ord.totalAmount = round2(
         resolvedItems.reduce((sum, it) => sum + Number(it.unitPrice || 0) * Number(it.quantity || 0), 0)
@@ -991,7 +1011,7 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
       changedAt: now,
     });
     return ord;
-  });
+  }));
 
   await recordAuditLog({
     userId: actor.id,
@@ -2256,8 +2276,18 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
   const endpoint = `POST /api/orders/${orderId}/convert-to-invoice`;
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
+  let convLockPids = (Array.isArray(safePayload.items) ? safePayload.items : []).map((it) => it?.productId).filter(Boolean);
   if (await isPgMode()) {
-    const result = await withTransaction(async (client) => {
+    const ordItemRows = (await getPool().query(`SELECT product_id FROM customer_item_order_items WHERE order_id = $1`, [orderId])).rows;
+    convLockPids = [...convLockPids, ...ordItemRows.map((r) => r.product_id).filter(Boolean)];
+  } else {
+    const snap = readJsonDatabase();
+    const preOrd = (snap.customerItemOrders || []).find((o) => o.id === orderId);
+    convLockPids = [...convLockPids, ...(preOrd?.items || []).map((it) => it?.productId).filter(Boolean)];
+  }
+
+  if (await isPgMode()) {
+    const result = await withInventoryLock(convLockPids, () => withTransaction(async (client) => {
       const dup = await findPgIdempotency(client, scopedIdem);
       if (dup?.invoice && dup?.order) return { ...dup, deduplicated: true };
 
@@ -2411,7 +2441,7 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
       const payloadOut = { order: mapPgOrderRow(updated.rows[0], orderItems, histRes.rows), invoice };
       await savePgIdempotency(client, scopedIdem, actor, endpoint, payloadOut);
       return { deduplicated: false, ...payloadOut, _repChangeAudit: repChangeAudit };
-    });
+    }));
 
     if (!result.deduplicated) {
       await recordAuditLog({
@@ -2429,7 +2459,7 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
   }
 
   // JSON Ledger fallback
-  const result = await withJsonTransaction(async (db) => {
+  const result = await withInventoryLock(convLockPids, () => withJsonTransaction(async (db) => {
     const dup = findJsonIdempotency(scopedIdem);
     if (dup?.invoice && dup?.order) return { ...dup, deduplicated: true };
 
@@ -2578,7 +2608,7 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
     const payloadOut = { order: ord, invoice };
     saveJsonIdempotency(scopedIdem, payloadOut);
     return { deduplicated: false, ...payloadOut, _repChangeAudit: repChangeAudit };
-  });
+  }));
 
   if (!result.deduplicated) {
     await recordAuditLog({

@@ -1281,6 +1281,10 @@ export interface StockAvailabilityRequest {
   closedAt?: string;
   idempotencyKey?: string;
   originDeviceId?: string;
+  syncStatus?: 'pending' | 'failed' | 'synced';
+  isLocalPending?: boolean;
+  operationId?: string;
+  lastSyncError?: string;
   createdAt: string;
   updatedAt?: string;
 }
@@ -1312,11 +1316,36 @@ export interface AdminNotificationItem {
     productId?: string;
     productName?: string;
     productCode?: string;
+    productUnit?: string;
+    brand?: string;
+    category?: string;
+    section?: string;
+    customerId?: string;
+    customerName?: string;
+    customerPhone?: string;
+    customerCode?: string;
+    requestedQty?: number;
+    totalRequestedQty?: number;
     availableQty?: number;
     minStockLevel?: number;
+    requestDate?: string;
+    requestStatus?: string;
     waitingCount?: number;
+    requestsCount?: number;
     requestIds?: string[];
     customerNames?: string[];
+    requests?: Array<{
+      requestId: string;
+      requestNumber: string;
+      customerId: string;
+      customerName: string;
+      customerPhone?: string;
+      customerCode?: string;
+      requestedQty: number;
+      requestDate?: string;
+      status?: string;
+      rawStatus?: string;
+    }>;
     triggerSource?: string;
     triggerDocNumber?: string;
     [key: string]: any;
@@ -2067,6 +2096,7 @@ export interface MobileNotificationItem {
   referenceNumber?: string;
   relatedId?: string;
   severity?: 'info' | 'warning' | 'success' | 'error';
+  metadata?: Record<string, any>;
 }
 
 export interface CustomerStatementEntry {
@@ -2238,6 +2268,7 @@ export interface SyncQueueItem {
   dispatchStage?: SyncDispatchBatchStatus;
   attempts: number;
   lastError?: string;
+  lastErrorCode?: string;
   conflictId?: string;
   nextRetryAt?: number;
   createdAt: string;
