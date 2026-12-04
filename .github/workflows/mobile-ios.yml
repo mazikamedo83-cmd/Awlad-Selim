@@ -44,6 +44,9 @@ jobs:
       - name: Run TypeScript check
         run: bun run lint
 
+      - name: Generate Windows icons for packaging verification tests
+        run: node scripts/generate-win-icon.mjs
+
       - name: Run ALL verification test suites
         run: node scripts/run-all-server-tests.mjs
 
