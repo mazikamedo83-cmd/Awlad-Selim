@@ -358,13 +358,17 @@ export async function restorePostgreSqlBackup({
   const verified = verifyPostgreSqlBackupFile(backupPath);
   const { payload } = verified.envelope;
   const targetSchema = payload.schema || schema || 'public';
-  const tableOrder = payload.tableOrder || [];
+  const payloadOrder = Array.isArray(payload.tableOrder) ? payload.tableOrder : [];
 
   const existingRes = await pool.query(
     `SELECT table_name FROM information_schema.tables WHERE table_schema = $1`,
     [targetSchema]
   );
   const existingSet = new Set((existingRes.rows || []).map((r) => String(r.table_name)));
+
+  const { tableOrder: targetFkOrder } = await inspectPgTableSnapshotOrder(pool, targetSchema);
+  const targetOrderSet = new Set(targetFkOrder);
+  const tableOrder = [...targetFkOrder, ...payloadOrder.filter((t) => !targetOrderSet.has(t))];
 
   const client = await pool.connect();
   let restoredRows = 0;

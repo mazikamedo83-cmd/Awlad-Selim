@@ -939,6 +939,32 @@ try {
     (err) => err?.failedColumn === 'brand_id' && err?.migrationStep === '01_base_schema_sql' && err?.failedTable === 'products'
   );
 
+  // Also verify diagnostics when real PostgreSQL omits err.position on DDL errors
+  const diagNoPosMem = newDb({ autoCreateForeignKeyIndices: true });
+  const diagNoPosPool = new (diagNoPosMem.adapters.createPg().Pool)();
+  const origDiagNoPosQuery = diagNoPosPool.query.bind(diagNoPosPool);
+  diagNoPosPool.query = async (sqlText, params) => {
+    if (typeof sqlText === 'string' && sqlText.includes('CREATE INDEX IF NOT EXISTS idx_products_brand ON products(brand_id)')) {
+      const err = new Error('column "brand_id" does not exist');
+      err.code = '42703';
+      throw err;
+    }
+    return origDiagNoPosQuery(sqlText, params);
+  };
+  await assert.rejects(
+    () =>
+      runDatabaseMigrations({
+        paths: resolveProgramDataPaths({ programDataRoot: path.join(sandbox, 'Diag_NoPos_Fail_PD') }),
+        appRoot: process.cwd(),
+        pool: diagNoPosPool,
+        backupRunner: async () => ({ ok: true, skipped: true }),
+      }),
+    (err) =>
+      err?.failedColumn === 'brand_id' &&
+      err?.migrationStep === '01_base_schema_sql' &&
+      err?.failedTable === 'products'
+  );
+
   const setupUiHtml = fs.readFileSync(path.join(process.cwd(), 'electron', 'smartSetup', 'setupUi.html'), 'utf8');
   assert.ok(setupUiHtml.includes("stepBdi.dir = 'ltr'"), 'setupUi.html must isolate migration step IDs in LTR <bdi>');
   assert.ok(setupUiHtml.includes('state.failedTable') && setupUiHtml.includes('state.failedColumn'), 'setupUi.html must render table & column diagnostics');
