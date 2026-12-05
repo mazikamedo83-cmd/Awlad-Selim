@@ -167,6 +167,7 @@ CREATE TABLE IF NOT EXISTS products (
 );
 
 -- ضمان وجود جميع أعمدة الترقية في جدول الأصناف قبل إنشاء الفهارس أو القيود على قواعد البيانات القائمة
+ALTER TABLE products ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS category_id VARCHAR(64);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS group_id VARCHAR(64);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS group_name TEXT NOT NULL DEFAULT '';
@@ -1750,23 +1751,36 @@ ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ 
 UPDATE products SET brand_id = NULL WHERE brand_id = '';
 
 DO $$
+DECLARE
+  has_orphan_brand BOOLEAN := FALSE;
 BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'products'
+      AND column_name = 'brand_id'
+  ) THEN
+    EXECUTE 'ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64)';
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1
     FROM information_schema.table_constraints
     WHERE constraint_schema = current_schema()
       AND table_name = 'products'
       AND constraint_name = 'fk_products_brand_id'
-  ) AND NOT EXISTS (
-    SELECT 1
-    FROM products p
-    LEFT JOIN marketing_brands b ON b.id = p.brand_id
-    WHERE p.brand_id IS NOT NULL
-      AND b.id IS NULL
   ) THEN
-    ALTER TABLE products
-      ADD CONSTRAINT fk_products_brand_id
-      FOREIGN KEY (brand_id) REFERENCES marketing_brands(id) ON DELETE SET NULL;
+    EXECUTE 'SELECT EXISTS (
+      SELECT 1
+      FROM products p
+      LEFT JOIN marketing_brands b ON b.id = p.brand_id
+      WHERE p.brand_id IS NOT NULL
+        AND b.id IS NULL
+    )' INTO has_orphan_brand;
+    IF NOT COALESCE(has_orphan_brand, FALSE) THEN
+      EXECUTE 'ALTER TABLE products ADD CONSTRAINT fk_products_brand_id FOREIGN KEY (brand_id) REFERENCES marketing_brands(id) ON DELETE SET NULL';
+    END IF;
   END IF;
 END
 $$;
