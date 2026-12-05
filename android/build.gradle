@@ -1,17 +1,37 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 
 buildscript {
-    
+    ext {
+        kotlin_version = '2.2.20'
+    }
     repositories {
         google()
         mavenCentral()
+        maven {
+            url = "https://plugins.gradle.org/m2/"
+        }
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:8.13.0'
         classpath 'com.google.gms:google-services:4.4.4'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
 
         // NOTE: Do not place your application dependencies here; they belong
         // in the individual module build.gradle files
+    }
+    configurations.classpath {
+        resolutionStrategy.eachDependency { details ->
+            if (details.requested.group == 'org.jetbrains.kotlin' && (
+                details.requested.name == 'kotlin-stdlib' ||
+                details.requested.name == 'kotlin-stdlib-jdk7' ||
+                details.requested.name == 'kotlin-stdlib-jdk8' ||
+                details.requested.name == 'kotlin-stdlib-common' ||
+                details.requested.name == 'kotlin-reflect'
+            )) {
+                details.useVersion '2.2.20'
+                details.because 'Align buildscript Kotlin stdlib with Kotlin Gradle Plugin 2.2.20'
+            }
+        }
     }
 }
 
@@ -21,6 +41,23 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        maven {
+            url = "https://plugins.gradle.org/m2/"
+        }
+    }
+    configurations.configureEach {
+        resolutionStrategy.eachDependency { details ->
+            if (details.requested.group == 'org.jetbrains.kotlin' && (
+                details.requested.name == 'kotlin-stdlib' ||
+                details.requested.name == 'kotlin-stdlib-jdk7' ||
+                details.requested.name == 'kotlin-stdlib-jdk8' ||
+                details.requested.name == 'kotlin-stdlib-common' ||
+                details.requested.name == 'kotlin-reflect'
+            )) {
+                details.useVersion rootProject.ext.kotlin_version
+                details.because 'Unify Kotlin standard library version across AGP 8.13, google-services, and Capacitor 8 plugins'
+            }
+        }
     }
 }
 
