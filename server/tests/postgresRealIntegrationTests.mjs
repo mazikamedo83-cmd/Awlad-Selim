@@ -809,11 +809,11 @@ try {
     assert.equal((await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, { token: adminToken, body: { status: 'out_for_delivery', deliveryRepId: repId } })).status, 200);
     assert.equal((await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, { token: adminToken, body: { status: 'delivered' } })).status, 200);
 
-    const invStage = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+    const invStage = await req(baseUrl, 'POST', `/api/orders/${ordId}/convert-to-invoice`, {
       token: adminToken,
-      body: { status: 'invoiced', warehouseId: mainWhId, paidAtInvoice: 0, paymentType: 'credit' },
+      body: { warehouseId: mainWhId, paidAtInvoice: 0, paymentType: 'credit' },
     });
-    assert.equal(invStage.status, 200);
+    assert.equal(invStage.status, 201);
     assert.equal(invStage.json.order.status, 'invoiced');
 
     const collectStage = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {

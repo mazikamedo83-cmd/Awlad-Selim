@@ -382,6 +382,56 @@ export async function restorePostgreSqlBackup({
       }
     }
 
+    // Detect nullable foreign-key columns whose referenced parent appears at >= child index
+    // (cyclic or self-referential FKs such as employees.user_id <-> users.employee_id)
+    // so Pass 1 inserts rows cleanly with NULL and Pass 2 restores exact non-null links.
+    const tableOrderIndex = new Map(tableOrder.map((t, idx) => [t, idx]));
+    const deferredFkColsByTable = new Map();
+    try {
+      const fkColsRes = await client.query(
+        `SELECT
+           tc.table_name AS child_table,
+           kcu.column_name AS child_column,
+           ccu.table_name AS parent_table,
+           col.is_nullable AS is_nullable
+         FROM information_schema.table_constraints AS tc
+         JOIN information_schema.key_column_usage AS kcu
+           ON tc.constraint_name = kcu.constraint_name
+          AND tc.table_schema = kcu.table_schema
+         JOIN information_schema.constraint_column_usage AS ccu
+           ON ccu.constraint_name = tc.constraint_name
+          AND ccu.table_schema = tc.table_schema
+         JOIN information_schema.columns AS col
+           ON col.table_schema = tc.table_schema
+          AND col.table_name = tc.table_name
+          AND col.column_name = kcu.column_name
+         WHERE tc.constraint_type = 'FOREIGN KEY'
+           AND tc.table_schema = $1`,
+        [targetSchema]
+      );
+      for (const r of fkColsRes.rows || []) {
+        const child = String(r.child_table || '');
+        const col = String(r.child_column || '');
+        const parent = String(r.parent_table || '');
+        const isNullable = String(r.is_nullable || '').toUpperCase() === 'YES';
+        const childIdx = tableOrderIndex.get(child);
+        const parentIdx = tableOrderIndex.get(parent);
+        if (
+          isNullable &&
+          childIdx !== undefined &&
+          parentIdx !== undefined &&
+          parentIdx >= childIdx
+        ) {
+          if (!deferredFkColsByTable.has(child)) deferredFkColsByTable.set(child, new Set());
+          deferredFkColsByTable.get(child).add(col);
+        }
+      }
+    } catch {
+      // Lightweight engines (e.g., pg-mem) may omit constraint_column_usage
+    }
+
+    const deferredUpdates = [];
+
     for (const tbl of tableOrder) {
       if (!existingSet.has(tbl)) continue;
       const rows = Array.isArray(payload.tables?.[tbl]) ? payload.tables[tbl] : [];
@@ -390,17 +440,30 @@ export async function restorePostgreSqlBackup({
       const colMetaList = Array.isArray(payload.tableColumns?.[tbl]) ? payload.tableColumns[tbl] : [];
       const colTypeMap = new Map(colMetaList.map((c) => [c.name, c]));
       const rawPkCols = Array.isArray(payload.tablePrimaryKeys?.[tbl]) ? payload.tablePrimaryKeys[tbl] : [];
+      const deferredCols = deferredFkColsByTable.get(tbl) || new Set();
       restoredTables += 1;
 
       for (const row of rows) {
         const cols = Object.keys(row);
         if (cols.length === 0) continue;
         const pkCols = rawPkCols.length > 0 ? rawPkCols : (cols.includes('id') ? ['id'] : []);
+        const canDefer = deferredCols.size > 0 && pkCols.length > 0 && pkCols.every((pk) => cols.includes(pk));
         const colSql = cols.map(quoteIdent).join(', ');
         const params = [];
         const placeholders = cols.map((colName, idx) => {
           const meta = colTypeMap.get(colName);
           let rawVal = deserializeCellValue(row[colName]);
+          if (canDefer && deferredCols.has(colName) && rawVal !== null && rawVal !== undefined) {
+            deferredUpdates.push({
+              table: tbl,
+              colName,
+              value: rawVal,
+              pkCols,
+              pkVals: pkCols.map((pk) => deserializeCellValue(row[pk])),
+              meta,
+            });
+            rawVal = null;
+          }
           if (
             rawVal !== null &&
             typeof rawVal === 'object' &&
@@ -431,6 +494,15 @@ export async function restorePostgreSqlBackup({
         await client.query(sql, params);
         restoredRows += 1;
       }
+    }
+
+    // Pass 2: Restore deferred cyclic/self-referential FK column values now that all rows exist
+    for (const item of deferredUpdates) {
+      const whereSql = item.pkCols.map((pk, idx) => `${quoteIdent(pk)} = $${idx + 2}`).join(' AND ');
+      await client.query(
+        `UPDATE ${quoteIdent(targetSchema)}.${quoteIdent(item.table)} SET ${quoteIdent(item.colName)} = $1 WHERE ${whereSql}`,
+        [item.value, ...item.pkVals]
+      );
     }
 
     const sequenceValues = payload.sequenceValues || {};
