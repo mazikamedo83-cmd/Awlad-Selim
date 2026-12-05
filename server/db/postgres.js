@@ -505,15 +505,6 @@ function splitTopLevelSqlStatements(sqlText) {
   return splitTopLevelSqlStatementsWithSpans(sqlText).map((item) => item.sql);
 }
 
-function findStatementAtPosition(sqlText, posValue) {
-  const pos = Number(posValue);
-  if (!Number.isFinite(pos) || pos <= 0) return '';
-  const spans = splitTopLevelSqlStatementsWithSpans(sqlText);
-  const offset = pos - 1;
-  const matched = spans.find((s) => offset >= s.start && offset <= s.end);
-  return matched ? matched.sql : '';
-}
-
 function extractPgErrorDiagnostics(err, stmt = '', fallbackStep = '') {
   const msg = String(err?.message || '');
   const rawStmt = String(stmt || '');
@@ -772,40 +763,34 @@ export async function initializeSchema(customPool = null, options = {}) {
     };
 
     const execSchemaSqlFragment = async (sqlFragment, stepName = '01_base_schema_sql') => {
-      try {
-        await currentPool.query(sqlFragment);
-      } catch (err) {
-        const msg = String(err?.message || '');
-        const isPlpgsqlMissing = !err?.code && /plpgsql|Unkonwn language|Unknown language/i.test(msg);
-        const isPgMemCoverage = !err?.code && /pg-mem/i.test(msg);
-        if (isPlpgsqlMissing || isPgMemCoverage || isIdempotentDdlError(err, sqlFragment)) {
-          const stmts = splitTopLevelSqlStatements(sqlFragment);
-          for (const stmt of stmts) {
-            const trimmedNoComments = stmt.replace(/^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/g, '');
-            if (/^DO\s+\$\$/i.test(trimmedNoComments)) {
-              try {
-                await currentPool.query(stmt);
-              } catch (doErr) {
-                const doMsg = String(doErr?.message || '');
-                if (!doErr?.code && /plpgsql|Unkonwn language|Unknown language/i.test(doMsg)) {
-                  continue;
-                }
-                throw attachPgErrorDiagnostics(doErr, stmt, stepName);
-              }
+      const stmts = splitTopLevelSqlStatements(sqlFragment);
+      for (const stmt of stmts) {
+        const trimmedNoComments = stmt.replace(/^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/g, '').trim();
+        if (!trimmedNoComments) {
+          continue;
+        }
+        if (/^DO\s+\$\$/i.test(trimmedNoComments)) {
+          try {
+            await currentPool.query(stmt);
+          } catch (doErr) {
+            const doMsg = String(doErr?.message || '');
+            if (!doErr?.code && /plpgsql|Unkonwn language|Unknown language/i.test(doMsg)) {
               continue;
             }
-            try {
-              await currentPool.query(stmt);
-            } catch (stmtErr) {
-              if (!isIdempotentDdlError(stmtErr, stmt)) {
-                throw attachPgErrorDiagnostics(stmtErr, stmt, stepName);
-              }
+            if (isIdempotentDdlError(doErr, stmt)) {
+              continue;
             }
+            throw attachPgErrorDiagnostics(doErr, stmt, stepName);
           }
-          return;
+          continue;
         }
-        const stmtAtPos = findStatementAtPosition(sqlFragment, err?.position);
-        throw attachPgErrorDiagnostics(err, stmtAtPos || sqlFragment, stepName);
+        try {
+          await currentPool.query(stmt);
+        } catch (stmtErr) {
+          if (!isIdempotentDdlError(stmtErr, stmt)) {
+            throw attachPgErrorDiagnostics(stmtErr, stmt, stepName);
+          }
+        }
       }
     };
 
@@ -813,13 +798,26 @@ export async function initializeSchema(customPool = null, options = {}) {
       const initialTableSet = await listSchemaTables(currentPool, activeSchema);
       const missingBaseTables = BASE_SCHEMA_TABLES.filter((t) => !initialTableSet.has(t));
       const baseMarker = appliedMap.get('01_base_schema_sql');
+      let hasBrandColumns = false;
+      if (missingBaseTables.length === 0 && initialTableSet.has('products') && initialTableSet.has('marketing_brands')) {
+        try {
+          const brandColRes = await currentPool.query(
+            `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'products' AND column_name = 'brand_id' LIMIT 1`,
+            [activeSchema]
+          );
+          hasBrandColumns = (brandColRes.rows || []).length > 0;
+        } catch {
+          hasBrandColumns = false;
+        }
+      }
       const alreadyAppliedCleanly =
         missingBaseTables.length === 0 &&
+        hasBrandColumns &&
         baseMarker &&
         baseMarker.status === 'applied' &&
         baseMarker.checksum === schemaChecksum;
       if (!alreadyAppliedCleanly) {
-        await execSchemaSqlFragment(sql);
+        await execSchemaSqlFragment(sql, '01_base_schema_sql');
         return missingBaseTables.length > 0
           ? `repaired_missing_tables:${missingBaseTables.join(',')}`
           : 'applied_full_schema_sql';
@@ -851,7 +849,12 @@ export async function initializeSchema(customPool = null, options = {}) {
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT ''",
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login TIMESTAMPTZ",
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS shortcuts JSONB NOT NULL DEFAULT '[]'::jsonb",
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+      "ALTER TABLE employees ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+      "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+      "ALTER TABLE products ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS user_id VARCHAR(64)",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS secondary_phone VARCHAR(32)",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS address TEXT",
@@ -1578,6 +1581,8 @@ export async function initializeSchema(customPool = null, options = {}) {
 
     await runTrackedMigrationStep('09_v14_to_v23_relational_upgrades', 'v23', async () => {
       await withTransaction(async (txClient) => {
+      await txClient.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
+      await txClient.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
       const usersEmpRows = await txClient.query(
         `SELECT id, full_name, username, phone, employee_id, created_at FROM users ORDER BY created_at ASC, id ASC`
       );
@@ -2346,6 +2351,9 @@ export async function initializeSchema(customPool = null, options = {}) {
         if (!hasCol('products', 'reorder_level')) {
           await txClient.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 2) NOT NULL DEFAULT 0.00`);
         }
+        if (!hasCol('customers', 'customer_group')) {
+          await txClient.query(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_group TEXT DEFAULT ''`);
+        }
         if (!hasCol('marketing_offers', 'target_brand_ids')) {
           await txClient.query(`ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_brand_ids JSONB NOT NULL DEFAULT '[]'::jsonb`);
         }
@@ -2367,6 +2375,22 @@ export async function initializeSchema(customPool = null, options = {}) {
               updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
           `);
+        } else {
+          if (!hasCol('marketing_brands', 'slug')) {
+            await txClient.query(`ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS slug TEXT DEFAULT ''`);
+          }
+          if (!hasCol('marketing_brands', 'description')) {
+            await txClient.query(`ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS description TEXT DEFAULT ''`);
+          }
+          if (!hasCol('marketing_brands', 'logo_url')) {
+            await txClient.query(`ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS logo_url TEXT DEFAULT ''`);
+          }
+          if (!hasCol('marketing_brands', 'sort_order')) {
+            await txClient.query(`ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0`);
+          }
+          if (!hasCol('marketing_brands', 'is_active')) {
+            await txClient.query(`ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE`);
+          }
         }
         if (!existingTableSet.has('marketing_section_brands')) {
           await txClient.query(`
@@ -2381,6 +2405,12 @@ export async function initializeSchema(customPool = null, options = {}) {
             )
           `);
         } else {
+          if (!hasCol('marketing_section_brands', 'collection_id')) {
+            await txClient.query(`ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS collection_id VARCHAR(64)`);
+          }
+          if (!hasCol('marketing_section_brands', 'brand_id')) {
+            await txClient.query(`ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64)`);
+          }
           if (!hasCol('marketing_section_brands', 'sort_order')) {
             await txClient.query(`ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0`);
           }
@@ -2419,6 +2449,25 @@ export async function initializeSchema(customPool = null, options = {}) {
               updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
           `);
+        } else {
+          if (!hasCol('stock_availability_requests', 'request_number')) {
+            await txClient.query(`ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS request_number VARCHAR(64)`);
+          }
+          if (!hasCol('stock_availability_requests', 'customer_id')) {
+            await txClient.query(`ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS customer_id VARCHAR(64)`);
+          }
+          if (!hasCol('stock_availability_requests', 'product_id')) {
+            await txClient.query(`ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS product_id VARCHAR(64)`);
+          }
+          if (!hasCol('stock_availability_requests', 'requested_qty')) {
+            await txClient.query(`ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS requested_qty NUMERIC(12, 3) NOT NULL DEFAULT 1.000`);
+          }
+          if (!hasCol('stock_availability_requests', 'status')) {
+            await txClient.query(`ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'new'`);
+          }
+          if (!hasCol('stock_availability_requests', 'created_at')) {
+            await txClient.query(`ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
+          }
         }
         if (!existingTableSet.has('admin_notifications')) {
           await txClient.query(`
@@ -2438,14 +2487,35 @@ export async function initializeSchema(customPool = null, options = {}) {
               updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
           `);
-        } else if (!hasCol('admin_notifications', 'dedup_key')) {
-          await txClient.query(`ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS dedup_key VARCHAR(160)`);
+        } else {
+          if (!hasCol('admin_notifications', 'type')) {
+            await txClient.query(`ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS type VARCHAR(48) NOT NULL DEFAULT 'product_back_in_stock'`);
+          }
+          if (!hasCol('admin_notifications', 'title')) {
+            await txClient.query(`ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS title TEXT DEFAULT ''`);
+          }
+          if (!hasCol('admin_notifications', 'entity_id')) {
+            await txClient.query(`ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS entity_id VARCHAR(64) DEFAULT ''`);
+          }
+          if (!hasCol('admin_notifications', 'dedup_key')) {
+            await txClient.query(`ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS dedup_key VARCHAR(160)`);
+          }
+          if (!hasCol('admin_notifications', 'is_read')) {
+            await txClient.query(`ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS is_read BOOLEAN NOT NULL DEFAULT FALSE`);
+          }
+          if (!hasCol('admin_notifications', 'created_at')) {
+            await txClient.query(`ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
+          }
         }
 
-        // Safely clean empty string brand_id and add fk_products_brand_id when no orphan brand_id exists
-        await txClient.query(
-          `UPDATE products SET brand_id = NULL WHERE brand_id = ''`
-        );
+        // Safely clean empty/whitespace string brand_id and add fk_products_brand_id when no orphan brand_id exists
+        await txClient.query(`UPDATE products SET brand_id = NULL WHERE brand_id = ''`);
+        const brandValRows = await txClient.query(`SELECT id, brand_id FROM products WHERE brand_id IS NOT NULL`);
+        for (const r of brandValRows.rows || []) {
+          if (String(r.brand_id || '').trim() === '') {
+            await txClient.query(`UPDATE products SET brand_id = NULL WHERE id = $1`, [r.id]);
+          }
+        }
         const fkRes = await txClient.query(
           `SELECT constraint_name
            FROM information_schema.table_constraints

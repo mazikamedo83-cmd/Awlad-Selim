@@ -896,6 +896,212 @@ try {
     }
   });
 
+  await test('11. Real PostgreSQL legacy v1 minimal schema upgrade via runDatabaseMigrations (pre-backup, 3x idempotent, restore + re-migrate)', async () => {
+    const { Pool } = (await import('pg')).default;
+    const { createRequire } = await import('node:module');
+    const requireCjs = createRequire(import.meta.url);
+    const { runDatabaseMigrations } = requireCjs('../../electron/smartSetup/postgresProvisioner.cjs');
+    const { resolveProgramDataPaths } = requireCjs('../../electron/smartSetup/dpapiVault.cjs');
+
+    const baseCfgUrl = new URL(process.env.DATABASE_URL || process.env.PG_CONNECTION_STRING);
+    const legacyDbName = `awlad_legacy_v1_${Date.now()}`;
+    const restoreDbName = `awlad_legacy_restore_${Date.now()}`;
+    const legacyPdRoot = path.join(tempDataDir, `legacy_v1_pd_${Date.now()}`);
+    const adminPg = new Pool({ connectionString: baseCfgUrl.toString() });
+
+    let legacyPool = null;
+    let restorePool = null;
+    try {
+      await adminPg.query(`CREATE DATABASE "${legacyDbName}"`);
+      const legUrl = new URL(baseCfgUrl.toString());
+      legUrl.pathname = `/${legacyDbName}`;
+      legacyPool = new Pool({ connectionString: legUrl.toString() });
+
+      // Minimal v1 schema lacking brand_id, brand, reorder_level, customer_group, normalized_phone, and all v12-v24 marketing tables
+      await legacyPool.query(`
+        CREATE TABLE users (id VARCHAR(64) PRIMARY KEY, username VARCHAR(64) UNIQUE NOT NULL, password_hash TEXT NOT NULL, role VARCHAR(32) NOT NULL, full_name TEXT NOT NULL);
+        CREATE TABLE warehouses (id VARCHAR(64) PRIMARY KEY, code VARCHAR(32) UNIQUE NOT NULL, name TEXT NOT NULL);
+        CREATE TABLE cashboxes (id VARCHAR(64) PRIMARY KEY, name TEXT NOT NULL, opening_balance NUMERIC(14,2) DEFAULT 0, current_balance NUMERIC(14,2) DEFAULT 0);
+        CREATE TABLE customers (id VARCHAR(64) PRIMARY KEY, code VARCHAR(64) UNIQUE NOT NULL, name TEXT NOT NULL, current_balance NUMERIC(14,2) DEFAULT 0);
+        CREATE TABLE suppliers (id VARCHAR(64) PRIMARY KEY, code VARCHAR(64) UNIQUE NOT NULL, name TEXT NOT NULL, current_balance NUMERIC(14,2) DEFAULT 0);
+        CREATE TABLE products (
+          id VARCHAR(64) PRIMARY KEY,
+          code VARCHAR(64) UNIQUE NOT NULL,
+          name TEXT NOT NULL,
+          category TEXT NOT NULL,
+          base_unit VARCHAR(32) NOT NULL,
+          selling_price NUMERIC(12,2) NOT NULL DEFAULT 0,
+          stock_per_warehouse JSONB NOT NULL DEFAULT '{}'::jsonb
+        );
+        CREATE TABLE invoices (
+          id VARCHAR(64) PRIMARY KEY,
+          invoice_number VARCHAR(64) UNIQUE NOT NULL,
+          type VARCHAR(16) NOT NULL,
+          date DATE NOT NULL,
+          warehouse_id VARCHAR(64) NOT NULL,
+          warehouse_name TEXT NOT NULL,
+          customer_id VARCHAR(64),
+          payment_type VARCHAR(16) NOT NULL DEFAULT 'cash',
+          cashbox_id VARCHAR(64),
+          subtotal NUMERIC(14,2) NOT NULL DEFAULT 0,
+          grand_total NUMERIC(14,2) NOT NULL DEFAULT 0,
+          created_by VARCHAR(64) NOT NULL
+        );
+      `);
+      await legacyPool.query(`INSERT INTO users (id, username, password_hash, role, full_name) VALUES ('U-LEGACY-1', 'legacy_admin', 'hash', 'admin', 'مدير قديم')`);
+      await legacyPool.query(`INSERT INTO warehouses (id, code, name) VALUES ('W-LEGACY-1', 'WL1', 'مخزن التراث')`);
+      await legacyPool.query(`INSERT INTO cashboxes (id, name, opening_balance, current_balance) VALUES ('CB-LEGACY-1', 'خزينة التراث', 12000, 15250.75)`);
+      await legacyPool.query(`INSERT INTO customers (id, code, name, current_balance) VALUES ('C-LEGACY-1', 'CL1', 'عميل التراث', 6420.50)`);
+      await legacyPool.query(`INSERT INTO suppliers (id, code, name, current_balance) VALUES ('S-LEGACY-1', 'SL1', 'مورد التراث', 3100.25)`);
+      await legacyPool.query(`INSERT INTO products (id, code, name, category, base_unit, selling_price, stock_per_warehouse) VALUES ('P-LEGACY-1', 'PL1', 'صنف قديم 1', 'عام', 'قطعة', 145.00, '{"W-LEGACY-1": 88}'::jsonb)`);
+      await legacyPool.query(`INSERT INTO invoices (id, invoice_number, type, date, warehouse_id, warehouse_name, customer_id, payment_type, cashbox_id, subtotal, grand_total, created_by) VALUES ('INV-LEGACY-1', 'S-OLD-1', 'sales', '2025-11-10', 'W-LEGACY-1', 'مخزن التراث', 'C-LEGACY-1', 'cash', 'CB-LEGACY-1', 2900, 2900, 'U-LEGACY-1')`);
+
+      const paths = resolveProgramDataPaths({ programDataRoot: legacyPdRoot });
+      const mig1 = await runDatabaseMigrations({ paths, appRoot: process.cwd(), pool: legacyPool });
+      assert.equal(mig1.ok, true, mig1.error || 'Legacy v1 runDatabaseMigrations failed');
+      const resolvedBackupsDir = path.join(paths.containerDir, 'backups');
+      const preBackupFiles = fs.existsSync(resolvedBackupsDir)
+        ? fs.readdirSync(resolvedBackupsDir).filter((f) => f.includes('awlad-pg-backup-'))
+        : [];
+      assert.ok(preBackupFiles.length >= 1, 'Pre-migration backup file must exist in resolvedBackupsDir before upgrading legacy v1 DB');
+
+      // Verify fk_products_brand_id enforces integrity after upgrade, then re-run 3x idempotently
+      await assert.rejects(
+        () => legacyPool.query(`UPDATE products SET brand_id = '   ' WHERE id = 'P-LEGACY-1'`),
+        /fk_products_brand_id|23503/
+      );
+      const mig2 = await initializeSchema(legacyPool, { preMigrationBackup: false });
+      const mig3 = await initializeSchema(legacyPool, { preMigrationBackup: false });
+      const mig4 = await initializeSchema(legacyPool, { preMigrationBackup: false });
+      assert.equal(mig2.success, true, mig2.error);
+      assert.equal(mig3.success, true, mig3.error);
+      assert.equal(mig4.success, true, mig4.error);
+
+      const nonApplied = await legacyPool.query(`SELECT migration_name, status FROM schema_migrations WHERE status <> 'applied'`);
+      assert.equal(nonApplied.rows.length, 0, 'Every migration in schema_migrations must be applied');
+
+      const legProd = await legacyPool.query(`SELECT brand_id, stock_per_warehouse FROM products WHERE id = 'P-LEGACY-1'`);
+      assert.equal(legProd.rows[0].brand_id, null, 'Upgraded legacy product brand_id must default cleanly to NULL');
+      assert.equal(Number(legProd.rows[0].stock_per_warehouse['W-LEGACY-1']), 88);
+      assert.equal(Number((await legacyPool.query(`SELECT current_balance FROM customers WHERE id = 'C-LEGACY-1'`)).rows[0].current_balance), 6420.5);
+      assert.equal(Number((await legacyPool.query(`SELECT current_balance FROM suppliers WHERE id = 'S-LEGACY-1'`)).rows[0].current_balance), 3100.25);
+      assert.equal(Number((await legacyPool.query(`SELECT grand_total FROM invoices WHERE id = 'INV-LEGACY-1'`)).rows[0].grand_total), 2900);
+
+      // Backup upgraded DB -> restore into clean target DB -> re-run initializeSchema
+      const backupSnap = await autoBackupBeforeMigration({
+        pool: legacyPool,
+        backupsDir: path.join(legacyPdRoot, 'backups'),
+        reason: 'post_legacy_upgrade',
+        requireBackupsDir: true,
+      });
+      assert.equal(backupSnap.ok, true);
+
+      await adminPg.query(`CREATE DATABASE "${restoreDbName}"`);
+      const restUrl = new URL(baseCfgUrl.toString());
+      restUrl.pathname = `/${restoreDbName}`;
+      restorePool = new Pool({ connectionString: restUrl.toString() });
+
+      const initTarget = await initializeSchema(restorePool, { preMigrationBackup: false });
+      assert.equal(initTarget.success, true, initTarget.error);
+      const restoreRes = await restorePostgreSqlBackup({
+        pool: restorePool,
+        backupPath: backupSnap.snapshotPath,
+        mode: 'clean_restore',
+      });
+      assert.equal(restoreRes.ok, true);
+      const postRestoreReMig = await initializeSchema(restorePool, { preMigrationBackup: false });
+      assert.equal(postRestoreReMig.success, true, postRestoreReMig.error);
+      assert.equal(Number((await restorePool.query(`SELECT current_balance FROM customers WHERE id = 'C-LEGACY-1'`)).rows[0].current_balance), 6420.5);
+    } finally {
+      if (legacyPool) await legacyPool.end().catch(() => {});
+      if (restorePool) await restorePool.end().catch(() => {});
+      await adminPg.query(`DROP DATABASE IF EXISTS "${legacyDbName}" WITH (FORCE)`).catch(() => {});
+      await adminPg.query(`DROP DATABASE IF EXISTS "${restoreDbName}" WITH (FORCE)`).catch(() => {});
+      await adminPg.end().catch(() => {});
+    }
+  });
+
+  await test('12. Fresh empty DB via least-privilege role + live Brand/Collection/Product API CRUD on real PostgreSQL', async () => {
+    const { Pool } = (await import('pg')).default;
+    const { createRequire } = await import('node:module');
+    const requireCjs = createRequire(import.meta.url);
+    const { runDatabaseMigrations } = requireCjs('../../electron/smartSetup/postgresProvisioner.cjs');
+    const { resolveProgramDataPaths } = requireCjs('../../electron/smartSetup/dpapiVault.cjs');
+
+    const baseCfgUrl = new URL(process.env.DATABASE_URL || process.env.PG_CONNECTION_STRING);
+    const freshDbName = `awlad_fresh_${Date.now()}`;
+    const roleName = `awlad_lp_role_${Date.now()}`;
+    const freshPdRoot = path.join(tempDataDir, `fresh_pd_${Date.now()}`);
+    const adminPg = new Pool({ connectionString: baseCfgUrl.toString() });
+
+    let freshPool = null;
+    try {
+      await adminPg.query(`CREATE ROLE "${roleName}" WITH LOGIN PASSWORD 'LpRolePass!2026' NOSUPERUSER NOCREATEDB NOCREATEROLE`);
+      await adminPg.query(`CREATE DATABASE "${freshDbName}" OWNER "${roleName}"`);
+
+      const freshUrl = new URL(baseCfgUrl.toString());
+      freshUrl.pathname = `/${freshDbName}`;
+      freshUrl.username = roleName;
+      freshUrl.password = 'LpRolePass!2026';
+      freshPool = new Pool({ connectionString: freshUrl.toString() });
+
+      const freshMig = await runDatabaseMigrations({
+        paths: resolveProgramDataPaths({ programDataRoot: freshPdRoot }),
+        appRoot: process.cwd(),
+        pool: freshPool,
+      });
+      assert.equal(freshMig.ok, true, freshMig.error || 'Fresh least-privilege DB migration failed');
+
+      // Live API CRUD on running server using real PG DB
+      const brandCreate = await req(baseUrl, 'POST', '/api/marketing/brands', {
+        token: adminToken,
+        body: { name: 'جهينة', description: 'شركة ألبان وعصائر', isActive: true, sortOrder: 1 },
+      });
+      assert.equal(brandCreate.status, 201, JSON.stringify(brandCreate.json));
+      const brandId = brandCreate.json.brand.id;
+
+      const colCreate = await req(baseUrl, 'POST', '/api/marketing/collections', {
+        token: adminToken,
+        body: { name: 'الألبان والعصائر', isActive: true, sortOrder: 1 },
+      });
+      assert.equal(colCreate.status, 201, JSON.stringify(colCreate.json));
+      const colId = colCreate.json.collection.id;
+
+      const brandProdCreate = await req(baseUrl, 'POST', '/api/products', {
+        token: adminToken,
+        body: {
+          name: 'حليب جهينة كامل الدسم 1 لتر',
+          code: 'JUH-MILK-1L',
+          category: 'ألبان',
+          baseUnit: 'عبوة',
+          purchasePrice: 38,
+          sellingPrice: 46,
+          brandId,
+          brand: 'جهينة',
+          stockPerWarehouse: { [mainWhId]: 65 },
+        },
+      });
+      assert.equal(brandProdCreate.status, 201, JSON.stringify(brandProdCreate.json));
+      const brandProdId = brandProdCreate.json.product.id;
+
+      const pgJoinRes = await getPool().query(
+        `SELECT p.brand_id, p.brand, b.name AS joined_brand_name
+         FROM products p
+         JOIN marketing_brands b ON b.id = p.brand_id
+         WHERE p.id = $1`,
+        [brandProdId]
+      );
+      assert.equal(pgJoinRes.rows[0]?.brand_id, brandId);
+      assert.equal(pgJoinRes.rows[0]?.joined_brand_name, 'جهينة');
+      assert.ok(colId);
+    } finally {
+      if (freshPool) await freshPool.end().catch(() => {});
+      await adminPg.query(`DROP DATABASE IF EXISTS "${freshDbName}" WITH (FORCE)`).catch(() => {});
+      await adminPg.query(`DROP ROLE IF EXISTS "${roleName}"`).catch(() => {});
+      await adminPg.end().catch(() => {});
+    }
+  });
+
   console.log(`\n[SUCCESS] Real PostgreSQL integration suite passed (${passed} checks).\n`);
 } finally {
   if (server) {

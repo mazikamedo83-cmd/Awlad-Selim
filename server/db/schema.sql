@@ -236,6 +236,7 @@ CREATE TABLE IF NOT EXISTS customers (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_group TEXT DEFAULT '';
 
 -- 8. الموردون (Suppliers)
 CREATE TABLE IF NOT EXISTS suppliers (
@@ -746,6 +747,10 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS user_id VARCHAR(64);
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS phone VARCHAR(32);
 ALTER TABLE representatives ADD COLUMN IF NOT EXISTS user_id VARCHAR(64);
 ALTER TABLE representatives ADD COLUMN IF NOT EXISTS phone VARCHAR(32);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_id VARCHAR(64);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS supplier_id VARCHAR(64);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS cashbox_id VARCHAR(64);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS status VARCHAR(24) NOT NULL DEFAULT 'confirmed';
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_customer_order_id VARCHAR(64);
 
@@ -1069,10 +1074,14 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS representative_id VARCHAR(64);
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
+ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS party_id VARCHAR(64);
+ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS warehouse_id VARCHAR(64);
 ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
+ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS cashbox_id VARCHAR(64);
 ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
 ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
 ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
+ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS invoice_id VARCHAR(64);
 ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
 ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
 
@@ -1734,16 +1743,26 @@ CREATE TABLE IF NOT EXISTS admin_notifications (
 ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_brand_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_customer_groups JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS slug TEXT DEFAULT '';
+ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS description TEXT DEFAULT '';
+ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS logo_url TEXT DEFAULT '';
 ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
 ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS collection_id VARCHAR(64);
 ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64);
 ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
 ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS request_number VARCHAR(64);
 ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS product_id VARCHAR(64);
 ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS customer_id VARCHAR(64);
+ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS requested_qty NUMERIC(12, 3) NOT NULL DEFAULT 1.000;
 ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'new';
 ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS type VARCHAR(48) NOT NULL DEFAULT 'product_back_in_stock';
+ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS title TEXT DEFAULT '';
+ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS entity_id VARCHAR(64) DEFAULT '';
 ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS dedup_key VARCHAR(160);
 ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS is_read BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
@@ -1764,6 +1783,8 @@ BEGIN
     EXECUTE 'ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64)';
   END IF;
 
+  EXECUTE 'UPDATE products SET brand_id = NULL WHERE brand_id IS NOT NULL AND BTRIM(brand_id) = ''''';
+
   IF NOT EXISTS (
     SELECT 1
     FROM information_schema.table_constraints
@@ -1776,6 +1797,7 @@ BEGIN
       FROM products p
       LEFT JOIN marketing_brands b ON b.id = p.brand_id
       WHERE p.brand_id IS NOT NULL
+        AND BTRIM(p.brand_id) <> ''''
         AND b.id IS NULL
     )' INTO has_orphan_brand;
     IF NOT COALESCE(has_orphan_brand, FALSE) THEN
