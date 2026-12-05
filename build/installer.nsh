@@ -1,27 +1,32 @@
-; AWLAD SELIM v3.0.0 - NSIS Installer Custom Hooks
-; Preserves PostgreSQL databases, %ProgramData%\AWLAD SELIM, and %APPDATA%\AWLAD SELIM across upgrades & uninstalls.
+; AWLAD SELIM v3.0.0 - Non-Destructive Enterprise Windows NSIS Installer Hooks
 
 !macro preInit
-  ; Safely stop any running background server task or desktop instance prior to binary upgrade
-  nsExec::ExecToLog 'schtasks.exe /End /TN "AWLAD_SELIM_Central_Server"'
-  nsExec::ExecToLog 'taskkill.exe /F /IM "AWLAD SELIM.exe" /T'
+  SetShellVarContext all
+  SetRegView 64
+  ; Stop previous app window gracefully before upgrading binaries without touching ProgramData/AppData/PostgreSQL
+  nsExec::ExecToLog 'taskkill /IM "AWLAD SELIM.exe" /F'
+  Pop $0
 !macroend
 
 !macro customInstall
-  ; Allow inbound LAN access on TCP 3000 (Private/Domain) while keeping PostgreSQL 5432 restricted to localhost
-  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
-  nsExec::ExecToLog 'netsh.exe advfirewall firewall add rule name="AWLAD SELIM Central Server (TCP 3000)" dir=in action=allow protocol=TCP localport=3000 profile=private,domain enable=yes'
+  ; Allow Windows Firewall inbound LAN access on TCP 3000 for central server sync
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="AWLAD SELIM Central Server (TCP 3000)" dir=in action=allow protocol=TCP localport=3000 profile=private,domain'
+  Pop $0
 
-  ; Launch Smart Setup Wizard in installer mode unless running silent (/S)
-  ${ifNot} ${Silent}
-    ExecWait '"$INSTDIR\AWLAD SELIM.exe" --smart-setup --installer'
-  ${endIf}
+  ; Launch Smart Setup wizard (automated PostgreSQL + DPAPI + AWLAD_SELIM_Central_Server service setup)
+  IfSilent 0 +4
+    ExecWait '"$INSTDIR\AWLAD SELIM.exe" --smart-setup --installer --silent' $0
+    Goto doneSmartSetup
+  Exec '"$INSTDIR\AWLAD SELIM.exe" --smart-setup --installer'
+  doneSmartSetup:
 !macroend
 
 !macro customUnInstall
-  ; Stop and unregister background scheduled task cleanly without touching PostgreSQL or user accounting data
-  nsExec::ExecToLog 'schtasks.exe /End /TN "AWLAD_SELIM_Central_Server"'
-  nsExec::ExecToLog 'schtasks.exe /Delete /TN "AWLAD_SELIM_Central_Server" /F'
-  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
-  ; Data protection: %APPDATA%\AWLAD SELIM, %ProgramData%\AWLAD SELIM, and PostgreSQL data are intentionally preserved.
+  ; Stop central background service/task cleanly on uninstall while strictly preserving all database & user data
+  nsExec::ExecToLog 'schtasks /End /TN "AWLAD_SELIM_Central_Server"'
+  Pop $0
+  nsExec::ExecToLog 'taskkill /IM "AWLAD SELIM.exe" /F'
+  Pop $0
 !macroend

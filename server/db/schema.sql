@@ -1640,6 +1640,13 @@ CREATE TABLE IF NOT EXISTS marketing_banners (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE marketing_collections ADD COLUMN IF NOT EXISTS parent_id VARCHAR(64);
+ALTER TABLE marketing_collections ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
+ALTER TABLE marketing_collections ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS is_published BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
+
 CREATE INDEX IF NOT EXISTS idx_mkt_collections_parent ON marketing_collections(parent_id, sort_order ASC);
 CREATE INDEX IF NOT EXISTS idx_mkt_col_prods_col ON marketing_collection_products(collection_id, sort_order ASC);
 CREATE INDEX IF NOT EXISTS idx_mkt_col_prods_prod ON marketing_collection_products(product_id);
@@ -1734,8 +1741,10 @@ ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN 
 ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS product_id VARCHAR(64);
 ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS customer_id VARCHAR(64);
 ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'new';
+ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS dedup_key VARCHAR(160);
 ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS is_read BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 UPDATE products SET brand_id = NULL WHERE brand_id = '';
 
