@@ -67,6 +67,7 @@ export interface AuthSessionStateActions {
   setIsDatabaseUnavailable: (unavailable: boolean) => void;
   setDatabaseUnavailableMessage: (msg: string | null) => void;
   setNeedsAdminSetup: (needed: boolean) => void;
+  setRequiresBootstrapSecret?: (required: boolean) => void;
   setIsOfflineSession: (offline: boolean) => void;
   setPermissionsMayBeStale: (stale: boolean) => void;
   setLastVerifiedAt: (iso: string | null) => void;
@@ -269,6 +270,7 @@ export async function executeAuthSessionCheck(params: {
       const statusRes = await deps.apiRequest<{
         ok: boolean;
         needsAdminSetup: boolean;
+        requiresBootstrapSecret?: boolean;
         installationId?: string;
       }>('/api/auth/status', {
         skipAuth: true,
@@ -277,6 +279,7 @@ export async function executeAuthSessionCheck(params: {
       serverInstallationId = String(statusRes.installationId || '').trim();
       const setupNeeded = Boolean(statusRes.needsAdminSetup);
       actions.setNeedsAdminSetup(setupNeeded);
+      actions.setRequiresBootstrapSecret?.(Boolean(statusRes.requiresBootstrapSecret));
 
       if (setupNeeded) {
         deps.saveStoredTokens(null);
@@ -514,6 +517,7 @@ interface AuthContextType {
   setPairingBanner: (banner: PairingBannerMessage | null) => void;
   clearPairingBanner: () => void;
   needsAdminSetup: boolean;
+  requiresBootstrapSecret: boolean;
   isAuthenticated: boolean;
   isLoading: boolean;
   isOfflineSession: boolean;
@@ -550,7 +554,14 @@ interface AuthContextType {
     vehicleNumber?: string;
     geoCoordinates?: string;
   }) => Promise<{ success: boolean; error?: string }>;
-  bootstrapAdmin: (payload: { fullName: string; username: string; password: string; phone?: string; companyName?: string }) => Promise<{ success: boolean; error?: string }>;
+  bootstrapAdmin: (payload: {
+    fullName: string;
+    username: string;
+    password: string;
+    phone?: string;
+    companyName?: string;
+    bootstrapSecret?: string;
+  }) => Promise<{ success: boolean; error?: string; code?: string }>;
   logout: () => Promise<{ serverRevoked: boolean; warning?: string }>;
   handleServerAuthRevoked: (reason?: string) => Promise<void>;
   updatePassword: (newPassword: string, currentPassword?: string) => Promise<{ success: boolean; error?: string }>;
@@ -575,6 +586,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [databaseUnavailableMessage, setDatabaseUnavailableMessage] = useState<string | null>(null);
   const [pairingBanner, setPairingBanner] = useState<PairingBannerMessage | null>(null);
   const [needsAdminSetup, setNeedsAdminSetup] = useState<boolean>(false);
+  const [requiresBootstrapSecret, setRequiresBootstrapSecret] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isOfflineSession, setIsOfflineSession] = useState(false);
   const [lastVerifiedAt, setLastVerifiedAt] = useState<string | null>(null);
@@ -617,6 +629,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setIsDatabaseUnavailable,
           setDatabaseUnavailableMessage,
           setNeedsAdminSetup,
+          setRequiresBootstrapSecret,
           setIsOfflineSession,
           setPermissionsMayBeStale,
           setLastVerifiedAt,
@@ -1150,13 +1163,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     password: string;
     phone?: string;
     companyName?: string;
-  }): Promise<{ success: boolean; error?: string }> => {
+    bootstrapSecret?: string;
+  }): Promise<{ success: boolean; error?: string; code?: string }> => {
     try {
       if (typeof window !== 'undefined' && typeof window.awladDesktop?.bootstrapAdmin === 'function') {
         const ipcRes = await window.awladDesktop.bootstrapAdmin(payload);
         if (!ipcRes?.ok) {
+          if (ipcRes?.code === 'ALREADY_BOOTSTRAPPED') {
+            setNeedsAdminSetup(false);
+          }
           return {
             success: false,
+            code: ipcRes?.code,
             error: ipcRes?.error ? tr(ipcRes.error) : tr('تعذر إنشاء حساب المدير', 'Failed to create administrator account'),
           };
         }
@@ -1168,13 +1186,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       }
       setNeedsAdminSetup(false);
+      setRequiresBootstrapSecret(false);
       const loginRes = await login(payload.username, payload.password);
       if (!loginRes.success) {
         return { success: false, error: loginRes.error };
       }
       return { success: true };
     } catch (err: any) {
-      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إنشاء حساب المدير', 'Failed to create administrator account') };
+      if (isDatabaseUnavailableError(err)) {
+        setIsDatabaseUnavailable(true);
+        setDatabaseUnavailableMessage(err?.message ? tr(err.message) : tr(DEFAULT_DB_UNAVAILABLE_MESSAGE));
+      }
+      if (err?.code === 'ALREADY_BOOTSTRAPPED') {
+        setNeedsAdminSetup(false);
+      }
+      return {
+        success: false,
+        code: err?.code,
+        error: err?.message ? tr(err.message) : tr('تعذر إنشاء حساب المدير', 'Failed to create administrator account'),
+      };
     }
   };
 
@@ -1340,6 +1370,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPairingBanner,
         clearPairingBanner: () => setPairingBanner(null),
         needsAdminSetup,
+        requiresBootstrapSecret,
         isAuthenticated: Boolean(currentUser),
         isLoading,
         isOfflineSession,

@@ -74,15 +74,32 @@ router.post(
   '/bootstrap-admin',
   checkBootstrapRateLimit,
   asyncHandler(async (req, res) => {
-    const user = await bootstrapAdmin(req.body || {}, {
-      ipAddress: getClientIp(req),
-      socketRemoteAddress: req.socket?.remoteAddress || '',
-      hasForwardedFor: Boolean(req.get('x-forwarded-for') || req.get('forwarded')),
-      deviceInfo: req.get('user-agent') || '',
-      bootstrapSecret: req.get('x-bootstrap-secret') || req.body?.bootstrapSecret || '',
-      internalBootstrapToken: req.get('x-electron-bootstrap-token') || '',
-    });
-    res.status(201).json({ ok: true, user });
+    try {
+      const user = await bootstrapAdmin(req.body || {}, {
+        source: 'http',
+        ipAddress: getClientIp(req),
+        socketRemoteAddress: req.socket?.remoteAddress || '',
+        hasForwardedFor: Boolean(req.get('x-forwarded-for') || req.get('forwarded')),
+        deviceInfo: req.get('user-agent') || '',
+        origin: req.get('origin') || '',
+        host: req.get('host') || '',
+        bootstrapSecret: req.get('x-bootstrap-secret') || req.body?.bootstrapSecret || '',
+        internalBootstrapToken: req.get('x-electron-bootstrap-token') || '',
+      });
+      res.status(201).json({ ok: true, user });
+    } catch (err) {
+      console.error('[AuthRoute /api/auth/bootstrap-admin Error]:', {
+        endpoint: '/api/auth/bootstrap-admin',
+        method: req.method,
+        status: err?.status || 500,
+        code: err?.code || 'INTERNAL_ERROR',
+        pgConstraint: err?.constraint || null,
+        pgTable: err?.table || null,
+        remoteIp: req.socket?.remoteAddress || getClientIp(req),
+        origin: req.get('origin') || null,
+      });
+      throw err;
+    }
   })
 );
 

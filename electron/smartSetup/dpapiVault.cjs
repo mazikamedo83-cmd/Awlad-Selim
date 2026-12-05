@@ -27,6 +27,7 @@ function resolveProgramDataPaths(options = {}) {
     cacheDir,
     runtimeEnvPath: path.join(configDir, 'runtime.env'),
     networkStatusPath: path.join(configDir, 'network-status.json'),
+    desktopBootstrapTokenPath: path.join(configDir, 'desktop-bootstrap.token'),
     credentialsVaultPath: path.join(secretsDir, 'db.credentials.dpapi'),
     installManifestPath: path.join(containerDir, 'install-manifest.json'),
   };
@@ -317,11 +318,13 @@ function saveProtectedDatabaseConfig({
     allowMobileLanHttp,
   });
   atomicWriteBuffer(paths.runtimeEnvPath, Buffer.from(envText, 'utf8'), 0o644);
+  writeDesktopBootstrapTokenFile({ paths, token: cleanInternalToken });
 
   return {
     ok: true,
     credentialsVaultPath: paths.credentialsVaultPath,
     runtimeEnvPath: paths.runtimeEnvPath,
+    desktopBootstrapTokenPath: paths.desktopBootstrapTokenPath,
     config: unified,
   };
 }
@@ -421,6 +424,46 @@ function applyProtectedRuntimeToEnv({
   return env;
 }
 
+function writeDesktopBootstrapTokenFile({ paths = resolveProgramDataPaths(), token = '' } = {}) {
+  const clean = String(token || '').trim();
+  if (!paths?.desktopBootstrapTokenPath || clean.length < 32) return false;
+  try {
+    fs.mkdirSync(path.dirname(paths.desktopBootstrapTokenPath), { recursive: true });
+    atomicWriteBuffer(paths.desktopBootstrapTokenPath, Buffer.from(clean + '\n', 'utf8'), 0o644);
+    if (process.platform === 'win32') {
+      spawnSync(
+        'icacls.exe',
+        [paths.desktopBootstrapTokenPath, '/grant', '*S-1-5-32-545:(R)', '/grant', '*S-1-5-18:(F)', '/grant', '*S-1-5-32-544:(F)'],
+        { encoding: 'utf8', windowsHide: true }
+      );
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readDesktopBootstrapTokenFile({ paths = resolveProgramDataPaths() } = {}) {
+  try {
+    if (!paths?.desktopBootstrapTokenPath || !fs.existsSync(paths.desktopBootstrapTokenPath)) return '';
+    const val = fs.readFileSync(paths.desktopBootstrapTokenPath, 'utf8').trim();
+    return val.length >= 32 ? val : '';
+  } catch {
+    return '';
+  }
+}
+
+function clearDesktopBootstrapTokenFile({ paths = resolveProgramDataPaths() } = {}) {
+  try {
+    if (paths?.desktopBootstrapTokenPath && fs.existsSync(paths.desktopBootstrapTokenPath)) {
+      fs.unlinkSync(paths.desktopBootstrapTokenPath);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 module.exports = {
   DEFAULT_PG_HOST,
   DEFAULT_PG_PORT,
@@ -439,4 +482,7 @@ module.exports = {
   readNonSecretRuntimeEnv,
   isVaultReadable,
   applyProtectedRuntimeToEnv,
+  writeDesktopBootstrapTokenFile,
+  readDesktopBootstrapTokenFile,
+  clearDesktopBootstrapTokenFile,
 };
