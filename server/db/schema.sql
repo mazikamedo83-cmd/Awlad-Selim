@@ -1066,6 +1066,7 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFA
 ALTER TABLE representatives ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT '';
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS representative_id VARCHAR(64);
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
 ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);
 ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64);

@@ -970,8 +970,8 @@ async function provisionDatabaseAndRole({
         const preservedPort = normalizePgPort(existing.pgPort ?? pgPort, pgPort);
         const preservedDb = normalizePgIdentifier(existing.pgDatabase, pgDatabase);
         const preservedUser = normalizePgIdentifier(existing.pgUser, pgUser);
-        logger?.registerSecret(existing.pgPassword);
-        logger?.registerSecret(existing.jwtSecret);
+        logger?.registerSecret?.(existing.pgPassword);
+        logger?.registerSecret?.(existing.jwtSecret);
         const testExisting = await testPgCredentialsConnection({
           host: preservedHost,
           port: preservedPort,
@@ -1021,9 +1021,10 @@ async function provisionDatabaseAndRole({
 
   const appPassword = generateStrongSecret(24, true);
   const jwtSecret = generateStrongSecret(48, true);
-  logger?.registerSecret(appPassword);
-  logger?.registerSecret(jwtSecret);
+  logger?.registerSecret?.(appPassword);
+  logger?.registerSecret?.(jwtSecret);
 
+  let dbAlreadyExisted = false;
   try {
     // Case-insensitive lookup prevents duplicates across Awlad_Selim vs awlad_selim
     const roleCheck = await adminPool.query(
@@ -1058,6 +1059,7 @@ async function provisionDatabaseAndRole({
       );
       logger?.success(`تم إنشاء قاعدة بيانات (${pgDatabase}) بترميز UTF-8 بنجاح.`);
     } else {
+      dbAlreadyExisted = true;
       await adminPool.query(`ALTER DATABASE ${safeDb} OWNER TO ${safeUser}`);
       logger?.info(`قاعدة بيانات (${pgDatabase}) موجودة بالفعل — تم الحفاظ عليها دون حذف أو تكرار.`);
     }
@@ -1087,6 +1089,28 @@ async function provisionDatabaseAndRole({
       await dbAdminPool.query(`ALTER SCHEMA public OWNER TO ${safeUser}`);
       await dbAdminPool.query(`GRANT USAGE, CREATE ON SCHEMA public TO ${safeUser}`);
       await dbAdminPool.query(`GRANT ALL PRIVILEGES ON SCHEMA public TO ${safeUser}`);
+      // On PostgreSQL 16, ALTER TABLE / ALTER SEQUENCE during upgrades requires table/sequence ownership
+      // (GRANT ALL is insufficient when existing tables were previously created by postgres).
+      const ownedTblRes = await dbAdminPool.query(
+        `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tableowner <> $1`,
+        [pgUser]
+      );
+      for (const row of ownedTblRes.rows || []) {
+        const tblName = String(row.tablename || '');
+        if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(tblName)) {
+          await dbAdminPool.query(`ALTER TABLE "public".${quotePgIdent(tblName)} OWNER TO ${safeUser}`);
+        }
+      }
+      const ownedSeqRes = await dbAdminPool.query(
+        `SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' AND sequenceowner <> $1`,
+        [pgUser]
+      );
+      for (const row of ownedSeqRes.rows || []) {
+        const seqName = String(row.sequencename || '');
+        if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(seqName)) {
+          await dbAdminPool.query(`ALTER SEQUENCE "public".${quotePgIdent(seqName)} OWNER TO ${safeUser}`);
+        }
+      }
       await dbAdminPool.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${safeUser}`);
       await dbAdminPool.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ${safeUser}`);
       await dbAdminPool.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${safeUser}`);
@@ -1135,7 +1159,7 @@ async function provisionDatabaseAndRole({
 
   return {
     ok: true,
-    preservedExisting: false,
+    preservedExisting: dbAlreadyExisted,
     pgHost,
     pgPort,
     pgDatabase,
@@ -1157,6 +1181,26 @@ async function runDatabaseMigrations({
   const ownsPool = !pool;
   if (ownsPool) {
     const envCopy = { ...process.env };
+    if (paths?.credentialsVaultPath && fs.existsSync(paths.credentialsVaultPath)) {
+      // Ensure sealed DPAPI/runtime.env settings for this installation take precedence over
+      // any unrelated PG* environment variables already present in the OS or parent process.
+      for (const k of [
+        'DATABASE_URL',
+        'PG_CONNECTION_STRING',
+        'PGHOST',
+        'PGPORT',
+        'PGDATABASE',
+        'PGUSER',
+        'PGPASSWORD',
+        'DB_HOST',
+        'DB_PORT',
+        'DB_NAME',
+        'DB_USER',
+        'DB_PASSWORD',
+      ]) {
+        delete envCopy[k];
+      }
+    }
     applyProtectedRuntimeToEnv({
       paths,
       env: envCopy,

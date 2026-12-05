@@ -1388,6 +1388,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         "ALTER TABLE representatives ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
         "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS identity_id VARCHAR(64)",
         "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS user_id VARCHAR(64)",
+        "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS phone VARCHAR(32)",
         "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''",
         "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
         "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
@@ -1946,6 +1947,9 @@ export async function initializeSchema(customPool = null, options = {}) {
       }
 
       // Backfill normalized_name on existing product_categories
+      if (!hasColumn('product_categories', 'created_at')) {
+        await txClient.query('ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()');
+      }
       const existingCatsRes = await txClient.query('SELECT id, name, group_id, normalized_name FROM product_categories ORDER BY created_at ASC');
       const seenGroupNormKeys = new Set();
       for (const c of existingCatsRes.rows || []) {
