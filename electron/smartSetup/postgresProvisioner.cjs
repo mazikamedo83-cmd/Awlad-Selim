@@ -892,13 +892,93 @@ async function testPgCredentialsConnection({ host = '127.0.0.1', port = 5432, us
         current_user AS usr,
         current_schema() AS schema_name,
         has_schema_privilege(current_user, current_schema(), 'CREATE') AS can_create,
-        (SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()) AS enc
+        (SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()) AS enc,
+        EXISTS (
+          SELECT 1 FROM pg_tables
+          WHERE schemaname = current_schema()
+            AND tableowner <> current_user
+        ) AS has_foreign_owned_tables,
+        EXISTS (
+          SELECT 1 FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = current_schema()
+            AND c.relkind = 'S'
+            AND pg_get_userbyid(c.relowner) <> current_user
+        ) AS has_foreign_owned_sequences
     `);
     return { ok: true, meta: res.rows[0] };
   } catch (err) {
     return { ok: false, error: err.message, code: err.code };
   } finally {
     await pool.end().catch(() => {});
+  }
+}
+
+async function transferSchemaOwnershipAndPrivileges({
+  host = '127.0.0.1',
+  port = 5432,
+  database,
+  targetUser,
+  adminPasswords = [],
+  logger,
+}) {
+  const safeUser = quotePgIdent(targetUser);
+  const { Pool } = require('pg');
+  const candidates = adminPasswords.filter((x, i, a) => typeof x === 'string' && a.indexOf(x) === i);
+  if (!candidates.includes('')) candidates.push('');
+  let dbAdminPool = null;
+  for (const pw of candidates) {
+    const p = new Pool({ host, port: Number(port), user: 'postgres', password: pw, database, max: 2 });
+    try {
+      await p.query('SELECT 1');
+      dbAdminPool = p;
+      break;
+    } catch {
+      await p.end().catch(() => {});
+    }
+  }
+  if (!dbAdminPool) {
+    return false;
+  }
+  try {
+    await dbAdminPool.query(`ALTER SCHEMA public OWNER TO ${safeUser}`);
+    await dbAdminPool.query(`GRANT USAGE, CREATE ON SCHEMA public TO ${safeUser}`);
+    await dbAdminPool.query(`GRANT ALL PRIVILEGES ON SCHEMA public TO ${safeUser}`);
+    const ownedTblRes = await dbAdminPool.query(
+      `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tableowner <> $1`,
+      [targetUser]
+    );
+    for (const row of ownedTblRes.rows || []) {
+      const tblName = String(row.tablename || '');
+      if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(tblName)) {
+        await dbAdminPool.query(`ALTER TABLE "public".${quotePgIdent(tblName)} OWNER TO ${safeUser}`);
+      }
+    }
+    const ownedSeqRes = await dbAdminPool.query(
+      `SELECT c.relname AS sequencename
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public'
+         AND c.relkind = 'S'
+         AND pg_get_userbyid(c.relowner) <> $1`,
+      [targetUser]
+    );
+    for (const row of ownedSeqRes.rows || []) {
+      const seqName = String(row.sequencename || '');
+      if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(seqName)) {
+        await dbAdminPool.query(`ALTER SEQUENCE "public".${quotePgIdent(seqName)} OWNER TO ${safeUser}`);
+      }
+    }
+    await dbAdminPool.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${safeUser}`);
+    await dbAdminPool.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ${safeUser}`);
+    await dbAdminPool.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${safeUser}`);
+    await dbAdminPool.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO ${safeUser}`);
+    return true;
+  } catch (err) {
+    logger?.warn(`ملاحظة صلاحيات schema: ${err.message}`);
+    return false;
+  } finally {
+    await dbAdminPool.end().catch(() => {});
   }
 }
 
@@ -972,7 +1052,7 @@ async function provisionDatabaseAndRole({
         const preservedUser = normalizePgIdentifier(existing.pgUser, pgUser);
         logger?.registerSecret?.(existing.pgPassword);
         logger?.registerSecret?.(existing.jwtSecret);
-        const testExisting = await testPgCredentialsConnection({
+        let testExisting = await testPgCredentialsConnection({
           host: preservedHost,
           port: preservedPort,
           user: preservedUser,
@@ -980,6 +1060,40 @@ async function provisionDatabaseAndRole({
           database: preservedDb,
         });
         if (testExisting.ok) {
+          const needsPrivilegeOrOwnerRepair =
+            testExisting.meta?.can_create === false ||
+            Boolean(testExisting.meta?.has_foreign_owned_tables) ||
+            Boolean(testExisting.meta?.has_foreign_owned_sequences);
+          if (needsPrivilegeOrOwnerRepair) {
+            const repaired = await transferSchemaOwnershipAndPrivileges({
+              host: preservedHost,
+              port: preservedPort,
+              database: preservedDb,
+              targetUser: preservedUser,
+              adminPasswords: [freshSuperPassword, suppliedAdminPassword],
+              logger,
+            });
+            if (repaired) {
+              testExisting = await testPgCredentialsConnection({
+                host: preservedHost,
+                port: preservedPort,
+                user: preservedUser,
+                password: existing.pgPassword,
+                database: preservedDb,
+              });
+            }
+            if (
+              testExisting.meta?.can_create === false ||
+              Boolean(testExisting.meta?.has_foreign_owned_tables) ||
+              Boolean(testExisting.meta?.has_foreign_owned_sequences)
+            ) {
+              const adminErr = new Error(
+                `بعض جداول أو صلاحيات قاعدة البيانات (${preservedDb}) مملوكة لمستخدم آخر غير (${preservedUser}). يرجى إدخال كلمة مرور postgres لنقل الملكية وإكمال الترقية بأمان.`
+              );
+              adminErr.code = 'PG_ADMIN_PASSWORD_REQUIRED';
+              throw adminErr;
+            }
+          }
           // Ensure non-secret runtime.env is up to date (keeping existing host/port/user/db)
           saveProtectedDatabaseConfig({
             paths,
@@ -1008,6 +1122,9 @@ async function provisionDatabaseAndRole({
         }
       }
     } catch (err) {
+      if (err?.code === 'PG_ADMIN_PASSWORD_REQUIRED') {
+        throw err;
+      }
       logger?.warn(`تعذر إعادة استخدام الخزنة الحالية (${err.message}) — سيتم التحقق من إنشاء/تحديث صلاحيات الاتصال.`);
     }
   }

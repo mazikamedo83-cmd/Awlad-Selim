@@ -1745,15 +1745,19 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_brand_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_customer_groups JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS normalized_name TEXT DEFAULT '';
 ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS slug TEXT DEFAULT '';
 ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS description TEXT DEFAULT '';
 ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS logo_url TEXT DEFAULT '';
 ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
 ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS collection_id VARCHAR(64);
 ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64);
 ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
 ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS request_number VARCHAR(64);
 ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS product_id VARCHAR(64);
 ALTER TABLE stock_availability_requests ADD COLUMN IF NOT EXISTS customer_id VARCHAR(64);
@@ -1767,11 +1771,10 @@ ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS dedup_key VARCHAR(160);
 ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS is_read BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE admin_notifications ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
-UPDATE products SET brand_id = NULL WHERE brand_id = '';
-
 DO $$
 DECLARE
   has_orphan_brand BOOLEAN := FALSE;
+  has_blank_brand BOOLEAN := FALSE;
 BEGIN
   IF NOT EXISTS (
     SELECT 1
@@ -1783,7 +1786,10 @@ BEGIN
     EXECUTE 'ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64)';
   END IF;
 
-  EXECUTE 'UPDATE products SET brand_id = NULL WHERE brand_id IS NOT NULL AND BTRIM(brand_id) = ''''';
+  EXECUTE 'SELECT EXISTS (SELECT 1 FROM products WHERE brand_id IS NOT NULL AND BTRIM(brand_id) = '''')' INTO has_blank_brand;
+  IF COALESCE(has_blank_brand, FALSE) THEN
+    EXECUTE 'UPDATE products SET brand_id = NULL WHERE brand_id IS NOT NULL AND BTRIM(brand_id) = ''''';
+  END IF;
 
   IF NOT EXISTS (
     SELECT 1

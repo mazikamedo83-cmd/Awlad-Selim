@@ -769,7 +769,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         if (!trimmedNoComments) {
           continue;
         }
-        if (/^DO\s+\$\$/i.test(trimmedNoComments)) {
+        if (/^DO\s+\$[a-zA-Z0-9_]*\$/i.test(trimmedNoComments)) {
           try {
             await currentPool.query(stmt);
           } catch (doErr) {
@@ -797,21 +797,37 @@ export async function initializeSchema(customPool = null, options = {}) {
     await runTrackedMigrationStep('01_base_schema_sql', schemaChecksum, async () => {
       const initialTableSet = await listSchemaTables(currentPool, activeSchema);
       const missingBaseTables = BASE_SCHEMA_TABLES.filter((t) => !initialTableSet.has(t));
+      const missingCoreTables = CORE_REQUIRED_TABLES.filter((t) => !initialTableSet.has(t));
       const baseMarker = appliedMap.get('01_base_schema_sql');
       let hasBrandColumns = false;
-      if (missingBaseTables.length === 0 && initialTableSet.has('products') && initialTableSet.has('marketing_brands')) {
+      if (
+        missingCoreTables.length === 0 &&
+        initialTableSet.has('products') &&
+        initialTableSet.has('marketing_brands') &&
+        initialTableSet.has('marketing_section_brands')
+      ) {
         try {
           const brandColRes = await currentPool.query(
-            `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'products' AND column_name = 'brand_id' LIMIT 1`,
+            `SELECT table_name, column_name
+             FROM information_schema.columns
+             WHERE table_schema = $1
+               AND ((table_name = 'products' AND column_name = 'brand_id')
+                 OR (table_name = 'marketing_section_brands' AND column_name = 'brand_id')
+                 OR (table_name = 'marketing_brands' AND column_name = 'normalized_name'))`,
             [activeSchema]
           );
-          hasBrandColumns = (brandColRes.rows || []).length > 0;
+          const foundKeys = new Set((brandColRes.rows || []).map((r) => `${r.table_name}.${r.column_name}`));
+          hasBrandColumns =
+            foundKeys.has('products.brand_id') &&
+            foundKeys.has('marketing_section_brands.brand_id') &&
+            foundKeys.has('marketing_brands.normalized_name');
         } catch {
           hasBrandColumns = false;
         }
       }
       const alreadyAppliedCleanly =
         missingBaseTables.length === 0 &&
+        missingCoreTables.length === 0 &&
         hasBrandColumns &&
         baseMarker &&
         baseMarker.status === 'applied' &&
@@ -992,22 +1008,26 @@ export async function initializeSchema(customPool = null, options = {}) {
 
     await runTrackedMigrationStep('03_v4_to_v7_legacy_upgrades', 'v7', async () => {
       const existingSet = await listSchemaTables(currentPool, activeSchema);
+      const sliceBetween = (startMarker, endMarker) => {
+        const startIdx = sql.indexOf(startMarker);
+        if (startIdx === -1) return '';
+        const endIdx = endMarker ? sql.indexOf(endMarker, startIdx + startMarker.length) : -1;
+        return endIdx !== -1 ? sql.slice(startIdx, endIdx) : sql.slice(startIdx);
+      };
 
       const hasV4Tables = ['owner_accounts', 'owner_transactions'].every((t) => existingSet.has(t));
       if (!hasV4Tables) {
-        const v4Marker = '-- 34. الحسابات الشخصية';
-        const idx = sql.indexOf(v4Marker);
-        if (idx !== -1) {
-          await execSchemaSqlFragment(sql.slice(idx), '03_v4_to_v7_legacy_upgrades');
+        const frag4 = sliceBetween('-- 34. الحسابات الشخصية', '-- 40. روابط الربط الذكي');
+        if (frag4) {
+          await execSchemaSqlFragment(frag4, '03_v4_to_v7_legacy_upgrades');
         }
       }
 
       const hasV5PairingTables = ['pairing_tokens', 'paired_devices'].every((t) => existingSet.has(t));
       if (!hasV5PairingTables) {
-        const v5Marker = '-- 40. روابط الربط الذكي';
-        const idx5 = sql.indexOf(v5Marker);
-        if (idx5 !== -1) {
-          await execSchemaSqlFragment(sql.slice(idx5), '03_v4_to_v7_legacy_upgrades');
+        const frag5 = sliceBetween('-- 40. روابط الربط الذكي', '-- 41. الدفعات المقدمة لطلبات العملاء');
+        if (frag5) {
+          await execSchemaSqlFragment(frag5, '03_v4_to_v7_legacy_upgrades');
         }
       }
 
@@ -1019,19 +1039,17 @@ export async function initializeSchema(customPool = null, options = {}) {
         'user_sync_states',
       ].every((t) => existingSet.has(t));
       if (!hasV6SyncTables) {
-        const v6Marker = '-- 41. الدفعات المقدمة لطلبات العملاء';
-        const idx6 = sql.indexOf(v6Marker);
-        if (idx6 !== -1) {
-          await execSchemaSqlFragment(sql.slice(idx6), '03_v4_to_v7_legacy_upgrades');
+        const frag6 = sliceBetween('-- 41. الدفعات المقدمة لطلبات العملاء', '-- 44. سجل عمليات عهدة المندوب');
+        if (frag6) {
+          await execSchemaSqlFragment(frag6, '03_v4_to_v7_legacy_upgrades');
         }
       }
 
       const hasV7CustodyTable = existingSet.has('rep_custody_operations');
       if (!hasV7CustodyTable) {
-        const v7Marker = '-- 44. سجل عمليات عهدة المندوب';
-        const idx7 = sql.indexOf(v7Marker);
-        if (idx7 !== -1) {
-          await execSchemaSqlFragment(sql.slice(idx7), '03_v4_to_v7_legacy_upgrades');
+        const frag7 = sliceBetween('-- 44. سجل عمليات عهدة المندوب', '-- 45. قفل التهيئة الذرية');
+        if (frag7) {
+          await execSchemaSqlFragment(frag7, '03_v4_to_v7_legacy_upgrades');
         }
       }
     });
@@ -1061,7 +1079,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         } catch (err) {
           if (!isIdempotentDdlError(err, stmt)) {
             console.error('[postgres] v8 DDL statement failed:', stmt, err);
-            throw err;
+            throw attachPgErrorDiagnostics(err, stmt, '04_v8_bootstrap_lock_and_phone_indexes');
           }
         }
       }
@@ -1173,7 +1191,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         } catch (err) {
           if (!isIdempotentDdlError(err, stmt)) {
             console.error('[postgres] v9 DDL statement failed:', stmt, err);
-            throw err;
+            throw attachPgErrorDiagnostics(err, stmt, '05_v9_purchase_returns_and_ownership_backfill');
           }
         }
       }
@@ -1323,7 +1341,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         } catch (err) {
           if (!isIdempotentDdlError(err, stmt)) {
             console.error('[postgres] v10 DDL statement failed:', stmt, err);
-            throw err;
+            throw attachPgErrorDiagnostics(err, stmt, '06_v10_sales_returns');
           }
         }
       }
@@ -1449,7 +1467,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         } catch (err) {
           if (!isIdempotentDdlError(err, stmt)) {
             console.error('[postgres] v11 DDL statement failed:', stmt, err);
-            throw err;
+            throw attachPgErrorDiagnostics(err, stmt, '07_v11_v12_unified_identity_and_geo');
           }
         }
       }
@@ -1479,7 +1497,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         } catch (err) {
           if (!isIdempotentDdlError(err, stmt)) {
             console.error('[postgres] v12 DDL statement failed:', stmt, err);
-            throw err;
+            throw attachPgErrorDiagnostics(err, stmt, '07_v11_v12_unified_identity_and_geo');
           }
         }
       }
@@ -1536,7 +1554,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         } catch (err) {
           if (!isIdempotentDdlError(err, stmt)) {
             console.error('[postgres] v13 DDL statement failed:', stmt, err);
-            throw err;
+            throw attachPgErrorDiagnostics(err, stmt, '08_v13_sync_dispatch_batches');
           }
         }
       }
@@ -2376,6 +2394,9 @@ export async function initializeSchema(customPool = null, options = {}) {
             )
           `);
         } else {
+          if (!hasCol('marketing_brands', 'normalized_name')) {
+            await txClient.query(`ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS normalized_name TEXT DEFAULT ''`);
+          }
           if (!hasCol('marketing_brands', 'slug')) {
             await txClient.query(`ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS slug TEXT DEFAULT ''`);
           }
@@ -2390,6 +2411,27 @@ export async function initializeSchema(customPool = null, options = {}) {
           }
           if (!hasCol('marketing_brands', 'is_active')) {
             await txClient.query(`ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE`);
+          }
+          if (!hasCol('marketing_brands', 'created_at')) {
+            await txClient.query(`ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
+          }
+          if (!hasCol('marketing_brands', 'updated_at')) {
+            await txClient.query(`ALTER TABLE marketing_brands ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
+          }
+          const brandNormRows = await txClient.query(
+            `SELECT id, name, normalized_name FROM marketing_brands`
+          );
+          for (const br of brandNormRows.rows || []) {
+            if (String(br.normalized_name || '').trim() !== '') continue;
+            const norm = String(br.name || br.id)
+              .trim()
+              .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+              .replace(/[أإآ]/g, 'ا')
+              .replace(/ة/g, 'ه')
+              .replace(/ى/g, 'ي')
+              .replace(/\s+/g, ' ')
+              .toLowerCase() || br.id;
+            await txClient.query(`UPDATE marketing_brands SET normalized_name = $1 WHERE id = $2`, [norm, br.id]);
           }
         }
         if (!existingTableSet.has('marketing_section_brands')) {
@@ -2416,6 +2458,9 @@ export async function initializeSchema(customPool = null, options = {}) {
           }
           if (!hasCol('marketing_section_brands', 'is_active')) {
             await txClient.query(`ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE`);
+          }
+          if (!hasCol('marketing_section_brands', 'created_at')) {
+            await txClient.query(`ALTER TABLE marketing_section_brands ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
           }
         }
         if (!existingTableSet.has('stock_availability_requests')) {
@@ -2509,12 +2554,12 @@ export async function initializeSchema(customPool = null, options = {}) {
         }
 
         // Safely clean empty/whitespace string brand_id and add fk_products_brand_id when no orphan brand_id exists
-        await txClient.query(`UPDATE products SET brand_id = NULL WHERE brand_id = ''`);
         const brandValRows = await txClient.query(`SELECT id, brand_id FROM products WHERE brand_id IS NOT NULL`);
-        for (const r of brandValRows.rows || []) {
-          if (String(r.brand_id || '').trim() === '') {
-            await txClient.query(`UPDATE products SET brand_id = NULL WHERE id = $1`, [r.id]);
-          }
+        const blankBrandIds = (brandValRows.rows || [])
+          .filter((r) => String(r.brand_id || '').trim() === '')
+          .map((r) => r.id);
+        for (const pid of blankBrandIds) {
+          await txClient.query(`UPDATE products SET brand_id = NULL WHERE id = $1`, [pid]);
         }
         const fkRes = await txClient.query(
           `SELECT constraint_name
