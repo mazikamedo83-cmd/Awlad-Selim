@@ -58,6 +58,7 @@ export const LoginView: React.FC = () => {
     registerAccount,
     bootstrapAdmin,
     needsAdminSetup,
+    requiresBootstrapSecret,
     refreshAuthContext,
     sessionExpiredMessage,
     clearSessionExpiredMessage,
@@ -88,6 +89,7 @@ export const LoginView: React.FC = () => {
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [bootstrapSecret, setBootstrapSecret] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
@@ -232,6 +234,14 @@ export const LoginView: React.FC = () => {
     }
 
     if (needsAdminSetup) {
+      if (fullName.trim().length < 2) {
+        setError(t('يرجى إدخال الاسم الكامل للمالك أو المدير (حرفان على الأقل)', 'Please enter owner/manager full name (at least 2 characters)'));
+        return;
+      }
+      if (username.trim().length < 3) {
+        setError(t('اسم المستخدم يجب أن لا يقل عن 3 أحرف', 'Username must be at least 3 characters'));
+        return;
+      }
       if (password.length < 6) {
         setError(t('كلمة المرور يجب أن لا تقل عن 6 أحرف أو أرقام', 'Password must be at least 6 characters'));
         return;
@@ -240,13 +250,18 @@ export const LoginView: React.FC = () => {
         setError(t('كلمتا المرور غير متطابقتين', 'Passwords do not match'));
         return;
       }
+      if (requiresBootstrapSecret && !bootstrapSecret.trim()) {
+        setError(t('يرجى إدخال مفتاح تهيئة الخادم المطلوب لإتمام الإعداد الأولي', 'Please enter the server bootstrap secret key'));
+        return;
+      }
       setIsLoading(true);
       const res = await bootstrapAdmin({
-        fullName,
-        username,
+        fullName: fullName.trim(),
+        username: username.trim(),
         password,
-        phone,
+        phone: phone.trim(),
         ...(companyName.trim() ? { companyName: companyName.trim() } : {}),
+        ...(bootstrapSecret.trim() ? { bootstrapSecret: bootstrapSecret.trim() } : {}),
       });
       setIsLoading(false);
       if (!res.success) {
@@ -678,6 +693,20 @@ export const LoginView: React.FC = () => {
                     className="w-full h-8 sm:h-9 rounded-md border border-slate-300 dark:border-[#2A436E] dark:bg-[#10203D] dark:text-[#F3F7FC] px-2.5 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-hidden transition-all text-start"
                   />
                 </div>
+                {requiresBootstrapSecret && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">
+                      {t('مفتاح تهيئة الخادم (مطلوب):', 'Server Bootstrap Key (Required):')}
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={bootstrapSecret}
+                      onChange={(e) => setBootstrapSecret(e.target.value)}
+                      className="w-full h-8 sm:h-9 rounded-md border border-slate-300 dark:border-[#2A436E] dark:bg-[#10203D] dark:text-[#F3F7FC] px-2.5 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-hidden transition-all text-start"
+                    />
+                  </div>
+                )}
               </>
             )}
 

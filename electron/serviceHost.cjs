@@ -1,7 +1,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { resolveProgramDataPaths, applyProtectedRuntimeToEnv } = require('./smartSetup/dpapiVault.cjs');
+const {
+  resolveProgramDataPaths,
+  applyProtectedRuntimeToEnv,
+  writeDesktopBootstrapTokenFile,
+  clearDesktopBootstrapTokenFile,
+} = require('./smartSetup/dpapiVault.cjs');
 const { waitForPostgresTcp } = require('./smartSetup/postgresProvisioner.cjs');
 const { writeNetworkStatusSnapshot } = require('./smartSetup/networkService.cjs');
 const { redactSecrets } = require('./smartSetup/logger.cjs');
@@ -63,6 +68,10 @@ async function startServiceHost() {
     process.exit(1);
   }
 
+  if (process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN && process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim().length >= 32) {
+    writeDesktopBootstrapTokenFile({ paths, token: process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim() });
+  }
+
   writeNetworkStatusSnapshot({ paths, port });
 
   const serverEntryUrl = pathToFileURL(path.join(appRoot, 'server', 'index.js')).href;
@@ -75,6 +84,16 @@ async function startServiceHost() {
     envFiles: [paths.runtimeEnvPath],
     allowPortFallback: false,
   });
+
+  try {
+    const authStatusRes = await fetch(`http://127.0.0.1:${serverInstance.port}/api/auth/status`);
+    const authStatusJson = await authStatusRes.json().catch(() => null);
+    if (authStatusJson?.ok && authStatusJson.needsAdminSetup === false) {
+      clearDesktopBootstrapTokenFile({ paths });
+    }
+  } catch {
+    // Non-fatal check
+  }
 
   writeServiceLog(
     'INFO',

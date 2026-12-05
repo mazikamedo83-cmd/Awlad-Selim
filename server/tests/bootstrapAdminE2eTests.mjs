@@ -1,0 +1,514 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import { newDb } from 'pg-mem';
+
+const require = createRequire(import.meta.url);
+
+process.env.NODE_ENV = 'test';
+const sandboxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awlad_boot_e2e_'));
+const dataDir = path.join(sandboxDir, 'data');
+fs.mkdirSync(dataDir, { recursive: true });
+process.env.AWLAD_DATA_DIR = dataDir;
+process.env.JWT_SECRET = 'bootstrap_e2e_jwt_secret_2026_verified_1234567890';
+
+const { createApiApp } = await import('../app.js');
+const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
+const { resetPgModeCache } = await import('../db/stores/mode.js');
+const { resetAllRateLimitsForTests } = await import('../middleware/auth.js');
+const { bootstrapAdmin, ensureInstallationId, getAuthStatus } = await import('../db/stores/authStore.js');
+const {
+  resolveProgramDataPaths,
+  saveProtectedDatabaseConfig,
+  readNonSecretRuntimeEnv,
+  readDesktopBootstrapTokenFile,
+  clearDesktopBootstrapTokenFile,
+} = require('../../electron/smartSetup/dpapiVault.cjs');
+
+let passed = 0;
+let failed = 0;
+
+async function test(name, fn) {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  [PASS] ${name}`);
+  } catch (err) {
+    failed += 1;
+    console.error(`  [FAIL] ${name}:`, err);
+  }
+}
+
+function createPgMemPool() {
+  const mem = newDb({ autoCreateForeignKeyIndices: true });
+  const pgAdapter = mem.adapters.createPg();
+  return new pgAdapter.Pool();
+}
+
+async function httpReq(baseUrl, method, urlPath, { body, headers = {} } = {}) {
+  const res = await fetch(`${baseUrl}${urlPath}`, {
+    method,
+    headers: {
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = null;
+  }
+  return { status: res.status, json, text, headers: res.headers };
+}
+
+function startSocketSimServer(apiApp) {
+  const srv = http.createServer((req, res) => {
+    const simIp = req.headers['x-test-sim-socket-ip'];
+    if (typeof simIp === 'string' && simIp.trim()) {
+      delete req.headers['x-test-sim-socket-ip'];
+      Object.defineProperty(req.socket, 'remoteAddress', {
+        value: simIp.trim(),
+        configurable: true,
+      });
+    }
+    apiApp(req, res);
+  });
+  return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve(srv)));
+}
+
+console.log('\n=== First-Run Super Admin Bootstrap E2E & Concurrency Verification Suite ===');
+
+try {
+  // -------------------------------------------------------------------------
+  // 1. Empty PostgreSQL DB (pg-mem): Windows Electron Service Attach + Token Handoff
+  // -------------------------------------------------------------------------
+  await test('1. Windows Production Service Attach (desktop-bootstrap.token) + First Super Admin + Immediate Login', async () => {
+    const pdRoot = path.join(sandboxDir, 'pd_win');
+    const paths = resolveProgramDataPaths({ programDataRoot: pdRoot });
+    const prevEnv = { ...process.env };
+
+    try {
+      saveProtectedDatabaseConfig({
+        paths,
+        pgPassword: 'WinPgSecretPassword#2026',
+        jwtSecret: 'WinJwtSecretKey#2026_1234567890',
+        internalBootstrapToken: 'win_service_internal_token_2026_32chars_minimum_abc',
+        dpapiProtect: (b) => b,
+        dpapiUnprotect: (b) => b,
+      });
+
+      // Simulate non-elevated asInvoker Electron UI reading config/desktop-bootstrap.token (NOT secrets vault)
+      const handoffToken = readDesktopBootstrapTokenFile({ paths });
+      assert.equal(handoffToken, 'win_service_internal_token_2026_32chars_minimum_abc');
+
+      const nonSecretEnv = {};
+      readNonSecretRuntimeEnv({ paths, env: nonSecretEnv });
+      assert.equal(nonSecretEnv.AWLAD_INTERNAL_BOOTSTRAP_TOKEN, undefined);
+
+      process.env.NODE_ENV = 'production';
+      process.env.AWLAD_ELECTRON = 'true';
+      process.env.AWLAD_IS_PACKAGED = 'true';
+      process.env.AWLAD_REQUIRE_POSTGRES = 'true';
+      process.env.ALLOW_MOBILE_LAN_HTTP = 'true';
+      process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN = handoffToken;
+      delete process.env.BOOTSTRAP_ADMIN_SECRET;
+
+      const pool = createPgMemPool();
+      setInjectedPool(pool);
+      resetPgModeCache();
+      await initializeSchema();
+      resetAllRateLimitsForTests();
+
+      const srv = await startSocketSimServer(createApiApp());
+      const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+      try {
+        const statusRes = await httpReq(baseUrl, 'GET', '/api/auth/status');
+        assert.equal(statusRes.status, 200);
+        assert.equal(statusRes.json?.needsAdminSetup, true);
+        assert.equal(statusRes.json?.requiresBootstrapSecret, false);
+
+        const bootRes = await httpReq(baseUrl, 'POST', '/api/auth/bootstrap-admin', {
+          headers: { 'X-Electron-Bootstrap-Token': handoffToken },
+          body: {
+            companyName: 'شركة أولاد سليم',
+            fullName: 'أحمد سليم',
+            username: 'win_super_admin',
+            password: 'SuperAdmin#2026',
+            phone: '01012345678',
+          },
+        });
+        assert.equal(bootRes.status, 201);
+        assert.equal(bootRes.json?.ok, true);
+        assert.equal(bootRes.json?.user?.role, 'admin');
+        assert.equal(bootRes.json?.user?.permissions?.canManageUsers, true);
+        assert.equal(bootRes.text.includes('SuperAdmin#2026'), false);
+        assert.equal(bootRes.text.includes('passwordHash'), false);
+
+        // Verify atomic PG state (zero duplicates / full setup)
+        const usersCnt = await pool.query('SELECT COUNT(*)::int AS c FROM users');
+        const lockCnt = await pool.query('SELECT COUNT(*)::int AS c FROM system_bootstrap_lock');
+        const whCnt = await pool.query('SELECT COUNT(*)::int AS c FROM warehouses');
+        const cbCnt = await pool.query('SELECT COUNT(*)::int AS c FROM cashboxes');
+        const idnCnt = await pool.query('SELECT COUNT(*)::int AS c FROM identities');
+        const roleCnt = await pool.query('SELECT COUNT(*)::int AS c FROM identity_roles');
+        assert.equal(usersCnt.rows[0].c, 1);
+        assert.equal(lockCnt.rows[0].c, 1);
+        assert.equal(whCnt.rows[0].c, 1);
+        assert.equal(cbCnt.rows[0].c, 1);
+        assert.equal(idnCnt.rows[0].c, 1);
+        assert.equal(roleCnt.rows[0].c, 1);
+
+        clearDesktopBootstrapTokenFile({ paths });
+        assert.equal(fs.existsSync(paths.desktopBootstrapTokenPath), false);
+
+        // Repeat request MUST be rejected
+        const repeatRes = await httpReq(baseUrl, 'POST', '/api/auth/bootstrap-admin', {
+          headers: { 'X-Electron-Bootstrap-Token': handoffToken },
+          body: {
+            fullName: 'محاولة مكررة',
+            username: 'win_second_admin',
+            password: 'SuperAdmin#2026',
+          },
+        });
+        assert.equal(repeatRes.status, 403);
+        assert.equal(repeatRes.json?.code, 'ALREADY_BOOTSTRAPPED');
+
+        // Immediate login + /api/auth/me MUST work
+        const loginRes = await httpReq(baseUrl, 'POST', '/api/auth/login', {
+          body: { username: 'win_super_admin', password: 'SuperAdmin#2026' },
+        });
+        assert.equal(loginRes.status, 200);
+        assert.equal(loginRes.json?.ok, true);
+        assert.ok(loginRes.json?.accessToken);
+        assert.equal(loginRes.json?.user?.role, 'admin');
+
+        const meRes = await httpReq(baseUrl, 'GET', '/api/auth/me', {
+          headers: { Authorization: `Bearer ${loginRes.json.accessToken}` },
+        });
+        assert.equal(meRes.status, 200);
+        assert.equal(meRes.json?.user?.username, 'win_super_admin');
+        assert.equal(meRes.json?.user?.permissions?.canManageSettings, true);
+      } finally {
+        await new Promise((r) => srv.close(r));
+        setInjectedPool(null);
+      }
+    } finally {
+      for (const k of Object.keys(process.env)) {
+        if (!(k in prevEnv)) delete process.env[k];
+      }
+      Object.assign(process.env, prevEnv);
+      resetPgModeCache();
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 2. Android Connected to Windows Production Server over Private LAN
+  // -------------------------------------------------------------------------
+  await test('2. Android over LAN succeeds on empty DB, blocks public WAN / X-Forwarded-For, blocks repeat, and allows immediate login', async () => {
+    const prevEnv = { ...process.env };
+    try {
+      process.env.NODE_ENV = 'production';
+      process.env.AWLAD_ELECTRON = 'true';
+      process.env.AWLAD_IS_PACKAGED = 'true';
+      process.env.AWLAD_REQUIRE_POSTGRES = 'true';
+      process.env.ALLOW_MOBILE_LAN_HTTP = 'true';
+      process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN = 'win_server_token_only_on_windows_server_32_chars_min';
+      delete process.env.BOOTSTRAP_ADMIN_SECRET;
+
+      const pool = createPgMemPool();
+      setInjectedPool(pool);
+      resetPgModeCache();
+      await initializeSchema();
+      resetAllRateLimitsForTests();
+
+      const srv = await startSocketSimServer(createApiApp());
+      const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+      try {
+        // Public/WAN IP in production MUST fail 403 HTTPS_REQUIRED / BOOTSTRAP_FORBIDDEN
+        const wanAttempt = await httpReq(baseUrl, 'POST', '/api/auth/bootstrap-admin', {
+          headers: { 'X-Test-Sim-Socket-Ip': '8.8.8.8', Origin: 'https://localhost' },
+          body: { fullName: 'مهاجم خارجي', username: 'wan_attacker', password: 'StrongPassword#2026' },
+        });
+        assert.equal(wanAttempt.status, 403);
+
+        // Spoofed X-Forwarded-For over LAN MUST be blocked (403 BOOTSTRAP_FORBIDDEN)
+        const proxiedLanAttempt = await httpReq(baseUrl, 'POST', '/api/auth/bootstrap-admin', {
+          headers: {
+            'X-Test-Sim-Socket-Ip': '::ffff:192.168.1.50',
+            'X-Forwarded-For': '203.0.113.10',
+            Origin: 'https://localhost',
+            'X-Requested-With': 'awlad-selim-spa',
+          },
+          body: { fullName: 'بروكسي مرفوض', username: 'proxy_attacker', password: 'StrongPassword#2026' },
+        });
+        assert.equal(proxiedLanAttempt.status, 403);
+        assert.equal(proxiedLanAttempt.json?.code, 'BOOTSTRAP_FORBIDDEN');
+
+        // Legitimate Android Capacitor client on LAN 192.168.1.50 succeeds (201)
+        const androidBoot = await httpReq(baseUrl, 'POST', '/api/auth/bootstrap-admin', {
+          headers: {
+            'X-Test-Sim-Socket-Ip': '::ffff:192.168.1.50',
+            Origin: 'https://localhost',
+            'X-Requested-With': 'awlad-selim-spa',
+          },
+          body: {
+            companyName: 'مؤسسة أولاد سليم',
+            fullName: 'مدير المتجر أندرويد',
+            username: 'android_admin_1',
+            password: 'AndroidAdmin#2026',
+            phone: '01122334455',
+          },
+        });
+        assert.equal(androidBoot.status, 201);
+        assert.equal(androidBoot.json?.ok, true);
+        assert.equal(androidBoot.json?.user?.role, 'admin');
+
+        // Repeat from Android or Windows blocked with 403 ALREADY_BOOTSTRAPPED
+        const androidRepeat = await httpReq(baseUrl, 'POST', '/api/auth/bootstrap-admin', {
+          headers: {
+            'X-Test-Sim-Socket-Ip': '::ffff:192.168.1.50',
+            Origin: 'https://localhost',
+          },
+          body: { fullName: 'ثاني', username: 'second_android', password: 'AndroidAdmin#2026' },
+        });
+        assert.equal(androidRepeat.status, 403);
+        assert.equal(androidRepeat.json?.code, 'ALREADY_BOOTSTRAPPED');
+
+        // Immediate login from Android works
+        const androidLogin = await httpReq(baseUrl, 'POST', '/api/auth/login', {
+          headers: {
+            'X-Test-Sim-Socket-Ip': '::ffff:192.168.1.50',
+            Origin: 'https://localhost',
+          },
+          body: { username: 'android_admin_1', password: 'AndroidAdmin#2026' },
+        });
+        assert.equal(androidLogin.status, 200);
+        assert.ok(androidLogin.json?.accessToken);
+      } finally {
+        await new Promise((r) => srv.close(r));
+        setInjectedPool(null);
+      }
+    } finally {
+      for (const k of Object.keys(process.env)) {
+        if (!(k in prevEnv)) delete process.env[k];
+      }
+      Object.assign(process.env, prevEnv);
+      resetPgModeCache();
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 3. Concurrency Race: Windows + Android simultaneously + Concurrent ensureInstallationId
+  // -------------------------------------------------------------------------
+  await test('3. Two concurrent HTTP bootstrap requests (Windows + Android) & concurrent ensureInstallationId allow strictly 1 winner', async () => {
+    const prevEnv = { ...process.env };
+    try {
+      process.env.NODE_ENV = 'production';
+      process.env.AWLAD_ELECTRON = 'true';
+      process.env.ALLOW_MOBILE_LAN_HTTP = 'true';
+      process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN = 'race_internal_token_32_chars_long_abcdef123456';
+      delete process.env.BOOTSTRAP_ADMIN_SECRET;
+
+      const pool = createPgMemPool();
+      setInjectedPool(pool);
+      resetPgModeCache();
+      await initializeSchema();
+      resetAllRateLimitsForTests();
+
+      // Test concurrent ensureInstallationId on fresh empty system_settings
+      const instIds = await Promise.all([
+        ensureInstallationId(),
+        ensureInstallationId(),
+        ensureInstallationId(),
+      ]);
+      assert.equal(new Set(instIds).size, 1, 'Concurrent ensureInstallationId must converge on a single ID');
+
+      const srv = await startSocketSimServer(createApiApp());
+      const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+      try {
+        const [winRes, androidRes] = await Promise.all([
+          httpReq(baseUrl, 'POST', '/api/auth/bootstrap-admin', {
+            headers: { 'X-Electron-Bootstrap-Token': process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN },
+            body: { fullName: 'مدير ويندوز', username: 'win_race_admin', password: 'RacePassword#2026' },
+          }),
+          httpReq(baseUrl, 'POST', '/api/auth/bootstrap-admin', {
+            headers: { 'X-Test-Sim-Socket-Ip': '::ffff:192.168.1.77', Origin: 'https://localhost' },
+            body: { fullName: 'مدير أندرويد', username: 'and_race_admin', password: 'RacePassword#2026' },
+          }),
+        ]);
+
+        const statuses = [winRes.status, androidRes.status].sort((a, b) => a - b);
+        assert.deepEqual(statuses, [201, 403], `Expected [201, 403], got ${JSON.stringify(statuses)}`);
+
+        const uCount = await pool.query('SELECT COUNT(*)::int AS c FROM users');
+        const lCount = await pool.query('SELECT COUNT(*)::int AS c FROM system_bootstrap_lock');
+        assert.equal(uCount.rows[0].c, 1);
+        assert.equal(lCount.rows[0].c, 1);
+      } finally {
+        await new Promise((r) => srv.close(r));
+        setInjectedPool(null);
+      }
+    } finally {
+      for (const k of Object.keys(process.env)) {
+        if (!(k in prevEnv)) delete process.env[k];
+      }
+      Object.assign(process.env, prevEnv);
+      resetPgModeCache();
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 4. Mid-Transaction DB Failure Rolls Back Completely (Zero Partial Records)
+  // -------------------------------------------------------------------------
+  await test('4. Mid-transaction PG failure rolls back cleanly with zero partial rows and subsequent retry succeeds', async () => {
+    const prevEnv = { ...process.env };
+    try {
+      process.env.NODE_ENV = 'test';
+      delete process.env.BOOTSTRAP_ADMIN_SECRET;
+      const memDb = newDb({ autoCreateForeignKeyIndices: true });
+      const basePool = new (memDb.adapters.createPg().Pool)();
+
+      let failOnceOnIdentities = true;
+      let rollbackCalled = false;
+      const wrappedPool = {
+        query: (...args) => basePool.query(...args),
+        connect: async () => {
+          const client = await basePool.connect();
+          const origQuery = client.query.bind(client);
+          let txBackup = null;
+          client.query = async (sql, params) => {
+            const norm = typeof sql === 'string' ? sql.trim().toUpperCase() : '';
+            if (norm === 'BEGIN') {
+              txBackup = memDb.backup();
+              return origQuery(sql, params);
+            }
+            if (norm === 'COMMIT') {
+              const res = await origQuery(sql, params);
+              txBackup = null;
+              return res;
+            }
+            if (norm === 'ROLLBACK') {
+              rollbackCalled = true;
+              const res = await origQuery(sql, params);
+              if (txBackup) {
+                txBackup.restore();
+                txBackup = null;
+              }
+              return res;
+            }
+            if (failOnceOnIdentities && typeof sql === 'string' && sql.includes('INSERT INTO identities')) {
+              failOnceOnIdentities = false;
+              const simErr = new Error('simulated failure on identities insert');
+              simErr.code = 'XX000';
+              throw simErr;
+            }
+            return origQuery(sql, params);
+          };
+          const origRelease = client.release.bind(client);
+          client.release = () => {
+            txBackup = null;
+            return origRelease();
+          };
+          return client;
+        },
+        end: () => basePool.end?.(),
+      };
+
+      setInjectedPool(wrappedPool);
+      resetPgModeCache();
+      await initializeSchema();
+
+      await assert.rejects(
+        () =>
+          bootstrapAdmin({
+            fullName: 'مدير متعثر',
+            username: 'rollback_admin',
+            password: 'StrongPassword#2026',
+          }),
+        (err) => err?.code === 'XX000'
+      );
+      assert.equal(rollbackCalled, true, 'Transaction ROLLBACK must be invoked on error');
+
+      // Verify FULL rollback — 0 partial rows anywhere
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM users')).rows[0].c, 0);
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM system_bootstrap_lock')).rows[0].c, 0);
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM warehouses')).rows[0].c, 0);
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM cashboxes')).rows[0].c, 0);
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM identities')).rows[0].c, 0);
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM identity_roles')).rows[0].c, 0);
+
+      // Clean retry after transient failure succeeds
+      const okAdmin = await bootstrapAdmin({
+        fullName: 'مدير ناجح بعد الاسترداد',
+        username: 'recovered_admin',
+        password: 'StrongPassword#2026',
+      });
+      assert.equal(okAdmin.role, 'admin');
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM users')).rows[0].c, 1);
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM system_bootstrap_lock')).rows[0].c, 1);
+      const st = await getAuthStatus();
+      assert.equal(st.needsAdminSetup, false);
+    } finally {
+      setInjectedPool(null);
+      for (const k of Object.keys(process.env)) {
+        if (!(k in prevEnv)) delete process.env[k];
+      }
+      Object.assign(process.env, prevEnv);
+      resetPgModeCache();
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 5. JSON Ledger Fallback Mode (non-strict dev/sandbox) + Duplicate Protection
+  // -------------------------------------------------------------------------
+  await test('5. JSON Ledger mode creates single admin cleanly and rejects duplicate bootstrap', async () => {
+    const jsonSubDir = path.join(sandboxDir, 'json_only');
+    fs.mkdirSync(jsonSubDir, { recursive: true });
+    const prevEnv = { ...process.env };
+    try {
+      process.env.AWLAD_DATA_DIR = jsonSubDir;
+      process.env.NODE_ENV = 'test';
+      delete process.env.AWLAD_REQUIRE_POSTGRES;
+      delete process.env.BOOTSTRAP_ADMIN_SECRET;
+      setInjectedPool(null);
+      resetPgModeCache();
+
+      const admin1 = await bootstrapAdmin({
+        fullName: 'مدير محلي',
+        username: 'json_admin_1',
+        password: 'JsonPassword#2026',
+        phone: '01099887766',
+      });
+      assert.equal(admin1.role, 'admin');
+
+      await assert.rejects(
+        () =>
+          bootstrapAdmin({
+            fullName: 'مدير محلي 2',
+            username: 'json_admin_2',
+            password: 'JsonPassword#2026',
+          }),
+        (err) => err?.status === 403 && err?.code === 'ALREADY_BOOTSTRAPPED'
+      );
+    } finally {
+      for (const k of Object.keys(process.env)) {
+        if (!(k in prevEnv)) delete process.env[k];
+      }
+      Object.assign(process.env, prevEnv);
+      resetPgModeCache();
+    }
+  });
+} finally {
+  setInjectedPool(null);
+  resetPgModeCache();
+  fs.rmSync(sandboxDir, { recursive: true, force: true });
+}
+
+console.log(`\nBootstrap E2E Suite Summary: ${passed} passed, ${failed} failed.`);
+if (failed > 0) process.exit(1);

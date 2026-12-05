@@ -19,6 +19,8 @@ const {
   readProtectedDatabaseSecrets,
   readNonSecretRuntimeEnv,
   isVaultReadable,
+  readDesktopBootstrapTokenFile,
+  clearDesktopBootstrapTokenFile,
 } = require('./smartSetup/dpapiVault.cjs');
 const { probeLocalHealth, detectPrimaryLanIps } = require('./smartSetup/networkService.cjs');
 const { runSmartSetupOrchestration } = require('./smartSetup/orchestrator.cjs');
@@ -259,6 +261,10 @@ function registerIpcHandlers() {
     if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
       return { ok: false, status: 403, code: 'BOOTSTRAP_FORBIDDEN', error: 'طلب غير مصرح به.' };
     }
+    const programDataPaths = getWindowsProgramDataPaths();
+    if (!electronInternalBootstrapToken && desktopState.attachedToService) {
+      electronInternalBootstrapToken = readDesktopBootstrapTokenFile({ paths: programDataPaths }) || '';
+    }
     const baseUrl =
       (activeMainOriginUrl && activeMainOriginUrl.replace(/\/+$/, '')) ||
       `http://127.0.0.1:${desktopState.port || 3000}`;
@@ -279,6 +285,13 @@ function registerIpcHandlers() {
       });
       const json = await response.json().catch(() => null);
       if (!response.ok) {
+        console.error('[Electron BootstrapAdmin Failed]:', {
+          endpoint: '/api/auth/bootstrap-admin',
+          status: response.status,
+          code: json?.code || 'BOOTSTRAP_FAILED',
+          attachedToService: Boolean(desktopState.attachedToService),
+          hasInternalToken: Boolean(electronInternalBootstrapToken),
+        });
         return {
           ok: false,
           status: response.status,
@@ -286,8 +299,15 @@ function registerIpcHandlers() {
           error: json?.error || `HTTP ${response.status}`,
         };
       }
+      clearDesktopBootstrapTokenFile({ paths: programDataPaths });
       return { ok: true, status: response.status, data: json };
     } catch (err) {
+      console.error('[Electron BootstrapAdmin Network Error]:', {
+        endpoint: '/api/auth/bootstrap-admin',
+        attachedToService: Boolean(desktopState.attachedToService),
+        hasInternalToken: Boolean(electronInternalBootstrapToken),
+        message: err?.message || String(err),
+      });
       return {
         ok: false,
         status: 500,
@@ -711,6 +731,9 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
         } catch {
           // Non-fatal if vault cannot be unlocked in attach mode
         }
+      }
+      if (!electronInternalBootstrapToken) {
+        electronInternalBootstrapToken = readDesktopBootstrapTokenFile({ paths: programDataPaths }) || '';
       }
       if (!electronInternalBootstrapToken && process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN) {
         electronInternalBootstrapToken = String(process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN).trim();

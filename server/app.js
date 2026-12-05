@@ -316,6 +316,7 @@ export function createApiApp() {
           'X-Device-Id',
           'X-Requested-With',
           'X-CSRF-Token',
+          'X-Bootstrap-Secret',
         ],
         credentials: true,
       };

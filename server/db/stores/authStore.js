@@ -225,27 +225,69 @@ export async function listAuditLogs(limit = 300) {
   return readJsonAuditLogs().slice(0, safeLimit);
 }
 
+function isPrivateLanAddress(rawIpInput) {
+  const raw = String(rawIpInput || '').trim().toLowerCase();
+  if (!raw) return false;
+  const addr = raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(addr)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(addr)) return true;
+  const m172 = addr.match(/^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  if (
+    /^f[cd][0-9a-f]{2}:[0-9a-f:]+$/i.test(addr) ||
+    /^fe80:(?:[0-9a-f:]+)?(?:%[a-z0-9_.-]+)?$/i.test(addr)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function logBootstrapEvent(level, event, details = {}) {
+  const payload = {
+    event,
+    endpoint: '/api/auth/bootstrap-admin',
+    ...details,
+  };
+  if (level === 'error') {
+    console.error('[BootstrapAdmin]', payload);
+  } else if (level === 'warn') {
+    console.warn('[BootstrapAdmin]', payload);
+  } else {
+    console.info('[BootstrapAdmin]', payload);
+  }
+}
+
 export async function ensureInstallationId() {
   if (await isPgMode()) {
     const pool = getPool();
     const res = await pool.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
-    const row = res.rows[0];
+    let row = res.rows[0];
     const existingId = String(row?.extra_settings?.installationId || '').trim();
     if (existingId) return existingId;
 
     const instId = generateServerId('INST');
+    if (!row) {
+      await pool.query(
+        `INSERT INTO system_settings (id, company_name, company_subtitle, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings)
+         VALUES ('default', 'مؤسسة أولاد سليم للتجارة والتوزيع', 'نظام المحاسبة وإدارة الأعمال المتكامل', 'ج.م', 'a4', 'شكرًا لتعاملكم معنا', FALSE, $1)
+         ON CONFLICT (id) DO NOTHING`,
+        [JSON.stringify({ installationId: instId })]
+      );
+      const refetch = await pool.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
+      row = refetch.rows[0];
+      const winnerId = String(row?.extra_settings?.installationId || '').trim();
+      if (winnerId) return winnerId;
+    }
+
     if (row) {
       const nextExtra = { ...(row.extra_settings || {}), installationId: instId };
       await pool.query('UPDATE system_settings SET extra_settings = $1 WHERE id = $2', [
         JSON.stringify(nextExtra),
         row.id,
       ]);
-    } else {
-      await pool.query(
-        `INSERT INTO system_settings (id, company_name, company_subtitle, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings)
-         VALUES ('default', 'مؤسسة أولاد سليم للتجارة والتوزيع', 'نظام المحاسبة وإدارة الأعمال المتكامل', 'ج.م', 'a4', 'شكرًا لتعاملكم معنا', FALSE, $1)`,
-        [JSON.stringify({ installationId: instId })]
-      );
     }
     return instId;
   }
@@ -264,6 +306,7 @@ export async function ensureInstallationId() {
 
 export async function getAuthStatus() {
   const installationId = await ensureInstallationId();
+  const requiresBootstrapSecret = Boolean(String(process.env.BOOTSTRAP_ADMIN_SECRET || '').trim());
   if (await isPgMode()) {
     const pool = getPool();
     const res = await pool.query(
@@ -273,6 +316,7 @@ export async function getAuthStatus() {
     const adminsCount = Number(res.rows[0]?.admin_cnt || 0);
     return {
       needsAdminSetup: count === 0 && adminsCount === 0,
+      requiresBootstrapSecret,
       usersCount: count,
       adminsCount,
       installationId,
@@ -286,6 +330,7 @@ export async function getAuthStatus() {
     : 0;
   return {
     needsAdminSetup: count === 0 && adminsCount === 0,
+    requiresBootstrapSecret,
     usersCount: count,
     adminsCount,
     installationId,
@@ -340,40 +385,95 @@ export async function bootstrapAdmin(
   const cleanUser = String(username || '').trim();
   const cleanName = String(fullName || '').trim();
   const cleanPass = String(password || '');
-  const cleanCompany = String(companyName || '').trim();
+  const cleanPhone = String(phone || '').trim().slice(0, 32);
+  const cleanNormalizedPhone = normalizePhoneDigits(cleanPhone).slice(0, 32);
+  const cleanCompany = String(companyName || '').trim().slice(0, 200);
   const isProd = process.env.NODE_ENV === 'production';
+  const isElectronRuntime = process.env.AWLAD_ELECTRON === 'true';
+  const allowLanHttp = process.env.ALLOW_MOBILE_LAN_HTTP === 'true';
   const expectedSecret = String(process.env.BOOTSTRAP_ADMIN_SECRET || '').trim();
   const internalExpectedToken = String(process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN || '').trim();
   const internalProvidedToken = String(meta.internalBootstrapToken || '').trim();
-  const rawIp = String(meta.socketRemoteAddress || meta.ipAddress || '').trim();
+  const rawSocketIp = String(meta.socketRemoteAddress || '').trim();
+  const rawIp = rawSocketIp || String(meta.ipAddress || '').trim();
+  const hasDirectSocket = Boolean(rawSocketIp);
+  const hasForwardedFor = Boolean(meta.hasForwardedFor);
   const isLoopbackSocket =
     rawIp === '127.0.0.1' ||
     rawIp === '::1' ||
     rawIp === '::ffff:127.0.0.1';
+  const isPrivateLan = isPrivateLanAddress(rawIp);
+  const isHttpSource = meta.source === 'http';
+
   const isAuthenticatedElectronInternal =
-    process.env.AWLAD_ELECTRON === 'true' &&
+    isElectronRuntime &&
     internalExpectedToken.length >= 32 &&
     constantTimeEqualSecret(internalProvidedToken, internalExpectedToken) &&
-    Boolean(meta.socketRemoteAddress) &&
+    hasDirectSocket &&
     isLoopbackSocket &&
-    !meta.hasForwardedFor;
+    !hasForwardedFor;
+
+  // Trusted LAN first-run bootstrap (e.g. Android connected to Windows Server over local Wi-Fi/LAN)
+  const isAuthorizedLanHttp =
+    isHttpSource &&
+    allowLanHttp &&
+    hasDirectSocket &&
+    isPrivateLan &&
+    !hasForwardedFor &&
+    !internalProvidedToken;
+
+  // Non-Electron local HTTP first-run setup when LAN/local HTTP mode is enabled without Electron token gate
+  const isAuthorizedLocalStandaloneHttp =
+    isHttpSource &&
+    !isElectronRuntime &&
+    allowLanHttp &&
+    hasDirectSocket &&
+    isLoopbackSocket &&
+    !hasForwardedFor &&
+    !internalProvidedToken;
 
   if (expectedSecret) {
     const providedSecret = String(meta.bootstrapSecret || bootstrapSecret || '').trim();
     if (!constantTimeEqualSecret(providedSecret, expectedSecret)) {
+      logBootstrapEvent('warn', 'bootstrap_admin_rejected', {
+        stage: 'auth_gate',
+        reason: 'bootstrap_secret_mismatch',
+        status: 403,
+        code: 'BOOTSTRAP_FORBIDDEN',
+        source: meta.source || 'direct',
+        isLoopbackSocket,
+        isPrivateLan,
+        hasForwardedFor,
+      });
       throw new AppError(403, 'تعذر إتمام عملية التهيئة الأولية للنظام.', 'BOOTSTRAP_FORBIDDEN');
     }
-  } else if (isProd && !isAuthenticatedElectronInternal) {
+  } else if (isProd && !isAuthenticatedElectronInternal && !isAuthorizedLanHttp && !isAuthorizedLocalStandaloneHttp) {
+    logBootstrapEvent('warn', 'bootstrap_admin_rejected', {
+      stage: 'auth_gate',
+      reason: 'unauthorized_production_bootstrap_context',
+      status: 403,
+      code: 'BOOTSTRAP_FORBIDDEN',
+      source: meta.source || 'direct',
+      isElectronRuntime,
+      allowLanHttp,
+      hasDirectSocket,
+      isLoopbackSocket,
+      isPrivateLan,
+      hasForwardedFor,
+      hasInternalTokenHeader: Boolean(internalProvidedToken),
+      hasExpectedInternalToken: internalExpectedToken.length >= 32,
+    });
     throw new AppError(403, 'تعذر إتمام عملية التهيئة الأولية للنظام.', 'BOOTSTRAP_FORBIDDEN');
   }
-  if (!cleanUser || cleanUser.length < 3) {
-    throw new AppError(400, 'اسم المستخدم يجب أن لا يقل عن 3 أحرف', 'INVALID_USERNAME');
+
+  if (!cleanUser || cleanUser.length < 3 || cleanUser.length > 64) {
+    throw new AppError(400, 'اسم المستخدم يجب أن يكون بين 3 و 64 حرفًا', 'INVALID_USERNAME');
   }
-  if (!cleanName || cleanName.length < 2) {
-    throw new AppError(400, 'يرجى إدخال الاسم الكامل للمسؤول', 'INVALID_NAME');
+  if (!cleanName || cleanName.length < 2 || cleanName.length > 160) {
+    throw new AppError(400, 'يرجى إدخال الاسم الكامل للمسؤول (من حرفين إلى 160 حرفًا)', 'INVALID_NAME');
   }
-  if (!cleanPass || cleanPass.length < 6) {
-    throw new AppError(400, 'كلمة المرور يجب أن لا تقل عن 6 أحرف', 'WEAK_PASSWORD');
+  if (!cleanPass || cleanPass.length < 6 || cleanPass.length > 128) {
+    throw new AppError(400, 'كلمة المرور يجب أن تكون بين 6 و 128 حرفًا', 'WEAK_PASSWORD');
   }
 
   return withRegistrationLocks(['__bootstrap_admin__'], async () => {
@@ -384,10 +484,13 @@ export async function bootstrapAdmin(
 
     if (await isPgMode()) {
       let created;
+      let currentStage = 'pg_tx_start';
       try {
         created = await withTransaction(async (client) => {
+          currentStage = 'pg_advisory_lock';
           await acquirePgTxAdvisoryLock(client, 849201, 1);
 
+          currentStage = 'pg_check_existing_users';
           const existingUsers = await client.query(`SELECT id, role FROM users`);
           const totalUsers = existingUsers.rows.length;
           const adminCount = existingUsers.rows.filter((r) => r.role === 'admin').length;
@@ -395,86 +498,172 @@ export async function bootstrapAdmin(
             throw new AppError(403, 'تم تهيئة حساب المدير مسبقًا. استخدم تسجيل الدخول.', 'ALREADY_BOOTSTRAPPED');
           }
 
+          currentStage = 'pg_check_bootstrap_lock';
+          const existingLock = await client.query(
+            `SELECT id, admin_user_id FROM system_bootstrap_lock WHERE id = 'singleton' LIMIT 1`
+          );
+          if (existingLock.rows.length > 0) {
+            throw new AppError(403, 'تم تهيئة حساب المدير مسبقًا. استخدم تسجيل الدخول.', 'ALREADY_BOOTSTRAPPED');
+          }
+
           // Atomic singleton guard across all PG processes and connections
+          currentStage = 'pg_insert_bootstrap_lock';
           await client.query(
             `INSERT INTO system_bootstrap_lock (id, admin_user_id, created_at) VALUES ('singleton', $1, $2)`,
             [adminId, now]
           );
 
-        await client.query(
-          `INSERT INTO users (id, full_name, username, password_hash, password_algo, phone, normalized_phone, role, job_title, department, is_active, must_change_password, permissions, created_at)
-           VALUES ($1, $2, $3, $4, 'bcrypt', $5, $6, 'admin', 'المدير العام', 'الإدارة', TRUE, FALSE, $7, $8)`,
-          [adminId, cleanName, cleanUser, passwordHash, phone || '', normalizePhoneDigits(phone || ''), JSON.stringify(FULL_ADMIN_PERMISSIONS), now]
-        );
-
-        const whCheck = await client.query('SELECT COUNT(*)::int AS cnt FROM warehouses');
-        if (Number(whCheck.rows[0]?.cnt || 0) === 0) {
+          currentStage = 'pg_insert_admin_user';
           await client.query(
-            `INSERT INTO warehouses (id, name, code, location, is_default, status) VALUES ('wh-main', 'المستودع الرئيسي', 'WH-01', 'المقر الرئيسي', TRUE, 'active')`
+            `INSERT INTO users (id, full_name, username, password_hash, password_algo, phone, normalized_phone, role, job_title, department, is_active, must_change_password, permissions, created_at)
+             VALUES ($1, $2, $3, $4, 'bcrypt', $5, $6, 'admin', 'المدير العام', 'الإدارة', TRUE, FALSE, $7, $8)`,
+            [adminId, cleanName, cleanUser, passwordHash, cleanPhone, cleanNormalizedPhone, JSON.stringify(FULL_ADMIN_PERMISSIONS), now]
           );
-        }
 
-        const cbCheck = await client.query('SELECT COUNT(*)::int AS cnt FROM cashboxes');
-        if (Number(cbCheck.rows[0]?.cnt || 0) === 0) {
-          await client.query(
-            `INSERT INTO cashboxes (id, name, type, opening_balance, current_balance, is_default) VALUES ('cb-main', 'الخزينة الرئيسية', 'cashbox', 0, 0, TRUE)`
-          );
-        }
-
-        const stRes = await client.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
-        if (!stRes.rows[0]) {
-          await client.query(
-            `INSERT INTO system_settings (id, company_name, company_subtitle, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings)
-             VALUES ('default', $1, 'نظام المحاسبة وإدارة الأعمال المتكامل', 'ج.م', 'a4', 'شكرًا لتعاملكم معنا', FALSE, $2)`,
-            [cleanCompany || 'مؤسسة أولاد سليم للتجارة والتوزيع', JSON.stringify({ installationId: ensuredInstallationId })]
-          );
-        } else {
-          const curRow = stRes.rows[0];
-          const nextExtra = {
-            ...(curRow.extra_settings || {}),
-            installationId: curRow.extra_settings?.installationId || ensuredInstallationId,
-          };
-          if (cleanCompany) {
+          currentStage = 'pg_ensure_default_warehouse';
+          const whCheck = await client.query('SELECT COUNT(*)::int AS cnt FROM warehouses');
+          if (Number(whCheck.rows[0]?.cnt || 0) === 0) {
             await client.query(
-              `UPDATE system_settings SET company_name = $1, extra_settings = $2 WHERE id = $3`,
-              [cleanCompany, JSON.stringify(nextExtra), curRow.id]
+              `INSERT INTO warehouses (id, name, code, location, is_default, status)
+               VALUES ('wh-main', 'المستودع الرئيسي', 'WH-01', 'المقر الرئيسي', TRUE, 'active')
+               ON CONFLICT (id) DO NOTHING`
             );
-          } else if (!curRow.extra_settings?.installationId) {
-            await client.query(`UPDATE system_settings SET extra_settings = $1 WHERE id = $2`, [
-              JSON.stringify(nextExtra),
-              curRow.id,
-            ]);
           }
-        }
 
+          currentStage = 'pg_ensure_default_cashbox';
+          const cbCheck = await client.query('SELECT COUNT(*)::int AS cnt FROM cashboxes');
+          if (Number(cbCheck.rows[0]?.cnt || 0) === 0) {
+            await client.query(
+              `INSERT INTO cashboxes (id, name, type, opening_balance, current_balance, is_default)
+               VALUES ('cb-main', 'الخزينة الرئيسية', 'cashbox', 0, 0, TRUE)
+               ON CONFLICT (id) DO NOTHING`
+            );
+          }
+
+          currentStage = 'pg_ensure_system_settings';
+          const stRes = await client.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
+          if (!stRes.rows[0]) {
+            await client.query(
+              `INSERT INTO system_settings (id, company_name, company_subtitle, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings)
+               VALUES ('default', $1, 'نظام المحاسبة وإدارة الأعمال المتكامل', 'ج.م', 'a4', 'شكرًا لتعاملكم معنا', FALSE, $2)
+               ON CONFLICT (id) DO NOTHING`,
+              [cleanCompany || 'مؤسسة أولاد سليم للتجارة والتوزيع', JSON.stringify({ installationId: ensuredInstallationId })]
+            );
+          } else {
+            const curRow = stRes.rows[0];
+            const nextExtra = {
+              ...(curRow.extra_settings || {}),
+              installationId: curRow.extra_settings?.installationId || ensuredInstallationId,
+            };
+            if (cleanCompany) {
+              await client.query(
+                `UPDATE system_settings SET company_name = $1, extra_settings = $2 WHERE id = $3`,
+                [cleanCompany, JSON.stringify(nextExtra), curRow.id]
+              );
+            } else if (!curRow.extra_settings?.installationId) {
+              await client.query(`UPDATE system_settings SET extra_settings = $1 WHERE id = $2`, [
+                JSON.stringify(nextExtra),
+                curRow.id,
+              ]);
+            }
+          }
+
+          currentStage = 'pg_attach_identity';
           await attachRecordToIdentityPgTx(client, {
             entityType: 'user',
             entityId: adminId,
             roleKey: 'user',
             fullName: cleanName,
-            phone: phone || '',
+            phone: cleanPhone,
             isPrimary: true,
             now,
           });
 
+          currentStage = 'pg_select_created_admin';
           const uRes = await client.query('SELECT * FROM users WHERE id = $1', [adminId]);
           return mapPgUserRow(uRes.rows[0]);
         });
       } catch (err) {
-        if (err?.code === '23505') {
-          throw new AppError(403, 'تم تهيئة حساب المدير مسبقًا. استخدم تسجيل الدخول.', 'ALREADY_BOOTSTRAPPED');
+        if (err instanceof AppError && err.code === 'ALREADY_BOOTSTRAPPED') {
+          logBootstrapEvent('info', 'bootstrap_admin_already_bootstrapped', {
+            stage: currentStage,
+            status: 403,
+            code: 'ALREADY_BOOTSTRAPPED',
+            source: meta.source || 'direct',
+          });
+          throw err;
         }
+
+        if (err?.code === '23505') {
+          const constraint = String(err?.constraint || '').toLowerCase();
+          const detail = String(err?.detail || err?.message || '').toLowerCase();
+          let confirmBootstrapped =
+            constraint.includes('system_bootstrap_lock') ||
+            constraint.includes('users') ||
+            detail.includes('system_bootstrap_lock') ||
+            detail.includes('singleton');
+          if (!confirmBootstrapped) {
+            try {
+              const pool = getPool();
+              const checkRes = await pool.query(
+                `SELECT (SELECT COUNT(*)::int FROM users) AS u_cnt, (SELECT COUNT(*)::int FROM system_bootstrap_lock WHERE id = 'singleton') AS l_cnt`
+              );
+              confirmBootstrapped =
+                Number(checkRes.rows[0]?.u_cnt || 0) > 0 ||
+                Number(checkRes.rows[0]?.l_cnt || 0) > 0;
+            } catch {
+              // ignore secondary check failure
+            }
+          }
+          if (confirmBootstrapped) {
+            logBootstrapEvent('info', 'bootstrap_admin_concurrent_conflict', {
+              stage: currentStage,
+              status: 403,
+              code: 'ALREADY_BOOTSTRAPPED',
+              pgCode: err?.code,
+              pgConstraint: err?.constraint || null,
+            });
+            throw new AppError(403, 'تم تهيئة حساب المدير مسبقًا. استخدم تسجيل الدخول.', 'ALREADY_BOOTSTRAPPED');
+          }
+        }
+
+        logBootstrapEvent('error', 'bootstrap_admin_pg_failed', {
+          stage: currentStage,
+          status: err?.status || 500,
+          code: err?.code || 'INTERNAL_ERROR',
+          pgConstraint: err?.constraint || null,
+          pgTable: err?.table || null,
+          pgColumn: err?.column || null,
+          source: meta.source || 'direct',
+          message: sanitizePgErrorMessage(err?.message || ''),
+          stack: err?.stack,
+        });
         throw err;
       }
 
-      await recordAuditLog({
-        userId: created.id,
-        userName: created.fullName,
-        action: 'تهيئة حساب المدير العام لأول مرة',
-        module: 'المصادقة',
-        recordId: created.id,
-        ipAddress: meta.ipAddress,
-        deviceInfo: meta.deviceInfo,
+      try {
+        await recordAuditLog({
+          userId: created.id,
+          userName: created.fullName,
+          action: 'تهيئة حساب المدير العام لأول مرة',
+          module: 'المصادقة',
+          recordId: created.id,
+          ipAddress: meta.ipAddress,
+          deviceInfo: meta.deviceInfo,
+        });
+      } catch (auditErr) {
+        logBootstrapEvent('warn', 'bootstrap_admin_audit_log_warning', {
+          adminId: created.id,
+          message: sanitizePgErrorMessage(auditErr?.message || ''),
+        });
+      }
+
+      logBootstrapEvent('info', 'bootstrap_admin_succeeded', {
+        mode: 'postgresql-enterprise',
+        adminId: created.id,
+        source: meta.source || 'direct',
+        isLoopbackSocket,
+        isPrivateLan,
       });
 
       return sanitizeUserForRole(created);
@@ -494,7 +683,7 @@ export async function bootstrapAdmin(
         username: cleanUser,
         passwordHash,
         passwordAlgo: 'bcrypt',
-        phone: phone || '',
+        phone: cleanPhone,
         role: 'admin',
         jobTitle: 'المدير العام',
         department: 'الإدارة',
@@ -509,7 +698,7 @@ export async function bootstrapAdmin(
         entityId: adminId,
         roleKey: 'user',
         fullName: cleanName,
-        phone: phone || '',
+        phone: cleanPhone,
         isPrimary: true,
         now,
       });
@@ -517,14 +706,29 @@ export async function bootstrapAdmin(
       return adminUser;
     });
 
-    await recordAuditLog({
-      userId: created.id,
-      userName: created.fullName,
-      action: 'تهيئة حساب المدير العام لأول مرة',
-      module: 'المصادقة',
-      recordId: created.id,
-      ipAddress: meta.ipAddress,
-      deviceInfo: meta.deviceInfo,
+    try {
+      await recordAuditLog({
+        userId: created.id,
+        userName: created.fullName,
+        action: 'تهيئة حساب المدير العام لأول مرة',
+        module: 'المصادقة',
+        recordId: created.id,
+        ipAddress: meta.ipAddress,
+        deviceInfo: meta.deviceInfo,
+      });
+    } catch (auditErr) {
+      logBootstrapEvent('warn', 'bootstrap_admin_audit_log_warning', {
+        adminId: created.id,
+        message: sanitizePgErrorMessage(auditErr?.message || ''),
+      });
+    }
+
+    logBootstrapEvent('info', 'bootstrap_admin_succeeded', {
+      mode: 'local-json-ledger',
+      adminId: created.id,
+      source: meta.source || 'direct',
+      isLoopbackSocket,
+      isPrivateLan,
     });
 
     return sanitizeUserForRole(created);
