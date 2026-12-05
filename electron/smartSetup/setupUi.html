@@ -550,6 +550,38 @@
         progressLabel.textContent = 'المرحلة ' + activeStage.order + ' من 10: ' + activeStage.titleAr;
       }
 
+      function appendTextWithLtrTokens(container, text) {
+        const str = String(text || '');
+        const tokenRegex = /(\[[A-Za-z0-9_.:-]+\]|(?:products|marketing_brands|marketing_section_brands|schema_migrations)\.[a-z0-9_]+|[0-9]+_[A-Za-z0-9_]+|[A-Za-z0-9_]+(?:_[A-Za-z0-9_]+){2,})/g;
+        let lastIdx = 0;
+        let match;
+        while ((match = tokenRegex.exec(str)) !== null) {
+          if (match.index > lastIdx) {
+            container.appendChild(document.createTextNode(str.slice(lastIdx, match.index)));
+          }
+          const rawToken = match[0];
+          if (rawToken.startsWith('[') && rawToken.endsWith(']')) {
+            container.appendChild(document.createTextNode('['));
+            const bdi = document.createElement('bdi');
+            bdi.dir = 'ltr';
+            bdi.style.fontFamily = 'Consolas, monospace';
+            bdi.textContent = rawToken.slice(1, -1);
+            container.appendChild(bdi);
+            container.appendChild(document.createTextNode(']'));
+          } else {
+            const bdi = document.createElement('bdi');
+            bdi.dir = 'ltr';
+            bdi.style.fontFamily = 'Consolas, monospace';
+            bdi.textContent = rawToken;
+            container.appendChild(bdi);
+          }
+          lastIdx = match.index + rawToken.length;
+        }
+        if (lastIdx < str.length) {
+          container.appendChild(document.createTextNode(str.slice(lastIdx)));
+        }
+      }
+
       stagesGrid.innerHTML = '';
       for (const stage of state.stages || []) {
         const card = document.createElement('div');
@@ -569,12 +601,15 @@
         title.className = 'stage-title';
         title.textContent = stage.titleAr;
 
+        const detailText = stage.error || stage.detail || '';
         const detail = document.createElement('div');
         detail.className = 'stage-detail';
-        detail.textContent = stage.error || stage.detail || '';
+        if (detailText) {
+          appendTextWithLtrTokens(detail, detailText);
+        }
 
         textWrap.appendChild(title);
-        if (detail.textContent) textWrap.appendChild(detail);
+        if (detailText) textWrap.appendChild(detail);
 
         left.appendChild(num);
         left.appendChild(textWrap);
@@ -631,7 +666,7 @@
         }
 
         const reasonSpan = document.createElement('span');
-        reasonSpan.textContent = state.errorMessage || 'حدث خطأ أثناء التثبيت.';
+        appendTextWithLtrTokens(reasonSpan, state.errorMessage || 'حدث خطأ أثناء التثبيت.');
         errorMsg.appendChild(reasonSpan);
 
         retryBtn.style.display = 'inline-block';
