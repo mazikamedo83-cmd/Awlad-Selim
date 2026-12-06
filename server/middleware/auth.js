@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { verifyJwt } from '../utils/crypto.js';
 import { validateActiveSession, recordAuditLog, checkDeviceAuthGuard } from '../db/stores/authStore.js';
 import { AppError } from '../utils/errors.js';
@@ -537,6 +538,14 @@ export function errorMiddleware(err, req, res, _next) {
     pgCode === '22012' ||
     pgCode === '22023'
   ) {
+    console.warn('[API Input Error]:', {
+      method: req?.method || '',
+      path: req?.originalUrl || req?.url || '',
+      userId: req?.auth?.user?.id || null,
+      pgCode,
+      constraint: err?.constraint || undefined,
+      message: sanitizePgErrorMessage(err?.message) || 'Invalid input',
+    });
     return res.status(400).json({
       ok: false,
       code: 'INVALID_INPUT',
@@ -544,6 +553,15 @@ export function errorMiddleware(err, req, res, _next) {
     });
   }
   if (pgCode === '23502' || pgCode === '23514') {
+    console.warn('[API Constraint Error]:', {
+      method: req?.method || '',
+      path: req?.originalUrl || req?.url || '',
+      userId: req?.auth?.user?.id || null,
+      pgCode,
+      constraint: err?.constraint || undefined,
+      column: err?.column || undefined,
+      message: sanitizePgErrorMessage(err?.message) || 'Constraint violation',
+    });
     return res.status(400).json({
       ok: false,
       code: 'CONSTRAINT_VALIDATION_ERROR',
@@ -559,6 +577,7 @@ export function errorMiddleware(err, req, res, _next) {
     });
   }
 
+  const errorRef = `ERR-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const safeMsg = sanitizePgErrorMessage(err?.message);
   const reqRecordId =
     req?.params?.id ||
@@ -567,6 +586,7 @@ export function errorMiddleware(err, req, res, _next) {
   const requestedStage =
     req?.body && typeof req.body === 'object' ? (req.body.stage ?? req.body.status ?? undefined) : undefined;
   console.error('[API Error]:', {
+    errorRef,
     method: req?.method || '',
     path: req?.originalUrl || req?.url || '',
     operation: `${req?.method || ''} ${req?.baseUrl || ''}${req?.path || ''}`.trim() || req?.originalUrl || '',
@@ -582,6 +602,7 @@ export function errorMiddleware(err, req, res, _next) {
   return res.status(500).json({
     ok: false,
     code: 'INTERNAL_ERROR',
+    errorRef,
     error: 'حدث خطأ داخلي في الخادم',
   });
 }

@@ -5872,13 +5872,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }) => {
     const idempotencyKey = payload.idempotencyKey || generateId('CDLV');
     try {
-      const res = await apiRequest<{ ok: boolean; operation: RepCustodyOperation }>('/api/inventory/rep-custody/deliver', {
+      const res = await apiRequest<{ ok: boolean; operation?: RepCustodyOperation; operations?: RepCustodyOperation[] }>('/api/inventory/rep-custody/deliver', {
         method: 'POST',
         body: payload,
         idempotencyKey,
       });
       await loadRoleScopedData();
-      return { success: true, operation: res.operation };
+      return { success: true, operation: res.operation || res.operations?.[0] };
     } catch (err: any) {
       if (isNetworkFailure(err) && currentUser) {
         const localId = generateId('CDL-LOC');
@@ -5916,13 +5916,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }) => {
     const idempotencyKey = payload.idempotencyKey || generateId('CRET');
     try {
-      const res = await apiRequest<{ ok: boolean; operation: RepCustodyOperation }>('/api/inventory/rep-custody/return', {
+      const res = await apiRequest<{ ok: boolean; operation?: RepCustodyOperation; operations?: RepCustodyOperation[] }>('/api/inventory/rep-custody/return', {
         method: 'POST',
         body: payload,
         idempotencyKey,
       });
       await loadRoleScopedData();
-      return { success: true, operation: res.operation };
+      return { success: true, operation: res.operation || res.operations?.[0] };
     } catch (err: any) {
       if (isNetworkFailure(err) && currentUser) {
         const localId = generateId('CRET-LOC');

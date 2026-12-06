@@ -449,7 +449,7 @@ CREATE TABLE IF NOT EXISTS rep_transfers (
   confirmed_by TEXT,
   audit_trail JSONB NOT NULL DEFAULT '[]'::jsonb,
   idempotency_key VARCHAR(128),
-  created_by VARCHAR(64) NOT NULL,
+  created_by TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -471,7 +471,7 @@ CREATE TABLE IF NOT EXISTS rep_item_transfers (
   status VARCHAR(16) NOT NULL,
   rejection_reason TEXT,
   notes TEXT,
-  created_by VARCHAR(64) NOT NULL,
+  created_by TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   transfer_mode VARCHAR(32) NOT NULL DEFAULT 'transfer',
   dispatched_by TEXT,
@@ -479,10 +479,10 @@ CREATE TABLE IF NOT EXISTS rep_item_transfers (
   sent_by TEXT,
   sent_at TIMESTAMPTZ,
   duration_ms INT,
-  reviewed_by VARCHAR(64),
+  reviewed_by TEXT,
   reviewed_at TIMESTAMPTZ,
   executed_at TIMESTAMPTZ,
-  received_by VARCHAR(64),
+  received_by TEXT,
   received_at TIMESTAMPTZ,
   confirmed_by_user_id VARCHAR(64),
   confirmation_notes TEXT DEFAULT '',
@@ -528,7 +528,7 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   related_doc_id VARCHAR(64),
   related_doc_number VARCHAR(64),
   notes TEXT,
-  created_by VARCHAR(64) NOT NULL,
+  created_by TEXT NOT NULL,
   created_by_user_id VARCHAR(64),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

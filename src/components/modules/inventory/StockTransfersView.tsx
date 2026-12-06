@@ -480,7 +480,11 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
       let finalTransfer = res.transfer;
       if (submitNow) {
         const subRes = await submitStockTransferRequest(res.transfer.id);
-        if (subRes.success && subRes.transfer) finalTransfer = subRes.transfer;
+        if (!subRes.success) {
+          setError(subRes.error ? t(subRes.error) : t('تم حفظ المسودة ولكن تعذر إرسالها للاعتماد', 'Draft saved but could not submit for approval'));
+          return;
+        }
+        if (subRes.transfer) finalTransfer = subRes.transfer;
       }
       onCreated?.({
         kind: 'warehouse_order',
@@ -489,6 +493,8 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
         warehouseTransfer: finalTransfer,
       });
       onClose();
+    } catch (err: any) {
+      setError(err?.message ? t(err.message) : t('تعذر إنشاء أمر التحويل', 'Unable to create transfer order'));
     } finally {
       setIsSubmitting(false);
     }
