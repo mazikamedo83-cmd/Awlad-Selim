@@ -71,6 +71,12 @@ import { CustomerLastPricesBar } from '../../common/CustomerLastPricesBar';
 import { formatCustomerPriceHistoryForDisplay } from '../../../utils/customerPriceHistory';
 import { handleDocumentKeyDown } from '../../../utils/keyboardForm';
 import { canUserAccessSync } from '../../../utils/syncPermissions';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
+
+type RepSavedDocSnap = {
+  meta: SavedDocumentMeta;
+  runPrint: () => void;
+} | null;
 
 const roundQty3 = (val: number): number => Math.round((Number(val || 0) + Number.EPSILON) * 1000) / 1000;
 import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../common/CustomerLocationPickerModal';
@@ -359,6 +365,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const canViewCustomerAggregateTotals =
     !isRepRoleAccount && (isAdmin || hasPermission('canManageAccounts') || hasPermission('canViewReports'));
   const canSync = canUserAccessSync(currentUser);
+  const canPrintDoc = isAdmin || hasPermission('canPrint');
 
   const rep =
     representativeProfile ||
@@ -438,6 +445,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   }>({ customerId: '', map: {} });
   const [isLoadingCustPriceHistory, setIsLoadingCustPriceHistory] = useState(false);
   const [isSubmittingInvoice, setIsSubmittingInvoice] = useState(false);
+  const [savedInvSnap, setSavedInvSnap] = useState<RepSavedDocSnap>(null);
   const [pendingLeaveTab, setPendingLeaveTab] = useState<RepTabKey | null>(null);
   const [selectedCustomerDetail, setSelectedCustomerDetail] = useState<Customer | null>(null);
   const [customerFilterMode, setCustomerFilterMode] = useState<'all' | 'current' | 'debtors' | 'credits'>('all');
@@ -521,6 +529,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     similarMatches: Product[];
   }>({ checking: false, exactMatch: null, matchedBy: null, similarMatches: [] });
   const [isSubmittingPurchase, setIsSubmittingPurchase] = useState(false);
+  const [savedPurSnap, setSavedPurSnap] = useState<RepSavedDocSnap>(null);
   const [purReviewOpen, setPurReviewOpen] = useState(false);
   const [purRecipientUserId, setPurRecipientUserId] = useState('');
   const [purListFilter, setPurListFilter] = useState<'all' | 'draft' | 'sent' | 'received' | 'rejected' | 'confirmed'>('all');
@@ -557,6 +566,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     categoryName?: string;
   }>>([]);
   const [isSubmittingSRet, setIsSubmittingSRet] = useState(false);
+  const [savedSRetSnap, setSavedSRetSnap] = useState<RepSavedDocSnap>(null);
 
   const [pRetSupplierId, setPRetSupplierId] = useState('');
   const [pRetInvoiceId, setPRetInvoiceId] = useState('');
@@ -583,6 +593,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     categoryName?: string;
   }>>([]);
   const [isSubmittingPRet, setIsSubmittingPRet] = useState(false);
+  const [savedPRetSnap, setSavedPRetSnap] = useState<RepSavedDocSnap>(null);
 
   // ==================== 4. CASH DEPOSIT & WITHDRAWAL STATE ====================
   const [depMode, setDepMode] = useState<'customer_collection' | 'cashbox_deposit'>('customer_collection');
@@ -594,6 +605,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [depAmount, setDepAmount] = useState<number | ''>('');
   const [depNotes, setDepNotes] = useState('');
   const [isSubmittingDeposit, setIsSubmittingDeposit] = useState(false);
+  const [savedDepSnap, setSavedDepSnap] = useState<RepSavedDocSnap>(null);
 
   const [wdCashboxId, setWdCashboxId] = useState(defaultCashboxId);
   const [wdCategory, setWdCategory] = useState('');
@@ -601,6 +613,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [wdAmount, setWdAmount] = useState<number | ''>('');
   const [wdNotes, setWdNotes] = useState('');
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
+  const [savedWdSnap, setSavedWdSnap] = useState<RepSavedDocSnap>(null);
 
   // ==================== 5. NEW CUSTOMER & NEW SUPPLIER STATE ====================
   const [newCustName, setNewCustName] = useState('');
@@ -699,6 +712,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     categoryName?: string;
   }>>([]);
   const [isSubmittingQuote, setIsSubmittingQuote] = useState(false);
+  const [savedQuoteSnap, setSavedQuoteSnap] = useState<RepSavedDocSnap>(null);
   const [convertingQuoteId, setConvertingQuoteId] = useState<string | null>(null);
 
   // ==================== 7. CHEQUES & INSTALLMENTS STATE ====================
@@ -710,6 +724,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [chqAmount, setChqAmount] = useState<number | ''>('');
   const [chqDueDate, setChqDueDate] = useState(new Date().toISOString().split('T')[0]);
   const [isSavingCheque, setIsSavingCheque] = useState(false);
+  const [savedChqSnap, setSavedChqSnap] = useState<RepSavedDocSnap>(null);
   const [payingInstKey, setPayingInstKey] = useState<string | null>(null);
 
   // ==================== 8. CUSTODY & TRANSFERS STATE ====================
@@ -750,6 +765,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [cashAmount, setCashAmount] = useState<number | ''>('');
   const [cashNotes, setCashNotes] = useState<string>('');
   const [isSendingTransfer, setIsSendingTransfer] = useState(false);
+  const [savedCustodyDelivSnap, setSavedCustodyDelivSnap] = useState<RepSavedDocSnap>(null);
+  const [savedCustodyRetSnap, setSavedCustodyRetSnap] = useState<RepSavedDocSnap>(null);
+  const [savedReqSnap, setSavedReqSnap] = useState<RepSavedDocSnap>(null);
+  const [savedCashTransferSnap, setSavedCashTransferSnap] = useState<RepSavedDocSnap>(null);
   const [confirmingDraftId, setConfirmingDraftId] = useState<string | null>(null);
   const [receivingTransferId, setReceivingTransferId] = useState<string | null>(null);
   const [confirmingCashTransferId, setConfirmingCashTransferId] = useState<string | null>(null);
@@ -775,6 +794,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     }>
   >([]);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [savedRepOrderSnap, setSavedRepOrderSnap] = useState<RepSavedDocSnap>(null);
 
   const [deliveringOrder, setDeliveringOrder] = useState<CustomerItemOrderRequest | null>(null);
   const [deliveryCollectedAmount, setDeliveryCollectedAmount] = useState<number | ''>('');
@@ -783,6 +803,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [deliveryNotes, setDeliveryNotes] = useState<string>('');
   const [deliveryProof, setDeliveryProof] = useState<string>('');
   const [isUpdatingDelivery, setIsUpdatingDelivery] = useState(false);
+  const [savedDeliverySnap, setSavedDeliverySnap] = useState<RepSavedDocSnap>(null);
 
   // ==================== 10. SUPPLIERS, PURCHASE PAYMENTS & REP REPORTS ====================
   const [supSearch, setSupSearch] = useState('');
@@ -824,6 +845,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [purPayDate, setPurPayDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [purPayNotes, setPurPayNotes] = useState<string>('');
   const [isSubmittingPurPayment, setIsSubmittingPurPayment] = useState(false);
+  const [savedPurPaySnap, setSavedPurPaySnap] = useState<RepSavedDocSnap>(null);
 
   const [repReportData, setRepReportData] = useState<RepDetailedReportResponse | null>(null);
   const [isLoadingRepReport, setIsLoadingRepReport] = useState(false);
@@ -1600,6 +1622,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       ];
     });
     setInvBarcodeInput('');
+    setSavedInvSnap(null);
     setFeedback(null);
   };
 
@@ -1656,6 +1679,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setInvUnitName('');
     setInvQty('');
     setInvPrice('');
+    setSavedInvSnap(null);
     window.setTimeout(() => invProductSearchRef.current?.focus(), 20);
   };
 
@@ -1719,10 +1743,13 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   }, [invItems, activeProducts, effectiveVanId]);
 
   const handleCreateInvoice = async (
-    mode: 'confirmed' | 'draft_with_transfer' | 'draft',
-    andPrint = false
+    mode: 'confirmed' | 'draft_with_transfer' | 'draft'
   ) => {
     if (isSubmittingInvoice) return;
+    if (!canSales) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية إنشاء فواتير المبيعات.', 'You do not have permission to create sales invoices.') });
+      return;
+    }
     if (!invCustomerId) {
       setFeedback({ type: 'error', text: t('يرجى اختيار العميل أولاً.', 'Please select a customer first.') });
       return;
@@ -1824,13 +1851,14 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       return;
     }
 
+    const savedInvoice = res.invoice;
     if (mode === 'draft_with_transfer' && shortageItems.length > 0 && mainWarehouse) {
       const trRes = await data.createRepItemTransfer({
         date: new Date().toISOString().split('T')[0],
         representativeId: rep.id,
         representativeName: rep.name,
-        invoiceId: res.invoice.id,
-        invoiceNumber: res.invoice.invoiceNumber,
+        invoiceId: savedInvoice.id,
+        invoiceNumber: savedInvoice.invoiceNumber,
         sourceWarehouseId: mainWarehouse.id,
         sourceWarehouseName: mainWarehouse.name,
         targetWarehouseId: effectiveVanId,
@@ -1843,27 +1871,31 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           availableInVanQty: sh.availableInVanQty,
           shortageQty: sh.shortageQty,
         })),
-        notes: `${t('طلب تحويل عجز آلي مرتبط بمسودة فاتورة', 'Auto shortage transfer request linked to draft invoice')} ${res.invoice.invoiceNumber}`,
+        notes: `${t('طلب تحويل عجز آلي مرتبط بمسودة فاتورة', 'Auto shortage transfer request linked to draft invoice')} ${savedInvoice.invoiceNumber}`,
       });
       setIsSubmittingInvoice(false);
       setInvItems([]);
       setInvNotes('');
+      setSavedInvSnap({
+        meta: {
+          docNumber: savedInvoice.invoiceNumber,
+          statusLabel: t('مسودة + طلب تحويل', 'Draft + Transfer Request'),
+          isDraft: true,
+        },
+        runPrint: () => exportInvoiceDocument(savedInvoice),
+      });
       setFeedback({
         type: trRes.success ? 'success' : 'warning',
         text: trRes.success
           ? t(
-              `تم حفظ الفاتورة كمسودة (${res.invoice.invoiceNumber}) وإرسال طلب التحويل رقم ${trRes.request?.requestNumber || ''} للإدارة.`,
-              `Invoice saved as draft (${res.invoice.invoiceNumber}) and transfer request #${trRes.request?.requestNumber || ''} sent to management.`
+              `تم حفظ الفاتورة كمسودة (${savedInvoice.invoiceNumber}) وإرسال طلب التحويل رقم ${trRes.request?.requestNumber || ''} للإدارة.`,
+              `Invoice saved as draft (${savedInvoice.invoiceNumber}) and transfer request #${trRes.request?.requestNumber || ''} sent to management.`
             )
           : t(
-              `تم حفظ الفاتورة كمسودة (${res.invoice.invoiceNumber}) لكن تعذر إرسال طلب التحويل: ${trRes.error}`,
-              `Invoice saved as draft (${res.invoice.invoiceNumber}), but failed to send transfer request: ${trRes.error}`
+              `تم حفظ الفاتورة كمسودة (${savedInvoice.invoiceNumber}) لكن تعذر إرسال طلب التحويل: ${trRes.error}`,
+              `Invoice saved as draft (${savedInvoice.invoiceNumber}), but failed to send transfer request: ${trRes.error}`
             ),
       });
-      onTabChange('invoices');
-      if (andPrint && res.invoice) {
-        exportInvoiceDocument(res.invoice);
-      }
       return;
     }
 
@@ -1871,27 +1903,35 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setInvItems([]);
     setInvNotes('');
     setInvGeneralDiscount('');
+    setSavedInvSnap({
+      meta: {
+        docNumber: savedInvoice.invoiceNumber,
+        statusLabel: res.queuedOffline
+          ? t('محفوظ محلياً للمزامنة', 'Saved Locally (Offline)')
+          : forceDraft
+          ? t('مسودة محفوظة', 'Saved Draft')
+          : t('فاتورة معتمدة', 'Confirmed'),
+        isDraft: forceDraft || Boolean(res.queuedOffline),
+      },
+      runPrint: () => exportInvoiceDocument(savedInvoice),
+    });
     setFeedback({
       type: res.queuedOffline ? 'warning' : 'success',
       text: res.queuedOffline
         ? t(
-            `تم حفظ الفاتورة محلياً (${res.invoice.invoiceNumber}) في طابور المزامنة بانتظار الإرسال من REFRESH.`,
-            `Invoice saved locally (${res.invoice.invoiceNumber}) in sync queue pending send from REFRESH.`
+            `تم حفظ الفاتورة محلياً (${savedInvoice.invoiceNumber}) في طابور المزامنة بانتظار الإرسال من REFRESH.`,
+            `Invoice saved locally (${savedInvoice.invoiceNumber}) in sync queue pending send from REFRESH.`
           )
         : forceDraft
         ? t(
-            `تم حفظ الفاتورة كمسودة (${res.invoice.invoiceNumber}).`,
-            `Invoice saved as draft (${res.invoice.invoiceNumber}).`
+            `تم حفظ الفاتورة كمسودة (${savedInvoice.invoiceNumber}).`,
+            `Invoice saved as draft (${savedInvoice.invoiceNumber}).`
           )
         : t(
-            `تم اعتماد وإصدار الفاتورة (${res.invoice.invoiceNumber}) فوراً وإدراجها لمراجعة الإدارة.`,
-            `Invoice (${res.invoice.invoiceNumber}) confirmed, issued immediately, and listed for management review.`
+            `تم اعتماد وإصدار الفاتورة (${savedInvoice.invoiceNumber}) فوراً وإدراجها لمراجعة الإدارة.`,
+            `Invoice (${savedInvoice.invoiceNumber}) confirmed, issued immediately, and listed for management review.`
           ),
     });
-    onTabChange('invoices');
-    if (andPrint && res.invoice) {
-      exportInvoiceDocument(res.invoice);
-    }
   };
 
   // ==================== PURCHASE INVOICE HANDLERS ====================
@@ -2307,10 +2347,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setPurUnitName('');
     setPurQty('');
     setPurPrice('');
+    setSavedPurSnap(null);
     window.setTimeout(() => purProductSearchRef.current?.focus(), 20);
   };
 
   const handleStartEditPurchase = (inv: Invoice) => {
+    setSavedPurSnap(null);
     setPurEditingInvoiceId(inv.id);
     setPurDate(inv.date || new Date().toISOString().split('T')[0]);
     setPurSupplierId(inv.supplierId || '');
@@ -2351,12 +2393,17 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setFeedback({ type: 'error', text: t('يرجى اختيار المورد وإضافة صنف واحد على الأقل.', 'Please select a supplier and add at least one item.') });
       return;
     }
+    setSavedPurSnap(null);
     setFeedback(null);
     setPurReviewOpen(true);
   };
 
-  const handleSubmitPurchaseInvoice = async (sendNow: boolean, andPrint = false) => {
+  const handleSubmitPurchaseInvoice = async (sendNow: boolean) => {
     if (isSubmittingPurchase) return;
+    if (!canCreatePurchase) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية إنشاء فواتير الشراء.', 'You do not have permission to create purchase invoices.') });
+      return;
+    }
     if (!purSupplierId || !purItems.length) {
       setFeedback({ type: 'error', text: t('يرجى اختيار المورد وإضافة صنف واحد على الأقل.', 'Please select a supplier and add at least one item.') });
       return;
@@ -2415,21 +2462,27 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setIsSubmittingPurchase(false);
       }
 
+      const savedInv = editRes.invoice;
       setPurEditingInvoiceId(null);
       setPurItems([]);
       setPurDiscount('');
       setPurNotes('');
-      setPurReviewOpen(false);
+      if (savedInv) {
+        setSavedPurSnap({
+          meta: {
+            docNumber: savedInv.invoiceNumber,
+            statusLabel: sendNow ? t('تم التحديث والإرسال للإدارة', 'Updated & Sent') : t('مسودة محدثة', 'Updated Draft'),
+            isDraft: true,
+          },
+          runPrint: () => exportInvoiceDocument(savedInv),
+        });
+      }
       setFeedback({
         type: editRes.queuedOffline ? 'warning' : 'success',
         text: sendNow
           ? t('تم تحديث فاتورة الشراء وإرسالها للإدارة بانتظار الاستلام والمراجعة.', 'Purchase invoice updated and sent to management for receipt and review.')
           : t('تم تحديث وحفظ فاتورة الشراء كمسودة دون تعديل أرصدة المخازن.', 'Purchase invoice updated and saved as draft without modifying inventory balances.'),
       });
-      onTabChange('purchases-list');
-      if (andPrint && editRes.invoice) {
-        exportInvoiceDocument(editRes.invoice);
-      }
       return;
     }
 
@@ -2461,31 +2514,41 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
     setIsSubmittingPurchase(false);
     if (res.success) {
+      const savedInv = res.invoice;
       setPurItems([]);
       setPurDiscount('');
       setPurNotes('');
-      setPurReviewOpen(false);
+      if (savedInv) {
+        setSavedPurSnap({
+          meta: {
+            docNumber: savedInv.invoiceNumber,
+            statusLabel: res.queuedOffline
+              ? t('محفوظ محلياً للمزامنة', 'Saved Locally (Offline)')
+              : sendNow
+              ? t('مرسلة للمراجعة والاستلام', 'Sent for Review')
+              : t('مسودة محفوظة', 'Saved Draft'),
+            isDraft: true,
+          },
+          runPrint: () => exportInvoiceDocument(savedInv),
+        });
+      }
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
           ? t(
-              `تم حفظ فاتورة الشراء كمسودة (${res.invoice?.invoiceNumber || ''}) محلياً للمزامنة عبر REFRESH.`,
-              `Purchase invoice saved as draft (${res.invoice?.invoiceNumber || ''}) locally to sync via REFRESH.`
+              `تم حفظ فاتورة الشراء كمسودة (${savedInv?.invoiceNumber || ''}) محلياً للمزامنة عبر REFRESH.`,
+              `Purchase invoice saved as draft (${savedInv?.invoiceNumber || ''}) locally to sync via REFRESH.`
             )
           : sendNow
           ? t(
-              `تم إرسال فاتورة الشراء (${res.invoice?.invoiceNumber || ''}) للإدارة بانتظار الاستلام والاعتماد.`,
-              `Purchase invoice (${res.invoice?.invoiceNumber || ''}) sent to management for receipt and approval.`
+              `تم إرسال فاتورة الشراء (${savedInv?.invoiceNumber || ''}) للإدارة بانتظار الاستلام والاعتماد.`,
+              `Purchase invoice (${savedInv?.invoiceNumber || ''}) sent to management for receipt and approval.`
             )
           : t(
-              `تم حفظ فاتورة الشراء كمسودة (${res.invoice?.invoiceNumber || ''}) دون ترحيل للمخزون.`,
-              `Purchase invoice saved as draft (${res.invoice?.invoiceNumber || ''}) without posting to inventory.`
+              `تم حفظ فاتورة الشراء كمسودة (${savedInv?.invoiceNumber || ''}) دون ترحيل للمخزون.`,
+              `Purchase invoice saved as draft (${savedInv?.invoiceNumber || ''}) without posting to inventory.`
             ),
       });
-      onTabChange('purchases-list');
-      if (andPrint && res.invoice) {
-        exportInvoiceDocument(res.invoice);
-      }
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر حفظ فاتورة الشراء', 'Failed to save purchase invoice') });
     }
@@ -2495,8 +2558,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const sRetTotal = useMemo(() => sRetItems.reduce((s, i) => s + i.total, 0), [sRetItems]);
   const pRetTotal = useMemo(() => pRetItems.reduce((s, i) => s + i.total, 0), [pRetItems]);
 
-  const submitSalesReturn = async (andPrint = false) => {
+  const submitSalesReturn = async () => {
     if (isSubmittingSRet) return;
+    if (!canSales) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية تسجيل مرتجعات المبيعات.', 'You do not have permission to record sales returns.') });
+      return;
+    }
     if (!sRetCustomerId || !sRetItems.length) {
       setFeedback({ type: 'error', text: t('يرجى اختيار العميل وإضافة صنف للمرتجع.', 'Please select a customer and add an item to return.') });
       return;
@@ -2549,8 +2616,43 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       });
       setIsSubmittingSRet(false);
       if (reqRes.success) {
+        const docNumber = reqRes.request?.requestNumber || `SRR-${Date.now().toString().slice(-6)}`;
+        const docDate = reqRes.request?.date || todayStr;
         setSRetItems([]);
         setSRetReason('');
+        setSavedSRetSnap({
+          meta: {
+            docNumber,
+            statusLabel: reqRes.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('طلب قيد المراجعة', 'Pending Review'),
+            isDraft: true,
+          },
+          runPrint: () => {
+            if (!canPrintDoc) return;
+            exportHtmlToPdf({
+              title: t('طلب مرتجع مبيعات نقدي (قيد المراجعة)', 'Cash Sales Return Request (Pending Review)'),
+              docTypeCategory: 'return',
+              isDraft: true,
+              companyName: data.settings.companyName,
+              companySubtitle: data.settings.companySubtitle,
+              address: data.settings.address,
+              phone1: data.settings.phone1,
+              phone2: data.settings.phone2,
+              representativeName: rep?.name || currentUser?.fullName,
+              representativePhone: rep?.phone,
+              docNumber,
+              dateRangeText: docDate,
+              meta: [
+                { label: t('العميل', 'Customer'), value: custLabel },
+                { label: t('الفاتورة الأصلية', 'Original Invoice'), value: inv.invoiceNumber },
+                { label: t('المخزن', 'Warehouse'), value: whLabel },
+              ],
+              tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+              tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
+              summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+              notes: snapshotReason,
+            });
+          },
+        });
         setFeedback({
           type: reqRes.queuedOffline ? 'warning' : 'success',
           text: reqRes.queuedOffline
@@ -2559,36 +2661,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 'Cash sales return request saved locally in sync queue for treasury and management review — cashbox balance will not change until approved.'
               )
             : t(
-                `تم رفع طلب مرتجع المبيعات النقدي (${reqRes.request?.requestNumber || ''}) لمراجعة الإدارة والخزينة دون التأثير على الخزينة حتى الاعتماد.`,
-                `Cash sales return request (${reqRes.request?.requestNumber || ''}) submitted for management and treasury review without affecting cashbox until approved.`
+                `تم رفع طلب مرتجع المبيعات النقدي (${docNumber}) لمراجعة الإدارة والخزينة دون التأثير على الخزينة حتى الاعتماد.`,
+                `Cash sales return request (${docNumber}) submitted for management and treasury review without affecting cashbox until approved.`
               ),
         });
-        if (andPrint) {
-          exportHtmlToPdf({
-            title: t('طلب مرتجع مبيعات نقدي (قيد المراجعة)', 'Cash Sales Return Request (Pending Review)'),
-            docTypeCategory: 'return',
-            isDraft: true,
-            companyName: data.settings.companyName,
-            companySubtitle: data.settings.companySubtitle,
-            address: data.settings.address,
-            phone1: data.settings.phone1,
-            phone2: data.settings.phone2,
-            representativeName: rep?.name || currentUser?.fullName,
-            representativePhone: rep?.phone,
-            docNumber: reqRes.request?.requestNumber || `SRR-${Date.now().toString().slice(-6)}`,
-            dateRangeText: reqRes.request?.date || todayStr,
-            meta: [
-              { label: t('العميل', 'Customer'), value: custLabel },
-              { label: t('الفاتورة الأصلية', 'Original Invoice'), value: inv.invoiceNumber },
-              { label: t('المخزن', 'Warehouse'), value: whLabel },
-            ],
-            tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
-            tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
-            summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
-            notes: snapshotReason,
-          });
-        }
-        onTabChange('sales-returns-list');
       } else {
         setFeedback({ type: 'error', text: reqRes.error || t('تعذر رفع طلب مرتجع البيع النقدي', 'Failed to submit cash sales return request') });
       }
@@ -2620,40 +2696,49 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
     setIsSubmittingSRet(false);
     if (res.success) {
+      const docNumber = res.invoiceReturn?.returnNumber || `SR-${Date.now().toString().slice(-6)}`;
+      const docDate = res.invoiceReturn?.date || todayStr;
       setSRetItems([]);
       setSRetReason('');
+      setSavedSRetSnap({
+        meta: {
+          docNumber,
+          statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('مرتجع معتمد', 'Confirmed Return'),
+          isDraft: Boolean(res.queuedOffline),
+        },
+        runPrint: () => {
+          if (!canPrintDoc) return;
+          exportHtmlToPdf({
+            title: t('إشعار مرتجع مبيعات', 'Sales Return Voucher'),
+            docTypeCategory: 'return',
+            isDraft: Boolean(res.queuedOffline),
+            companyName: data.settings.companyName,
+            companySubtitle: data.settings.companySubtitle,
+            address: data.settings.address,
+            phone1: data.settings.phone1,
+            phone2: data.settings.phone2,
+            representativeName: rep?.name || currentUser?.fullName,
+            representativePhone: rep?.phone,
+            docNumber,
+            dateRangeText: docDate,
+            meta: [
+              { label: t('العميل', 'Customer'), value: custLabel },
+              ...(inv?.invoiceNumber ? [{ label: t('الفاتورة الأصلية', 'Original Invoice'), value: inv.invoiceNumber }] : []),
+              { label: t('المخزن', 'Warehouse'), value: whLabel },
+            ],
+            tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+            tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
+            summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+            notes: snapshotReason || t('مرتجع مبيعات من المندوب', 'Sales return by representative'),
+          });
+        },
+      });
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
           ? t('تم حفظ مرتجع البيع محلياً في طابور المزامنة.', 'Sales return saved locally in sync queue.')
-          : t('تم تسجيل مرتجع البيع وتحديث المخزون وحساب العميل.', 'Sales return recorded and inventory and customer balance updated.'),
+          : t(`تم تسجيل مرتجع البيع (${docNumber}) وتحديث المخزون وحساب العميل.`, `Sales return (${docNumber}) recorded and inventory and customer balance updated.`),
       });
-      if (andPrint) {
-        exportHtmlToPdf({
-          title: t('إشعار مرتجع مبيعات', 'Sales Return Voucher'),
-          docTypeCategory: 'return',
-          isDraft: Boolean(res.queuedOffline),
-          companyName: data.settings.companyName,
-          companySubtitle: data.settings.companySubtitle,
-          address: data.settings.address,
-          phone1: data.settings.phone1,
-          phone2: data.settings.phone2,
-          representativeName: rep?.name || currentUser?.fullName,
-          representativePhone: rep?.phone,
-          docNumber: res.invoiceReturn?.returnNumber || `SR-${Date.now().toString().slice(-6)}`,
-          dateRangeText: res.invoiceReturn?.date || todayStr,
-          meta: [
-            { label: t('العميل', 'Customer'), value: custLabel },
-            ...(inv?.invoiceNumber ? [{ label: t('الفاتورة الأصلية', 'Original Invoice'), value: inv.invoiceNumber }] : []),
-            { label: t('المخزن', 'Warehouse'), value: whLabel },
-          ],
-          tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
-          tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
-          summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
-          notes: snapshotReason || t('مرتجع مبيعات من المندوب', 'Sales return by representative'),
-        });
-      }
-      onTabChange('sales-returns-list');
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل مرتجع البيع', 'Failed to record sales return') });
     }
@@ -2661,7 +2746,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSubmitSalesReturn = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitSalesReturn(false);
+    await submitSalesReturn();
   };
 
   const confirmedOwnPurchases = useMemo(() => {
@@ -2722,8 +2807,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     );
   }, [data.purchaseReturnRequests]);
 
-  const submitPurchaseReturn = async (andPrint = false) => {
+  const submitPurchaseReturn = async () => {
     if (isSubmittingPRet) return;
+    if (!canCreatePurchase) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية تسجيل مرتجعات المشتريات.', 'You do not have permission to record purchase returns.') });
+      return;
+    }
     const useRequestFlow = isRepRoleAccount || !canPurchases;
     const todayStr = new Date().toISOString().split('T')[0];
     const snapshotItems = pRetItems.map((it) => ({ ...it }));
@@ -2763,11 +2852,46 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       });
       setIsSubmittingPRet(false);
       if (res.success) {
+        const docNumber = res.request?.requestNumber || `PRR-${Date.now().toString().slice(-6)}`;
+        const docDate = res.request?.date || todayStr;
         setPRetItems([]);
         setPRetReason('');
         setPRetProductId('');
         setPRetInvoiceId('');
         setPRetSupplierId('');
+        setSavedPRetSnap({
+          meta: {
+            docNumber,
+            statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('طلب قيد المراجعة', 'Pending Review'),
+            isDraft: true,
+          },
+          runPrint: () => {
+            if (!canPrintDoc) return;
+            exportHtmlToPdf({
+              title: t('طلب مرتجع مشتريات (قيد المراجعة)', 'Purchase Return Request (Pending Review)'),
+              docTypeCategory: 'return',
+              isDraft: true,
+              companyName: data.settings.companyName,
+              companySubtitle: data.settings.companySubtitle,
+              address: data.settings.address,
+              phone1: data.settings.phone1,
+              phone2: data.settings.phone2,
+              representativeName: rep?.name || currentUser?.fullName,
+              representativePhone: rep?.phone,
+              docNumber,
+              dateRangeText: docDate,
+              meta: [
+                { label: t('المورد', 'Supplier'), value: origInv.supplierName || '-' },
+                { label: t('الفاتورة الأصلية', 'Original Invoice'), value: origInv.invoiceNumber },
+                { label: t('المخزن', 'Warehouse'), value: origInv.warehouseName || '-' },
+              ],
+              tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+              tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
+              summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+              notes: snapshotReason,
+            });
+          },
+        });
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
@@ -2776,36 +2900,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 'Purchase return request saved locally in sync queue — it will be sent upon sync, and stock/supplier balance will not change before approval.'
               )
             : t(
-                `تم إرسال طلب مرتجع المشتريات (${res.request?.requestNumber || ''}) للإدارة للمراجعة والاعتماد — لن يتغير المخزون أو حساب المورد قبل اعتماد الإدارة.`,
-                `Purchase return request (${res.request?.requestNumber || ''}) sent to management for review — stock and supplier balance will not change until approved.`
+                `تم إرسال طلب مرتجع المشتريات (${docNumber}) للإدارة للمراجعة والاعتماد — لن يتغير المخزون أو حساب المورد قبل اعتماد الإدارة.`,
+                `Purchase return request (${docNumber}) sent to management for review — stock and supplier balance will not change until approved.`
               ),
         });
-        if (andPrint) {
-          exportHtmlToPdf({
-            title: t('طلب مرتجع مشتريات (قيد المراجعة)', 'Purchase Return Request (Pending Review)'),
-            docTypeCategory: 'return',
-            isDraft: true,
-            companyName: data.settings.companyName,
-            companySubtitle: data.settings.companySubtitle,
-            address: data.settings.address,
-            phone1: data.settings.phone1,
-            phone2: data.settings.phone2,
-            representativeName: rep?.name || currentUser?.fullName,
-            representativePhone: rep?.phone,
-            docNumber: res.request?.requestNumber || `PRR-${Date.now().toString().slice(-6)}`,
-            dateRangeText: res.request?.date || todayStr,
-            meta: [
-              { label: t('المورد', 'Supplier'), value: origInv.supplierName || '-' },
-              { label: t('الفاتورة الأصلية', 'Original Invoice'), value: origInv.invoiceNumber },
-              { label: t('المخزن', 'Warehouse'), value: origInv.warehouseName || '-' },
-            ],
-            tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
-            tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
-            summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
-            notes: snapshotReason,
-          });
-        }
-        onTabChange('purchase-returns-list');
       } else {
         setFeedback({ type: 'error', text: res.error || t('تعذر إرسال طلب مرتجع المشتريات.', 'Failed to submit purchase return request.') });
       }
@@ -2846,40 +2944,49 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
     setIsSubmittingPRet(false);
     if (res.success) {
+      const docNumber = res.invoiceReturn?.returnNumber || `PR-${Date.now().toString().slice(-6)}`;
+      const docDate = res.invoiceReturn?.date || todayStr;
       setPRetItems([]);
       setPRetReason('');
+      setSavedPRetSnap({
+        meta: {
+          docNumber,
+          statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('مرتجع معتمد', 'Confirmed Return'),
+          isDraft: Boolean(res.queuedOffline),
+        },
+        runPrint: () => {
+          if (!canPrintDoc) return;
+          exportHtmlToPdf({
+            title: t('إشعار مرتجع مشتريات', 'Purchase Return Voucher'),
+            docTypeCategory: 'return',
+            isDraft: Boolean(res.queuedOffline),
+            companyName: data.settings.companyName,
+            companySubtitle: data.settings.companySubtitle,
+            address: data.settings.address,
+            phone1: data.settings.phone1,
+            phone2: data.settings.phone2,
+            representativeName: rep?.name || currentUser?.fullName,
+            representativePhone: rep?.phone,
+            docNumber,
+            dateRangeText: docDate,
+            meta: [
+              { label: t('المورد', 'Supplier'), value: supLabel },
+              ...(inv?.invoiceNumber ? [{ label: t('الفاتورة الأصلية', 'Original Invoice'), value: inv.invoiceNumber }] : []),
+              { label: t('المخزن', 'Warehouse'), value: whLabel },
+            ],
+            tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+            tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
+            summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+            notes: snapshotReason || t('مرتجع مشتريات للمورد', 'Purchase return to supplier'),
+          });
+        },
+      });
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
           ? t('تم حفظ مرتجع الشراء محلياً في طابور المزامنة.', 'Purchase return saved locally in sync queue.')
-          : t('تم تسجيل مرتجع المشتريات وتحديث المخزون وحساب المورد.', 'Purchase return recorded and inventory and supplier balance updated.'),
+          : t(`تم تسجيل مرتجع المشتريات (${docNumber}) وتحديث المخزون وحساب المورد.`, `Purchase return (${docNumber}) recorded and inventory and supplier balance updated.`),
       });
-      if (andPrint) {
-        exportHtmlToPdf({
-          title: t('إشعار مرتجع مشتريات', 'Purchase Return Voucher'),
-          docTypeCategory: 'return',
-          isDraft: Boolean(res.queuedOffline),
-          companyName: data.settings.companyName,
-          companySubtitle: data.settings.companySubtitle,
-          address: data.settings.address,
-          phone1: data.settings.phone1,
-          phone2: data.settings.phone2,
-          representativeName: rep?.name || currentUser?.fullName,
-          representativePhone: rep?.phone,
-          docNumber: res.invoiceReturn?.returnNumber || `PR-${Date.now().toString().slice(-6)}`,
-          dateRangeText: res.invoiceReturn?.date || todayStr,
-          meta: [
-            { label: t('المورد', 'Supplier'), value: supLabel },
-            ...(inv?.invoiceNumber ? [{ label: t('الفاتورة الأصلية', 'Original Invoice'), value: inv.invoiceNumber }] : []),
-            { label: t('المخزن', 'Warehouse'), value: whLabel },
-          ],
-          tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
-          tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
-          summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${snapshotTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
-          notes: snapshotReason || t('مرتجع مشتريات للمورد', 'Purchase return to supplier'),
-        });
-      }
-      onTabChange('purchase-returns-list');
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل مرتجع الشراء', 'Failed to record purchase return') });
     }
@@ -2887,12 +2994,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSubmitPurchaseReturn = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitPurchaseReturn(false);
+    await submitPurchaseReturn();
   };
 
-  // ==================== CASH DEPOSIT / WITHDRAWAL HANDLERS ====================
-  const submitCashDeposit = async (andPrint = false) => {
+  // ==================== CASH DEPOSIT & WITHDRAWAL HANDLERS ====================
+  const submitCashDeposit = async () => {
     if (isSubmittingDeposit) return;
+    if (!canCash) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية تنفيذ التحصيل أو الإيداع النقدي.', 'You do not have permission for collections or cash deposits.') });
+      return;
+    }
     const depNum = Number(depAmount || 0);
     if (depNum <= 0) {
       setFeedback({ type: 'error', text: t('يرجى إدخال مبلغ صحيح أكبر من الصفر.', 'Please enter a valid amount greater than zero.') });
@@ -2938,6 +3049,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         );
         if (res.success) {
           const collectedCustId = depCustomerId;
+          const docNumber = `COL-${Date.now().toString().slice(-6)}`;
+          const methodLabel =
+            snapshotMethod === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : snapshotMethod === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
           setDepAmount('');
           setDepInvoiceId('');
           setDepNotes('');
@@ -2946,50 +3060,56 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               if (st) setCustomerDetailStatement(st);
             }).catch(() => {});
           }
+          setSavedDepSnap({
+            meta: {
+              docNumber,
+              statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('تم التحصيل', 'Collected'),
+              isDraft: Boolean(res.queuedOffline),
+            },
+            runPrint: () => {
+              if (!canPrintDoc) return;
+              exportHtmlToPdf({
+                title: t('سند قبض / إيصال تحصيل من عميل', 'Customer Collection Receipt Voucher'),
+                docTypeCategory: 'statement',
+                isDraft: Boolean(res.queuedOffline),
+                companyName: data.settings.companyName,
+                companySubtitle: data.settings.companySubtitle,
+                address: data.settings.address,
+                phone1: data.settings.phone1,
+                phone2: data.settings.phone2,
+                representativeName: rep?.name || currentUser?.fullName,
+                representativePhone: rep?.phone,
+                docNumber,
+                dateRangeText: snapshotDate,
+                meta: [
+                  { label: t('العميل', 'Customer'), value: cust?.shopName || cust?.name || '-' },
+                  ...(cust?.phone ? [{ label: t('الهاتف', 'Phone'), value: cust.phone }] : []),
+                  { label: t('طريقة السداد', 'Method'), value: methodLabel },
+                  ...(linkedInv ? [{ label: t('فاتورة رقم', 'Invoice #'), value: linkedInv.invoiceNumber }] : []),
+                ],
+                tableHeaders: [t('البيان', 'Description'), t('الرصيد قبل', 'Prev Balance'), t('المبلغ المحصل', 'Collected'), t('الرصيد بعد', 'Balance After')],
+                tableRows: [
+                  [
+                    snapshotNotes || t('تحصيل دفعة من حساب العميل', 'Payment collected from customer account'),
+                    prevBalance.toFixed(2),
+                    depNum.toFixed(2),
+                    afterBalance.toFixed(2),
+                  ],
+                ],
+                summaryPairs: [
+                  { label: t('المبلغ المحصل', 'Collected Amount'), value: `${depNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
+                  { label: t('الرصيد المتبقي بعد التحصيل', 'Remaining Balance'), value: `${afterBalance.toFixed(2)} ${t(data.settings.currency)}` },
+                ],
+                notes: snapshotNotes || undefined,
+              });
+            },
+          });
           setFeedback({
             type: res.queuedOffline ? 'warning' : 'success',
             text: res.queuedOffline
               ? t('تم حفظ التحصيل محلياً بانتظار المزامنة.', 'Collection saved locally pending sync.')
-              : t('تم تسجيل التحصيل من العميل وتحديث الرصيد.', 'Customer collection recorded and balance updated.'),
+              : t(`تم تسجيل التحصيل من العميل (${docNumber}) وتحديث الرصيد.`, `Customer collection (${docNumber}) recorded and balance updated.`),
           });
-          if (andPrint) {
-            const methodLabel =
-              snapshotMethod === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : snapshotMethod === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
-            exportHtmlToPdf({
-              title: t('سند قبض / إيصال تحصيل من عميل', 'Customer Collection Receipt Voucher'),
-              docTypeCategory: 'statement',
-              isDraft: Boolean(res.queuedOffline),
-              companyName: data.settings.companyName,
-              companySubtitle: data.settings.companySubtitle,
-              address: data.settings.address,
-              phone1: data.settings.phone1,
-              phone2: data.settings.phone2,
-              representativeName: rep?.name || currentUser?.fullName,
-              representativePhone: rep?.phone,
-              docNumber: `COL-${Date.now().toString().slice(-6)}`,
-              dateRangeText: snapshotDate,
-              meta: [
-                { label: t('العميل', 'Customer'), value: cust?.shopName || cust?.name || '-' },
-                ...(cust?.phone ? [{ label: t('الهاتف', 'Phone'), value: cust.phone }] : []),
-                { label: t('طريقة السداد', 'Method'), value: methodLabel },
-                ...(linkedInv ? [{ label: t('فاتورة رقم', 'Invoice #'), value: linkedInv.invoiceNumber }] : []),
-              ],
-              tableHeaders: [t('البيان', 'Description'), t('الرصيد قبل', 'Prev Balance'), t('المبلغ المحصل', 'Collected'), t('الرصيد بعد', 'Balance After')],
-              tableRows: [
-                [
-                  snapshotNotes || t('تحصيل دفعة من حساب العميل', 'Payment collected from customer account'),
-                  prevBalance.toFixed(2),
-                  depNum.toFixed(2),
-                  afterBalance.toFixed(2),
-                ],
-              ],
-              summaryPairs: [
-                { label: t('المبلغ المحصل', 'Collected Amount'), value: `${depNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
-                { label: t('الرصيد المتبقي بعد التحصيل', 'Remaining Balance'), value: `${afterBalance.toFixed(2)} ${t(data.settings.currency)}` },
-              ],
-              notes: snapshotNotes || undefined,
-            });
-          }
         } else {
           setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل التحصيل', 'Failed to record collection') });
         }
@@ -3011,38 +3131,47 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           notes: snapshotNotes || t('إيداع نقدي من الشاشة الرئيسية', 'Cash deposit from main screen'),
         });
         if (res.success) {
+          const docNumber = res.transaction?.transactionNumber || `DEP-${Date.now().toString().slice(-6)}`;
           setDepAmount('');
           setDepNotes('');
+          setSavedDepSnap({
+            meta: {
+              docNumber,
+              statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('إيداع مسجل', 'Deposited'),
+              isDraft: Boolean(res.queuedOffline),
+            },
+            runPrint: () => {
+              if (!canPrintDoc) return;
+              exportHtmlToPdf({
+                title: t('سند إيداع نقدي بالخزينة', 'Cashbox Deposit Voucher'),
+                docTypeCategory: 'statement',
+                isDraft: Boolean(res.queuedOffline),
+                companyName: data.settings.companyName,
+                companySubtitle: data.settings.companySubtitle,
+                address: data.settings.address,
+                phone1: data.settings.phone1,
+                phone2: data.settings.phone2,
+                representativeName: rep?.name || currentUser?.fullName,
+                representativePhone: rep?.phone,
+                docNumber,
+                dateRangeText: snapshotDate,
+                meta: [
+                  { label: t('الخزينة', 'Cashbox'), value: cb ? t(cb.name) : resolvedDepCashboxId },
+                  { label: t('المودع', 'Deposited By'), value: payerName },
+                ],
+                tableHeaders: [t('البيان', 'Description'), t('المبلغ', 'Amount')],
+                tableRows: [[snapshotNotes || t('إيداع نقدي بالخزينة', 'Cashbox deposit'), `${depNum.toFixed(2)} ${t(data.settings.currency)}`]],
+                summaryPairs: [{ label: t('الإجمالي المودع', 'Total Deposited'), value: `${depNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+                notes: snapshotNotes || undefined,
+              });
+            },
+          });
           setFeedback({
             type: res.queuedOffline ? 'warning' : 'success',
             text: res.queuedOffline
               ? t('تم حفظ الإيداع النقدي محلياً في طابور المزامنة بانتظار الإرسال.', 'Cash deposit saved locally in sync queue pending send.')
-              : t('تم تسجيل الإيداع النقدي بالخزينة بنجاح.', 'Cashbox deposit recorded successfully.'),
+              : t(`تم تسجيل الإيداع النقدي بالخزينة (${docNumber}) بنجاح.`, `Cashbox deposit (${docNumber}) recorded successfully.`),
           });
-          if (andPrint) {
-            exportHtmlToPdf({
-              title: t('سند إيداع نقدي بالخزينة', 'Cashbox Deposit Voucher'),
-              docTypeCategory: 'statement',
-              isDraft: Boolean(res.queuedOffline),
-              companyName: data.settings.companyName,
-              companySubtitle: data.settings.companySubtitle,
-              address: data.settings.address,
-              phone1: data.settings.phone1,
-              phone2: data.settings.phone2,
-              representativeName: rep?.name || currentUser?.fullName,
-              representativePhone: rep?.phone,
-              docNumber: res.transaction?.transactionNumber || `DEP-${Date.now().toString().slice(-6)}`,
-              dateRangeText: snapshotDate,
-              meta: [
-                { label: t('الخزينة', 'Cashbox'), value: cb ? t(cb.name) : depCashboxId },
-                { label: t('المودع', 'Deposited By'), value: payerName },
-              ],
-              tableHeaders: [t('البيان', 'Description'), t('المبلغ', 'Amount')],
-              tableRows: [[snapshotNotes || t('إيداع نقدي بالخزينة', 'Cashbox deposit'), `${depNum.toFixed(2)} ${t(data.settings.currency)}`]],
-              summaryPairs: [{ label: t('الإجمالي المودع', 'Total Deposited'), value: `${depNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
-              notes: snapshotNotes || undefined,
-            });
-          }
         } else {
           setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل الإيداع النقدي', 'Failed to record cash deposit') });
         }
@@ -3056,10 +3185,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSubmitCashDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitCashDeposit(false);
+    await submitCashDeposit();
   };
 
-  const submitCashWithdrawal = async (andPrint = false) => {
+  const submitCashWithdrawal = async () => {
     if (isSubmittingWithdrawal) return;
     if (isRepRoleAccount || !canCashOps) {
       setFeedback({
@@ -3100,40 +3229,49 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         notes: notesLabel,
       });
       if (res.success) {
+        const docNumber = res.transaction?.transactionNumber || `EXP-${Date.now().toString().slice(-6)}`;
         setWdAmount('');
         setWdCategory('');
         setWdNotes('');
+        setSavedWdSnap({
+          meta: {
+            docNumber,
+            statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('صرف معتمد', 'Confirmed'),
+            isDraft: Boolean(res.queuedOffline),
+          },
+          runPrint: () => {
+            if (!canPrintDoc) return;
+            exportHtmlToPdf({
+              title: t('سند صرف / سحب نقدي', 'Cash Disbursement / Withdrawal Voucher'),
+              docTypeCategory: 'statement',
+              isDraft: Boolean(res.queuedOffline),
+              companyName: data.settings.companyName,
+              companySubtitle: data.settings.companySubtitle,
+              address: data.settings.address,
+              phone1: data.settings.phone1,
+              phone2: data.settings.phone2,
+              representativeName: rep?.name || currentUser?.fullName,
+              representativePhone: rep?.phone,
+              docNumber,
+              dateRangeText: todayStr,
+              meta: [
+                { label: t('الخزينة', 'Cashbox'), value: cb ? t(cb.name) : resolvedWdCashboxId },
+                { label: t('البند', 'Category'), value: catLabel },
+                ...(beneficiary ? [{ label: t('المستفيد', 'Beneficiary'), value: beneficiary }] : []),
+              ],
+              tableHeaders: [t('البند', 'Category'), t('البيان', 'Description'), t('المبلغ', 'Amount')],
+              tableRows: [[catLabel, notesLabel, `${wdNum.toFixed(2)} ${t(data.settings.currency)}`]],
+              summaryPairs: [{ label: t('إجمالي الصرف', 'Total Disbursed'), value: `${wdNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
+              notes: notesLabel,
+            });
+          },
+        });
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
             ? t('تم حفظ السحب / المصروف محلياً في طابور المزامنة بانتظار الإرسال.', 'Withdrawal / expense saved locally in sync queue pending send.')
-            : t('تم تسجيل السحب / المصروف النقدي بنجاح.', 'Cash withdrawal / expense recorded successfully.'),
+            : t(`تم تسجيل السحب / المصروف النقدي (${docNumber}) بنجاح.`, `Cash withdrawal / expense (${docNumber}) recorded successfully.`),
         });
-        if (andPrint) {
-          exportHtmlToPdf({
-            title: t('سند صرف / سحب نقدي', 'Cash Disbursement / Withdrawal Voucher'),
-            docTypeCategory: 'statement',
-            isDraft: Boolean(res.queuedOffline),
-            companyName: data.settings.companyName,
-            companySubtitle: data.settings.companySubtitle,
-            address: data.settings.address,
-            phone1: data.settings.phone1,
-            phone2: data.settings.phone2,
-            representativeName: rep?.name || currentUser?.fullName,
-            representativePhone: rep?.phone,
-            docNumber: res.transaction?.transactionNumber || `EXP-${Date.now().toString().slice(-6)}`,
-            dateRangeText: todayStr,
-            meta: [
-              { label: t('الخزينة', 'Cashbox'), value: cb ? t(cb.name) : wdCashboxId },
-              { label: t('البند', 'Category'), value: catLabel },
-              ...(beneficiary ? [{ label: t('المستفيد', 'Beneficiary'), value: beneficiary }] : []),
-            ],
-            tableHeaders: [t('البند', 'Category'), t('البيان', 'Description'), t('المبلغ', 'Amount')],
-            tableRows: [[catLabel, notesLabel, `${wdNum.toFixed(2)} ${t(data.settings.currency)}`]],
-            summaryPairs: [{ label: t('إجمالي الصرف', 'Total Disbursed'), value: `${wdNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
-            notes: notesLabel,
-          });
-        }
       } else {
         setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل السحب النقدي', 'Failed to record cash withdrawal') });
       }
@@ -3146,10 +3284,11 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSubmitCashWithdrawal = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitCashWithdrawal(false);
+    await submitCashWithdrawal();
   };
 
   const openPurchasePaymentModal = (inv: Invoice) => {
+    setSavedPurPaySnap(null);
     setPayingPurchaseTarget(inv);
     const remVal = Math.max(0, Number(inv.remainingAmount || 0));
     setPurPayAmount(remVal > 0 ? remVal : '');
@@ -3158,8 +3297,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setPurPayNotes('');
   };
 
-  const submitPurchasePayment = async (andPrint = false) => {
+  const submitPurchasePayment = async () => {
     if (!payingPurchaseTarget || isSubmittingPurPayment) return;
+    if (!canCreatePurchase) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية تسجيل دفعات المشتريات.', 'You do not have permission to record purchase payments.') });
+      return;
+    }
     const rem = Math.max(0, Number(payingPurchaseTarget.remainingAmount || 0));
     const purPayAmtNum = Number(purPayAmount || 0);
     if (purPayAmtNum <= 0) {
@@ -3199,43 +3342,51 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       });
       if (res.success) {
         const paidNum = targetInv.invoiceNumber;
-        setPayingPurchaseTarget(null);
+        const payDocNumber = `PAY-${paidNum}`;
+        const methodLabel = payMethod === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : payMethod === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
+        const afterRem = Math.max(0, rem - purPayAmtNum);
+        setSavedPurPaySnap({
+          meta: {
+            docNumber: payDocNumber,
+            statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('سداد مسجل', 'Payment Recorded'),
+            isDraft: Boolean(res.queuedOffline),
+          },
+          runPrint: () => {
+            if (!canPrintDoc) return;
+            exportHtmlToPdf({
+              title: t('سند سداد لمورد', 'Supplier Payment Receipt'),
+              docTypeCategory: 'purchase',
+              isDraft: Boolean(res.queuedOffline),
+              companyName: data.settings.companyName,
+              companySubtitle: data.settings.companySubtitle,
+              address: data.settings.address,
+              phone1: data.settings.phone1,
+              phone2: data.settings.phone2,
+              representativeName: rep?.name || currentUser?.fullName,
+              representativePhone: rep?.phone,
+              docNumber: payDocNumber,
+              dateRangeText: payDate,
+              meta: [
+                { label: t('المورد', 'Supplier'), value: targetInv.supplierName || '-' },
+                { label: t('رقم الفاتورة', 'Invoice #'), value: paidNum },
+                { label: t('طريقة السداد', 'Method'), value: methodLabel },
+              ],
+              tableHeaders: [t('البيان', 'Description'), t('المتبقي قبل السداد', 'Before Payment'), t('المدفوع', 'Paid'), t('المتبقي بعد السداد', 'Remaining After')],
+              tableRows: [[payNotes, rem.toFixed(2), purPayAmtNum.toFixed(2), afterRem.toFixed(2)]],
+              summaryPairs: [
+                { label: t('المبلغ المسدد', 'Paid Amount'), value: `${purPayAmtNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
+                { label: t('المتبقي على الفاتورة', 'Invoice Remaining'), value: `${afterRem.toFixed(2)} ${t(data.settings.currency)}` },
+              ],
+              notes: payNotes,
+            });
+          },
+        });
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
             ? t(`تم حفظ دفعة السداد للفاتورة ${paidNum} محلياً بانتظار المزامنة.`, `Payment for invoice ${paidNum} saved locally pending sync.`)
-            : t(`تم تسجيل دفعة سداد للفاتورة ${paidNum} وتحديث رصيد المورد بنجاح.`, `Payment for invoice ${paidNum} recorded and supplier balance updated.`),
+            : t(`تم تسجيل دفعة السداد (${payDocNumber}) وتحديث رصيد المورد بنجاح.`, `Payment (${payDocNumber}) recorded and supplier balance updated.`),
         });
-        if (andPrint) {
-          const methodLabel = payMethod === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : payMethod === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
-          const afterRem = Math.max(0, rem - purPayAmtNum);
-          exportHtmlToPdf({
-            title: t('سند سداد لمورد', 'Supplier Payment Receipt'),
-            docTypeCategory: 'purchase',
-            isDraft: Boolean(res.queuedOffline),
-            companyName: data.settings.companyName,
-            companySubtitle: data.settings.companySubtitle,
-            address: data.settings.address,
-            phone1: data.settings.phone1,
-            phone2: data.settings.phone2,
-            representativeName: rep?.name || currentUser?.fullName,
-            representativePhone: rep?.phone,
-            docNumber: `PAY-${paidNum}`,
-            dateRangeText: payDate,
-            meta: [
-              { label: t('المورد', 'Supplier'), value: targetInv.supplierName || '-' },
-              { label: t('رقم الفاتورة', 'Invoice #'), value: paidNum },
-              { label: t('طريقة السداد', 'Method'), value: methodLabel },
-            ],
-            tableHeaders: [t('البيان', 'Description'), t('المتبقي قبل السداد', 'Before Payment'), t('المدفوع', 'Paid'), t('المتبقي بعد السداد', 'Remaining After')],
-            tableRows: [[payNotes, rem.toFixed(2), purPayAmtNum.toFixed(2), afterRem.toFixed(2)]],
-            summaryPairs: [
-              { label: t('المبلغ المسدد', 'Paid Amount'), value: `${purPayAmtNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
-              { label: t('المتبقي على الفاتورة', 'Invoice Remaining'), value: `${afterRem.toFixed(2)} ${t(data.settings.currency)}` },
-            ],
-            notes: payNotes,
-          });
-        }
       } else {
         setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل دفعة السداد', 'Failed to record payment') });
       }
@@ -3246,7 +3397,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSubmitPurchasePayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitPurchasePayment(false);
+    await submitPurchasePayment();
   };
 
   // ==================== NEW CUSTOMER & SUPPLIER HANDLERS ====================
@@ -3686,12 +3837,17 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setQuoteProductId('');
     setQuoteQty('');
     setQuotePrice('');
+    setSavedQuoteSnap(null);
     window.setTimeout(() => quoteProductSearchRef.current?.focus(), 20);
   };
 
-  const handleCreateQuote = async (e?: React.FormEvent, andPrint = false) => {
+  const handleCreateQuote = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (isSubmittingQuote) return;
+    if (!canSales) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية إنشاء عروض الأسعار.', 'You do not have permission to create price quotes.') });
+      return;
+    }
     if (!quoteItems.length) {
       setFeedback({ type: 'error', text: t('يرجى إضافة صنف واحد على الأقل لعرض السعر.', 'Please add at least one item to the price quote.') });
       return;
@@ -3722,23 +3878,31 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
     setIsSubmittingQuote(false);
     if (res.success) {
+      const savedQuote = res.invoice;
       setQuoteItems([]);
       setQuoteNotes('');
+      if (savedQuote) {
+        setSavedQuoteSnap({
+          meta: {
+            docNumber: savedQuote.invoiceNumber,
+            statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('عرض سعر محفوظ', 'Saved Quote'),
+            isDraft: Boolean(res.queuedOffline),
+          },
+          runPrint: () => exportInvoiceDocument(savedQuote),
+        });
+      }
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
           ? t(
-              `تم حفظ عرض السعر (${res.invoice?.invoiceNumber || ''}) محلياً بانتظار المزامنة.`,
-              `Price quote (${res.invoice?.invoiceNumber || ''}) saved locally pending sync.`
+              `تم حفظ عرض السعر (${savedQuote?.invoiceNumber || ''}) محلياً بانتظار المزامنة.`,
+              `Price quote (${savedQuote?.invoiceNumber || ''}) saved locally pending sync.`
             )
           : t(
-              `تم إنشاء عرض السعر (${res.invoice?.invoiceNumber || ''}) دون أي تأثير على المخزون أو الحسابات.`,
-              `Price quote (${res.invoice?.invoiceNumber || ''}) created with no impact on stock or accounts.`
+              `تم إنشاء عرض السعر (${savedQuote?.invoiceNumber || ''}) دون أي تأثير على المخزون أو الحسابات.`,
+              `Price quote (${savedQuote?.invoiceNumber || ''}) created with no impact on stock or accounts.`
             ),
       });
-      if (andPrint && res.invoice) {
-        exportInvoiceDocument(res.invoice);
-      }
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر حفظ عرض السعر', 'Failed to save price quote') });
     }
@@ -3774,6 +3938,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     issueDate?: string;
     status?: string;
   }) => {
+    if (!canPrintDoc) {
+      setFeedback({ type: 'error', text: t('لا تملك صلاحية الطباعة لهذا الحساب.', 'You do not have print permission on this account.') });
+      return;
+    }
     exportHtmlToPdf({
       title: chq.type === 'incoming' ? t('حافظة شيك وارد', 'Incoming Cheque Receipt') : t('حافظة شيك صادر', 'Outgoing Cheque Receipt'),
       docTypeCategory: 'statement',
@@ -3798,8 +3966,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
   };
 
-  const submitCheque = async (andPrint = false) => {
+  const submitCheque = async () => {
     if (isSavingCheque) return;
+    if (!canCash) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية تسجيل الشيكات.', 'You do not have permission to record cheques.') });
+      return;
+    }
     const chqNumAmt = Number(chqAmount || 0);
     if (!chqNumber.trim() || !chqPartyName.trim() || chqNumAmt <= 0) {
       setFeedback({ type: 'error', text: t('يرجى استكمال رقم الشيك والجهة والمبلغ.', 'Please complete cheque number, party, and amount.') });
@@ -3824,10 +3996,15 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setChqPartyName('');
       setChqBank('');
       setChqAmount('');
-      setFeedback({ type: 'success', text: t('تم تسجيل الشيك بنجاح.', 'Cheque recorded successfully.') });
-      if (andPrint) {
-        printChequeDoc(snapshot);
-      }
+      setSavedChqSnap({
+        meta: {
+          docNumber: snapshot.chequeNumber,
+          statusLabel: t('شيك مسجل (قيد الانتظار)', 'Cheque Recorded (Pending)'),
+          isDraft: false,
+        },
+        runPrint: () => printChequeDoc(snapshot),
+      });
+      setFeedback({ type: 'success', text: t(`تم تسجيل الشيك (${snapshot.chequeNumber}) بنجاح.`, `Cheque (${snapshot.chequeNumber}) recorded successfully.`) });
     } catch (err: any) {
       setFeedback({ type: 'error', text: err?.message || t('تعذر حفظ الشيك', 'Failed to save cheque') });
     } finally {
@@ -3837,7 +4014,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleAddCheque = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitCheque(false);
+    await submitCheque();
   };
 
   // ==================== CUSTODY & ORDERS HELPERS ====================
@@ -3912,6 +4089,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setOrdProductId('');
     setOrdQty('');
     setOrdPrice('');
+    setSavedRepOrderSnap(null);
     window.setTimeout(() => ordProductSearchRef.current?.focus(), 20);
   };
 
@@ -3929,6 +4107,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     totalAmount?: number;
     notes?: string;
   }) => {
+    if (!canPrintDoc) {
+      setFeedback({ type: 'error', text: t('لا تملك صلاحية الطباعة لهذا الحساب.', 'You do not have print permission on this account.') });
+      return;
+    }
     exportHtmlToPdf({
       title: t('طلب شراء / بضاعة من المندوب', 'Representative Purchase Order'),
       docTypeCategory: 'sales',
@@ -3963,8 +4145,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
   };
 
-  const submitRepOrder = async (andPrint = false) => {
+  const submitRepOrder = async () => {
     if (isSubmittingOrder) return;
+    if (!canSales) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية إنشاء طلبات العملاء.', 'You do not have permission to create customer orders.') });
+      return;
+    }
     if (!ordCustomerId || !ordItems.length) {
       setFeedback({ type: 'error', text: t('يرجى اختيار العميل وإضافة صنف واحد على الأقل.', 'Please select a customer and add at least one item.') });
       return;
@@ -3992,25 +4178,33 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
     setIsSubmittingOrder(false);
     if (res.success || res.queuedOffline) {
+      const requestNumber = res.order?.requestNumber || `ORD-${Date.now().toString().slice(-6)}`;
+      const ordStatus = res.order?.status || 'pending';
       setOrdItems([]);
       setOrdNotes('');
+      setSavedRepOrderSnap({
+        meta: {
+          docNumber: requestNumber,
+          statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('تم إرسال الطلب', 'Order Submitted'),
+          isDraft: Boolean(res.queuedOffline),
+        },
+        runPrint: () =>
+          printRepOrderDoc({
+            requestNumber,
+            customerName: custLabel,
+            date: todayStr,
+            status: ordStatus,
+            items: snapshotItems,
+            totalAmount: snapshotTotal,
+            notes: snapshotNotes,
+          }),
+      });
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
-          ? t(`تم حفظ الطلب محلياً (${res.order?.requestNumber || ''}) بانتظار المزامنة.`, `Order saved locally (${res.order?.requestNumber || ''}) pending sync.`)
-          : t(`تم إرسال الطلب رقم ${res.order?.requestNumber || ''} للإدارة.`, `Order #${res.order?.requestNumber || ''} sent to management.`),
+          ? t(`تم حفظ الطلب محلياً (${requestNumber}) بانتظار المزامنة.`, `Order saved locally (${requestNumber}) pending sync.`)
+          : t(`تم إرسال الطلب رقم ${requestNumber} للإدارة.`, `Order #${requestNumber} sent to management.`),
       });
-      if (andPrint) {
-        printRepOrderDoc({
-          requestNumber: res.order?.requestNumber || `ORD-${Date.now().toString().slice(-6)}`,
-          customerName: custLabel,
-          date: todayStr,
-          status: res.order?.status || 'pending',
-          items: snapshotItems,
-          totalAmount: snapshotTotal,
-          notes: snapshotNotes,
-        });
-      }
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر إرسال الطلب', 'Failed to send order') });
     }
@@ -4018,7 +4212,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSubmitRepOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitRepOrder(false);
+    await submitRepOrder();
   };
 
   const assignedDeliveryOrders = useMemo(() => {
@@ -4053,6 +4247,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   };
 
   const handleOpenDeliverModal = (ord: CustomerItemOrderRequest) => {
+    setSavedDeliverySnap(null);
     const remainingAfterAdv = Math.max(0, Number(ord.totalAmount || 0) - Number(ord.advancePaidAmount || 0));
     setDeliveringOrder(ord);
     setDeliveryCollectedAmount(remainingAfterAdv > 0 ? remainingAfterAdv : '');
@@ -4062,8 +4257,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setDeliveryProof('');
   };
 
-  const submitDeliveredOrder = async (andPrint = false) => {
+  const submitDeliveredOrder = async () => {
     if (!deliveringOrder || isUpdatingDelivery) return;
+    if (!canSales) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية تأكيد تسليم الطلبات.', 'You do not have permission to confirm order deliveries.') });
+      return;
+    }
     const ordSnapshot = deliveringOrder;
     const collectedNum = Number(deliveryCollectedAmount || 0);
     const methodSnapshot = deliveryMethod;
@@ -4087,49 +4286,56 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         deliveryProof: deliveryProof || undefined,
       });
       if (res.success) {
+        const methodLabel =
+          methodSnapshot === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : methodSnapshot === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
+        setSavedDeliverySnap({
+          meta: {
+            docNumber: ordSnapshot.requestNumber,
+            statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('تم التسليم', 'Delivered'),
+            isDraft: Boolean(res.queuedOffline),
+          },
+          runPrint: () => {
+            if (!canPrintDoc) return;
+            exportHtmlToPdf({
+              title: t('إيصال تسليم طلب وتحصيل', 'Order Delivery & Collection Receipt'),
+              docTypeCategory: 'sales',
+              isDraft: Boolean(res.queuedOffline),
+              companyName: data.settings.companyName,
+              companySubtitle: data.settings.companySubtitle,
+              address: data.settings.address,
+              phone1: data.settings.phone1,
+              phone2: data.settings.phone2,
+              representativeName: rep?.name || currentUser?.fullName,
+              representativePhone: rep?.phone,
+              docNumber: ordSnapshot.requestNumber,
+              dateRangeText: todayStr,
+              meta: [
+                { label: t('العميل', 'Customer'), value: ordSnapshot.shopName || ordSnapshot.customerName },
+                { label: t('طريقة التحصيل', 'Collection Method'), value: methodLabel },
+              ],
+              tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
+              tableRows: (ordSnapshot.items || []).map((it, idx) => [
+                idx + 1,
+                it.productName,
+                t(it.unit),
+                it.quantity,
+                Number(it.unitPrice || 0).toFixed(2),
+                computeLineTotal(it.quantity, Number(it.unitPrice || 0)).toFixed(2),
+              ]),
+              summaryPairs: [
+                { label: t('إجمالي الطلب', 'Order Total'), value: `${Number(ordSnapshot.totalAmount || 0).toFixed(2)} ${t(data.settings.currency)}` },
+                { label: t('المبلغ المحصل عند التسليم', 'Collected at Delivery'), value: `${collectedNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
+              ],
+              notes: notesSnapshot || undefined,
+            });
+          },
+        });
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
             ? t(`تم حفظ تأكيد تسليم الطلب ${ordSnapshot.requestNumber} محلياً.`, `Delivery confirmation for order ${ordSnapshot.requestNumber} saved locally.`)
             : t(`تم تسجيل تسليم الطلب ${ordSnapshot.requestNumber} بنجاح.`, `Order ${ordSnapshot.requestNumber} delivery recorded successfully.`),
         });
-        setDeliveringOrder(null);
-        if (andPrint) {
-          const methodLabel =
-            methodSnapshot === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : methodSnapshot === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
-          exportHtmlToPdf({
-            title: t('إيصال تسليم طلب وتحصيل', 'Order Delivery & Collection Receipt'),
-            docTypeCategory: 'sales',
-            isDraft: Boolean(res.queuedOffline),
-            companyName: data.settings.companyName,
-            companySubtitle: data.settings.companySubtitle,
-            address: data.settings.address,
-            phone1: data.settings.phone1,
-            phone2: data.settings.phone2,
-            representativeName: rep?.name || currentUser?.fullName,
-            representativePhone: rep?.phone,
-            docNumber: ordSnapshot.requestNumber,
-            dateRangeText: todayStr,
-            meta: [
-              { label: t('العميل', 'Customer'), value: ordSnapshot.shopName || ordSnapshot.customerName },
-              { label: t('طريقة التحصيل', 'Collection Method'), value: methodLabel },
-            ],
-            tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
-            tableRows: (ordSnapshot.items || []).map((it, idx) => [
-              idx + 1,
-              it.productName,
-              t(it.unit),
-              it.quantity,
-              Number(it.unitPrice || 0).toFixed(2),
-              computeLineTotal(it.quantity, Number(it.unitPrice || 0)).toFixed(2),
-            ]),
-            summaryPairs: [
-              { label: t('إجمالي الطلب', 'Order Total'), value: `${Number(ordSnapshot.totalAmount || 0).toFixed(2)} ${t(data.settings.currency)}` },
-              { label: t('المبلغ المحصل عند التسليم', 'Collected at Delivery'), value: `${collectedNum.toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
-            ],
-            notes: notesSnapshot || undefined,
-          });
-        }
       } else {
         setFeedback({ type: 'error', text: res.error || t('تعذر تأكيد التسليم', 'Failed to confirm delivery') });
       }
@@ -4140,7 +4346,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleConfirmDelivered = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitDeliveredOrder(false);
+    await submitDeliveredOrder();
   };
 
   const mySubmittedOrders = useMemo(() => {
@@ -4346,8 +4552,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     }
   };
 
-  const submitPartialCustodyDelivery = async (andPrint = false) => {
+  const submitPartialCustodyDelivery = async () => {
     if (isSendingTransfer) return;
+    if (!canInventory) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية تسجيل تسليمات العهدة.', 'You do not have permission to record custody deliveries.') });
+      return;
+    }
     const dQty = Number(delivQty || 0);
     if (!delivProdId || dQty <= 0) {
       setFeedback({ type: 'error', text: t('يرجى اختيار الصنف وكمية التسليم الجزئي.', 'Please select product and partial delivery quantity.') });
@@ -4371,38 +4581,47 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
     setIsSendingTransfer(false);
     if (res.success) {
+      const docNumber = `CD-${Date.now().toString().slice(-6)}`;
       setDelivProdId('');
       setDelivQty('');
       setDelivNotes('');
+      setSavedCustodyDelivSnap({
+        meta: {
+          docNumber,
+          statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('تسليم مسجل', 'Delivery Recorded'),
+          isDraft: Boolean(res.queuedOffline),
+        },
+        runPrint: () => {
+          if (!canPrintDoc) return;
+          exportHtmlToPdf({
+            title: t('إيصال تسليم عهدة من السيارة', 'Van Custody Delivery Receipt'),
+            docTypeCategory: 'custody',
+            isDraft: Boolean(res.queuedOffline),
+            companyName: data.settings.companyName,
+            companySubtitle: data.settings.companySubtitle,
+            address: data.settings.address,
+            phone1: data.settings.phone1,
+            phone2: data.settings.phone2,
+            representativeName: rep?.name || currentUser?.fullName,
+            representativePhone: rep?.phone,
+            docNumber,
+            dateRangeText: todayStr,
+            meta: [
+              { label: t('المندوب', 'Representative'), value: rep?.name || currentUser?.fullName || '-' },
+              ...(cust ? [{ label: t('العميل المستلم', 'Customer'), value: cust.shopName || cust.name }] : []),
+            ],
+            tableHeaders: [t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية المسلمة', 'Delivered Qty')],
+            tableRows: [[prod?.name || '-', prod ? t(prod.baseUnit) : '-', dQty]],
+            notes: notesSnapshot,
+          });
+        },
+      });
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
           ? t('تم تسجيل تسليم العهدة محلياً بانتظار المزامنة.', 'Custody delivery saved locally pending sync.')
-          : t('تم تسجيل تسليم العهدة وتحديث المتبقي في سيارة المندوب.', 'Custody delivery recorded and van balance updated.'),
+          : t(`تم تسجيل تسليم العهدة (${docNumber}) وتحديث المتبقي في سيارة المندوب.`, `Custody delivery (${docNumber}) recorded and van balance updated.`),
       });
-      if (andPrint) {
-        exportHtmlToPdf({
-          title: t('إيصال تسليم عهدة من السيارة', 'Van Custody Delivery Receipt'),
-          docTypeCategory: 'custody',
-          isDraft: Boolean(res.queuedOffline),
-          companyName: data.settings.companyName,
-          companySubtitle: data.settings.companySubtitle,
-          address: data.settings.address,
-          phone1: data.settings.phone1,
-          phone2: data.settings.phone2,
-          representativeName: rep?.name || currentUser?.fullName,
-          representativePhone: rep?.phone,
-          docNumber: `CD-${Date.now().toString().slice(-6)}`,
-          dateRangeText: todayStr,
-          meta: [
-            { label: t('المندوب', 'Representative'), value: rep?.name || currentUser?.fullName || '-' },
-            ...(cust ? [{ label: t('العميل المستلم', 'Customer'), value: cust.shopName || cust.name }] : []),
-          ],
-          tableHeaders: [t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية المسلمة', 'Delivered Qty')],
-          tableRows: [[prod?.name || '-', prod ? t(prod.baseUnit) : '-', dQty]],
-          notes: notesSnapshot,
-        });
-      }
       loadCustodyStatement();
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر تسجيل تسليم العهدة', 'Failed to record custody delivery') });
@@ -4411,11 +4630,15 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleRecordPartialCustodyDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitPartialCustodyDelivery(false);
+    await submitPartialCustodyDelivery();
   };
 
-  const submitCustodyReturn = async (andPrint = false) => {
+  const submitCustodyReturn = async () => {
     if (isSendingTransfer) return;
+    if (!canInventory) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية إرجاع عهدة للمخزن.', 'You do not have permission to return custody items.') });
+      return;
+    }
     const rQty = Number(retCustodyQty || 0);
     if (!retCustodyProdId || rQty <= 0) {
       setFeedback({ type: 'error', text: t('يرجى اختيار الصنف والكمية المرتجعة للمخزن.', 'Please select product and quantity to return to warehouse.') });
@@ -4458,39 +4681,48 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
     setIsSendingTransfer(false);
     if (res.success) {
+      const docNumber = `CR-${Date.now().toString().slice(-6)}`;
       setRetCustodyProdId('');
       setRetCustodyUnit('');
       setRetCustodyQty('');
       setRetCustodyNotes('');
+      setSavedCustodyRetSnap({
+        meta: {
+          docNumber,
+          statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('تم الإرجاع للمخزن', 'Returned to Warehouse'),
+          isDraft: Boolean(res.queuedOffline),
+        },
+        runPrint: () => {
+          if (!canPrintDoc) return;
+          exportHtmlToPdf({
+            title: t('إذن إرجاع بضاعة من عهدة المندوب للمخزن', 'Van Custody Return to Warehouse Voucher'),
+            docTypeCategory: 'custody',
+            isDraft: Boolean(res.queuedOffline),
+            companyName: data.settings.companyName,
+            companySubtitle: data.settings.companySubtitle,
+            address: data.settings.address,
+            phone1: data.settings.phone1,
+            phone2: data.settings.phone2,
+            representativeName: rep?.name || currentUser?.fullName,
+            representativePhone: rep?.phone,
+            docNumber,
+            dateRangeText: todayStr,
+            meta: [
+              { label: t('المندوب', 'Representative'), value: rep?.name || currentUser?.fullName || '-' },
+              { label: t('المستودع المستلم', 'Target Warehouse'), value: targetWh?.name || mainWarehouse?.name || '-' },
+            ],
+            tableHeaders: [t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية المرتجعة', 'Returned Qty')],
+            tableRows: [[prod?.name || '-', t(chosenUnit), rQty]],
+            notes: notesSnapshot,
+          });
+        },
+      });
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
           ? t('تم حفظ إرجاع العهدة للمخزن محلياً بانتظار المزامنة.', 'Custody return to warehouse saved locally pending sync.')
-          : t('تم تسجيل إرجاع العهدة إلى المخزن وتحديث الأرصدة بنجاح.', 'Custody return to warehouse recorded and balances updated.'),
+          : t(`تم تسجيل إرجاع العهدة (${docNumber}) إلى المخزن وتحديث الأرصدة بنجاح.`, `Custody return (${docNumber}) to warehouse recorded and balances updated.`),
       });
-      if (andPrint) {
-        exportHtmlToPdf({
-          title: t('إذن إرجاع بضاعة من عهدة المندوب للمخزن', 'Van Custody Return to Warehouse Voucher'),
-          docTypeCategory: 'custody',
-          isDraft: Boolean(res.queuedOffline),
-          companyName: data.settings.companyName,
-          companySubtitle: data.settings.companySubtitle,
-          address: data.settings.address,
-          phone1: data.settings.phone1,
-          phone2: data.settings.phone2,
-          representativeName: rep?.name || currentUser?.fullName,
-          representativePhone: rep?.phone,
-          docNumber: `CR-${Date.now().toString().slice(-6)}`,
-          dateRangeText: todayStr,
-          meta: [
-            { label: t('المندوب', 'Representative'), value: rep?.name || currentUser?.fullName || '-' },
-            { label: t('المستودع المستلم', 'Target Warehouse'), value: targetWh?.name || mainWarehouse?.name || '-' },
-          ],
-          tableHeaders: [t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية المرتجعة', 'Returned Qty')],
-          tableRows: [[prod?.name || '-', t(chosenUnit), rQty]],
-          notes: notesSnapshot,
-        });
-      }
       loadCustodyStatement();
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر إرجاع الصنف للمخزن', 'Failed to return item to warehouse') });
@@ -4499,7 +4731,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleRecordCustodyReturn = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitCustodyReturn(false);
+    await submitCustodyReturn();
   };
 
   const activeReqProduct = useMemo(
@@ -4577,6 +4809,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       ];
     });
     setReqBarcodeInput('');
+    setSavedReqSnap(null);
     setFeedback(null);
   };
 
@@ -4627,11 +4860,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     setReqProdId('');
     setReqUnitName('');
     setReqQty('');
+    setSavedReqSnap(null);
     window.setTimeout(() => reqProductSearchRef.current?.focus(), 20);
   };
 
-  const handleSendDirectItemTransfer = async (e?: React.FormEvent, andPrint = false) => {
+  const handleSendDirectItemTransfer = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (!canInventory) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية إرسال طلبات تحويل المخزون.', 'You do not have permission to send stock transfer requests.') });
+      return;
+    }
     if (isSendingTransfer || !rep || !mainWarehouse || !effectiveVanId || reqItems.length === 0) return;
     setIsSendingTransfer(true);
     const wh = data.warehouses.find((w) => w.id === effectiveVanId);
@@ -4667,38 +4905,48 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
     setIsSendingTransfer(false);
     if (res.success) {
+      const requestNumber = res.request?.requestNumber || `TR-${Date.now().toString().slice(-6)}`;
+      const requestDate = res.request?.date || effectiveDate;
       setReqItems([]);
       setReqNotes('');
+      setSavedReqSnap({
+        meta: {
+          docNumber: requestNumber,
+          statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('طلب تحويل مرسل', 'Transfer Request Sent'),
+          isDraft: true,
+        },
+        runPrint: () => {
+          if (!canPrintDoc) return;
+          exportHtmlToPdf({
+            title: t('طلب تحويل بضاعة لسيارة المندوب', 'Rep Van Stock Transfer Request'),
+            docTypeCategory: 'custody',
+            isDraft: true,
+            companyName: data.settings.companyName,
+            companySubtitle: data.settings.companySubtitle,
+            address: data.settings.address,
+            phone1: data.settings.phone1,
+            phone2: data.settings.phone2,
+            representativeName: rep.name,
+            representativePhone: rep.phone,
+            docNumber: requestNumber,
+            dateRangeText: requestDate,
+            meta: [
+              { label: t('من مستودع', 'From WH'), value: t(mainWarehouse.name) },
+              { label: t('إلى مستودع', 'To WH'), value: wh?.name || t('سيارة المندوب', 'Rep Van') },
+            ],
+            tableHeaders: [t('م', '#'), t('الصنف', 'Item'), t('الوحدة', 'Unit'), t('الكمية المطلوبة', 'Requested Qty')],
+            tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.requestedQty]),
+            notes: combinedReqNotes,
+          });
+        },
+      });
       setFeedback({
         type: 'success',
         text: t(
-          `تم إرسال طلب التحويل ${res.request?.requestNumber || ''} للإدارة.`,
-          `Transfer request ${res.request?.requestNumber || ''} sent to management.`
+          `تم إرسال طلب التحويل ${requestNumber} للإدارة.`,
+          `Transfer request ${requestNumber} sent to management.`
         ),
       });
-      if (andPrint) {
-        exportHtmlToPdf({
-          title: t('طلب تحويل بضاعة لسيارة المندوب', 'Rep Van Stock Transfer Request'),
-          docTypeCategory: 'custody',
-          isDraft: true,
-          companyName: data.settings.companyName,
-          companySubtitle: data.settings.companySubtitle,
-          address: data.settings.address,
-          phone1: data.settings.phone1,
-          phone2: data.settings.phone2,
-          representativeName: rep.name,
-          representativePhone: rep.phone,
-          docNumber: res.request?.requestNumber || `TR-${Date.now().toString().slice(-6)}`,
-          dateRangeText: res.request?.date || effectiveDate,
-          meta: [
-            { label: t('من مستودع', 'From WH'), value: t(mainWarehouse.name) },
-            { label: t('إلى مستودع', 'To WH'), value: wh?.name || t('سيارة المندوب', 'Rep Van') },
-          ],
-          tableHeaders: [t('م', '#'), t('الصنف', 'Item'), t('الوحدة', 'Unit'), t('الكمية المطلوبة', 'Requested Qty')],
-          tableRows: snapshotItems.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.requestedQty]),
-          notes: combinedReqNotes,
-        });
-      }
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر إرسال طلب التحويل', 'Failed to send transfer request') });
     }
@@ -4714,6 +4962,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     status: string;
     notes?: string;
   }) => {
+    if (!canPrintDoc) {
+      setFeedback({ type: 'error', text: t('لا تملك صلاحية الطباعة لهذا الحساب.', 'You do not have print permission on this account.') });
+      return;
+    }
     exportHtmlToPdf({
       title: tr.direction === 'rep_to_owner' ? t('إشعار توريد نقدية إلى الخزينة', 'Cash Remittance Notice to Branch') : t('إيصال تحويل نقدي / عهدة', 'Cash Custody Transfer Receipt'),
       docTypeCategory: 'custody',
@@ -4747,8 +4999,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
   };
 
-  const submitCashToOwner = async (andPrint = false) => {
+  const submitCashToOwner = async () => {
     const cashAmtNum = Number(cashAmount || 0);
+    if (!canTransfers && !canCash) {
+      setFeedback({ type: 'error', text: t('ليس لديك صلاحية توريد النقدية.', 'You do not have permission for cash remittance.') });
+      return;
+    }
     if (isSendingTransfer || !rep || cashAmtNum <= 0) return;
     if (!defaultCashboxId) {
       setFeedback({ type: 'error', text: t('لا توجد خزينة صالحة مسجلة لاستلام التوريد النقدي.', 'No valid treasury cashbox is registered for cash remittance.') });
@@ -4769,27 +5025,36 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     });
     setIsSendingTransfer(false);
     if (res.success) {
+      const transferNumber = res.transfer?.transferNumber || `CT-${Date.now().toString().slice(-6)}`;
+      const transferDate = res.transfer?.date || new Date().toISOString().split('T')[0];
+      const transferStatus = res.transfer?.status || 'awaiting_receipt';
       setCashAmount('');
       setCashNotes('');
+      setSavedCashTransferSnap({
+        meta: {
+          docNumber: transferNumber,
+          statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Saved Locally') : t('بانتظار تأكيد الخزينة', 'Awaiting Confirmation'),
+          isDraft: true,
+        },
+        runPrint: () =>
+          printCashTransferDoc({
+            transferNumber,
+            direction: 'rep_to_owner',
+            senderName: rep.name,
+            receiverName: receiverLabel,
+            amount: cashAmtNum,
+            date: transferDate,
+            status: transferStatus,
+            notes: notesSnapshot,
+          }),
+      });
       setFeedback({
         type: 'success',
         text: t(
-          `تم إرسال إشعار التوريد النقدي رقم ${res.transfer?.transferNumber || ''} بانتظار تأكيد الخزينة.`,
-          `Cash remittance notice #${res.transfer?.transferNumber || ''} sent pending treasury confirmation.`
+          `تم إرسال إشعار التوريد النقدي رقم ${transferNumber} بانتظار تأكيد الخزينة.`,
+          `Cash remittance notice #${transferNumber} sent pending treasury confirmation.`
         ),
       });
-      if (andPrint) {
-        printCashTransferDoc({
-          transferNumber: res.transfer?.transferNumber || `CT-${Date.now().toString().slice(-6)}`,
-          direction: 'rep_to_owner',
-          senderName: rep.name,
-          receiverName: receiverLabel,
-          amount: cashAmtNum,
-          date: res.transfer?.date || new Date().toISOString().split('T')[0],
-          status: res.transfer?.status || 'awaiting_receipt',
-          notes: notesSnapshot,
-        });
-      }
     } else {
       setFeedback({ type: 'error', text: res.error || t('تعذر إرسال التحويل النقدي', 'Failed to send cash transfer') });
     }
@@ -4797,7 +5062,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleSendCashToOwner = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitCashToOwner(false);
+    await submitCashToOwner();
   };
 
   const handleConfirmOwnerCash = async (transferId: string) => {
@@ -4816,6 +5081,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   };
 
   const exportRepDetailedReportPdf = () => {
+    if (!canPrintDoc) {
+      setFeedback({ type: 'error', text: t('لا تملك صلاحية الطباعة لهذا الحساب.', 'You do not have print permission on this account.') });
+      return;
+    }
     if (!repReportData) return;
     const todayStr = new Date().toISOString().split('T')[0];
     const dateRange =
@@ -4888,6 +5157,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   };
 
   const exportInvoiceDocument = (inv: Invoice) => {
+    if (!canPrintDoc) {
+      setFeedback({ type: 'error', text: t('لا تملك صلاحية الطباعة لهذا الحساب.', 'You do not have print permission on this account.') });
+      return;
+    }
     const activeBranches = data.settings.extraSettings?.branches || [];
     const matchedBranch =
       (inv.warehouseId ? activeBranches.find((b) => b.warehouseId === inv.warehouseId) : undefined) ||
@@ -5678,8 +5951,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     )}
                     <button
                       type="button"
+                      disabled={!canPrintDoc}
+                      title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة', 'Print')}
                       onClick={() => printCashTransferDoc(trItem)}
-                      className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       <Printer className="w-3 h-3" />
                       <span>{t('طباعة', 'Print')}</span>
@@ -6597,7 +6872,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     <button
                       type="button"
                       onClick={handleAddInvoiceItem}
-                      className="w-full h-8 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-black flex items-center justify-center gap-1 cursor-pointer"
+                      className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#011E58] text-white font-black flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>{t('إضافة', 'Add')}</span>
@@ -6665,6 +6940,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               setInvFocusedRowIndex(typeof idx === 'number' && idx >= 0 ? idx : null);
             }}
             onUpdateRow={(idx, patch) => {
+              if (savedInvSnap) setSavedInvSnap(null);
               setInvItems((prev) =>
                 prev.map((row, i) => {
                   if (i !== idx) return row;
@@ -6686,14 +6962,18 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 })
               );
             }}
-            onDeleteRow={(idx) => setInvItems((prev) => prev.filter((_, i) => i !== idx))}
-            onDuplicateRow={(idx) =>
+            onDeleteRow={(idx) => {
+              if (savedInvSnap) setSavedInvSnap(null);
+              setInvItems((prev) => prev.filter((_, i) => i !== idx));
+            }}
+            onDuplicateRow={(idx) => {
+              if (savedInvSnap) setSavedInvSnap(null);
               setInvItems((prev) => {
                 const target = prev[idx];
                 if (!target) return prev;
                 return [...prev.slice(0, idx + 1), { ...target }, ...prev.slice(idx + 1)];
-              })
-            }
+              });
+            }}
             onAddNewItem={() => window.setTimeout(() => invProductSearchRef.current?.focus(), 20)}
             onNotify={(text, type = 'info') =>
               setFeedback({
@@ -6876,57 +7156,46 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             </div>
           </div>
 
-          {invItems.length > 0 ? (
-            shortageItems.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  data-doc-save-btn="true"
-                  disabled={isSubmittingInvoice}
-                  onClick={() => handleCreateInvoice('draft_with_transfer')}
-                  className="w-full h-9 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmittingInvoice ? t('جاري الحفظ...', 'Saving...') : t('حفظ كمسودة وإرسال طلب تحويل للعجز', 'Save Draft & Send Shortage Transfer Request')}
-                </button>
-                <button
-                  type="button"
-                  disabled={isSubmittingInvoice}
-                  onClick={() => handleCreateInvoice('draft')}
-                  className="w-full h-9 rounded-lg bg-slate-200 text-slate-800 font-bold cursor-pointer"
-                >
-                  {t('حفظ كمسودة فقط', 'Save as Draft Only')}
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  disabled={isSubmittingInvoice}
-                  onClick={() => handleCreateInvoice('draft')}
-                  className="h-9 rounded-lg bg-slate-200 text-slate-800 font-bold cursor-pointer disabled:opacity-50"
-                >
-                  {t('حفظ كمسودة', 'Save as Draft')}
-                </button>
-                <button
-                  type="button"
-                  data-doc-save-btn="true"
-                  disabled={isSubmittingInvoice}
-                  onClick={() => handleCreateInvoice('confirmed', false)}
-                  className="h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmittingInvoice ? t('جاري الحفظ...', 'Saving...') : t('حفظ واعتماد', 'Save & Confirm')}
-                </button>
-                <button
-                  type="button"
-                  disabled={isSubmittingInvoice}
-                  onClick={() => handleCreateInvoice('confirmed', true)}
-                  className="h-9 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>{isSubmittingInvoice ? t('جاري...', 'Wait...') : t('حفظ وطباعة', 'Save & Print')}</span>
-                </button>
-              </div>
-            )
+          {(invItems.length > 0 || savedInvSnap) ? (
+            <DocumentActionFooter
+              compact
+              isSaving={isSubmittingInvoice}
+              canSave={canSales && invItems.length > 0 && Boolean(invCustomerId)}
+              saveDisabledReason={
+                !canSales
+                  ? t('ليس لديك صلاحية إنشاء فواتير المبيعات', 'No permission to create sales invoices')
+                  : invItems.length > 0 && !invCustomerId
+                  ? t('اختر العميل أولاً', 'Select a customer first')
+                  : undefined
+              }
+              canPrint={canPrintDoc}
+              printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+              savedDoc={savedInvSnap?.meta || null}
+              isDirtyAfterSave={Boolean(savedInvSnap && invItems.length > 0)}
+              onSaveDraft={() => handleCreateInvoice('draft')}
+              saveDraftLabel={t('حفظ كمسودة', 'Save Draft')}
+              canSaveDraft={invItems.length > 0}
+              onSave={() => handleCreateInvoice(shortageItems.length > 0 ? 'draft_with_transfer' : 'confirmed')}
+              saveLabel={
+                shortageItems.length > 0
+                  ? t('حفظ كمسودة وطلب تحويل عجز', 'Save Draft & Shortage Transfer')
+                  : t('حفظ واعتماد', 'Save & Confirm')
+              }
+              onPrint={() => savedInvSnap?.runPrint()}
+              onNewDocument={() => {
+                setSavedInvSnap(null);
+                setInvItems([]);
+                setInvNotes('');
+                setInvGeneralDiscount('');
+                window.setTimeout(() => invProductSearchRef.current?.focus(), 20);
+              }}
+              newDocumentLabel={t('فاتورة جديدة', 'New Invoice')}
+              onClose={() => {
+                setSavedInvSnap(null);
+                onTabChange('invoices');
+              }}
+              closeLabel={t('عرض الفواتير', 'View Invoices')}
+            />
           ) : (
             <div className="text-[11px] text-center text-slate-400 font-bold py-1">
               {t('أضف صنفاً واحداً على الأقل لإصدار الفاتورة', 'Add at least one item to issue invoice')}
@@ -7547,7 +7816,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       <button
                         type="button"
                         onClick={handleAddPurItem}
-                        className="w-full h-8 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-black flex items-center justify-center gap-1 cursor-pointer"
+                        className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#011E58] text-white font-black flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>{t('إضافة', 'Add')}</span>
@@ -7920,6 +8189,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         const rq = Number(sRetQty || 0);
                         const rp = Math.max(0, Number(sRetPrice || 0));
                         if (!p || rq <= 0) return;
+                        if (savedSRetSnap) setSavedSRetSnap(null);
                         setSRetItems((prev) => [
                           ...prev,
                           {
@@ -7955,6 +8225,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   const rq = Number(sRetQty || 0);
                   const rp = Math.max(0, Number(sRetPrice || 0));
                   if (!p || rq <= 0) return;
+                  if (savedSRetSnap) setSavedSRetSnap(null);
                   setSRetItems((prev) => [
                     ...prev,
                     {
@@ -8088,35 +8359,39 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            <button
-              type="submit"
-              data-doc-save-btn="true"
-              disabled={isSubmittingSRet || sRetItems.length === 0}
-              className="w-full h-9 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-black disabled:opacity-50 cursor-pointer"
-            >
-              {isSubmittingSRet
-                ? t('جاري التسجيل...', 'Submitting...')
-                : sRetSettlement === 'cash' && (isRepRoleAccount || !canCashOps)
+          <DocumentActionFooter
+            compact
+            isSaving={isSubmittingSRet}
+            canSave={canSales && sRetItems.length > 0 && (!(sRetSettlement === 'cash' && (isRepRoleAccount || !canCashOps)) || Boolean(sRetReason.trim()))}
+            saveDisabledReason={!canSales ? t('ليس لديك صلاحية تسجيل مرتجعات البيع', 'No permission to record sales returns') : undefined}
+            canPrint={canPrintDoc}
+            printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+            savedDoc={savedSRetSnap?.meta || null}
+            isDirtyAfterSave={Boolean(savedSRetSnap && sRetItems.length > 0)}
+            onSave={() => submitSalesReturn()}
+            saveLabel={
+              sRetSettlement === 'cash' && (isRepRoleAccount || !canCashOps)
                 ? t(
-                    `إرسال طلب مرتجع بيع نقدي للمراجعة (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`,
-                    `Submit Cash Sales Return Request (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`
+                    `إرسال طلب مرتجع بيع نقدي (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`,
+                    `Submit Cash Return Request (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`
                   )
                 : t(
                     `حفظ مرتجع البيع (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`,
                     `Save Sales Return (${formatLocaleNumber(sRetTotal)} ${t(data.settings.currency)})`
-                  )}
-            </button>
-            <button
-              type="button"
-              disabled={isSubmittingSRet || sRetItems.length === 0}
-              onClick={() => submitSalesReturn(true)}
-              className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
-          </div>
+                  )
+            }
+            onPrint={() => savedSRetSnap?.runPrint()}
+            onNewDocument={() => {
+              setSavedSRetSnap(null);
+              setSRetItems([]);
+              setSRetReason('');
+            }}
+            onClose={() => {
+              setSavedSRetSnap(null);
+              onTabChange('sales-returns-list');
+            }}
+            closeLabel={t('سجل المرتجعات', 'Returns List')}
+          />
         </form>
       )}
 
@@ -8574,42 +8849,43 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            <button
-              type="submit"
-              disabled={
-                isSubmittingPRet ||
-                pRetItems.length === 0 ||
-                ((isRepRoleAccount || !canPurchases) && (!selectedPRetOrigInvoice || !pRetReason.trim()))
-              }
-              className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 cursor-pointer"
-            >
-              {isSubmittingPRet
-                ? t('جاري الإرسال...', 'Submitting...')
-                : isRepRoleAccount || !canPurchases
+          <DocumentActionFooter
+            compact
+            isSaving={isSubmittingPRet}
+            canSave={
+              canCreatePurchase &&
+              pRetItems.length > 0 &&
+              !((isRepRoleAccount || !canPurchases) && (!selectedPRetOrigInvoice || !pRetReason.trim()))
+            }
+            saveDisabledReason={!canCreatePurchase ? t('ليس لديك صلاحية تسجيل مرتجعات الشراء', 'No permission to record purchase returns') : undefined}
+            canPrint={canPrintDoc}
+            printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+            savedDoc={savedPRetSnap?.meta || null}
+            isDirtyAfterSave={Boolean(savedPRetSnap && pRetItems.length > 0)}
+            onSave={() => submitPurchaseReturn()}
+            saveLabel={
+              isRepRoleAccount || !canPurchases
                 ? t(
-                    `إرسال طلب مرتجع الشراء للإدارة (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`,
-                    `Send Purchase Return Request to Admin (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`
+                    `إرسال طلب مرتجع الشراء (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`,
+                    `Send Purchase Return Request (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`
                   )
                 : t(
                     `حفظ مرتجع الشراء (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`,
                     `Save Purchase Return (${formatLocaleNumber(pRetTotal)} ${t(data.settings.currency)})`
-                  )}
-            </button>
-            <button
-              type="button"
-              disabled={
-                isSubmittingPRet ||
-                pRetItems.length === 0 ||
-                ((isRepRoleAccount || !canPurchases) && (!selectedPRetOrigInvoice || !pRetReason.trim()))
-              }
-              onClick={() => submitPurchaseReturn(true)}
-              className="w-full h-9 rounded-lg bg-blue-900 hover:bg-[#0049B0] text-white font-black disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
-          </div>
+                  )
+            }
+            onPrint={() => savedPRetSnap?.runPrint()}
+            onNewDocument={() => {
+              setSavedPRetSnap(null);
+              setPRetItems([]);
+              setPRetReason('');
+            }}
+            onClose={() => {
+              setSavedPRetSnap(null);
+              onTabChange('purchase-returns-list');
+            }}
+            closeLabel={t('سجل المرتجعات', 'Returns List')}
+          />
         </form>
       )}
 
@@ -8769,14 +9045,15 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   min={0.01}
                   step="0.01"
                   value={depAmount === '' ? '' : depAmount}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    if (raw === '') {
-                      setDepAmount('');
-                    } else {
-                      setDepAmount(Math.max(0, Number(raw)));
-                    }
-                  }}
+                    onChange={(e) => {
+                      if (savedDepSnap) setSavedDepSnap(null);
+                      const raw = e.target.value;
+                      if (raw === '') {
+                        setDepAmount('');
+                      } else {
+                        setDepAmount(Math.max(0, Number(raw)));
+                      }
+                    }}
                   className="w-full h-9 rounded-md border border-slate-300 px-2.5 font-mono text-sm font-black text-center text-[#011E58] bg-white tabular-nums"
                 />
               </div>
@@ -8831,30 +9108,28 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => onTabChange('customers')}
-                  className="h-9 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-black cursor-pointer"
-                >
-                  {t('إلغاء', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingDeposit || Number(depAmount || 0) <= 0}
-                  className="h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmittingDeposit ? t('جاري التسجيل...', 'Submitting...') : t('حفظ وتأكيد', 'Save & Confirm')}
-                </button>
-                <button
-                  type="button"
-                  disabled={isSubmittingDeposit || Number(depAmount || 0) <= 0}
-                  onClick={() => submitCashDeposit(true)}
-                  className="h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-                </button>
+              <div className="pt-0.5">
+                <DocumentActionFooter
+                  compact
+                  isSaving={isSubmittingDeposit}
+                  canSave={canCash && Number(depAmount || 0) > 0}
+                  saveDisabledReason={!canCash ? t('ليس لديك صلاحية التحصيل النقدي', 'No permission for cash collection') : undefined}
+                  canPrint={canPrintDoc}
+                  printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                  savedDoc={savedDepSnap?.meta || null}
+                  onSave={() => submitCashDeposit()}
+                  saveLabel={t('حفظ وتأكيد', 'Save & Confirm')}
+                  onPrint={() => savedDepSnap?.runPrint()}
+                  onNewDocument={() => {
+                    setSavedDepSnap(null);
+                    setDepAmount('');
+                    setDepNotes('');
+                  }}
+                  onClose={() => {
+                    setSavedDepSnap(null);
+                    onTabChange('customers');
+                  }}
+                />
               </div>
             </div>
           </form>
@@ -8922,7 +9197,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   min={1}
                   step="0.01"
                   value={wdAmount === '' ? '' : wdAmount}
-                  onChange={(e) => setWdAmount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                  onChange={(e) => {
+                    if (savedWdSnap) setSavedWdSnap(null);
+                    setWdAmount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)));
+                  }}
                   className="w-full h-8 rounded-md border border-slate-300 px-2 font-mono font-black text-center text-red-700"
                 />
               </div>
@@ -8936,24 +9214,24 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 className="w-full h-8 rounded-md border border-slate-300 px-2"
               />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              <button
-                type="submit"
-                disabled={isSubmittingWithdrawal}
-                className="w-full h-9 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black cursor-pointer disabled:opacity-50"
-              >
-                {isSubmittingWithdrawal ? t('جاري التسجيل...', 'Submitting...') : t('حفظ السحب النقدي', 'Save Cash Withdrawal')}
-              </button>
-              <button
-                type="button"
-                disabled={isSubmittingWithdrawal || Number(wdAmount || 0) <= 0}
-                onClick={() => submitCashWithdrawal(true)}
-                className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
-              >
-                <Printer className="w-4 h-4" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
-            </div>
+            <DocumentActionFooter
+              compact
+              isSaving={isSubmittingWithdrawal}
+              canSave={canCashOps && !isRepRoleAccount && Number(wdAmount || 0) > 0}
+              saveDisabledReason={!canCashOps || isRepRoleAccount ? t('غير مصرح لحسابك بالسحب من الخزينة', 'Not authorized for cashbox withdrawals') : undefined}
+              canPrint={canPrintDoc}
+              printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+              savedDoc={savedWdSnap?.meta || null}
+              onSave={() => submitCashWithdrawal()}
+              saveLabel={t('حفظ السحب النقدي', 'Save Cash Withdrawal')}
+              onPrint={() => savedWdSnap?.runPrint()}
+              onNewDocument={() => {
+                setSavedWdSnap(null);
+                setWdAmount('');
+                setWdCategory('');
+                setWdNotes('');
+              }}
+            />
           </form>
         )
       )}
@@ -9465,7 +9743,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       type="text"
                       dir="ltr"
                       value={chqNumber}
-                      onChange={(e) => setChqNumber(e.target.value)}
+                      onChange={(e) => {
+                        if (savedChqSnap) setSavedChqSnap(null);
+                        setChqNumber(e.target.value);
+                      }}
                       className="w-full h-8 rounded-md border border-slate-300 px-2 font-mono font-bold text-start"
                     />
                   </div>
@@ -9474,7 +9755,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     <input
                       type="text"
                       value={chqPartyName}
-                      onChange={(e) => setChqPartyName(e.target.value)}
+                      onChange={(e) => {
+                        if (savedChqSnap) setSavedChqSnap(null);
+                        setChqPartyName(e.target.value);
+                      }}
                       className="w-full h-8 rounded-md border border-slate-300 px-2 font-bold"
                     />
                   </div>
@@ -9493,7 +9777,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       type="number"
                       min={1}
                       value={chqAmount === '' ? '' : chqAmount}
-                      onChange={(e) => setChqAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                      onChange={(e) => {
+                        if (savedChqSnap) setSavedChqSnap(null);
+                        setChqAmount(e.target.value === '' ? '' : Number(e.target.value));
+                      }}
                       className="w-full h-8 rounded-md border border-slate-300 px-2 font-mono font-bold"
                     />
                   </div>
@@ -9508,24 +9795,19 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <button
-                    type="submit"
-                    disabled={isSavingCheque}
-                    className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer"
-                  >
-                    {isSavingCheque ? t('جاري التسجيل...', 'Submitting...') : t('حفظ الشيك', 'Save Cheque')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSavingCheque}
-                    onClick={() => submitCheque(true)}
-                    className="w-full h-8 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-black cursor-pointer inline-flex items-center justify-center gap-1"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-                  </button>
-                </div>
+                <DocumentActionFooter
+                  compact
+                  isSaving={isSavingCheque}
+                  canSave={canCash && Boolean(chqNumber.trim() && chqPartyName.trim() && Number(chqAmount || 0) > 0)}
+                  saveDisabledReason={!canCash ? t('ليس لديك صلاحية تسجيل الشيكات', 'No permission to record cheques') : undefined}
+                  canPrint={canPrintDoc}
+                  printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                  savedDoc={savedChqSnap?.meta || null}
+                  onSave={() => submitCheque()}
+                  saveLabel={t('حفظ الشيك', 'Save Cheque')}
+                  onPrint={() => savedChqSnap?.runPrint()}
+                  onNewDocument={() => setSavedChqSnap(null)}
+                />
               </form>
 
               <UnifiedDataTable
@@ -9566,8 +9848,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     render: (chq) => (
                       <button
                         type="button"
+                        disabled={!canPrintDoc}
+                        title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة', 'Print')}
                         onClick={() => printChequeDoc(chq)}
-                        className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         <Printer className="w-3 h-3" />
                         <span>{t('طباعة', 'Print')}</span>
@@ -9850,25 +10134,20 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="submit"
-                data-doc-save-btn="true"
-                disabled={isSubmittingQuote || quoteItems.length === 0}
-                className="h-9 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-black disabled:opacity-50 cursor-pointer"
-              >
-                {isSubmittingQuote ? t('جاري الحفظ...', 'Saving...') : `${t('حفظ عرض السعر', 'Save Price Quote')} (${formatLocaleNumber(quoteTotal)} ${t(data.settings.currency)})`}
-              </button>
-              <button
-                type="button"
-                disabled={isSubmittingQuote || quoteItems.length === 0}
-                onClick={() => handleCreateQuote(undefined, true)}
-                className="h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black inline-flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
-            </div>
+            <DocumentActionFooter
+              compact
+              isSaving={isSubmittingQuote}
+              canSave={canSales && quoteItems.length > 0}
+              saveDisabledReason={!canSales ? t('ليس لديك صلاحية إنشاء عروض الأسعار', 'No permission to create price quotes') : undefined}
+              canPrint={canPrintDoc}
+              printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+              savedDoc={savedQuoteSnap?.meta || null}
+              isDirtyAfterSave={Boolean(savedQuoteSnap && quoteItems.length > 0)}
+              onSave={() => handleCreateQuote()}
+              saveLabel={`${t('حفظ عرض السعر', 'Save Price Quote')} (${formatLocaleNumber(quoteTotal)} ${t(data.settings.currency)})`}
+              onPrint={() => savedQuoteSnap?.runPrint()}
+              onNewDocument={() => setSavedQuoteSnap(null)}
+            />
           </form>
 
           {myQuotes.length > 0 && (
@@ -9910,8 +10189,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         </button>
                         <button
                           type="button"
+                          disabled={!canPrintDoc}
+                          title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : 'PDF'}
                           onClick={() => exportInvoiceDocument(q)}
-                          className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                         >
                           <FileDown className="w-3 h-3" />
                           <span>PDF</span>
@@ -10026,8 +10307,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     </button>
                     <button
                       type="button"
+                      disabled={!canPrintDoc}
+                      title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : isNative ? t('مشاركة', 'Share') : 'PDF'}
                       onClick={() => exportInvoiceDocument(inv)}
-                      className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       {isNative ? <Share2 className="w-3 h-3" /> : <FileDown className="w-3 h-3" />}
                       <span>{isNative ? t('مشاركة', 'Share') : 'PDF'}</span>
@@ -10233,8 +10516,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       </button>
                       <button
                         type="button"
+                        disabled={!canPrintDoc}
+                        title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : 'PDF'}
                         onClick={() => exportInvoiceDocument(inv)}
-                        className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[11px] font-bold cursor-pointer"
+                        className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[11px] font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         PDF
                       </button>
@@ -10351,7 +10636,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   render: (req) => (
                     <button
                       type="button"
-                      onClick={() =>
+                      disabled={!canPrintDoc}
+                      title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة', 'Print')}
+                      onClick={() => {
+                        if (!canPrintDoc) return;
                         exportHtmlToPdf({
                           title: t('طلب مرتجع مبيعات نقدي', 'Cash Sales Return Request'),
                           docTypeCategory: 'return',
@@ -10381,9 +10669,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                           ]),
                           summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${Number(req.grandTotal || 0).toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
                           notes: req.reason,
-                        })
-                      }
-                      className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        });
+                      }}
+                      className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       <Printer className="w-3 h-3" />
                       <span>{t('طباعة', 'Print')}</span>
@@ -10422,7 +10710,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 render: (r) => (
                   <button
                     type="button"
-                    onClick={() =>
+                    disabled={!canPrintDoc}
+                    title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة', 'Print')}
+                    onClick={() => {
+                      if (!canPrintDoc) return;
                       exportHtmlToPdf({
                         title: t('إشعار مرتجع مبيعات', 'Sales Return Voucher'),
                         companyName: data.settings.companyName,
@@ -10440,9 +10731,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         tableRows: (r.items || []).map((it, idx) => [idx + 1, it.productName, it.unit, it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
                         summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${r.grandTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
                         notes: r.reason,
-                      })
-                    }
-                    className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      });
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <Printer className="w-3 h-3" />
                     <span>{t('طباعة', 'Print')}</span>
@@ -10559,7 +10850,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 render: (req) => (
                   <button
                     type="button"
-                    onClick={() =>
+                    disabled={!canPrintDoc}
+                    title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة', 'Print')}
+                    onClick={() => {
+                      if (!canPrintDoc) return;
                       exportHtmlToPdf({
                         title: t('طلب مرتجع مشتريات', 'Purchase Return Request'),
                         docTypeCategory: 'return',
@@ -10589,9 +10883,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         ]),
                         summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${Number(req.grandTotal || 0).toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
                         notes: req.reason,
-                      })
-                    }
-                    className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      });
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <Printer className="w-3 h-3" />
                     <span>{t('طباعة', 'Print')}</span>
@@ -10638,7 +10932,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 render: (r) => (
                   <button
                     type="button"
-                    onClick={() =>
+                    disabled={!canPrintDoc}
+                    title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة', 'Print')}
+                    onClick={() => {
+                      if (!canPrintDoc) return;
                       exportHtmlToPdf({
                         title: t('إشعار مرتجع مشتريات', 'Purchase Return Voucher'),
                         companyName: data.settings.companyName,
@@ -10656,9 +10953,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         tableRows: (r.items || []).map((it, idx) => [idx + 1, it.productName, it.unit, it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]),
                         summaryPairs: [{ label: t('إجمالي المرتجع', 'Return Total'), value: `${r.grandTotal.toFixed(2)} ${t(data.settings.currency)}`, highlight: true }],
                         notes: r.reason,
-                      })
-                    }
-                    className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      });
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <Printer className="w-3 h-3" />
                     <span>{t('طباعة', 'Print')}</span>
@@ -10703,7 +11000,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() =>
+                        disabled={!canPrintDoc}
+                        title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة / PDF', 'Print / PDF')}
+                        onClick={() => {
+                          if (!canPrintDoc) return;
                           exportHtmlToPdf({
                             title: t('كشف عهدة السيارة التراكمي', 'Cumulative Van Custody Statement'),
                             docTypeCategory: 'custody',
@@ -10734,9 +11034,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                               { label: t('المرتجع للمخزن', 'Returned to WH'), value: String(custodyStatement.totals.totalReturnedQty) },
                               { label: t('المتبقي الفعلي', 'Actual Remaining'), value: String(custodyStatement.totals.totalRemainingCustodyQty), highlight: true },
                             ],
-                          })
-                        }
-                        className="h-7 px-2 rounded-md bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          });
+                        }}
+                        className="h-7 px-2 rounded-md bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         <Printer className="w-3 h-3" />
                         <span>{t('طباعة / PDF', 'Print / PDF')}</span>
@@ -10876,7 +11176,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('الصنف من العهدة:', 'Item from Custody:')}</label>
                   <select
                     value={delivProdId}
-                    onChange={(e) => setDelivProdId(e.target.value)}
+                    onChange={(e) => {
+                      if (savedCustodyDelivSnap) setSavedCustodyDelivSnap(null);
+                      setDelivProdId(e.target.value);
+                    }}
                     className="w-full h-8 rounded-md border border-slate-300 px-2 bg-white font-bold"
                   >
                     <option value="">{t('-- اختر الصنف من العهدة --', '-- Select Item from Custody --')}</option>
@@ -10893,7 +11196,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     allowDecimals
                     min={0.001}
                     value={delivQty}
-                    onChange={setDelivQty}
+                    onChange={(v) => {
+                      if (savedCustodyDelivSnap) setSavedCustodyDelivSnap(null);
+                      setDelivQty(v);
+                    }}
                     ariaLabel={t('الكمية المسلمة', 'Delivered Quantity')}
                     inputClassName="w-full h-8 rounded-md border border-slate-300 text-center font-mono font-bold bg-white"
                   />
@@ -10908,24 +11214,19 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <button
-                  type="submit"
-                  disabled={isSendingTransfer}
-                  className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
-                >
-                  {isSendingTransfer ? t('جاري التسجيل...', 'Recording...') : t('حفظ تسليم العهدة', 'Save Custody Delivery')}
-                </button>
-                <button
-                  type="button"
-                  disabled={isSendingTransfer}
-                  onClick={() => submitPartialCustodyDelivery(true)}
-                  className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-                </button>
-              </div>
+              <DocumentActionFooter
+                compact
+                isSaving={isSendingTransfer}
+                canSave={canInventory && Boolean(delivProdId) && Number(delivQty || 0) > 0}
+                saveDisabledReason={!canInventory ? t('ليس لديك صلاحية تسليم العهدة', 'No permission to deliver custody') : undefined}
+                canPrint={canPrintDoc}
+                printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                savedDoc={savedCustodyDelivSnap?.meta || null}
+                onSave={() => submitPartialCustodyDelivery()}
+                saveLabel={t('حفظ تسليم العهدة', 'Save Custody Delivery')}
+                onPrint={() => savedCustodyDelivSnap?.runPrint()}
+                onNewDocument={() => setSavedCustodyDelivSnap(null)}
+              />
             </form>
           )}
 
@@ -10938,6 +11239,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               <select
                 value={retCustodyProdId}
                 onChange={(e) => {
+                  if (savedCustodyRetSnap) setSavedCustodyRetSnap(null);
                   const pId = e.target.value;
                   setRetCustodyProdId(pId);
                   const prod = activeProducts.find((p) => p.id === pId);
@@ -10982,7 +11284,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       allowDecimals
                       min={0.001}
                       value={retCustodyQty}
-                      onChange={setRetCustodyQty}
+                      onChange={(v) => {
+                        if (savedCustodyRetSnap) setSavedCustodyRetSnap(null);
+                        setRetCustodyQty(v);
+                      }}
                       ariaLabel={t('الكمية المرتجعة للمخزن', 'Quantity Returned to Warehouse')}
                       inputClassName="w-full h-8 rounded-md border border-slate-300 text-center font-mono font-bold bg-white"
                     />
@@ -11019,24 +11324,19 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <button
-                  type="submit"
-                  disabled={isSendingTransfer || !retCustodyProdId}
-                  className="w-full h-9 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black cursor-pointer disabled:opacity-50"
-                >
-                  {isSendingTransfer ? t('جاري تسجيل الإرجاع...', 'Recording Return...') : t('حفظ إرجاع البضاعة للمخزن', 'Save Return to Warehouse')}
-                </button>
-                <button
-                  type="button"
-                  disabled={isSendingTransfer || !retCustodyProdId}
-                  onClick={() => submitCustodyReturn(true)}
-                  className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-                </button>
-              </div>
+              <DocumentActionFooter
+                compact
+                isSaving={isSendingTransfer}
+                canSave={canInventory && Boolean(retCustodyProdId) && Number(retCustodyQty || 0) > 0}
+                saveDisabledReason={!canInventory ? t('ليس لديك صلاحية إرجاع العهدة', 'No permission to return custody') : undefined}
+                canPrint={canPrintDoc}
+                printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                savedDoc={savedCustodyRetSnap?.meta || null}
+                onSave={() => submitCustodyReturn()}
+                saveLabel={t('حفظ إرجاع البضاعة للمخزن', 'Save Return to Warehouse')}
+                onPrint={() => savedCustodyRetSnap?.runPrint()}
+                onNewDocument={() => setSavedCustodyRetSnap(null)}
+              />
             </form>
           )}
 
@@ -11203,7 +11503,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         <button
                           type="button"
                           onClick={handleAddReqItem}
-                          className="w-full h-8 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-black flex items-center justify-center gap-1 cursor-pointer"
+                          className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#011E58] text-white font-black flex items-center justify-center gap-1 cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>{t('إضافة للطلب', 'Add Item')}</span>
@@ -11300,26 +11600,20 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    data-doc-save-btn="true"
-                    disabled={isSendingTransfer || reqItems.length === 0}
-                    onClick={() => handleSendDirectItemTransfer()}
-                    className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black disabled:opacity-50 cursor-pointer"
-                  >
-                    {isSendingTransfer ? t('جاري الإرسال...', 'Sending...') : t('حفظ وإرسال طلب التحويل', 'Save & Send Transfer Request')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSendingTransfer || reqItems.length === 0}
-                    onClick={() => handleSendDirectItemTransfer(undefined, true)}
-                    className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Printer className="w-4 h-4" />
-                    <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-                  </button>
-                </div>
+                <DocumentActionFooter
+                  compact
+                  isSaving={isSendingTransfer}
+                  canSave={canInventory && reqItems.length > 0}
+                  saveDisabledReason={!canInventory ? t('ليس لديك صلاحية طلب تحويل المخزون', 'No permission to request stock transfer') : undefined}
+                  canPrint={canPrintDoc}
+                  printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                  savedDoc={savedReqSnap?.meta || null}
+                  isDirtyAfterSave={Boolean(savedReqSnap && reqItems.length > 0)}
+                  onSave={() => handleSendDirectItemTransfer()}
+                  saveLabel={t('حفظ وإرسال طلب التحويل', 'Save & Send Transfer Request')}
+                  onPrint={() => savedReqSnap?.runPrint()}
+                  onNewDocument={() => setSavedReqSnap(null)}
+                />
               </div>
 
               <UnifiedDataTable
@@ -11423,41 +11717,41 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-1.5"
               >
                 <h4 className="text-xs sm:text-sm font-black text-slate-900">{t('توريد نقدية من المندوب إلى خزينة الفرع', 'Cash Remittance from Rep to Branch Cashbox')}</h4>
-                <div className="flex flex-wrap items-end gap-1.5">
-                  <div className="flex-1 min-w-[140px]">
+                <div className="space-y-1.5">
+                  <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('المبلغ', 'Amount')} ({t(data.settings.currency)}):</label>
                     <input
                       type="number"
                       min={1}
                       value={cashAmount}
-                      onChange={(e) => setCashAmount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                      onChange={(e) => {
+                        if (savedCashTransferSnap) setSavedCashTransferSnap(null);
+                        setCashAmount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)));
+                      }}
                       className="w-full h-8 rounded-md border border-slate-300 px-2 font-mono font-bold"
                     />
                   </div>
-                  <button
-                    type="submit"
-                    disabled={isSendingTransfer || Number(cashAmount || 0) <= 0}
-                    className="h-8 px-2.5 rounded-md bg-blue-900 text-white font-black disabled:opacity-50 cursor-pointer shrink-0"
-                  >
-                    {t('حفظ وإرسال التوريد', 'Save & Send')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSendingTransfer || Number(cashAmount || 0) <= 0}
-                    onClick={() => submitCashToOwner(true)}
-                    className="h-8 px-2.5 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-                  </button>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('ملاحظات التوريد (اختياري):', 'Remittance Notes (Optional):')}</label>
-                  <input
-                    type="text"
-                    value={cashNotes}
-                    onChange={(e) => setCashNotes(e.target.value)}
-                    className="w-full h-8 rounded-md border border-slate-300 px-2"
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('ملاحظات التوريد (اختياري):', 'Remittance Notes (Optional):')}</label>
+                    <input
+                      type="text"
+                      value={cashNotes}
+                      onChange={(e) => setCashNotes(e.target.value)}
+                      className="w-full h-8 rounded-md border border-slate-300 px-2"
+                    />
+                  </div>
+                  <DocumentActionFooter
+                    compact
+                    isSaving={isSendingTransfer}
+                    canSave={(canTransfers || canCash) && Number(cashAmount || 0) > 0}
+                    saveDisabledReason={!(canTransfers || canCash) ? t('ليس لديك صلاحية توريد النقدية', 'No permission for cash remittance') : undefined}
+                    canPrint={canPrintDoc}
+                    printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                    savedDoc={savedCashTransferSnap?.meta || null}
+                    onSave={() => submitCashToOwner()}
+                    saveLabel={t('حفظ وإرسال التوريد', 'Save & Send')}
+                    onPrint={() => savedCashTransferSnap?.runPrint()}
+                    onNewDocument={() => setSavedCashTransferSnap(null)}
                   />
                 </div>
               </form>
@@ -11518,8 +11812,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         )}
                         <button
                           type="button"
+                          disabled={!canPrintDoc}
+                          title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة', 'Print')}
                           onClick={() => printCashTransferDoc(tr)}
-                          className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                         >
                           <Printer className="w-3 h-3" />
                           <span>{t('طباعة', 'Print')}</span>
@@ -11877,25 +12173,20 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              <button
-                type="submit"
-                data-doc-save-btn="true"
-                disabled={isSubmittingOrder || !ordItems.length}
-                className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black disabled:opacity-50 cursor-pointer"
-              >
-                {isSubmittingOrder ? t('جاري الإرسال...', 'Submitting...') : t('حفظ وإرسال الطلب', 'Save & Submit Order')}
-              </button>
-              <button
-                type="button"
-                disabled={isSubmittingOrder || !ordItems.length}
-                onClick={() => submitRepOrder(true)}
-                className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
-            </div>
+            <DocumentActionFooter
+              compact
+              isSaving={isSubmittingOrder}
+              canSave={canSales && ordItems.length > 0}
+              saveDisabledReason={!canSales ? t('ليس لديك صلاحية إرسال الطلبات', 'No permission to submit orders') : undefined}
+              canPrint={canPrintDoc}
+              printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+              savedDoc={savedRepOrderSnap?.meta || null}
+              isDirtyAfterSave={Boolean(savedRepOrderSnap && ordItems.length > 0)}
+              onSave={() => submitRepOrder()}
+              saveLabel={t('حفظ وإرسال الطلب', 'Save & Submit Order')}
+              onPrint={() => savedRepOrderSnap?.runPrint()}
+              onNewDocument={() => setSavedRepOrderSnap(null)}
+            />
           </form>
 
           {mySubmittedOrders.length > 0 && (
@@ -11922,6 +12213,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   render: (ord) => (
                     <button
                       type="button"
+                      disabled={!canPrintDoc}
+                      title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة', 'Print')}
                       onClick={() =>
                         printRepOrderDoc({
                           requestNumber: ord.requestNumber,
@@ -11933,7 +12226,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                           notes: ord.notes,
                         })
                       }
-                      className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       <Printer className="w-3 h-3" />
                       <span>{t('طباعة', 'Print')}</span>
@@ -12271,8 +12564,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 {repReportData && (
                   <button
                     type="button"
+                    disabled={!canPrintDoc}
+                    title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة / PDF', 'Print / PDF')}
                     onClick={exportRepDetailedReportPdf}
-                    className="h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     <span>{t('طباعة / PDF', 'Print / PDF')}</span>
@@ -12828,7 +13123,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => openPurchasePaymentModal(fallbackInv)}
-                                className="px-2 py-0.5 rounded-md text-[11px] bg-emerald-700 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                                className="px-2 py-0.5 rounded-md text-[11px] bg-[#003589] hover:bg-[#011E58] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <CreditCard className="w-3 h-3" />
                                 <span>{t('سداد', 'Pay')}</span>
@@ -13042,12 +13337,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
       {/* Delivery Confirmation Sheet */}
       {deliveringOrder && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-xs">
           <form
             onSubmit={handleConfirmDelivered}
-            className="w-full max-w-lg bg-white rounded-t-lg sm:rounded-lg p-2.5 border border-slate-200 space-y-2 text-xs pb-safe max-h-[85vh] overflow-y-auto"
+            className="w-full max-w-lg bg-white rounded-t-xl sm:rounded-xl border border-slate-200 max-h-[92dvh] flex flex-col overflow-hidden text-xs shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-200 px-3 py-2 bg-white">
               <div>
                 <h4 className="font-black text-xs text-slate-900">
                   {t(`تأكيد تسليم الطلب ${deliveringOrder.requestNumber}`, `Confirm Order Delivery ${deliveringOrder.requestNumber}`)}
@@ -13056,101 +13351,106 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setDeliveringOrder(null)}
+                onClick={() => {
+                  setSavedDeliverySnap(null);
+                  setDeliveringOrder(null);
+                }}
                 className="h-7 px-2 rounded-md text-[11px] bg-slate-100 font-bold text-slate-700 cursor-pointer"
               >
                 {t('إغلاق', 'Close')}
               </button>
             </div>
 
-            <div>
-              <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                {t('المبلغ المحصل عند التسليم', 'Collected Amount on Delivery')} ({t(data.settings.currency)}):
-              </label>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                value={deliveryCollectedAmount}
-                onChange={(e) => setDeliveryCollectedAmount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
-                className="w-full h-8 rounded-md border border-slate-300 px-2 font-mono font-black text-center text-[#011E58]"
-              />
-            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                  {t('المبلغ المحصل عند التسليم', 'Collected Amount on Delivery')} ({t(data.settings.currency)}):
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={deliveryCollectedAmount}
+                  onChange={(e) => setDeliveryCollectedAmount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                  className="w-full h-8 rounded-md border border-slate-300 px-2 font-mono font-black text-center text-[#011E58]"
+                />
+              </div>
 
-            {Number(deliveryCollectedAmount || 0) > 0 && (
-              <div className={`grid gap-1.5 ${!isRepRoleAccount && canCashOps ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                {!isRepRoleAccount && canCashOps && (
+              {Number(deliveryCollectedAmount || 0) > 0 && (
+                <div className={`grid gap-1.5 ${!isRepRoleAccount && canCashOps ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  {!isRepRoleAccount && canCashOps && (
+                    <select
+                      value={deliveryCashboxId}
+                      onChange={(e) => setDeliveryCashboxId(e.target.value)}
+                      className="h-8 rounded-md border border-slate-300 px-2 bg-white font-bold"
+                    >
+                      {!hasCashboxes && <option value="">{t('لا توجد خزائن متاحة', 'No cashboxes available')}</option>}
+                      {data.cashboxes.map((cb) => (
+                        <option key={cb.id} value={cb.id}>{cb.name}</option>
+                      ))}
+                    </select>
+                  )}
                   <select
-                    value={deliveryCashboxId}
-                    onChange={(e) => setDeliveryCashboxId(e.target.value)}
+                    value={deliveryMethod}
+                    onChange={(e) => setDeliveryMethod(e.target.value as any)}
                     className="h-8 rounded-md border border-slate-300 px-2 bg-white font-bold"
                   >
-                    {!hasCashboxes && <option value="">{t('لا توجد خزائن متاحة', 'No cashboxes available')}</option>}
-                    {data.cashboxes.map((cb) => (
-                      <option key={cb.id} value={cb.id}>{cb.name}</option>
-                    ))}
+                    <option value="cash">{t('نقدي', 'Cash')}</option>
+                    <option value="bank">{t('تحويل بنكي', 'Bank Transfer')}</option>
+                    <option value="cheque">{t('شيك', 'Cheque')}</option>
                   </select>
-                )}
-                <select
-                  value={deliveryMethod}
-                  onChange={(e) => setDeliveryMethod(e.target.value as any)}
-                  className="h-8 rounded-md border border-slate-300 px-2 bg-white font-bold"
-                >
-                  <option value="cash">{t('نقدي', 'Cash')}</option>
-                  <option value="bank">{t('تحويل بنكي', 'Bank Transfer')}</option>
-                  <option value="cheque">{t('شيك', 'Cheque')}</option>
-                </select>
-              </div>
-            )}
+                </div>
+              )}
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('ملاحظات التسليم:', 'Delivery Notes:')}</label>
-              <input
-                type="text"
-                value={deliveryNotes}
-                onChange={(e) => setDeliveryNotes(e.target.value)}
-                className="w-full h-8 rounded-md border border-slate-300 px-2"
-              />
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('ملاحظات التسليم:', 'Delivery Notes:')}</label>
+                <input
+                  type="text"
+                  value={deliveryNotes}
+                  onChange={(e) => setDeliveryNotes(e.target.value)}
+                  className="w-full h-8 rounded-md border border-slate-300 px-2"
+                />
+              </div>
+
+              <label className="h-7 px-2 rounded-md border border-blue-200 bg-blue-50 text-blue-900 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer">
+                <Camera className="w-3.5 h-3.5" />
+                <span>{deliveryProof ? t('تم التقاط الصورة (اضغط للتغيير)', 'Photo captured (tap to change)') : t('التقاط إثبات تسليم (اختياري)', 'Capture delivery proof (optional)')}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const img = await compressImageFileToDataUrl(file);
+                      setDeliveryProof(img);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                />
+              </label>
             </div>
 
-            <label className="h-7 px-2 rounded-md border border-blue-200 bg-blue-50 text-blue-900 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer">
-              <Camera className="w-3.5 h-3.5" />
-              <span>{deliveryProof ? t('تم التقاط الصورة (اضغط للتغيير)', 'Photo captured (tap to change)') : t('التقاط إثبات تسليم (اختياري)', 'Capture delivery proof (optional)')}</span>
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  try {
-                    const img = await compressImageFileToDataUrl(file);
-                    setDeliveryProof(img);
-                  } catch {
-                    // ignore
-                  }
+            <div className="shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-slate-50/90">
+              <DocumentActionFooter
+                compact
+                isSaving={isUpdatingDelivery}
+                canSave={canSales}
+                saveDisabledReason={!canSales ? t('ليس لديك صلاحية تأكيد تسليم الطلبات', 'No permission to confirm delivery') : undefined}
+                canPrint={canPrintDoc}
+                printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                savedDoc={savedDeliverySnap?.meta || null}
+                onSave={() => submitDeliveredOrder()}
+                saveLabel={t('حفظ تسليم الطلب', 'Save Order Delivery')}
+                onPrint={() => savedDeliverySnap?.runPrint()}
+                onClose={() => {
+                  setSavedDeliverySnap(null);
+                  setDeliveringOrder(null);
                 }}
               />
-            </label>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              <button
-                type="submit"
-                disabled={isUpdatingDelivery}
-                className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black disabled:opacity-50 cursor-pointer"
-              >
-                {isUpdatingDelivery ? t('جاري التسجيل...', 'Submitting...') : t('حفظ تسليم الطلب', 'Save Order Delivery')}
-              </button>
-              <button
-                type="button"
-                disabled={isUpdatingDelivery}
-                onClick={() => submitDeliveredOrder(true)}
-                className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
             </div>
           </form>
         </div>
@@ -13257,8 +13557,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         };
 
         return (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs">
-            <div className="w-full max-w-2xl bg-[#f5f7fb] rounded-t-lg sm:rounded-lg overflow-hidden border border-slate-200 max-h-[92vh] flex flex-col text-xs pb-safe">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-xs">
+            <div className="w-full max-w-2xl bg-[#f5f7fb] rounded-t-xl sm:rounded-xl overflow-hidden border border-slate-200 max-h-[92dvh] flex flex-col text-xs pb-[env(safe-area-inset-bottom)]">
               {/* Brand Navy Header Bar */}
               <div className="awlad-brand-gradient text-white px-2.5 py-1.5 flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -13290,8 +13590,13 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={handlePrintCustomerStatementPdf}
-                    className="h-7 px-2 rounded-md text-[11px] bg-white text-[#011E58] font-black inline-flex items-center gap-1 cursor-pointer"
+                    disabled={!canPrintDoc}
+                    title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة', 'Print')}
+                    onClick={() => {
+                      if (!canPrintDoc) return;
+                      handlePrintCustomerStatementPdf();
+                    }}
+                    className="h-7 px-2 rounded-md text-[11px] bg-white text-[#011E58] font-black inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <Printer className="w-3 h-3" />
                     <span>{t('طباعة', 'Print')}</span>
@@ -13700,8 +14005,13 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={handlePrintCustomerStatementPdf}
-                        className="h-8 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-black flex items-center justify-center gap-1 cursor-pointer"
+                        disabled={!canPrintDoc}
+                        title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة', 'Print')}
+                        onClick={() => {
+                          if (!canPrintDoc) return;
+                          handlePrintCustomerStatementPdf();
+                        }}
+                        className="h-8 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-black flex items-center justify-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         <Printer className="w-3.5 h-3.5" />
                         <span>{t('طباعة', 'Print')}</span>
@@ -13857,9 +14167,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
       {/* Invoice Detail Sheet */}
       {selectedInvoice && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs">
-          <div role="dialog" aria-modal="true" className="w-full max-w-lg bg-white rounded-t-lg sm:rounded-lg p-2.5 border border-slate-200 max-h-[82vh] flex flex-col gap-2 text-xs pb-safe">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div role="dialog" aria-modal="true" className="w-full max-w-lg bg-white rounded-t-xl sm:rounded-xl border border-slate-200 max-h-[92dvh] flex flex-col overflow-hidden text-xs shadow-2xl">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-200 px-3 py-2 bg-white">
               <div>
                 <h4 className="font-black text-xs text-slate-900">
                   {selectedInvoice.invoiceNumber} — {selectedInvoice.customerName}
@@ -13874,140 +14184,166 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 {t('إغلاق', 'Close')}
               </button>
             </div>
-            <UnifiedDataTable
-              compact
-              paginated={false}
-              searchable={false}
-              maxHeightClassName="max-h-[45vh]"
-              data={selectedInvoice.items || []}
-              rowKey={(it, idx) => `${it.productId}-${idx}`}
-              columns={[
-                { key: 'productName', header: t('الصنف', 'Item'), render: (it) => <span className="font-bold text-slate-900">{it.productName}</span> },
-                { key: 'quantity', header: t('الكمية', 'Qty'), align: 'center', render: (it) => <span className="font-mono">{it.quantity} {t(it.unit)}</span> },
-                { key: 'unitPrice', header: t('السعر', 'Price'), align: 'center', render: (it) => <span className="font-mono">{formatLocaleNumber(it.unitPrice)}</span> },
-                { key: 'total', header: t('الإجمالي', 'Total'), align: 'center', render: (it) => <strong className="font-mono text-blue-950">{formatLocaleNumber(it.total)} {t(data.settings.currency)}</strong> },
-              ]}
-            />
-            <button
-              type="button"
-              onClick={() => exportInvoiceDocument(selectedInvoice)}
-              className="h-8 rounded-md bg-blue-900 text-white font-black flex items-center justify-center gap-1 cursor-pointer"
-            >
-              {isNative ? <Share2 className="w-3.5 h-3.5" /> : <FileDown className="w-3.5 h-3.5" />}
-              <span>{isNative ? t('مشاركة / حفظ الفاتورة', 'Share / Save Invoice') : t('طباعة / PDF', 'Print / PDF')}</span>
-            </button>
+            <div className="flex-1 min-h-0 overflow-y-auto p-3">
+              <UnifiedDataTable
+                compact
+                paginated={false}
+                searchable={false}
+                maxHeightClassName="max-h-[55dvh]"
+                data={selectedInvoice.items || []}
+                rowKey={(it, idx) => `${it.productId}-${idx}`}
+                columns={[
+                  { key: 'productName', header: t('الصنف', 'Item'), render: (it) => <span className="font-bold text-slate-900">{it.productName}</span> },
+                  { key: 'quantity', header: t('الكمية', 'Qty'), align: 'center', render: (it) => <span className="font-mono">{it.quantity} {t(it.unit)}</span> },
+                  { key: 'unitPrice', header: t('السعر', 'Price'), align: 'center', render: (it) => <span className="font-mono">{formatLocaleNumber(it.unitPrice)}</span> },
+                  { key: 'total', header: t('الإجمالي', 'Total'), align: 'center', render: (it) => <strong className="font-mono text-blue-950">{formatLocaleNumber(it.total)} {t(data.settings.currency)}</strong> },
+                ]}
+              />
+            </div>
+            <div className="shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-slate-50/90 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedInvoice(null)}
+                className="h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 font-bold cursor-pointer"
+              >
+                {t('إغلاق', 'Close')}
+              </button>
+              <button
+                type="button"
+                disabled={!canPrintDoc}
+                title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : isNative ? t('مشاركة / حفظ الفاتورة', 'Share / Save Invoice') : t('طباعة / PDF', 'Print / PDF')}
+                onClick={() => exportInvoiceDocument(selectedInvoice)}
+                className="flex-1 h-9 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                {isNative ? <Share2 className="w-3.5 h-3.5" /> : <FileDown className="w-3.5 h-3.5" />}
+                <span>{isNative ? t('مشاركة / حفظ الفاتورة', 'Share / Save Invoice') : t('طباعة / PDF', 'Print / PDF')}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* Purchase Invoice Review & Dispatch Modal */}
       {purReviewOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs">
-          <div role="dialog" aria-modal="true" className="w-full max-w-lg bg-white rounded-t-lg sm:rounded-lg p-2.5 border border-slate-200 max-h-[88vh] overflow-y-auto space-y-2 text-xs pb-safe">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div role="dialog" aria-modal="true" className="w-full max-w-lg bg-white rounded-t-xl sm:rounded-xl border border-slate-200 max-h-[92dvh] flex flex-col overflow-hidden text-xs shadow-2xl">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-200 px-3 py-2 bg-white">
               <h4 className="font-black text-xs text-slate-900">{t('معاينة ومراجعة فاتورة الشراء قبل الإرسال', 'Preview & Review Purchase Invoice Before Sending')}</h4>
               <button
                 type="button"
-                onClick={() => setPurReviewOpen(false)}
+                onClick={() => {
+                  const wasSaved = Boolean(savedPurSnap);
+                  setSavedPurSnap(null);
+                  setPurReviewOpen(false);
+                  if (wasSaved) onTabChange('purchases-list');
+                }}
                 className="h-7 px-2 rounded-md text-[11px] bg-slate-100 font-bold text-slate-700 cursor-pointer"
               >
-                {t('تعديل', 'Edit')}
+                {savedPurSnap ? t('إغلاق', 'Close') : t('تعديل', 'Edit')}
               </button>
             </div>
 
-            <div className="p-2 rounded-md bg-slate-50 border border-slate-200 space-y-0.5 text-[11px]">
-              <p>{t('المورد:', 'Supplier:')} <strong>{data.suppliers.find((s) => s.id === purSupplierId)?.name || t('مورد', 'Supplier')}</strong> · {t('المستودع:', 'Warehouse:')} <strong>{t(data.warehouses.find((w) => w.id === (purWarehouseId || mainWarehouse?.id))?.name || 'المخزن الرئيسي')}</strong></p>
-              <p>{t('عدد الأصناف:', 'Items Count:')} <strong>{purItems.length}</strong> · {t('طريقة السداد:', 'Payment Method:')} <strong>{purPaymentType === 'cash' ? t('نقدي', 'Cash') : purPaymentType === 'credit' ? t('آجل', 'Credit') : t('جزئي', 'Partial')}</strong></p>
-            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+              <div className="p-2 rounded-md bg-slate-50 border border-slate-200 space-y-0.5 text-[11px]">
+                <p>{t('المورد:', 'Supplier:')} <strong>{data.suppliers.find((s) => s.id === purSupplierId)?.name || t('مورد', 'Supplier')}</strong> · {t('المستودع:', 'Warehouse:')} <strong>{t(data.warehouses.find((w) => w.id === (purWarehouseId || mainWarehouse?.id))?.name || 'المخزن الرئيسي')}</strong></p>
+                <p>{t('عدد الأصناف:', 'Items Count:')} <strong>{purItems.length}</strong> · {t('طريقة السداد:', 'Payment Method:')} <strong>{purPaymentType === 'cash' ? t('نقدي', 'Cash') : purPaymentType === 'credit' ? t('آجل', 'Credit') : t('جزئي', 'Partial')}</strong></p>
+              </div>
 
-            <UnifiedDataTable
-              compact
-              paginated={false}
-              searchable={false}
-              maxHeightClassName="max-h-[35vh]"
-              data={purItems}
-              rowKey={(it, idx) => `${it.productId}-${idx}`}
-              columns={[
-                {
-                  key: 'productName',
-                  header: t('الصنف', 'Item'),
-                  render: (it) => (
-                    <div className="flex items-center gap-1 flex-wrap">
-                      <span className="font-bold text-slate-800">{it.productName}</span>
-                      {it.newProduct && (
-                        <span className="text-emerald-800 text-[10px] font-bold">· {t('جديد', 'New')}</span>
-                      )}
+              {purItems.length > 0 && (
+                <>
+                  <UnifiedDataTable
+                    compact
+                    paginated={false}
+                    searchable={false}
+                    maxHeightClassName="max-h-[35dvh]"
+                    data={purItems}
+                    rowKey={(it, idx) => `${it.productId}-${idx}`}
+                    columns={[
+                      {
+                        key: 'productName',
+                        header: t('الصنف', 'Item'),
+                        render: (it) => (
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <span className="font-bold text-slate-800">{it.productName}</span>
+                            {it.newProduct && (
+                              <span className="text-emerald-800 text-[10px] font-bold">· {t('جديد', 'New')}</span>
+                            )}
+                          </div>
+                        ),
+                      },
+                      { key: 'quantity', header: t('الكمية', 'Qty'), align: 'center', render: (it) => <span className="font-mono">{it.quantity} {t(it.unit)}</span> },
+                      { key: 'unitPrice', header: t('السعر', 'Price'), align: 'center', render: (it) => <span className="font-mono">{formatLocaleNumber(it.unitPrice)}</span> },
+                      { key: 'total', header: t('الإجمالي', 'Total'), align: 'center', render: (it) => <strong className="font-mono text-[#011E58]">{formatLocaleNumber(it.total)}</strong> },
+                    ]}
+                  />
+
+                  <div className="p-2 rounded-md bg-[#EEF3FA] border border-[#DCE6F5] space-y-0.5">
+                    <div className="flex justify-between">
+                      <span>{t('الإجمالي الفرعي:', 'Subtotal:')}</span>
+                      <strong className="font-mono">{formatLocaleNumber(purSubtotal)} {t(data.settings.currency)}</strong>
                     </div>
-                  ),
-                },
-                { key: 'quantity', header: t('الكمية', 'Qty'), align: 'center', render: (it) => <span className="font-mono">{it.quantity} {t(it.unit)}</span> },
-                { key: 'unitPrice', header: t('السعر', 'Price'), align: 'center', render: (it) => <span className="font-mono">{formatLocaleNumber(it.unitPrice)}</span> },
-                { key: 'total', header: t('الإجمالي', 'Total'), align: 'center', render: (it) => <strong className="font-mono text-[#011E58]">{formatLocaleNumber(it.total)}</strong> },
-              ]}
-            />
-
-            <div className="p-2 rounded-md bg-[#EEF3FA] border border-[#DCE6F5] space-y-0.5">
-              <div className="flex justify-between">
-                <span>{t('الإجمالي الفرعي:', 'Subtotal:')}</span>
-                <strong className="font-mono">{formatLocaleNumber(purSubtotal)} {t(data.settings.currency)}</strong>
-              </div>
-              {Number(purDiscount) > 0 && (
-                <div className="flex justify-between text-rose-700">
-                  <span>{t('الخصم:', 'Discount:')}</span>
-                  <strong className="font-mono">-{formatLocaleNumber(Number(purDiscount))} {t(data.settings.currency)}</strong>
-                </div>
+                    {Number(purDiscount) > 0 && (
+                      <div className="flex justify-between text-rose-700">
+                        <span>{t('الخصم:', 'Discount:')}</span>
+                        <strong className="font-mono">-{formatLocaleNumber(Number(purDiscount))} {t(data.settings.currency)}</strong>
+                      </div>
+                    )}
+                    <div className="flex justify-between font-black text-[#011E58] text-xs pt-1 border-t border-[#DCE6F5]">
+                      <span>{t('صافي الإجمالي:', 'Net Total:')}</span>
+                      <strong className="font-mono">{formatLocaleNumber(purTotal)} {t(data.settings.currency)}</strong>
+                    </div>
+                  </div>
+                </>
               )}
-              <div className="flex justify-between font-black text-[#011E58] text-xs pt-1 border-t border-[#DCE6F5]">
-                <span>{t('صافي الإجمالي:', 'Net Total:')}</span>
-                <strong className="font-mono">{formatLocaleNumber(purTotal)} {t(data.settings.currency)}</strong>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-700 mb-0.5">{t('المستلم الموجه إليه (اختياري):', 'Directed Recipient (Optional):')}</label>
+                <select
+                  value={purRecipientUserId}
+                  onChange={(e) => setPurRecipientUserId(e.target.value)}
+                  className="w-full h-8 rounded-md border border-slate-300 px-2 bg-white font-bold"
+                >
+                  <option value="">{t('الإدارة العامة (جميع المسؤولين المختصين)', 'General Management (All Authorized Staff)')}</option>
+                  {(data.purchaseReceivers || []).map((r) => (
+                    <option key={r.id} value={r.id}>{r.fullName} ({t(r.role)})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[10px]">
+                {t('لن يتغير رصيد المخزن أو المورد أو الخزينة إلا بعد استلام الفاتورة واعتمادها من الإدارة.', 'Inventory, supplier, and cashbox balances will not update until management receives and confirms this invoice.')}
               </div>
             </div>
 
-            <div>
-              <label className="block text-[10px] font-bold text-slate-700 mb-0.5">{t('المستلم الموجه إليه (اختياري):', 'Directed Recipient (Optional):')}</label>
-              <select
-                value={purRecipientUserId}
-                onChange={(e) => setPurRecipientUserId(e.target.value)}
-                className="w-full h-8 rounded-md border border-slate-300 px-2 bg-white font-bold"
-              >
-                <option value="">{t('الإدارة العامة (جميع المسؤولين المختصين)', 'General Management (All Authorized Staff)')}</option>
-                {(data.purchaseReceivers || []).map((r) => (
-                  <option key={r.id} value={r.id}>{r.fullName} ({t(r.role)})</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[10px]">
-              {t('لن يتغير رصيد المخزن أو المورد أو الخزينة إلا بعد استلام الفاتورة واعتمادها من الإدارة.', 'Inventory, supplier, and cashbox balances will not update until management receives and confirms this invoice.')}
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-              <button
-                type="button"
-                disabled={isSubmittingPurchase}
-                onClick={() => handleSubmitPurchaseInvoice(false, false)}
-                className="h-9 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 font-black cursor-pointer disabled:opacity-50"
-              >
-                {isSubmittingPurchase ? t('جاري الحفظ...', 'Saving...') : t('حفظ كمسودة', 'Save as Draft')}
-              </button>
-              <button
-                type="button"
-                disabled={isSubmittingPurchase}
-                onClick={() => handleSubmitPurchaseInvoice(true, false)}
-                className="h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{isSubmittingPurchase ? t('جاري الإرسال...', 'Sending...') : t('حفظ وإرسال', 'Save & Send')}</span>
-              </button>
-              <button
-                type="button"
-                disabled={isSubmittingPurchase}
-                onClick={() => handleSubmitPurchaseInvoice(false, true)}
-                className="h-9 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
+            <div className="shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-slate-50/90">
+              <DocumentActionFooter
+                compact
+                isSaving={isSubmittingPurchase}
+                canSave={canCreatePurchase && purItems.length > 0}
+                saveDisabledReason={!canCreatePurchase ? t('ليس لديك صلاحية إنشاء فواتير الشراء', 'No permission to create purchase invoices') : undefined}
+                canPrint={canPrintDoc}
+                printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                savedDoc={savedPurSnap?.meta || null}
+                isDirtyAfterSave={Boolean(savedPurSnap && purItems.length > 0)}
+                onSaveDraft={() => handleSubmitPurchaseInvoice(false)}
+                saveDraftLabel={t('حفظ كمسودة', 'Save as Draft')}
+                canSaveDraft={purItems.length > 0}
+                onSave={() => handleSubmitPurchaseInvoice(true)}
+                saveLabel={t('حفظ وإرسال', 'Save & Send')}
+                onPrint={() => savedPurSnap?.runPrint()}
+                onNewDocument={() => {
+                  setSavedPurSnap(null);
+                  setPurReviewOpen(false);
+                }}
+                newDocumentLabel={t('فاتورة شراء جديدة', 'New Purchase')}
+                onClose={() => {
+                  const wasSaved = Boolean(savedPurSnap);
+                  setSavedPurSnap(null);
+                  setPurReviewOpen(false);
+                  if (wasSaved) onTabChange('purchases-list');
+                }}
+                closeLabel={savedPurSnap ? t('عرض المشتريات', 'View Purchases') : t('تعديل', 'Edit')}
+              />
             </div>
           </div>
         </div>
@@ -14076,9 +14412,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
       {/* Purchase Dispatch History Modal */}
       {historyPurchaseTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 bg-slate-950/60 backdrop-blur-xs">
-          <div role="dialog" aria-modal="true" className="w-full max-w-md bg-white rounded-lg p-2.5 border border-slate-200 space-y-2 text-xs max-h-[82vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md bg-white rounded-t-xl sm:rounded-xl border border-slate-200 text-xs max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-200 px-3 py-2 bg-white">
               <h4 className="font-black text-xs text-slate-900">
                 {t('سجل الإرسال والاستلام', 'Dispatch & Receipt History')} — {historyPurchaseTarget.invoiceNumber}
               </h4>
@@ -14090,6 +14426,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 {t('إغلاق', 'Close')}
               </button>
             </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             {(!historyPurchaseTarget.dispatchHistory || historyPurchaseTarget.dispatchHistory.length === 0) ? (
               <p className="text-slate-400 text-center py-4">{t('لا توجد حركات إرسال مسجلة بعد.', 'No dispatch actions recorded yet.')}</p>
             ) : (
@@ -14116,6 +14453,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 ))}
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -14150,9 +14488,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         const meta = getPurchaseDispatchMeta(pur);
         const canSendOrEdit = pur.status === 'draft' && (meta.key === 'draft' || meta.key === 'rejected');
         return (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs">
-            <div role="dialog" aria-modal="true" className="w-full max-w-lg bg-white rounded-t-lg sm:rounded-lg p-2.5 border border-slate-200 max-h-[88vh] flex flex-col gap-2 text-xs pb-safe">
-              <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-1.5">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-xs">
+            <div role="dialog" aria-modal="true" className="w-full max-w-lg bg-white rounded-t-xl sm:rounded-xl border border-slate-200 max-h-[92dvh] flex flex-col overflow-hidden text-xs shadow-2xl">
+              <div className="shrink-0 flex items-start justify-between gap-2 border-b border-slate-200 px-3 py-2 bg-white">
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <h4 className="font-black text-xs text-slate-900 font-mono">{pur.invoiceNumber}</h4>
@@ -14171,83 +14509,85 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 </button>
               </div>
 
-              <div className="p-2 rounded-md bg-slate-50 border border-slate-200 space-y-0.5 text-[11px]">
-                <p>
-                  {t('السداد:', 'Payment:')} <strong>{pur.paymentType === 'cash' ? t('نقدي', 'Cash') : pur.paymentType === 'credit' ? t('آجل', 'Credit') : t('جزئي', 'Partial')}</strong>
-                  {pur.paidAmount > 0 ? ` · ${t('مدفوع:', 'Paid:')} ${formatLocaleNumber(pur.paidAmount)} ${t(data.settings.currency)}` : ''}
-                </p>
-                {pur.sentAt && (
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+                <div className="p-2 rounded-md bg-slate-50 border border-slate-200 space-y-0.5 text-[11px]">
                   <p>
-                    {t('وقت الإرسال:', 'Sent At:')} <strong dir="ltr" className="font-mono">{formatLocaleDateTime(pur.sentAt)}</strong>
-                    {pur.recipientName ? ` · ${t('موجهة إلى:', 'Directed To:')} ${t(pur.recipientName)}` : ''}
+                    {t('السداد:', 'Payment:')} <strong>{pur.paymentType === 'cash' ? t('نقدي', 'Cash') : pur.paymentType === 'credit' ? t('آجل', 'Credit') : t('جزئي', 'Partial')}</strong>
+                    {pur.paidAmount > 0 ? ` · ${t('مدفوع:', 'Paid:')} ${formatLocaleNumber(pur.paidAmount)} ${t(data.settings.currency)}` : ''}
                   </p>
-                )}
-                {pur.receivedBy && (
-                  <p className="text-[#003589] font-bold">
-                    {t('المستلم الفعلي:', 'Received By:')} {pur.receivedBy}
-                    {pur.receivedAt ? ` (${formatLocaleDateTime(pur.receivedAt)})` : ''}
-                  </p>
-                )}
-                {pur.dispatchStatus === 'rejected' && pur.rejectionReason && (
-                  <p className="text-rose-800 font-bold">
-                    {t('سبب الرفض', 'Rejection Reason')} ({pur.rejectedBy || t('الإدارة', 'Management')}): {pur.rejectionReason}
-                  </p>
-                )}
-                {pur.notes && <p className="text-slate-600">{t('ملاحظات:', 'Notes:')} {pur.notes}</p>}
-              </div>
-
-              <UnifiedDataTable
-                compact
-                paginated={false}
-                searchable={false}
-                maxHeightClassName="max-h-[35vh]"
-                data={pur.items || []}
-                rowKey={(it, idx) => `${it.productId}-${idx}`}
-                columns={[
-                  { key: 'productName', header: t('الصنف', 'Item'), render: (it) => <span className="font-bold text-slate-900">{it.productName}</span> },
-                  { key: 'quantity', header: t('الكمية', 'Qty'), align: 'center', render: (it) => <span className="font-mono">{it.quantity} {t(it.unit)}</span> },
-                  {
-                    key: 'unitPrice',
-                    header: t('السعر', 'Price'),
-                    align: 'center',
-                    render: (it) => (
-                      <span className="font-mono">
-                        {formatLocaleNumber(it.unitPrice)}
-                        {Number(it.discount || 0) > 0 ? ` (${t('خصم', 'Disc')} ${formatLocaleNumber(it.discount)})` : ''}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: 'total',
-                    header: t('الإجمالي', 'Total'),
-                    align: 'center',
-                    render: (it) => (
-                      <strong className="font-mono text-[#011E58] tabular-nums">
-                        {formatLocaleNumber(it.total)} {t(data.settings.currency)}
-                      </strong>
-                    ),
-                  },
-                ]}
-              />
-
-              <div className="p-2 rounded-md bg-[#EEF3FA] border border-[#DCE6F5] space-y-0.5 text-[#011E58] tabular-nums">
-                <div className="flex items-center justify-between font-black text-xs">
-                  <span>{t('صافي الإجمالي:', 'Net Total:')}</span>
-                  <strong className="font-mono">
-                    {formatLocaleNumber(pur.grandTotal)} {t(data.settings.currency)}
-                  </strong>
+                  {pur.sentAt && (
+                    <p>
+                      {t('وقت الإرسال:', 'Sent At:')} <strong dir="ltr" className="font-mono">{formatLocaleDateTime(pur.sentAt)}</strong>
+                      {pur.recipientName ? ` · ${t('موجهة إلى:', 'Directed To:')} ${t(pur.recipientName)}` : ''}
+                    </p>
+                  )}
+                  {pur.receivedBy && (
+                    <p className="text-[#003589] font-bold">
+                      {t('المستلم الفعلي:', 'Received By:')} {pur.receivedBy}
+                      {pur.receivedAt ? ` (${formatLocaleDateTime(pur.receivedAt)})` : ''}
+                    </p>
+                  )}
+                  {pur.dispatchStatus === 'rejected' && pur.rejectionReason && (
+                    <p className="text-rose-800 font-bold">
+                      {t('سبب الرفض', 'Rejection Reason')} ({pur.rejectedBy || t('الإدارة', 'Management')}): {pur.rejectionReason}
+                    </p>
+                  )}
+                  {pur.notes && <p className="text-slate-600">{t('ملاحظات:', 'Notes:')} {pur.notes}</p>}
                 </div>
-                {pur.status === 'confirmed' && (
-                  <div className="flex items-center justify-between text-[11px] font-bold">
-                    <span>{t('المدفوع:', 'Paid:')} {formatLocaleNumber(Number(pur.paidAmount || 0))} {t(data.settings.currency)}</span>
-                    <span className={Number(pur.remainingAmount || 0) > 0.009 ? 'text-amber-800' : 'text-emerald-800'}>
-                      {t('المتبقي:', 'Remaining:')} {formatLocaleNumber(Math.max(0, Number(pur.remainingAmount || 0)))} {t(data.settings.currency)}
-                    </span>
+
+                <UnifiedDataTable
+                  compact
+                  paginated={false}
+                  searchable={false}
+                  maxHeightClassName="max-h-[40dvh]"
+                  data={pur.items || []}
+                  rowKey={(it, idx) => `${it.productId}-${idx}`}
+                  columns={[
+                    { key: 'productName', header: t('الصنف', 'Item'), render: (it) => <span className="font-bold text-slate-900">{it.productName}</span> },
+                    { key: 'quantity', header: t('الكمية', 'Qty'), align: 'center', render: (it) => <span className="font-mono">{it.quantity} {t(it.unit)}</span> },
+                    {
+                      key: 'unitPrice',
+                      header: t('السعر', 'Price'),
+                      align: 'center',
+                      render: (it) => (
+                        <span className="font-mono">
+                          {formatLocaleNumber(it.unitPrice)}
+                          {Number(it.discount || 0) > 0 ? ` (${t('خصم', 'Disc')} ${formatLocaleNumber(it.discount)})` : ''}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'total',
+                      header: t('الإجمالي', 'Total'),
+                      align: 'center',
+                      render: (it) => (
+                        <strong className="font-mono text-[#011E58] tabular-nums">
+                          {formatLocaleNumber(it.total)} {t(data.settings.currency)}
+                        </strong>
+                      ),
+                    },
+                  ]}
+                />
+
+                <div className="p-2 rounded-md bg-[#EEF3FA] border border-[#DCE6F5] space-y-0.5 text-[#011E58] tabular-nums">
+                  <div className="flex items-center justify-between font-black text-xs">
+                    <span>{t('صافي الإجمالي:', 'Net Total:')}</span>
+                    <strong className="font-mono">
+                      {formatLocaleNumber(pur.grandTotal)} {t(data.settings.currency)}
+                    </strong>
                   </div>
-                )}
+                  {pur.status === 'confirmed' && (
+                    <div className="flex items-center justify-between text-[11px] font-bold">
+                      <span>{t('المدفوع:', 'Paid:')} {formatLocaleNumber(Number(pur.paidAmount || 0))} {t(data.settings.currency)}</span>
+                      <span className={Number(pur.remainingAmount || 0) > 0.009 ? 'text-amber-800' : 'text-emerald-800'}>
+                        {t('المتبقي:', 'Remaining:')} {formatLocaleNumber(Math.max(0, Number(pur.remainingAmount || 0)))} {t(data.settings.currency)}
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="shrink-0 flex flex-wrap items-center gap-1.5 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-slate-50/90">
                 {canCreatePurchase &&
                   pur.status === 'confirmed' &&
                   Number(pur.remainingAmount || 0) > 0.009 &&
@@ -14305,15 +14645,17 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     setSelectedPurchaseDetail(null);
                     setHistoryPurchaseTarget(pur);
                   }}
-                  className="h-8 px-2.5 rounded-md text-[11px] bg-slate-100 text-slate-800 font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="h-8 px-2.5 rounded-md text-[11px] bg-white border border-slate-200 text-slate-800 font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <History className="w-3.5 h-3.5" />
                   <span>{t('سجل الحالات', 'Status History')}</span>
                 </button>
                 <button
                   type="button"
+                  disabled={!canPrintDoc}
+                  title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة / PDF', 'Print / PDF')}
                   onClick={() => exportInvoiceDocument(pur)}
-                  className="h-8 px-2.5 rounded-md text-[11px] bg-slate-100 text-slate-800 font-bold cursor-pointer"
+                  className="h-8 px-2.5 rounded-md text-[11px] bg-[#011E58] text-white font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   {t('طباعة / PDF', 'Print / PDF')}
                 </button>
@@ -14333,12 +14675,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             ? mapQ
             : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQ)}`;
         return (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/65 backdrop-blur-xs">
             <form
               onSubmit={handleSaveEditedCustomer}
-              className="w-full max-w-lg bg-white rounded-t-lg sm:rounded-lg p-2.5 border border-slate-200 max-h-[90vh] overflow-y-auto space-y-2 text-xs pb-safe"
+              className="w-full max-w-lg bg-white rounded-t-xl sm:rounded-xl border border-slate-200 max-h-[92dvh] flex flex-col overflow-hidden text-xs shadow-2xl"
             >
-              <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+              <div className="shrink-0 flex items-center justify-between border-b border-slate-200 px-3 py-2 bg-white">
                 <h4 className="font-black text-xs text-slate-900">
                   {t('تعديل بيانات العميل', 'Edit Customer Info')} — {editingCustomerTarget.shopName || editingCustomerTarget.name}
                 </h4>
@@ -14350,6 +14692,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   {t('إغلاق', 'Close')}
                 </button>
               </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 <div>
@@ -14662,23 +15006,33 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   className="w-full h-8 rounded-md border border-slate-300 px-2"
                 />
               </div>
+              </div>
 
-              <button
-                type="submit"
-                disabled={isSavingEditCustomer || isUploadingEditCustPhoto}
-                className="w-full h-9 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-black cursor-pointer disabled:opacity-50"
-              >
-                {isSavingEditCustomer ? t('جاري حفظ التعديلات...', 'Saving changes...') : t('حفظ التعديلات', 'Save Changes')}
-              </button>
+              <div className="shrink-0 flex items-center gap-2 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-slate-50/90">
+                <button
+                  type="button"
+                  onClick={() => setEditingCustomerTarget(null)}
+                  className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold cursor-pointer"
+                >
+                  {t('إلغاء', 'Cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEditCustomer || isUploadingEditCustPhoto || !canEditCustomer}
+                  className="flex-1 h-9 rounded-lg bg-[#003589] hover:bg-[#011E58] text-white font-black cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingEditCustomer ? t('جاري حفظ التعديلات...', 'Saving changes...') : t('حفظ التعديلات', 'Save Changes')}
+                </button>
+              </div>
             </form>
           </div>
         );
       })()}
 
       {safeDeleteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white rounded-t-lg sm:rounded-lg p-2.5 border border-slate-200 max-h-[88vh] flex flex-col gap-2 text-xs pb-safe">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/65 backdrop-blur-xs">
+          <div className="w-full max-w-lg bg-white rounded-t-xl sm:rounded-xl border border-slate-200 max-h-[92dvh] flex flex-col overflow-hidden text-xs shadow-2xl">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-200 px-3 py-2 bg-white">
               <div>
                 <h4 className="font-black text-xs text-red-900">{t('حذف العميل الآمن', 'Safe Customer Delete')}</h4>
                 <p className="text-[10px] text-slate-500">
@@ -14693,6 +15047,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 {t('إغلاق', 'Close')}
               </button>
             </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
 
             <div className="relative">
               <input
@@ -14774,6 +15129,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 },
               ]}
             />
+            </div>
           </div>
         </div>
       )}
@@ -14790,9 +15146,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             ? t('دفعة مقدمة عند المورد (لنا)', 'Advance at Supplier (Due to Us)')
             : t('الحساب متوازن', 'Balanced');
         return (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs">
-            <div className="w-full max-w-lg bg-white rounded-t-lg sm:rounded-lg p-2.5 border border-slate-200 max-h-[88vh] overflow-y-auto space-y-2 text-xs pb-safe">
-              <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-1.5">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-xs">
+            <div className="w-full max-w-lg bg-white rounded-t-xl sm:rounded-xl border border-slate-200 max-h-[92dvh] flex flex-col overflow-hidden text-xs shadow-2xl">
+              <div className="shrink-0 flex items-start justify-between gap-2 border-b border-slate-200 px-3 py-2 bg-white">
                 <div>
                   <h4 className="font-black text-xs text-slate-900">{t('كشف حساب المورد', 'Supplier Statement')} — {sup.name}</h4>
                   <p className="text-[10px] text-slate-500">
@@ -14805,7 +15161,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   {stmt && (
                     <button
                       type="button"
-                      onClick={() =>
+                      disabled={!canPrintDoc}
+                      title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة / PDF', 'Print / PDF')}
+                      onClick={() => {
+                        if (!canPrintDoc) return;
                         exportHtmlToPdf({
                           title: `${t('كشف حساب المورد', 'Supplier Account Statement')} — ${sup.name}`,
                           docTypeCategory: 'statement',
@@ -14836,9 +15195,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                             { label: t('سداد/مرتجعك', 'Your Paid/Returns'), value: `${Number(stmt.summary?.totalDebit || 0).toFixed(2)} ${t(data.settings.currency)}` },
                             { label: dirText, value: `${Math.abs(bal).toFixed(2)} ${t(data.settings.currency)}`, highlight: true },
                           ],
-                        })
-                      }
-                      className="h-7 px-2 rounded-md text-[11px] bg-[#003589] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                        });
+                      }}
+                      className="h-7 px-2 rounded-md text-[11px] bg-[#003589] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       <Printer className="w-3 h-3" />
                       <span>{t('طباعة / PDF', 'Print / PDF')}</span>
@@ -14853,6 +15212,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   </button>
                 </div>
               </div>
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
 
               <div className="px-2 py-1 rounded-md bg-[#EEF3FA] border border-[#DCE6F5] text-[#011E58] font-bold text-[10px]">
                 {t('رصيد حساب المورد عام للشركة، والحركات أدناه تخص فواتيرك ومرتجعاتك ودفعاتك فقط.', 'Supplier balance is company-wide; entries below reflect only your invoices, returns, and payments.')}
@@ -14927,6 +15287,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   />
                 </>
               )}
+              </div>
             </div>
           </div>
         );
@@ -14975,9 +15336,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         })();
 
         return (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs">
-            <div className="w-full max-w-2xl bg-white dark:bg-[#0E1C36] rounded-t-lg sm:rounded-lg p-3 border border-slate-200 dark:border-[#21375C] max-h-[88vh] overflow-y-auto space-y-2.5 text-xs pb-safe">
-              <div className="flex items-start justify-between gap-2 border-b border-slate-200 dark:border-[#21375C] pb-2">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-xs">
+            <div className="w-full max-w-2xl bg-white dark:bg-[#0E1C36] rounded-t-xl sm:rounded-xl border border-slate-200 dark:border-[#21375C] max-h-[92dvh] flex flex-col overflow-hidden text-xs shadow-2xl">
+              <div className="shrink-0 flex items-start justify-between gap-2 border-b border-slate-200 dark:border-[#21375C] px-3 py-2">
                 <div>
                   <h4 className="font-black text-sm text-[#011E58] dark:text-[#F3F7FC]">
                     {t('كشف حساب المندوب', 'Representative Account Statement')} — {stmt?.representative?.name || selectedRepAccount.name}
@@ -14991,7 +15352,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   {stmt && (
                     <button
                       type="button"
-                      onClick={() =>
+                      disabled={!canPrintDoc}
+                      title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة / PDF', 'Print / PDF')}
+                      onClick={() => {
+                        if (!canPrintDoc) return;
                         exportHtmlToPdf({
                           title: `${t('كشف حساب المندوب', 'Representative Account Statement')} — ${stmt.representative?.name || selectedRepAccount.name}`,
                           docTypeCategory: 'statement',
@@ -15020,9 +15384,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                             { label: t('له (مستحق له)', 'Owed To Rep'), value: `${Number(summary?.owedToRep ?? Math.max(0, -curBal)).toFixed(2)} ${t(data.settings.currency)}` },
                             { label: t('الرصيد الحالي', 'Current Balance'), value: `${Math.abs(curBal).toFixed(2)} (${t(statusLabel)})`, highlight: true },
                           ],
-                        })
-                      }
-                      className="h-7 px-2.5 rounded-md text-[11px] bg-[#003589] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                        });
+                      }}
+                      className="h-7 px-2.5 rounded-md text-[11px] bg-[#003589] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       <Printer className="w-3 h-3" />
                       <span>{t('طباعة / PDF', 'Print / PDF')}</span>
@@ -15037,6 +15401,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   </button>
                 </div>
               </div>
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
 
               {isLoadingRepStatement ? (
                 <div className="p-4 text-center text-slate-500 font-bold">
@@ -15141,6 +15506,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   />
                 </>
               )}
+              </div>
             </div>
           </div>
         );
@@ -15148,12 +15514,12 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
       {/* Purchase Invoice Payment Modal (Only Permitted Rep's Own Confirmed Purchases) */}
       {payingPurchaseTarget && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-xs">
           <form
             onSubmit={handleSubmitPurchasePayment}
-            className="w-full max-w-md bg-white rounded-t-lg sm:rounded-lg p-2.5 border border-slate-200 space-y-2 text-xs pb-safe"
+            className="w-full max-w-md bg-white rounded-t-xl sm:rounded-xl border border-slate-200 max-h-[92dvh] flex flex-col overflow-hidden text-xs shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-200 px-3 py-2 bg-white">
               <div>
                 <h4 className="font-black text-xs text-slate-900">
                   {t('تسجيل دفعة سداد', 'Record Payment')} — {payingPurchaseTarget.invoiceNumber}
@@ -15165,80 +15531,85 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setPayingPurchaseTarget(null)}
+                onClick={() => {
+                  setSavedPurPaySnap(null);
+                  setPayingPurchaseTarget(null);
+                }}
                 className="h-7 px-2 rounded-md text-[11px] bg-slate-100 font-bold text-slate-700 cursor-pointer shrink-0"
               >
                 {t('إغلاق', 'Close')}
               </button>
             </div>
 
-            <div>
-              <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                {t('مبلغ السداد', 'Payment Amount')} ({t(data.settings.currency)}) *
-              </label>
-              <input
-                type="number"
-                required
-                min={0.01}
-                max={Math.max(0.01, Number(payingPurchaseTarget.remainingAmount || 0))}
-                step="0.01"
-                value={purPayAmount}
-                onChange={(e) => setPurPayAmount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
-                className="w-full h-8 rounded-md border border-slate-300 px-2 font-mono font-black text-center text-[#011E58]"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
               <div>
-                <label className="block text-[10px] font-bold text-slate-700 mb-0.5">{t('طريقة السداد', 'Payment Method')}</label>
-                <select
-                  value={purPayMethod}
-                  onChange={(e) => setPurPayMethod(e.target.value as any)}
-                  className="w-full h-8 rounded-md border border-slate-300 px-2 bg-white font-bold"
-                >
-                  <option value="cash">{t('نقدي', 'Cash')}</option>
-                  <option value="bank">{t('تحويل بنكي', 'Bank Transfer')}</option>
-                  <option value="cheque">{t('شيك', 'Cheque')}</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-700 mb-0.5">{t('التاريخ', 'Date')}</label>
+                <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                  {t('مبلغ السداد', 'Payment Amount')} ({t(data.settings.currency)}) *
+                </label>
                 <input
-                  type="date"
-                  value={purPayDate}
-                  onChange={(e) => setPurPayDate(e.target.value)}
-                  className="w-full h-8 rounded-md border border-slate-300 px-2 font-mono bg-white"
+                  type="number"
+                  required
+                  min={0.01}
+                  max={Math.max(0.01, Number(payingPurchaseTarget.remainingAmount || 0))}
+                  step="0.01"
+                  value={purPayAmount}
+                  onChange={(e) => setPurPayAmount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                  className="w-full h-8 rounded-md border border-slate-300 px-2 font-mono font-black text-center text-[#011E58]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 mb-0.5">{t('طريقة السداد', 'Payment Method')}</label>
+                  <select
+                    value={purPayMethod}
+                    onChange={(e) => setPurPayMethod(e.target.value as any)}
+                    className="w-full h-8 rounded-md border border-slate-300 px-2 bg-white font-bold"
+                  >
+                    <option value="cash">{t('نقدي', 'Cash')}</option>
+                    <option value="bank">{t('تحويل بنكي', 'Bank Transfer')}</option>
+                    <option value="cheque">{t('شيك', 'Cheque')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 mb-0.5">{t('التاريخ', 'Date')}</label>
+                  <input
+                    type="date"
+                    value={purPayDate}
+                    onChange={(e) => setPurPayDate(e.target.value)}
+                    className="w-full h-8 rounded-md border border-slate-300 px-2 font-mono bg-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-700 mb-0.5">{t('ملاحظات السداد (اختياري):', 'Payment Notes (Optional):')}</label>
+                <input
+                  type="text"
+                  value={purPayNotes}
+                  onChange={(e) => setPurPayNotes(e.target.value)}
+                  className="w-full h-8 rounded-md border border-slate-300 px-2"
                 />
               </div>
             </div>
 
-            <div>
-              <label className="block text-[10px] font-bold text-slate-700 mb-0.5">{t('ملاحظات السداد (اختياري):', 'Payment Notes (Optional):')}</label>
-              <input
-                type="text"
-                value={purPayNotes}
-                onChange={(e) => setPurPayNotes(e.target.value)}
-                className="w-full h-8 rounded-md border border-slate-300 px-2"
+            <div className="shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-slate-50/90">
+              <DocumentActionFooter
+                compact
+                isSaving={isSubmittingPurPayment}
+                canSave={canCreatePurchase && Number(purPayAmount || 0) > 0}
+                saveDisabledReason={!canCreatePurchase ? t('ليس لديك صلاحية تسجيل دفعات المشتريات', 'No permission to record purchase payments') : undefined}
+                canPrint={canPrintDoc}
+                printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                savedDoc={savedPurPaySnap?.meta || null}
+                onSave={() => submitPurchasePayment()}
+                saveLabel={t('حفظ دفعة السداد', 'Save Payment')}
+                onPrint={() => savedPurPaySnap?.runPrint()}
+                onClose={() => {
+                  setSavedPurPaySnap(null);
+                  setPayingPurchaseTarget(null);
+                }}
               />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              <button
-                type="submit"
-                disabled={isSubmittingPurPayment}
-                className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#0049B0] text-white font-black cursor-pointer disabled:opacity-50"
-              >
-                {isSubmittingPurPayment ? t('جاري التسجيل...', 'Submitting...') : t('حفظ دفعة السداد', 'Save Payment')}
-              </button>
-              <button
-                type="button"
-                disabled={isSubmittingPurPayment}
-                onClick={() => submitPurchasePayment(true)}
-                className="w-full h-9 rounded-lg bg-[#011E58] hover:bg-[#003589] text-white font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Printer className="w-4 h-4" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
             </div>
           </form>
         </div>

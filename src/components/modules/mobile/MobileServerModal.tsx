@@ -449,7 +449,7 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-full h-8 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{t('تم — المتابعة إلى شاشة الدخول', 'Done — Continue to Sign In')}</span>

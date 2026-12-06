@@ -3,10 +3,12 @@ import {
   CheckCircle2, AlertCircle, Edit, UserX, UserCheck, Link2, Printer
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
+import { useAuth } from '../../../context/AuthContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { Employee } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 
@@ -14,7 +16,10 @@ export const EmployeesView: React.FC = () => {
   const {
     employees, users, representatives, addEmployee, updateEmployee
   } = useData();
+  const { currentUser, hasPermission } = useAuth();
   const { t } = usePreferences();
+  const canManageEmployees = currentUser?.role === 'admin' || hasPermission('canManageEmployees');
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
 
   const [empDeptFilter, setEmpDeptFilter] = useState<string>('all');
   const [empStatusFilter, setEmpStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
@@ -34,6 +39,8 @@ export const EmployeesView: React.FC = () => {
   const [empError, setEmpError] = useState<string | null>(null);
   const [isSavingEmp, setIsSavingEmp] = useState(false);
   const [busyEmpActionId, setBusyEmpActionId] = useState<string | null>(null);
+  const [savedEmpSnap, setSavedEmpSnap] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
+  const [isEmpDirtyAfterSave, setIsEmpDirtyAfterSave] = useState(false);
   const [printData, setPrintData] = useState<PrintData | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
@@ -72,7 +79,41 @@ export const EmployeesView: React.FC = () => {
     });
   }, [employees, empDeptFilter, empStatusFilter]);
 
+  const buildEmployeeCardPrintData = (empLike: {
+    code: string;
+    name: string;
+    phone: string;
+    jobTitle: string;
+    department: string;
+    hireDate?: string;
+    nationalId?: string;
+    userId?: string | null;
+    id?: string;
+    status: 'active' | 'suspended';
+    notes?: string;
+  }): PrintData => {
+    const linkedUsr = users.find((u) => u.id === empLike.userId || (empLike.id && u.employeeId === empLike.id));
+    return {
+      title: t('بطاقة بيانات موظف', 'Employee Profile Card'),
+      docNumber: empLike.code,
+      docType: t('بطاقة موظف', 'Employee Card'),
+      date: empLike.hireDate || new Date().toISOString().slice(0, 10),
+      partyName: empLike.name,
+      partyPhone: empLike.phone,
+      grandTotal: 0,
+      notes: [
+        `${t('المسمى الوظيفي:', 'Job Title:')} ${t(empLike.jobTitle || '—')}`,
+        `${t('القسم:', 'Department:')} ${t(empLike.department || '—')}`,
+        `${t('الحالة:', 'Status:')} ${empLike.status === 'active' ? t('نشط', 'Active') : t('موقوف', 'Suspended')}`,
+        linkedUsr ? `${t('حساب الدخول:', 'User Account:')} @${linkedUsr.username}` : '',
+        empLike.nationalId ? `${t('الرقم القومي:', 'National ID:')} ${empLike.nationalId}` : '',
+        empLike.notes || '',
+      ].filter(Boolean).join(' | '),
+    };
+  };
+
   const openAddEmployeeModal = () => {
+    if (!canManageEmployees) return;
     setEditingEmp(null);
     setEmpName('');
     setEmpPhone('');
@@ -83,10 +124,13 @@ export const EmployeesView: React.FC = () => {
     setEmpStatus('active');
     setEmpNotes('');
     setEmpError(null);
+    setSavedEmpSnap(null);
+    setIsEmpDirtyAfterSave(false);
     setIsEmpModalOpen(true);
   };
 
   const openEditEmployeeModal = (emp: Employee) => {
+    if (!canManageEmployees) return;
     setEditingEmp(emp);
     setEmpName(emp.name);
     setEmpPhone(emp.phone);
@@ -98,12 +142,22 @@ export const EmployeesView: React.FC = () => {
     setEmpStatus(emp.status);
     setEmpNotes(emp.notes || '');
     setEmpError(null);
+    setSavedEmpSnap({
+      meta: {
+        docNumber: emp.code,
+        docTypeLabel: t('سجل موظف', 'Employee Record'),
+        statusLabel: emp.status === 'active' ? t('نشط', 'Active') : t('موقوف', 'Suspended'),
+      },
+      printData: buildEmployeeCardPrintData(emp),
+    });
+    setIsEmpDirtyAfterSave(false);
     setIsEmpModalOpen(true);
   };
 
-  const handleEmployeeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSavingEmp) return;
+  const handleEmployeeSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!canManageEmployees || isSavingEmp) return;
+    if (savedEmpSnap && !isEmpDirtyAfterSave && !editingEmp) return;
     setEmpError(null);
     if (!empName.trim()) {
       setEmpError(t('يرجى إدخال اسم الموظف', 'Please enter the employee name'));
@@ -130,6 +184,27 @@ export const EmployeesView: React.FC = () => {
           setEmpError(t(res.error || 'تعذر تحديث بيانات الموظف', res.error || 'Could not update employee details'));
           return;
         }
+        const updatedEmp: Employee = {
+          ...editingEmp,
+          name: empName.trim(),
+          phone: empPhone.trim(),
+          jobTitle: empJob.trim(),
+          department: empDept.trim(),
+          nationalId: empNationalId.trim() || undefined,
+          userId: empUserId || undefined,
+          status: empStatus,
+          notes: empNotes.trim() || undefined,
+        };
+        setEditingEmp(updatedEmp);
+        setSavedEmpSnap({
+          meta: {
+            docNumber: updatedEmp.code,
+            docTypeLabel: t('سجل موظف', 'Employee Record'),
+            statusLabel: updatedEmp.status === 'active' ? t('محدّث / نشط', 'Updated / Active') : t('موقوف', 'Suspended'),
+          },
+          printData: buildEmployeeCardPrintData(updatedEmp),
+        });
+        setIsEmpDirtyAfterSave(false);
         setActionMessage({
           type: 'success',
           text: t(
@@ -138,13 +213,15 @@ export const EmployeesView: React.FC = () => {
           ),
         });
       } else {
+        const generatedCode = `EMP-${employees.length + 101}`;
+        const hireDate = new Date().toISOString().split('T')[0];
         const res = await addEmployee({
-          code: `EMP-${employees.length + 101}`,
+          code: generatedCode,
           name: empName.trim(),
           phone: empPhone.trim(),
           jobTitle: empJob.trim(),
           department: empDept.trim(),
-          hireDate: new Date().toISOString().split('T')[0],
+          hireDate,
           nationalId: empNationalId.trim() || undefined,
           userId: empUserId || undefined,
           status: empStatus,
@@ -154,6 +231,31 @@ export const EmployeesView: React.FC = () => {
           setEmpError(t(res.error || 'تعذر إضافة الموظف', res.error || 'Could not add employee'));
           return;
         }
+        const createdEmp = (res as any).employee as Employee | undefined;
+        if (createdEmp) setEditingEmp(createdEmp);
+        const finalCode = createdEmp?.code || generatedCode;
+        setSavedEmpSnap({
+          meta: {
+            docNumber: finalCode,
+            docTypeLabel: t('سجل موظف', 'Employee Record'),
+            statusLabel: empStatus === 'active' ? t('محفوظ / نشط', 'Saved / Active') : t('محفوظ / موقوف', 'Saved / Suspended'),
+          },
+          printData: buildEmployeeCardPrintData(
+            createdEmp || {
+              code: finalCode,
+              name: empName.trim(),
+              phone: empPhone.trim(),
+              jobTitle: empJob.trim(),
+              department: empDept.trim(),
+              hireDate,
+              nationalId: empNationalId.trim() || undefined,
+              userId: empUserId || undefined,
+              status: empStatus,
+              notes: empNotes.trim() || undefined,
+            }
+          ),
+        });
+        setIsEmpDirtyAfterSave(false);
         setActionMessage({
           type: 'success',
           text: t(
@@ -162,14 +264,13 @@ export const EmployeesView: React.FC = () => {
           ),
         });
       }
-      setIsEmpModalOpen(false);
     } finally {
       setIsSavingEmp(false);
     }
   };
 
   const handleToggleEmployeeStatus = async (emp: Employee) => {
-    if (busyEmpActionId) return;
+    if (!canManageEmployees || busyEmpActionId) return;
     setBusyEmpActionId(emp.id);
     try {
       const nextStatus = emp.status === 'active' ? 'suspended' : 'active';
@@ -205,50 +306,54 @@ export const EmployeesView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setPrintData({
-                title: t('قائمة الموظفين والكادر الوظيفي', 'Employees & Staff Directory'),
-                docNumber: `EMP-LIST-${new Date().toISOString().slice(0, 10)}`,
-                docType: t('تقرير الموظفين', 'Employees Report'),
-                date: new Date().toISOString().slice(0, 10),
-                tableHeaders: [
-                  t('م', '#'),
-                  t('الكود والاسم', 'Code & Name'),
-                  t('المسمى الوظيفي', 'Job Title'),
-                  t('القسم', 'Department'),
-                  t('الهاتف', 'Phone'),
-                  t('الحالة', 'Status'),
-                ],
-                items: filteredEmployees.map((emp) => ({
-                  name: `${emp.code} — ${emp.name}`,
-                  unit: t(emp.jobTitle || '—'),
-                  quantity: 1,
-                  price: 0,
-                  discount: 0,
-                  total: 0,
-                })),
-                grandTotal: filteredEmployees.length,
-                notes: t(
-                  `إجمالي الموظفين المعروضين: ${formatLocaleNumber(filteredEmployees.length)} | النشطون: ${formatLocaleNumber(filteredEmployees.filter((e) => e.status === 'active').length)}`,
-                  `Displayed Employees: ${formatLocaleNumber(filteredEmployees.length)} | Active: ${formatLocaleNumber(filteredEmployees.filter((e) => e.status === 'active').length)}`
-                ),
-              });
-              setIsPrintModalOpen(true);
-            }}
-            className="h-8 px-2.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 rounded-md text-xs font-bold flex items-center gap-1 cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5 text-blue-900" />
-            <span>{t('طباعة قائمة الموظفين', 'Print Employees List')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={openAddEmployeeModal}
-            className="h-8 px-2.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md text-xs font-black cursor-pointer"
-          >
-            {t('+ إضافة موظف', '+ Add Employee')}
-          </button>
+          {canPrintDoc && (
+            <button
+              type="button"
+              onClick={() => {
+                setPrintData({
+                  title: t('قائمة الموظفين والكادر الوظيفي', 'Employees & Staff Directory'),
+                  docNumber: `EMP-LIST-${new Date().toISOString().slice(0, 10)}`,
+                  docType: t('تقرير الموظفين', 'Employees Report'),
+                  date: new Date().toISOString().slice(0, 10),
+                  tableHeaders: [
+                    t('م', '#'),
+                    t('الكود والاسم', 'Code & Name'),
+                    t('المسمى الوظيفي', 'Job Title'),
+                    t('القسم', 'Department'),
+                    t('الهاتف', 'Phone'),
+                    t('الحالة', 'Status'),
+                  ],
+                  items: filteredEmployees.map((emp) => ({
+                    name: `${emp.code} — ${emp.name}`,
+                    unit: t(emp.jobTitle || '—'),
+                    quantity: 1,
+                    price: 0,
+                    discount: 0,
+                    total: 0,
+                  })),
+                  grandTotal: filteredEmployees.length,
+                  notes: t(
+                    `إجمالي الموظفين المعروضين: ${formatLocaleNumber(filteredEmployees.length)} | النشطون: ${formatLocaleNumber(filteredEmployees.filter((e) => e.status === 'active').length)}`,
+                    `Displayed Employees: ${formatLocaleNumber(filteredEmployees.length)} | Active: ${formatLocaleNumber(filteredEmployees.filter((e) => e.status === 'active').length)}`
+                  ),
+                });
+                setIsPrintModalOpen(true);
+              }}
+              className="h-8 px-2.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 rounded-md text-xs font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 text-blue-900" />
+              <span>{t('طباعة قائمة الموظفين', 'Print Employees List')}</span>
+            </button>
+          )}
+          {canManageEmployees && (
+            <button
+              type="button"
+              onClick={openAddEmployeeModal}
+              className="h-8 px-2.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md text-xs font-black cursor-pointer"
+            >
+              {t('+ إضافة موظف', '+ Add Employee')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -304,7 +409,7 @@ export const EmployeesView: React.FC = () => {
         title={t(`سجل الموظفين (${formatLocaleNumber(filteredEmployees.length)})`, `Employees Directory (${formatLocaleNumber(filteredEmployees.length)})`)}
         data={filteredEmployees}
         rowKey={(emp) => emp.id}
-        onRowClick={(emp) => openEditEmployeeModal(emp)}
+        onRowClick={canManageEmployees ? (emp) => openEditEmployeeModal(emp) : undefined}
         compact
         searchPlaceholder={t('بحث باسم الموظف أو الكود أو المسمى الوظيفي أو الهاتف...', 'Search by name, code, job title, or phone...')}
         exportFilename="AWLAD_SELIM_Employees"
@@ -426,60 +531,50 @@ export const EmployeesView: React.FC = () => {
             render: (emp) => {
               const linkedUsr = users.find((u) => u.id === emp.userId || u.employeeId === emp.id);
               return (
-              <div className="flex items-center justify-center gap-1 flex-wrap">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setPrintData({
-                      title: t('بطاقة بيانات موظف', 'Employee Profile Card'),
-                      docNumber: emp.code,
-                      docType: t('بطاقة موظف', 'Employee Card'),
-                      date: emp.hireDate || new Date().toISOString().slice(0, 10),
-                      partyName: emp.name,
-                      partyPhone: emp.phone,
-                      grandTotal: 0,
-                      notes: [
-                        `${t('المسمى الوظيفي:', 'Job Title:')} ${t(emp.jobTitle || '—')}`,
-                        `${t('القسم:', 'Department:')} ${t(emp.department || '—')}`,
-                        `${t('الحالة:', 'Status:')} ${emp.status === 'active' ? t('نشط', 'Active') : t('موقوف', 'Suspended')}`,
-                        linkedUsr ? `${t('حساب الدخول:', 'User Account:')} @${linkedUsr.username}` : '',
-                        emp.nationalId ? `${t('الرقم القومي:', 'National ID:')} ${emp.nationalId}` : '',
-                        emp.notes || '',
-                      ].filter(Boolean).join(' | '),
-                    });
-                    setIsPrintModalOpen(true);
-                  }}
-                  title={t('طباعة بطاقة الموظف', 'Print Employee Card')}
-                  className="p-1 rounded-md text-slate-500 hover:text-blue-900 hover:bg-blue-50 cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openEditEmployeeModal(emp);
-                  }}
-                  title={t('تعديل بيانات الموظف', 'Edit Employee Details')}
-                  className="p-1 rounded-md text-slate-500 hover:text-blue-900 hover:bg-blue-50 cursor-pointer"
-                >
-                  <Edit className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={busyEmpActionId === emp.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleToggleEmployeeStatus(emp);
-                  }}
-                  title={emp.status === 'active' ? t('إيقاف الموظف', 'Suspend Employee') : t('تفعيل الموظف', 'Activate Employee')}
-                  className={`p-1 rounded-md cursor-pointer disabled:opacity-40 ${
-                    emp.status === 'active' ? 'text-red-500 hover:bg-red-50' : 'text-emerald-600 hover:bg-emerald-50'
-                  }`}
-                >
-                  {emp.status === 'active' ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
-                </button>
+              <div className="flex items-center justify-center gap-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
+                {canPrintDoc && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPrintData(buildEmployeeCardPrintData(emp));
+                      setIsPrintModalOpen(true);
+                    }}
+                    title={t('طباعة بطاقة الموظف', 'Print Employee Card')}
+                    className="p-1 rounded-md text-slate-500 hover:text-blue-900 hover:bg-blue-50 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {canManageEmployees && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEditEmployeeModal(emp);
+                      }}
+                      title={t('تعديل بيانات الموظف', 'Edit Employee Details')}
+                      className="p-1 rounded-md text-slate-500 hover:text-blue-900 hover:bg-blue-50 cursor-pointer"
+                    >
+                      <Edit className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyEmpActionId === emp.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleEmployeeStatus(emp);
+                      }}
+                      title={emp.status === 'active' ? t('إيقاف الموظف', 'Suspend Employee') : t('تفعيل الموظف', 'Activate Employee')}
+                      className={`p-1 rounded-md cursor-pointer disabled:opacity-40 ${
+                        emp.status === 'active' ? 'text-red-500 hover:bg-red-50' : 'text-emerald-600 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {emp.status === 'active' ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                    </button>
+                  </>
+                )}
               </div>
               );
             },
@@ -490,11 +585,45 @@ export const EmployeesView: React.FC = () => {
       {/* Add / Edit Employee Modal */}
       <Modal
         isOpen={isEmpModalOpen}
-        onClose={() => setIsEmpModalOpen(false)}
+        onClose={() => !isSavingEmp && setIsEmpModalOpen(false)}
         title={editingEmp ? t(`تعديل بيانات الموظف: ${editingEmp.name}`, `Edit Employee: ${editingEmp.name}`) : t('إضافة موظف جديد', 'Add New Employee')}
         maxWidth="md"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSavingEmp}
+            canSave={canManageEmployees}
+            saveDisabled={!empName.trim() || (Boolean(savedEmpSnap) && !isEmpDirtyAfterSave)}
+            saveDisabledReason={
+              !canManageEmployees
+                ? t('لا تملك صلاحية إدارة الموظفين', 'Missing employee management permission')
+                : savedEmpSnap && !isEmpDirtyAfterSave
+                ? t('تم حفظ السجل بالفعل — عدّل الحقول أو اختر مستند جديد', 'Already saved — edit fields or start a new record')
+                : undefined
+            }
+            saveLabel={editingEmp ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
+            canPrint={canPrintDoc}
+            savedDoc={savedEmpSnap?.meta || null}
+            isDirtyAfterSave={isEmpDirtyAfterSave}
+            printDisabledReason={
+              !canPrintDoc
+                ? t('لا تملك صلاحية الطباعة', 'Missing print permission')
+                : isEmpDirtyAfterSave
+                ? t('يرجى حفظ التعديلات قبل طباعة البطاقة', 'Save changes before printing')
+                : t('احفظ بيانات الموظف أولاً لتفعيل الطباعة', 'Save employee record first to print')
+            }
+            onSave={() => { void handleEmployeeSubmit(); }}
+            onPrint={() => {
+              if (!savedEmpSnap || isEmpDirtyAfterSave || !canPrintDoc) return;
+              setPrintData(savedEmpSnap.printData);
+              setIsPrintModalOpen(true);
+            }}
+            onNewDocument={canManageEmployees ? openAddEmployeeModal : undefined}
+            newDocumentLabel={t('موظف جديد', 'New Employee')}
+            onCancel={() => setIsEmpModalOpen(false)}
+          />
+        }
       >
-        <form onSubmit={handleEmployeeSubmit} className="space-y-2 text-xs">
+        <form id="employee-form" onSubmit={handleEmployeeSubmit} className="space-y-2 text-xs">
           {empError && (
             <div className="p-2 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold">{empError}</div>
           )}
@@ -505,11 +634,11 @@ export const EmployeesView: React.FC = () => {
               type="text"
               required
               value={empName}
-              onChange={(e) => setEmpName(e.target.value)}
+              onChange={(e) => { setEmpName(e.target.value); if (savedEmpSnap) setIsEmpDirtyAfterSave(true); }}
               className="w-full h-8 border border-slate-300 rounded-md px-2 font-bold"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] font-bold mb-0.5">{t('رقم الهاتف:', 'Phone Number:')}</label>
               <input
@@ -517,7 +646,7 @@ export const EmployeesView: React.FC = () => {
                 required
                 dir="ltr"
                 value={empPhone}
-                onChange={(e) => setEmpPhone(e.target.value)}
+                onChange={(e) => { setEmpPhone(e.target.value); if (savedEmpSnap) setIsEmpDirtyAfterSave(true); }}
                 className="w-full h-8 border border-slate-300 rounded-md px-2 font-mono"
               />
             </div>
@@ -527,19 +656,19 @@ export const EmployeesView: React.FC = () => {
                 type="text"
                 dir="ltr"
                 value={empNationalId}
-                onChange={(e) => setEmpNationalId(e.target.value)}
+                onChange={(e) => { setEmpNationalId(e.target.value); if (savedEmpSnap) setIsEmpDirtyAfterSave(true); }}
                 className="w-full h-8 border border-slate-300 rounded-md px-2 font-mono"
               />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] font-bold mb-0.5">{t('المسمى الوظيفي:', 'Job Title:')}</label>
               <input
                 type="text"
                 required
                 value={empJob}
-                onChange={(e) => setEmpJob(e.target.value)}
+                onChange={(e) => { setEmpJob(e.target.value); if (savedEmpSnap) setIsEmpDirtyAfterSave(true); }}
                 className="w-full h-8 border border-slate-300 rounded-md px-2"
               />
             </div>
@@ -549,7 +678,7 @@ export const EmployeesView: React.FC = () => {
                 type="text"
                 required
                 value={empDept}
-                onChange={(e) => setEmpDept(e.target.value)}
+                onChange={(e) => { setEmpDept(e.target.value); if (savedEmpSnap) setIsEmpDirtyAfterSave(true); }}
                 className="w-full h-8 border border-slate-300 rounded-md px-2"
               />
             </div>
@@ -558,7 +687,7 @@ export const EmployeesView: React.FC = () => {
             <label className="block text-[11px] font-bold mb-0.5">{t('الحالة:', 'Status:')}</label>
             <select
               value={empStatus}
-              onChange={(e) => setEmpStatus(e.target.value as 'active' | 'suspended')}
+              onChange={(e) => { setEmpStatus(e.target.value as 'active' | 'suspended'); if (savedEmpSnap) setIsEmpDirtyAfterSave(true); }}
               className="w-full h-8 border border-slate-300 rounded-md px-2 font-bold bg-white"
             >
               <option value="active">{t('نشط (على رأس العمل)', 'Active (On Duty)')}</option>
@@ -572,7 +701,7 @@ export const EmployeesView: React.FC = () => {
             </label>
             <select
               value={empUserId}
-              onChange={(e) => setEmpUserId(e.target.value)}
+              onChange={(e) => { setEmpUserId(e.target.value); if (savedEmpSnap) setIsEmpDirtyAfterSave(true); }}
               className="w-full h-8 border border-slate-300 rounded-md px-2 font-bold bg-slate-50"
             >
               <option value="">{t('-- بدون ربط بحساب مستخدم --', '-- Not linked to a user account --')}</option>
@@ -599,21 +728,9 @@ export const EmployeesView: React.FC = () => {
             <input
               type="text"
               value={empNotes}
-              onChange={(e) => setEmpNotes(e.target.value)}
+              onChange={(e) => { setEmpNotes(e.target.value); if (savedEmpSnap) setIsEmpDirtyAfterSave(true); }}
               className="w-full h-8 border border-slate-300 rounded-md px-2"
             />
-          </div>
-          <div className="flex justify-end gap-1.5 pt-2 border-t">
-            <button type="button" onClick={() => setIsEmpModalOpen(false)} className="h-8 px-2.5 border border-slate-300 rounded-md font-bold cursor-pointer">
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="submit"
-              disabled={isSavingEmp}
-              className="h-8 px-3 bg-blue-900 text-white rounded-md font-bold disabled:opacity-50 cursor-pointer"
-            >
-              {isSavingEmp ? t('جاري الحفظ...', 'Saving...') : editingEmp ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
-            </button>
           </div>
         </form>
       </Modal>

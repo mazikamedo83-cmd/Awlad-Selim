@@ -25,6 +25,10 @@ export const SHORTCUT_CATALOG: ShortcutDefinition[] = [
   { actionId: 'nav:deleted-invoices', label: 'الفواتير المحذوفة والملغاة', category: 'المبيعات والمشتريات', defaultCombo: '', permission: 'canViewDeletedInvoices', navigateTo: 'deleted-invoices' },
 
   // أوامر الفواتير والطباعة
+  { actionId: 'action:new_sale_invoice', label: 'إنشاء فاتورة بيع مباشرة', category: 'المبيعات والمشتريات', defaultCombo: '', permission: 'canManageSales', allowInInputs: true, navigateTo: 'new-sale' },
+  { actionId: 'action:new_purchase_invoice', label: 'إنشاء فاتورة شراء مباشرة', category: 'المبيعات والمشتريات', defaultCombo: '', permission: 'canManagePurchases', allowInInputs: true, navigateTo: 'new-purchase' },
+  { actionId: 'action:new_sales_return', label: 'إنشاء مرتجع بيع مباشرة', category: 'المبيعات والمشتريات', defaultCombo: '', permission: 'canManageSales', allowInInputs: true, navigateTo: 'sales-returns' },
+  { actionId: 'action:new_purchase_return', label: 'إنشاء مرتجع شراء مباشرة', category: 'المبيعات والمشتريات', defaultCombo: '', permission: 'canManagePurchases', allowInInputs: true, navigateTo: 'purchase-returns' },
   { actionId: 'action:save_invoice', label: 'حفظ الفاتورة / السند الحالي', category: 'المبيعات والمشتريات', defaultCombo: 'Ctrl+S', allowInInputs: true },
   { actionId: 'action:print_document', label: 'طباعة الفاتورة / المستند الحالي', category: 'المبيعات والمشتريات', defaultCombo: 'Ctrl+P', permission: 'canPrint', allowInInputs: true },
   { actionId: 'action:focus_product_search', label: 'البحث السريع عن المنتجات داخل الفاتورة', category: 'المبيعات والمشتريات', defaultCombo: 'F3', allowInInputs: true },
@@ -41,6 +45,7 @@ export const SHORTCUT_CATALOG: ShortcutDefinition[] = [
   { actionId: 'nav:stock-count', label: 'جرد المخزن المعتمد', category: 'المخزون', defaultCombo: 'Alt+7', permission: 'canCreateStockCount', navigateTo: 'stock-counts' },
   { actionId: 'nav:stock-adjustments', label: 'تسوية سريعة للمخزون', category: 'المخزون', defaultCombo: '', permission: 'canManageInventory', navigateTo: 'stock-adjustments' },
   { actionId: 'nav:damaged-stock', label: 'بضاعة تالفة ومنتهية', category: 'المخزون', defaultCombo: '', permission: 'canManageInventory', navigateTo: 'damaged-stock' },
+  { actionId: 'action:new_damaged_stock', label: 'تسجيل بضاعة تالفة مباشرة', category: 'المخزون', defaultCombo: '', permission: 'canManageInventory', allowInInputs: true, navigateTo: 'damaged-stock' },
   { actionId: 'nav:stock-movements', label: 'سجل حركة الأصناف', category: 'المخزون', defaultCombo: '', permission: 'canManageInventory', navigateTo: 'stock-movements' },
 
   // العملاء والموردين والمالية
@@ -437,9 +442,19 @@ export const ShortcutsProvider: React.FC<ShortcutsProviderProps> = ({ children, 
       }
 
       if (actionId === 'action:save_invoice' && (!handlers || handlers.size === 0) && activeScope) {
-        const saveBtn = activeScope.querySelector<HTMLButtonElement>('[data-doc-save-btn="true"]:not(:disabled)');
+        const modalOrScope = activeScope.closest<HTMLElement>('[data-modal-dialog="true"]') || activeScope;
+        const saveBtn = modalOrScope.querySelector<HTMLButtonElement>('[data-doc-save-btn="true"]:not(:disabled)');
         if (saveBtn) {
           saveBtn.click();
+          return;
+        }
+      }
+
+      if (actionId === 'action:print_document' && (!handlers || handlers.size === 0) && activeScope) {
+        const modalOrScope = activeScope.closest<HTMLElement>('[data-modal-dialog="true"]') || activeScope;
+        const printBtn = modalOrScope.querySelector<HTMLButtonElement>('[data-doc-print-btn="true"]:not(:disabled)');
+        if (printBtn) {
+          printBtn.click();
           return;
         }
       }

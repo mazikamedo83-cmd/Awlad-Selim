@@ -213,17 +213,17 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
       {/* Screen Backdrop */}
       <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs no-print" onClick={onClose} />
 
-      <div dir={dir} className="flex min-h-full items-center justify-center p-2 sm:p-3 text-start">
-        <div className="relative w-full max-w-4xl rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden no-print-wrapper">
+      <div dir={dir} className="flex min-h-full items-center justify-center p-1.5 sm:p-3 text-start">
+        <div className="relative w-full max-w-[calc(100vw-0.75rem)] sm:max-w-4xl max-h-[94dvh] flex flex-col rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden no-print-wrapper">
           {/* Controls Bar (hidden during actual print) */}
-          <div className="flex flex-wrap items-center justify-between border-b border-[#002160] bg-[#011E58] text-white px-4 py-2 no-print gap-2">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="font-bold text-xs">{t('معاينة المستند والطباعة:', 'Document Preview & Print:')}</span>
-              <div className="flex bg-[#001A49] p-0.5 rounded-lg text-xs font-medium">
+          <div className="shrink-0 flex flex-wrap items-center justify-between border-b border-[#002160] bg-[#011E58] text-white px-2.5 sm:px-4 py-2 no-print gap-2">
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <span className="font-bold text-xs whitespace-nowrap">{t('معاينة المستند والطباعة:', 'Document Preview & Print:')}</span>
+              <div className="flex flex-wrap bg-[#001A49] p-0.5 rounded-lg text-[11px] sm:text-xs font-medium">
                 <button
                   type="button"
                   onClick={() => setPrintFormat('a4')}
-                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
                     printFormat === 'a4' ? 'bg-[#003589] text-white shadow-xs' : 'text-slate-300 hover:text-white'
                   }`}
                 >
@@ -232,7 +232,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 <button
                   type="button"
                   onClick={() => setPrintFormat('thermal80')}
-                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
                     printFormat === 'thermal80' ? 'bg-[#003589] text-white shadow-xs' : 'text-slate-300 hover:text-white'
                   }`}
                 >
@@ -241,7 +241,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 <button
                   type="button"
                   onClick={() => setPrintFormat('thermal58')}
-                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
                     printFormat === 'thermal58' ? 'bg-[#003589] text-white shadow-xs' : 'text-slate-300 hover:text-white'
                   }`}
                 >
@@ -250,28 +250,28 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-end">
               <button
                 type="button"
                 onClick={handleExportPdf}
-                className="flex items-center gap-1.5 bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer"
+                className="flex items-center gap-1.5 bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer"
               >
-                <FileDown className="w-3.5 h-3.5" />
+                <FileDown className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('تصدير / حفظ PDF', 'Export / Save PDF')}</span>
               </button>
               <button
                 type="button"
                 onClick={handlePrint}
-                className="flex items-center gap-1.5 bg-white text-[#011E58] hover:bg-[#EEF3FA] text-xs font-black px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer"
+                className="flex items-center gap-1.5 bg-white text-[#011E58] hover:bg-[#EEF3FA] text-[11px] sm:text-xs font-black px-2.5 sm:px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer"
               >
-                <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-3.5 h-3.5 shrink-0" />
                 <span>{isNativeCapacitor() ? t('مشاركة / حفظ المستند', 'Share / Save Document') : t('طباعة المستند الآن', 'Print Document Now')}</span>
               </button>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label={t('إغلاق', 'Close')}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-700 hover:text-white cursor-pointer"
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-700 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -279,10 +279,10 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
           </div>
 
           {/* Printable Document Body */}
-          <div className="max-h-[82vh] overflow-y-auto p-3 sm:p-5 bg-slate-100 flex justify-center print-container">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto p-2 sm:p-5 bg-slate-100 flex flex-col items-start sm:items-center print-container">
             {/* A4 FORMAT */}
             {printFormat === 'a4' && (
-              <div className="w-[210mm] min-h-[297mm] bg-white p-8 shadow-md border border-slate-300 text-slate-900 rounded-sm text-sm print:p-0 print:border-none print:shadow-none print:w-full">
+              <div className="w-[210mm] max-w-none shrink-0 mx-auto min-h-[297mm] bg-white p-5 sm:p-8 shadow-md border border-slate-300 text-slate-900 rounded-sm text-sm print:p-0 print:border-none print:shadow-none print:w-full">
                 {data.isDraft && (
                   <div className="mb-3 px-3 py-1.5 rounded-lg border-2 border-dashed border-amber-500 bg-amber-50 text-amber-900 text-center text-xs font-black">
                     {t('مسودة غير معتمدة — للمراجعة فقط ولا يُعتد بها كفاتورة أو سند نهائي', 'UNAPPROVED DRAFT — FOR REVIEW ONLY, NOT A FINAL DOCUMENT')}
@@ -484,7 +484,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
             {/* THERMAL 80MM FORMAT */}
             {printFormat === 'thermal80' && (
-              <div className="thermal-80 bg-white p-3 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-xs">
+              <div className="thermal-80 mx-auto shrink-0 bg-white p-3 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-xs">
                 {data.isDraft && (
                   <div className="mb-1.5 px-1.5 py-1 border border-dashed border-amber-600 bg-amber-50 text-amber-900 text-center text-[10px] font-black">
                     {t('مسودة غير معتمدة', 'UNAPPROVED DRAFT')}
@@ -618,7 +618,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
             {/* THERMAL 58MM FORMAT */}
             {printFormat === 'thermal58' && (
-              <div className="thermal-58 bg-white p-2 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-[10px]">
+              <div className="thermal-58 mx-auto shrink-0 bg-white p-2 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-[10px]">
                 {data.isDraft && (
                   <div className="mb-1 px-1 py-0.5 border border-dashed border-amber-600 bg-amber-50 text-amber-900 text-center text-[9px] font-black">
                     {t('مسودة غير معتمدة', 'UNAPPROVED DRAFT')}

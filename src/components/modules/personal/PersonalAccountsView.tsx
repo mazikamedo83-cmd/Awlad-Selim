@@ -9,6 +9,7 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { OwnerPersonalAccount, OwnerPersonalTransaction } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { exportToExcel } from '../../common/ExcelExporter';
 import { exportTableToPdf } from '../../common/PdfExporter';
@@ -39,6 +40,7 @@ export const PersonalAccountsView: React.FC = () => {
   const canCreateTx = currentUser?.role === 'admin' || hasPermission('canCreatePersonalTx');
   const canEditTx = currentUser?.role === 'admin' || hasPermission('canEditPersonalTx');
   const canAdjust = currentUser?.role === 'admin' || hasPermission('canApprovePersonalAdjustment');
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
   const [txTypeFilter, setTxTypeFilter] = useState<string>('all');
@@ -80,8 +82,11 @@ export const PersonalAccountsView: React.FC = () => {
   const [editError, setEditError] = useState<string | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
-  // Print
+  // Print & Saved Document Snapshots
   const [printData, setPrintData] = useState<PrintData | null>(null);
+  const [savedTxSnapshot, setSavedTxSnapshot] = useState<{ meta: SavedDocumentMeta; tx: OwnerPersonalTransaction } | null>(null);
+  const [savedEditTxSnapshot, setSavedEditTxSnapshot] = useState<{ meta: SavedDocumentMeta; tx: OwnerPersonalTransaction } | null>(null);
+  const [isEditTxDirty, setIsEditTxDirty] = useState(false);
 
   const filteredTransactions = useMemo(() => {
     return ownerTransactions.filter((t) => {
@@ -189,11 +194,16 @@ export const PersonalAccountsView: React.FC = () => {
     setTxReason('');
     setTxNotes('');
     setTxError(null);
+    setSavedTxSnapshot(null);
     setIsTxModalOpen(true);
   };
 
-  const submitTx = async (shouldPrint: boolean) => {
-    if (isSavingTx) return;
+  const handleSaveNewTx = async () => {
+    if (isSavingTx || savedTxSnapshot) return;
+    if (!canCreateTx) {
+      setTxError(t('ليس لديك صلاحية تسجيل الحركات الشخصية', 'You do not have permission to create personal transactions'));
+      return;
+    }
     setTxError(null);
     if (!txAccountId) {
       setTxError(t('يرجى اختيار الحساب الشخصي أولاً.', 'Please select a personal account first.'));
@@ -223,13 +233,18 @@ export const PersonalAccountsView: React.FC = () => {
         setTxError(res.error ? t(res.error) : t('تعذر تسجيل الحركة الشخصية', 'Failed to record personal transaction'));
         return;
       }
-      setIsTxModalOpen(false);
       setBanner({
         type: 'success',
         text: t(`تم تسجيل الحركة (${res.transaction?.txNumber}) بنجاح.`, `Transaction (${res.transaction?.txNumber}) recorded successfully.`),
       });
-      if (shouldPrint && res.transaction) {
-        handlePrintVoucher(res.transaction);
+      if (res.transaction) {
+        setSavedTxSnapshot({
+          meta: {
+            docNumber: res.transaction.txNumber,
+            statusLabel: getTxTypeLabel(res.transaction.type),
+          },
+          tx: res.transaction,
+        });
       }
     } finally {
       setIsSavingTx(false);
@@ -238,7 +253,7 @@ export const PersonalAccountsView: React.FC = () => {
 
   const handleSaveTx = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitTx(false);
+    await handleSaveNewTx();
   };
 
   const openEditTxModal = (tx: OwnerPersonalTransaction) => {
@@ -248,10 +263,16 @@ export const PersonalAccountsView: React.FC = () => {
     setEditNotes(tx.notes || '');
     setEditReason('');
     setEditError(null);
+    setSavedEditTxSnapshot(null);
+    setIsEditTxDirty(false);
   };
 
-  const submitEditTx = async (shouldPrint: boolean) => {
+  const handleSaveUpdatedTx = async () => {
     if (!editingTx || isSavingEdit) return;
+    if (!canEditTx) {
+      setEditError(t('ليس لديك صلاحية تعديل الحركات الشخصية', 'You do not have permission to edit personal transactions'));
+      return;
+    }
     setEditError(null);
     if (!editReason.trim()) {
       setEditError(t('يرجى إدخال سبب التعديل لإثباته في سجل التدقيق.', 'Edit reason is required for the audit log.'));
@@ -269,7 +290,6 @@ export const PersonalAccountsView: React.FC = () => {
         setEditError(res.error ? t(res.error) : t('تعذر تعديل الحركة الشخصية', 'Failed to edit personal transaction'));
         return;
       }
-      setEditingTx(null);
       setBanner({
         type: 'success',
         text: t(
@@ -277,8 +297,16 @@ export const PersonalAccountsView: React.FC = () => {
           `Personal entry (${res.transaction?.txNumber}) updated and balance recalculated.`
         ),
       });
-      if (shouldPrint && res.transaction) {
-        handlePrintVoucher(res.transaction);
+      if (res.transaction) {
+        setEditingTx(res.transaction);
+        setSavedEditTxSnapshot({
+          meta: {
+            docNumber: res.transaction.txNumber,
+            statusLabel: t('تم التعديل والمراجعة', 'Updated & Audited'),
+          },
+          tx: res.transaction,
+        });
+        setIsEditTxDirty(false);
       }
     } finally {
       setIsSavingEdit(false);
@@ -287,7 +315,7 @@ export const PersonalAccountsView: React.FC = () => {
 
   const handleSaveEditTx = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitEditTx(false);
+    await handleSaveUpdatedTx();
   };
 
   const getTxTypeLabel = (type: OwnerPersonalTransaction['type']) => {
@@ -838,12 +866,35 @@ export const PersonalAccountsView: React.FC = () => {
       {/* Create Personal Transaction Modal */}
       <Modal
         isOpen={isTxModalOpen}
-        onClose={() => setIsTxModalOpen(false)}
+        onClose={() => {
+          setIsTxModalOpen(false);
+          setSavedTxSnapshot(null);
+        }}
         title={t('تسجيل حركة حساب شخصي', 'Record Personal Account Transaction')}
         subtitle={t('هذه العملية معزولة تماماً عن المبيعات والمصروفات التشغيلية للنشاط', 'This operation is completely isolated from business sales and operating expenses')}
         maxWidth="md"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSavingTx}
+            canSave={canCreateTx}
+            saveDisabledReason={t('ليس لديك صلاحية تسجيل الحركات الشخصية', 'No permission to create personal transactions')}
+            canPrint={canPrintDoc}
+            savedDoc={savedTxSnapshot?.meta || null}
+            onSave={handleSaveNewTx}
+            onPrint={() => {
+              if (!savedTxSnapshot || !canPrintDoc) return;
+              handlePrintVoucher(savedTxSnapshot.tx);
+            }}
+            onNewDocument={() => openNewTxModal(txAccountId, txType)}
+            onClose={() => {
+              setIsTxModalOpen(false);
+              setSavedTxSnapshot(null);
+            }}
+            compact
+          />
+        }
       >
-        <form onSubmit={handleSaveTx} className="space-y-2 text-xs">
+        <form onSubmit={handleSaveTx} data-document-hotkey-scope="true" className="space-y-2 text-xs">
           {txError && (
             <div className="p-2 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold">{txError}</div>
           )}
@@ -851,9 +902,10 @@ export const PersonalAccountsView: React.FC = () => {
             <label className="block font-bold mb-1">{t('الحساب الشخصي:', 'Personal Account:')}</label>
             <select
               value={txAccountId}
+              disabled={Boolean(savedTxSnapshot)}
               onChange={(e) => setTxAccountId(e.target.value)}
               required
-              className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white"
+              className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white disabled:bg-slate-100"
             >
               {ownerAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -863,13 +915,14 @@ export const PersonalAccountsView: React.FC = () => {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="block font-bold mb-1">{t('نوع الحركة:', 'Transaction Type:')}</label>
               <select
                 value={txType}
+                disabled={Boolean(savedTxSnapshot)}
                 onChange={(e) => setTxType(e.target.value as any)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white"
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white disabled:bg-slate-100"
               >
                 <option value="personal_deposit">{t('إيداع شخصي (+)', 'Personal Deposit (+)')}</option>
                 <option value="personal_withdrawal">{t('سحب شخصي (-)', 'Personal Withdrawal (-)')}</option>
@@ -882,9 +935,10 @@ export const PersonalAccountsView: React.FC = () => {
               <input
                 type="date"
                 required
+                disabled={Boolean(savedTxSnapshot)}
                 value={txDate}
                 onChange={(e) => setTxDate(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono"
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono disabled:bg-slate-100"
               />
             </div>
           </div>
@@ -899,9 +953,10 @@ export const PersonalAccountsView: React.FC = () => {
               type="number"
               step="0.01"
               required
+              disabled={Boolean(savedTxSnapshot)}
               value={txAmount || ''}
               onChange={(e) => setTxAmount(Number(e.target.value))}
-              className="w-full h-8 border border-blue-300 bg-blue-50 rounded-md px-2 py-1 font-mono font-black text-center text-sm"
+              className="w-full h-8 border border-blue-300 bg-blue-50 rounded-md px-2 py-1 font-mono font-black text-center text-sm disabled:bg-slate-100"
             />
           </div>
 
@@ -910,8 +965,9 @@ export const PersonalAccountsView: React.FC = () => {
               <label className="block font-bold mb-1">{t('ربط بخزينة الشركة (اختياري):', 'Link to Company Cashbox (Optional):')}</label>
               <select
                 value={txCashboxId}
+                disabled={Boolean(savedTxSnapshot)}
                 onChange={(e) => setTxCashboxId(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white"
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white disabled:bg-slate-100"
               >
                 <option value="">{t('-- بدون ربط بخزينة النشاط (قيد شخصي خارجي مستقل) --', '-- No Cashbox Link (Independent External Personal Entry) --')}</option>
                 {cashboxes.map((c) => (
@@ -930,9 +986,10 @@ export const PersonalAccountsView: React.FC = () => {
             <input
               type="text"
               required={txType === 'adjustment'}
+              disabled={Boolean(savedTxSnapshot)}
               value={txReason}
               onChange={(e) => setTxReason(e.target.value)}
-              className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold"
+              className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold disabled:bg-slate-100"
             />
           </div>
 
@@ -940,28 +997,11 @@ export const PersonalAccountsView: React.FC = () => {
             <label className="block font-bold mb-1">{t('ملاحظات إضافية:', 'Additional Notes:')}</label>
             <textarea
               rows={2}
+              disabled={Boolean(savedTxSnapshot)}
               value={txNotes}
               onChange={(e) => setTxNotes(e.target.value)}
-              className="w-full border border-slate-300 rounded-md px-2 py-1.5"
+              className="w-full border border-slate-300 rounded-md px-2 py-1.5 disabled:bg-slate-100"
             />
-          </div>
-
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setIsTxModalOpen(false)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button type="submit" disabled={isSavingTx} className="px-3 py-1 bg-blue-900 text-white rounded-md font-black cursor-pointer disabled:opacity-50">
-              {isSavingTx ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-            </button>
-            <button
-              type="button"
-              disabled={isSavingTx}
-              onClick={() => submitTx(true)}
-              className="px-3 py-1 bg-[#011E58] hover:bg-[#002160] text-white rounded-md font-black inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
           </div>
         </form>
       </Modal>
@@ -970,15 +1010,41 @@ export const PersonalAccountsView: React.FC = () => {
       {editingTx && (
         <Modal
           isOpen={!!editingTx}
-          onClose={() => setEditingTx(null)}
+          onClose={() => {
+            setEditingTx(null);
+            setSavedEditTxSnapshot(null);
+            setIsEditTxDirty(false);
+          }}
           title={t(`تعديل الحركة الشخصية (${editingTx.txNumber})`, `Edit Personal Transaction (${editingTx.txNumber})`)}
           maxWidth="md"
+          footer={
+            <DocumentActionFooter
+              isSaving={isSavingEdit}
+              canSave={canEditTx}
+              saveDisabledReason={t('ليس لديك صلاحية تعديل الحركات الشخصية', 'No permission to edit personal transactions')}
+              canPrint={canPrintDoc}
+              savedDoc={savedEditTxSnapshot?.meta || null}
+              isDirtyAfterSave={isEditTxDirty}
+              onSave={handleSaveUpdatedTx}
+              saveLabel={t('حفظ التعديلات', 'Save Changes')}
+              onPrint={() => {
+                if (!savedEditTxSnapshot || !canPrintDoc) return;
+                handlePrintVoucher(savedEditTxSnapshot.tx);
+              }}
+              onClose={() => {
+                setEditingTx(null);
+                setSavedEditTxSnapshot(null);
+                setIsEditTxDirty(false);
+              }}
+              compact
+            />
+          }
         >
-          <form onSubmit={handleSaveEditTx} className="space-y-2 text-xs">
+          <form onSubmit={handleSaveEditTx} data-document-hotkey-scope="true" className="space-y-2 text-xs">
             {editError && (
               <div className="p-2 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold">{editError}</div>
             )}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
                 <label className="block font-bold mb-1">{t('المبلغ:', 'Amount:')}</label>
                 <input
@@ -986,7 +1052,10 @@ export const PersonalAccountsView: React.FC = () => {
                   step="0.01"
                   required
                   value={editAmount || ''}
-                  onChange={(e) => setEditAmount(e.target.value === '' ? 0 : Number(e.target.value))}
+                  onChange={(e) => {
+                    setEditAmount(e.target.value === '' ? 0 : Number(e.target.value));
+                    if (savedEditTxSnapshot) setIsEditTxDirty(true);
+                  }}
                   className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono font-bold"
                 />
               </div>
@@ -996,7 +1065,10 @@ export const PersonalAccountsView: React.FC = () => {
                   type="date"
                   required
                   value={editDate}
-                  onChange={(e) => setEditDate(e.target.value)}
+                  onChange={(e) => {
+                    setEditDate(e.target.value);
+                    if (savedEditTxSnapshot) setIsEditTxDirty(true);
+                  }}
                   className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono"
                 />
               </div>
@@ -1009,7 +1081,10 @@ export const PersonalAccountsView: React.FC = () => {
                 type="text"
                 required
                 value={editReason}
-                onChange={(e) => setEditReason(e.target.value)}
+                onChange={(e) => {
+                  setEditReason(e.target.value);
+                  if (savedEditTxSnapshot) setIsEditTxDirty(true);
+                }}
                 className="w-full h-8 border border-amber-300 rounded-md px-2 py-1 font-bold"
               />
             </div>
@@ -1018,26 +1093,12 @@ export const PersonalAccountsView: React.FC = () => {
               <textarea
                 rows={2}
                 value={editNotes}
-                onChange={(e) => setEditNotes(e.target.value)}
+                onChange={(e) => {
+                  setEditNotes(e.target.value);
+                  if (savedEditTxSnapshot) setIsEditTxDirty(true);
+                }}
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5"
               />
-            </div>
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setEditingTx(null)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button type="submit" disabled={isSavingEdit} className="px-3 py-1 bg-amber-600 text-white rounded-md font-black cursor-pointer disabled:opacity-50">
-                {isSavingEdit ? t('جاري التعديل...', 'Updating...') : t('حفظ التعديلات', 'Save Changes')}
-              </button>
-              <button
-                type="button"
-                disabled={isSavingEdit}
-                onClick={() => submitEditTx(true)}
-                className="px-3 py-1 bg-[#011E58] hover:bg-[#002160] text-white rounded-md font-black inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
             </div>
           </form>
         </Modal>

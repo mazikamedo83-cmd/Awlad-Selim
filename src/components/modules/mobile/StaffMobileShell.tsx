@@ -29,10 +29,12 @@ import {
   ArrowRight,
   Search,
   Plus,
+  UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
 import { usePreferences } from '../../../context/PreferencesContext';
+import { useOptionalShortcuts } from '../../../context/ShortcutsContext';
 import { formatLocaleNumber, formatLocaleTime } from '../../../i18n/translator';
 import { registerAndroidBackButton } from '../../../services/native';
 import { CashOperationType, MobileNotificationItem, UserPermissions } from '../../../types';
@@ -114,6 +116,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
   const { currentUser, hasPermission, logout, refreshAuthContext, setIsAccountSwitcherOpen, savedAccounts } = useAuth();
   const data = useData();
   const { t, dir, isRtl } = usePreferences();
+  const shortcuts = useOptionalShortcuts();
   const BackArrow = isRtl ? ArrowRight : ArrowLeft;
   const NavChevron = isRtl ? ChevronLeft : ChevronRight;
 
@@ -557,8 +560,18 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'new-sale',
         label: t('فاتورة بيع', 'Sales Invoice'),
         icon: <SalesInvoiceIcon className="w-11 h-11" />,
-        onClick: () => onNavigate('new-sale'),
+        onClick: () =>
+          shortcuts ? shortcuts.triggerAction('action:new_sale_invoice') : onNavigate('new-sale'),
       });
+      if (currentUser?.role === 'admin' || checkPerm('canAdd')) {
+        tiles.push({
+          id: 'mobile-add-customer',
+          label: t('إضافة عميل', 'Add Customer'),
+          icon: <UserPlus className="w-8 h-8 text-[#003589]" />,
+          onClick: () =>
+            shortcuts ? shortcuts.triggerAction('action:new_customer') : onNavigate('customers'),
+        });
+      }
       tiles.push({
         id: 'sales-invoices',
         label: t('عرض فواتير البيع', 'Sales Invoices'),
@@ -569,7 +582,8 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'sales-returns',
         label: t('مرتجع بيع', 'Sales Return'),
         icon: <SalesReturnIcon className="w-11 h-11" />,
-        onClick: () => onNavigate('sales-returns'),
+        onClick: () =>
+          shortcuts ? shortcuts.triggerAction('action:new_sales_return') : onNavigate('sales-returns'),
       });
       tiles.push({
         id: 'customer-orders',
@@ -604,7 +618,8 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'new-purchase',
         label: t('فاتورة شراء', 'Purchase Invoice'),
         icon: <PurchaseInvoiceIcon className="w-11 h-11" />,
-        onClick: () => onNavigate('new-purchase'),
+        onClick: () =>
+          shortcuts ? shortcuts.triggerAction('action:new_purchase_invoice') : onNavigate('new-purchase'),
       });
       tiles.push({
         id: 'purchase-invoices',
@@ -624,7 +639,8 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'purchase-returns',
         label: t('مرتجع شراء', 'Purchase Return'),
         icon: <PurchaseReturnIcon className="w-11 h-11" />,
-        onClick: () => onNavigate('purchase-returns'),
+        onClick: () =>
+          shortcuts ? shortcuts.triggerAction('action:new_purchase_return') : onNavigate('purchase-returns'),
       });
     }
 
@@ -652,7 +668,8 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'damaged-stock',
         label: t('بضاعة تالفة', 'Damaged Stock'),
         icon: <DamagedStockIcon className="w-10 h-10" />,
-        onClick: () => onNavigate('damaged-stock'),
+        onClick: () =>
+          shortcuts ? shortcuts.triggerAction('action:new_damaged_stock') : onNavigate('damaged-stock'),
       });
     }
 
@@ -661,7 +678,10 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'stock-transfers-orders',
         label: t('أمر تحويل', 'Transfer Order'),
         icon: <StockTransfersIcon className="w-11 h-11" />,
-        onClick: () => onNavigate('stock-transfers-orders'),
+        onClick: () =>
+          checkPerm('canCreateStockTransfer') && shortcuts
+            ? shortcuts.triggerAction('action:new_stock_transfer')
+            : onNavigate('stock-transfers-orders'),
       });
     }
 
@@ -697,8 +717,14 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         onClick: () => onNavigate('cashbox-transfer'),
       });
       tiles.push({
+        id: 'add-expense-quick',
+        label: t('تسجيل مصروف', 'Add Expense'),
+        icon: <ExpensesCashIcon className="w-11 h-11" />,
+        onClick: () => onOpenCashOp('expense'),
+      });
+      tiles.push({
         id: 'expenses',
-        label: t('المصروفات', 'Expenses'),
+        label: t('سجل المصروفات', 'Expenses Log'),
         icon: <ExpensesCashIcon className="w-11 h-11" />,
         onClick: () => onNavigate('expenses'),
       });

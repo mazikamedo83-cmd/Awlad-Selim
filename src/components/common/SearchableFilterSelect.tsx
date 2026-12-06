@@ -155,7 +155,8 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const margin = 8;
-    const desiredWidth = Math.min(Math.max(rect.width, minPanelWidth), vw - margin * 2);
+    const maxAllowedWidth = Math.max(200, vw - margin * 2);
+    const desiredWidth = Math.min(Math.max(rect.width, minPanelWidth), maxAllowedWidth);
 
     let left = dir === 'rtl' ? rect.right - desiredWidth : rect.left;
     if (left + desiredWidth > vw - margin) {

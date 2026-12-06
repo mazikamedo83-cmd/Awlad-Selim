@@ -97,26 +97,26 @@ export const CustomerLocationViewerModal: React.FC<CustomerLocationViewerModalPr
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/60 dark:bg-[#040B17]/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-2.5">
-      <div dir={dir} className="bg-white dark:bg-[#0E1C36] w-full sm:max-w-xl rounded-t-lg sm:rounded-lg border border-slate-200 dark:border-[#21375C] overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="px-2.5 py-2 awlad-brand-gradient text-white flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
+      <div dir={dir} className="bg-white dark:bg-[#0E1C36] w-full sm:max-w-xl rounded-t-lg sm:rounded-lg border border-slate-200 dark:border-[#21375C] overflow-hidden flex flex-col max-h-[92dvh]">
+        <div className="shrink-0 px-2.5 py-2 awlad-brand-gradient text-white flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
             <MapPin className="w-4 h-4 shrink-0" />
-            <div>
-              <h3 className="text-xs sm:text-sm font-black">{shopName || customerName}</h3>
-              <p className="text-[11px] text-[#DCE6F5]">{t('عرض الموقع المسجل للعميل (للقراءة فقط)', 'Registered customer location view (read-only)')}</p>
+            <div className="min-w-0">
+              <h3 className="text-xs sm:text-sm font-black truncate">{shopName || customerName}</h3>
+              <p className="text-[11px] text-[#DCE6F5] truncate">{t('عرض الموقع المسجل للعميل (للقراءة فقط)', 'Registered customer location view (read-only)')}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="h-7 w-7 flex items-center justify-center rounded-md bg-white/15 hover:bg-white/25 cursor-pointer"
+            className="h-7 w-7 flex items-center justify-center rounded-md bg-white/15 hover:bg-white/25 cursor-pointer shrink-0"
             aria-label={t('إغلاق', 'Close')}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-2.5 space-y-2 overflow-y-auto">
+        <div className="p-2.5 space-y-2 overflow-y-auto flex-1 min-h-0">
           {!hasValidCoords ? (
             <div className="p-2.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 text-center space-y-1">
               <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-300 mx-auto" />
@@ -194,6 +194,15 @@ export const CustomerLocationViewerModal: React.FC<CustomerLocationViewerModalPr
               </div>
             </>
           )}
+        </div>
+        <div className="shrink-0 px-2.5 py-2 border-t border-slate-200 dark:border-[#21375C] bg-slate-50 dark:bg-[#0B172E] flex justify-end pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-xs font-bold cursor-pointer"
+          >
+            {t('إغلاق', 'Close')}
+          </button>
         </div>
       </div>
     </div>

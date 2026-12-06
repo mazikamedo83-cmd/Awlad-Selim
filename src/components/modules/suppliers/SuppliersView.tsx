@@ -10,6 +10,7 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { Supplier } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { SuppliersTruckIcon } from '../../common/AppIcons';
@@ -22,6 +23,23 @@ export const SuppliersView: React.FC = () => {
   } = useData();
   const { currentUser, hasPermission } = useAuth();
   const { t, language } = usePreferences();
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
+  const canAddSupplier =
+    currentUser?.role !== 'representative' &&
+    currentUser?.role !== 'customer' &&
+    (currentUser?.role === 'admin' || hasPermission('canManagePurchases') || hasPermission('canCreatePurchase'));
+  const canEditSupplier =
+    currentUser?.role !== 'representative' &&
+    currentUser?.role !== 'customer' &&
+    (currentUser?.role === 'admin' || hasPermission('canManagePurchases'));
+  const canDeleteSupplier =
+    currentUser?.role !== 'representative' &&
+    currentUser?.role !== 'customer' &&
+    (currentUser?.role === 'admin' || hasPermission('canDelete'));
+  const canPaySupplier =
+    currentUser?.role !== 'representative' &&
+    currentUser?.role !== 'customer' &&
+    (currentUser?.role === 'admin' || hasPermission('canManageAccounts'));
   const canApproveOverpayment =
     currentUser?.role === 'admin' ||
     currentUser?.role === 'manager' ||
@@ -36,6 +54,11 @@ export const SuppliersView: React.FC = () => {
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
   const [supplierFormError, setSupplierFormError] = useState<string | null>(null);
   const [isSavingSupplier, setIsSavingSupplier] = useState(false);
+  const [savedSupplierSnap, setSavedSupplierSnap] = useState<{
+    meta: SavedDocumentMeta;
+    printData: PrintData;
+  } | null>(null);
+  const [isSupplierDirty, setIsSupplierDirty] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [supplierToDelete, setSupplierToDelete] = useState<Supplier | null>(null);
   const [isDeletingSupplier, setIsDeletingSupplier] = useState(false);
@@ -50,6 +73,10 @@ export const SuppliersView: React.FC = () => {
   const [paymentNotes, setPaymentNotes] = useState<string>('');
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
+  const [savedPaymentSnap, setSavedPaymentSnap] = useState<{
+    meta: SavedDocumentMeta;
+    printData: PrintData;
+  } | null>(null);
 
   // Advance settlement modal state
   const [settleSupplier, setSettleSupplier] = useState<Supplier | null>(null);
@@ -127,6 +154,7 @@ export const SuppliersView: React.FC = () => {
   }, [suppliers, searchTerm, balanceFilter, sortBy, language]);
 
   const handleOpenAdd = () => {
+    if (!canAddSupplier) return;
     const nextCode = `SUPP-${(suppliers.length + 2001)}`;
     setFormData({
       code: nextCode,
@@ -137,18 +165,23 @@ export const SuppliersView: React.FC = () => {
       openingBalance: '',
     });
     setSupplierFormError(null);
+    setSavedSupplierSnap(null);
+    setIsSupplierDirty(false);
     setEditingSupplier(null);
     setIsAddModalOpen(true);
   };
 
   useEffect(() => {
-    if (consumePendingAction('action:add_supplier')) {
+    if (canAddSupplier && consumePendingAction('action:add_supplier')) {
       handleOpenAdd();
     }
-    return registerHandler('action:add_supplier', () => handleOpenAdd());
-  }, [registerHandler, consumePendingAction, suppliers.length]);
+    return registerHandler('action:add_supplier', () => {
+      if (canAddSupplier) handleOpenAdd();
+    });
+  }, [registerHandler, consumePendingAction, suppliers.length, canAddSupplier]);
 
   const handleOpenEdit = (s: Supplier) => {
+    if (!canEditSupplier) return;
     setFormData({
       code: s.code,
       name: s.name,
@@ -158,13 +191,42 @@ export const SuppliersView: React.FC = () => {
       openingBalance: s.openingBalance,
     });
     setSupplierFormError(null);
+    setSavedSupplierSnap(null);
+    setIsSupplierDirty(false);
     setEditingSupplier(s);
     setIsAddModalOpen(true);
   };
 
-  const handleSaveSupplier = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const buildSupplierCardPrintData = (suppCode: string, suppName: string, suppPhone: string, suppAddr: string, bal: number): PrintData => ({
+    title: t('بطاقة بيانات مورد معتمد', 'Certified Supplier Profile Card'),
+    docNumber: suppCode,
+    docType: t('بطاقة مورد', 'Supplier Card'),
+    date: new Date().toISOString().split('T')[0],
+    partyName: suppName,
+    partyPhone: suppPhone,
+    partyAddress: suppAddr,
+    currentBalance: bal,
+    grandTotal: Math.abs(bal),
+    items: [
+      {
+        name: t('الرصيد المسجل', 'Recorded Balance'),
+        unit: t('جنيه', 'EGP'),
+        quantity: 1,
+        price: bal,
+        total: bal,
+      },
+    ],
+    notes: formData.notes.trim() || t('بطاقة تسجيل مورد بالمنظومة', 'Registered supplier card'),
+  });
+
+  const handleSaveSupplier = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (isSavingSupplier) return;
+    if (savedSupplierSnap && !isSupplierDirty) return;
+    if (editingSupplier ? !canEditSupplier : !canAddSupplier) {
+      setSupplierFormError(t('ليس لديك صلاحية حفظ بيانات المورد.', 'You do not have permission to save supplier details.'));
+      return;
+    }
     setSupplierFormError(null);
     if (!formData.name.trim()) {
       setSupplierFormError(t('يرجى إدخال اسم المورد أو الشركة.', 'Please enter the supplier or company name.'));
@@ -180,6 +242,17 @@ export const SuppliersView: React.FC = () => {
           address: formData.address.trim(),
           notes: formData.notes.trim(),
         });
+        setSavedSupplierSnap({
+          meta: { docNumber: formData.code.trim(), statusLabel: t('تم تحديث البيانات', 'Updated') },
+          printData: buildSupplierCardPrintData(
+            formData.code.trim(),
+            formData.name.trim(),
+            formData.phone.trim(),
+            formData.address.trim(),
+            editingSupplier.currentBalance
+          ),
+        });
+        setIsSupplierDirty(false);
         setStatusBanner({
           type: 'success',
           text: t(
@@ -188,14 +261,27 @@ export const SuppliersView: React.FC = () => {
           ),
         });
       } else {
-        await addSupplier({
+        const openingBal = Number(formData.openingBalance) || 0;
+        const created = await addSupplier({
           code: formData.code.trim(),
           name: formData.name.trim(),
           phone: formData.phone.trim(),
           address: formData.address.trim(),
           notes: formData.notes.trim(),
-          openingBalance: Number(formData.openingBalance) || 0,
+          openingBalance: openingBal,
         });
+        const finalCode = created?.code || formData.code.trim();
+        setSavedSupplierSnap({
+          meta: { docNumber: finalCode, statusLabel: t('مسجل بالمنظومة', 'Registered') },
+          printData: buildSupplierCardPrintData(
+            finalCode,
+            formData.name.trim(),
+            formData.phone.trim(),
+            formData.address.trim(),
+            created?.currentBalance ?? openingBal
+          ),
+        });
+        setIsSupplierDirty(false);
         setStatusBanner({
           type: 'success',
           text: t(
@@ -204,7 +290,6 @@ export const SuppliersView: React.FC = () => {
           ),
         });
       }
-      setIsAddModalOpen(false);
     } catch (err: any) {
       setSupplierFormError(t(err?.message || 'تعذر حفظ بيانات المورد', err?.message || 'Could not save supplier details'));
     } finally {
@@ -212,9 +297,13 @@ export const SuppliersView: React.FC = () => {
     }
   };
 
-  const submitSupplierPayment = async (printAfter: boolean) => {
-    if (isSubmittingPayment) return;
+  const submitSupplierPayment = async () => {
+    if (isSubmittingPayment || savedPaymentSnap) return;
     setPaymentError(null);
+    if (!canPaySupplier) {
+      setPaymentError(t('ليس لديك صلاحية تسجيل سداد دفعات الموردين.', 'You do not have permission to record supplier payments.'));
+      return;
+    }
     if (!paymentSupplier || paymentAmount <= 0) {
       setPaymentError(t('يرجى إدخال مبلغ صحيح أكبر من صفر.', 'Please enter a valid amount greater than zero.'));
       return;
@@ -245,21 +334,29 @@ export const SuppliersView: React.FC = () => {
       );
 
       if (res.success) {
-        if (printAfter) {
-          setPrintData({
-            title: t('سند صرف وسداد نقدية لمورد', 'Supplier Cash Payment Voucher'),
-            docNumber: `PAY-${Date.now().toString().slice(-6)}`,
-            docType: t('سند صرف', 'Payment Voucher'),
-            date: new Date().toISOString().split('T')[0],
-            partyName: paymentSupplier.name,
-            partyPhone: paymentSupplier.phone,
-            partyAddress: paymentSupplier.address,
-            grandTotal: paymentAmount,
-            paidAmount: paymentAmount,
-            notes: paymentNotes || t('تم صرف المبلغ نقداً من الخزينة لحساب المورد', 'Cash disbursed from cashbox to supplier account'),
-          });
-          setIsPrintModalOpen(true);
-        }
+        const docNumber = (res as any).transaction?.transactionNumber || `PAY-${Date.now().toString().slice(-6)}`;
+        const voucherPrintData: PrintData = {
+          title: t('سند صرف وسداد نقدية لمورد', 'Supplier Cash Payment Voucher'),
+          docNumber,
+          docType: t('سند صرف', 'Payment Voucher'),
+          date: new Date().toISOString().split('T')[0],
+          partyName: paymentSupplier.name,
+          partyPhone: paymentSupplier.phone,
+          partyAddress: paymentSupplier.address,
+          grandTotal: paymentAmount,
+          paidAmount: paymentAmount,
+          previousBalance: paymentSupplier.currentBalance,
+          currentBalance: paymentSupplier.currentBalance - paymentAmount,
+          notes: paymentNotes || t('تم صرف المبلغ نقداً من الخزينة لحساب المورد', 'Cash disbursed from cashbox to supplier account'),
+        };
+        setSavedPaymentSnap({
+          meta: {
+            docNumber,
+            statusLabel: (res as any).queuedOffline ? t('محفوظ محلياً للمزامنة', 'Queued Offline') : t('تم الصرف والقيد', 'Disbursed & Posted'),
+            isDraft: Boolean((res as any).queuedOffline),
+          },
+          printData: voucherPrintData,
+        });
         setStatusBanner({
           type: 'success',
           text: t(
@@ -267,9 +364,6 @@ export const SuppliersView: React.FC = () => {
             `Paid ${formatLocaleNumber(paymentAmount)} ${t(settings.currency)} to supplier (${paymentSupplier.name}).`
           ),
         });
-        setPaymentSupplier(null);
-        setPaymentAmount(0);
-        setPaymentNotes('');
         setPaymentError(null);
       } else {
         setPaymentError(t(res.error || 'تعذر سداد الدفعة', res.error || 'Could not record payment'));
@@ -281,7 +375,7 @@ export const SuppliersView: React.FC = () => {
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitSupplierPayment(false);
+    await submitSupplierPayment();
   };
 
   const handleConfirmDeleteSupplier = async () => {
@@ -466,13 +560,16 @@ export const SuppliersView: React.FC = () => {
           </div>
         </div>
 
-        <button
-          onClick={handleOpenAdd}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black transition-colors cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>{t('إضافة مورد جديد', 'Add New Supplier')}</span>
-        </button>
+        {canAddSupplier && (
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{t('إضافة مورد جديد', 'Add New Supplier')}</span>
+          </button>
+        )}
       </div>
 
       {statusBanner && (
@@ -660,20 +757,23 @@ export const SuppliersView: React.FC = () => {
             render: (supp) => {
               const { openInvoices, availableAdvance } = getSupplierAdvanceInfo(supp);
               return (
-                <div className="flex items-center justify-center gap-1 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaymentError(null);
-                      setPaymentNotes('');
-                      setPaymentSupplier(supp);
-                      setPaymentAmount(supp.currentBalance > 0 ? supp.currentBalance : 0);
-                    }}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold text-[11px] whitespace-nowrap cursor-pointer"
-                  >
-                    <ArrowUpRight className="w-3 h-3" />
-                    <span>{t('سداد دفعة', 'Pay')}</span>
-                  </button>
+                <div className="flex items-center justify-center gap-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
+                  {canPaySupplier && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentError(null);
+                        setPaymentNotes('');
+                        setSavedPaymentSnap(null);
+                        setPaymentSupplier(supp);
+                        setPaymentAmount(supp.currentBalance > 0 ? supp.currentBalance : 0);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold text-[11px] whitespace-nowrap cursor-pointer"
+                    >
+                      <ArrowUpRight className="w-3 h-3" />
+                      <span>{t('سداد دفعة', 'Pay')}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setStatementSupplier(supp)}
@@ -682,7 +782,7 @@ export const SuppliersView: React.FC = () => {
                     <FileText className="w-3 h-3" />
                     <span>{t('كشف الحساب', 'Statement')}</span>
                   </button>
-                  {availableAdvance > 0 && openInvoices.length > 0 && (currentUser?.role === 'admin' || hasPermission('canManageAccounts')) && (
+                  {availableAdvance > 0 && openInvoices.length > 0 && canPaySupplier && (
                     <button
                       type="button"
                       onClick={() => handleOpenSettleModal(supp)}
@@ -692,15 +792,17 @@ export const SuppliersView: React.FC = () => {
                       <span>{t('تسوية مقدم', 'Settle Advance')}</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEdit(supp)}
-                    className="p-1 text-slate-500 hover:text-blue-900 hover:bg-slate-100 rounded-md cursor-pointer"
-                    title={t('تعديل بيانات المورد', 'Edit Supplier Details')}
-                  >
-                    <Edit className="w-3.5 h-3.5" />
-                  </button>
-                  {(currentUser?.role === 'admin' || hasPermission('canDelete')) && (
+                  {canEditSupplier && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(supp)}
+                      className="p-1 text-slate-500 hover:text-blue-900 hover:bg-slate-100 rounded-md cursor-pointer"
+                      title={t('تعديل بيانات المورد', 'Edit Supplier Details')}
+                    >
+                      <Edit className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {canDeleteSupplier && (
                     <button
                       type="button"
                       onClick={() => setSupplierToDelete(supp)}
@@ -738,20 +840,16 @@ export const SuppliersView: React.FC = () => {
                 )
           }
           maxWidth="4xl"
-        >
-          <div className="space-y-2 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-slate-50 rounded-lg border border-slate-200">
-              <div className="flex items-center gap-2.5">
-                <a
-                  href={`tel:${statementSupplier.phone}`}
-                  className="flex items-center gap-1.5 px-2.5 py-1 bg-[#EEF3FA] text-[#011E58] rounded-md font-mono font-bold border border-[#DCE6F5] hover:bg-[#DCE6F5]"
-                >
-                  <Phone className="w-3.5 h-3.5 text-[#003589]" />
-                  <span dir="ltr">{statementSupplier.phone}</span>
-                </a>
-                <span className="text-slate-600">{statementSupplier.address}</span>
-              </div>
-              <div className="flex items-center gap-2">
+          footer={
+            <div className="awlad-action-bar w-full justify-end">
+              <button
+                type="button"
+                onClick={() => setStatementSupplier(null)}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-[#132544] dark:text-[#CBD9EE] text-slate-800 font-bold text-xs rounded-md cursor-pointer"
+              >
+                {t('إغلاق', 'Close')}
+              </button>
+              {canPrintDoc && (
                 <button
                   type="button"
                   onClick={() => {
@@ -790,12 +888,74 @@ export const SuppliersView: React.FC = () => {
                     });
                     setIsPrintModalOpen(true);
                   }}
-                  className="flex items-center gap-1.5 px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold text-xs cursor-pointer"
                 >
-                  <Printer className="w-3.5 h-3.5 text-blue-900" />
+                  <Printer className="w-3.5 h-3.5" />
                   <span>{t('طباعة كشف الحساب', 'Print Statement')}</span>
                 </button>
+              )}
+            </div>
+          }
+        >
+          <div className="space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-slate-50 rounded-lg border border-slate-200">
+              <div className="flex items-center gap-2.5">
+                <a
+                  href={`tel:${statementSupplier.phone}`}
+                  className="flex items-center gap-1.5 px-2.5 py-1 bg-[#EEF3FA] text-[#011E58] rounded-md font-mono font-bold border border-[#DCE6F5] hover:bg-[#DCE6F5]"
+                >
+                  <Phone className="w-3.5 h-3.5 text-[#003589]" />
+                  <span dir="ltr">{statementSupplier.phone}</span>
+                </a>
+                <span className="text-slate-600">{statementSupplier.address}</span>
               </div>
+              {canPrintDoc && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintData({
+                        title: t('كشف حساب مورد معتمد', 'Certified Supplier Account Statement'),
+                        docNumber: statementSupplier.code,
+                        docType: t('كشف حساب', 'Account Statement'),
+                        date: new Date().toISOString().split('T')[0],
+                        partyName: statementSupplier.name,
+                        partyPhone: statementSupplier.phone,
+                        partyAddress: statementSupplier.address,
+                        previousBalance: statementSupplier.openingBalance,
+                        currentBalance: statementSupplier.currentBalance,
+                        grandTotal: statementSupplier.currentBalance,
+                        tableHeaders: [
+                          t('م', '#'),
+                          t('نوع الحركة والبيان', 'Type & Details'),
+                          t('التاريخ', 'Date'),
+                          t('العدد', 'Qty'),
+                          t('دائن / مشتريات (+)', 'Credit (+)'),
+                          t('سداد / مدين (-)', 'Debit (-)'),
+                          t('الرصيد التراكمي', 'Running Balance'),
+                        ],
+                        items: supplierMovements.map((mov) => ({
+                          name: `${mov.typeLabel} (${mov.docNumber}) - ${mov.description}`,
+                          unit: mov.date,
+                          quantity: 1,
+                          price: mov.credit > 0 ? mov.credit : 0,
+                          discount: mov.debit > 0 ? mov.debit : 0,
+                          total: mov.runningBalance,
+                        })),
+                        notes: t(
+                          `رصيد أول المدة: ${formatLocaleNumber(statementSupplier.openingBalance)} ${t(settings.currency)} | الرصيد الحالي: ${formatLocaleNumber(statementSupplier.currentBalance)} ${t(settings.currency)}`,
+                          `Opening Balance: ${formatLocaleNumber(statementSupplier.openingBalance)} ${t(settings.currency)} | Current Balance: ${formatLocaleNumber(statementSupplier.currentBalance)} ${t(settings.currency)}`
+                        ),
+                      });
+                      setIsPrintModalOpen(true);
+                    }}
+                    className="flex items-center gap-1.5 px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-blue-900" />
+                    <span>{t('طباعة كشف الحساب', 'Print Statement')}</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <UnifiedDataTable<(typeof supplierMovements)[number]>
@@ -910,16 +1070,6 @@ export const SuppliersView: React.FC = () => {
                 },
               ]}
             />
-
-            <div className="flex justify-end pt-2 border-t">
-              <button
-                type="button"
-                onClick={() => setStatementSupplier(null)}
-                className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-md cursor-pointer"
-              >
-                {t('إغلاق', 'Close')}
-              </button>
-            </div>
           </div>
         </Modal>
       )}
@@ -927,9 +1077,35 @@ export const SuppliersView: React.FC = () => {
       {/* Add / Edit Modal */}
       <Modal
         isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
+        onClose={() => !isSavingSupplier && setIsAddModalOpen(false)}
         title={editingSupplier ? t('تعديل بيانات المورد', 'Edit Supplier Details') : t('إضافة مورد جديد', 'Add New Supplier')}
         maxWidth="md"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSavingSupplier}
+            canSave={(editingSupplier ? canEditSupplier : canAddSupplier) && (!savedSupplierSnap || isSupplierDirty)}
+            saveDisabledReason={
+              !(editingSupplier ? canEditSupplier : canAddSupplier)
+                ? t('ليس لديك صلاحية حفظ بيانات المورد', 'You do not have permission to save supplier details')
+                : undefined
+            }
+            canPrint={canPrintDoc}
+            printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+            savedDoc={savedSupplierSnap?.meta || null}
+            isDirtyAfterSave={isSupplierDirty}
+            onSave={() => { void handleSaveSupplier(); }}
+            saveLabel={editingSupplier ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
+            onPrint={() => {
+              if (!savedSupplierSnap || isSupplierDirty || !canPrintDoc) return;
+              setPrintData(savedSupplierSnap.printData);
+              setIsPrintModalOpen(true);
+            }}
+            printLabel={t('طباعة البطاقة', 'Print Card')}
+            onNewDocument={!editingSupplier && canAddSupplier ? handleOpenAdd : undefined}
+            newDocumentLabel={t('مورد جديد', 'New Supplier')}
+            onClose={() => setIsAddModalOpen(false)}
+          />
+        }
       >
         <form onSubmit={handleSaveSupplier} className="space-y-2 text-xs">
           {supplierFormError && (
@@ -938,55 +1114,61 @@ export const SuppliersView: React.FC = () => {
               <span>{supplierFormError}</span>
             </div>
           )}
-          <div>
-            <label className="block font-bold mb-1">{t('اسم المورد / الشركة:', 'Supplier / Company Name:')}</label>
-            <input
-              type="text"
-              required
-              value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold"
-            />
-          </div>
-          <div>
-            <label className="block font-bold mb-1">{t('الهاتف:', 'Phone:')}</label>
-            <input
-              type="tel"
-              required
-              dir="ltr"
-              value={formData.phone}
-              onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-              className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono"
-            />
-          </div>
-          <div>
-            <label className="block font-bold mb-1">{t('العنوان:', 'Address:')}</label>
-            <input
-              type="text"
-              value={formData.address}
-              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-              className="w-full h-8 border border-slate-300 rounded-md px-2 py-1"
-            />
-          </div>
-          {!editingSupplier && (
+          <fieldset disabled={Boolean(savedSupplierSnap && !editingSupplier) || isSavingSupplier} className="space-y-2">
             <div>
-              <label className="block font-bold mb-1">{t('رصيد أول المدة المستحق له:', 'Opening Balance Payable:')}</label>
+              <label className="block font-bold mb-1">{t('اسم المورد / الشركة:', 'Supplier / Company Name:')}</label>
               <input
-                type="number"
-                value={formData.openingBalance}
-                onChange={(e) => setFormData({ ...formData, openingBalance: e.target.value === '' ? '' : Number(e.target.value) })}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono font-bold"
+                type="text"
+                required
+                value={formData.name}
+                onChange={(e) => {
+                  setFormData({ ...formData, name: e.target.value });
+                  if (savedSupplierSnap) setIsSupplierDirty(true);
+                }}
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold"
               />
             </div>
-          )}
-          <div className="flex justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setIsAddModalOpen(false)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button type="submit" disabled={isSavingSupplier} className="px-3 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50">
-              {isSavingSupplier ? t('جاري الحفظ...', 'Saving...') : editingSupplier ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
-            </button>
-          </div>
+            <div>
+              <label className="block font-bold mb-1">{t('الهاتف:', 'Phone:')}</label>
+              <input
+                type="tel"
+                required
+                dir="ltr"
+                value={formData.phone}
+                onChange={(e) => {
+                  setFormData({ ...formData, phone: e.target.value });
+                  if (savedSupplierSnap) setIsSupplierDirty(true);
+                }}
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">{t('العنوان:', 'Address:')}</label>
+              <input
+                type="text"
+                value={formData.address}
+                onChange={(e) => {
+                  setFormData({ ...formData, address: e.target.value });
+                  if (savedSupplierSnap) setIsSupplierDirty(true);
+                }}
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1"
+              />
+            </div>
+            {!editingSupplier && (
+              <div>
+                <label className="block font-bold mb-1">{t('رصيد أول المدة المستحق له:', 'Opening Balance Payable:')}</label>
+                <input
+                  type="number"
+                  value={formData.openingBalance}
+                  onChange={(e) => {
+                    setFormData({ ...formData, openingBalance: e.target.value === '' ? '' : Number(e.target.value) });
+                    if (savedSupplierSnap) setIsSupplierDirty(true);
+                  }}
+                  className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono font-bold"
+                />
+              </div>
+            )}
+          </fieldset>
         </form>
       </Modal>
 
@@ -994,7 +1176,11 @@ export const SuppliersView: React.FC = () => {
       {paymentSupplier && (
         <Modal
           isOpen={!!paymentSupplier}
-          onClose={() => setPaymentSupplier(null)}
+          onClose={() => {
+            if (isSubmittingPayment) return;
+            setPaymentSupplier(null);
+            setSavedPaymentSnap(null);
+          }}
           title={t(`سداد دفعة للمورد: ${paymentSupplier.name}`, `Pay Supplier: ${paymentSupplier.name}`)}
           subtitle={
             paymentSupplier.currentBalance > 0
@@ -1010,6 +1196,37 @@ export const SuppliersView: React.FC = () => {
               : t('حساب المورد متوازن حالياً (0)', 'Supplier account is currently settled (0)')
           }
           maxWidth="md"
+          footer={
+            <DocumentActionFooter
+              isSaving={isSubmittingPayment}
+              canSave={
+                canPaySupplier &&
+                paymentAmount > 0 &&
+                Boolean(paymentCashboxId) &&
+                !(paymentAmount - Math.max(0, Number(paymentSupplier.currentBalance || 0)) > 0.009 && !canApproveOverpayment)
+              }
+              saveDisabledReason={
+                !canPaySupplier
+                  ? t('ليس لديك صلاحية تسجيل سداد الموردين', 'You do not have permission to record supplier payments')
+                  : paymentAmount - Math.max(0, Number(paymentSupplier.currentBalance || 0)) > 0.009 && !canApproveOverpayment
+                  ? t('يتجاوز المديونية ويتطلب صلاحية الاعتماد', 'Overpayment requires approval permission')
+                  : undefined
+              }
+              canPrint={canPrintDoc}
+              printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+              savedDoc={savedPaymentSnap?.meta || null}
+              onSave={() => { void submitSupplierPayment(); }}
+              onPrint={() => {
+                if (!savedPaymentSnap || !canPrintDoc) return;
+                setPrintData(savedPaymentSnap.printData);
+                setIsPrintModalOpen(true);
+              }}
+              onClose={() => {
+                setPaymentSupplier(null);
+                setSavedPaymentSnap(null);
+              }}
+            />
+          }
         >
           <form onSubmit={handleRecordPayment} className="space-y-2 text-xs">
             {paymentError && (
@@ -1018,111 +1235,84 @@ export const SuppliersView: React.FC = () => {
                 <span>{paymentError}</span>
               </div>
             )}
-            <div>
-              <label className="block font-bold mb-1">{t(`المبلغ المسدد (${t(settings.currency)}):`, `Payment Amount (${t(settings.currency)}):`)}</label>
-              <input
-                type="number"
-                min="0.01"
-                step="0.01"
-                required
-                value={paymentAmount || ''}
-                onChange={(e) => setPaymentAmount(Number(e.target.value))}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 text-center text-[#011E58] font-mono font-black text-sm"
-              />
-            </div>
+            <fieldset disabled={Boolean(savedPaymentSnap) || isSubmittingPayment} className="space-y-2">
+              <div>
+                <label className="block font-bold mb-1">{t(`المبلغ المسدد (${t(settings.currency)}):`, `Payment Amount (${t(settings.currency)}):`)}</label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                  value={paymentAmount || ''}
+                  onChange={(e) => setPaymentAmount(Number(e.target.value))}
+                  className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 text-center text-[#011E58] font-mono font-black text-sm"
+                />
+              </div>
 
-            {(() => {
-              const debt = Math.max(0, Number(paymentSupplier.currentBalance || 0));
-              const overpayment = Math.max(0, Number((paymentAmount - debt).toFixed(2)));
-              if (overpayment <= 0.009) return null;
-              return (
-                <div
-                  className={`p-2 rounded-md border font-bold leading-relaxed space-y-1 ${
-                    canApproveOverpayment
-                      ? 'bg-amber-50 border-amber-200 text-amber-950'
-                      : 'bg-red-50 border-red-200 text-red-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 font-black">
-                    <ShieldAlert className="w-4 h-4 shrink-0" />
-                    <span>
-                      {canApproveOverpayment
-                        ? t('تنبيه دفعة مقدمة للمورد (رصيد لنا)', 'Supplier Advance Overpayment Notice (Credit for Us)')
-                        : t('سداد يتجاوز المستحق يتطلب صلاحية اعتماد إدارية', 'Overpayment Requires Managerial Approval Permission')}
-                    </span>
-                  </div>
-                  <p>
-                    {t(
-                      `المبلغ المدخل يتجاوز المديونية القائمة (${formatLocaleNumber(debt)} ${t(settings.currency)}) بمقدار ${formatLocaleNumber(overpayment)} ${t(settings.currency)} — سيُسجل كدفعة مقدمة لنا عند المورد.`,
-                      `Entered amount exceeds current payable (${formatLocaleNumber(debt)} ${t(settings.currency)}) by ${formatLocaleNumber(overpayment)} ${t(settings.currency)} — it will be recorded as an advance credit with the supplier.`
-                    )}
-                  </p>
-                  {!canApproveOverpayment && (
-                    <p className="text-[11px] underline">
+              {(() => {
+                const debt = Math.max(0, Number(paymentSupplier.currentBalance || 0));
+                const overpayment = Math.max(0, Number((paymentAmount - debt).toFixed(2)));
+                if (overpayment <= 0.009) return null;
+                return (
+                  <div
+                    className={`p-2 rounded-md border font-bold leading-relaxed space-y-1 ${
+                      canApproveOverpayment
+                        ? 'bg-amber-50 border-amber-200 text-amber-950'
+                        : 'bg-red-50 border-red-200 text-red-900'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 font-black">
+                      <ShieldAlert className="w-4 h-4 shrink-0" />
+                      <span>
+                        {canApproveOverpayment
+                          ? t('تنبيه دفعة مقدمة للمورد (رصيد لنا)', 'Supplier Advance Overpayment Notice (Credit for Us)')
+                          : t('سداد يتجاوز المستحق يتطلب صلاحية اعتماد إدارية', 'Overpayment Requires Managerial Approval Permission')}
+                      </span>
+                    </div>
+                    <p>
                       {t(
-                        'لا تملك صلاحية اعتماد الدفعة الزائدة للمورد (مسموح للمدير العام / مدير الفرع / صلاحية الاعتماد فقط).',
-                        'You do not have permission to approve supplier overpayments (allowed for Admin / Branch Manager / Approver only).'
+                        `المبلغ المدخل يتجاوز المديونية القائمة (${formatLocaleNumber(debt)} ${t(settings.currency)}) بمقدار ${formatLocaleNumber(overpayment)} ${t(settings.currency)} — سيُسجل كدفعة مقدمة لنا عند المورد.`,
+                        `Entered amount exceeds current payable (${formatLocaleNumber(debt)} ${t(settings.currency)}) by ${formatLocaleNumber(overpayment)} ${t(settings.currency)} — it will be recorded as an advance credit with the supplier.`
                       )}
                     </p>
-                  )}
-                </div>
-              );
-            })()}
+                    {!canApproveOverpayment && (
+                      <p className="text-[11px] underline">
+                        {t(
+                          'لا تملك صلاحية اعتماد الدفعة الزائدة للمورد (مسموح للمدير العام / مدير الفرع / صلاحية الاعتماد فقط).',
+                          'You do not have permission to approve supplier overpayments (allowed for Admin / Branch Manager / Approver only).'
+                        )}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
-            <div>
-              <label className="block font-bold mb-1">{t('الخزينة أو الحساب المسدد منه:', 'Paying Cashbox / Bank Account:')}</label>
-              <select
-                value={paymentCashboxId}
-                onChange={(e) => setPaymentCashboxId(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white"
-              >
-                {cashboxes.map(cb => (
-                  <option key={cb.id} value={cb.id}>
-                    {cb.balanceHidden
-                      ? `${t(cb.name)} (${t('رصيد محجوب', 'Balance Hidden')})`
-                      : `${t(cb.name)} (${t('رصيدها:', 'Balance:')} ${formatLocaleNumber(cb.currentBalance ?? 0)})`}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold mb-1">{t('ملاحظات الصرف:', 'Payment Notes:')}</label>
-              <input
-                type="text"
-                value={paymentNotes}
-                onChange={(e) => setPaymentNotes(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1"
-              />
-            </div>
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setPaymentSupplier(null)} disabled={isSubmittingPayment} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer disabled:opacity-50">
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button
-                type="submit"
-                disabled={
-                  isSubmittingPayment ||
-                  (paymentAmount - Math.max(0, Number(paymentSupplier.currentBalance || 0)) > 0.009 &&
-                    !canApproveOverpayment)
-                }
-                className="px-3 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-              >
-                {isSubmittingPayment ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-              </button>
-              <button
-                type="button"
-                disabled={
-                  isSubmittingPayment ||
-                  (paymentAmount - Math.max(0, Number(paymentSupplier.currentBalance || 0)) > 0.009 &&
-                    !canApproveOverpayment)
-                }
-                onClick={() => { void submitSupplierPayment(true); }}
-                className="inline-flex items-center gap-1 px-3 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{isSubmittingPayment ? t('جاري الحفظ...', 'Saving...') : t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
-            </div>
+              <div>
+                <label className="block font-bold mb-1">{t('الخزينة أو الحساب المسدد منه:', 'Paying Cashbox / Bank Account:')}</label>
+                <select
+                  value={paymentCashboxId}
+                  onChange={(e) => setPaymentCashboxId(e.target.value)}
+                  className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white"
+                >
+                  {cashboxes.map(cb => (
+                    <option key={cb.id} value={cb.id}>
+                      {cb.balanceHidden
+                        ? `${t(cb.name)} (${t('رصيد محجوب', 'Balance Hidden')})`
+                        : `${t(cb.name)} (${t('رصيدها:', 'Balance:')} ${formatLocaleNumber(cb.currentBalance ?? 0)})`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{t('ملاحظات الصرف:', 'Payment Notes:')}</label>
+                <input
+                  type="text"
+                  value={paymentNotes}
+                  onChange={(e) => setPaymentNotes(e.target.value)}
+                  className="w-full h-8 border border-slate-300 rounded-md px-2 py-1"
+                />
+              </div>
+            </fieldset>
           </form>
         </Modal>
       )}
@@ -1156,8 +1346,29 @@ export const SuppliersView: React.FC = () => {
             'Internal settlement from available advance credit onto a purchase invoice without affecting cashboxes'
           )}
           maxWidth="md"
+          footer={
+            <div className="awlad-action-bar w-full justify-end">
+              <button
+                type="button"
+                onClick={() => setSettleSupplier(null)}
+                disabled={isSettlingAdvance}
+                className="px-2.5 py-1.5 border border-slate-300 dark:border-[#2A436E] rounded-md font-bold text-xs cursor-pointer"
+              >
+                {t('إلغاء', 'Cancel')}
+              </button>
+              <button
+                type="submit"
+                form="settle-supplier-advance-form"
+                disabled={isSettlingAdvance}
+                className="px-3 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                {t('تنفيذ التسوية', 'Execute Settlement')}
+              </button>
+            </div>
+          }
         >
           <form
+            id="settle-supplier-advance-form"
             onSubmit={(e) => {
               e.preventDefault();
               const { availableAdvance, openInvoices } = getSupplierAdvanceInfo(settleSupplier);
@@ -1228,22 +1439,6 @@ export const SuppliersView: React.FC = () => {
                 onChange={(e) => setSettleNotes(e.target.value)}
                 className="w-full h-8 border border-slate-300 rounded-md px-2 py-1"
               />
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button
-                type="button"
-                onClick={() => setSettleSupplier(null)}
-                className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer"
-              >
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button
-                type="submit"
-                disabled={isSettlingAdvance}
-                className="px-3 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-              >
-                {t('تنفيذ التسوية', 'Execute Settlement')}
-              </button>
             </div>
           </form>
         </Modal>

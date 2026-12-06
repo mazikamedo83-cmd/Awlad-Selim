@@ -30,6 +30,7 @@ import {
   Invoice,
 } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
 import { SearchableFilterSelect } from '../../common/SearchableFilterSelect';
 import {
@@ -121,8 +122,12 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
     createRepItemTransfer,
     createRepCustodyReturnRequest,
   } = useData();
-  const { t, isLtr } = usePreferences();
+  const { currentUser, hasPermission } = useAuth();
+  const { t, isLtr, isRtl } = usePreferences();
   const fmt = (n: number) => formatLocaleNumber(n);
+
+  const canCreateTransfer = currentUser?.role === 'admin' || hasPermission('canCreateStockTransfer');
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
 
   const [sourceMode, setSourceMode] = useState<'warehouse' | 'rep'>('warehouse');
   const [targetMode, setTargetMode] = useState<'warehouse' | 'rep'>('rep');
@@ -155,6 +160,14 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
   >([]);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [savedDocSnapshot, setSavedDocSnapshot] = useState<{
+    meta: SavedDocumentMeta;
+    kind: 'rep_order' | 'custody_return' | 'warehouse_order';
+    repOrder?: RepItemTransferRequest;
+    custodyReturn?: RepCustodyReturnRequest;
+    warehouseTransfer?: StockTransferRequest;
+  } | null>(null);
+  const [localPrintData, setLocalPrintData] = useState<PrintData | null>(null);
 
   const groupTriggerRef = useRef<HTMLButtonElement | null>(null);
   const categoryTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -170,29 +183,35 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
     [representatives]
   );
 
+  const resetTransferForm = useCallback(() => {
+    setSourceMode('warehouse');
+    setTargetMode('rep');
+    setSourceWarehouseId('');
+    setTargetWarehouseId('');
+    setSourceRepId('');
+    setTargetRepId('');
+    setDate(new Date().toISOString().split('T')[0]);
+    setReason('');
+    setNotes('');
+    setItems([]);
+    setTransferGroupFilter('');
+    setTransferCatFilter('');
+    setPickedProductId('');
+    setPickedUnitName('');
+    setPickedUnitFactor(1);
+    setPickedQty('');
+    setPickedNotes('');
+    setError(null);
+    setSavedDocSnapshot(null);
+    setLocalPrintData(null);
+  }, []);
+
   useEffect(() => {
     if (isOpen) {
-      setSourceMode('warehouse');
-      setTargetMode('rep');
-      setSourceWarehouseId('');
-      setTargetWarehouseId('');
-      setSourceRepId('');
-      setTargetRepId('');
-      setDate(new Date().toISOString().split('T')[0]);
-      setReason('');
-      setNotes('');
-      setItems([]);
-      setTransferGroupFilter('');
-      setTransferCatFilter('');
-      setPickedProductId('');
-      setPickedUnitName('');
-      setPickedUnitFactor(1);
-      setPickedQty('');
-      setPickedNotes('');
-      setError(null);
+      resetTransferForm();
       window.setTimeout(() => searchInputRef.current?.focus(), 60);
     }
-  }, [isOpen]);
+  }, [isOpen, resetTransferForm]);
 
   // Resolve rep van warehouse cleanly (warehouseId first, then canonical van names)
   const resolveRepVanWh = useCallback(
@@ -331,9 +350,48 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
     window.setTimeout(() => searchInputRef.current?.focus(), 25);
   };
 
-  const handleSubmit = async (submitNow: boolean, printAfter = false) => {
+  const handleSubmit = async (submitNow: boolean) => {
     if (isSubmitting) return;
+    if (!canCreateTransfer) {
+      setError(t('ليس لديك صلاحية إنشاء أوامر التحويل', 'You do not have permission to create transfer orders'));
+      return;
+    }
     setError(null);
+
+    // If warehouse draft is already saved and user clicks Save & Submit for Approval, promote the existing draft cleanly
+    if (savedDocSnapshot?.kind === 'warehouse_order' && savedDocSnapshot.meta.isDraft && savedDocSnapshot.warehouseTransfer && submitNow) {
+      setIsSubmitting(true);
+      try {
+        const subRes = await submitStockTransferRequest(savedDocSnapshot.warehouseTransfer.id);
+        if (!subRes.success) {
+          setError(subRes.error ? t(subRes.error) : t('تعذر إرسال المسودة للاعتماد', 'Could not submit draft for approval'));
+          return;
+        }
+        const finalTransfer = subRes.transfer || { ...savedDocSnapshot.warehouseTransfer, status: 'submitted' as const };
+        setSavedDocSnapshot({
+          kind: 'warehouse_order',
+          meta: {
+            docNumber: finalTransfer.transferNumber,
+            statusLabel: t('بانتظار الاعتماد', 'Pending Approval'),
+            isDraft: false,
+          },
+          warehouseTransfer: finalTransfer,
+        });
+        onCreated?.({
+          kind: 'warehouse_order',
+          number: finalTransfer.transferNumber,
+          warehouseTransfer: finalTransfer,
+        });
+      } catch (err: any) {
+        setError(err?.message ? t(err.message) : t('تعذر إرسال المسودة للاعتماد', 'Could not submit draft for approval'));
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    if (savedDocSnapshot) return;
+
     const sWh = warehouses.find((w) => w.id === sourceWarehouseId);
     const tWh = warehouses.find((w) => w.id === targetWarehouseId);
     const sRep = representatives.find((r) => r.id === sourceRepId);
@@ -412,17 +470,24 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
           })),
         } as any);
 
-        if (!res.success) {
+        if (!res.success || !res.request) {
           setError(res.error ? t(res.error) : t('تعذر إنشاء أمر التحويل', 'Unable to create transfer order'));
           return;
         }
-        onCreated?.({
+        setSavedDocSnapshot({
           kind: 'rep_order',
-          number: res.request?.requestNumber || 'RTR',
-          printAfter,
+          meta: {
+            docNumber: res.request.requestNumber,
+            statusLabel: t('تم الحفظ والإرسال للمندوب', 'Saved & Sent to Rep'),
+            isDraft: false,
+          },
           repOrder: res.request,
         });
-        onClose();
+        onCreated?.({
+          kind: 'rep_order',
+          number: res.request.requestNumber || 'RTR',
+          repOrder: res.request,
+        });
         return;
       }
 
@@ -441,17 +506,24 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
             notes: it.notes,
           })),
         });
-        if (!res.success) {
+        if (!res.success || !res.request) {
           setError(res.error ? t(res.error) : t('تعذر إنشاء طلب إرجاع البضاعة', 'Unable to create custody return request'));
           return;
         }
-        onCreated?.({
+        setSavedDocSnapshot({
           kind: 'custody_return',
-          number: res.request?.requestNumber || 'RET',
-          printAfter,
+          meta: {
+            docNumber: res.request.requestNumber,
+            statusLabel: t('تم حفظ طلب الإرجاع', 'Return Request Saved'),
+            isDraft: false,
+          },
           custodyReturn: res.request,
         });
-        onClose();
+        onCreated?.({
+          kind: 'custody_return',
+          number: res.request.requestNumber || 'RET',
+          custodyReturn: res.request,
+        });
         return;
       }
 
@@ -481,22 +553,131 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
       if (submitNow) {
         const subRes = await submitStockTransferRequest(res.transfer.id);
         if (!subRes.success) {
+          setSavedDocSnapshot({
+            kind: 'warehouse_order',
+            meta: {
+              docNumber: res.transfer.transferNumber,
+              statusLabel: t('محفوظ كمسودة', 'Saved as Draft'),
+              isDraft: true,
+            },
+            warehouseTransfer: res.transfer,
+          });
           setError(subRes.error ? t(subRes.error) : t('تم حفظ المسودة ولكن تعذر إرسالها للاعتماد', 'Draft saved but could not submit for approval'));
           return;
         }
         if (subRes.transfer) finalTransfer = subRes.transfer;
       }
+      setSavedDocSnapshot({
+        kind: 'warehouse_order',
+        meta: {
+          docNumber: finalTransfer.transferNumber,
+          statusLabel: submitNow ? t('بانتظار الاعتماد', 'Pending Approval') : t('محفوظ كمسودة', 'Saved as Draft'),
+          isDraft: !submitNow,
+        },
+        warehouseTransfer: finalTransfer,
+      });
       onCreated?.({
         kind: 'warehouse_order',
         number: finalTransfer.transferNumber,
-        printAfter,
         warehouseTransfer: finalTransfer,
       });
-      onClose();
     } catch (err: any) {
       setError(err?.message ? t(err.message) : t('تعذر إنشاء أمر التحويل', 'Unable to create transfer order'));
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handlePrintSavedTransfer = () => {
+    if (!savedDocSnapshot || !canPrintDoc) return;
+    const arrow = isRtl ? '←' : '→';
+    if (savedDocSnapshot.repOrder) {
+      const req = savedDocSnapshot.repOrder;
+      setLocalPrintData({
+        title: `${t('أمر تحويل بضاعة للمندوب', 'Rep Transfer Order')} (${req.requestNumber})`,
+        docNumber: req.requestNumber,
+        docType: t('أمر تحويل عهدة', 'Rep Transfer Order'),
+        date: req.date || String(req.createdAt || '').slice(0, 10),
+        isDraft: req.status !== 'received' && req.status !== 'executed',
+        partyName: `${req.representativeName} (${t(req.sourceWarehouseName)} ${arrow} ${t(req.targetWarehouseName)})`,
+        warehouseName: t(req.sourceWarehouseName),
+        tableHeaders: [
+          t('م', '#'),
+          t('الصنف', 'Item'),
+          t('الوحدة', 'Unit'),
+          t('الكمية المطلوبة', 'Requested Qty'),
+          t('المتاح بالسيارة', 'Van Available'),
+          t('العجز', 'Shortage'),
+          t('الكمية المعتمدة/المرسلة', 'Approved/Sent'),
+        ],
+        items: (req.items || []).map((it) => ({
+          name: it.productName,
+          unit: t(it.unit),
+          quantity: Number(it.requestedQty || 0),
+          price: Number(it.availableInVanQty || 0),
+          total: Number(it.approvedQty ?? it.requestedQty ?? 0),
+        })),
+        grandTotal: (req.items || []).reduce((s, it) => s + Number(it.approvedQty ?? it.requestedQty ?? 0), 0),
+        notes: req.notes || undefined,
+      });
+    } else if (savedDocSnapshot.custodyReturn) {
+      const req = savedDocSnapshot.custodyReturn;
+      setLocalPrintData({
+        title: `${t('طلب إرجاع بضاعة من المندوب', 'Rep Custody Return Request')} (${req.requestNumber})`,
+        docNumber: req.requestNumber,
+        docType: t('إذن إرجاع عهدة', 'Custody Return Note'),
+        date: req.date || String(req.createdAt || '').slice(0, 10),
+        isDraft: req.status !== 'approved' && req.status !== 'partially_approved',
+        partyName: `${req.representativeName} ${arrow} ${t(req.targetWarehouseName)}`,
+        warehouseName: t(req.targetWarehouseName),
+        tableHeaders: [
+          t('م', '#'),
+          t('الصنف', 'Item'),
+          t('الوحدة', 'Unit'),
+          t('الكمية المطلوبة', 'Requested'),
+          t('المستلمة فعلياً', 'Actual Received'),
+          t('ملاحظات', 'Notes'),
+          t('المعتمدة', 'Approved'),
+        ],
+        items: (req.items || []).map((it) => ({
+          name: it.productName,
+          unit: t(it.unit),
+          quantity: Number(it.requestedQty || 0),
+          price: Number(it.actualReceivedQty ?? it.requestedQty ?? 0),
+          total: Number(it.approvedQty ?? it.requestedQty ?? 0),
+        })),
+        grandTotal: (req.items || []).reduce((s, it) => s + Number(it.approvedQty ?? it.requestedQty ?? 0), 0),
+        notes: req.notes || undefined,
+      });
+    } else if (savedDocSnapshot.warehouseTransfer) {
+      const tr = savedDocSnapshot.warehouseTransfer;
+      setLocalPrintData({
+        title: `${t('أمر تحويل أصناف بين المستودعات', 'Warehouse Stock Transfer Order')} (${tr.transferNumber})`,
+        docNumber: tr.transferNumber,
+        docType: t('أمر تحويل', 'Transfer Order'),
+        date: tr.date,
+        isDraft: tr.status !== 'executed',
+        partyName: `${t('من:', 'From:')} ${t(tr.sourceWarehouseName)} ${arrow} ${t('إلى:', 'To:')} ${t(tr.targetWarehouseName)}`,
+        warehouseName: t(tr.sourceWarehouseName),
+        tableHeaders: [
+          t('م', '#'),
+          t('الصنف', 'Item'),
+          t('الوحدة', 'Unit'),
+          t('الكمية المطلوبة', 'Requested Qty'),
+          t('المتاح عند الطلب', 'Available Snapshot'),
+          t('ملاحظات', 'Notes'),
+          t('الكمية المحولة', 'Transfer Qty'),
+        ],
+        items: tr.items.map((it) => ({
+          name: it.productName,
+          unit: t(it.unit),
+          quantity: it.requestedQty,
+          price: Number(it.availableQtySnapshot || 0),
+          total: it.requestedQty,
+        })),
+        grandTotal: tr.items.reduce((s, it) => s + it.requestedQty, 0),
+        notes: tr.reason || tr.notes || undefined,
+      });
     }
   };
 
@@ -520,6 +701,7 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
   );
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onClose={onClose}
@@ -529,15 +711,49 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
         'Creates a single unified Transfer Order visible across Transfer Orders, Rep Incoming, and Send/Receive Log'
       )}
       maxWidth="4xl"
+      footer={
+        <DocumentActionFooter
+          isSaving={isSubmitting}
+          canSave={canCreateTransfer && (!savedDocSnapshot || Boolean(savedDocSnapshot.meta.isDraft))}
+          saveDisabledReason={!canCreateTransfer ? t('ليس لديك صلاحية إنشاء أوامر التحويل', 'You do not have permission to create transfer orders') : undefined}
+          canPrint={canPrintDoc}
+          savedDoc={savedDocSnapshot?.meta || null}
+          allowSaveWhenSavedDraft={Boolean(savedDocSnapshot?.kind === 'warehouse_order' && savedDocSnapshot?.meta.isDraft)}
+          onSaveDraft={
+            targetMode === 'warehouse' && sourceMode === 'warehouse' && !savedDocSnapshot
+              ? () => void handleSubmit(false)
+              : undefined
+          }
+          saveDraftLabel={t('حفظ كمسودة', 'Save as Draft')}
+          canSaveDraft={canCreateTransfer}
+          onSave={() => void handleSubmit(true)}
+          saveLabel={
+            targetMode === 'rep'
+              ? t('حفظ وإرسال أمر التحويل', 'Save & Send Transfer Order')
+              : sourceMode === 'rep'
+              ? t('حفظ وإرسال طلب الإرجاع', 'Save & Submit Return Request')
+              : t('حفظ وإرسال للاعتماد', 'Save & Submit for Approval')
+          }
+          onPrint={handlePrintSavedTransfer}
+          onNewDocument={() => {
+            resetTransferForm();
+            window.setTimeout(() => searchInputRef.current?.focus(), 40);
+          }}
+          onClose={onClose}
+        />
+      }
     >
       <div
         data-document-hotkey-scope="true"
         onKeyDown={(e) =>
           handleDocumentKeyDown(e, {
             onSave: () => {
-              if (!isSubmitting && items.length > 0) {
-                handleSubmit(true);
+              if (!isSubmitting && items.length > 0 && canCreateTransfer && (!savedDocSnapshot || savedDocSnapshot.meta.isDraft)) {
+                void handleSubmit(true);
               }
+            },
+            onPrint: () => {
+              if (savedDocSnapshot && canPrintDoc) handlePrintSavedTransfer();
             },
             onFocusProductSearch: () => searchInputRef.current?.focus(),
             onFocusPartySelect: () => {
@@ -548,6 +764,7 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
         }
         className="space-y-2 text-xs"
       >
+        <fieldset disabled={Boolean(savedDocSnapshot)} className="space-y-2 border-0 p-0 m-0 min-w-0">
         {error && (
           <div className="px-2.5 py-1.5 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold flex items-center gap-1.5">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -886,49 +1103,11 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
             />
           </div>
         </div>
-
-        <div className="flex flex-wrap justify-end gap-1.5 pt-2 border-t">
-          <button type="button" onClick={onClose} className="h-8 px-2.5 border border-slate-300 rounded-md font-bold cursor-pointer">
-            {t('إلغاء', 'Cancel')}
-          </button>
-          {targetMode === 'warehouse' && sourceMode === 'warehouse' && (
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => handleSubmit(false, false)}
-              className="h-8 px-3 bg-slate-700 hover:bg-slate-800 text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-            >
-              {t('حفظ كمسودة', 'Save as Draft')}
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => handleSubmit(true, true)}
-            className="flex items-center gap-1 h-8 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-md font-black cursor-pointer disabled:opacity-50"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-          </button>
-          <button
-            type="button"
-            data-doc-save-btn="true"
-            disabled={isSubmitting}
-            onClick={() => handleSubmit(true, false)}
-            className="flex items-center gap-1 h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>
-              {targetMode === 'rep'
-                ? t('حفظ وإرسال أمر التحويل', 'Save & Send Transfer Order')
-                : sourceMode === 'rep'
-                ? t('حفظ وإرسال طلب الإرجاع', 'Save & Submit Return Request')
-                : t('حفظ وإرسال للاعتماد', 'Save & Submit for Approval')}
-            </span>
-          </button>
-        </div>
+        </fieldset>
       </div>
     </Modal>
+    <PrintDocumentModal isOpen={!!localPrintData} onClose={() => setLocalPrintData(null)} data={localPrintData} />
+    </>
   );
 };
 
@@ -984,6 +1163,7 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
   const canApprove = currentUser?.role === 'admin' || hasPermission('canApproveStockTransfer');
   const canExecute = currentUser?.role === 'admin' || hasPermission('canExecuteStockTransfer');
   const canApproveCustody = currentUser?.role === 'admin' || hasPermission('canApproveRepCustody') || canApprove;
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
 
   const [activeSubTab, setActiveSubTab] = useState<'rep_orders' | 'custody_returns' | 'warehouse_orders'>('rep_orders');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -1608,14 +1788,16 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
                     <Eye className="w-3.5 h-3.5" />
                     <span>{t('فتح', 'Open')}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handlePrintRepOrder(r)}
-                    className="p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                    title={t('طباعة أمر التحويل', 'Print Transfer Order')}
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                  </button>
+                  {canPrintDoc && (
+                    <button
+                      type="button"
+                      onClick={() => handlePrintRepOrder(r)}
+                      className="p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                      title={t('طباعة أمر التحويل', 'Print Transfer Order')}
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   {r.invoiceNumber && (
                     <button
                       type="button"
@@ -1803,14 +1985,16 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
                     <Eye className="w-3.5 h-3.5" />
                     <span>{t('فتح', 'Open')}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handlePrintCustodyReturn(r)}
-                    className="p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                    title={t('طباعة طلب الإرجاع', 'Print Return Request')}
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                  </button>
+                  {canPrintDoc && (
+                    <button
+                      type="button"
+                      onClick={() => handlePrintCustodyReturn(r)}
+                      className="p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                      title={t('طباعة طلب الإرجاع', 'Print Return Request')}
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   {r.status === 'pending' && canApproveCustody && (
                     <button
                       type="button"
@@ -1956,14 +2140,16 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
                   >
                     <Eye className="w-4 h-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handlePrintTransfer(tr)}
-                    className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
-                    title={t('طباعة', 'Print')}
-                  >
-                    <Printer className="w-4 h-4" />
-                  </button>
+                  {canPrintDoc && (
+                    <button
+                      type="button"
+                      onClick={() => handlePrintTransfer(tr)}
+                      className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      title={t('طباعة', 'Print')}
+                    >
+                      <Printer className="w-4 h-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleExportPdf(tr)}
@@ -2006,6 +2192,44 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
           title={`${t('مراجعة واعتماد طلب إرجاع البضاعة', 'Review & Approve Custody Return')} (${activeReturnReview.requestNumber})`}
           subtitle={`${t('المندوب:', 'Rep:')} ${activeReturnReview.representativeName} ${isRtl ? '←' : '→'} ${t(activeReturnReview.targetWarehouseName)}`}
           maxWidth="3xl"
+          footer={
+            <div className="awlad-action-bar w-full">
+              {canPrintDoc && (
+                <button
+                  type="button"
+                  onClick={() => handlePrintCustodyReturn(activeReturnReview)}
+                  className="flex items-center justify-center gap-1 h-8 px-3 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-md font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('طباعة', 'Print')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveReturnReview(null)}
+                className="h-8 px-3 border border-slate-300 rounded-md font-bold cursor-pointer"
+              >
+                {t('إلغاء', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={isActionSubmitting}
+                onClick={handleConfirmReturnReject}
+                className="h-8 px-3 bg-rose-600 hover:bg-rose-700 text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
+              >
+                {t('رفض الطلب', 'Reject Request')}
+              </button>
+              <button
+                type="button"
+                disabled={isActionSubmitting}
+                onClick={handleConfirmReturnApprove}
+                className="flex items-center justify-center gap-1 h-8 px-3.5 bg-[#003589] hover:bg-[#011E58] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{t('اعتماد الكميات المستلمة', 'Approve Received Quantities')}</span>
+              </button>
+            </div>
+          }
         >
           <div className="space-y-3 text-xs">
             {actionError && (
@@ -2098,40 +2322,6 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
               </div>
             </div>
 
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-              <button
-                type="button"
-                onClick={() => handlePrintCustodyReturn(activeReturnReview)}
-                className="flex items-center gap-1 h-8 px-3 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-md font-bold cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('طباعة', 'Print')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveReturnReview(null)}
-                className="h-8 px-3 border border-slate-300 rounded-md font-bold cursor-pointer"
-              >
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={isActionSubmitting}
-                onClick={handleConfirmReturnReject}
-                className="h-8 px-3 bg-rose-600 hover:bg-rose-700 text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-              >
-                {t('رفض الطلب', 'Reject Request')}
-              </button>
-              <button
-                type="button"
-                disabled={isActionSubmitting}
-                onClick={handleConfirmReturnApprove}
-                className="flex items-center gap-1 h-8 px-3.5 bg-[#003589] hover:bg-[#011E58] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{t('اعتماد الكميات المستلمة', 'Approve Received Quantities')}</span>
-              </button>
-            </div>
           </div>
         </Modal>
       )}
@@ -2144,6 +2334,89 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
           title={`${t('تفاصيل أمر التحويل', 'Transfer Order Details')} (${activeTransfer.transferNumber})`}
           subtitle={`${t('من', 'From')} ${t(activeTransfer.sourceWarehouseName)} ${isRtl ? '←' : '→'} ${t('إلى', 'To')} ${t(activeTransfer.targetWarehouseName)}`}
           maxWidth="4xl"
+          footer={
+            <div className="awlad-action-bar w-full">
+              {canPrintDoc && (
+                <button
+                  type="button"
+                  onClick={() => handlePrintTransfer(activeTransfer)}
+                  className="flex items-center justify-center gap-1 h-8 px-3 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-md font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('طباعة', 'Print')}</span>
+                </button>
+              )}
+              {activeTransfer.status === 'draft' && canCreate && (
+                <button
+                  type="button"
+                  disabled={isActionSubmitting}
+                  onClick={() =>
+                    runWorkflowAction(
+                      () => submitStockTransferRequest(activeTransfer.id),
+                      `${t('تم إرسال طلب التحويل', 'Transfer request')} (${activeTransfer.transferNumber}) ${t('للاعتماد.', 'submitted for approval.')}`
+                    )
+                  }
+                  className="flex items-center justify-center gap-1 h-8 px-2.5 bg-[#011E58] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{t('إرسال للاعتماد', 'Submit for Approval')}</span>
+                </button>
+              )}
+
+              {(activeTransfer.status === 'submitted' || activeTransfer.status === 'draft') && canApprove && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isActionSubmitting}
+                    onClick={() => setShowRejectBox(true)}
+                    className="flex items-center justify-center gap-1 h-8 px-2.5 bg-red-50 border border-red-200 text-red-700 rounded-md font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>{t('رفض', 'Reject')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isActionSubmitting}
+                    onClick={() =>
+                      runWorkflowAction(
+                        () => approveStockTransferRequest(activeTransfer.id),
+                        `${t('تم اعتماد أمر التحويل', 'Transfer order')} (${activeTransfer.transferNumber}) ${t('بنجاح.', 'approved.')}`
+                      )
+                    }
+                    className="flex items-center justify-center gap-1 h-8 px-2.5 bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{t('اعتماد الطلب', 'Approve Request')}</span>
+                  </button>
+                </>
+              )}
+
+              {activeTransfer.status === 'approved' && canExecute && (
+                <button
+                  type="button"
+                  disabled={isActionSubmitting}
+                  onClick={() =>
+                    runWorkflowAction(
+                      () => executeStockTransferRequest(activeTransfer.id),
+                      `${t('تم تنفيذ التحويل المخزني', 'Stock transfer')} (${activeTransfer.transferNumber}) ${t('وتحديث أرصدة المستودعين.', 'executed and warehouse balances updated.')}`
+                    )
+                  }
+                  className="flex items-center justify-center gap-1 h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>{isActionSubmitting ? t('جاري التنفيذ...', 'Executing...') : t('تنفيذ التحويل وتعديل الأرصدة', 'Execute Transfer & Update Stock')}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setActiveTransfer(null)}
+                className="h-8 px-2.5 border rounded-md font-bold cursor-pointer"
+              >
+                {t('إغلاق', 'Close')}
+              </button>
+            </div>
+          }
         >
           <div className="space-y-2 text-xs">
             {actionError && (
@@ -2255,77 +2528,6 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
               </div>
             )}
 
-            <div className="flex flex-wrap justify-end gap-1.5 pt-2 border-t">
-              {activeTransfer.status === 'draft' && canCreate && (
-                <button
-                  type="button"
-                  disabled={isActionSubmitting}
-                  onClick={() =>
-                    runWorkflowAction(
-                      () => submitStockTransferRequest(activeTransfer.id),
-                      `${t('تم إرسال طلب التحويل', 'Transfer request')} (${activeTransfer.transferNumber}) ${t('للاعتماد.', 'submitted for approval.')}`
-                    )
-                  }
-                  className="flex items-center gap-1 h-8 px-2.5 bg-[#011E58] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{t('إرسال للاعتماد', 'Submit for Approval')}</span>
-                </button>
-              )}
-
-              {(activeTransfer.status === 'submitted' || activeTransfer.status === 'draft') && canApprove && (
-                <>
-                  <button
-                    type="button"
-                    disabled={isActionSubmitting}
-                    onClick={() => setShowRejectBox(true)}
-                    className="flex items-center gap-1 h-8 px-2.5 bg-red-50 border border-red-200 text-red-700 rounded-md font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    <XCircle className="w-3.5 h-3.5" />
-                    <span>{t('رفض', 'Reject')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isActionSubmitting}
-                    onClick={() =>
-                      runWorkflowAction(
-                        () => approveStockTransferRequest(activeTransfer.id),
-                        `${t('تم اعتماد أمر التحويل', 'Transfer order')} (${activeTransfer.transferNumber}) ${t('بنجاح.', 'approved.')}`
-                      )
-                    }
-                    className="flex items-center gap-1 h-8 px-2.5 bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{t('اعتماد الطلب', 'Approve Request')}</span>
-                  </button>
-                </>
-              )}
-
-              {activeTransfer.status === 'approved' && canExecute && (
-                <button
-                  type="button"
-                  disabled={isActionSubmitting}
-                  onClick={() =>
-                    runWorkflowAction(
-                      () => executeStockTransferRequest(activeTransfer.id),
-                      `${t('تم تنفيذ التحويل المخزني', 'Stock transfer')} (${activeTransfer.transferNumber}) ${t('وتحديث أرصدة المستودعين.', 'executed and warehouse balances updated.')}`
-                    )
-                  }
-                  className="flex items-center gap-1 h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>{isActionSubmitting ? t('جاري التنفيذ...', 'Executing...') : t('تنفيذ التحويل وتعديل الأرصدة', 'Execute Transfer & Update Stock')}</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setActiveTransfer(null)}
-                className="h-8 px-2.5 border rounded-md font-bold cursor-pointer"
-              >
-                {t('إغلاق', 'Close')}
-              </button>
-            </div>
           </div>
         </Modal>
       )}
@@ -2337,6 +2539,70 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
           onClose={() => setPreviewInvoice(null)}
           title={`${t('الفاتورة المرتبطة', 'Linked Invoice')} (${previewInvoice.invoiceNumber})`}
           maxWidth="2xl"
+          footer={
+            <div className="awlad-action-bar w-full">
+              {canPrintDoc && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const inv = previewInvoice;
+                    setPrintData({
+                      title:
+                        inv.type === 'purchase'
+                          ? t('فاتورة مشتريات', 'Purchase Invoice')
+                          : inv.type === 'quote'
+                          ? t('عرض سعر', 'Price Quote')
+                          : t('فاتورة مبيعات', 'Sales Invoice'),
+                      docNumber: inv.invoiceNumber,
+                      docType:
+                        inv.type === 'purchase'
+                          ? t('فاتورة شراء', 'Purchase Invoice')
+                          : inv.type === 'quote'
+                          ? t('عرض سعر', 'Price Quote')
+                          : t('فاتورة بيع', 'Sales Invoice'),
+                      date: inv.date,
+                      isDraft: inv.status !== 'confirmed' || inv.type === 'quote',
+                      partyName: inv.customerName || inv.supplierName || t('عام', 'General'),
+                      warehouseName: t(inv.warehouseName),
+                      representativeName: inv.representativeName,
+                      paymentType:
+                        inv.paymentType === 'cash'
+                          ? t('نقدي', 'Cash')
+                          : inv.paymentType === 'credit'
+                          ? t('آجل', 'Credit')
+                          : t('سداد جزئي', 'Partial Payment'),
+                      items: (inv.items || []).map((it) => ({
+                        name: it.productName,
+                        unit: t(it.unit),
+                        quantity: it.quantity,
+                        price: it.unitPrice,
+                        discount: it.discount,
+                        total: it.total,
+                      })),
+                      subtotal: inv.subtotal,
+                      discountTotal: inv.discountTotal,
+                      taxTotal: inv.taxTotal,
+                      grandTotal: inv.grandTotal,
+                      paidAmount: inv.paidAmount,
+                      remainingAmount: inv.remainingAmount,
+                      notes: inv.notes,
+                    });
+                  }}
+                  className="flex items-center justify-center gap-1 h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('طباعة', 'Print')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPreviewInvoice(null)}
+                className="h-8 px-3 border border-slate-300 rounded-md font-bold cursor-pointer"
+              >
+                {t('إغلاق', 'Close')}
+              </button>
+            </div>
+          }
         >
           <div className="space-y-2 text-xs">
             <div className="p-2 bg-slate-50 rounded-md border grid grid-cols-2 gap-1.5">
@@ -2381,66 +2647,6 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
                 },
               ]}
             />
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-              <button
-                type="button"
-                onClick={() => {
-                  const inv = previewInvoice;
-                  setPrintData({
-                    title:
-                      inv.type === 'purchase'
-                        ? t('فاتورة مشتريات', 'Purchase Invoice')
-                        : inv.type === 'quote'
-                        ? t('عرض سعر', 'Price Quote')
-                        : t('فاتورة مبيعات', 'Sales Invoice'),
-                    docNumber: inv.invoiceNumber,
-                    docType:
-                      inv.type === 'purchase'
-                        ? t('فاتورة شراء', 'Purchase Invoice')
-                        : inv.type === 'quote'
-                        ? t('عرض سعر', 'Price Quote')
-                        : t('فاتورة بيع', 'Sales Invoice'),
-                    date: inv.date,
-                    isDraft: inv.status !== 'confirmed' || inv.type === 'quote',
-                    partyName: inv.customerName || inv.supplierName || t('عام', 'General'),
-                    warehouseName: t(inv.warehouseName),
-                    representativeName: inv.representativeName,
-                    paymentType:
-                      inv.paymentType === 'cash'
-                        ? t('نقدي', 'Cash')
-                        : inv.paymentType === 'credit'
-                        ? t('آجل', 'Credit')
-                        : t('سداد جزئي', 'Partial Payment'),
-                    items: (inv.items || []).map((it) => ({
-                      name: it.productName,
-                      unit: t(it.unit),
-                      quantity: it.quantity,
-                      price: it.unitPrice,
-                      discount: it.discount,
-                      total: it.total,
-                    })),
-                    subtotal: inv.subtotal,
-                    discountTotal: inv.discountTotal,
-                    taxTotal: inv.taxTotal,
-                    grandTotal: inv.grandTotal,
-                    paidAmount: inv.paidAmount,
-                    remainingAmount: inv.remainingAmount,
-                    notes: inv.notes,
-                  });
-                }}
-                className="flex items-center gap-1 h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('طباعة', 'Print')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreviewInvoice(null)}
-                className="h-8 px-3 border border-slate-300 rounded-md font-bold cursor-pointer"
-              >
-                {t('إغلاق', 'Close')}
-              </button>
-            </div>
           </div>
         </Modal>
       )}

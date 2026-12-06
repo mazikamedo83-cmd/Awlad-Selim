@@ -3,16 +3,16 @@ import {
   AlertTriangle,
   Barcode,
   Plus,
-  Printer,
-  Save,
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
 import { useShortcuts } from '../../../context/ShortcutsContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber, translateSystemEntityName } from '../../../i18n/translator';
-import { CustomerItemOrderRequest, CustomerPriceHistoryEntry } from '../../../types';
+import { CustomerItemOrderRequest, CustomerPriceHistoryEntry, Invoice } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
+import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { SearchableFilterSelect } from '../../common/SearchableFilterSelect';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
 import {
@@ -74,11 +74,12 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     cashboxes,
     settings,
     createSalesInvoice,
+    confirmDraftInvoice,
     convertOrderToInvoice,
     createRepItemTransfer,
     getCustomerPriceHistory,
   } = useData();
-  const { currentUser } = useAuth();
+  const { currentUser, hasPermission } = useAuth();
   const { registerHandler } = useShortcuts();
   const { t, language } = usePreferences();
   const groupTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -101,9 +102,13 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savedInvoiceSnapshot, setSavedInvoiceSnapshot] = useState<Invoice | null>(null);
+  const [printData, setPrintData] = useState<PrintData | null>(null);
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
-  const canEditSalePrice =
-    currentUser?.role === 'admin' || Boolean(currentUser?.permissions?.canManageSales);
+  const canCreateSale = currentUser?.role === 'admin' || hasPermission('canManageSales');
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
+  const canEditSalePrice = canCreateSale;
 
   // Added Invoice Items
   const [items, setItems] = useState<DraftSaleRow[]>([]);
@@ -133,11 +138,42 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
   const hydratedSourceOrderRef = useRef<CustomerItemOrderRequest | null>(sourceOrder);
   hydratedSourceOrderRef.current = sourceOrder;
 
+  const resetFormForNewInvoice = useCallback(() => {
+    setError(null);
+    setGridNotice(null);
+    setSavedInvoiceSnapshot(null);
+    setPrintData(null);
+    setIsPrintModalOpen(false);
+    setInvoiceStatusMode('confirmed');
+    setItemGroupFilter('');
+    setItemCategoryFilter('');
+    setBarcodeInput('');
+    setSelectedProductId('');
+    setSelectedUnitName('');
+    setInputQuantity('');
+    setInputUnitPrice('');
+    setSelectedCustomerId('');
+    setSelectedWarehouseId('');
+    setSelectedRepId('');
+    setSelectedCashboxId('');
+    setInvoiceDate(new Date().toISOString().split('T')[0]);
+    setPaymentType('cash');
+    setPaidAmount('');
+    setDiscountTotal('');
+    setNotes('');
+    setItems([]);
+    setFocusedGridRowIndex(null);
+  }, []);
+
   // Hydrate when opening or sourceOrder changes
   useEffect(() => {
     if (!isOpen) return;
     const order = hydratedSourceOrderRef.current;
     setError(null);
+    setGridNotice(null);
+    setSavedInvoiceSnapshot(null);
+    setPrintData(null);
+    setIsPrintModalOpen(false);
     setInvoiceStatusMode('confirmed');
     setItemGroupFilter('');
     setItemCategoryFilter('');
@@ -595,8 +631,44 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
   }, [paymentType, maxCashAtInvoice]);
 
   const handleSubmitInvoice = useCallback(
-    async (shouldPrint = false) => {
+    async (modeOverride?: 'confirmed' | 'draft') => {
       if (isSubmitting) return;
+      if (!canCreateSale) {
+        setError(t('ليس لديك صلاحية إنشاء أو حفظ فواتير المبيعات', 'You do not have permission to save sales invoices'));
+        return;
+      }
+
+      const targetMode = modeOverride ?? invoiceStatusMode;
+      setInvoiceStatusMode(targetMode);
+
+      // Prevent repeat duplicate creation when invoice is already saved
+      if (savedInvoiceSnapshot) {
+        if (savedInvoiceSnapshot.status === 'confirmed') return;
+        if (savedInvoiceSnapshot.status === 'draft') {
+          if (targetMode === 'draft') return;
+          setError(null);
+          setIsSubmitting(true);
+          try {
+            const confirmRes = await confirmDraftInvoice(savedInvoiceSnapshot.id);
+            if (confirmRes.success && confirmRes.invoice) {
+              setSavedInvoiceSnapshot(confirmRes.invoice);
+              if (onInvoiceCreated) {
+                onInvoiceCreated(confirmRes.invoice, false);
+              }
+            } else {
+              setError(
+                confirmRes.error
+                  ? t(confirmRes.error)
+                  : t('تعذر اعتماد المسودة المحفوظة', 'Unable to approve the saved draft')
+              );
+            }
+          } finally {
+            setIsSubmitting(false);
+          }
+        }
+        return;
+      }
+
       if (items.length === 0) {
         setError(t('يرجى إضافة صنف واحد على الأقل للفاتورة', 'Please add at least one item to the invoice'));
         return;
@@ -641,7 +713,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
         }
       }
 
-      if (invoiceStatusMode === 'confirmed' && shortageItems.length > 0 && !canNegative) {
+      if (targetMode === 'confirmed' && shortageItems.length > 0 && !canNegative) {
         const names = shortageItems
           .map((s) => `${s.productName} (${t('متاح', 'avail.')} ${s.availableInVanQty})`)
           .join(language === 'en' ? ', ' : '، ');
@@ -655,7 +727,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       }
 
       const isCreditSale = paymentType === 'credit' || remainingAmount > 0.009;
-      if (invoiceStatusMode === 'confirmed' && selectedCustomer && isCreditSale) {
+      if (targetMode === 'confirmed' && selectedCustomer && isCreditSale) {
         if (selectedCustomer.allowCredit === false) {
           setError(
             t(
@@ -697,7 +769,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
         let linkedTransferId: string | undefined;
         let linkedTransferNumber: string | undefined;
 
-        if (invoiceStatusMode === 'confirmed' && shortageItems.length > 0 && rep && canNegative) {
+        if (targetMode === 'confirmed' && shortageItems.length > 0 && rep && canNegative) {
           const mainWh = warehouses.find((w) => w.isDefault) || warehouses[0];
           if (mainWh) {
             const transferRes = await createRepItemTransfer({
@@ -743,7 +815,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           paymentType,
           paymentMethod: 'cash' as const,
           cashboxId: paymentType === 'credit' || effectivePaidAtInvoice <= 0 ? '' : selectedCashboxId,
-          status: invoiceStatusMode,
+          status: targetMode,
           notes: notes.trim(),
           linkedRepTransferId: linkedTransferId,
           linkedRepTransferNumber: linkedTransferNumber,
@@ -753,11 +825,11 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           ? await convertOrderToInvoice(sourceOrder.id, payload)
           : await createSalesInvoice(payload);
 
-        if (res.success) {
+        if (res.success && res.invoice) {
+          setSavedInvoiceSnapshot(res.invoice);
           if (onInvoiceCreated) {
-            onInvoiceCreated(res.invoice, shouldPrint);
+            onInvoiceCreated(res.invoice, false);
           }
-          onClose();
         } else {
           setError(
             res.error ? t(res.error) : t('حدث خطأ أثناء حفظ الفاتورة', 'An error occurred while saving the invoice')
@@ -769,7 +841,11 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     },
     [
       isSubmitting,
+      canCreateSale,
+      savedInvoiceSnapshot,
+      confirmDraftInvoice,
       items,
+      products,
       warehouses,
       selectedWarehouseId,
       representatives,
@@ -788,24 +864,61 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       grandTotal,
       appliedAdvance,
       effectivePaidAtInvoice,
+      remainingAmount,
+      currentBalanceAfter,
       paymentType,
       selectedCashboxId,
       notes,
       convertOrderToInvoice,
       createSalesInvoice,
       onInvoiceCreated,
-      onClose,
       language,
       t,
     ]
   );
+
+  const handlePrintSavedInvoice = useCallback(() => {
+    if (!savedInvoiceSnapshot || !canPrintDoc) return;
+    const inv = savedInvoiceSnapshot;
+    setPrintData({
+      title: t('فاتورة مبيعات أولاد سليم', 'Awlad Selim Sales Invoice'),
+      docNumber: inv.invoiceNumber,
+      docType: t('فاتورة مبيعات', 'Sales Invoice'),
+      date: inv.date,
+      isDraft: inv.status === 'draft',
+      partyName: inv.customerName ? translateSystemEntityName(inv.customerName) : undefined,
+      warehouseName: inv.warehouseName ? translateSystemEntityName(inv.warehouseName) : undefined,
+      representativeName: inv.representativeName,
+      paymentType:
+        inv.paymentType === 'cash'
+          ? t('نقدي', 'Cash')
+          : inv.paymentType === 'credit'
+          ? t('آجل', 'Credit')
+          : t('جزئي', 'Partial'),
+      items: inv.items.map((it) => ({
+        name: it.productName,
+        unit: t(it.unit),
+        quantity: it.quantity,
+        price: it.unitPrice,
+        discount: it.discount,
+        total: it.total,
+      })),
+      subtotal: inv.subtotal,
+      discountTotal: inv.discountTotal,
+      grandTotal: inv.grandTotal,
+      paidAmount: inv.paidAmount,
+      remainingAmount: inv.remainingAmount,
+      notes: inv.notes,
+    });
+    setIsPrintModalOpen(true);
+  }, [savedInvoiceSnapshot, canPrintDoc, t]);
 
   const submitRef = useRef(handleSubmitInvoice);
   submitRef.current = handleSubmitInvoice;
 
   useEffect(() => {
     if (!isOpen) return;
-    const u1 = registerHandler('action:save_invoice', () => submitRef.current(false));
+    const u1 = registerHandler('action:save_invoice', () => submitRef.current());
     const u2 = registerHandler('action:focus_product_search', () => productSearchRef.current?.focus());
     return () => {
       u1();
@@ -819,49 +932,97 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       ? computeLineTotal(Number(inputQuantity), Number(inputUnitPrice), 0)
       : 0;
 
+  const savedDocMeta: SavedDocumentMeta | null = savedInvoiceSnapshot
+    ? {
+        docNumber: savedInvoiceSnapshot.invoiceNumber,
+        statusLabel:
+          savedInvoiceSnapshot.status === 'draft'
+            ? t('مسودة', 'Draft')
+            : t('مؤكدة ومعتمدة', 'Confirmed & Approved'),
+        isDraft: savedInvoiceSnapshot.status === 'draft',
+      }
+    : null;
+
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={
-        sourceOrder
-          ? t(
-              `تحويل طلب العميل (${sourceOrder.requestNumber}) إلى فاتورة بيع`,
-              `Convert Customer Order (${sourceOrder.requestNumber}) to Sales Invoice`
-            )
-          : t('إنشاء فاتورة مبيعات جديدة', 'Create New Sales Invoice')
-      }
-      subtitle={
-        sourceOrder
-          ? t(
-              `العميل: ${sourceOrder.customerName} — راجع الأسعار والكميات واختر الاعتماد أو الحفظ كمسودة`,
-              `Customer: ${sourceOrder.customerName} — Review prices and quantities and choose confirm or save as draft`
-            )
-          : t(
-              'إصدار فاتورة بيع وتحديث المخازن وحسابات العملاء والخزينة آلياً',
-              'Issue a sales invoice and automatically update warehouses, customer balances, and cashbox'
-            )
-      }
-      maxWidth="4xl"
-    >
-      <div
-        data-document-hotkey-scope="true"
-        onKeyDown={(e) =>
-          handleDocumentKeyDown(e, {
-            onSave: () => {
-              if (!isSubmitting && items.length > 0) {
-                handleSubmitInvoice(false);
-              }
-            },
-            onFocusProductSearch: () => productSearchRef.current?.focus(),
-            onFocusPartySelect: () => {
-              const btn = e.currentTarget.querySelector<HTMLElement>('[data-doc-party-select="true"]');
-              btn?.focus();
-            },
-          })
+    <>
+      <Modal
+        isOpen={isOpen}
+        onClose={onClose}
+        title={
+          sourceOrder
+            ? t(
+                `تحويل طلب العميل (${sourceOrder.requestNumber}) إلى فاتورة بيع`,
+                `Convert Customer Order (${sourceOrder.requestNumber}) to Sales Invoice`
+              )
+            : t('إنشاء فاتورة مبيعات جديدة', 'Create New Sales Invoice')
         }
-        className="space-y-2.5 text-xs"
+        subtitle={
+          sourceOrder
+            ? t(
+                `العميل: ${sourceOrder.customerName} — راجع الأسعار والكميات واختر الاعتماد أو الحفظ كمسودة`,
+                `Customer: ${sourceOrder.customerName} — Review prices and quantities and choose confirm or save as draft`
+              )
+            : t(
+                'إصدار فاتورة بيع وتحديث المخازن وحسابات العملاء والخزينة آلياً',
+                'Issue a sales invoice and automatically update warehouses, customer balances, and cashbox'
+              )
+        }
+        maxWidth="4xl"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSubmitting}
+            canSave={canCreateSale}
+            saveDisabledReason={
+              !canCreateSale
+                ? t('ليس لديك صلاحية إنشاء أو حفظ فواتير المبيعات', 'You do not have permission to save sales invoices')
+                : undefined
+            }
+            canPrint={canPrintDoc}
+            printDisabledReason={
+              !canPrintDoc
+                ? t('ليس لديك صلاحية طباعة الفواتير', 'You do not have permission to print invoices')
+                : undefined
+            }
+            savedDoc={savedDocMeta}
+            allowSaveWhenSavedDraft
+            onSave={() => handleSubmitInvoice('confirmed')}
+            saveLabel={
+              savedInvoiceSnapshot?.status === 'draft'
+                ? t('اعتماد الفاتورة', 'Confirm Invoice')
+                : t('حفظ', 'Save')
+            }
+            onSaveDraft={() => handleSubmitInvoice('draft')}
+            saveDraftLabel={t('حفظ كمسودة', 'Save Draft')}
+            canSaveDraft={!savedInvoiceSnapshot}
+            onPrint={handlePrintSavedInvoice}
+            onNewDocument={!sourceOrder ? resetFormForNewInvoice : undefined}
+            onClose={onClose}
+            extraSummary={
+              <div className="text-xs font-black text-[#011E58] dark:text-[#85B8FF] tabular-nums">
+                {t('صافي الفاتورة:', 'Net Total:')} {formatLocaleNumber(grandTotal)} {currencyLabel}
+              </div>
+            }
+          />
+        }
       >
+        <div
+          data-document-hotkey-scope="true"
+          onKeyDown={(e) =>
+            handleDocumentKeyDown(e, {
+              onSave: () => {
+                if (!isSubmitting && items.length > 0 && canCreateSale) {
+                  handleSubmitInvoice();
+                }
+              },
+              onFocusProductSearch: () => productSearchRef.current?.focus(),
+              onFocusPartySelect: () => {
+                const btn = e.currentTarget.querySelector<HTMLElement>('[data-doc-party-select="true"]');
+                btn?.focus();
+              },
+            })
+          }
+          className="space-y-2.5 text-xs"
+        >
         {error && (
           <div className="p-2 bg-red-50 border border-red-200 text-red-700 rounded-md font-bold flex items-center gap-1.5">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1518,8 +1679,8 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    if (items.length > 0 && !isSubmitting) {
-                      handleSubmitInvoice(false);
+                    if (items.length > 0 && !isSubmitting && canCreateSale && !savedInvoiceSnapshot) {
+                      handleSubmitInvoice();
                     }
                   }
                 }}
@@ -1598,52 +1759,14 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
             )}
           </div>
         </div>
-
-        {/* Footer Action Buttons */}
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-8 px-3 rounded-md border border-slate-300 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
-          >
-            {t('إلغاء', 'Cancel')}
-          </button>
-          <button
-            type="button"
-            data-doc-save-btn="true"
-            disabled={isSubmitting || items.length === 0}
-            onClick={() => handleSubmitInvoice(false)}
-            className={`h-8 flex items-center gap-1.5 px-3.5 rounded-md text-white font-black transition-all disabled:opacity-50 cursor-pointer ${
-              invoiceStatusMode === 'draft'
-                ? 'bg-amber-600 hover:bg-amber-700'
-                : 'bg-[#011E58] hover:bg-[#002160]'
-            }`}
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>
-              {isSubmitting
-                ? t('جاري الحفظ...', 'Saving...')
-                : invoiceStatusMode === 'draft'
-                ? t('حفظ كمسودة', 'Save Draft')
-                : t('حفظ', 'Save')}
-            </span>
-          </button>
-          <button
-            type="button"
-            disabled={isSubmitting || items.length === 0}
-            onClick={() => handleSubmitInvoice(true)}
-            className="h-8 flex items-center gap-1.5 px-3.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black transition-all disabled:opacity-50 cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>
-              {invoiceStatusMode === 'draft'
-                ? t('حفظ مسودة وطباعة', 'Save Draft & Print')
-                : t('حفظ وطباعة', 'Save & Print')}
-            </span>
-          </button>
         </div>
-      </div>
-    </Modal>
+      </Modal>
+      <PrintDocumentModal
+        isOpen={isPrintModalOpen}
+        onClose={() => setIsPrintModalOpen(false)}
+        data={printData}
+      />
+    </>
   );
 };
 

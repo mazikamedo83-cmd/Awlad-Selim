@@ -4,11 +4,13 @@ import {
   XCircle, RotateCcw, Calendar, Check, Printer
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
+import { useAuth } from '../../../context/AuthContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { Cheque, InstallmentSchedule } from '../../../types';
 import { Modal } from '../../common/Modal';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 
@@ -18,7 +20,11 @@ interface ChequesViewProps {
 
 export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
   const { cheques, installments, cashboxes, settings, addCheque, updateChequeStatus, payInstallment } = useData();
+  const { currentUser, hasPermission } = useAuth();
   const { t } = usePreferences();
+
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
+  const canManageCheques = currentUser?.role === 'admin' || hasPermission('canManageAccounts');
 
   const [activeTab, setActiveTab] = useState<'cheques' | 'installments'>(initialTab || 'cheques');
   const [searchTerm, setSearchTerm] = useState('');
@@ -59,6 +65,11 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
   const [previewInstallment, setPreviewInstallment] = useState<InstallmentSchedule | null>(null);
   const [printData, setPrintData] = useState<PrintData | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+
+  // Saved snapshots for independent post-save Printing
+  const [savedAddChequeSnapshot, setSavedAddChequeSnapshot] = useState<{ meta: SavedDocumentMeta; cheque: Cheque } | null>(null);
+  const [savedCollectChequeSnapshot, setSavedCollectChequeSnapshot] = useState<{ meta: SavedDocumentMeta; cheque: Cheque } | null>(null);
+  const [savedInstallmentSnapshot, setSavedInstallmentSnapshot] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
 
   useEffect(() => {
     if (initialTab) setActiveTab(initialTab);
@@ -134,9 +145,23 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
     setIsPrintModalOpen(true);
   };
 
-  const submitAddCheque = async (shouldPrint: boolean) => {
-    if (isSavingCheque) return;
+  const resetAddChequeForm = () => {
     setChequeError(null);
+    setChequeNum('');
+    setBankName('');
+    setAmount('');
+    setPartyName('');
+    setNotes('');
+    setSavedAddChequeSnapshot(null);
+  };
+
+  const handleSaveAddCheque = async () => {
+    if (isSavingCheque || savedAddChequeSnapshot) return;
+    setChequeError(null);
+    if (!canManageCheques) {
+      setChequeError(t('ليس لديك صلاحية تسجيل الشيكات', 'You do not have permission to record cheques'));
+      return;
+    }
     const numAmt = Number(amount || 0);
     if (!chequeNum.trim() || numAmt <= 0) {
       setChequeError(t('يرجى إدخال رقم الشيك ومبلغ أكبر من صفر.', 'Please enter a cheque number and an amount greater than zero.'));
@@ -176,15 +201,13 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
         type: 'success',
         text: t(`تم تسجيل الشيك رقم (${draftCheque.chequeNumber}) بنجاح.`, `Cheque No. (${draftCheque.chequeNumber}) recorded successfully.`),
       });
-      setIsAddChequeOpen(false);
-      setChequeNum('');
-      setBankName('');
-      setAmount('');
-      setPartyName('');
-      setNotes('');
-      if (shouldPrint) {
-        handlePrintCheque(draftCheque);
-      }
+      setSavedAddChequeSnapshot({
+        meta: {
+          docNumber: draftCheque.chequeNumber,
+          statusLabel: t('برسم التحصيل', 'Pending Collection'),
+        },
+        cheque: draftCheque,
+      });
     } catch (err: any) {
       setChequeError(err?.message ? t(err.message) : t('تعذر حفظ الشيك', 'Failed to save cheque'));
     } finally {
@@ -194,13 +217,17 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
 
   const handleAddChequeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitAddCheque(false);
+    await handleSaveAddCheque();
   };
 
-  const submitCollectCheque = async (shouldPrint: boolean) => {
-    if (isCollectingCheque) return;
+  const handleSaveCollectCheque = async () => {
+    if (isCollectingCheque || savedCollectChequeSnapshot) return;
     setCollectError(null);
     if (!collectingCheque) return;
+    if (!canManageCheques) {
+      setCollectError(t('ليس لديك صلاحية تحصيل الشيكات', 'You do not have permission to collect cheques'));
+      return;
+    }
     if (!collectCashboxId) {
       setCollectError(t('يرجى اختيار الخزينة أو الحساب البنكي.', 'Please select a cashbox or bank account.'));
       return;
@@ -213,10 +240,13 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
         type: 'success',
         text: t(`تم تحصيل الشيك رقم (${collectingCheque.chequeNumber}) بنجاح.`, `Cheque No. (${collectingCheque.chequeNumber}) collected successfully.`),
       });
-      setCollectingCheque(null);
-      if (shouldPrint) {
-        handlePrintCheque(collectedSnapshot);
-      }
+      setSavedCollectChequeSnapshot({
+        meta: {
+          docNumber: collectedSnapshot.chequeNumber,
+          statusLabel: t('تم التحصيل', 'Collected'),
+        },
+        cheque: collectedSnapshot,
+      });
     } catch (err: any) {
       setCollectError(err?.message ? t(err.message) : t('تعذر تحصيل الشيك', 'Failed to collect cheque'));
     } finally {
@@ -226,7 +256,7 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
 
   const handleConfirmCollect = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitCollectCheque(false);
+    await handleSaveCollectCheque();
   };
 
   const handleConfirmRejectCheque = async (reason?: string) => {
@@ -247,10 +277,14 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
     }
   };
 
-  const submitPayInstallment = async (shouldPrint: boolean) => {
-    if (isPayingInstallment) return;
+  const handleSavePayInstallment = async () => {
+    if (isPayingInstallment || savedInstallmentSnapshot) return;
     setInstallmentError(null);
     if (!payingSchedule) return;
+    if (!canManageCheques) {
+      setInstallmentError(t('ليس لديك صلاحية سداد الأقساط', 'You do not have permission to record installment payments'));
+      return;
+    }
     if (payingSchedule.amount <= 0) {
       setInstallmentError(t('يرجى إدخال مبلغ سداد أكبر من صفر.', 'Please enter a payment amount greater than zero.'));
       return;
@@ -266,6 +300,7 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
       const sch = payingSchedule.schedule;
       const paidAmt = payingSchedule.amount;
       const itemObj = sch.items.find((i) => i.id === payingSchedule.itemId);
+      const docNum = `${sch.scheduleNumber}-${itemObj?.installmentNumber || 'PAY'}`;
       setStatusBanner({
         type: 'success',
         text: t(
@@ -273,11 +308,14 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
           `Installment payment of ${formatLocaleNumber(paidAmt)} ${t(settings.currency)} recorded.`
         ),
       });
-      setPayingSchedule(null);
-      if (shouldPrint) {
-        setPrintData({
+      setSavedInstallmentSnapshot({
+        meta: {
+          docNumber: docNum,
+          statusLabel: t('تم السداد', 'Paid'),
+        },
+        printData: {
           title: t(`إيصال سداد قسط عميل (${sch.scheduleNumber})`, `Installment Payment Receipt (${sch.scheduleNumber})`),
-          docNumber: `${sch.scheduleNumber}-${itemObj?.installmentNumber || 'PAY'}`,
+          docNumber: docNum,
           docType: t('سند قبض', 'Receipt Voucher'),
           date: new Date().toISOString().split('T')[0],
           partyName: sch.customerName,
@@ -287,9 +325,8 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
           previousBalance: Number(sch.remainingAmount || 0),
           currentBalance: Math.max(0, Number(sch.remainingAmount || 0) - paidAmt),
           notes: `${t('رقم الجدولة:', 'Schedule #:')} ${sch.scheduleNumber}${itemObj ? ` | ${t('قسط رقم', 'Installment #')} ${itemObj.installmentNumber}` : ''}`,
-        });
-        setIsPrintModalOpen(true);
-      }
+        },
+      });
     } catch (err: any) {
       setInstallmentError(err?.message ? t(err.message) : t('تعذر سداد القسط', 'Failed to pay installment'));
     } finally {
@@ -299,7 +336,7 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
 
   const handlePayInstallmentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitPayInstallment(false);
+    await handleSavePayInstallment();
   };
 
   const filteredCheques = cheques.filter((c) => {
@@ -325,10 +362,10 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
           </p>
         </div>
 
-        {activeTab === 'cheques' && (
+        {activeTab === 'cheques' && canManageCheques && (
           <button
             onClick={() => {
-              setChequeError(null);
+              resetAddChequeForm();
               setIsAddChequeOpen(true);
             }}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-900 hover:bg-blue-950 text-white text-xs font-black cursor-pointer"
@@ -522,6 +559,7 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
                         type="button"
                         onClick={() => {
                           setCollectError(null);
+                          setSavedCollectChequeSnapshot(null);
                           setCollectingCheque(chq);
                         }}
                         className="px-2 py-0.5 bg-blue-900 hover:bg-blue-950 text-white rounded-md font-bold text-[11px] cursor-pointer"
@@ -616,6 +654,7 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
                             onClick={(e) => {
                               e.stopPropagation();
                               setInstallmentError(null);
+                              setSavedInstallmentSnapshot(null);
                               setPayingSchedule({ schedule: sch, itemId: it.id, amount: it.amount - it.paidAmount });
                             }}
                             className={`px-2 py-0.5 rounded text-[10px] font-bold text-white cursor-pointer ${isOverdue ? 'bg-red-600' : 'bg-blue-900'}`}
@@ -655,11 +694,34 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
       {/* Add Cheque Modal */}
       <Modal
         isOpen={isAddChequeOpen}
-        onClose={() => setIsAddChequeOpen(false)}
+        onClose={() => {
+          setIsAddChequeOpen(false);
+          setSavedAddChequeSnapshot(null);
+        }}
         title={t('إضافة شيك بنكي جديد', 'Add New Bank Cheque')}
         maxWidth="md"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSavingCheque}
+            canSave={canManageCheques}
+            saveDisabledReason={t('ليس لديك صلاحية تسجيل الشيكات', 'No permission to record cheques')}
+            canPrint={canPrintDoc}
+            savedDoc={savedAddChequeSnapshot?.meta || null}
+            onSave={handleSaveAddCheque}
+            onPrint={() => {
+              if (!savedAddChequeSnapshot || !canPrintDoc) return;
+              handlePrintCheque(savedAddChequeSnapshot.cheque);
+            }}
+            onNewDocument={resetAddChequeForm}
+            onClose={() => {
+              setIsAddChequeOpen(false);
+              setSavedAddChequeSnapshot(null);
+            }}
+            compact
+          />
+        }
       >
-        <form onSubmit={handleAddChequeSubmit} className="space-y-2 text-xs">
+        <form onSubmit={handleAddChequeSubmit} data-document-hotkey-scope="true" className="space-y-2 text-xs">
           {chequeError && (
             <div className="p-2 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold flex items-center gap-1.5">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -671,30 +733,33 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                disabled={Boolean(savedAddChequeSnapshot)}
                 onClick={() => setChequeType('incoming')}
-                className={`h-8 px-2 border rounded-md font-bold cursor-pointer ${chequeType === 'incoming' ? 'bg-blue-900 text-white' : 'bg-slate-50'}`}
+                className={`h-8 px-2 border rounded-md font-bold cursor-pointer disabled:opacity-60 ${chequeType === 'incoming' ? 'bg-blue-900 text-white' : 'bg-slate-50'}`}
               >
                 {t('شيك وارد (من عميل)', 'Incoming Cheque (Customer)')}
               </button>
               <button
                 type="button"
+                disabled={Boolean(savedAddChequeSnapshot)}
                 onClick={() => setChequeType('outgoing')}
-                className={`h-8 px-2 border rounded-md font-bold cursor-pointer ${chequeType === 'outgoing' ? 'bg-blue-900 text-white' : 'bg-slate-50'}`}
+                className={`h-8 px-2 border rounded-md font-bold cursor-pointer disabled:opacity-60 ${chequeType === 'outgoing' ? 'bg-blue-900 text-white' : 'bg-slate-50'}`}
               >
                 {t('شيك صادر (لمورد)', 'Outgoing Cheque (Supplier)')}
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="block font-bold mb-1">{t('رقم الشيك:', 'Cheque No.:')}</label>
               <input
                 type="text"
                 required
+                disabled={Boolean(savedAddChequeSnapshot)}
                 value={chequeNum}
                 onChange={(e) => setChequeNum(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono font-bold"
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono font-bold disabled:bg-slate-100"
               />
             </div>
 
@@ -703,9 +768,10 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
               <input
                 type="text"
                 required
+                disabled={Boolean(savedAddChequeSnapshot)}
                 value={bankName}
                 onChange={(e) => setBankName(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold"
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold disabled:bg-slate-100"
               />
             </div>
           </div>
@@ -715,22 +781,24 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
             <input
               type="text"
               required
+              disabled={Boolean(savedAddChequeSnapshot)}
               value={partyName}
               onChange={(e) => setPartyName(e.target.value)}
-              className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold"
+              className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold disabled:bg-slate-100"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="block font-bold mb-1">{t('المبلغ', 'Amount')} ({t(settings.currency)}):</label>
               <input
                 type="number"
                 min="1"
                 required
+                disabled={Boolean(savedAddChequeSnapshot)}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono font-black text-center"
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono font-black text-center disabled:bg-slate-100"
               />
             </div>
             <div>
@@ -738,29 +806,12 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
               <input
                 type="date"
                 required
+                disabled={Boolean(savedAddChequeSnapshot)}
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono font-bold"
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono font-bold disabled:bg-slate-100"
               />
             </div>
-          </div>
-
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setIsAddChequeOpen(false)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button type="submit" disabled={isSavingCheque} className="px-3 py-1 bg-blue-900 text-white rounded-md font-bold cursor-pointer disabled:opacity-50">
-              {isSavingCheque ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-            </button>
-            <button
-              type="button"
-              disabled={isSavingCheque}
-              onClick={() => submitAddCheque(true)}
-              className="px-3 py-1 bg-[#011E58] hover:bg-[#002160] text-white rounded-md font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
           </div>
         </form>
       </Modal>
@@ -769,11 +820,33 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
       {collectingCheque && (
         <Modal
           isOpen={!!collectingCheque}
-          onClose={() => setCollectingCheque(null)}
+          onClose={() => {
+            setCollectingCheque(null);
+            setSavedCollectChequeSnapshot(null);
+          }}
           title={t(`تحصيل الشيك رقم ${collectingCheque.chequeNumber}`, `Collect Cheque #${collectingCheque.chequeNumber}`)}
           maxWidth="md"
+          footer={
+            <DocumentActionFooter
+              isSaving={isCollectingCheque}
+              canSave={canManageCheques}
+              saveDisabledReason={t('ليس لديك صلاحية تحصيل الشيكات', 'No permission to collect cheques')}
+              canPrint={canPrintDoc}
+              savedDoc={savedCollectChequeSnapshot?.meta || null}
+              onSave={handleSaveCollectCheque}
+              onPrint={() => {
+                if (!savedCollectChequeSnapshot || !canPrintDoc) return;
+                handlePrintCheque(savedCollectChequeSnapshot.cheque);
+              }}
+              onClose={() => {
+                setCollectingCheque(null);
+                setSavedCollectChequeSnapshot(null);
+              }}
+              compact
+            />
+          }
         >
-          <form onSubmit={handleConfirmCollect} className="space-y-2 text-xs">
+          <form onSubmit={handleConfirmCollect} data-document-hotkey-scope="true" className="space-y-2 text-xs">
             {collectError && (
               <div className="p-2 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold flex items-center gap-1.5">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -789,31 +862,14 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
               <label className="block font-bold mb-1">{t('الخزينة أو الحساب البنكي المودع به:', 'Deposit Cashbox or Bank Account:')}</label>
               <select
                 value={collectCashboxId}
+                disabled={Boolean(savedCollectChequeSnapshot)}
                 onChange={(e) => setCollectCashboxId(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white"
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white disabled:bg-slate-100"
               >
                 {cashboxes.map(cb => (
                   <option key={cb.id} value={cb.id}>{t(cb.name)}</option>
                 ))}
               </select>
-            </div>
-
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setCollectingCheque(null)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button type="submit" disabled={isCollectingCheque} className="px-3 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50">
-                {isCollectingCheque ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-              </button>
-              <button
-                type="button"
-                disabled={isCollectingCheque}
-                onClick={() => submitCollectCheque(true)}
-                className="px-3 py-1 bg-[#011E58] hover:bg-[#002160] text-white rounded-md font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
             </div>
           </form>
         </Modal>
@@ -823,11 +879,34 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
       {payingSchedule && (
         <Modal
           isOpen={!!payingSchedule}
-          onClose={() => setPayingSchedule(null)}
+          onClose={() => {
+            setPayingSchedule(null);
+            setSavedInstallmentSnapshot(null);
+          }}
           title={t('سداد قسط العميل', 'Pay Customer Installment')}
           maxWidth="md"
+          footer={
+            <DocumentActionFooter
+              isSaving={isPayingInstallment}
+              canSave={canManageCheques}
+              saveDisabledReason={t('ليس لديك صلاحية سداد الأقساط', 'No permission to record installment payments')}
+              canPrint={canPrintDoc}
+              savedDoc={savedInstallmentSnapshot?.meta || null}
+              onSave={handleSavePayInstallment}
+              onPrint={() => {
+                if (!savedInstallmentSnapshot || !canPrintDoc) return;
+                setPrintData(savedInstallmentSnapshot.printData);
+                setIsPrintModalOpen(true);
+              }}
+              onClose={() => {
+                setPayingSchedule(null);
+                setSavedInstallmentSnapshot(null);
+              }}
+              compact
+            />
+          }
         >
-          <form onSubmit={handlePayInstallmentSubmit} className="space-y-2 text-xs">
+          <form onSubmit={handlePayInstallmentSubmit} data-document-hotkey-scope="true" className="space-y-2 text-xs">
             {installmentError && (
               <div className="p-2 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold flex items-center gap-1.5">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -840,9 +919,10 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
                 type="number"
                 min="1"
                 required
+                disabled={Boolean(savedInstallmentSnapshot)}
                 value={payingSchedule.amount}
                 onChange={(e) => setPayingSchedule({ ...payingSchedule, amount: Number(e.target.value) })}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono font-black text-center text-emerald-800"
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-mono font-black text-center text-emerald-800 disabled:bg-slate-100"
               />
             </div>
 
@@ -850,31 +930,14 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
               <label className="block font-bold mb-1">{t('الخزينة المودع بها:', 'Deposit Cashbox:')}</label>
               <select
                 value={installmentCashboxId}
+                disabled={Boolean(savedInstallmentSnapshot)}
                 onChange={(e) => setInstallmentCashboxId(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white"
+                className="w-full h-8 border border-slate-300 rounded-md px-2 py-1 font-bold bg-white disabled:bg-slate-100"
               >
                 {cashboxes.map(cb => (
                   <option key={cb.id} value={cb.id}>{t(cb.name)}</option>
                 ))}
               </select>
-            </div>
-
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setPayingSchedule(null)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button type="submit" disabled={isPayingInstallment} className="px-3 py-1 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50">
-                {isPayingInstallment ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-              </button>
-              <button
-                type="button"
-                disabled={isPayingInstallment}
-                onClick={() => submitPayInstallment(true)}
-                className="px-3 py-1 bg-[#011E58] hover:bg-[#002160] text-white rounded-md font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
             </div>
           </form>
         </Modal>
@@ -962,6 +1025,7 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
                       const target = previewCheque;
                       setPreviewCheque(null);
                       setCollectError(null);
+                      setSavedCollectChequeSnapshot(null);
                       setCollectingCheque(target);
                     }}
                     className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
@@ -1046,6 +1110,7 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
                               const sch = previewInstallment;
                               setPreviewInstallment(null);
                               setInstallmentError(null);
+                              setSavedInstallmentSnapshot(null);
                               setPayingSchedule({ schedule: sch, itemId: it.id, amount: it.amount - it.paidAmount });
                             }}
                             className="px-2 py-0.5 rounded bg-[#003589] text-white font-bold text-[10px] cursor-pointer"

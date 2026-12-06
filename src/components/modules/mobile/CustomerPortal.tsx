@@ -152,7 +152,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   onOpenServerModal,
   onLogout,
 }) => {
-  const { currentUser, customerProfile, mobileConfig, logout } = useAuth();
+  const { currentUser, customerProfile, mobileConfig, logout, hasPermission } = useAuth();
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
   const data = useData();
   const { t, dir, isRtl } = usePreferences();
   const BackArrow = isRtl ? ArrowRight : ArrowLeft;
@@ -2420,7 +2421,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                               const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                               handleAddToCart(matchedProd, matchedProd.baseUnit, Math.max(1, req.requestedQty || 1), rect);
                             }}
-                            className="h-7 px-2.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                            className="h-7 px-2.5 rounded bg-[#003589] hover:bg-[#011E58] text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
                           >
                             <ShoppingCart className="w-3 h-3" />
                             <span>{t('اطلبه الآن للسلة', 'Add to Cart Now')}</span>
@@ -2730,8 +2731,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => exportInvoiceDocument(inv)}
-                                className="px-2 py-0.5 rounded-md bg-[#003589] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-bold inline-flex items-center gap-1 cursor-pointer text-[11px]"
+                                disabled={!canPrintDoc}
+                                title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                                onClick={() => canPrintDoc && exportInvoiceDocument(inv)}
+                                className="px-2 py-0.5 rounded-md bg-[#003589] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed text-[11px]"
                               >
                                 {isNative ? <Share2 className="w-3 h-3" /> : <FileDown className="w-3 h-3" />}
                                 <span>{isNative ? t('مشاركة', 'Share') : 'PDF'}</span>
@@ -2754,8 +2757,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={exportStatementPdf}
-                    className="h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-[#132544] dark:hover:bg-[#1A3461] text-slate-900 dark:text-[#F3F7FC] border border-slate-200 dark:border-[#2A436E] font-bold flex items-center gap-1.5 cursor-pointer text-[11px]"
+                    disabled={!canPrintDoc}
+                    title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                    onClick={() => canPrintDoc && exportStatementPdf()}
+                    className="h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-[#132544] dark:hover:bg-[#1A3461] text-slate-900 dark:text-[#F3F7FC] border border-slate-200 dark:border-[#2A436E] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed text-[11px]"
                   >
                     {isNative ? <Share2 className="w-3.5 h-3.5" /> : <FileDown className="w-3.5 h-3.5" />}
                     <span>{t('طباعة / PDF', 'Print / PDF')}</span>
@@ -2875,11 +2880,19 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
       {/* Invoice Details Sheet */}
       {selectedInvoice && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white dark:bg-[#0E1C36] rounded-t-lg sm:rounded-lg p-2.5 shadow-xl border border-slate-200 dark:border-[#21375C] max-h-[82vh] flex flex-col gap-2 text-xs pb-safe">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#1B2F52] pb-1.5">
-              <div>
-                <h4 className="font-black text-xs sm:text-sm text-slate-900 dark:text-[#F3F7FC]">
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-3"
+          onClick={() => setSelectedInvoice(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-white dark:bg-[#0E1C36] rounded-t-xl sm:rounded-lg shadow-xl border border-slate-200 dark:border-[#21375C] max-h-[92dvh] flex flex-col overflow-hidden text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#1B2F52] px-3 py-2 shrink-0 bg-white dark:bg-[#0E1C36]">
+              <div className="min-w-0">
+                <h4 className="font-black text-xs sm:text-sm text-slate-900 dark:text-[#F3F7FC] truncate">
                   {t('تفاصيل الفاتورة', 'Invoice Details')} {selectedInvoice.invoiceNumber}
                 </h4>
                 <p className="text-[11px] text-slate-500 dark:text-[#97AECE] font-mono">{selectedInvoice.date}</p>
@@ -2887,55 +2900,61 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedInvoice(null)}
-                className="h-8 px-2.5 rounded-md bg-slate-100 dark:bg-[#132544] font-bold text-slate-700 dark:text-[#DCE6F5] cursor-pointer"
+                className="h-8 px-2.5 rounded-md bg-slate-100 dark:bg-[#132544] font-bold text-slate-700 dark:text-[#DCE6F5] cursor-pointer shrink-0"
               >
                 {t('إغلاق', 'Close')}
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto border border-slate-200 dark:border-[#21375C] rounded-md">
-              <table className="w-full text-start text-xs border-collapse">
-                <thead className="bg-slate-50 dark:bg-[#172E56] text-[11px] font-black text-slate-600 dark:text-[#DCE6F5] border-b border-slate-200 dark:border-[#2A436E]">
-                  <tr>
-                    <th className="px-2 py-1.5">{t('الصنف', 'Product')}</th>
-                    <th className="px-2 py-1.5 text-center">{t('الكمية', 'Qty')}</th>
-                    {allowPriceView && (
-                      <>
-                        <th className="px-2 py-1.5 text-center">{t('السعر', 'Price')}</th>
-                        <th className="px-2 py-1.5 text-center">{t('الإجمالي', 'Total')}</th>
-                      </>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
-                  {(selectedInvoice.items || []).map((it, idx) => (
-                    <tr key={idx}>
-                      <td className="px-2 py-1 font-bold text-slate-900 dark:text-[#F3F7FC]">{it.productName}</td>
-                      <td className="px-2 py-1 text-center font-mono text-slate-600 dark:text-[#A9BCD9] whitespace-nowrap">
-                        {formatLocaleNumber(it.quantity)} {it.unit}
-                      </td>
+            <div className="flex-1 min-h-0 overflow-y-auto p-2.5">
+              <div className="border border-slate-200 dark:border-[#21375C] rounded-md overflow-x-auto">
+                <table className="w-full text-start text-xs border-collapse">
+                  <thead className="bg-slate-50 dark:bg-[#172E56] text-[11px] font-black text-slate-600 dark:text-[#DCE6F5] border-b border-slate-200 dark:border-[#2A436E]">
+                    <tr>
+                      <th className="px-2 py-1.5">{t('الصنف', 'Product')}</th>
+                      <th className="px-2 py-1.5 text-center">{t('الكمية', 'Qty')}</th>
                       {allowPriceView && (
                         <>
-                          <td className="px-2 py-1 text-center font-mono text-slate-600 dark:text-[#A9BCD9] awlad-tabular whitespace-nowrap">
-                            {formatLocaleNumber(it.unitPrice)}
-                          </td>
-                          <td className="px-2 py-1 text-center font-mono font-black text-[#011E58] dark:text-[#85B8FF] awlad-tabular whitespace-nowrap">
-                            {formatLocaleNumber(it.total)} {data.settings.currency}
-                          </td>
+                          <th className="px-2 py-1.5 text-center">{t('السعر', 'Price')}</th>
+                          <th className="px-2 py-1.5 text-center">{t('الإجمالي', 'Total')}</th>
                         </>
                       )}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
+                    {(selectedInvoice.items || []).map((it, idx) => (
+                      <tr key={idx}>
+                        <td className="px-2 py-1 font-bold text-slate-900 dark:text-[#F3F7FC]">{it.productName}</td>
+                        <td className="px-2 py-1 text-center font-mono text-slate-600 dark:text-[#A9BCD9] whitespace-nowrap">
+                          {formatLocaleNumber(it.quantity)} {it.unit}
+                        </td>
+                        {allowPriceView && (
+                          <>
+                            <td className="px-2 py-1 text-center font-mono text-slate-600 dark:text-[#A9BCD9] awlad-tabular whitespace-nowrap">
+                              {formatLocaleNumber(it.unitPrice)}
+                            </td>
+                            <td className="px-2 py-1 text-center font-mono font-black text-[#011E58] dark:text-[#85B8FF] awlad-tabular whitespace-nowrap">
+                              {formatLocaleNumber(it.total)} {data.settings.currency}
+                            </td>
+                          </>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => exportInvoiceDocument(selectedInvoice)}
-              className="h-9 rounded-lg bg-[#003589] hover:bg-[#011E58] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-black flex items-center justify-center gap-2 cursor-pointer"
-            >
-              {isNative ? <Share2 className="w-4 h-4" /> : <FileDown className="w-4 h-4" />}
-              <span>{isNative ? t('مشاركة / حفظ الفاتورة', 'Share / Save Invoice') : t('طباعة / PDF', 'Print / PDF')}</span>
-            </button>
+            <div className="shrink-0 border-t border-slate-200 dark:border-[#21375C] bg-slate-50/90 dark:bg-[#0E1C36] px-3 py-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                disabled={!canPrintDoc}
+                title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+                onClick={() => canPrintDoc && exportInvoiceDocument(selectedInvoice)}
+                className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#011E58] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-black flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                {isNative ? <Share2 className="w-4 h-4" /> : <FileDown className="w-4 h-4" />}
+                <span>{isNative ? t('مشاركة / حفظ الفاتورة', 'Share / Save Invoice') : t('طباعة / PDF', 'Print / PDF')}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -3004,18 +3023,18 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             aria-modal="true"
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSubmitAvailabilityRequest}
-            className="w-full sm:max-w-md bg-white dark:bg-[#0E1C36] rounded-t-xl sm:rounded-lg border border-slate-200 dark:border-[#21375C] p-3 space-y-2.5 shadow-2xl pb-safe text-xs"
+            className="w-full sm:max-w-md bg-white dark:bg-[#0E1C36] rounded-t-xl sm:rounded-lg border border-slate-200 dark:border-[#21375C] max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl text-xs"
           >
-            <div className="flex items-start justify-between gap-2 border-b border-slate-100 dark:border-[#1B2F52] pb-2">
-              <div className="flex items-center gap-2">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 dark:border-[#1B2F52] px-3 py-2.5 shrink-0 bg-white dark:bg-[#0E1C36]">
+              <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
                   <PackageSearch className="w-4 h-4" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC]">
                     {t('اطلب نوفرهالك', 'Request Product Availability')}
                   </h3>
-                  <p className="text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9]">
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] truncate">
                     {availModalProduct.name}
                   </p>
                 </div>
@@ -3024,52 +3043,54 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 type="button"
                 disabled={availModalSubmitting}
                 onClick={() => setAvailModalProduct(null)}
-                className="p-1 rounded-md bg-slate-100 dark:bg-[#132544] text-slate-600 dark:text-[#DCE6F5] cursor-pointer"
+                className="p-1 rounded-md bg-slate-100 dark:bg-[#132544] text-slate-600 dark:text-[#DCE6F5] cursor-pointer shrink-0"
                 aria-label={t('إغلاق', 'Close')}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <p className="text-[11px] text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
-              {t(
-                'هذا الصنف غير متوفر بالمخزون حالياً. سيتم إرسال طلب توفير للإدارة ومتابعتك فور توفره دون إضافة أي مبلغ لحسابك.',
-                'This item is currently unavailable in warehouse stock. Your restock request will be sent to management with no balance impact.'
-              )}
-            </p>
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+              <p className="text-[11px] text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
+                {t(
+                  'هذا الصنف غير متوفر بالمخزون حالياً. سيتم إرسال طلب توفير للإدارة ومتابعتك فور توفره دون إضافة أي مبلغ لحسابك.',
+                  'This item is currently unavailable in warehouse stock. Your restock request will be sent to management with no balance impact.'
+                )}
+              </p>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-1">
-                {t('الكمية المطلوبة (اختياري):', 'Desired Quantity (Optional):')}
-              </label>
-              <input
-                type="number"
-                min={1}
-                step="any"
-                value={availModalQty}
-                onChange={(e) => setAvailModalQty(Math.max(1, Number(e.target.value) || 1))}
-                className="w-full h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5 font-mono"
-              />
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-1">
+                  {t('الكمية المطلوبة (اختياري):', 'Desired Quantity (Optional):')}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  step="any"
+                  value={availModalQty}
+                  onChange={(e) => setAvailModalQty(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-1">
+                  {t('ملاحظات إضافية (اختياري):', 'Additional Notes (Optional):')}
+                </label>
+                <input
+                  type="text"
+                  value={availModalNotes}
+                  onChange={(e) => setAvailModalNotes(e.target.value)}
+                  placeholder={t('مثال: مطلوب خلال هذا الأسبوع...', 'e.g. Needed this week...')}
+                  className="w-full h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5"
+                />
+              </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-1">
-                {t('ملاحظات إضافية (اختياري):', 'Additional Notes (Optional):')}
-              </label>
-              <input
-                type="text"
-                value={availModalNotes}
-                onChange={(e) => setAvailModalNotes(e.target.value)}
-                placeholder={t('مثال: مطلوب خلال هذا الأسبوع...', 'e.g. Needed this week...')}
-                className="w-full h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 pt-1">
+            <div className="shrink-0 border-t border-slate-200 dark:border-[#21375C] bg-slate-50/90 dark:bg-[#0E1C36] px-3 py-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-2">
               <button
                 type="submit"
                 disabled={availModalSubmitting}
-                className="flex-1 h-9 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black disabled:opacity-50 cursor-pointer"
+                className="flex-1 h-9 rounded-lg bg-[#003589] hover:bg-[#011E58] text-white font-black disabled:opacity-50 cursor-pointer"
               >
                 {availModalSubmitting
                   ? t('جاري إرسال الطلب...', 'Sending...')
