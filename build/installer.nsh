@@ -2,7 +2,30 @@
 ; Preserves all existing PostgreSQL data, %ProgramData%\AWLAD SELIM, and %APPDATA%\AWLAD SELIM on upgrade & uninstall.
 
 !macro customHeader
-  RequestExecutionLevel admin
+  !ifndef BUILD_UNINSTALLER
+    RequestExecutionLevel admin
+  !endif
+!macroend
+
+!macro preInit
+  ; Early x64 registry & machine-wide directory alignment before electron-builder initializes MultiUser & pages
+  !ifndef BUILD_UNINSTALLER
+    ${If} ${RunningX64}
+      SetRegView 64
+    ${EndIf}
+    SetShellVarContext all
+
+    ; Ensure %ProgramData%\AWLAD SELIM and logs directory exist without altering existing PostgreSQL or user data
+    CreateDirectory "$APPDATA\AWLAD SELIM"
+    CreateDirectory "$APPDATA\AWLAD SELIM\logs"
+
+    ; Preserve existing per-machine installation location during upgrades if registered in HKLM
+    ClearErrors
+    ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" "InstallLocation"
+    ${If} $0 != ""
+      DetailPrint "AWLAD SELIM upgrade detected at $0 — preserving PostgreSQL, ProgramData, and AppData user records."
+    ${EndIf}
+  !endif
 !macroend
 
 !macro customInit
