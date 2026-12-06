@@ -1,23 +1,28 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowDownCircle,
   ArrowLeftRight,
   ArrowUpCircle,
   Calendar,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
   Eye,
   EyeOff,
   FilePlus2,
+  Inbox,
   PackageX,
   Printer,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   ShoppingCart,
   Truck,
   UserPlus,
+  XCircle,
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -31,7 +36,18 @@ import { NavItemKey } from '../../layout/Sidebar';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { Modal } from '../../common/Modal';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
-import { CashOperationType, Cashbox, UserPermissions } from '../../../types';
+import {
+  CashOperationType,
+  Cashbox,
+  ReceiveFromRepsConfirmResponse,
+  ReceiveFromRepsPreviewResponse,
+  UserPermissions,
+} from '../../../types';
+import {
+  isMobileAppPlatform,
+  isNativeCapacitor,
+  isWindowsDesktopApp,
+} from '../../../services/native';
 import { formatLocaleDate, formatLocaleNumber } from '../../../i18n/translator';
 import {
   buildRecentMovements,
@@ -45,9 +61,14 @@ interface DashboardViewProps {
   onNavigate: (page: NavItemKey) => void;
   onViewInvoice?: (invoiceId: string) => void;
   onOpenCashOp?: (mode: CashOperationType) => void;
+  isMobileShell?: boolean;
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpenCashOp }) => {
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  onNavigate,
+  onOpenCashOp,
+  isMobileShell = false,
+}) => {
   const {
     invoices,
     invoiceReturns = [],
@@ -60,6 +81,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
     expenseIncomes,
     settings,
     pendingSendReceiveCount = 0,
+    windowsIncomingFromRepsCount = 0,
+    previewReceiveFromReps,
+    confirmReceiveFromReps,
+    isSyncing,
   } = useData();
   const { currentUser, hasPermission } = useAuth();
   const shortcuts = useOptionalShortcuts();
@@ -276,6 +301,119 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const [selectedMovement, setSelectedMovement] = useState<UnifiedRecentMovementRow | null>(null);
   const [printModalData, setPrintModalData] = useState<PrintData | null>(null);
 
+  // Windows Desktop Home-only "استلام من المندوبين" modal state (100% manual trigger, zero auto-receive)
+  const [isReceiveRepsModalOpen, setIsReceiveRepsModalOpen] = useState(false);
+  const [isLoadingReceiveRepsPreview, setIsLoadingReceiveRepsPreview] = useState(false);
+  const [receiveRepsPreview, setReceiveRepsPreview] = useState<ReceiveFromRepsPreviewResponse | null>(null);
+  const [receiveRepsPreviewError, setReceiveRepsPreviewError] = useState<string | null>(null);
+  const [confirmPurchaseOnReceive, setConfirmPurchaseOnReceive] = useState(false);
+  const [isConfirmingReceiveReps, setIsConfirmingReceiveReps] = useState(false);
+  const [receiveRepsResult, setReceiveRepsResult] = useState<ReceiveFromRepsConfirmResponse | null>(null);
+  const [receiveRepsActionError, setReceiveRepsActionError] = useState<string | null>(null);
+  const receiveRepsConfirmLockRef = useRef(false);
+
+  const canConfirmPurchasesOnReceive = checkPerm(['canManagePurchases', 'canApprove']);
+
+  const isWindowsReceiveAllowed = useMemo(() => {
+    if (isMobileShell) return false;
+    if (isNativeCapacitor() || isMobileAppPlatform()) return false;
+    const isDesktopPlatform =
+      isWindowsDesktopApp() ||
+      (typeof window !== 'undefined' &&
+        window.innerWidth >= 768 &&
+        !/android|iphone|ipad|ipod/i.test(typeof navigator !== 'undefined' ? navigator.userAgent || '' : ''));
+    if (!isDesktopPlatform) return false;
+    if (!currentUser || currentUser.role === 'representative' || currentUser.role === 'customer') {
+      return false;
+    }
+    return Boolean(
+      currentUser.role === 'admin' ||
+        currentUser.role === 'manager' ||
+        hasPermission('canReceive') ||
+        hasPermission('canApprove') ||
+        hasPermission('canManageSales') ||
+        hasPermission('canManagePurchases') ||
+        hasPermission('canManageTransfers')
+    );
+  }, [isMobileShell, currentUser, hasPermission]);
+
+  const loadReceiveFromRepsPreview = async () => {
+    setIsLoadingReceiveRepsPreview(true);
+    setReceiveRepsPreviewError(null);
+    try {
+      const res = await previewReceiveFromReps();
+      if (res.ok && res.preview) {
+        setReceiveRepsPreview(res.preview);
+      } else {
+        setReceiveRepsPreviewError(
+          res.error || t('تعذر تحميل قائمة العمليات الواردة من المندوبين', 'Failed to load incoming operations from reps')
+        );
+      }
+    } finally {
+      setIsLoadingReceiveRepsPreview(false);
+    }
+  };
+
+  const handleOpenReceiveFromRepsModal = () => {
+    setReceiveRepsResult(null);
+    setReceiveRepsActionError(null);
+    setConfirmPurchaseOnReceive(false);
+    setIsReceiveRepsModalOpen(true);
+    void loadReceiveFromRepsPreview();
+  };
+
+  const handleConfirmReceiveFromReps = async (retryOnlyFailed = false) => {
+    if (receiveRepsConfirmLockRef.current || isConfirmingReceiveReps || isSyncing) return;
+    receiveRepsConfirmLockRef.current = true;
+    setIsConfirmingReceiveReps(true);
+    setReceiveRepsActionError(null);
+
+    try {
+      const idempotencyKey = `RFR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8)}`;
+      let payload: Parameters<typeof confirmReceiveFromReps>[0] = {
+        idempotencyKey,
+        confirmPurchaseOnReceive,
+      };
+
+      if (retryOnlyFailed && receiveRepsResult?.failedItems?.length) {
+        const failedBatches = receiveRepsResult.failedItems
+          .filter((f) => f.type === 'dispatch_batch')
+          .map((f) => f.id);
+        const failedPurchases = receiveRepsResult.failedItems
+          .filter((f) => f.type === 'purchase_invoice')
+          .map((f) => f.id);
+        const failedCash = receiveRepsResult.failedItems
+          .filter((f) => f.type === 'cash_transfer')
+          .map((f) => f.id);
+        payload = {
+          idempotencyKey,
+          confirmBatchIds: failedBatches,
+          confirmPurchaseInvoiceIds: failedPurchases,
+          confirmCashTransferIds: failedCash,
+          confirmPurchaseOnReceive,
+          allowRetryFailed: true,
+          retryFailedOnly: true,
+        };
+      }
+
+      const res = await confirmReceiveFromReps(payload);
+      if (res.response) {
+        setReceiveRepsResult(res.response);
+        if (!res.response.allSucceeded && res.error) {
+          setReceiveRepsActionError(res.error);
+        }
+        await loadReceiveFromRepsPreview();
+      } else {
+        setReceiveRepsActionError(
+          res.error || t('تعذر إتمام الاستلام من المندوبين', 'Failed to complete receipt from representatives')
+        );
+      }
+    } finally {
+      receiveRepsConfirmLockRef.current = false;
+      setIsConfirmingReceiveReps(false);
+    }
+  };
+
   useEffect(() => {
     if (allowedMovementFilters.length > 0 && !allowedMovementFilters.includes(recentMovementFilter)) {
       setRecentMovementFilter(allowedMovementFilters[0]);
@@ -428,8 +566,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           onClick: () =>
             shortcuts ? shortcuts.triggerAction('action:new_sale_invoice') : onNavigate('new-sale'),
         },
+        {
+          id: 'receive_from_reps',
+          label: t('استلام من المندوبين', 'Receive from Reps'),
+          icon: Inbox,
+          badgeCount: windowsIncomingFromRepsCount,
+          allowed: isWindowsReceiveAllowed,
+          colorClass:
+            'bg-[#0A4D68] hover:bg-[#0C5E7F] border-[#166E91] text-white dark:bg-[#0D4A6B] dark:hover:bg-[#12618C] dark:border-[#2C7DA8]',
+          onClick: handleOpenReceiveFromRepsModal,
+        },
       ].filter((sc) => sc.allowed),
-    [currentUser?.role, hasPermission, language, onNavigate, onOpenCashOp, shortcuts]
+    [
+      currentUser?.role,
+      hasPermission,
+      language,
+      onNavigate,
+      onOpenCashOp,
+      shortcuts,
+      windowsIncomingFromRepsCount,
+      isWindowsReceiveAllowed,
+    ]
   );
 
   const kindLabelMap: Record<UnifiedRecentMovementKind, string> = {
@@ -564,14 +721,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         >
           {quickShortcuts.map((sc) => {
             const Icon = sc.icon;
+            const hasBadge = 'badgeCount' in sc && typeof sc.badgeCount === 'number';
             return (
               <button
                 key={sc.id}
                 type="button"
                 data-testid={`dashboard-shortcut-${sc.id}`}
                 onClick={sc.onClick}
-                className={`min-h-[54px] px-2 py-1.5 rounded-md border flex flex-col items-center justify-center gap-1 text-center transition-colors shadow-2xs cursor-pointer ${sc.colorClass}`}
+                className={`relative min-h-[54px] px-2 py-1.5 rounded-md border flex flex-col items-center justify-center gap-1 text-center transition-colors shadow-2xs cursor-pointer ${sc.colorClass}`}
               >
+                {hasBadge && (
+                  <span
+                    data-testid={`dashboard-shortcut-badge-${sc.id}`}
+                    className={`absolute top-1 ${dir === 'ltr' ? 'right-1' : 'left-1'} min-w-[18px] h-4 px-1 rounded text-[10px] font-mono font-black leading-none inline-flex items-center justify-center border ${
+                      (sc.badgeCount || 0) > 0
+                        ? 'bg-amber-400 text-slate-950 border-amber-200'
+                        : 'bg-white/20 text-white border-white/30'
+                    }`}
+                  >
+                    {formatLocaleNumber(sc.badgeCount || 0)}
+                  </span>
+                )}
                 <Icon className="w-4 h-4 shrink-0" />
                 <span className="text-[11.5px] font-bold leading-tight whitespace-nowrap truncate max-w-full">
                   {sc.label}
@@ -1121,11 +1291,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           exportFilename={t('أحدث-الفواتير', 'recent-invoices')}
           pdfTitle={t('آخر الفواتير والحركات المسجلة', 'Latest Recorded Invoices & Movements')}
           searchPlaceholder={t(
-            'ابحث برقم المستند أو اسم العميل أو المورد أو الصنف...',
-            'Search by doc #, customer, supplier or item...'
+            'ابحث برقم المستند أو اسم العميل أو المورد أو المندوب أو الصنف...',
+            'Search by doc #, customer, supplier, rep or item...'
           )}
           searchFilter={(row, q) =>
-            `${row.docNumber} ${row.originalDocNumber || ''} ${row.partyName} ${row.warehouseName} ${row.notes || ''} ${row.date}`
+            `${row.docNumber} ${row.originalDocNumber || ''} ${row.partyName} ${row.sourceInvoice?.representativeName || ''} ${row.warehouseName} ${row.notes || ''} ${row.date}`
               .toLowerCase()
               .includes(q)
           }
@@ -1191,9 +1361,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
               sortValue: (row) => row.partyName,
               exportValue: (row) => row.partyName,
               render: (row) => (
-                <span className="font-semibold text-slate-800 dark:text-[#F3F7FC]">
-                  {t(row.partyName)}
-                </span>
+                <div>
+                  <span className="font-semibold text-slate-800 dark:text-[#F3F7FC]">
+                    {t(row.partyName)}
+                  </span>
+                  {row.sourceInvoice?.representativeName && (
+                    <span className="block text-[10px] font-bold text-[#003589] dark:text-[#85B8FF]">
+                      {t('المندوب:', 'Rep:')} {row.sourceInvoice.representativeName}
+                    </span>
+                  )}
+                </div>
               ),
             },
             {
@@ -1361,6 +1538,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
               <div>
                 <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('الطرف / الصنف', 'Party / Item')}</span>
                 <span className="font-bold text-slate-800 dark:text-[#DCE6F5]">{t(selectedMovement.partyName)}</span>
+                {selectedMovement.sourceInvoice?.representativeName && (
+                  <span className="block text-[10px] font-bold text-[#003589] dark:text-[#85B8FF]">
+                    {t('المندوب:', 'Rep:')} {selectedMovement.sourceInvoice.representativeName}
+                  </span>
+                )}
               </div>
               <div>
                 <span className="block text-[10px] text-slate-500 dark:text-[#97AECE]">{t('المستودع', 'Warehouse')}</span>
@@ -1529,6 +1711,383 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         onClose={() => setPrintModalData(null)}
         data={printModalData}
       />
+
+      {/* Windows Desktop Home Manual Receive From Reps Modal */}
+      <Modal
+        isOpen={isReceiveRepsModalOpen}
+        onClose={() => {
+          if (!isConfirmingReceiveReps) setIsReceiveRepsModalOpen(false);
+        }}
+        title={t('استلام من المندوبين — المراجعة والتأكيد اليدوي', 'Receive from Reps — Manual Review & Confirmation')}
+        subtitle={t(
+          'يعرض فقط العمليات التي قام المندوب بإرسالها فعلياً بانتظار استلام الفرع (مع استبعاد المسودات والمرفوضات وطلبات الإرجاع)',
+          'Shows only operations already sent by reps awaiting branch receipt (excludes drafts, rejected items, and return requests)'
+        )}
+        maxWidth="3xl"
+      >
+        <div className="space-y-3 text-xs" dir={dir} data-testid="receive-from-reps-modal">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#EEF3FA] dark:bg-[#132544] px-3 py-2 rounded-lg border border-[#DCE6F5] dark:border-[#2A436E]">
+            <div className="font-bold text-[#011E58] dark:text-[#EEF4FC]">
+              {t('العناصر الواردة القابلة للاستلام الآن:', 'Actionable incoming items ready to receive:')}{' '}
+              <span className="font-mono font-black">
+                {formatLocaleNumber(receiveRepsPreview?.actionableCount ?? windowsIncomingFromRepsCount)}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={isLoadingReceiveRepsPreview || isConfirmingReceiveReps}
+              onClick={() => void loadReceiveFromRepsPreview()}
+              className="h-7 px-2.5 rounded-md border border-[#B8CAE8] dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-[#011E58] dark:text-[#85B8FF] font-bold inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-[#1A3461] disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingReceiveRepsPreview ? 'animate-spin' : ''}`} />
+              <span>{t('فحص الوارد الآن', 'Check Incoming')}</span>
+            </button>
+          </div>
+
+          {receiveRepsPreviewError && (
+            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 font-bold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{receiveRepsPreviewError}</span>
+            </div>
+          )}
+
+          {receiveRepsActionError && (
+            <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 font-bold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
+              <span>{receiveRepsActionError}</span>
+            </div>
+          )}
+
+          {/* Result summary after execution */}
+          {receiveRepsResult && (
+            <div
+              data-testid="receive-from-reps-result"
+              className={`p-3 rounded-lg border space-y-2.5 ${
+                receiveRepsResult.nothingAvailable
+                  ? 'bg-slate-50 border-slate-200 text-slate-800'
+                  : receiveRepsResult.allSucceeded
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                  : 'bg-amber-50 border-amber-300 text-amber-950'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-black text-sm">
+                  {receiveRepsResult.allSucceeded ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                  )}
+                  <span>{receiveRepsResult.statusMessageAr}</span>
+                </div>
+                {receiveRepsResult.receivedAt && (
+                  <span className="font-mono text-[10px] opacity-80">
+                    {formatLocaleDate(receiveRepsResult.receivedAt)}
+                  </span>
+                )}
+              </div>
+
+              {!receiveRepsResult.nothingAvailable && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="bg-white/85 px-2.5 py-1.5 rounded border border-emerald-200">
+                    <span className="block text-[10px] text-slate-600">{t('فواتير البيع', 'Sales Invoices')}</span>
+                    <strong className="font-mono text-sm text-[#011E58]">
+                      {formatLocaleNumber(receiveRepsResult.summary.salesCount)}
+                    </strong>
+                  </div>
+                  <div className="bg-white/85 px-2.5 py-1.5 rounded border border-emerald-200">
+                    <span className="block text-[10px] text-slate-600">{t('فواتير الشراء', 'Purchase Invoices')}</span>
+                    <strong className="font-mono text-sm text-[#011E58]">
+                      {formatLocaleNumber(receiveRepsResult.summary.purchasesCount)}
+                    </strong>
+                  </div>
+                  <div className="bg-white/85 px-2.5 py-1.5 rounded border border-emerald-200">
+                    <span className="block text-[10px] text-slate-600">{t('إجمالي الفواتير', 'Total Invoices')}</span>
+                    <strong className="font-mono text-sm text-emerald-800">
+                      {formatLocaleNumber(receiveRepsResult.summary.totalInvoicesCount)}
+                    </strong>
+                  </div>
+                  <div className="bg-white/85 px-2.5 py-1.5 rounded border border-emerald-200">
+                    <span className="block text-[10px] text-slate-600">{t('تحصيلات / تحويلات', 'Collections / Transfers')}</span>
+                    <strong className="font-mono text-sm text-slate-800">
+                      {formatLocaleNumber(
+                        receiveRepsResult.summary.collectionsCount + receiveRepsResult.summary.cashTransfersCount
+                      )}
+                    </strong>
+                  </div>
+                </div>
+              )}
+
+              {receiveRepsResult.succeededItems.length > 0 && (
+                <div className="text-[11px] space-y-1">
+                  <div className="font-bold text-emerald-900">
+                    {t('العمليات التي تم استلامها:', 'Successfully received operations:')} (
+                    {formatLocaleNumber(receiveRepsResult.succeededItems.length)})
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {receiveRepsResult.succeededItems.map((it) => (
+                      <span
+                        key={`${it.type}-${it.id}`}
+                        className="px-1.5 py-0.5 rounded bg-white border border-emerald-200 font-mono text-[10px] font-bold"
+                      >
+                        {it.label || it.id}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {receiveRepsResult.failedItems.length > 0 && (
+                <div className="p-2 rounded bg-red-50 border border-red-200 text-red-900 space-y-1.5">
+                  <div className="font-black text-[11px]">
+                    {t('عمليات تعذر استلامها:', 'Operations that failed to receive:')} (
+                    {formatLocaleNumber(receiveRepsResult.failedItems.length)})
+                  </div>
+                  <ul className="space-y-1 text-[11px]">
+                    {receiveRepsResult.failedItems.map((f) => (
+                      <li key={`${f.type}-${f.id}`} className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold">{f.label || f.id}</span>
+                        <span>{f.error}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    disabled={isConfirmingReceiveReps || isSyncing}
+                    onClick={() => void handleConfirmReceiveFromReps(true)}
+                    data-testid="retry-failed-receive-from-reps-btn"
+                    className="h-8 px-3 rounded-md bg-red-700 hover:bg-red-800 text-white font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <RotateCw className={`w-3.5 h-3.5 ${isConfirmingReceiveReps ? 'animate-spin' : ''}`} />
+                    <span>{t('إعادة محاولة العمليات الفاشلة فقط', 'Retry Failed Operations Only')}</span>
+                  </button>
+                </div>
+              )}
+
+              {receiveRepsResult.summary.totalInvoicesCount > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {receiveRepsResult.summary.salesCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsReceiveRepsModalOpen(false);
+                        onNavigate('sales-invoices');
+                      }}
+                      className="h-7 px-2.5 rounded bg-[#003589] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>{t('عرض فواتير المبيعات المستلمة', 'View Received Sales Invoices')}</span>
+                    </button>
+                  )}
+                  {receiveRepsResult.summary.purchasesCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsReceiveRepsModalOpen(false);
+                        onNavigate('purchase-invoices');
+                      }}
+                      className="h-7 px-2.5 rounded bg-[#146C53] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>{t('عرض فواتير المشتريات المستلمة', 'View Received Purchase Invoices')}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Pending Preview List */}
+          {isLoadingReceiveRepsPreview && !receiveRepsPreview ? (
+            <div className="py-8 text-center text-slate-500 font-bold">
+              {t('جاري فحص العمليات المرسلة من المندوبين...', 'Checking sent operations from representatives...')}
+            </div>
+          ) : receiveRepsPreview && !receiveRepsPreview.hasPendingItems ? (
+            <div
+              data-testid="receive-from-reps-empty"
+              className="py-6 px-4 rounded-lg border border-dashed border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#132544] text-center space-y-1"
+            >
+              <Inbox className="w-6 h-6 mx-auto text-slate-400" />
+              <div className="font-black text-slate-700 dark:text-[#F3F7FC]">
+                {receiveRepsPreview.noPendingMessage || t('لا توجد عمليات جديدة للاستلام', 'No new operations to receive')}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
+                {t(
+                  'تظهر هنا فقط العمليات التي ضغط المندوب على «إرسال» فيها، بينما تبقى المسودات والمرفوضات خارج الاستلام المجمع.',
+                  'Only operations explicitly sent by reps appear here; unsent drafts and rejected items remain excluded.'
+                )}
+              </p>
+            </div>
+          ) : receiveRepsPreview ? (
+            <div className="space-y-3">
+              {/* Summary Breakdown */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C]">
+                  <span className="block text-[10px] text-slate-500">{t('دفعات المناديب', 'Rep Batches')}</span>
+                  <strong className="font-mono text-sm text-[#011E58] dark:text-[#F3F7FC]">
+                    {formatLocaleNumber(receiveRepsPreview.summary.dispatchBatchesCount)}
+                  </strong>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C]">
+                  <span className="block text-[10px] text-slate-500">{t('فواتير البيع', 'Sales Invoices')}</span>
+                  <strong className="font-mono text-sm text-[#003589] dark:text-[#85B8FF]">
+                    {formatLocaleNumber(receiveRepsPreview.summary.salesCount)}
+                  </strong>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C]">
+                  <span className="block text-[10px] text-slate-500">{t('فواتير الشراء', 'Purchase Invoices')}</span>
+                  <strong className="font-mono text-sm text-[#146C53] dark:text-emerald-400">
+                    {formatLocaleNumber(receiveRepsPreview.summary.purchasesCount)}
+                  </strong>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C]">
+                  <span className="block text-[10px] text-slate-500">{t('تحصيلات / تحويلات', 'Collections / Cash')}</span>
+                  <strong className="font-mono text-sm text-slate-800 dark:text-[#F3F7FC]">
+                    {formatLocaleNumber(
+                      receiveRepsPreview.summary.collectionsCount + receiveRepsPreview.summary.cashTransfersCount
+                    )}
+                  </strong>
+                </div>
+              </div>
+
+              {/* Batches */}
+              {receiveRepsPreview.items.dispatchBatches.length > 0 && (
+                <div className="border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden">
+                  <div className="bg-[#011E58] text-white px-3 py-1.5 font-bold flex items-center justify-between">
+                    <span>{t('دفعات العمليات المرسلة من المناديب', 'Sent Representative Sync Batches')}</span>
+                    <span className="font-mono">{formatLocaleNumber(receiveRepsPreview.items.dispatchBatches.length)}</span>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-[#1B2F52] max-h-44 overflow-y-auto">
+                    {receiveRepsPreview.items.dispatchBatches.map((b) => (
+                      <div key={b.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono font-black text-[#011E58] dark:text-[#F3F7FC]">
+                            {b.batchNumber} · {b.representativeName || b.senderName}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-[#97AECE]">
+                            {t('بيع:', 'Sales:')} {formatLocaleNumber(b.salesCount)}
+                            {' · '}
+                            {t('شراء:', 'Purchases:')} {formatLocaleNumber(b.purchasesCount || 0)}
+                            {' · '}
+                            {t('تحصيل:', 'Collections:')} {formatLocaleNumber(b.collectionsCount)}
+                            {b.returnsCount > 0 ? ` · ${t('مرتجع:', 'Returns:')} ${formatLocaleNumber(b.returnsCount)}` : ''}
+                          </div>
+                        </div>
+                        <div className="text-end font-mono">
+                          <div className="font-black text-slate-900 dark:text-[#F3F7FC]">
+                            {formatLocaleNumber(b.totalAmount)} {currencyLabel}
+                          </div>
+                          <div className="text-[10px] text-slate-500">{b.receiptStatus}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Rep-Sent Purchase Invoices */}
+              {receiveRepsPreview.items.purchaseInvoices.length > 0 && (
+                <div className="border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden">
+                  <div className="bg-[#146C53] text-white px-3 py-1.5 font-bold flex items-center justify-between">
+                    <span>{t('فواتير الشراء المرسلة من المناديب', 'Purchase Invoices Sent by Reps')}</span>
+                    <span className="font-mono">{formatLocaleNumber(receiveRepsPreview.items.purchaseInvoices.length)}</span>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-[#1B2F52] max-h-40 overflow-y-auto">
+                    {receiveRepsPreview.items.purchaseInvoices.map((inv) => (
+                      <div key={inv.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono font-black text-[#011E58] dark:text-[#F3F7FC]">
+                            {inv.invoiceNumber} · {inv.representativeName || t('مندوب', 'Rep')}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-[#97AECE]">
+                            {inv.supplierName} · {inv.date} · {formatLocaleNumber(inv.itemsCount)} {t('صنف', 'items')}
+                          </div>
+                        </div>
+                        <div className="font-mono font-black text-slate-900 dark:text-[#F3F7FC]">
+                          {formatLocaleNumber(inv.grandTotal)} {currencyLabel}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Rep-to-Owner Cash Transfers */}
+              {receiveRepsPreview.items.cashTransfers.length > 0 && (
+                <div className="border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden">
+                  <div className="bg-[#2D4570] text-white px-3 py-1.5 font-bold flex items-center justify-between">
+                    <span>{t('التحويلات النقدية المرسلة من المناديب', 'Cash Remittances Sent by Reps')}</span>
+                    <span className="font-mono">{formatLocaleNumber(receiveRepsPreview.items.cashTransfers.length)}</span>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-[#1B2F52] max-h-36 overflow-y-auto">
+                    {receiveRepsPreview.items.cashTransfers.map((tr) => (
+                      <div key={tr.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono font-black text-[#011E58] dark:text-[#F3F7FC]">
+                            {tr.transferNumber} · {tr.senderName}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-[#97AECE]">
+                            {tr.date}{tr.notes ? ` · ${tr.notes}` : ''}
+                          </div>
+                        </div>
+                        <div className="font-mono font-black text-emerald-700 dark:text-emerald-400">
+                          {formatLocaleNumber(tr.amount)} {currencyLabel}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {canConfirmPurchasesOnReceive && receiveRepsPreview.items.purchaseInvoices.length > 0 && (
+                <label className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmPurchaseOnReceive}
+                    onChange={(e) => setConfirmPurchaseOnReceive(e.target.checked)}
+                    className="rounded border-slate-300 text-[#003589]"
+                  />
+                  <span className="font-bold text-slate-800 dark:text-[#F3F7FC]">
+                    {t(
+                      'اعتماد وترحيل فواتير الشراء الواردة للمخزون وحساب الموردين فور الاستلام (بدون اختيارها تبقى كمستلمة قيد المراجعة)',
+                      'Confirm and post incoming purchase invoices to stock & supplier accounts immediately upon receipt'
+                    )}
+                  </span>
+                </label>
+              )}
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
+            <button
+              type="button"
+              disabled={isConfirmingReceiveReps}
+              onClick={() => setIsReceiveRepsModalOpen(false)}
+              className="h-9 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] text-slate-700 dark:text-[#F3F7FC] font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            >
+              {t('إغلاق', 'Close')}
+            </button>
+            <button
+              type="button"
+              disabled={
+                isConfirmingReceiveReps ||
+                isSyncing ||
+                isLoadingReceiveRepsPreview ||
+                !receiveRepsPreview?.hasPendingItems
+              }
+              onClick={() => void handleConfirmReceiveFromReps(false)}
+              data-testid="confirm-receive-from-reps-btn"
+              className="h-9 px-4 rounded-md bg-[#0A4D68] hover:bg-[#0C5E7F] text-white font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>
+                {isConfirmingReceiveReps
+                  ? t('جاري الاستلام...', 'Receiving...')
+                  : t('تأكيد واستلام الكل', 'Confirm & Receive All')}
+              </span>
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

@@ -1614,8 +1614,34 @@ export async function confirmManualReceiveApi(payload?: {
   confirmCustodyIds?: string[];
   confirmCashTransferIds?: string[];
   confirmBatchIds?: string[];
+  confirmPurchaseInvoiceIds?: string[];
+  confirmPurchaseOnReceive?: boolean;
+  allowRetryFailed?: boolean;
+  retryFailedOnly?: boolean;
 }): Promise<import('../types').ReceiveConfirmResponse> {
   return apiRequest('/api/sync/receive-confirm', {
+    method: 'POST',
+    body: payload || {},
+    idempotencyKey: payload?.idempotencyKey,
+  });
+}
+
+export async function fetchReceiveFromRepsPreviewApi(): Promise<
+  import('../types').ReceiveFromRepsPreviewResponse
+> {
+  return apiRequest('/api/sync/receive-from-reps/preview');
+}
+
+export async function confirmReceiveFromRepsApi(payload?: {
+  idempotencyKey?: string;
+  confirmBatchIds?: string[];
+  confirmPurchaseInvoiceIds?: string[];
+  confirmCashTransferIds?: string[];
+  confirmPurchaseOnReceive?: boolean;
+  allowRetryFailed?: boolean;
+  retryFailedOnly?: boolean;
+}): Promise<import('../types').ReceiveFromRepsConfirmResponse> {
+  return apiRequest('/api/sync/receive-from-reps/confirm', {
     method: 'POST',
     body: payload || {},
     idempotencyKey: payload?.idempotencyKey,

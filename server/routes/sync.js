@@ -58,6 +58,7 @@ import {
   createInvoiceReturn,
   createPurchaseReturnRequest,
   createSalesReturnRequest,
+  receivePurchaseInvoice,
   listInvoices,
 } from '../db/stores/invoicesStore.js';
 import {
@@ -98,6 +99,7 @@ import {
   markDispatchBatchReceiving,
   confirmDispatchBatchReceipt,
   failDispatchBatchReceipt,
+  canUserConfirmDispatchBatch,
   resolveChainedLocalIdsInOp,
   registerCreatedLocalIdMapping,
 } from '../db/stores/syncDispatchStore.js';
@@ -1519,19 +1521,111 @@ router.post(
   })
 );
 
-async function computeReceivePreviewData(auth) {
+function canUserReceiveFromReps(user) {
+  if (!user || user.role === 'customer' || user.role === 'representative') return false;
+  if (user.role === 'admin' || user.role === 'manager') return true;
+  const p = user.permissions || {};
+  return Boolean(
+    p.canReceive ||
+      p.canApprove ||
+      p.canManageReps ||
+      p.canManageTransfers ||
+      p.canManagePurchases ||
+      p.canManageAccounts
+  );
+}
+
+function canUserReceivePurchaseInvoices(user) {
+  if (!user || user.role === 'customer' || user.role === 'representative') return false;
+  if (user.role === 'admin' || user.role === 'manager') return true;
+  const p = user.permissions || {};
+  return Boolean(p.canReceive || p.canApprove || p.canManagePurchases);
+}
+
+function isBatchEligibleForManualReceive(batch, user, allowRetryFailed = false) {
+  if (!batch) return false;
+  if (!canUserConfirmDispatchBatch(batch, user)) return false;
+  if (
+    batch.receiptStatus === 'في انتظار الاستلام' ||
+    batch.receiptStatus === 'جاري الاستلام' ||
+    batch.receiptStatus === 'قيد الاستلام'
+  ) {
+    return true;
+  }
+  if (allowRetryFailed && batch.receiptStatus === 'تعذر الاستلام') {
+    return true;
+  }
+  return false;
+}
+
+function summarizeInvoicesAcrossBatchesAndPurchases(confirmedBatches, confirmedPurchases) {
+  let salesCount = 0;
+  let collectionsCount = 0;
+  let returnsCount = 0;
+  const batchPurchaseEntityIds = new Set();
+  const batchPurchaseDocNumbers = new Set();
+  let batchPurchasesCountFallback = 0;
+
+  for (const b of confirmedBatches || []) {
+    salesCount += Number(b.salesCount || 0);
+    collectionsCount += Number(b.collectionsCount || 0);
+    returnsCount += Number(b.returnsCount || 0);
+    const docs = Array.isArray(b.docSummary) ? b.docSummary : [];
+    const purchaseDocs = docs.filter((d) =>
+      d?.operationType === 'create_purchase_invoice' ||
+      d?.operationType === 'send_purchase_invoice' ||
+      d?.operationType === 'edit_purchase_invoice'
+    );
+    if (purchaseDocs.length > 0) {
+      for (const d of purchaseDocs) {
+        if (d.entityId) batchPurchaseEntityIds.add(String(d.entityId));
+        if (d.docNumber) batchPurchaseDocNumbers.add(String(d.docNumber));
+      }
+      batchPurchasesCountFallback += purchaseDocs.length;
+    } else {
+      batchPurchasesCountFallback += Number(b.purchasesCount || 0);
+    }
+  }
+
+  let standalonePurchasesCount = 0;
+  for (const inv of confirmedPurchases || []) {
+    const idMatch = inv.id && batchPurchaseEntityIds.has(String(inv.id));
+    const numMatch = inv.invoiceNumber && batchPurchaseDocNumbers.has(String(inv.invoiceNumber));
+    if (!idMatch && !numMatch) {
+      standalonePurchasesCount += 1;
+    }
+  }
+
+  const purchasesCount = batchPurchasesCountFallback + standalonePurchasesCount;
+  const totalInvoicesCount = salesCount + purchasesCount;
+  return {
+    salesCount,
+    purchasesCount,
+    totalInvoicesCount,
+    collectionsCount,
+    returnsCount,
+  };
+}
+
+async function computeReceivePreviewData(auth, options = {}) {
   const user = auth.user;
   const isRep = user.role === 'representative';
   const repProfile = isRep ? (auth.representativeProfile || (await getRepresentativeByUserId(user.id))) : null;
   const syncState = await getUserSyncState(user.id);
   const lastReceiveAt = syncState.lastReceiveAt || null;
+  const allowRetryFailedBatches = Boolean(options?.allowRetryFailedBatches);
 
-  let staffData = null;
-  staffData = await getStaffBootstrapData(user);
+  const staffData = await getStaffBootstrapData(user);
+  const repUserIds = new Set(
+    (staffData.representatives || [])
+      .map((r) => (r?.userId ? String(r.userId) : ''))
+      .filter(Boolean)
+  );
 
   const incomingCustodyDispatches = [];
   const incomingCashTransfers = [];
   const incomingBatches = [];
+  const incomingPurchaseInvoices = [];
   const updatedDocuments = [];
 
   if (isRep && repProfile) {
@@ -1583,20 +1677,51 @@ async function computeReceivePreviewData(auth) {
         });
       }
     }
+
+    if (canUserReceivePurchaseInvoices(user)) {
+      for (const inv of staffData.invoices || []) {
+        if (inv.type !== 'purchase') continue;
+        if (inv.status !== 'draft' || inv.dispatchStatus !== 'sent') continue;
+        if (inv.sentByUserId && inv.sentByUserId === user.id) continue;
+        if (!inv.sentByUserId && inv.createdByUserId === user.id) continue;
+        const isFromRep = Boolean(
+          inv.isRepPurchase ||
+            inv.representativeId ||
+            (inv.sentByUserId && repUserIds.has(String(inv.sentByUserId))) ||
+            (inv.createdByUserId && repUserIds.has(String(inv.createdByUserId)))
+        );
+        if (!isFromRep) continue;
+        incomingPurchaseInvoices.push({
+          id: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          date: inv.date,
+          supplierName: inv.supplierName || '',
+          representativeName: inv.representativeName || inv.sentBy || inv.createdBy || '',
+          warehouseName: inv.warehouseName || '',
+          grandTotal: Number(inv.grandTotal || 0),
+          paidAmount: Number(inv.paidAmount || 0),
+          itemsCount: Array.isArray(inv.items) ? inv.items.length : 0,
+          sentAt: inv.sentAt || inv.createdAt,
+          dispatchStatus: inv.dispatchStatus,
+        });
+      }
+    }
   }
 
   const allBatches = await listDispatchBatches(user, {});
+  const eligibleBatchMap = new Map();
   for (const b of allBatches || []) {
-    if (
-      (b.receiptStatus === 'في انتظار الاستلام' || b.receiptStatus === 'قيد الاستلام') &&
-      (b.recipientUserId === user.id || (!isRep && user.role === 'admin' && b.senderUserId !== user.id))
-    ) {
+    if (isBatchEligibleForManualReceive(b, user, allowRetryFailedBatches)) {
+      eligibleBatchMap.set(b.id, b);
+      const isFromRep = Boolean(b.representativeId || (b.senderUserId && repUserIds.has(String(b.senderUserId))));
       incomingBatches.push({
         id: b.id,
         batchNumber: b.batchNumber,
         senderName: b.senderName,
-        representativeName: b.representativeName || '',
+        representativeName: b.representativeName || (isFromRep ? b.senderName : ''),
+        isFromRepresentative: isFromRep,
         salesCount: Number(b.salesCount || 0),
+        purchasesCount: Number(b.purchasesCount || 0),
         collectionsCount: Number(b.collectionsCount || 0),
         returnsCount: Number(b.returnsCount || 0),
         totalAmount: Number(b.totalSalesAmount || 0) + Number(b.totalCashAmount || 0),
@@ -1705,7 +1830,11 @@ async function computeReceivePreviewData(auth) {
     }
   }
 
-  const actionableCount = incomingCustodyDispatches.length + incomingCashTransfers.length + incomingBatches.length;
+  const actionableCount =
+    incomingCustodyDispatches.length +
+    incomingCashTransfers.length +
+    incomingBatches.length +
+    incomingPurchaseInvoices.length;
   const informationalUpdatesCount =
     updatedDocuments.length + updatedCatalogCount + updatedCustomersCount + updatedInvoicesCount;
   const totalItemsCount = actionableCount + informationalUpdatesCount;
@@ -1720,6 +1849,7 @@ async function computeReceivePreviewData(auth) {
       custodyDispatchesCount: incomingCustodyDispatches.length,
       cashTransfersCount: incomingCashTransfers.length,
       dispatchBatchesCount: incomingBatches.length,
+      purchaseInvoicesCount: incomingPurchaseInvoices.length,
       updatedDocumentsCount: updatedDocuments.length,
       updatedCatalogCount,
       updatedCustomersCount,
@@ -1729,10 +1859,51 @@ async function computeReceivePreviewData(auth) {
       custodyDispatches: incomingCustodyDispatches,
       cashTransfers: incomingCashTransfers,
       dispatchBatches: incomingBatches,
+      purchaseInvoices: incomingPurchaseInvoices,
       updatedDocuments,
       updatedCatalogItems,
       updatedCustomerItems,
     },
+    _eligibleBatchMap: eligibleBatchMap,
+  };
+}
+
+function buildPublicReceivePreview(preview) {
+  const { _eligibleBatchMap: _ignored, ...rest } = preview || {};
+  return rest;
+}
+
+function buildReceiveFromRepsPreview(preview) {
+  const repBatches = (preview.items?.dispatchBatches || []).filter((b) => b.isFromRepresentative !== false);
+  const purchaseInvoices = preview.items?.purchaseInvoices || [];
+  const cashTransfers = (preview.items?.cashTransfers || []).filter((t) => t.direction === 'rep_to_owner');
+  const fullBatches = repBatches
+    .map((b) => preview._eligibleBatchMap?.get(b.id))
+    .filter(Boolean);
+  const breakdown = summarizeInvoicesAcrossBatchesAndPurchases(fullBatches, purchaseInvoices);
+  const actionableCount = repBatches.length + purchaseInvoices.length + cashTransfers.length;
+
+  return {
+    ok: true,
+    hasPendingItems: actionableCount > 0,
+    actionableCount,
+    noPendingMessage: actionableCount === 0 ? 'لا توجد عمليات جديدة للاستلام' : '',
+    summary: {
+      dispatchBatchesCount: repBatches.length,
+      purchaseInvoicesCount: purchaseInvoices.length,
+      cashTransfersCount: cashTransfers.length,
+      salesCount: breakdown.salesCount,
+      purchasesCount: breakdown.purchasesCount,
+      totalInvoicesCount: breakdown.totalInvoicesCount,
+      collectionsCount: breakdown.collectionsCount,
+      returnsCount: breakdown.returnsCount,
+    },
+    items: {
+      dispatchBatches: repBatches,
+      purchaseInvoices,
+      cashTransfers,
+    },
+    syncState: preview.syncState,
   };
 }
 
@@ -1746,11 +1917,281 @@ router.get(
     const preview = await computeReceivePreviewData(req.auth);
     res.json({
       ok: true,
-      ...preview,
+      ...buildPublicReceivePreview(preview),
       serverTime: nowIso(),
     });
   })
 );
+
+router.get(
+  '/receive-from-reps/preview',
+  asyncHandler(async (req, res) => {
+    const user = req.auth.user;
+    if (!canUserReceiveFromReps(user)) {
+      throw new AppError(403, 'استلام عمليات المندوبين مخصص لمسؤولي الفرع المخولين على Windows فقط', 'FORBIDDEN_BRANCH_RECEIVE_ONLY');
+    }
+    const preview = await computeReceivePreviewData(req.auth);
+    res.json({
+      ...buildReceiveFromRepsPreview(preview),
+      serverTime: nowIso(),
+    });
+  })
+);
+
+async function executeUnifiedManualReceive(req, options = {}) {
+  const user = req.auth.user;
+  const branchRepsOnly = Boolean(options.branchRepsOnly);
+  const baseIdemKey = String(req.body?.idempotencyKey || req.headers['x-idempotency-key'] || generateServerId('RCV')).trim();
+  const confirmPurchaseOnReceive = Boolean(req.body?.confirmPurchaseOnReceive);
+  const allowRetryFailedBatches = Boolean(req.body?.allowRetryFailed || req.body?.retryFailedOnly);
+  const previewBefore = await computeReceivePreviewData(req.auth, { allowRetryFailedBatches });
+
+  const repBatchesOnly = (previewBefore.items.dispatchBatches || []).filter((b) =>
+    branchRepsOnly ? b.isFromRepresentative !== false : true
+  );
+  const repCashOnly = (previewBefore.items.cashTransfers || []).filter((t) =>
+    branchRepsOnly ? t.direction === 'rep_to_owner' : true
+  );
+  const repPurchases = branchRepsOnly || user.role !== 'representative'
+    ? (previewBefore.items.purchaseInvoices || [])
+    : [];
+
+  const requestedCustodyIds = branchRepsOnly
+    ? []
+    : Array.isArray(req.body?.confirmCustodyIds)
+    ? req.body.confirmCustodyIds.map(String)
+    : previewBefore.items.custodyDispatches.map((c) => c.id);
+  const requestedCashTransferIds = Array.isArray(req.body?.confirmCashTransferIds)
+    ? req.body.confirmCashTransferIds.map(String)
+    : repCashOnly.map((c) => c.id);
+  const requestedBatchIds = Array.isArray(req.body?.confirmBatchIds)
+    ? req.body.confirmBatchIds.map(String)
+    : repBatchesOnly.map((b) => b.id);
+  const requestedPurchaseIds = Array.isArray(req.body?.confirmPurchaseInvoiceIds)
+    ? req.body.confirmPurchaseInvoiceIds.map(String)
+    : repPurchases.map((p) => p.id);
+
+  const receivedAt = nowIso();
+  let confirmedCustodyCount = 0;
+  let confirmedCashTransfersCount = 0;
+  let confirmedBatchesCount = 0;
+  let confirmedPurchasesCount = 0;
+  const succeededBatches = [];
+  const succeededPurchases = [];
+  const succeededItems = [];
+  const failedItems = [];
+  const errors = [];
+
+  for (const custodyId of requestedCustodyIds) {
+    const meta = previewBefore.items.custodyDispatches.find((c) => c.id === custodyId);
+    if (!meta) continue;
+    try {
+      await updateRepItemTransferStatus(
+        custodyId,
+        { status: 'received', notes: 'تم تأكيد استلام العهدة عبر شاشة الإرسال والاستلام' },
+        user,
+        `${baseIdemKey}:custody:${custodyId}`
+      );
+      confirmedCustodyCount++;
+      succeededItems.push({ type: 'custody', id: custodyId, label: meta.requestNumber || custodyId });
+    } catch (err) {
+      if (err?.code === 'ALREADY_RECEIVED' || err?.status === 409) {
+        succeededItems.push({ type: 'custody', id: custodyId, label: meta.requestNumber || custodyId, deduplicated: true });
+      } else {
+        const msg = err?.message || 'فشل تأكيد استلام العهدة';
+        errors.push({ type: 'custody', id: custodyId, error: msg });
+        failedItems.push({ type: 'custody', id: custodyId, label: meta.requestNumber || custodyId, error: msg });
+      }
+    }
+  }
+
+  for (const transferId of requestedCashTransferIds) {
+    const meta = repCashOnly.find((c) => c.id === transferId);
+    if (!meta) continue;
+    try {
+      await confirmRepTransfer(
+        transferId,
+        { note: branchRepsOnly ? 'تم الاستلام ضمن استلام عمليات المندوبين' : 'تم تأكيد استلام التحويل النقدي عبر شاشة الإرسال والاستلام' },
+        user,
+        `${baseIdemKey}:cash:${transferId}`
+      );
+      confirmedCashTransfersCount++;
+      succeededItems.push({ type: 'cash_transfer', id: transferId, label: meta.transferNumber || transferId });
+    } catch (err) {
+      if (err?.code === 'ALREADY_RECEIVED') {
+        succeededItems.push({ type: 'cash_transfer', id: transferId, label: meta.transferNumber || transferId, deduplicated: true });
+      } else {
+        const msg = err?.message || 'فشل تأكيد استلام التحويل';
+        errors.push({ type: 'cash_transfer', id: transferId, error: msg });
+        failedItems.push({ type: 'cash_transfer', id: transferId, label: meta.transferNumber || transferId, error: msg });
+      }
+    }
+  }
+
+  for (const batchId of requestedBatchIds) {
+    const meta = repBatchesOnly.find((b) => b.id === batchId);
+    if (!meta) continue;
+    try {
+      const resBatch = await confirmDispatchBatchReceipt(
+        batchId,
+        {
+          notes: branchRepsOnly ? 'تم الاستلام من شاشة الفرع (استلام من المندوبين)' : 'تم تأكيد الاستلام عبر شاشة الإرسال والاستلام',
+          idempotencyKey: `${baseIdemKey}:batch:${batchId}`,
+        },
+        req.auth
+      );
+      confirmedBatchesCount++;
+      if (resBatch?.batch) succeededBatches.push(resBatch.batch);
+      succeededItems.push({
+        type: 'dispatch_batch',
+        id: batchId,
+        label: meta.batchNumber || batchId,
+        deduplicated: Boolean(resBatch?.deduplicated),
+      });
+    } catch (err) {
+      const msg = err?.message || 'فشل تأكيد استلام الدفعة';
+      errors.push({ type: 'dispatch_batch', id: batchId, error: msg });
+      failedItems.push({ type: 'dispatch_batch', id: batchId, label: meta.batchNumber || batchId, error: msg });
+    }
+  }
+
+  for (const invoiceId of requestedPurchaseIds) {
+    const meta = repPurchases.find((p) => p.id === invoiceId);
+    if (!meta) continue;
+    try {
+      const invRes = await receivePurchaseInvoice(
+        invoiceId,
+        {
+          notes: branchRepsOnly ? 'تم الاستلام عبر زر استلام من المندوبين' : 'تم الاستلام عبر شاشة الإرسال والاستلام',
+          confirmNow: confirmPurchaseOnReceive,
+        },
+        user,
+        `${baseIdemKey}:purchase:${invoiceId}`
+      );
+      confirmedPurchasesCount++;
+      succeededPurchases.push(invRes || meta);
+      succeededItems.push({ type: 'purchase_invoice', id: invoiceId, label: meta.invoiceNumber || invoiceId });
+    } catch (err) {
+      if (err?.code === 'ALREADY_RECEIVED' || err?.code === 'ALREADY_CONFIRMED') {
+        succeededPurchases.push(meta);
+        succeededItems.push({ type: 'purchase_invoice', id: invoiceId, label: meta.invoiceNumber || invoiceId, deduplicated: true });
+      } else {
+        const msg = err?.message || 'فشل استلام فاتورة الشراء';
+        errors.push({ type: 'purchase_invoice', id: invoiceId, error: msg });
+        failedItems.push({ type: 'purchase_invoice', id: invoiceId, label: meta.invoiceNumber || invoiceId, error: msg });
+      }
+    }
+  }
+
+  const invoiceBreakdown = summarizeInvoicesAcrossBatchesAndPurchases(succeededBatches, succeededPurchases);
+  const informationalDocsCount = branchRepsOnly ? 0 : previewBefore.items.updatedDocuments.length;
+  const totalConfirmed =
+    confirmedCustodyCount +
+    confirmedCashTransfersCount +
+    confirmedBatchesCount +
+    confirmedPurchasesCount +
+    informationalDocsCount;
+
+  const nothingAvailable =
+    branchRepsOnly &&
+    requestedCashTransferIds.length === 0 &&
+    requestedBatchIds.length === 0 &&
+    requestedPurchaseIds.length === 0;
+
+  const allSucceeded = errors.length === 0;
+  const summary = {
+    custodyDispatchesCount: confirmedCustodyCount,
+    cashTransfersCount: confirmedCashTransfersCount,
+    dispatchBatchesCount: confirmedBatchesCount,
+    purchaseInvoicesCount: confirmedPurchasesCount,
+    salesCount: invoiceBreakdown.salesCount,
+    purchasesCount: invoiceBreakdown.purchasesCount,
+    totalInvoicesCount: invoiceBreakdown.totalInvoicesCount,
+    collectionsCount: invoiceBreakdown.collectionsCount,
+    returnsCount: invoiceBreakdown.returnsCount,
+    updatedDocumentsCount: informationalDocsCount,
+    updatedCatalogCount: Number(previewBefore.summary.updatedCatalogCount || 0),
+    updatedCustomersCount: Number(previewBefore.summary.updatedCustomersCount || 0),
+    updatedInvoicesCount: Number(previewBefore.summary.updatedInvoicesCount || 0),
+  };
+
+  let syncState = await getUserSyncState(user.id);
+  if (allSucceeded && !nothingAvailable && totalConfirmed > 0) {
+    syncState = await updateUserSyncState(user.id, {
+      lastReceiveAt: receivedAt,
+      lastReceiveStatus: 'success',
+      lastReceiveCount: totalConfirmed,
+      lastReceiveSummary: summary,
+    });
+    await recordAuditLog({
+      userId: user.id,
+      userName: user.fullName || user.username,
+      action: branchRepsOnly
+        ? `استلام من المندوبين (${totalConfirmed} عملية · ${invoiceBreakdown.salesCount} مبيعات · ${invoiceBreakdown.purchasesCount} مشتريات)`
+        : `استلام يدوي مؤكد (${totalConfirmed} عنصر) عبر شاشة الإرسال والاستلام`,
+      module: 'الإرسال والاستلام',
+      notes: JSON.stringify({ ...summary, idempotencyKey: baseIdemKey }),
+    });
+  } else if (allSucceeded && !branchRepsOnly) {
+    syncState = await updateUserSyncState(user.id, {
+      lastReceiveAt: receivedAt,
+      lastReceiveStatus: 'success',
+      lastReceiveCount: totalConfirmed,
+      lastReceiveSummary: summary,
+    });
+  }
+
+  const freshBootstrap = await getStaffBootstrapData(user);
+  const rawRepProfile =
+    user.role === 'representative'
+      ? (req.auth.representativeProfile || (await getRepresentativeByUserId(user.id)))
+      : null;
+  const safeRepProfile = rawRepProfile
+    ? {
+        id: rawRepProfile.id,
+        userId: rawRepProfile.userId || undefined,
+        name: rawRepProfile.name,
+        phone: rawRepProfile.phone || '',
+        vehicleNumber: rawRepProfile.vehicleNumber || '',
+        warehouseId: rawRepProfile.warehouseId || undefined,
+        currentBalance: Number(rawRepProfile.currentBalance || 0),
+        status: rawRepProfile.status || 'active',
+      }
+    : null;
+
+  let statusMessageAr = '';
+  if (nothingAvailable) {
+    statusMessageAr = 'لا توجد عمليات جديدة للاستلام';
+  } else if (allSucceeded) {
+    statusMessageAr = 'تم الاستلام بنجاح';
+  } else if (succeededItems.length > 0) {
+    statusMessageAr = 'تم استلام بعض العمليات وتعذر استلام عمليات أخرى — يمكنك إعادة محاولة العمليات الفاشلة فقط';
+  } else {
+    statusMessageAr = 'تعذر إتمام الاستلام — يرجى مراجعة الأخطاء وإعادة المحاولة';
+  }
+
+  return {
+    ok: allSucceeded,
+    allSucceeded,
+    nothingAvailable,
+    statusMessageAr,
+    receivedAt: allSucceeded ? receivedAt : null,
+    receivedCount: totalConfirmed,
+    summary,
+    succeededItems,
+    failedItems,
+    errors,
+    syncState,
+    bootstrap: {
+      scope: user.role === 'representative' ? 'representative' : 'staff',
+      serverTime: nowIso(),
+      user: sanitizeUser(user),
+      representativeProfile: safeRepProfile,
+      syncState,
+      ...freshBootstrap,
+    },
+  };
+}
 
 router.post(
   '/receive-confirm',
@@ -1759,147 +2200,20 @@ router.post(
     if (user.role === 'customer') {
       throw new AppError(403, 'شاشة الإرسال والاستلام مخصصة للمناديب والإدارة والموظفين فقط', 'FORBIDDEN_STAFF_ONLY');
     }
+    const result = await executeUnifiedManualReceive(req, { branchRepsOnly: false });
+    res.json(result);
+  })
+);
 
-    const baseIdemKey = String(req.body?.idempotencyKey || req.headers['x-idempotency-key'] || generateServerId('RCV')).trim();
-    const previewBefore = await computeReceivePreviewData(req.auth);
-
-    const requestedCustodyIds = Array.isArray(req.body?.confirmCustodyIds)
-      ? req.body.confirmCustodyIds.map(String)
-      : previewBefore.items.custodyDispatches.map((c) => c.id);
-    const requestedCashTransferIds = Array.isArray(req.body?.confirmCashTransferIds)
-      ? req.body.confirmCashTransferIds.map(String)
-      : previewBefore.items.cashTransfers.map((c) => c.id);
-    const requestedBatchIds = Array.isArray(req.body?.confirmBatchIds)
-      ? req.body.confirmBatchIds.map(String)
-      : previewBefore.items.dispatchBatches.map((b) => b.id);
-
-    const receivedAt = nowIso();
-    let confirmedCustodyCount = 0;
-    let confirmedCashTransfersCount = 0;
-    let confirmedBatchesCount = 0;
-    const errors = [];
-
-    for (const custodyId of requestedCustodyIds) {
-      if (!previewBefore.items.custodyDispatches.some((c) => c.id === custodyId)) continue;
-      try {
-        await updateRepItemTransferStatus(
-          custodyId,
-          { status: 'received', notes: 'تم تأكيد استلام العهدة عبر شاشة الإرسال والاستلام' },
-          user,
-          `${baseIdemKey}:custody:${custodyId}`
-        );
-        confirmedCustodyCount++;
-      } catch (err) {
-        if (err?.code === 'ALREADY_RECEIVED' || err?.status === 409) {
-          // Already received earlier, safe idempotent skip
-        } else {
-          errors.push({ type: 'custody', id: custodyId, error: err?.message || 'فشل تأكيد استلام العهدة' });
-        }
-      }
+router.post(
+  '/receive-from-reps/confirm',
+  asyncHandler(async (req, res) => {
+    const user = req.auth.user;
+    if (!canUserReceiveFromReps(user)) {
+      throw new AppError(403, 'استلام عمليات المندوبين مخصص لمسؤولي الفرع المخولين على Windows فقط', 'FORBIDDEN_BRANCH_RECEIVE_ONLY');
     }
-
-    for (const transferId of requestedCashTransferIds) {
-      if (!previewBefore.items.cashTransfers.some((c) => c.id === transferId)) continue;
-      try {
-        await confirmRepTransfer(
-          transferId,
-          { note: 'تم تأكيد استلام التحويل النقدي عبر شاشة الإرسال والاستلام' },
-          user,
-          `${baseIdemKey}:cash:${transferId}`
-        );
-        confirmedCashTransfersCount++;
-      } catch (err) {
-        if (err?.code === 'ALREADY_RECEIVED') {
-          // Safe idempotent skip
-        } else {
-          errors.push({ type: 'cash_transfer', id: transferId, error: err?.message || 'فشل تأكيد استلام التحويل' });
-        }
-      }
-    }
-
-    for (const batchId of requestedBatchIds) {
-      if (!previewBefore.items.dispatchBatches.some((b) => b.id === batchId)) continue;
-      try {
-        await confirmDispatchBatchReceipt(
-          batchId,
-          { notes: 'تم تأكيد الاستلام عبر شاشة الإرسال والاستلام', idempotencyKey: `${baseIdemKey}:batch:${batchId}` },
-          req.auth
-        );
-        confirmedBatchesCount++;
-      } catch (err) {
-        errors.push({ type: 'dispatch_batch', id: batchId, error: err?.message || 'فشل تأكيد استلام الدفعة' });
-      }
-    }
-
-    const totalConfirmed =
-      confirmedCustodyCount +
-      confirmedCashTransfersCount +
-      confirmedBatchesCount +
-      previewBefore.items.updatedDocuments.length;
-
-    const allSucceeded = errors.length === 0;
-    const summary = {
-      custodyDispatchesCount: confirmedCustodyCount,
-      cashTransfersCount: confirmedCashTransfersCount,
-      dispatchBatchesCount: confirmedBatchesCount,
-      updatedDocumentsCount: previewBefore.items.updatedDocuments.length,
-      updatedCatalogCount: Number(previewBefore.summary.updatedCatalogCount || 0),
-      updatedCustomersCount: Number(previewBefore.summary.updatedCustomersCount || 0),
-      updatedInvoicesCount: Number(previewBefore.summary.updatedInvoicesCount || 0),
-    };
-
-    let syncState = await getUserSyncState(user.id);
-    if (allSucceeded) {
-      syncState = await updateUserSyncState(user.id, {
-        lastReceiveAt: receivedAt,
-        lastReceiveStatus: 'success',
-        lastReceiveCount: totalConfirmed,
-        lastReceiveSummary: summary,
-      });
-      await recordAuditLog({
-        userId: user.id,
-        userName: user.fullName || user.username,
-        action: `استلام يدوي مؤكد (${totalConfirmed} عنصر) عبر شاشة الإرسال والاستلام`,
-        module: 'الإرسال والاستلام',
-        notes: JSON.stringify(summary),
-      });
-    }
-
-    const freshBootstrap = await getStaffBootstrapData(user);
-    const rawRepProfile =
-      user.role === 'representative'
-        ? (req.auth.representativeProfile || (await getRepresentativeByUserId(user.id)))
-        : null;
-    const safeRepProfile = rawRepProfile
-      ? {
-          id: rawRepProfile.id,
-          userId: rawRepProfile.userId || undefined,
-          name: rawRepProfile.name,
-          phone: rawRepProfile.phone || '',
-          vehicleNumber: rawRepProfile.vehicleNumber || '',
-          warehouseId: rawRepProfile.warehouseId || undefined,
-          currentBalance: Number(rawRepProfile.currentBalance || 0),
-          status: rawRepProfile.status || 'active',
-        }
-      : null;
-
-    res.json({
-      ok: allSucceeded,
-      allSucceeded,
-      receivedAt: allSucceeded ? receivedAt : null,
-      receivedCount: totalConfirmed,
-      summary,
-      errors,
-      syncState,
-      bootstrap: {
-        scope: user.role === 'representative' ? 'representative' : 'staff',
-        serverTime: nowIso(),
-        user: sanitizeUser(user),
-        representativeProfile: safeRepProfile,
-        syncState,
-        ...freshBootstrap,
-      },
-    });
+    const result = await executeUnifiedManualReceive(req, { branchRepsOnly: true });
+    res.json(result);
   })
 );
 
