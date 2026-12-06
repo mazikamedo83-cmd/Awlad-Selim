@@ -120,6 +120,7 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
     createStockTransferRequest,
     submitStockTransferRequest,
     createRepItemTransfer,
+    updateRepItemTransferStatus,
     createRepCustodyReturnRequest,
   } = useData();
   const { currentUser, hasPermission } = useAuth();
@@ -358,7 +359,7 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
     }
     setError(null);
 
-    // If warehouse draft is already saved and user clicks Save & Submit for Approval, promote the existing draft cleanly
+    // If a draft (warehouse or rep order) was already saved and user clicks Save & Send, promote the existing draft cleanly without duplicating
     if (savedDocSnapshot?.kind === 'warehouse_order' && savedDocSnapshot.meta.isDraft && savedDocSnapshot.warehouseTransfer && submitNow) {
       setIsSubmitting(true);
       try {
@@ -384,6 +385,37 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
         });
       } catch (err: any) {
         setError(err?.message ? t(err.message) : t('تعذر إرسال المسودة للاعتماد', 'Could not submit draft for approval'));
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    if (savedDocSnapshot?.kind === 'rep_order' && savedDocSnapshot.meta.isDraft && savedDocSnapshot.repOrder && submitNow) {
+      setIsSubmitting(true);
+      try {
+        const dispRes = await updateRepItemTransferStatus(savedDocSnapshot.repOrder.id, 'executed');
+        if (!dispRes.success) {
+          setError(dispRes.error ? t(dispRes.error) : t('تعذر إرسال أمر التحويل للمندوب', 'Could not send transfer order to rep'));
+          return;
+        }
+        const finalRepOrder = { ...savedDocSnapshot.repOrder, status: 'executed' as const };
+        setSavedDocSnapshot({
+          kind: 'rep_order',
+          meta: {
+            docNumber: finalRepOrder.requestNumber,
+            statusLabel: t('تم الحفظ والإرسال للمندوب', 'Saved & Sent to Rep'),
+            isDraft: false,
+          },
+          repOrder: finalRepOrder,
+        });
+        onCreated?.({
+          kind: 'rep_order',
+          number: finalRepOrder.requestNumber || 'RTR',
+          repOrder: finalRepOrder,
+        });
+      } catch (err: any) {
+        setError(err?.message ? t(err.message) : t('تعذر إرسال أمر التحويل للمندوب', 'Could not send transfer order to rep'));
       } finally {
         setIsSubmitting(false);
       }
@@ -478,8 +510,10 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
           kind: 'rep_order',
           meta: {
             docNumber: res.request.requestNumber,
-            statusLabel: t('تم الحفظ والإرسال للمندوب', 'Saved & Sent to Rep'),
-            isDraft: false,
+            statusLabel: submitNow
+              ? t('تم الحفظ والإرسال للمندوب', 'Saved & Sent to Rep')
+              : t('محفوظ كمسودة (بانتظار الإرسال)', 'Saved as Draft (Pending Send)'),
+            isDraft: !submitNow,
           },
           repOrder: res.request,
         });
@@ -718,9 +752,12 @@ export const CreateStockTransferModal: React.FC<CreateStockTransferModalProps> =
           saveDisabledReason={!canCreateTransfer ? t('ليس لديك صلاحية إنشاء أوامر التحويل', 'You do not have permission to create transfer orders') : undefined}
           canPrint={canPrintDoc}
           savedDoc={savedDocSnapshot?.meta || null}
-          allowSaveWhenSavedDraft={Boolean(savedDocSnapshot?.kind === 'warehouse_order' && savedDocSnapshot?.meta.isDraft)}
+          allowSaveWhenSavedDraft={Boolean(
+            (savedDocSnapshot?.kind === 'warehouse_order' || savedDocSnapshot?.kind === 'rep_order') &&
+              savedDocSnapshot?.meta.isDraft
+          )}
           onSaveDraft={
-            targetMode === 'warehouse' && sourceMode === 'warehouse' && !savedDocSnapshot
+            ((targetMode === 'warehouse' && sourceMode === 'warehouse') || targetMode === 'rep') && !savedDocSnapshot
               ? () => void handleSubmit(false)
               : undefined
           }
@@ -1811,7 +1848,7 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
                       {r.invoiceNumber}
                     </button>
                   )}
-                  {r.status === 'pending' && canApprove && (
+                  {r.status === 'pending' && (canApprove || hasPermission('canManageTransfers')) && (
                     <button
                       type="button"
                       disabled={isActionSubmitting}

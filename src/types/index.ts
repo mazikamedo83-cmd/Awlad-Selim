@@ -3047,6 +3047,7 @@ export interface ReceivePreviewResponse {
     custodyDispatchesCount: number;
     cashTransfersCount: number;
     dispatchBatchesCount: number;
+    purchaseInvoicesCount?: number;
     updatedDocumentsCount: number;
     updatedCatalogCount?: number;
     updatedCustomersCount?: number;
@@ -3079,12 +3080,27 @@ export interface ReceivePreviewResponse {
       batchNumber: string;
       senderName: string;
       representativeName?: string;
+      isFromRepresentative?: boolean;
       salesCount: number;
+      purchasesCount?: number;
       collectionsCount: number;
       returnsCount: number;
       totalAmount: number;
       sentAt?: string;
       receiptStatus: string;
+    }>;
+    purchaseInvoices?: Array<{
+      id: string;
+      invoiceNumber: string;
+      date: string;
+      supplierName: string;
+      representativeName?: string;
+      warehouseName?: string;
+      grandTotal: number;
+      paidAmount: number;
+      itemsCount: number;
+      sentAt?: string;
+      dispatchStatus: string;
     }>;
     updatedDocuments: Array<{
       kind: string;
@@ -3111,17 +3127,108 @@ export interface ReceivePreviewResponse {
 export interface ReceiveConfirmResponse {
   ok: boolean;
   allSucceeded: boolean;
+  nothingAvailable?: boolean;
+  statusMessageAr?: string;
   receivedAt: string | null;
   receivedCount: number;
   summary: {
     custodyDispatchesCount: number;
     cashTransfersCount: number;
     dispatchBatchesCount: number;
+    purchaseInvoicesCount?: number;
+    salesCount?: number;
+    purchasesCount?: number;
+    totalInvoicesCount?: number;
+    collectionsCount?: number;
+    returnsCount?: number;
     updatedDocumentsCount: number;
     updatedCatalogCount?: number;
     updatedCustomersCount?: number;
     updatedInvoicesCount?: number;
   };
+  succeededItems?: Array<{ type: string; id: string; label?: string; deduplicated?: boolean }>;
+  failedItems?: Array<{ type: string; id: string; label?: string; error: string }>;
+  errors: Array<{ type: string; id: string; error: string }>;
+  syncState: ServerUserSyncState;
+  bootstrap?: any;
+}
+
+export interface ReceiveFromRepsPreviewResponse {
+  ok: boolean;
+  hasPendingItems: boolean;
+  actionableCount: number;
+  noPendingMessage?: string;
+  summary: {
+    dispatchBatchesCount: number;
+    purchaseInvoicesCount: number;
+    cashTransfersCount: number;
+    salesCount: number;
+    purchasesCount: number;
+    totalInvoicesCount: number;
+    collectionsCount: number;
+    returnsCount: number;
+  };
+  items: {
+    dispatchBatches: Array<{
+      id: string;
+      batchNumber: string;
+      senderName: string;
+      representativeName?: string;
+      salesCount: number;
+      purchasesCount?: number;
+      collectionsCount: number;
+      returnsCount: number;
+      totalAmount: number;
+      sentAt?: string;
+      receiptStatus: string;
+    }>;
+    purchaseInvoices: Array<{
+      id: string;
+      invoiceNumber: string;
+      date: string;
+      supplierName: string;
+      representativeName?: string;
+      warehouseName?: string;
+      grandTotal: number;
+      paidAmount: number;
+      itemsCount: number;
+      sentAt?: string;
+      dispatchStatus: string;
+    }>;
+    cashTransfers: Array<{
+      id: string;
+      transferNumber: string;
+      date: string;
+      direction: string;
+      senderName: string;
+      amount: number;
+      notes?: string;
+      sentAt: string;
+    }>;
+  };
+  syncState: ServerUserSyncState;
+  serverTime: string;
+}
+
+export interface ReceiveFromRepsConfirmResponse {
+  ok: boolean;
+  allSucceeded: boolean;
+  nothingAvailable?: boolean;
+  statusMessageAr: string;
+  receivedAt: string | null;
+  receivedCount: number;
+  summary: {
+    dispatchBatchesCount: number;
+    purchaseInvoicesCount: number;
+    cashTransfersCount: number;
+    salesCount: number;
+    purchasesCount: number;
+    totalInvoicesCount: number;
+    collectionsCount: number;
+    returnsCount: number;
+  };
+  succeededItems: Array<{ type: string; id: string; label?: string; deduplicated?: boolean }>;
+  failedItems: Array<{ type: string; id: string; label?: string; error: string }>;
   errors: Array<{ type: string; id: string; error: string }>;
   syncState: ServerUserSyncState;
   bootstrap?: any;

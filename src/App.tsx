@@ -569,6 +569,7 @@ const MainAppContent: React.FC = () => {
       case 'dashboard':
         return (
           <DashboardView
+            isMobileShell={!isWindowsDesktop && (isMobileApp || isMobileViewport)}
             onNavigate={(page) => setCurrentPage(page)}
             onOpenCashOp={(mode) => setCashOpModal({ open: true, mode })}
           />
@@ -744,6 +745,7 @@ const MainAppContent: React.FC = () => {
       default:
         return (
           <DashboardView
+            isMobileShell={!isWindowsDesktop && (isMobileApp || isMobileViewport)}
             onNavigate={(page) => setCurrentPage(page)}
             onOpenCashOp={(mode) => setCashOpModal({ open: true, mode })}
           />

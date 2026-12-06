@@ -1,29 +1,60 @@
-; AWLAD SELIM Enterprise Accounting System - NSIS Custom Installer Script
-; Protects PostgreSQL databases, .env configs, DPAPI vaults, and user data across installs, upgrades, and uninstalls.
+; AWLAD SELIM Enterprise Installer Hooks (NSIS Unicode / electron-builder)
+; Preserves all existing PostgreSQL data, %ProgramData%\AWLAD SELIM, and %APPDATA%\AWLAD SELIM on upgrade & uninstall.
 
-!macro preInit
-  SetShellVarContext all
-  ; Gracefully stop any running AWLAD SELIM Electron window before upgrade/reinstall
-  nsExec::ExecToLog 'taskkill /F /IM "AWLAD SELIM.exe" /T'
-  Sleep 500
+!macro customHeader
+  RequestExecutionLevel admin
+!macroend
+
+!macro customInit
+  ; Stop running AWLAD SELIM background service task cleanly before overwriting files on upgrade/reinstall
+  nsExec::ExecToLog 'schtasks.exe /End /TN "AWLAD_SELIM_Central_Server"'
+  Pop $0
+  nsExec::ExecToLog 'taskkill.exe /F /IM "AWLAD SELIM.exe" /T'
+  Pop $0
 !macroend
 
 !macro customInstall
-  SetShellVarContext all
-  ; Ensure Windows Firewall rule for Central Server LAN Sync (TCP 3000) is configured safely
-  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
-  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="AWLAD SELIM Central Server (TCP 3000)" dir=in action=allow protocol=TCP localport=3000 profile=private,domain'
+  ; Ensure firewall rules allow TCP 3000 (app/API) and UDP 41234/5353 (LAN/mDNS auto-discovery) for local subnet clients
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
+  Pop $0
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall add rule name="AWLAD SELIM Central Server (TCP 3000)" dir=in action=allow protocol=TCP localport=3000 profile=private,domain enable=yes'
+  Pop $0
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server LAN Subnet (TCP 3000)"'
+  Pop $0
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall add rule name="AWLAD SELIM Central Server LAN Subnet (TCP 3000)" dir=in action=allow protocol=TCP localport=3000 remoteip=localsubnet profile=public enable=yes'
+  Pop $0
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM LAN Discovery (UDP 41234)"'
+  Pop $0
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall add rule name="AWLAD SELIM LAN Discovery (UDP 41234)" dir=in action=allow protocol=UDP localport=41234 remoteip=localsubnet profile=private,domain,public enable=yes'
+  Pop $0
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM mDNS Discovery (UDP 5353)"'
+  Pop $0
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall add rule name="AWLAD SELIM mDNS Discovery (UDP 5353)" dir=in action=allow protocol=UDP localport=5353 remoteip=localsubnet profile=private,domain,public enable=yes'
+  Pop $0
 
-  ; Run Smart Setup orchestration in non-blocking installer mode (provisions/verifies PostgreSQL + DPAPI vault)
-  IfFileExists "$INSTDIR\AWLAD SELIM.exe" 0 +2
-    ExecWait '"$INSTDIR\AWLAD SELIM.exe" --smart-setup --installer'
+  ; Trigger Smart Setup Provisioner so PostgreSQL, runtime.env, DPAPI Vault, and Windows Task are verified
+  IfSilent 0 +4
+    ExecWait '"$INSTDIR\AWLAD SELIM.exe" --smart-setup --installer --silent' $1
+    Goto done_smart_setup
+  ExecWait '"$INSTDIR\AWLAD SELIM.exe" --smart-setup --installer' $1
+  done_smart_setup:
+  ${If} $1 != 0
+    DetailPrint "AWLAD SELIM Smart Setup exited with status $1. Check %ProgramData%\AWLAD SELIM\logs for details."
+  ${EndIf}
 !macroend
 
 !macro customUnInstall
-  SetShellVarContext all
-  ; Cleanly stop app and unregister scheduled server task & firewall rule ONLY.
-  ; NEVER delete $APPDATA, $ProgramData, PostgreSQL data directory, .env files, or DPAPI encryption vaults.
-  nsExec::ExecToLog 'taskkill /F /IM "AWLAD SELIM.exe" /T'
-  nsExec::ExecToLog 'schtasks /Delete /TN "AWLAD_SELIM_Central_Server" /F'
-  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
+  ; Stop background server task cleanly without deleting PostgreSQL, ProgramData, or APPDATA user records
+  nsExec::ExecToLog 'schtasks.exe /End /TN "AWLAD_SELIM_Central_Server"'
+  Pop $0
+  nsExec::ExecToLog 'schtasks.exe /Delete /TN "AWLAD_SELIM_Central_Server" /F'
+  Pop $0
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
+  Pop $0
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server LAN Subnet (TCP 3000)"'
+  Pop $0
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM LAN Discovery (UDP 41234)"'
+  Pop $0
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM mDNS Discovery (UDP 5353)"'
+  Pop $0
 !macroend

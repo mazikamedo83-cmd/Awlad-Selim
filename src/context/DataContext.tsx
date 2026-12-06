@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   DatabaseState,
   getEmptyClientDatabaseState,
@@ -42,6 +42,8 @@ import {
   fetchSendReceiveActivityLogApi,
   fetchSyncSourceDocumentApi,
   buildRealtimeStreamUrl,
+  confirmReceiveFromRepsApi,
+  fetchReceiveFromRepsPreviewApi,
 } from '../services/api';
 import {
   DEFAULT_STOREFRONT_CONFIG,
@@ -144,6 +146,8 @@ import {
   ServerUserSyncState,
   ReceivePreviewResponse,
   ReceiveConfirmResponse,
+  ReceiveFromRepsPreviewResponse,
+  ReceiveFromRepsConfirmResponse,
   SendReceiveHistoryEntry,
   RepresentativeAccountStatement,
   SupplierPriceHistoryEntry,
@@ -235,7 +239,26 @@ export interface DataContextType extends DatabaseState {
   syncDispatchBatches: SyncDispatchBatch[];
   dispatchRecipients: DispatchRecipientOption[];
   incomingDispatchCount: number;
+  windowsIncomingFromRepsCount: number;
   pendingSendReceiveCount: number;
+  previewReceiveFromReps: () => Promise<{
+    ok: boolean;
+    preview: ReceiveFromRepsPreviewResponse | null;
+    error?: string;
+  }>;
+  confirmReceiveFromReps: (options?: {
+    idempotencyKey?: string;
+    confirmBatchIds?: string[];
+    confirmPurchaseInvoiceIds?: string[];
+    confirmCashTransferIds?: string[];
+    confirmPurchaseOnReceive?: boolean;
+    allowRetryFailed?: boolean;
+    retryFailedOnly?: boolean;
+  }) => Promise<{
+    ok: boolean;
+    response: ReceiveFromRepsConfirmResponse | null;
+    error?: string;
+  }>;
   createAndSendDispatchBatch: (params: {
     selectedOperations: SyncQueueItem[];
     recipientUserId: string;
@@ -3069,6 +3092,93 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       refreshQueueAndConflictsFromLocal,
       refreshSyncStatsFromLocal,
       handleServerAuthRevoked,
+    ]
+  );
+
+  const previewReceiveFromReps = useCallback(async () => {
+    if (!isAuthenticated || !currentUser) {
+      return { ok: false, preview: null, error: tr('المستخدم غير مسجل', 'User is not logged in') };
+    }
+    try {
+      const preview = await fetchReceiveFromRepsPreviewApi();
+      setIsServerReachable(true);
+      if (preview.syncState) {
+        setServerSyncState({ ...EMPTY_USER_SYNC_STATE, ...preview.syncState });
+      }
+      return { ok: true, preview };
+    } catch (err: any) {
+      if (isNetworkFailure(err)) setIsServerReachable(false);
+      return {
+        ok: false,
+        preview: null,
+        error: err?.message ? tr(err.message) : tr('تعذر جلب قائمة الاستلام من المندوبين', 'Failed to load incoming items from reps'),
+      };
+    }
+  }, [isAuthenticated, currentUser]);
+
+  const confirmReceiveFromReps = useCallback(
+    async (options?: {
+      idempotencyKey?: string;
+      confirmBatchIds?: string[];
+      confirmPurchaseInvoiceIds?: string[];
+      confirmCashTransferIds?: string[];
+      confirmPurchaseOnReceive?: boolean;
+      allowRetryFailed?: boolean;
+      retryFailedOnly?: boolean;
+    }) => {
+      if (!isAuthenticated || !currentUser) {
+        return { ok: false, response: null, error: tr('المستخدم غير مسجل', 'User is not logged in') };
+      }
+      if (isSyncingRef.current) {
+        return { ok: false, response: null, error: tr('توجد عملية مزامنة قيد التنفيذ حالياً', 'An operation is already in progress') };
+      }
+      isSyncingRef.current = true;
+      setIsSyncing(true);
+      setNetworkStatus('synchronizing');
+      try {
+        const res = await confirmReceiveFromRepsApi({
+          idempotencyKey:
+            options?.idempotencyKey ||
+            `RFR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7)}`,
+          confirmBatchIds: options?.confirmBatchIds,
+          confirmPurchaseInvoiceIds: options?.confirmPurchaseInvoiceIds,
+          confirmCashTransferIds: options?.confirmCashTransferIds,
+          confirmPurchaseOnReceive: Boolean(options?.confirmPurchaseOnReceive),
+          allowRetryFailed: Boolean(options?.allowRetryFailed),
+          retryFailedOnly: Boolean(options?.retryFailedOnly),
+        });
+        setIsServerReachable(true);
+        if (res.syncState) {
+          setServerSyncState({ ...EMPTY_USER_SYNC_STATE, ...res.syncState });
+        }
+        if (res.bootstrap) {
+          await applyServerPullPayload(res.bootstrap, currentUser);
+        } else {
+          await loadRoleScopedData();
+        }
+        await refreshQueueAndConflictsFromLocal(currentUser.id);
+        await refreshSyncStatsFromLocal();
+        setNetworkStatus(res.allSucceeded ? 'connected' : 'error');
+        return { ok: res.allSucceeded, response: res, error: res.allSucceeded ? undefined : res.statusMessageAr };
+      } catch (err: any) {
+        if (isNetworkFailure(err)) setIsServerReachable(false);
+        return {
+          ok: false,
+          response: null,
+          error: err?.message ? tr(err.message) : tr('تعذر استلام العمليات من المندوبين حالياً', 'Failed to receive operations from reps'),
+        };
+      } finally {
+        isSyncingRef.current = false;
+        setIsSyncing(false);
+      }
+    },
+    [
+      isAuthenticated,
+      currentUser,
+      applyServerPullPayload,
+      loadRoleScopedData,
+      refreshQueueAndConflictsFromLocal,
+      refreshSyncStatsFromLocal,
     ]
   );
 
@@ -7513,6 +7623,78 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return r.status === 'pending' || r.status === 'executed';
   }).length;
 
+  const repUserIdsSet = useMemo(() => {
+    return new Set(
+      (data.representatives || [])
+        .map((r) => (r?.userId ? String(r.userId) : ''))
+        .filter(Boolean)
+    );
+  }, [data.representatives]);
+
+  const canBranchReceiveFromReps = Boolean(
+    currentUser &&
+      currentUser.role !== 'customer' &&
+      currentUser.role !== 'representative' &&
+      (currentUser.role === 'admin' ||
+        currentUser.role === 'manager' ||
+        currentUser.permissions?.canReceive ||
+        currentUser.permissions?.canApprove ||
+        currentUser.permissions?.canManageReps ||
+        currentUser.permissions?.canManageTransfers ||
+        currentUser.permissions?.canManagePurchases ||
+        currentUser.permissions?.canManageAccounts)
+  );
+
+  const incomingRepBatchesCount = canBranchReceiveFromReps
+    ? syncDispatchBatches.filter((b) => {
+        const rs = String(b.receiptStatus || '');
+        if (
+          rs !== 'في انتظار الاستلام' &&
+          rs !== 'جاري الاستلام' &&
+          rs !== 'قيد الاستلام'
+        ) {
+          return false;
+        }
+        if (b.senderUserId === currentUser?.id) return false;
+        return Boolean(b.representativeId || (b.senderUserId && repUserIdsSet.has(String(b.senderUserId))));
+      }).length
+    : 0;
+
+  const canBranchReceivePurchases = Boolean(
+    canBranchReceiveFromReps &&
+      (currentUser?.role === 'admin' ||
+        currentUser?.role === 'manager' ||
+        currentUser?.permissions?.canReceive ||
+        currentUser?.permissions?.canApprove ||
+        currentUser?.permissions?.canManagePurchases)
+  );
+
+  const incomingRepPurchaseInvoicesCount = canBranchReceivePurchases
+    ? (data.invoices || []).filter((inv) => {
+        if (inv.type !== 'purchase') return false;
+        if (inv.status !== 'draft' || inv.dispatchStatus !== 'sent') return false;
+        if (inv.sentByUserId && inv.sentByUserId === currentUser?.id) return false;
+        if (!inv.sentByUserId && inv.createdByUserId === currentUser?.id) return false;
+        return Boolean(
+          inv.isRepPurchase ||
+            inv.representativeId ||
+            (inv.sentByUserId && repUserIdsSet.has(String(inv.sentByUserId))) ||
+            (inv.createdByUserId && repUserIdsSet.has(String(inv.createdByUserId)))
+        );
+      }).length
+    : 0;
+
+  const incomingRepCashTransfersCount = canBranchReceiveFromReps
+    ? (data.repTransfers || []).filter(
+        (t) => t.direction === 'rep_to_owner' && t.status === 'awaiting_receipt'
+      ).length
+    : 0;
+
+  // Strictly already-sent unreceived rep items awaiting branch receipt (excludes unsent drafts, rejected items, and return requests)
+  const windowsIncomingFromRepsCount = canBranchReceiveFromReps
+    ? incomingRepBatchesCount + incomingRepPurchaseInvoicesCount + incomingRepCashTransfersCount
+    : 0;
+
   const pendingSendReceiveCount =
     pendingSyncCount + conflictsCount + incomingDispatchCount + actionableCashCount + actionableItemTransferCount;
 
@@ -7539,7 +7721,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         syncDispatchBatches,
         dispatchRecipients,
         incomingDispatchCount,
+        windowsIncomingFromRepsCount,
         pendingSendReceiveCount,
+        previewReceiveFromReps,
+        confirmReceiveFromReps,
         isServerReachable,
         isSyncing,
         pendingSyncCount,
