@@ -9,6 +9,7 @@ import {
   X,
   Package,
 } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDate, formatLocaleNumber } from '../../../i18n/translator';
@@ -17,6 +18,7 @@ import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import { exportHtmlToPdf } from '../../common/PdfExporter';
 import { SearchableTaxonomySelect } from '../../common/SearchableTaxonomySelect';
 import { normalizeArabicSearchText } from '../../common/SearchableFilterSelect';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 
 interface MobileAddProductModalProps {
   isOpen: boolean;
@@ -24,11 +26,25 @@ interface MobileAddProductModalProps {
   onSaved?: (productName: string) => void;
 }
 
+interface SavedMobileProductSnap {
+  meta: SavedDocumentMeta;
+  name: string;
+  code: string;
+  barcode: string;
+  baseUnit: string;
+  sellingPrice: number;
+}
+
 export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
   isOpen,
   onClose,
   onSaved,
 }) => {
+  const { currentUser, hasPermission } = useAuth();
+  const isAdminUser = currentUser?.role === 'admin';
+  const canSaveProduct = isAdminUser || hasPermission('canManageInventory') || hasPermission('canAdd');
+  const canPrintDoc = isAdminUser || hasPermission('canPrint');
+
   const {
     products,
     productGroups,
@@ -64,9 +80,16 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
   const [image, setImage] = useState('');
   const galleryRef = useRef<HTMLInputElement | null>(null);
   const cameraRef = useRef<HTMLInputElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [savedProductSnap, setSavedProductSnap] = useState<SavedMobileProductSnap | null>(null);
+  const [isDirtyAfterSave, setIsDirtyAfterSave] = useState(false);
+
+  const markDirtyIfSaved = () => {
+    if (savedProductSnap) setIsDirtyAfterSave(true);
+  };
 
   const handleSelectImage = async (file?: File | null) => {
     if (!file) return;
@@ -74,6 +97,7 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
     try {
       const dataUrl = await compressImageFileToDataUrl(file, 720, 0.78);
       setImage(dataUrl);
+      markDirtyIfSaved();
     } catch (err: any) {
       setError(err?.message ? t(err.message) : t('تعذر معالجة صورة الصنف', 'Unable to process product photo'));
     }
@@ -95,21 +119,22 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
   const generateBarcode = () =>
     `622${Date.now().toString().slice(-7)}${Math.floor(10 + Math.random() * 89)}`;
 
-  const handlePrintBarcode = (codeValue: string, unitLabel: string, priceVal: number | '') => {
-    const bc = codeValue.trim() || generateBarcode();
+  const handlePrintSavedProduct = (snap: SavedMobileProductSnap | null) => {
+    if (!snap || isDirtyAfterSave || !canPrintDoc) return;
     exportHtmlToPdf({
-      title: t('ملصق باركود صنف', 'Item Barcode Label'),
+      title: t('ملصق باركود وبطاقة صنف', 'Item Barcode & Card Label'),
       companyName: settings.companyName,
       companySubtitle: settings.companySubtitle,
-      docNumber: bc,
+      docNumber: snap.barcode || snap.code,
       dateRangeText: formatLocaleDate(new Date()),
       meta: [
-        { label: t('الصنف', 'Item'), value: name.trim() || t('صنف جديد', 'New Item') },
-        { label: t('الوحدة', 'Unit'), value: unitLabel ? t(unitLabel) : baseUnit.trim() || t('وحدة', 'Unit') },
-        ...(priceVal !== '' ? [{ label: t('السعر', 'Price'), value: `${formatLocaleNumber(Number(priceVal))} ${t(settings.currency)}` }] : []),
+        { label: t('كود الصنف', 'Item Code'), value: snap.code },
+        { label: t('الصنف', 'Item'), value: snap.name },
+        { label: t('الوحدة', 'Unit'), value: snap.baseUnit || t('وحدة', 'Unit') },
+        { label: t('السعر', 'Price'), value: `${formatLocaleNumber(Number(snap.sellingPrice))} ${t(settings.currency)}` },
       ],
       tableHeaders: [t('الباركود', 'Barcode'), t('اسم الصنف', 'Item Name'), t('الوحدة', 'Unit')],
-      tableRows: [[bc, name.trim() || t('صنف جديد', 'New Item'), unitLabel ? t(unitLabel) : baseUnit.trim() || '-']],
+      tableRows: [[snap.barcode || snap.code, snap.name, snap.baseUnit || '-']],
       summaryPairs: [],
     });
   };
@@ -132,13 +157,18 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
     setSellingPrice('');
     setImage('');
     setError(null);
+    setSavedProductSnap(null);
+    setIsDirtyAfterSave(false);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSaving) return;
+  const saveProductRecord = async () => {
+    if (isSaving || (savedProductSnap && !isDirtyAfterSave)) return;
     setError(null);
 
+    if (!canSaveProduct) {
+      setError(t('ليس لديك صلاحية إضافة أصناف جديدة.', 'You do not have permission to add products.'));
+      return;
+    }
     if (!name.trim()) {
       setError(t('يرجى إدخال اسم المنتج بالمواصفات التفصيلية.', 'Please enter the product name with detailed specifications.'));
       return;
@@ -169,9 +199,11 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
     try {
       const selectedGroup = productGroups.find((g) => g.id === groupId);
       const selectedCat = categories.find((c) => c.id === categoryId);
+      const generatedCode = `${Date.now().toString().slice(-6)}-${products.length + 1}`;
+      const finalBarcode = barcode.trim() || generateBarcode();
       const saved = await addProduct({
-        code: `${Date.now().toString().slice(-6)}-${products.length + 1}`,
-        barcode: barcode.trim() || generateBarcode(),
+        code: generatedCode,
+        barcode: finalBarcode,
         name: name.trim(),
         groupId: selectedGroup?.id || selectedCat?.groupId || undefined,
         groupName: selectedGroup?.name || selectedCat?.groupName || groupName || undefined,
@@ -190,14 +222,30 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
         notes: notes.trim(),
         image: image || undefined,
       });
-      resetForm();
+      setBarcode(saved.barcode || finalBarcode);
+      setSavedProductSnap({
+        meta: {
+          docNumber: saved.code || generatedCode,
+          statusLabel: t('صنف محفوظ', 'Saved Item'),
+        },
+        name: saved.name,
+        code: saved.code || generatedCode,
+        barcode: saved.barcode || finalBarcode,
+        baseUnit: saved.baseUnit,
+        sellingPrice: Number(saved.sellingPrice ?? sPrice),
+      });
+      setIsDirtyAfterSave(false);
       onSaved?.(saved.name);
-      onClose();
     } catch (err: any) {
       setError(err?.message ? t(err.message) : t('تعذر حفظ الصنف', 'Unable to save item'));
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveProductRecord();
   };
 
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
@@ -208,7 +256,10 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
       <header className="awlad-brand-gradient text-white px-3 py-2 flex items-center justify-between gap-2 pt-safe shrink-0 shadow-sm">
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => {
+            resetForm();
+            onClose();
+          }}
           className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
           aria-label={t('رجوع', 'Back')}
         >
@@ -219,9 +270,10 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
       </header>
 
       <form
+        ref={formRef}
         onSubmit={handleSubmit}
         onKeyDown={(e) => handleFormEnterAdvance(e)}
-        className="flex-1 overflow-y-auto p-2.5 space-y-2 text-xs pb-16"
+        className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2 text-xs"
       >
         {error && (
           <div className="p-2 rounded-lg bg-red-50 border border-red-300 text-red-800 font-bold">
@@ -237,7 +289,10 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
               type="text"
               required
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                markDirtyIfSaved();
+              }}
               className="w-full h-8 border border-slate-300 rounded-md px-2 font-bold bg-white focus:outline-hidden focus:border-[#003589]"
             />
           </div>
@@ -265,6 +320,7 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
                     setCategory('');
                   }
                 }
+                markDirtyIfSaved();
               }}
               onCreate={async (val) => {
                 const res = await addProductGroup(val);
@@ -307,6 +363,7 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
                   setGroupId(cat.groupId);
                   setGroupName(cat.groupName || '');
                 }
+                markDirtyIfSaved();
               }}
               onCreate={async (val) => {
                 const res = await addCategory(val, '', groupId);
@@ -350,6 +407,7 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
               onChange={({ id, name: nextName }) => {
                 setUnitId(id || '');
                 setBaseUnit(nextName);
+                markDirtyIfSaved();
               }}
               onCreate={async (val) => {
                 const res = await addProductUnit(val);
@@ -379,7 +437,10 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
               <input
                 type="text"
                 value={class1}
-                onChange={(e) => setClass1(e.target.value)}
+                onChange={(e) => {
+                  setClass1(e.target.value);
+                  markDirtyIfSaved();
+                }}
                 placeholder={t('تصنيف مستقل 1...', 'Independent Class 1...')}
                 className="w-full h-8 border border-slate-300 rounded-md px-2 font-bold bg-white focus:outline-hidden focus:border-[#003589]"
               />
@@ -389,7 +450,10 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
               <input
                 type="text"
                 value={class2}
-                onChange={(e) => setClass2(e.target.value)}
+                onChange={(e) => {
+                  setClass2(e.target.value);
+                  markDirtyIfSaved();
+                }}
                 placeholder={t('تصنيف مستقل 2...', 'Independent Class 2...')}
                 className="w-full h-8 border border-slate-300 rounded-md px-2 font-bold bg-white focus:outline-hidden focus:border-[#003589]"
               />
@@ -405,7 +469,10 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
                 min="0"
                 required
                 value={purchasePrice}
-                onChange={(e) => setPurchasePrice(e.target.value === '' ? '' : Number(e.target.value))}
+                onChange={(e) => {
+                  setPurchasePrice(e.target.value === '' ? '' : Number(e.target.value));
+                  markDirtyIfSaved();
+                }}
                 className="w-full h-8 border border-slate-300 rounded-md px-2 font-mono font-bold tabular-nums bg-white"
               />
             </div>
@@ -417,7 +484,10 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
                 min="0"
                 required
                 value={sellingPrice}
-                onChange={(e) => setSellingPrice(e.target.value === '' ? '' : Number(e.target.value))}
+                onChange={(e) => {
+                  setSellingPrice(e.target.value === '' ? '' : Number(e.target.value));
+                  markDirtyIfSaved();
+                }}
                 className="w-full h-8 border border-slate-300 rounded-md px-2 font-mono font-black text-[#011E58] tabular-nums bg-white"
               />
             </div>
@@ -431,7 +501,10 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
                 min="0"
                 step="any"
                 value={availableQty}
-                onChange={(e) => setAvailableQty(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                onChange={(e) => {
+                  setAvailableQty(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)));
+                  markDirtyIfSaved();
+                }}
                 className="w-full h-8 border border-slate-300 rounded-md px-2 font-mono font-bold text-center tabular-nums bg-white focus:outline-hidden focus:border-[#003589]"
               />
             </div>
@@ -440,7 +513,10 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
                 <label className="block font-bold text-slate-700 mb-0.5">{t('المستودع', 'Warehouse')}</label>
                 <select
                   value={selectedWarehouseId}
-                  onChange={(e) => setSelectedWarehouseId(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedWarehouseId(e.target.value);
+                    markDirtyIfSaved();
+                  }}
                   className="w-full h-8 border border-slate-300 rounded-md px-2 font-bold bg-white"
                 >
                   <option value="">{t('-- اختر المستودع --', '-- Select Warehouse --')}</option>
@@ -460,12 +536,18 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
               <input
                 type="text"
                 value={barcode}
-                onChange={(e) => setBarcode(e.target.value)}
+                onChange={(e) => {
+                  setBarcode(e.target.value);
+                  markDirtyIfSaved();
+                }}
                 className="flex-1 h-8 border border-slate-300 rounded-md px-2 font-mono font-bold bg-white"
               />
               <button
                 type="button"
-                onClick={() => setBarcode(generateBarcode())}
+                onClick={() => {
+                  setBarcode(generateBarcode());
+                  markDirtyIfSaved();
+                }}
                 className="h-8 w-8 rounded-md border border-slate-300 bg-slate-50 flex items-center justify-center text-slate-700 cursor-pointer"
                 title={t('توليد باركود', 'Generate Barcode')}
               >
@@ -473,9 +555,16 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => handlePrintBarcode(barcode, baseUnit, sellingPrice)}
-                className="h-8 w-8 rounded-md border border-slate-300 bg-slate-50 flex items-center justify-center text-[#003589] cursor-pointer"
-                title={t('طباعة باركود', 'Print Barcode')}
+                disabled={!savedProductSnap || isDirtyAfterSave || !canPrintDoc}
+                onClick={() => handlePrintSavedProduct(savedProductSnap)}
+                className="h-8 w-8 rounded-md border border-slate-300 bg-slate-50 flex items-center justify-center text-[#003589] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                title={
+                  !canPrintDoc
+                    ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission')
+                    : !savedProductSnap || isDirtyAfterSave
+                    ? t('احفظ الصنف أولاً لطباعة الباركود', 'Save item first to print barcode')
+                    : t('طباعة ملصق الباركود المحفوظ', 'Print saved barcode label')
+                }
               >
                 <Printer className="w-4 h-4" />
               </button>
@@ -487,7 +576,10 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
             <input
               type="text"
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                markDirtyIfSaved();
+              }}
               className="w-full h-8 border border-slate-300 rounded-md px-2 bg-white focus:outline-hidden focus:border-[#003589]"
             />
           </div>
@@ -552,18 +644,33 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
             </div>
           </div>
         </div>
-
-        {/* Sticky Bottom Save Button */}
-        <div className="pt-0.5">
-          <button
-            type="submit"
-            disabled={isSaving}
-            className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#011E58] text-white font-black text-xs sm:text-sm disabled:opacity-50 cursor-pointer"
-          >
-            {isSaving ? t('جاري الحفظ...', 'Saving...') : t('حفظ البيانات', 'Save Data')}
-          </button>
-        </div>
       </form>
+
+      {/* Sticky Safe-Area Bottom Action Footer */}
+      <div className="shrink-0 border-t border-slate-200 bg-white px-3 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(1,30,88,0.06)]">
+        <DocumentActionFooter
+          compact
+          isSaving={isSaving}
+          canSave={canSaveProduct}
+          saveDisabledReason={!canSaveProduct ? t('ليس لديك صلاحية إضافة أصناف جديدة', 'You do not have permission to add items') : undefined}
+          canPrint={canPrintDoc}
+          printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية طباعة ملصقات الأصناف', 'You do not have permission to print item labels') : undefined}
+          savedDoc={savedProductSnap?.meta || null}
+          isDirtyAfterSave={isDirtyAfterSave}
+          onSave={() => {
+            void saveProductRecord();
+          }}
+          saveLabel={t('حفظ البيانات', 'Save Data')}
+          onPrint={() => handlePrintSavedProduct(savedProductSnap)}
+          printLabel={t('طباعة', 'Print')}
+          onNewDocument={() => resetForm()}
+          newDocumentLabel={t('صنف جديد', 'New Item')}
+          onClose={() => {
+            resetForm();
+            onClose();
+          }}
+        />
+      </div>
     </div>
   );
 };

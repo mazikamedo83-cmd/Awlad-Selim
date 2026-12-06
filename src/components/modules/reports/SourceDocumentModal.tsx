@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, Printer, FileText, History, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { ReportSourceDocumentResponse } from '../../../types';
+import { useAuth } from '../../../context/AuthContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 
@@ -23,8 +24,10 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
   onClose,
   onPrint,
 }) => {
+  const { currentUser, hasPermission } = useAuth();
   const { t, dir } = usePreferences();
   if (!isOpen) return null;
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
 
   const doc = data?.document || {};
   const isInvoice = data?.docType === 'sales_invoice' || data?.docType === 'purchase_invoice';
@@ -34,12 +37,12 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2" dir={dir}>
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-lg bg-white shadow-xl border border-slate-200 overflow-hidden">
-        <div className="flex items-center justify-between px-3 py-2 awlad-brand-gradient text-white">
-          <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#DCE6F5]" />
-            <div>
-              <h3 className="font-extrabold text-sm">
+      <div className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-lg bg-white shadow-xl border border-slate-200 overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between px-3 py-2 awlad-brand-gradient text-white">
+          <div className="flex items-center gap-2 min-w-0">
+            <FileText className="w-4 h-4 text-[#DCE6F5] shrink-0" />
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-sm truncate">
                 {isLoading ? t('جاري تحميل المستند الأصلي...', 'Loading source document...') : (data?.title ? t(data.title) : t('تفاصيل المستند الأصلي', 'Source Document Details'))}
               </h3>
               {doc.actualDateTime && (
@@ -47,8 +50,8 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
               )}
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            {data && onPrint && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {data && onPrint && canPrintDoc && (
               <button
                 type="button"
                 onClick={() => onPrint(data)}
@@ -62,13 +65,14 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
               type="button"
               onClick={onClose}
               className="p-1 rounded-md text-[#DCE6F5] hover:text-white hover:bg-white/15 cursor-pointer"
+              aria-label={t('إغلاق', 'Close')}
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2">
           {isLoading && (
             <div className="py-6 text-center text-slate-500 text-xs font-bold">{t('جاري استرجاع بيانات المستند من قاعدة البيانات...', 'Retrieving document data from database...')}</div>
           )}
@@ -246,6 +250,25 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
               )}
             </>
           )}
+        </div>
+        <div className="shrink-0 px-3 py-2 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-end gap-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          {data && onPrint && canPrintDoc && (
+            <button
+              type="button"
+              onClick={() => onPrint(data)}
+              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t('طباعة', 'Print')}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-8 px-3 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+          >
+            {t('إغلاق', 'Close')}
+          </button>
         </div>
       </div>
     </div>

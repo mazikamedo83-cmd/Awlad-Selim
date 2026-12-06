@@ -542,7 +542,10 @@ async function runPhase1UiAndKeyboardContractSuite() {
     ]) {
       const code = readSrc(docFile);
       assert.ok(code.includes('data-document-hotkey-scope="true"'), `${docFile} missing data-document-hotkey-scope`);
-      assert.ok(code.includes('data-doc-save-btn="true"'), `${docFile} missing data-doc-save-btn`);
+      assert.ok(
+        code.includes('data-doc-save-btn="true"') || code.includes('DocumentActionFooter'),
+        `${docFile} missing data-doc-save-btn or DocumentActionFooter`
+      );
     }
   });
 

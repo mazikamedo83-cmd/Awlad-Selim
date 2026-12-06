@@ -17,6 +17,7 @@ import { compressImageFileToDataUrl, isSupportedImageFile } from '../../../utils
 import { getCachedProductImageMap, resolveProductMediaUrl, warmProductMediaCache } from '../../../services/mediaCache';
 import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import { Modal } from '../../common/Modal';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { ImageUploadCropModal } from '../../common/ImageUploadCropModal';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
@@ -61,6 +62,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     currentUser?.role === 'accountant' ||
     hasPermission('canManagePurchases') ||
     hasPermission('canManageSettings');
+  const canManageInv = currentUser?.role === 'admin' || hasPermission('canManageInventory');
+  const canAddProduct = currentUser?.role === 'admin' || (canManageInv && hasPermission('canAdd'));
+  const canEditProduct = currentUser?.role === 'admin' || (canManageInv && hasPermission('canEdit'));
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
 
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState('all');
@@ -161,6 +166,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   const [cropSourceUrl, setCropSourceUrl] = useState<string | null>(null);
   const [isProductImgDragOver, setIsProductImgDragOver] = useState(false);
   const [isProductFormDirty, setIsProductFormDirty] = useState(false);
+  const [savedProductDoc, setSavedProductDoc] = useState<{ meta: SavedDocumentMeta; product: Product } | null>(null);
   const [modalNoticeBanner, setModalNoticeBanner] = useState<string | null>(null);
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   const productGalleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -176,6 +182,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   const [toWhId, setToWhId] = useState('');
   const [transferQty, setTransferQty] = useState<number | ''>('');
   const [transferNotes, setTransferNotes] = useState('');
+  const [savedTransferDoc, setSavedTransferDoc] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
 
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
   const [adjustGroupFilter, setAdjustGroupFilter] = useState('');
@@ -184,6 +191,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   const [adjustWhId, setAdjustWhId] = useState('');
   const [adjustNewQty, setAdjustNewQty] = useState<number | ''>('');
   const [adjustReason, setAdjustReason] = useState('');
+  const [savedAdjustDoc, setSavedAdjustDoc] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
 
   const [isDamageModalOpen, setIsDamageModalOpen] = useState(false);
   const [damageGroupFilter, setDamageGroupFilter] = useState('');
@@ -192,6 +200,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   const [damageWhId, setDamageWhId] = useState('');
   const [damageQty, setDamageQty] = useState<number | ''>('');
   const [damageReason, setDamageReason] = useState('');
+  const [savedDamageDoc, setSavedDamageDoc] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
 
   // Product form
   const [formData, setFormData] = useState<{
@@ -489,6 +498,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     setProductModalError(null);
     setModalNoticeBanner(null);
     setEditingProduct(null);
+    setSavedProductDoc(null);
     setIsProductFormDirty(false);
     setIsAddModalOpen(true);
   };
@@ -542,6 +552,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     setProductModalError(null);
     setModalNoticeBanner(null);
     setEditingProduct(p);
+    setSavedProductDoc({
+      meta: {
+        docNumber: p.code,
+        statusLabel: p.status === 'active' ? t('نشط', 'Active') : t('غير نشط', 'Inactive'),
+        isDraft: false,
+      },
+      product: p,
+    });
     setIsProductFormDirty(false);
     setIsAddModalOpen(true);
   };
@@ -575,14 +593,35 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   openAddRef.current = handleOpenAdd;
 
   useEffect(() => {
-    if (consumePendingAction('action:add_product')) {
+    if (canAddProduct && consumePendingAction('action:add_product')) {
       openAddRef.current();
     }
-    return registerHandler('action:add_product', () => openAddRef.current());
-  }, [consumePendingAction, registerHandler]);
+    if (canManageInv && consumePendingAction('action:new_damaged_stock')) {
+      setDamageModalError(null);
+      setSavedDamageDoc(null);
+      setIsDamageModalOpen(true);
+    }
+    const u1 = registerHandler('action:add_product', () => {
+      if (canAddProduct) openAddRef.current();
+    });
+    const u2 = registerHandler('action:new_damaged_stock', () => {
+      if (!canManageInv) return;
+      setDamageModalError(null);
+      setSavedDamageDoc(null);
+      setIsDamageModalOpen(true);
+    });
+    return () => {
+      u1();
+      u2();
+    };
+  }, [consumePendingAction, registerHandler, canAddProduct, canManageInv]);
 
   const submitProductSave = async (keepOpenForAnother = false) => {
     if (isSavingProduct) return;
+    if (editingProduct ? !canEditProduct : !canAddProduct) {
+      setProductModalError(t('ليس لديك صلاحية حفظ بيانات الأصناف', 'You do not have permission to save product records'));
+      return;
+    }
     setProductModalError(null);
     setModalNoticeBanner(null);
     const cleanName = formData.name.trim();
@@ -653,6 +692,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     setIsSavingProduct(true);
 
     try {
+      let savedProductRecord: Product | null = null;
+      const wasEditing = Boolean(editingProduct);
       if (editingProduct) {
         const nextImg = formData.image?.startsWith('data:') ? formData.image : undefined;
         await updateProduct(editingProduct.id, {
@@ -682,8 +723,35 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           notes: formData.notes.trim(),
           ...(formData.clearImage ? { image: '', clearImage: true } : nextImg ? { image: nextImg, clearImage: false } : {}),
         });
+        savedProductRecord = {
+          ...editingProduct,
+          name: cleanName,
+          code: cleanCode,
+          barcode: cleanBarcode,
+          brandId: formData.brandId || undefined,
+          brand: formData.brand.trim(),
+          shortDescription: formData.shortDescription.trim(),
+          status: formData.status,
+          groupId: formData.groupId || undefined,
+          groupName: formData.groupName || undefined,
+          categoryId: formData.categoryId || undefined,
+          category: formData.category.trim(),
+          class1: formData.class1?.trim() || undefined,
+          class2: formData.class2?.trim() || undefined,
+          unitId: formData.unitId || undefined,
+          baseUnit: cleanBaseUnit,
+          units: cleanedUnits,
+          wholesaleTiers: cleanedWholesaleTiers,
+          size: formData.size?.trim() || undefined,
+          color: formData.color?.trim() || undefined,
+          purchasePrice: purchasePriceVal,
+          sellingPrice: sellingPriceVal,
+          minStockLevel: minStockVal,
+          reorderLevel: reorderLevelVal,
+          notes: formData.notes.trim(),
+        };
       } else {
-        await addProduct({
+        savedProductRecord = await addProduct({
           code: cleanCode,
           barcode: cleanBarcode,
           name: cleanName,
@@ -714,14 +782,24 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       }
 
       setIsProductFormDirty(false);
-      if (keepOpenForAnother && !editingProduct) {
+      if (keepOpenForAnother && !wasEditing) {
         resetBlankProductForm(true);
+        setEditingProduct(null);
+        setSavedProductDoc(null);
         setModalNoticeBanner(`${t('تم حفظ الصنف بنجاح:', 'Product saved successfully:')} (${cleanName})`);
-      } else {
-        setIsAddModalOpen(false);
+      } else if (savedProductRecord) {
+        setEditingProduct(savedProductRecord);
+        setSavedProductDoc({
+          meta: {
+            docNumber: savedProductRecord.code || cleanCode,
+            statusLabel: wasEditing ? t('تم تحديث الصنف', 'Updated') : t('تم حفظ الصنف', 'Saved'),
+            isDraft: false,
+          },
+          product: savedProductRecord,
+        });
         setStatusBanner({
           type: 'success',
-          text: editingProduct
+          text: wasEditing
             ? t('تم تحديث بيانات الصنف بنجاح.', 'Product updated successfully.')
             : t('تمت إضافة الصنف للمخزن بنجاح.', 'Product added to inventory successfully.'),
         });
@@ -738,8 +816,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     await submitProductSave(false);
   };
 
-  const submitTransfer = async (printAfter: boolean) => {
-    if (isSubmittingTransfer) return;
+  const resetTransferModal = () => {
+    setTransferProdId('');
+    setTransferQty('');
+    setTransferNotes('');
+    setTransferModalError(null);
+    setSavedTransferDoc(null);
+  };
+
+  const submitTransfer = async () => {
+    if (isSubmittingTransfer || savedTransferDoc) return;
+    if (!canManageInv) {
+      setTransferModalError(t('ليس لديك صلاحية تنفيذ التحويل المخزني', 'You do not have permission to execute stock transfers'));
+      return;
+    }
     setTransferModalError(null);
     if (!transferProdId) {
       setTransferModalError(t('يرجى البحث واختيار الصنف المطلوب تحويله.', 'Please search and select the product to transfer.'));
@@ -768,28 +858,33 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         const fromWh = warehouses.find((w) => w.id === fromWhId);
         const toWh = warehouses.find((w) => w.id === toWhId);
         const noteSnapshot = transferNotes.trim();
-        setIsTransferModalOpen(false);
-        setTransferQty('');
-        setTransferNotes('');
+        const docNum = `TRF-${Date.now().toString().slice(-6)}`;
         setStatusBanner({ type: 'success', text: t('تم تنفيذ التحويل المخزني بنجاح.', 'Stock transfer executed successfully.') });
-        if (printAfter && prod) {
-          setPrintData({
-            title: t('إيصال تحويل مخزني بين المستودعات', 'Inter-Warehouse Stock Transfer Voucher'),
-            docNumber: `TRF-${Date.now().toString().slice(-6)}`,
-            docType: t('سند تحويل مخزني', 'Stock Transfer Voucher'),
-            date: new Date().toISOString().split('T')[0],
-            partyName: `${fromWh ? t(fromWh.name) : ''} ${isRtl ? '←' : '→'} ${toWh ? t(toWh.name) : ''}`,
-            warehouseName: fromWh ? t(fromWh.name) : '',
-            tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية المحولة', 'Transferred Qty'), t('سعر التكلفة', 'Cost'), t('ملاحظة', 'Note'), t('الإجمالي', 'Qty')],
-            items: [{
-              name: prod.name,
-              unit: t(prod.baseUnit),
-              quantity: qtyVal,
-              price: Number(prod.purchasePrice || 0),
-              total: qtyVal,
-            }],
-            grandTotal: qtyVal,
-            notes: noteSnapshot || undefined,
+        if (prod) {
+          setSavedTransferDoc({
+            meta: {
+              docNumber: docNum,
+              statusLabel: t('تم تنفيذ التحويل', 'Transfer Executed'),
+              isDraft: false,
+            },
+            printData: {
+              title: t('إيصال تحويل مخزني بين المستودعات', 'Inter-Warehouse Stock Transfer Voucher'),
+              docNumber: docNum,
+              docType: t('سند تحويل مخزني', 'Stock Transfer Voucher'),
+              date: new Date().toISOString().split('T')[0],
+              partyName: `${fromWh ? t(fromWh.name) : ''} ${isRtl ? '←' : '→'} ${toWh ? t(toWh.name) : ''}`,
+              warehouseName: fromWh ? t(fromWh.name) : '',
+              tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية المحولة', 'Transferred Qty'), t('سعر التكلفة', 'Cost'), t('ملاحظة', 'Note'), t('الإجمالي', 'Qty')],
+              items: [{
+                name: prod.name,
+                unit: t(prod.baseUnit),
+                quantity: qtyVal,
+                price: Number(prod.purchasePrice || 0),
+                total: qtyVal,
+              }],
+              grandTotal: qtyVal,
+              notes: noteSnapshot || undefined,
+            },
           });
         }
       }
@@ -802,11 +897,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
 
   const handleExecuteTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitTransfer(false);
+    await submitTransfer();
   };
 
-  const submitAdjust = async (printAfter: boolean) => {
-    if (isSubmittingAdjust) return;
+  const resetAdjustModal = () => {
+    setAdjustProdId('');
+    setAdjustNewQty('');
+    setAdjustReason('');
+    setAdjustModalError(null);
+    setSavedAdjustDoc(null);
+  };
+
+  const submitAdjust = async () => {
+    if (isSubmittingAdjust || savedAdjustDoc) return;
+    if (!canManageInv) {
+      setAdjustModalError(t('ليس لديك صلاحية تنفيذ التسوية الجردية', 'You do not have permission to execute stock adjustments'));
+      return;
+    }
     setAdjustModalError(null);
     if (!adjustProdId) {
       setAdjustModalError(t('يرجى اختيار الصنف المطلوب تسويته.', 'Please select the product to adjust.'));
@@ -828,28 +935,33 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       const wh = warehouses.find((w) => w.id === adjustWhId);
       const prevQty = Number(prod?.stockPerWarehouse?.[adjustWhId] || 0);
       await adjustStock(adjustProdId, adjustWhId, nextQtyVal, reasonSnapshot);
-      setIsAdjustModalOpen(false);
-      setAdjustNewQty('');
-      setAdjustReason('');
+      const docNum = `ADJ-${Date.now().toString().slice(-6)}`;
       setStatusBanner({ type: 'success', text: t('تم اعتماد التسوية الجردية للمخزون بنجاح.', 'Stock adjustment approved successfully.') });
-      if (printAfter && prod) {
-        setPrintData({
-          title: t('إذن تسوية جردية للمخزون', 'Stock Adjustment Voucher'),
-          docNumber: `ADJ-${Date.now().toString().slice(-6)}`,
-          docType: t('سند تسوية مخزنية', 'Stock Adjustment'),
-          date: new Date().toISOString().split('T')[0],
-          partyName: wh ? t(wh.name) : '',
-          warehouseName: wh ? t(wh.name) : '',
-          tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الرصيد الجديد', 'New Stock'), t('الرصيد السابق', 'Previous Stock'), t('السبب', 'Reason'), t('الفرق', 'Variance')],
-          items: [{
-            name: prod.name,
-            unit: t(prod.baseUnit),
-            quantity: nextQtyVal,
-            price: prevQty,
-            total: Number((nextQtyVal - prevQty).toFixed(4)),
-          }],
-          grandTotal: nextQtyVal,
-          notes: reasonSnapshot || undefined,
+      if (prod) {
+        setSavedAdjustDoc({
+          meta: {
+            docNumber: docNum,
+            statusLabel: t('تمت التسوية الجردية', 'Adjustment Saved'),
+            isDraft: false,
+          },
+          printData: {
+            title: t('إذن تسوية جردية للمخزون', 'Stock Adjustment Voucher'),
+            docNumber: docNum,
+            docType: t('سند تسوية مخزنية', 'Stock Adjustment'),
+            date: new Date().toISOString().split('T')[0],
+            partyName: wh ? t(wh.name) : '',
+            warehouseName: wh ? t(wh.name) : '',
+            tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الرصيد الجديد', 'New Stock'), t('الرصيد السابق', 'Previous Stock'), t('السبب', 'Reason'), t('الفرق', 'Variance')],
+            items: [{
+              name: prod.name,
+              unit: t(prod.baseUnit),
+              quantity: nextQtyVal,
+              price: prevQty,
+              total: Number((nextQtyVal - prevQty).toFixed(4)),
+            }],
+            grandTotal: nextQtyVal,
+            notes: reasonSnapshot || undefined,
+          },
         });
       }
     } catch (err: any) {
@@ -861,11 +973,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
 
   const handleExecuteAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitAdjust(false);
+    await submitAdjust();
   };
 
-  const submitDamage = async (printAfter: boolean) => {
-    if (isSubmittingDamage) return;
+  const resetDamageModal = () => {
+    setDamageProdId('');
+    setDamageQty('');
+    setDamageReason('');
+    setDamageModalError(null);
+    setSavedDamageDoc(null);
+  };
+
+  const submitDamage = async () => {
+    if (isSubmittingDamage || savedDamageDoc) return;
+    if (!canManageInv) {
+      setDamageModalError(t('ليس لديك صلاحية تسجيل التالف', 'You do not have permission to record damaged goods'));
+      return;
+    }
     setDamageModalError(null);
     if (!damageProdId) {
       setDamageModalError(t('يرجى اختيار الصنف التالف.', 'Please select the damaged product.'));
@@ -886,28 +1010,33 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       const prod = products.find((p) => p.id === damageProdId);
       const wh = warehouses.find((w) => w.id === damageWhId);
       await recordDamagedStock(damageProdId, damageWhId, qtyVal, reasonSnapshot);
-      setIsDamageModalOpen(false);
-      setDamageQty('');
-      setDamageReason('');
+      const docNum = `DMG-${Date.now().toString().slice(-6)}`;
       setStatusBanner({ type: 'success', text: t('تم تسجيل وخصم التالف من المخزون بنجاح.', 'Damaged goods recorded and deducted successfully.') });
-      if (printAfter && prod) {
+      if (prod) {
         const unitCost = Number(prod.purchasePrice || 0);
-        setPrintData({
-          title: t('محضر إثبات وخصم بضاعة تالفة', 'Damaged Goods Deduction Voucher'),
-          docNumber: `DMG-${Date.now().toString().slice(-6)}`,
-          docType: t('محضر تالف', 'Damaged Stock Voucher'),
-          date: new Date().toISOString().split('T')[0],
-          partyName: wh ? t(wh.name) : '',
-          warehouseName: wh ? t(wh.name) : '',
-          items: [{
-            name: prod.name,
-            unit: t(prod.baseUnit),
-            quantity: qtyVal,
-            price: unitCost,
-            total: qtyVal * unitCost,
-          }],
-          grandTotal: qtyVal * unitCost,
-          notes: reasonSnapshot || undefined,
+        setSavedDamageDoc({
+          meta: {
+            docNumber: docNum,
+            statusLabel: t('تم إثبات وخصم التالف', 'Damaged Recorded'),
+            isDraft: false,
+          },
+          printData: {
+            title: t('محضر إثبات وخصم بضاعة تالفة', 'Damaged Goods Deduction Voucher'),
+            docNumber: docNum,
+            docType: t('محضر تالف', 'Damaged Stock Voucher'),
+            date: new Date().toISOString().split('T')[0],
+            partyName: wh ? t(wh.name) : '',
+            warehouseName: wh ? t(wh.name) : '',
+            items: [{
+              name: prod.name,
+              unit: t(prod.baseUnit),
+              quantity: qtyVal,
+              price: unitCost,
+              total: qtyVal * unitCost,
+            }],
+            grandTotal: qtyVal * unitCost,
+            notes: reasonSnapshot || undefined,
+          },
         });
       }
     } catch (err: any) {
@@ -919,7 +1048,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
 
   const handleExecuteDamage = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitDamage(false);
+    await submitDamage();
   };
 
   const handleExportExcel = () => {
@@ -2911,39 +3040,47 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                     {t('حركة الصنف', 'Movement')}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdjustProdId(prod.id);
-                    setAdjustNewQty(Number(prod.stockPerWarehouse?.[adjustWhId] || 0));
-                    setAdjustModalError(null);
-                    setIsAdjustModalOpen(true);
-                  }}
-                  className="p-1 rounded-lg text-slate-500 hover:text-blue-900 hover:bg-slate-100 text-[11px] font-bold cursor-pointer"
-                  title={t('تسوية جردية', 'Stock Adjustment')}
-                >
-                  {t('تسوية', 'Adjust')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDamageProdId(prod.id);
-                    setDamageModalError(null);
-                    setIsDamageModalOpen(true);
-                  }}
-                  className="p-1 rounded-lg text-amber-600 hover:bg-amber-50 text-[11px] font-bold cursor-pointer"
-                  title={t('إثبات تالف', 'Record Damaged')}
-                >
-                  {t('تالف', 'Damaged')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenEdit(prod)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-blue-900 hover:bg-slate-100 cursor-pointer"
-                  title={t('تعديل', 'Edit')}
-                >
-                  <Edit className="w-4 h-4" />
-                </button>
+                {canManageInv && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdjustProdId(prod.id);
+                        setAdjustNewQty(Number(prod.stockPerWarehouse?.[adjustWhId] || 0));
+                        setAdjustModalError(null);
+                        setSavedAdjustDoc(null);
+                        setIsAdjustModalOpen(true);
+                      }}
+                      className="p-1 rounded-lg text-slate-500 hover:text-blue-900 hover:bg-slate-100 text-[11px] font-bold cursor-pointer"
+                      title={t('تسوية جردية', 'Stock Adjustment')}
+                    >
+                      {t('تسوية', 'Adjust')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDamageProdId(prod.id);
+                        setDamageModalError(null);
+                        setSavedDamageDoc(null);
+                        setIsDamageModalOpen(true);
+                      }}
+                      className="p-1 rounded-lg text-amber-600 hover:bg-amber-50 text-[11px] font-bold cursor-pointer"
+                      title={t('إثبات تالف', 'Record Damaged')}
+                    >
+                      {t('تالف', 'Damaged')}
+                    </button>
+                  </>
+                )}
+                {canEditProduct && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(prod)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-blue-900 hover:bg-slate-100 cursor-pointer"
+                    title={t('تعديل', 'Edit')}
+                  >
+                    <Edit className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -3012,8 +3149,36 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         title={editingProduct ? t('تعديل بيانات الصنف', 'Edit Product Details') : t('إضافة صنف جديد', 'Add New Product')}
         subtitle={t('بطاقة تعريف الصنف، التسعير، وحدات التعبئة، وصورة المتجر الدائمة', 'Product identity, wholesale pricing tiers, packaging units, and persistent storefront image')}
         maxWidth="6xl"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSavingProduct}
+            canSave={(editingProduct ? canEditProduct : canAddProduct) && (!savedProductDoc || isProductFormDirty)}
+            saveDisabledReason={!(editingProduct ? canEditProduct : canAddProduct) ? t('ليس لديك صلاحية حفظ بيانات الأصناف', 'You do not have permission to save products') : undefined}
+            canPrint={canPrintDoc}
+            savedDoc={savedProductDoc?.meta || null}
+            isDirtyAfterSave={isProductFormDirty}
+            onSaveDraft={!editingProduct && !savedProductDoc ? () => void submitProductSave(true) : undefined}
+            saveDraftLabel={t('حفظ وإضافة صنف آخر', 'Save & Add Another')}
+            canSaveDraft={canAddProduct}
+            onSave={() => void submitProductSave(false)}
+            saveLabel={editingProduct ? t('حفظ التعديلات', 'Save Changes') : t('حفظ', 'Save')}
+            onPrint={() => {
+              if (savedProductDoc && !isProductFormDirty && canPrintDoc) {
+                handlePrintProductCard(savedProductDoc.product);
+              }
+            }}
+            printLabel={t('طباعة بطاقة الصنف', 'Print Product Card')}
+            onNewDocument={canAddProduct ? handleOpenAdd : undefined}
+            newDocumentLabel={t('صنف جديد', 'New Product')}
+            onClose={() => {
+              setIsProductFormDirty(false);
+              setIsAddModalOpen(false);
+            }}
+          />
+        }
       >
         <form
+          id="inventory-product-form"
           onSubmit={handleSaveProduct}
           onKeyDown={(e) => handleFormEnterAdvance(e)}
           className="space-y-3 text-xs"
@@ -3785,35 +3950,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             </div>
           </div>
 
-          <div className="flex flex-wrap justify-end gap-2 pt-2.5 border-t border-slate-200 dark:border-[#21375C]">
-            <button
-              type="button"
-              onClick={() => {
-                setIsProductFormDirty(false);
-                setIsAddModalOpen(false);
-              }}
-              className="h-8 px-3.5 border border-slate-300 dark:border-[#2A436E] rounded-md text-slate-700 dark:text-[#DCE6F5] font-bold cursor-pointer"
-            >
-              {t('إلغاء', 'Cancel')}
-            </button>
-            {!editingProduct && (
-              <button
-                type="button"
-                disabled={isSavingProduct}
-                onClick={() => submitProductSave(true)}
-                className="h-8 px-3.5 bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] border border-[#DCE6F5] rounded-md font-black cursor-pointer disabled:opacity-50"
-              >
-                {t('حفظ وإضافة صنف آخر', 'Save & Add Another')}
-              </button>
-            )}
-            <button
-              type="submit"
-              disabled={isSavingProduct}
-              className="h-8 px-4 bg-[#003589] text-white rounded-md font-black hover:bg-[#0049B0] shadow-xs cursor-pointer disabled:opacity-50"
-            >
-              {isSavingProduct ? t('جاري الحفظ...', 'Saving...') : editingProduct ? t('تعديل وحفظ', 'Save Changes') : t('حفظ', 'Save')}
-            </button>
-          </div>
         </form>
       </Modal>
 
@@ -3836,6 +3972,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         title={t('تحويل مخزني سريع بين المستودعات', 'Quick Inter-Warehouse Stock Transfer')}
         subtitle={t('نقل كميات بضائع من مستودع لآخر مع توثيق الحركة', 'Transfer product quantities from one warehouse to another with movement logging')}
         maxWidth="lg"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSubmittingTransfer}
+            canSave={canManageInv && !savedTransferDoc}
+            saveDisabledReason={!canManageInv ? t('ليس لديك صلاحية التحويل المخزني', 'You do not have permission for stock transfers') : undefined}
+            canPrint={canPrintDoc}
+            savedDoc={savedTransferDoc?.meta || null}
+            onSave={() => void submitTransfer()}
+            onPrint={() => {
+              if (savedTransferDoc && canPrintDoc) setPrintData(savedTransferDoc.printData);
+            }}
+            onNewDocument={resetTransferModal}
+            onClose={() => setIsTransferModalOpen(false)}
+          />
+        }
       >
         <form onSubmit={handleExecuteTransfer} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-3 text-xs">
           {transferModalError && (
@@ -3843,6 +3994,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               {transferModalError}
             </div>
           )}
+          <fieldset disabled={Boolean(savedTransferDoc)} className="space-y-3 border-0 p-0 m-0 min-w-0">
           <div className="space-y-1.5">
             <label className="block font-bold text-slate-700">{t('تصفية واختيار الصنف:', 'Filter & Select Product:')}</label>
             <LinkedGroupCategoryFilter
@@ -3880,7 +4032,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block font-bold text-slate-700 mb-1">{t('من مستودع:', 'From Warehouse:')}</label>
               <SearchableFilterSelect
@@ -3930,32 +4082,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5"
             />
           </div>
-
-          <div className="flex flex-wrap justify-end gap-2 pt-2.5 border-t">
-            <button
-              type="button"
-              onClick={() => setIsTransferModalOpen(false)}
-              className="h-8 px-3.5 border rounded-md font-bold cursor-pointer"
-            >
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="button"
-              disabled={isSubmittingTransfer}
-              onClick={() => submitTransfer(true)}
-              className="flex items-center gap-1 h-8 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmittingTransfer}
-              className="h-8 px-4 bg-[#003589] text-white rounded-md font-bold shadow-xs hover:bg-[#0049B0] cursor-pointer disabled:opacity-50"
-            >
-              {isSubmittingTransfer ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-            </button>
-          </div>
+          </fieldset>
         </form>
       </Modal>
 
@@ -3966,6 +4093,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         title={t('تسوية جردية للمخزون', 'Inventory Stock Adjustment')}
         subtitle={t('تعديل الرصيد الفعلي بعد الجرد وتوثيق الفروقات', 'Update actual stock balance after counting and log variances')}
         maxWidth="md"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSubmittingAdjust}
+            canSave={canManageInv && !savedAdjustDoc}
+            saveDisabledReason={!canManageInv ? t('ليس لديك صلاحية التسوية الجردية', 'You do not have permission to adjust stock') : undefined}
+            canPrint={canPrintDoc}
+            savedDoc={savedAdjustDoc?.meta || null}
+            onSave={() => void submitAdjust()}
+            onPrint={() => {
+              if (savedAdjustDoc && canPrintDoc) setPrintData(savedAdjustDoc.printData);
+            }}
+            onNewDocument={resetAdjustModal}
+            onClose={() => setIsAdjustModalOpen(false)}
+          />
+        }
       >
         <form onSubmit={handleExecuteAdjust} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-3 text-xs">
           {adjustModalError && (
@@ -3973,6 +4115,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               {adjustModalError}
             </div>
           )}
+          <fieldset disabled={Boolean(savedAdjustDoc)} className="space-y-3 border-0 p-0 m-0 min-w-0">
           <div className="space-y-1.5">
             <label className="block font-bold text-slate-700">{t('الصنف:', 'Product:')}</label>
             <LinkedGroupCategoryFilter
@@ -4053,32 +4196,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5"
             />
           </div>
-
-          <div className="flex flex-wrap justify-end gap-2 pt-2.5 border-t">
-            <button
-              type="button"
-              onClick={() => setIsAdjustModalOpen(false)}
-              className="px-3.5 py-1.5 border rounded-lg font-bold cursor-pointer"
-            >
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="button"
-              disabled={isSubmittingAdjust}
-              onClick={() => submitAdjust(true)}
-              className="flex items-center gap-1 h-8 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmittingAdjust}
-              className="h-8 px-4 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-            >
-              {isSubmittingAdjust ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-            </button>
-          </div>
+          </fieldset>
         </form>
       </Modal>
 
@@ -4089,6 +4207,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         title={t('إثبات بضاعة تالفة / منتهية الصلاحية', 'Record Damaged / Expired Goods')}
         subtitle={t('خصم الكميات التالفة من المستودع مع توثيق الأسباب', 'Deduct damaged quantities from warehouse and document reasons')}
         maxWidth="md"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSubmittingDamage}
+            canSave={canManageInv && !savedDamageDoc}
+            saveDisabledReason={!canManageInv ? t('ليس لديك صلاحية تسجيل التالف', 'You do not have permission to record damaged goods') : undefined}
+            canPrint={canPrintDoc}
+            savedDoc={savedDamageDoc?.meta || null}
+            onSave={() => void submitDamage()}
+            onPrint={() => {
+              if (savedDamageDoc && canPrintDoc) setPrintData(savedDamageDoc.printData);
+            }}
+            onNewDocument={resetDamageModal}
+            onClose={() => setIsDamageModalOpen(false)}
+          />
+        }
       >
         <form onSubmit={handleExecuteDamage} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-3 text-xs">
           {damageModalError && (
@@ -4096,6 +4229,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               {damageModalError}
             </div>
           )}
+          <fieldset disabled={Boolean(savedDamageDoc)} className="space-y-3 border-0 p-0 m-0 min-w-0">
           <div className="space-y-1.5">
             <label className="block font-bold text-slate-700">{t('الصنف:', 'Product:')}</label>
             <LinkedGroupCategoryFilter
@@ -4168,32 +4302,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5"
             />
           </div>
-
-          <div className="flex flex-wrap justify-end gap-2 pt-2.5 border-t">
-            <button
-              type="button"
-              onClick={() => setIsDamageModalOpen(false)}
-              className="px-3.5 py-1.5 border rounded-lg font-bold cursor-pointer"
-            >
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="button"
-              disabled={isSubmittingDamage}
-              onClick={() => submitDamage(true)}
-              className="flex items-center gap-1 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmittingDamage}
-              className="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold shadow-xs cursor-pointer disabled:opacity-50"
-            >
-              {isSubmittingDamage ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-            </button>
-          </div>
+          </fieldset>
         </form>
       </Modal>
 
@@ -4215,6 +4324,55 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         title={previewProduct ? `${t('بطاقة الصنف:', 'Product Card:')} ${previewProduct.name}` : t('بطاقة الصنف', 'Product Card')}
         subtitle={previewProduct ? `${previewProduct.code}${previewProduct.barcode ? ` · ${t('باركود:', 'Barcode:')} ${previewProduct.barcode}` : ''}` : undefined}
         maxWidth="2xl"
+        footer={
+          previewProduct ? (
+            <div className="awlad-action-bar w-full">
+              {canPrintDoc && (
+                <button
+                  type="button"
+                  onClick={() => handlePrintProductCard(previewProduct)}
+                  className="flex items-center justify-center gap-1 h-8 px-3 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('طباعة بطاقة الصنف', 'Print Product Card')}</span>
+                </button>
+              )}
+              {onOpenItemMovementReport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = previewProduct.id;
+                    setPreviewProduct(null);
+                    onOpenItemMovementReport(id);
+                  }}
+                  className="h-8 px-3 rounded-md bg-slate-100 dark:bg-[#132544] text-slate-800 dark:text-[#EEF4FC] font-bold cursor-pointer"
+                >
+                  {t('تقرير حركة الصنف', 'Item Movement Report')}
+                </button>
+              )}
+              {canEditProduct && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = previewProduct;
+                    setPreviewProduct(null);
+                    handleOpenEdit(target);
+                  }}
+                  className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
+                >
+                  {t('تعديل الصنف', 'Edit Product')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPreviewProduct(null)}
+                className="h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] font-bold cursor-pointer"
+              >
+                {t('إغلاق', 'Close')}
+              </button>
+            </div>
+          ) : undefined
+        }
       >
         {previewProduct && (
           <div className="space-y-3 text-xs">
@@ -4359,48 +4517,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 <span>{previewProduct.notes}</span>
               </div>
             )}
-
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
-              <button
-                type="button"
-                onClick={() => handlePrintProductCard(previewProduct)}
-                className="flex items-center gap-1 h-8 px-3 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('طباعة بطاقة الصنف', 'Print Product Card')}</span>
-              </button>
-              {onOpenItemMovementReport && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const id = previewProduct.id;
-                    setPreviewProduct(null);
-                    onOpenItemMovementReport(id);
-                  }}
-                  className="h-8 px-3 rounded-md bg-slate-100 dark:bg-[#132544] text-slate-800 dark:text-[#EEF4FC] font-bold cursor-pointer"
-                >
-                  {t('تقرير حركة الصنف', 'Item Movement Report')}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  const target = previewProduct;
-                  setPreviewProduct(null);
-                  handleOpenEdit(target);
-                }}
-                className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
-              >
-                {t('تعديل الصنف', 'Edit Product')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreviewProduct(null)}
-                className="h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] font-bold cursor-pointer"
-              >
-                {t('إغلاق', 'Close')}
-              </button>
-            </div>
           </div>
         )}
       </Modal>

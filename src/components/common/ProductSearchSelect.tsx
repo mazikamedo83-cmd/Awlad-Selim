@@ -102,7 +102,8 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const margin = 8;
-    const desiredWidth = Math.min(Math.max(rect.width, 300), vw - margin * 2);
+    const maxAllowedWidth = Math.max(200, vw - margin * 2);
+    const desiredWidth = Math.min(Math.max(rect.width, 280), maxAllowedWidth);
 
     let left = dir === 'ltr' ? rect.left : rect.right - desiredWidth;
     if (left + desiredWidth > vw - margin) {

@@ -9,6 +9,7 @@ import { useShortcuts } from '../../../context/ShortcutsContext';
 import { apiRequest } from '../../../services/api';
 import { Invoice, InvoiceItem, InlinePurchaseNewProduct, Product, SupplierPriceHistoryEntry } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
 import {
@@ -134,7 +135,9 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     currentUser?.role !== 'representative' &&
     currentUser?.role !== 'customer' &&
     (canApprovePurchase || hasPermission('canReceive'));
-  const { registerHandler } = useShortcuts();
+  const canSavePurchase = canApprovePurchase || canCreatePurchaseDraft;
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
+  const { registerHandler, consumePendingAction } = useShortcuts();
 
   const purchaseGroupTriggerRef = useRef<HTMLButtonElement | null>(null);
   const purchaseCategoryTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -183,6 +186,11 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
   const [editAddPrice, setEditAddPrice] = useState<number | ''>('');
   const [editError, setEditError] = useState<string | null>(null);
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+  const [savedEditPurchaseSnapshot, setSavedEditPurchaseSnapshot] = useState<{
+    meta: SavedDocumentMeta;
+    invoice: Invoice;
+  } | null>(null);
+  const [isEditPurchaseDirty, setIsEditPurchaseDirty] = useState(false);
 
   // New Purchase Form state (zero unintended auto-selections)
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
@@ -195,6 +203,10 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savedPurchaseSnapshot, setSavedPurchaseSnapshot] = useState<{
+    meta: SavedDocumentMeta;
+    invoice: Invoice;
+  } | null>(null);
   const [supplierPriceHistoryMap, setSupplierPriceHistoryMap] = useState<Record<string, SupplierPriceHistoryEntry[]>>({});
 
   // Items
@@ -266,6 +278,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     setNewProdPurchasePrice('');
     setNewProdSellingPrice('');
     setNewProdImage('');
+    setSavedPurchaseSnapshot(null);
     setDuplicateCheckState({ checking: false, exactMatch: null, matchedBy: null, similarMatches: [] });
   }, []);
 
@@ -827,8 +840,16 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     setIsPrintModalOpen(true);
   }, [t]);
 
-  const handleSubmitPurchase = useCallback(async (shouldPrint: boolean, sendToAdmin = false) => {
-    if (isSubmitting) return;
+  const handleSubmitPurchase = useCallback(async (sendToAdmin = false) => {
+    if (isSubmitting || savedPurchaseSnapshot) return;
+    if (!canSavePurchase) {
+      setError(t('ليس لديك صلاحية إنشاء أو حفظ فواتير المشتريات', 'You do not have permission to save purchase invoices'));
+      return;
+    }
+    if (sendToAdmin && !canCreatePurchaseDraft) {
+      setError(t('ليس لديك صلاحية إرسال فواتير الشراء للإدارة', 'You do not have permission to send purchase invoices to management'));
+      return;
+    }
     if (items.length === 0) {
       setError(t('يرجى إضافة أصناف لفاتورة الشراء', 'Please add items to the purchase invoice'));
       return;
@@ -888,21 +909,27 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
         notes: combinedNotes,
       });
 
-      if (res.success) {
-        setIsNewModalOpen(false);
-        resetPurchaseModalForm();
-        setNewRecipientUserId('');
+      if (res.success && res.invoice) {
+        setSavedPurchaseSnapshot({
+          meta: {
+            docNumber: res.invoice.invoiceNumber,
+            statusLabel: !createAsDraft
+              ? t('مؤكدة ومعتمدة', 'Confirmed & Approved')
+              : sendToAdmin
+              ? t('مرسلة للإدارة', 'Sent to Management')
+              : t('مسودة', 'Draft'),
+            isDraft: createAsDraft,
+          },
+          invoice: res.invoice,
+        });
         setActionMessage({
           type: 'success',
           text: !createAsDraft
-            ? t(`تم حفظ فاتورة المشتريات رقم (${res.invoice?.invoiceNumber || ''}) وتحديث المخزون والأصناف بنجاح.`, `Purchase invoice (${res.invoice?.invoiceNumber || ''}) saved and inventory updated successfully.`)
+            ? t(`تم حفظ فاتورة المشتريات رقم (${res.invoice.invoiceNumber}) وتحديث المخزون والأصناف بنجاح.`, `Purchase invoice (${res.invoice.invoiceNumber}) saved and inventory updated successfully.`)
             : sendToAdmin
-            ? t(`تم حفظ فاتورة الشراء وإرسالها للإدارة (${res.invoice?.invoiceNumber || ''}) بانتظار الاستلام والاعتماد دون تعديل الأرصدة.`, `Purchase invoice (${res.invoice?.invoiceNumber || ''}) saved and sent to management pending receipt and approval without affecting balances.`)
-            : t(`تم حفظ فاتورة الشراء كمسودة (${res.invoice?.invoiceNumber || ''}) بانتظار الإرسال أو المراجعة دون تعديل المخزون.`, `Purchase invoice saved as draft (${res.invoice?.invoiceNumber || ''}) pending submission or review without modifying stock.`),
+            ? t(`تم حفظ فاتورة الشراء وإرسالها للإدارة (${res.invoice.invoiceNumber}) بانتظار الاستلام والاعتماد دون تعديل الأرصدة.`, `Purchase invoice (${res.invoice.invoiceNumber}) saved and sent to management pending receipt and approval without affecting balances.`)
+            : t(`تم حفظ فاتورة الشراء كمسودة (${res.invoice.invoiceNumber}) بانتظار الإرسال أو المراجعة دون تعديل المخزون.`, `Purchase invoice saved as draft (${res.invoice.invoiceNumber}) pending submission or review without modifying stock.`),
         });
-        if (shouldPrint && res.invoice) {
-          handlePrint(res.invoice);
-        }
       } else {
         setError(res.error ? t(res.error) : t('فشل حفظ فاتورة الشراء', 'Failed to save purchase invoice'));
       }
@@ -910,13 +937,26 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
       setIsSubmitting(false);
     }
   }, [
-    isSubmitting, items, suppliers, selectedSupplierId, warehouses, selectedWarehouseId, paymentType, grandTotal,
+    isSubmitting, savedPurchaseSnapshot, canSavePurchase, canCreatePurchaseDraft,
+    items, suppliers, selectedSupplierId, warehouses, selectedWarehouseId, paymentType, grandTotal,
     paidAmount, createPurchaseInvoice, invoiceDate, subtotal, numericDiscount, selectedCashboxId,
-    notes, handlePrint, resetPurchaseModalForm, canApprovePurchase, purchaseReceivers, newRecipientUserId, t
+    notes, canApprovePurchase, purchaseReceivers, newRecipientUserId, t
   ]);
 
   const submitPurchaseRef = useRef(handleSubmitPurchase);
   submitPurchaseRef.current = handleSubmitPurchase;
+
+  useEffect(() => {
+    if (canCreatePurchaseDraft && consumePendingAction('action:new_purchase_invoice')) {
+      resetPurchaseModalForm();
+      setIsNewModalOpen(true);
+    }
+    return registerHandler('action:new_purchase_invoice', () => {
+      if (!canCreatePurchaseDraft) return;
+      resetPurchaseModalForm();
+      setIsNewModalOpen(true);
+    });
+  }, [canCreatePurchaseDraft, consumePendingAction, registerHandler, resetPurchaseModalForm]);
 
   useEffect(() => {
     if (!isNewModalOpen) return;
@@ -960,6 +1000,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     setEditAddQty('');
     setEditAddPrice('');
     setEditError(null);
+    setSavedEditPurchaseSnapshot(null);
+    setIsEditPurchaseDirty(false);
   };
 
   const handleEditPickProduct = (p: Product) => {
@@ -979,6 +1021,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
       return;
     }
     const priceNum = Math.max(0, Number(editAddPrice || 0));
+    if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
     setEditItems((prev) => {
       const existingIdx = prev.findIndex((it) => it.productId === prod.id && it.unit === prod.baseUnit);
       if (existingIdx >= 0) {
@@ -1021,8 +1064,13 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     window.setTimeout(() => editProductSearchRef.current?.focus(), 30);
   };
 
-  const submitEdit = async (shouldPrint = false) => {
+  const submitEdit = async () => {
     if (!editModalInvoice || isSubmittingEdit) return;
+    if (savedEditPurchaseSnapshot && !isEditPurchaseDirty) return;
+    if (!canEditPurchase) {
+      setEditError(t('ليس لديك صلاحية تعديل فواتير المشتريات', 'You do not have permission to edit purchase invoices'));
+      return;
+    }
     if (editItems.length === 0) {
       setEditError(t('يجب أن تحتوي فاتورة المشتريات على صنف واحد على الأقل.', 'Purchase invoice must contain at least one item.'));
       return;
@@ -1063,22 +1111,29 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     if (!res.success) {
       setEditError(res.error ? t(res.error) : t('تعذر تعديل فاتورة المشتريات', 'Unable to update purchase invoice'));
     } else {
-      setEditModalInvoice(null);
+      const updatedInv = res.invoice || targetInv;
+      setEditModalInvoice(updatedInv);
+      setIsEditPurchaseDirty(false);
+      setSavedEditPurchaseSnapshot({
+        meta: {
+          docNumber: updatedInv.invoiceNumber,
+          statusLabel: updatedInv.status === 'draft' ? t('مسودة محدثة', 'Updated Draft') : t('تم حفظ التعديلات', 'Changes Saved'),
+          isDraft: updatedInv.status !== 'confirmed',
+        },
+        invoice: updatedInv,
+      });
       setActionMessage({
         type: 'success',
         text: res.queuedOffline
-          ? t(`تم حفظ تعديل فاتورة المشتريات (${targetInv.invoiceNumber}) محلياً للمزامنة عند عودة الاتصال.`, `Purchase invoice (${targetInv.invoiceNumber}) edit saved locally to sync once back online.`)
-          : t(`تم تحديث فاتورة المشتريات رقم (${targetInv.invoiceNumber}) والمخزون ورصيد المورد بنجاح.`, `Purchase invoice (${targetInv.invoiceNumber}), inventory, and supplier balance updated successfully.`),
+          ? t(`تم حفظ تعديل فاتورة المشتريات (${updatedInv.invoiceNumber}) محلياً للمزامنة عند عودة الاتصال.`, `Purchase invoice (${updatedInv.invoiceNumber}) edit saved locally to sync once back online.`)
+          : t(`تم تحديث فاتورة المشتريات رقم (${updatedInv.invoiceNumber}) والمخزون ورصيد المورد بنجاح.`, `Purchase invoice (${updatedInv.invoiceNumber}), inventory, and supplier balance updated successfully.`),
       });
-      if (shouldPrint && res.invoice) {
-        handlePrint(res.invoice);
-      }
     }
   };
 
   const handleSubmitEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitEdit(false);
+    await submitEdit();
   };
 
   return (
@@ -1103,16 +1158,19 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
               <span>{t('وارد من المناديب', 'Incoming from Reps')} ({repIncomingPendingCount})</span>
             </button>
           )}
-          <button
-            onClick={() => {
-              resetPurchaseModalForm();
-              setIsNewModalOpen(true);
-            }}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black active:scale-95 transition-all cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{t('فاتورة شراء جديدة', 'New Purchase Invoice')}</span>
-          </button>
+          {canSavePurchase && (
+            <button
+              type="button"
+              onClick={() => {
+                resetPurchaseModalForm();
+                setIsNewModalOpen(true);
+              }}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black active:scale-95 transition-all cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{t('فاتورة شراء جديدة', 'New Purchase Invoice')}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1283,7 +1341,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 {inv.status === 'draft' && (!inv.dispatchStatus || inv.dispatchStatus === 'draft' || inv.dispatchStatus === 'rejected') && canCreatePurchaseDraft && (
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
                       setSendModalInvoice(inv);
                       setSendModalRecipientId(inv.recipientUserId || '');
                       setSendModalNotes('');
@@ -1297,7 +1356,10 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 {inv.status !== 'cancelled' && canEditPurchase && (
                   <button
                     type="button"
-                    onClick={() => handleOpenEditModal(inv)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleOpenEditModal(inv);
+                    }}
                     className="p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg cursor-pointer"
                     title={t('تعديل فاتورة الشراء والأصناف', 'Edit Purchase Invoice & Items')}
                   >
@@ -1306,7 +1368,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     setIsRejectBoxOpen(false);
                     setRejectReasonText('');
                     setActiveInvoice(inv);
@@ -1318,16 +1381,23 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handlePrint(inv)}
-                  className="p-1.5 text-slate-500 hover:text-blue-900 hover:bg-blue-50 rounded-lg cursor-pointer"
-                  title={t('طباعة الفاتورة', 'Print Invoice')}
+                  disabled={!canPrintDoc}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (canPrintDoc) handlePrint(inv);
+                  }}
+                  className="p-1.5 text-slate-500 hover:text-blue-900 hover:bg-blue-50 rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة الفاتورة', 'Print Invoice')}
                 >
                   <Printer className="w-4 h-4" />
                 </button>
                 {inv.status !== 'cancelled' && (
                   <button
                     type="button"
-                    onClick={() => setCancelTarget(inv)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCancelTarget(inv);
+                    }}
                     className="p-1.5 text-red-400 hover:text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
                     title={t('إلغاء فاتورة الشراء', 'Cancel Purchase Invoice')}
                   >
@@ -1343,17 +1413,61 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
       {/* New Purchase Invoice Modal (Classic Stacked Form & Items Table) */}
       <Modal
         isOpen={isNewModalOpen}
-        onClose={() => setIsNewModalOpen(false)}
+        onClose={() => {
+          setIsNewModalOpen(false);
+          resetPurchaseModalForm();
+        }}
         title={t('إنشاء فاتورة مشتريات وتوريد جديدة', 'Create New Purchase & Supply Invoice')}
         maxWidth="4xl"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSubmitting}
+            canSave={canSavePurchase}
+            saveDisabledReason={
+              !canSavePurchase
+                ? t('ليس لديك صلاحية إنشاء أو حفظ فواتير المشتريات', 'You do not have permission to save purchase invoices')
+                : undefined
+            }
+            canPrint={canPrintDoc}
+            printDisabledReason={
+              !canPrintDoc
+                ? t('ليس لديك صلاحية طباعة الفواتير', 'You do not have permission to print invoices')
+                : undefined
+            }
+            savedDoc={savedPurchaseSnapshot?.meta || null}
+            onSaveDraft={canCreatePurchaseDraft ? () => handleSubmitPurchase(true) : undefined}
+            saveDraftLabel={t('حفظ وإرسال للإدارة', 'Save & Send to Management')}
+            canSaveDraft={!savedPurchaseSnapshot}
+            onSave={() => handleSubmitPurchase(false)}
+            saveLabel={canApprovePurchase ? t('حفظ', 'Save') : t('حفظ مسودة', 'Save Draft')}
+            onPrint={() => {
+              if (savedPurchaseSnapshot && canPrintDoc) {
+                handlePrint(savedPurchaseSnapshot.invoice);
+              }
+            }}
+            onNewDocument={() => {
+              resetPurchaseModalForm();
+              setNewRecipientUserId('');
+            }}
+            onClose={() => {
+              setIsNewModalOpen(false);
+              resetPurchaseModalForm();
+            }}
+            extraSummary={
+              <div className="text-xs font-black text-[#011E58] dark:text-[#85B8FF] tabular-nums">
+                {t('صافي الفاتورة:', 'Net Total:')} {formatLocaleNumber(grandTotal)} {t(settings.currency)}
+              </div>
+            }
+          />
+        }
       >
         <div
           data-document-hotkey-scope="true"
           onKeyDown={(e) =>
             handleDocumentKeyDown(e, {
               onSave: () => {
-                if (!isSubmitting && items.length > 0) {
-                  handleSubmitPurchase(false, false);
+                if (!isSubmitting && items.length > 0 && canSavePurchase && !savedPurchaseSnapshot) {
+                  handleSubmitPurchase(false);
                 }
               },
               onFocusProductSearch: () => productSearchRef.current?.focus(),
@@ -2180,8 +2294,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
-                          if (items.length > 0 && !isSubmitting) {
-                            handleSubmitPurchase(false, false);
+                          if (items.length > 0 && !isSubmitting && canSavePurchase && !savedPurchaseSnapshot) {
+                            handleSubmitPurchase(false);
                           }
                         }
                       }}
@@ -2202,8 +2316,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
-                        if (items.length > 0 && !isSubmitting) {
-                          handleSubmitPurchase(false, false);
+                        if (items.length > 0 && !isSubmitting && canSavePurchase && !savedPurchaseSnapshot) {
+                          handleSubmitPurchase(false);
                         }
                       }
                     }}
@@ -2244,51 +2358,6 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
               )}
             </div>
           </div>
-
-          {/* Footer Action Buttons */}
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={() => setIsNewModalOpen(false)}
-              className="h-8 px-3 rounded-md border border-slate-300 text-slate-600 font-bold cursor-pointer"
-            >
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="button"
-              disabled={isSubmitting || items.length === 0}
-              onClick={() => handleSubmitPurchase(false, true)}
-              className="h-8 flex items-center gap-1.5 px-3 bg-[#011E58] hover:bg-[#002160] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>{isSubmitting ? t('جاري الإرسال...', 'Sending...') : t('حفظ وإرسال للإدارة', 'Save & Send to Management')}</span>
-            </button>
-            <button
-              type="button"
-              data-doc-save-btn="true"
-              disabled={isSubmitting || items.length === 0}
-              onClick={() => handleSubmitPurchase(false, false)}
-              className="h-8 flex items-center gap-1.5 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>
-                {isSubmitting
-                  ? t('جاري الحفظ...', 'Saving...')
-                  : canApprovePurchase
-                  ? t('حفظ', 'Save')
-                  : t('حفظ مسودة', 'Save Draft')}
-              </span>
-            </button>
-            <button
-              type="button"
-              disabled={isSubmitting || items.length === 0}
-              onClick={() => handleSubmitPurchase(true, false)}
-              className="h-8 flex items-center gap-1.5 px-3 bg-[#002160] hover:bg-[#001A49] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{canApprovePurchase ? t('حفظ وطباعة', 'Save & Print') : t('حفظ مسودة وطباعة', 'Save Draft & Print')}</span>
-            </button>
-          </div>
         </div>
       </Modal>
 
@@ -2296,27 +2365,56 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
       {displayedActiveInvoice && (() => {
         const badge = getPurchaseStatusBadge(displayedActiveInvoice);
         return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 bg-slate-900/60 backdrop-blur-xs">
-          <div className="w-full max-w-3xl bg-white rounded-lg shadow-2xl border border-slate-200 p-2.5 text-start max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-2 mb-2">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm font-black text-slate-900">
-                  {t('تفاصيل فاتورة المشتريات:', 'Purchase Invoice Details:')} {displayedActiveInvoice.invoiceNumber}
-                </h3>
-                <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${badge.cls}`}>
-                  {badge.label}
-                </span>
+        <Modal
+          isOpen={Boolean(displayedActiveInvoice)}
+          onClose={() => {
+            setActiveInvoice(null);
+            setIsRejectBoxOpen(false);
+            setRejectReasonText('');
+          }}
+          title={`${t('تفاصيل فاتورة المشتريات:', 'Purchase Invoice Details:')} ${displayedActiveInvoice.invoiceNumber}`}
+          subtitle={badge.label}
+          maxWidth="3xl"
+          footer={
+            <div className="awlad-action-bar-between text-xs">
+              <div className="flex flex-wrap items-center gap-3 text-slate-600 dark:text-[#CBD9EE]">
+                <span>{t('الإجمالي:', 'Total:')} <strong className="text-sm font-black text-slate-900 dark:text-[#F3F7FC]">{formatLocaleNumber(displayedActiveInvoice.grandTotal)} {t(settings.currency)}</strong></span>
+                <span>{t('المدفوع:', 'Paid:')} <strong className="text-sm font-bold text-emerald-700 dark:text-emerald-300">{formatLocaleNumber(displayedActiveInvoice.paidAmount)}</strong></span>
+                <span>{t('المتبقي للمورد:', 'Balance Due:')} <strong className="text-sm font-bold text-red-600 dark:text-rose-300">{formatLocaleNumber(displayedActiveInvoice.remainingAmount)}</strong></span>
               </div>
-              <button
-                onClick={() => {
-                  setActiveInvoice(null);
-                  setIsRejectBoxOpen(false);
-                  setRejectReasonText('');
-                }}
-                className="text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
-              >
-                {t('إغلاق ✕', 'Close ✕')}
-              </button>
+              <div className="awlad-action-bar">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveInvoice(null);
+                    setIsRejectBoxOpen(false);
+                    setRejectReasonText('');
+                  }}
+                  className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] text-slate-700 dark:text-[#CBD9EE] font-bold hover:bg-slate-100 cursor-pointer"
+                >
+                  {t('إغلاق', 'Close')}
+                </button>
+                <button
+                  type="button"
+                  disabled={!canPrintDoc}
+                  title={!canPrintDoc ? t('ليس لديك صلاحية طباعة الفواتير', 'You do not have permission to print invoices') : undefined}
+                  onClick={() => {
+                    if (!canPrintDoc) return;
+                    handlePrint(displayedActiveInvoice);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[#003589] text-white rounded-md font-bold hover:bg-[#0049B0] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('طباعة هذه الفاتورة', 'Print This Invoice')}</span>
+                </button>
+              </div>
+            </div>
+          }
+        >
+            <div className="mb-2 flex items-center gap-2">
+              <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${badge.cls}`}>
+                {badge.label}
+              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs mb-3 p-2.5 bg-slate-50 rounded-lg">
@@ -2649,116 +2747,135 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
               </div>
             )}
 
-            <div className="flex justify-between items-center pt-2.5 border-t text-xs">
-              <div className="flex items-center gap-4 text-slate-600">
-                <span>{t('الإجمالي:', 'Total:')} <strong className="text-sm font-black text-slate-900">{formatLocaleNumber(displayedActiveInvoice.grandTotal)} {t(settings.currency)}</strong></span>
-                <span>{t('المدفوع:', 'Paid:')} <strong className="text-sm font-bold text-emerald-700">{formatLocaleNumber(displayedActiveInvoice.paidAmount)}</strong></span>
-                <span>{t('المتبقي للمورد:', 'Balance Due:')} <strong className="text-sm font-bold text-red-600">{formatLocaleNumber(displayedActiveInvoice.remainingAmount)}</strong></span>
-              </div>
-              <button
-                onClick={() => {
-                  const inv = displayedActiveInvoice;
-                  setActiveInvoice(null);
-                  handlePrint(inv);
-                }}
-                className="flex items-center gap-1.5 px-3 py-1 bg-[#003589] text-white rounded-md font-bold hover:bg-[#0049B0] transition-colors cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('طباعة هذه الفاتورة', 'Print This Invoice')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        </Modal>
         );
       })()}
 
       {/* Edit Purchase Invoice Modal */}
       {editModalInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 bg-slate-900/60 backdrop-blur-xs">
-          <div className="w-full max-w-3xl bg-white rounded-lg shadow-2xl border border-slate-200 p-2.5 text-start max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-2 mb-2">
-              <div>
-                <h3 className="text-sm font-black text-slate-900">
-                  {t('تعديل فاتورة المشتريات رقم:', 'Edit Purchase Invoice #:')} {editModalInvoice.invoiceNumber}
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  {t('المدفوع مسبقاً للمورد:', 'Previously Paid to Supplier:')} <strong className="text-emerald-700">{formatLocaleNumber(editModalInvoice.paidAmount)} {t(settings.currency)}</strong>
-                </p>
-              </div>
-              <button
-                onClick={() => setEditModalInvoice(null)}
-                className="text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            {editError && (
-              <div className="mb-2 px-2.5 py-1.5 bg-red-50 border border-red-200 text-red-700 rounded-md text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{editError}</span>
-              </div>
-            )}
-
-            <form
-              data-document-hotkey-scope="true"
-              onSubmit={handleSubmitEdit}
-              onKeyDown={(e) => {
-                handleDocumentKeyDown(e, {
-                  onFocusProductSearch: () => editProductSearchRef.current?.focus(),
-                });
-                handleFormEnterAdvance(e);
+        <Modal
+          isOpen={Boolean(editModalInvoice)}
+          onClose={() => {
+            setEditModalInvoice(null);
+            setSavedEditPurchaseSnapshot(null);
+            setIsEditPurchaseDirty(false);
+          }}
+          title={`${t('تعديل فاتورة المشتريات رقم:', 'Edit Purchase Invoice #:')} ${editModalInvoice.invoiceNumber}`}
+          subtitle={`${t('المدفوع مسبقاً للمورد:', 'Previously Paid to Supplier:')} ${formatLocaleNumber(editModalInvoice.paidAmount)} ${t(settings.currency)}`}
+          maxWidth="3xl"
+          footer={
+            <DocumentActionFooter
+              isSaving={isSubmittingEdit}
+              canSave={canEditPurchase}
+              saveDisabledReason={
+                !canEditPurchase
+                  ? t('ليس لديك صلاحية تعديل فواتير المشتريات', 'You do not have permission to edit purchase invoices')
+                  : undefined
+              }
+              canPrint={canPrintDoc}
+              printDisabledReason={
+                !canPrintDoc
+                  ? t('ليس لديك صلاحية طباعة الفواتير', 'You do not have permission to print invoices')
+                  : undefined
+              }
+              savedDoc={savedEditPurchaseSnapshot?.meta || null}
+              isDirtyAfterSave={isEditPurchaseDirty}
+              onSave={() => submitEdit()}
+              saveLabel={t('حفظ التعديلات', 'Save Changes')}
+              onPrint={() => {
+                if (savedEditPurchaseSnapshot && !isEditPurchaseDirty && canPrintDoc) {
+                  handlePrint(savedEditPurchaseSnapshot.invoice);
+                }
               }}
-              className="space-y-2 text-xs"
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-50 p-2 rounded-lg border border-slate-200">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">{t('المورد:', 'Supplier:')}</label>
-                  <select
-                    value={editSupplierId}
-                    onChange={(e) => setEditSupplierId(e.target.value)}
-                    className="w-full h-8 px-2 py-1 rounded-md border border-slate-300 bg-white font-bold"
-                  >
-                    <option value="">{t('مورد نقدي', 'Cash Supplier')}</option>
-                    {suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">{t('المستودع المستلم:', 'Receiving Warehouse:')}</label>
-                  <select
-                    value={editWarehouseId}
-                    onChange={(e) => setEditWarehouseId(e.target.value)}
-                    className="w-full h-8 px-2 py-1 rounded-md border border-slate-300 bg-white font-bold"
-                  >
-                    {warehouses.map((w) => (
-                      <option key={w.id} value={w.id}>{t(w.name)}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">{t('تاريخ الفاتورة:', 'Invoice Date:')}</label>
-                  <input
-                    type="date"
-                    required
-                    value={editDate}
-                    onChange={(e) => setEditDate(e.target.value)}
-                    className="w-full h-8 px-2 py-1 rounded-md border border-slate-300 bg-white font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">{t('إجمالي الخصم', 'Total Discount')} ({t(settings.currency)}):</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.5"
-                    value={editDiscount}
-                    onChange={(e) => setEditDiscount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
-                    className="w-full h-8 px-2 py-1 rounded-md border border-slate-300 bg-white font-bold"
-                  />
-                </div>
+              onClose={() => {
+                setEditModalInvoice(null);
+                setSavedEditPurchaseSnapshot(null);
+                setIsEditPurchaseDirty(false);
+              }}
+            />
+          }
+        >
+          {editError && (
+            <div className="mb-2 px-2.5 py-1.5 bg-red-50 border border-red-200 text-red-700 rounded-md text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{editError}</span>
+            </div>
+          )}
+
+          <form
+            data-document-hotkey-scope="true"
+            onSubmit={handleSubmitEdit}
+            onKeyDown={(e) => {
+              handleDocumentKeyDown(e, {
+                onSave: () => {
+                  if (!isSubmittingEdit && canEditPurchase) submitEdit();
+                },
+                onFocusProductSearch: () => editProductSearchRef.current?.focus(),
+              });
+              handleFormEnterAdvance(e);
+            }}
+            className="space-y-2 text-xs"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-50 p-2 rounded-lg border border-slate-200">
+              <div>
+                <label className="block font-bold text-slate-700 mb-0.5">{t('المورد:', 'Supplier:')}</label>
+                <select
+                  value={editSupplierId}
+                  onChange={(e) => {
+                    setEditSupplierId(e.target.value);
+                    if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
+                  }}
+                  className="w-full h-8 px-2 py-1 rounded-md border border-slate-300 bg-white font-bold"
+                >
+                  <option value="">{t('مورد نقدي', 'Cash Supplier')}</option>
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
               </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-0.5">{t('المستودع المستلم:', 'Receiving Warehouse:')}</label>
+                <select
+                  value={editWarehouseId}
+                  onChange={(e) => {
+                    setEditWarehouseId(e.target.value);
+                    if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
+                  }}
+                  className="w-full h-8 px-2 py-1 rounded-md border border-slate-300 bg-white font-bold"
+                >
+                  {warehouses.map((w) => (
+                    <option key={w.id} value={w.id}>{t(w.name)}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-0.5">{t('تاريخ الفاتورة:', 'Invoice Date:')}</label>
+                <input
+                  type="date"
+                  required
+                  value={editDate}
+                  onChange={(e) => {
+                    setEditDate(e.target.value);
+                    if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
+                  }}
+                  className="w-full h-8 px-2 py-1 rounded-md border border-slate-300 bg-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-0.5">{t('إجمالي الخصم', 'Total Discount')} ({t(settings.currency)}):</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={editDiscount}
+                  onChange={(e) => {
+                    setEditDiscount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)));
+                    if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
+                  }}
+                  className="w-full h-8 px-2 py-1 rounded-md border border-slate-300 bg-white font-bold"
+                />
+              </div>
+            </div>
 
               {/* Add another item inside Edit Modal */}
               <div className="bg-blue-50/60 p-2.5 rounded-lg border border-blue-200 space-y-2">
@@ -2915,6 +3032,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 canAddNew
                 recalcPriceOnUnitChange
                 onUpdateRow={(idx, patch) => {
+                  if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
                   setEditItems((prev) =>
                     prev.map((it, i) => {
                       if (i !== idx) return it;
@@ -2938,6 +3056,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   );
                 }}
                 onDuplicateRow={(idx) => {
+                  if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
                   const target = editItems[idx];
                   if (!target) return;
                   setEditItems((prev) => {
@@ -2948,6 +3067,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 }}
                 onDeleteRow={(idx) => {
                   if (editItems.length <= 1) return;
+                  if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
                   setEditItems((prev) => prev.filter((_, i) => i !== idx));
                 }}
                 onAddNewItem={() => window.setTimeout(() => editProductSearchRef.current?.focus(), 20)}
@@ -2961,7 +3081,10 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 <textarea
                   rows={2}
                   value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
+                  onChange={(e) => {
+                    setEditNotes(e.target.value);
+                    if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
+                  }}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300"
                 />
               </div>
@@ -2975,7 +3098,10 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   type="text"
                   required={editModalInvoice.status === 'confirmed'}
                   value={editReason}
-                  onChange={(e) => setEditReason(e.target.value)}
+                  onChange={(e) => {
+                    setEditReason(e.target.value);
+                    if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
+                  }}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold focus:border-blue-600 outline-hidden"
                 />
               </div>
@@ -3015,35 +3141,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   </div>
                 );
               })()}
-
-              <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t">
-                <button
-                  type="button"
-                  onClick={() => setEditModalInvoice(null)}
-                  className="px-3 py-1 rounded-md border border-slate-300 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
-                >
-                  {t('إلغاء', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingEdit || editItems.length === 0 || (editItems.reduce((acc, it) => acc + computeLineTotal(it.quantity, it.unitPrice, it.discount || 0), 0) - Math.max(0, Number(editDiscount || 0))) < Number(editModalInvoice.paidAmount || 0) - 0.01}
-                  className="px-3 py-1 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  {isSubmittingEdit ? t('جاري حفظ التعديل...', 'Saving Changes...') : t('حفظ التعديلات', 'Save Changes')}
-                </button>
-                <button
-                  type="button"
-                  disabled={isSubmittingEdit || editItems.length === 0 || (editItems.reduce((acc, it) => acc + computeLineTotal(it.quantity, it.unitPrice, it.discount || 0), 0) - Math.max(0, Number(editDiscount || 0))) < Number(editModalInvoice.paidAmount || 0) - 0.01}
-                  onClick={() => submitEdit(true)}
-                  className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-black transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          </form>
+        </Modal>
       )}
 
       <ConfirmDialog

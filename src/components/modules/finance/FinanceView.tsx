@@ -15,6 +15,7 @@ import {
 } from '../../../types';
 import { Modal } from '../../common/Modal';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { exportToExcel } from '../../common/ExcelExporter';
@@ -135,9 +136,13 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   const [expenseError, setExpenseError] = useState<string | null>(null);
   const [isSubmittingExpense, setIsSubmittingExpense] = useState(false);
 
-  // Print modal
+  // Print modal & Saved Document Snapshots
   const [printData, setPrintData] = useState<PrintData | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [savedCustPaySnapshot, setSavedCustPaySnapshot] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
+  const [savedSuppPaySnapshot, setSavedSuppPaySnapshot] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
+  const [savedTransferSnapshot, setSavedTransferSnapshot] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
+  const [savedExpenseSnapshot, setSavedExpenseSnapshot] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
 
   // Read-only Detail Modal for cashboxes / transactions / expenses
   const [previewFinanceItem, setPreviewFinanceItem] = useState<{
@@ -145,6 +150,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     item: any;
   } | null>(null);
 
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
+  const canManageTreasury = currentUser?.role === 'admin' || hasPermission('canManageCashboxes') || hasPermission('canManageAccounts');
   const canApproveSupplierOverpayment =
     currentUser?.role === 'admin' ||
     currentUser?.role === 'manager' ||
@@ -153,6 +160,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   useEffect(() => {
     const openExpenseShortcut = () => {
       setExpenseError(null);
+      setSavedExpenseSnapshot(null);
       setRecordType('expense');
       setIsExpenseModalOpen(true);
     };
@@ -375,8 +383,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     }
   };
 
-  const submitCustomerPayment = async (shouldPrint: boolean) => {
-    if (!custPaymentTarget || isSubmittingCustPay) return;
+  const handleSaveCustomerPayment = async () => {
+    if (!custPaymentTarget || isSubmittingCustPay || savedCustPaySnapshot) return;
+    if (!canManageTreasury) {
+      setCustPayError(t('ليس لديك صلاحية تسجيل تحصيلات العملاء', 'You do not have permission to record customer collections'));
+      return;
+    }
     setCustPayError(null);
     if (custPayAmount <= 0) {
       setCustPayError(t('يرجى إدخال مبلغ تحصيل أكبر من صفر.', 'Please enter a collection amount greater than zero.'));
@@ -407,6 +419,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       const prevBal = Number(target.currentBalance || 0);
       const nextBal = Number((prevBal - paidAmt).toFixed(2));
       const currLabel = t(settings.currency);
+      const docNum = `RCV-${Date.now().toString().slice(-6)}`;
       setStatusBanner({
         type: 'success',
         text:
@@ -423,15 +436,17 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       if (custStatementTarget?.id === target.id) {
         handleOpenCustomerStatement({ ...target, currentBalance: nextBal });
       }
-      setCustPaymentTarget(null);
-      setCustPayAmount(0);
-      setCustPayNotes('');
-      if (shouldPrint) {
-        const methodLabel =
-          method === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : method === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
-        setPrintData({
+      const methodLabel =
+        method === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : method === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
+      setCustPaymentTarget({ ...target, currentBalance: nextBal });
+      setSavedCustPaySnapshot({
+        meta: {
+          docNumber: docNum,
+          statusLabel: t('تم التحصيل', 'Collected'),
+        },
+        printData: {
           title: t('سند قبض وتحصيل عميل', 'Customer Collection Receipt Voucher'),
-          docNumber: `RCV-${Date.now().toString().slice(-6)}`,
+          docNumber: docNum,
           docType: t('سند قبض', 'Receipt Voucher'),
           date: new Date().toISOString().split('T')[0],
           partyName: target.shopName || target.name,
@@ -444,9 +459,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
           previousBalance: prevBal,
           currentBalance: nextBal,
           notes: notesVal || t(`تحصيل دفعة حساب من ${target.name}`, `Account payment collection from ${target.name}`),
-        });
-        setIsPrintModalOpen(true);
-      }
+        },
+      });
     } finally {
       setIsSubmittingCustPay(false);
     }
@@ -454,11 +468,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
 
   const handleSubmitCustomerPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitCustomerPayment(false);
+    await handleSaveCustomerPayment();
   };
 
-  const submitSupplierPayment = async (shouldPrint: boolean) => {
-    if (!suppPaymentTarget || isSubmittingSuppPay) return;
+  const handleSaveSupplierPayment = async () => {
+    if (!suppPaymentTarget || isSubmittingSuppPay || savedSuppPaySnapshot) return;
+    if (!canManageTreasury) {
+      setSuppPayError(t('ليس لديك صلاحية تسجيل مدفوعات الموردين', 'You do not have permission to record supplier payments'));
+      return;
+    }
     setSuppPayError(null);
     if (suppPayAmount <= 0) {
       setSuppPayError(t('يرجى إدخال مبلغ سداد أكبر من صفر.', 'Please enter a payment amount greater than zero.'));
@@ -498,6 +516,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       const prevBal = Number(target.currentBalance || 0);
       const nextBal = Number((prevBal - paidAmt).toFixed(2));
       const currLabel = t(settings.currency);
+      const docNum = `PAY-${Date.now().toString().slice(-6)}`;
       setStatusBanner({
         type: 'success',
         text: res.isAdvancePayment
@@ -513,13 +532,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       if (suppStatementTarget?.id === target.id) {
         handleOpenSupplierStatement({ ...target, currentBalance: nextBal });
       }
-      setSuppPaymentTarget(null);
-      setSuppPayAmount(0);
-      setSuppPayNotes('');
-      if (shouldPrint) {
-        setPrintData({
+      setSuppPaymentTarget({ ...target, currentBalance: nextBal });
+      setSavedSuppPaySnapshot({
+        meta: {
+          docNumber: docNum,
+          statusLabel: res.isAdvancePayment ? t('دفعة مقدمة للمورد', 'Supplier Advance') : t('تم السداد', 'Paid'),
+        },
+        printData: {
           title: t('سند صرف وسداد مورد', 'Supplier Payment Voucher'),
-          docNumber: `PAY-${Date.now().toString().slice(-6)}`,
+          docNumber: docNum,
           docType: t('سند صرف', 'Payment Voucher'),
           date: new Date().toISOString().split('T')[0],
           partyName: target.name,
@@ -531,9 +552,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
           previousBalance: prevBal,
           currentBalance: nextBal,
           notes: notesVal || t(`سداد دفعة للمورد ${target.name}`, `Payment to supplier ${target.name}`),
-        });
-        setIsPrintModalOpen(true);
-      }
+        },
+      });
     } finally {
       setIsSubmittingSuppPay(false);
     }
@@ -541,7 +561,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
 
   const handleSubmitSupplierPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitSupplierPayment(false);
+    await handleSaveSupplierPayment();
   };
 
   const handleConfirmSettleAdvance = async () => {
@@ -637,8 +657,19 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     });
   };
 
-  const submitTransfer = async (shouldPrint: boolean) => {
-    if (isSubmittingTransfer) return;
+  const resetTransferForm = () => {
+    setTransferError(null);
+    setTransferAmount('');
+    setTransferNotes('');
+    setSavedTransferSnapshot(null);
+  };
+
+  const handleSaveTransfer = async () => {
+    if (isSubmittingTransfer || savedTransferSnapshot) return;
+    if (!canManageTreasury) {
+      setTransferError(t('ليس لديك صلاحية تنفيذ التحويلات المالية', 'You do not have permission to execute cashbox transfers'));
+      return;
+    }
     setTransferError(null);
     const numTransferAmount = Number(transferAmount || 0);
     if (!fromCbId || !toCbId) {
@@ -662,9 +693,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       if (!res.success) {
         setTransferError(res.error ? t(res.error) : t('فشل التحويل', 'Transfer failed'));
       } else {
-        setIsTransferModalOpen(false);
-        setTransferAmount('');
-        setTransferNotes('');
+        const docNum = `TRF-${Date.now().toString().slice(-6)}`;
         setStatusBanner({
           type: 'success',
           text: t(
@@ -672,10 +701,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             `Successfully transferred ${formatLocaleNumber(numTransferAmount)} ${t(settings.currency)}.`
           ),
         });
-        if (shouldPrint) {
-          setPrintData({
+        setSavedTransferSnapshot({
+          meta: {
+            docNumber: docNum,
+            statusLabel: t('تم التحويل', 'Transferred'),
+          },
+          printData: {
             title: t('إيصال تحويل نقدية بين الخزائن', 'Cashbox Transfer Voucher'),
-            docNumber: `TRF-${Date.now().toString().slice(-6)}`,
+            docNumber: docNum,
             docType: t('تحويل مالي', 'Financial Transfer'),
             date: new Date().toISOString().split('T')[0],
             partyName: `${fromCb ? t(fromCb.name) : ''} → ${toCb ? t(toCb.name) : ''}`,
@@ -683,9 +716,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             grandTotal: numTransferAmount,
             paidAmount: numTransferAmount,
             notes: notesVal,
-          });
-          setIsPrintModalOpen(true);
-        }
+          },
+        });
       }
     } finally {
       setIsSubmittingTransfer(false);
@@ -694,7 +726,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
 
   const handleExecuteTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitTransfer(false);
+    await handleSaveTransfer();
   };
 
   const handleAddCashboxSubmit = async (e: React.FormEvent) => {
@@ -726,8 +758,21 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     }
   };
 
-  const submitExpenseIncome = async (shouldPrint: boolean) => {
-    if (isSubmittingExpense) return;
+  const resetExpenseForm = () => {
+    setExpenseError(null);
+    setAmount('');
+    setCategory('');
+    setRecipientOrPayer('');
+    setNotes('');
+    setSavedExpenseSnapshot(null);
+  };
+
+  const handleSaveExpenseIncome = async () => {
+    if (isSubmittingExpense || savedExpenseSnapshot) return;
+    if (!canManageTreasury) {
+      setExpenseError(t('ليس لديك صلاحية تسجيل السندات المالية', 'You do not have permission to record financial vouchers'));
+      return;
+    }
     setExpenseError(null);
     const numAmount = Number(amount || 0);
     if (!category.trim()) {
@@ -767,11 +812,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
         notes: notesTrim,
       });
 
-      setIsExpenseModalOpen(false);
-      setAmount('');
-      setCategory('');
-      setRecipientOrPayer('');
-      setNotes('');
+      const docNum = `${currentType === 'expense' ? 'EXP' : 'INC'}-${Date.now().toString().slice(-6)}`;
       setStatusBanner({
         type: 'success',
         text:
@@ -786,10 +827,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               ),
       });
 
-      if (shouldPrint) {
-        setPrintData({
+      setSavedExpenseSnapshot({
+        meta: {
+          docNumber: docNum,
+          statusLabel: currentType === 'expense' ? t('سند صرف', 'Expense Voucher') : t('سند قبض', 'Receipt Voucher'),
+        },
+        printData: {
           title: currentType === 'expense' ? t('سند صرف مصروفات', 'Expense Payment Voucher') : t('سند قبض إيرادات', 'Income Receipt Voucher'),
-          docNumber: `${currentType === 'expense' ? 'EXP' : 'INC'}-${Date.now().toString().slice(-6)}`,
+          docNumber: docNum,
           docType: currentType === 'expense' ? t('سند صرف', 'Expense Voucher') : t('سند قبض', 'Receipt Voucher'),
           date: voucherDate,
           partyName: partyTrim,
@@ -797,9 +842,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
           grandTotal: numAmount,
           paidAmount: numAmount,
           notes: `${catTrim}${notesTrim ? ` - ${notesTrim}` : ''}`,
-        });
-        setIsPrintModalOpen(true);
-      }
+        },
+      });
     } catch (err: any) {
       setExpenseError(err?.message ? t(err.message) : t('تعذر تسجيل السند المالي', 'Failed to record financial voucher'));
     } finally {
@@ -809,7 +853,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
 
   const handleAddExpenseIncome = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitExpenseIncome(false);
+    await handleSaveExpenseIncome();
   };
 
   const handlePrintFinanceItem = (kind: 'cashbox' | 'transaction' | 'expense', item: any) => {
@@ -941,7 +985,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             onClick={() => {
-              setExpenseError(null);
+              resetExpenseForm();
               setRecordType('expense');
               setIsExpenseModalOpen(true);
             }}
@@ -953,7 +997,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
 
           <button
             onClick={() => {
-              setExpenseError(null);
+              resetExpenseForm();
               setRecordType('income');
               setIsExpenseModalOpen(true);
             }}
@@ -965,7 +1009,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
 
           <button
             onClick={() => {
-              setTransferError(null);
+              resetTransferForm();
               setIsTransferModalOpen(true);
             }}
             className="h-8 flex items-center gap-1 px-2.5 bg-[#011E58] hover:bg-[#002160] text-white rounded-md text-xs font-bold transition-all cursor-pointer"
@@ -1167,6 +1211,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                         setCustPayError(null);
                         setCustPayNotes('');
                         setCustPayMethod('cash');
+                        setSavedCustPaySnapshot(null);
                         setCustPaymentTarget(c);
                         setCustPayAmount(c.currentBalance > 0 ? c.currentBalance : 0);
                       }}
@@ -1324,6 +1369,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                         onClick={() => {
                           setSuppPayError(null);
                           setSuppPayNotes('');
+                          setSavedSuppPaySnapshot(null);
                           setSuppPaymentTarget(s);
                           setSuppPayAmount(s.currentBalance > 0 ? s.currentBalance : 0);
                         }}
@@ -2227,7 +2273,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       {custPaymentTarget && (
         <Modal
           isOpen={!!custPaymentTarget}
-          onClose={() => setCustPaymentTarget(null)}
+          onClose={() => {
+            setCustPaymentTarget(null);
+            setSavedCustPaySnapshot(null);
+          }}
           title={t(`تحصيل دفعة من العميل: ${custPaymentTarget.shopName || custPaymentTarget.name}`, `Collect Payment from Customer: ${custPaymentTarget.shopName || custPaymentTarget.name}`)}
           subtitle={
             custPaymentTarget.currentBalance > 0
@@ -2237,8 +2286,34 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               : t('الحساب متوازن حالياً (0)', 'Account currently settled (0)')
           }
           maxWidth="md"
+          footer={
+            <DocumentActionFooter
+              isSaving={isSubmittingCustPay}
+              canSave={canManageTreasury}
+              saveDisabledReason={t('ليس لديك صلاحية تسجيل تحصيلات العملاء', 'No permission to record customer collections')}
+              canPrint={canPrintDoc}
+              savedDoc={savedCustPaySnapshot?.meta || null}
+              onSave={handleSaveCustomerPayment}
+              onPrint={() => {
+                if (!savedCustPaySnapshot || !canPrintDoc) return;
+                setPrintData(savedCustPaySnapshot.printData);
+                setIsPrintModalOpen(true);
+              }}
+              onNewDocument={() => {
+                setCustPayError(null);
+                setCustPayAmount(custPaymentTarget.currentBalance > 0 ? custPaymentTarget.currentBalance : 0);
+                setCustPayNotes('');
+                setSavedCustPaySnapshot(null);
+              }}
+              onClose={() => {
+                setCustPaymentTarget(null);
+                setSavedCustPaySnapshot(null);
+              }}
+              compact
+            />
+          }
         >
-          <form onSubmit={handleSubmitCustomerPayment} className="space-y-3 text-xs">
+          <form onSubmit={handleSubmitCustomerPayment} data-document-hotkey-scope="true" className="space-y-3 text-xs">
             {custPayError && (
               <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-800 font-bold flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -2253,9 +2328,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 min="0.01"
                 step="0.01"
                 required
+                disabled={Boolean(savedCustPaySnapshot)}
                 value={custPayAmount || ''}
                 onChange={(e) => setCustPayAmount(Number(e.target.value))}
-                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 text-center font-mono font-black text-emerald-800 text-base"
+                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 text-center font-mono font-black text-emerald-800 text-base disabled:bg-slate-100"
               />
             </div>
 
@@ -2279,8 +2355,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                   <button
                     key={m.id}
                     type="button"
+                    disabled={Boolean(savedCustPaySnapshot)}
                     onClick={() => setCustPayMethod(m.id)}
-                    className={`py-1.5 px-2 rounded-lg border cursor-pointer ${
+                    className={`py-1.5 px-2 rounded-lg border cursor-pointer disabled:opacity-60 ${
                       custPayMethod === m.id ? 'bg-blue-900 text-white border-blue-900' : 'bg-white text-slate-700 border-slate-300'
                     }`}
                   >
@@ -2294,8 +2371,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               <label className="block font-bold mb-1">{t('الخزينة المودع بها:', 'Deposit Cashbox:')}</label>
               <select
                 value={custPayCashboxId}
+                disabled={Boolean(savedCustPaySnapshot)}
                 onChange={(e) => setCustPayCashboxId(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold"
+                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
               >
                 {cashboxes.map((cb) => (
                   <option key={cb.id} value={cb.id}>
@@ -2311,32 +2389,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               <label className="block font-bold mb-1">{t('البيان والملاحظات:', 'Description & Notes:')}</label>
               <input
                 type="text"
+                disabled={Boolean(savedCustPaySnapshot)}
                 value={custPayNotes}
                 onChange={(e) => setCustPayNotes(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1"
+                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 disabled:bg-slate-100"
               />
-            </div>
-
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setCustPaymentTarget(null)} className="px-3.5 py-1.5 border rounded-lg font-bold cursor-pointer">
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmittingCustPay}
-                className="px-4 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-lg font-bold cursor-pointer disabled:opacity-50"
-              >
-                {isSubmittingCustPay ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-              </button>
-              <button
-                type="button"
-                disabled={isSubmittingCustPay}
-                onClick={() => submitCustomerPayment(true)}
-                className="px-3.5 py-1.5 bg-[#011E58] hover:bg-[#002160] text-white rounded-lg font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
             </div>
           </form>
         </Modal>
@@ -2346,7 +2403,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       {suppPaymentTarget && (
         <Modal
           isOpen={!!suppPaymentTarget}
-          onClose={() => setSuppPaymentTarget(null)}
+          onClose={() => {
+            setSuppPaymentTarget(null);
+            setSavedSuppPaySnapshot(null);
+          }}
           title={t(`سداد دفعة للمورد: ${suppPaymentTarget.name}`, `Pay Supplier: ${suppPaymentTarget.name}`)}
           subtitle={
             suppPaymentTarget.currentBalance > 0
@@ -2356,8 +2416,44 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               : t('حساب المورد متوازن حالياً (0)', 'Supplier account currently settled (0)')
           }
           maxWidth="md"
+          footer={
+            <DocumentActionFooter
+              isSaving={isSubmittingSuppPay}
+              canSave={
+                canManageTreasury &&
+                !(
+                  suppPayAmount - Math.max(0, Number(suppPaymentTarget.currentBalance || 0)) > 0.009 &&
+                  !canApproveSupplierOverpayment
+                )
+              }
+              saveDisabledReason={
+                !canManageTreasury
+                  ? t('ليس لديك صلاحية تسجيل مدفوعات الموردين', 'No permission to record supplier payments')
+                  : t('سداد يتجاوز المستحق يتطلب صلاحية اعتماد إدارية', 'Overpayment exceeds payable and requires approval permission')
+              }
+              canPrint={canPrintDoc}
+              savedDoc={savedSuppPaySnapshot?.meta || null}
+              onSave={handleSaveSupplierPayment}
+              onPrint={() => {
+                if (!savedSuppPaySnapshot || !canPrintDoc) return;
+                setPrintData(savedSuppPaySnapshot.printData);
+                setIsPrintModalOpen(true);
+              }}
+              onNewDocument={() => {
+                setSuppPayError(null);
+                setSuppPayAmount(suppPaymentTarget.currentBalance > 0 ? suppPaymentTarget.currentBalance : 0);
+                setSuppPayNotes('');
+                setSavedSuppPaySnapshot(null);
+              }}
+              onClose={() => {
+                setSuppPaymentTarget(null);
+                setSavedSuppPaySnapshot(null);
+              }}
+              compact
+            />
+          }
         >
-          <form onSubmit={handleSubmitSupplierPayment} className="space-y-3 text-xs">
+          <form onSubmit={handleSubmitSupplierPayment} data-document-hotkey-scope="true" className="space-y-3 text-xs">
             {suppPayError && (
               <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-800 font-bold flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -2372,9 +2468,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 min="0.01"
                 step="0.01"
                 required
+                disabled={Boolean(savedSuppPaySnapshot)}
                 value={suppPayAmount || ''}
                 onChange={(e) => setSuppPayAmount(Number(e.target.value))}
-                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 text-center text-[#011E58] font-mono font-black text-base"
+                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 text-center text-[#011E58] font-mono font-black text-base disabled:bg-slate-100"
               />
             </div>
 
@@ -2420,8 +2517,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               <label className="block font-bold mb-1">{t('الخزينة أو الحساب المسدد منه:', 'Paying Cashbox / Account:')}</label>
               <select
                 value={suppPayCashboxId}
+                disabled={Boolean(savedSuppPaySnapshot)}
                 onChange={(e) => setSuppPayCashboxId(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold"
+                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
               >
                 {cashboxes.map((cb) => (
                   <option key={cb.id} value={cb.id}>
@@ -2437,40 +2535,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               <label className="block font-bold mb-1">{t('ملاحظات الصرف:', 'Payment Notes:')}</label>
               <input
                 type="text"
+                disabled={Boolean(savedSuppPaySnapshot)}
                 value={suppPayNotes}
                 onChange={(e) => setSuppPayNotes(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1"
+                className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 disabled:bg-slate-100"
               />
-            </div>
-
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setSuppPaymentTarget(null)} className="px-3.5 py-1.5 border rounded-lg font-bold cursor-pointer">
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button
-                type="submit"
-                disabled={
-                  isSubmittingSuppPay ||
-                  (suppPayAmount - Math.max(0, Number(suppPaymentTarget.currentBalance || 0)) > 0.009 &&
-                    !canApproveSupplierOverpayment)
-                }
-                className="px-4 py-1.5 bg-[#011E58] hover:bg-[#002160] text-white rounded-lg font-bold cursor-pointer disabled:opacity-50"
-              >
-                {isSubmittingSuppPay ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-              </button>
-              <button
-                type="button"
-                disabled={
-                  isSubmittingSuppPay ||
-                  (suppPayAmount - Math.max(0, Number(suppPaymentTarget.currentBalance || 0)) > 0.009 &&
-                    !canApproveSupplierOverpayment)
-                }
-                onClick={() => submitSupplierPayment(true)}
-                className="px-3.5 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-lg font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
             </div>
           </form>
         </Modal>
@@ -2592,11 +2661,35 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       {/* Transfer Modal */}
       <Modal
         isOpen={isTransferModalOpen}
-        onClose={() => setIsTransferModalOpen(false)}
+        onClose={() => {
+          setIsTransferModalOpen(false);
+          setSavedTransferSnapshot(null);
+        }}
         title={t('تحويل نقدية بين الخزائن والبنوك', 'Transfer Funds Between Cashboxes & Banks')}
         maxWidth="md"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSubmittingTransfer}
+            canSave={canManageTreasury}
+            saveDisabledReason={t('ليس لديك صلاحية تنفيذ التحويلات المالية', 'No permission to transfer between cashboxes')}
+            canPrint={canPrintDoc}
+            savedDoc={savedTransferSnapshot?.meta || null}
+            onSave={handleSaveTransfer}
+            onPrint={() => {
+              if (!savedTransferSnapshot || !canPrintDoc) return;
+              setPrintData(savedTransferSnapshot.printData);
+              setIsPrintModalOpen(true);
+            }}
+            onNewDocument={resetTransferForm}
+            onClose={() => {
+              setIsTransferModalOpen(false);
+              setSavedTransferSnapshot(null);
+            }}
+            compact
+          />
+        }
       >
-        <form onSubmit={handleExecuteTransfer} className="space-y-3 text-xs">
+        <form onSubmit={handleExecuteTransfer} data-document-hotkey-scope="true" className="space-y-3 text-xs">
           {transferError && (
             <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-800 font-bold flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -2607,8 +2700,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             <label className="block font-bold mb-1">{t('من الخزينة / الحساب:', 'From Cashbox / Account:')}</label>
             <select
               value={fromCbId}
+              disabled={Boolean(savedTransferSnapshot)}
               onChange={(e) => setFromCbId(e.target.value)}
-              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold"
+              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
             >
               {cashboxes.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -2622,8 +2716,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             <label className="block font-bold mb-1">{t('إلى الخزينة / الحساب:', 'To Cashbox / Account:')}</label>
             <select
               value={toCbId}
+              disabled={Boolean(savedTransferSnapshot)}
               onChange={(e) => setToCbId(e.target.value)}
-              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold"
+              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
             >
               {cashboxes.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -2639,9 +2734,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               type="number"
               min="1"
               required
+              disabled={Boolean(savedTransferSnapshot)}
               value={transferAmount}
               onChange={(e) => setTransferAmount(e.target.value === '' ? '' : Number(e.target.value))}
-              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-mono font-black text-center text-sm"
+              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-mono font-black text-center text-sm disabled:bg-slate-100"
             />
           </div>
 
@@ -2649,28 +2745,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             <label className="block font-bold mb-1">{t('البيان:', 'Description:')}</label>
             <input
               type="text"
+              disabled={Boolean(savedTransferSnapshot)}
               value={transferNotes}
               onChange={(e) => setTransferNotes(e.target.value)}
-              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1"
+              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 disabled:bg-slate-100"
             />
-          </div>
-
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setIsTransferModalOpen(false)} className="px-3.5 py-1.5 border rounded-lg font-bold cursor-pointer">
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button type="submit" disabled={isSubmittingTransfer} className="px-4 py-1.5 bg-blue-900 text-white rounded-lg font-bold cursor-pointer disabled:opacity-50">
-              {isSubmittingTransfer ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-            </button>
-            <button
-              type="button"
-              disabled={isSubmittingTransfer}
-              onClick={() => submitTransfer(true)}
-              className="px-3.5 py-1.5 bg-[#011E58] hover:bg-[#002160] text-white rounded-lg font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
           </div>
         </form>
       </Modal>
@@ -2757,11 +2836,35 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       {/* Expense/Income Voucher Modal */}
       <Modal
         isOpen={isExpenseModalOpen}
-        onClose={() => setIsExpenseModalOpen(false)}
+        onClose={() => {
+          setIsExpenseModalOpen(false);
+          setSavedExpenseSnapshot(null);
+        }}
         title={recordType === 'expense' ? t('تسجيل سند صرف مصروفات', 'Record Expense Voucher') : t('تسجيل سند قبض إيرادات', 'Record Income Voucher')}
         maxWidth="md"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSubmittingExpense}
+            canSave={canManageTreasury}
+            saveDisabledReason={t('ليس لديك صلاحية تسجيل السندات المالية', 'No permission to record financial vouchers')}
+            canPrint={canPrintDoc}
+            savedDoc={savedExpenseSnapshot?.meta || null}
+            onSave={handleSaveExpenseIncome}
+            onPrint={() => {
+              if (!savedExpenseSnapshot || !canPrintDoc) return;
+              setPrintData(savedExpenseSnapshot.printData);
+              setIsPrintModalOpen(true);
+            }}
+            onNewDocument={resetExpenseForm}
+            onClose={() => {
+              setIsExpenseModalOpen(false);
+              setSavedExpenseSnapshot(null);
+            }}
+            compact
+          />
+        }
       >
-        <form onSubmit={handleAddExpenseIncome} className="space-y-3 text-xs">
+        <form onSubmit={handleAddExpenseIncome} data-document-hotkey-scope="true" className="space-y-3 text-xs">
           {expenseError && (
             <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-800 font-bold flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -2775,9 +2878,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             <input
               type="text"
               required
+              disabled={Boolean(savedExpenseSnapshot)}
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold"
+              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
             />
           </div>
 
@@ -2787,9 +2891,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               type="number"
               min="1"
               required
+              disabled={Boolean(savedExpenseSnapshot)}
               value={amount}
               onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
-              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-mono font-black text-center text-sm"
+              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-mono font-black text-center text-sm disabled:bg-slate-100"
             />
           </div>
 
@@ -2797,8 +2902,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             <label className="block font-bold mb-1">{t('الخزينة المتأثرة:', 'Affected Cashbox:')}</label>
             <select
               value={selectedCashboxId}
+              disabled={Boolean(savedExpenseSnapshot)}
               onChange={(e) => setSelectedCashboxId(e.target.value)}
-              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold"
+              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
             >
               {cashboxes.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -2815,9 +2921,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             <input
               type="text"
               required
+              disabled={Boolean(savedExpenseSnapshot)}
               value={recipientOrPayer}
               onChange={(e) => setRecipientOrPayer(e.target.value)}
-              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1"
+              className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 disabled:bg-slate-100"
             />
           </div>
 
@@ -2825,34 +2932,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             <label className="block font-bold mb-1">{t('ملاحظات السند:', 'Voucher Notes:')}</label>
             <textarea
               rows={2}
+              disabled={Boolean(savedExpenseSnapshot)}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full border border-slate-300 rounded-md px-2.5 py-1.5"
+              className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 disabled:bg-slate-100"
             />
-          </div>
-
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setIsExpenseModalOpen(false)} className="px-3.5 py-1.5 border rounded-lg font-bold cursor-pointer">
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmittingExpense}
-              className={`px-4 py-1.5 text-white rounded-lg font-bold shadow-xs cursor-pointer disabled:opacity-50 ${
-                recordType === 'expense' ? 'bg-amber-700 hover:bg-amber-800' : 'bg-[#003589] hover:bg-[#0049B0]'
-              }`}
-            >
-              {isSubmittingExpense ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-            </button>
-            <button
-              type="button"
-              disabled={isSubmittingExpense}
-              onClick={() => submitExpenseIncome(true)}
-              className="px-3.5 py-1.5 bg-[#011E58] hover:bg-[#002160] text-white rounded-lg font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
           </div>
         </form>
       </Modal>

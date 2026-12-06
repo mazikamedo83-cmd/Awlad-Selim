@@ -5,8 +5,10 @@ import {
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
+import { useShortcuts } from '../../../context/ShortcutsContext';
 import { InvoiceReturn, Invoice, PurchaseReturnRequest, SalesReturnRequest } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { exportToExcel } from '../../common/ExcelExporter';
 import { QuantityInput } from '../../common/QuantityInput';
@@ -45,6 +47,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
     rejectSalesReturnRequest,
   } = useData();
   const { currentUser, hasPermission } = useAuth();
+  const { registerHandler, consumePendingAction } = useShortcuts();
   const { t, locale } = usePreferences();
   const isRepRole = currentUser?.role === 'representative';
   const canManagePurchaseReturnRequests =
@@ -66,16 +69,19 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
       hasPermission('canManageCashboxes') ||
       hasPermission('canManageAccounts'));
 
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
+  const canCreateSalesReturn =
+    currentUser?.role !== 'customer' &&
+    (currentUser?.role === 'admin' || hasPermission('canManageSales'));
+  const canCreatePurchaseReturn =
+    !isRepRole &&
+    currentUser?.role !== 'customer' &&
+    (currentUser?.role === 'admin' || hasPermission('canManagePurchases'));
+  const canCreateAnyReturn = canCreateSalesReturn || canCreatePurchaseReturn;
+
   const [returnTypeFilter, setReturnTypeFilter] = useState<'all' | 'sales_return' | 'purchase_return'>(initialTypeFilter);
   const [searchTerm, setSearchTerm] = useState('');
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
-
-  useEffect(() => {
-    setReturnTypeFilter(initialTypeFilter);
-    if (initialTypeFilter === 'sales_return' || initialTypeFilter === 'purchase_return') {
-      setReturnType(initialTypeFilter);
-    }
-  }, [initialTypeFilter]);
 
   // Print & Preview modal
   const [printData, setPrintData] = useState<PrintData | null>(null);
@@ -85,7 +91,9 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
   const [previewPurchaseRequest, setPreviewPurchaseRequest] = useState<PurchaseReturnRequest | null>(null);
 
   // New return form
-  const [returnType, setReturnType] = useState<'sales_return' | 'purchase_return'>('sales_return');
+  const [returnType, setReturnType] = useState<'sales_return' | 'purchase_return'>(
+    initialTypeFilter === 'purchase_return' && canCreatePurchaseReturn ? 'purchase_return' : 'sales_return'
+  );
   const [selectedInvoiceId, setSelectedInvoiceId] = useState('');
   const [returnDate, setReturnDate] = useState(new Date().toISOString().split('T')[0]);
   const [reason, setReason] = useState('');
@@ -97,6 +105,62 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
   const [retCatFilter, setRetCatFilter] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [savedReturnSnap, setSavedReturnSnap] = useState<{
+    meta: SavedDocumentMeta;
+    printData: PrintData;
+  } | null>(null);
+
+  const canSaveCurrentReturn = returnType === 'sales_return' ? canCreateSalesReturn : canCreatePurchaseReturn;
+
+  const resetReturnForm = () => {
+    setSelectedInvoiceId('');
+    setRefundCashboxId('');
+    setRetGroupFilter('');
+    setRetCatFilter('');
+    setReturnQuantities({});
+    setReturnUnitPrices({});
+    setReason('');
+    setError(null);
+    setSavedReturnSnap(null);
+  };
+
+  useEffect(() => {
+    setReturnTypeFilter(initialTypeFilter);
+    if (initialTypeFilter === 'sales_return' || initialTypeFilter === 'purchase_return') {
+      setReturnType(initialTypeFilter);
+    }
+  }, [initialTypeFilter]);
+
+  useEffect(() => {
+    const openNewReturnForType = (type: 'sales_return' | 'purchase_return') => {
+      if (type === 'sales_return' && !canCreateSalesReturn) return;
+      if (type === 'purchase_return' && !canCreatePurchaseReturn) return;
+      setReturnTypeFilter(type);
+      setReturnType(type);
+      setSelectedInvoiceId('');
+      setRefundCashboxId('');
+      setRetGroupFilter('');
+      setRetCatFilter('');
+      setReturnQuantities({});
+      setReturnUnitPrices({});
+      setReason('');
+      setError(null);
+      setSavedReturnSnap(null);
+      setIsNewModalOpen(true);
+    };
+    if (consumePendingAction('action:new_sales_return')) {
+      openNewReturnForType('sales_return');
+    }
+    if (consumePendingAction('action:new_purchase_return')) {
+      openNewReturnForType('purchase_return');
+    }
+    const u1 = registerHandler('action:new_sales_return', () => openNewReturnForType('sales_return'));
+    const u2 = registerHandler('action:new_purchase_return', () => openNewReturnForType('purchase_return'));
+    return () => {
+      u1();
+      u2();
+    };
+  }, [canCreateSalesReturn, canCreatePurchaseReturn, consumePendingAction, registerHandler]);
 
   // Rep Purchase Return Request approval/rejection workflow state
   const [requestBanner, setRequestBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -382,8 +446,38 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
     return total;
   }, [selectedInvoice, returnQuantities, returnUnitPrices]);
 
-  const submitReturn = async (shouldPrint = false) => {
-    if (isSubmitting) return;
+  const buildReturnPrintData = (ret: InvoiceReturn): PrintData => ({
+    title: ret.type === 'sales_return' ? t('سند مرتجع مبيعات', 'Sales Return Voucher') : t('سند مرتجع مشتريات', 'Purchase Return Voucher'),
+    docNumber: ret.returnNumber,
+    docType: ret.type === 'sales_return' ? t('مرتجع مبيعات', 'Sales Return') : t('مرتجع مشتريات', 'Purchase Return'),
+    date: ret.date,
+    partyName: translateSystemEntityName(ret.partyName),
+    warehouseName: translateSystemEntityName(ret.warehouseName),
+    grandTotal: ret.grandTotal,
+    paidAmount: ret.refundType === 'cash' ? ret.grandTotal : 0,
+    paymentType: ret.refundType === 'cash' ? t('رد نقدي فوري', 'Immediate Cash Refund') : t('خصم من رصيد الحساب', 'Deduct from Account Balance'),
+    notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${ret.originalInvoiceNumber} | ${t('السبب:', 'Reason:')} ${ret.reason}`,
+    items: ret.items.map(it => ({
+      name: it.productName,
+      unit: t(it.unit),
+      quantity: it.quantity,
+      price: it.unitPrice,
+      total: it.total,
+    })),
+  });
+
+  const handlePrintReturn = (ret: InvoiceReturn) => {
+    if (!canPrintDoc) return;
+    setPrintData(buildReturnPrintData(ret));
+    setIsPrintModalOpen(true);
+  };
+
+  const submitReturn = async () => {
+    if (isSubmitting || savedReturnSnap) return;
+    if (!canSaveCurrentReturn) {
+      setError(t('ليس لديك صلاحية إنشاء هذا النوع من المرتجعات', 'You do not have permission to create this return type'));
+      return;
+    }
     if (!selectedInvoice) {
       setError(t('يرجى اختيار الفاتورة الأصلية أولاً', 'Please select the original invoice first'));
       return;
@@ -439,46 +533,41 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
       });
       setIsSubmitting(false);
       if (reqRes.success) {
-        const snapshotDate = returnDate;
-        const snapshotParty = translateSystemEntityName(selectedInvoice.customerName || 'عام');
-        const snapshotWh = translateSystemEntityName(selectedInvoice.warehouseName);
-        const snapshotInvNum = selectedInvoice.invoiceNumber;
-        const snapshotReason = reason.trim();
-        const snapshotItems = returnItems.map((it) => ({
-          name: it.productName,
-          unit: t(it.unit),
-          quantity: it.quantity,
-          price: it.unitPrice,
-          total: it.total,
-        }));
-        const snapshotTotal = calculatedGrandTotal;
-        setIsNewModalOpen(false);
-        setSelectedInvoiceId('');
-        setReturnQuantities({});
-        setReason('');
+        const docNumber = reqRes.request?.requestNumber || `SRR-${Date.now().toString().slice(-6)}`;
+        const snapPrint: PrintData = {
+          title: t('طلب مرتجع مبيعات نقدي', 'Cash Sales Return Request'),
+          docNumber,
+          docType: t('طلب مرتجع مبيعات', 'Sales Return Request'),
+          date: reqRes.request?.date || returnDate,
+          isDraft: true,
+          partyName: translateSystemEntityName(selectedInvoice.customerName || 'عام'),
+          warehouseName: translateSystemEntityName(selectedInvoice.warehouseName),
+          grandTotal: Number(reqRes.request?.grandTotal ?? calculatedGrandTotal),
+          paidAmount: 0,
+          paymentType: t('رد نقدي (بانتظار الاعتماد)', 'Cash Refund (Pending Approval)'),
+          notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${selectedInvoice.invoiceNumber}${reason.trim() ? ` | ${t('السبب:', 'Reason:')} ${reason.trim()}` : ''}`,
+          items: returnItems.map((it) => ({
+            name: it.productName,
+            unit: t(it.unit),
+            quantity: it.quantity,
+            price: it.unitPrice,
+            total: it.total,
+          })),
+        };
+        setSavedReturnSnap({
+          meta: {
+            docNumber,
+            statusLabel: reqRes.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Queued Offline') : t('بانتظار اعتماد الخزينة', 'Pending Treasury Approval'),
+            isDraft: true,
+          },
+          printData: snapPrint,
+        });
         setRequestBanner({
           type: 'success',
           text: reqRes.queuedOffline
             ? t('تم حفظ طلب مرتجع المبيعات النقدي في طابور المزامنة لمراجعة الإدارة والخزينة فور عودة الاتصال.', 'Cash sales return request queued offline for management & treasury review once online.')
-            : t(`تم رفع طلب مرتجع المبيعات النقدي (${reqRes.request?.requestNumber || ''}) للمراجعة دون تعديل رصيد الخزينة حتى الاعتماد.`, `Cash sales return request (${reqRes.request?.requestNumber || ''}) submitted for review without modifying treasury balance until approved.`),
+            : t(`تم رفع طلب مرتجع المبيعات النقدي (${docNumber}) للمراجعة دون تعديل رصيد الخزينة حتى الاعتماد.`, `Cash sales return request (${docNumber}) submitted for review without modifying treasury balance until approved.`),
         });
-        if (shouldPrint) {
-          setPrintData({
-            title: t('طلب مرتجع مبيعات نقدي', 'Cash Sales Return Request'),
-            docNumber: reqRes.request?.requestNumber || `SRR-${Date.now().toString().slice(-6)}`,
-            docType: t('طلب مرتجع مبيعات', 'Sales Return Request'),
-            date: reqRes.request?.date || snapshotDate,
-            isDraft: true,
-            partyName: snapshotParty,
-            warehouseName: snapshotWh,
-            grandTotal: Number(reqRes.request?.grandTotal ?? snapshotTotal),
-            paidAmount: 0,
-            paymentType: t('رد نقدي (بانتظار الاعتماد)', 'Cash Refund (Pending Approval)'),
-            notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${snapshotInvNum}${snapshotReason ? ` | ${t('السبب:', 'Reason:')} ${snapshotReason}` : ''}`,
-            items: snapshotItems,
-          });
-          setIsPrintModalOpen(true);
-        }
       } else {
         setError(reqRes.error ? t(reqRes.error) : t('تعذر رفع طلب مرتجع المبيعات النقدي', 'Unable to submit cash sales return request'));
       }
@@ -514,19 +603,40 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
     setIsSubmitting(false);
 
     if (res.success) {
-      setIsNewModalOpen(false);
-      setSelectedInvoiceId('');
-      setReturnQuantities({});
-      setReason('');
+      const savedRet: InvoiceReturn = res.invoiceReturn || {
+        id: `ret-${Date.now()}`,
+        returnNumber: `RET-${Date.now().toString().slice(-6)}`,
+        type: returnType,
+        originalInvoiceId: selectedInvoice.id,
+        originalInvoiceNumber: selectedInvoice.invoiceNumber,
+        date: returnDate,
+        partyId: selectedInvoice.customerId || selectedInvoice.supplierId || '',
+        partyName: selectedInvoice.customerName || selectedInvoice.supplierName || 'عام',
+        warehouseId: selectedInvoice.warehouseId,
+        warehouseName: selectedInvoice.warehouseName,
+        items: returnItems,
+        grandTotal: calculatedGrandTotal,
+        refundType: effectiveRefundType,
+        cashboxId: effectiveCashboxId,
+        reason: reason.trim(),
+        notes: `مرتجع مرتبط بالفاتورة ${selectedInvoice.invoiceNumber}`,
+        createdBy: currentUser?.id || '',
+        createdAt: new Date().toISOString(),
+      };
+      setSavedReturnSnap({
+        meta: {
+          docNumber: savedRet.returnNumber,
+          statusLabel: res.queuedOffline ? t('محفوظ محلياً للمزامنة', 'Queued Offline') : t('معتمد ومرحّل للمخزون', 'Posted to Inventory'),
+          isDraft: Boolean(res.queuedOffline),
+        },
+        printData: buildReturnPrintData(savedRet),
+      });
       setRequestBanner({
         type: 'success',
         text: res.queuedOffline
           ? t('تم حفظ المرتجع محلياً للمزامنة فور عودة الاتصال.', 'Return saved locally to sync once back online.')
-          : t(`تم حفظ سند المرتجع (${res.invoiceReturn?.returnNumber || ''}) وتحديث المخزن بنجاح.`, `Return voucher (${res.invoiceReturn?.returnNumber || ''}) saved and inventory updated successfully.`),
+          : t(`تم حفظ سند المرتجع (${savedRet.returnNumber}) وتحديث المخزن بنجاح.`, `Return voucher (${savedRet.returnNumber}) saved and inventory updated successfully.`),
       });
-      if (shouldPrint && res.invoiceReturn) {
-        handlePrintReturn(res.invoiceReturn);
-      }
     } else {
       setError(res.error ? t(res.error) : t('تعذر تسجيل المرتجع', 'Unable to record return'));
     }
@@ -534,30 +644,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
 
   const handleSubmitReturn = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitReturn(false);
-  };
-
-  const handlePrintReturn = (ret: InvoiceReturn) => {
-    setPrintData({
-      title: ret.type === 'sales_return' ? t('سند مرتجع مبيعات', 'Sales Return Voucher') : t('سند مرتجع مشتريات', 'Purchase Return Voucher'),
-      docNumber: ret.returnNumber,
-      docType: ret.type === 'sales_return' ? t('مرتجع مبيعات', 'Sales Return') : t('مرتجع مشتريات', 'Purchase Return'),
-      date: ret.date,
-      partyName: translateSystemEntityName(ret.partyName),
-      warehouseName: translateSystemEntityName(ret.warehouseName),
-      grandTotal: ret.grandTotal,
-      paidAmount: ret.refundType === 'cash' ? ret.grandTotal : 0,
-      paymentType: ret.refundType === 'cash' ? t('رد نقدي فوري', 'Immediate Cash Refund') : t('خصم من رصيد الحساب', 'Deduct from Account Balance'),
-      notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${ret.originalInvoiceNumber} | ${t('السبب:', 'Reason:')} ${ret.reason}`,
-      items: ret.items.map(it => ({
-        name: it.productName,
-        unit: t(it.unit),
-        quantity: it.quantity,
-        price: it.unitPrice,
-        total: it.total,
-      })),
-    });
-    setIsPrintModalOpen(true);
+    await submitReturn();
   };
 
   return (
@@ -571,20 +658,26 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            setSelectedInvoiceId('');
-            setRefundCashboxId('');
-            setRetGroupFilter('');
-            setRetCatFilter('');
-            setReturnQuantities({});
-            setIsNewModalOpen(true);
-          }}
-          className="h-8 flex items-center gap-1.5 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black transition-colors cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>{t('إنشاء سند مرتجع جديد', 'Create New Return Voucher')}</span>
-        </button>
+        {canCreateAnyReturn && (
+          <button
+            type="button"
+            onClick={() => {
+              const targetType =
+                returnTypeFilter === 'purchase_return' && canCreatePurchaseReturn
+                  ? 'purchase_return'
+                  : canCreateSalesReturn
+                  ? 'sales_return'
+                  : 'purchase_return';
+              setReturnType(targetType);
+              resetReturnForm();
+              setIsNewModalOpen(true);
+            }}
+            className="h-8 flex items-center gap-1.5 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>{t('إنشاء سند مرتجع جديد', 'Create New Return Voucher')}</span>
+          </button>
+        )}
       </div>
 
       {/* Unified Returns Table */}
@@ -711,16 +804,22 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
             header: t('طباعة', 'Print'),
             align: 'center',
             sortable: false,
-            render: (r) => (
-              <button
-                type="button"
-                onClick={() => handlePrintReturn(r)}
-                className="p-1.5 text-slate-500 hover:text-blue-900 cursor-pointer"
-                title={t('طباعة سند المرتجع', 'Print Return Voucher')}
-              >
-                <Printer className="w-4 h-4" />
-              </button>
-            ),
+            render: (r) =>
+              canPrintDoc ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlePrintReturn(r);
+                  }}
+                  className="p-1.5 text-slate-500 hover:text-blue-900 cursor-pointer"
+                  title={t('طباعة سند المرتجع', 'Print Return Voucher')}
+                >
+                  <Printer className="w-4 h-4" />
+                </button>
+              ) : (
+                <span className="text-[10px] text-slate-400">—</span>
+              ),
           },
         ]}
       />
@@ -913,7 +1012,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                   ) : (
                     <div className="flex items-center justify-center gap-1.5">
                       <span className="text-[11px] text-slate-500 font-semibold">{r.reviewedByName || t('تمت المراجعة', 'Reviewed')}</span>
-                      {r.status === 'approved' && r.approvedReturnId && (() => {
+                      {canPrintDoc && r.status === 'approved' && r.approvedReturnId && (() => {
                         const linkedRet = invoiceReturns.find((ir) => ir.id === r.approvedReturnId);
                         if (!linkedRet) return null;
                         return (
@@ -1138,7 +1237,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                   ) : (
                     <div className="flex items-center justify-center gap-1.5">
                       <span className="text-[11px] text-slate-500 font-semibold">{r.reviewedByName || t('تمت المراجعة', 'Reviewed')}</span>
-                      {r.status === 'approved' && r.approvedReturnId && (() => {
+                      {canPrintDoc && r.status === 'approved' && r.approvedReturnId && (() => {
                         const linkedRet = invoiceReturns.find((ir) => ir.id === r.approvedReturnId);
                         if (!linkedRet) return null;
                         return (
@@ -1163,11 +1262,42 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
       {/* Create Return Modal */}
       <Modal
         isOpen={isNewModalOpen}
-        onClose={() => setIsNewModalOpen(false)}
+        onClose={() => !isSubmitting && setIsNewModalOpen(false)}
         title={t('إنشاء سند مرتجع مرتبط بفاتورة', 'Create Invoice-Linked Return Voucher')}
         maxWidth="4xl"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSubmitting}
+            canSave={canSaveCurrentReturn && calculatedGrandTotal > 0}
+            saveDisabledReason={
+              !canSaveCurrentReturn
+                ? t('ليس لديك صلاحية إنشاء هذا النوع من المرتجعات', 'You do not have permission to create this return type')
+                : calculatedGrandTotal <= 0
+                ? t('يرجى تحديد كمية مرتجعة أكبر من صفر', 'Please specify a return quantity greater than zero')
+                : undefined
+            }
+            canPrint={canPrintDoc}
+            printDisabledReason={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'You do not have print permission') : undefined}
+            savedDoc={savedReturnSnap?.meta || null}
+            onSave={() => { void submitReturn(); }}
+            saveLabel={
+              isRepRole && returnType === 'sales_return' && refundType === 'cash'
+                ? t('حفظ وإرسال الطلب', 'Save & Submit Request')
+                : t('حفظ', 'Save')
+            }
+            onPrint={() => {
+              if (!savedReturnSnap || !canPrintDoc) return;
+              setPrintData(savedReturnSnap.printData);
+              setIsPrintModalOpen(true);
+            }}
+            onNewDocument={canCreateAnyReturn ? resetReturnForm : undefined}
+            newDocumentLabel={t('مرتجع جديد', 'New Return')}
+            onClose={() => setIsNewModalOpen(false)}
+          />
+        }
       >
         <form
+          id="create-return-form"
           data-document-hotkey-scope="true"
           onSubmit={handleSubmitReturn}
           onKeyDown={(e) => {
@@ -1185,232 +1315,221 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
             <div className="px-2.5 py-1.5 bg-red-50 text-red-700 rounded-md font-bold">{error}</div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div>
-              <label className="block font-bold mb-0.5">{t('نوع المرتجع:', 'Return Type:')}</label>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReturnType('sales_return');
-                    setSelectedInvoiceId('');
-                  }}
-                  className={`h-8 px-2 rounded-md font-bold border transition-colors cursor-pointer ${
-                    returnType === 'sales_return' ? 'bg-blue-900 text-white border-blue-900' : 'bg-slate-50 border-slate-300'
-                  }`}
-                >
-                  {t('مرتجع مبيعات من عميل', 'Customer Sales Return')}
-                </button>
-                {!isRepRole && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReturnType('purchase_return');
-                      setSelectedInvoiceId('');
-                    }}
-                    className={`h-8 px-2 rounded-md font-bold border transition-colors cursor-pointer ${
-                      returnType === 'purchase_return' ? 'bg-blue-900 text-white border-blue-900' : 'bg-slate-50 border-slate-300'
-                    }`}
-                  >
-                    {t('مرتجع مشتريات لمورد', 'Supplier Purchase Return')}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-bold mb-0.5">{t('تاريخ المرتجع:', 'Return Date:')}</label>
-              <input
-                type="date"
-                value={returnDate}
-                onChange={(e) => setReturnDate(e.target.value)}
-                className="w-full h-8 border border-slate-300 rounded-md py-1 px-2 font-mono font-bold"
-              />
-            </div>
-          </div>
-
-          <div>
-            <SearchableFilterSelect
-              isDocPartySelect
-              label={t('اختر الفاتورة الأصلية المراد الإرجاع منها:', 'Select Original Invoice to Return From:')}
-              value={selectedInvoiceId}
-              onChange={handleSelectInvoice}
-              includeAllOption={false}
-              minSearchChars={1}
-              placeholder={t('-- اختيار الفاتورة الأصلية --', '-- Select Original Invoice --')}
-              searchPlaceholder={t('اكتب حرفاً واحداً على الأقل برقم الفاتورة أو الاسم...', 'Type at least 1 char for invoice or party...')}
-              options={availableInvoices.map((inv) => ({
-                value: inv.id,
-                label: `${inv.invoiceNumber} — ${inv.customerName || inv.supplierName}`,
-                subtitle: `${t('بتاريخ', 'on')} ${inv.date}`,
-                badge: `${formatLocaleNumber(inv.grandTotal)} ${t(settings.currency)}`,
-                searchText: `${inv.invoiceNumber} ${inv.customerName || ''} ${inv.supplierName || ''} ${inv.date}`,
-              }))}
-            />
-          </div>
-
-          {/* Item Quantities Return Form */}
-          {selectedInvoice && (
-            <div className="border border-slate-200 rounded-lg p-2 bg-slate-50 space-y-1.5 awlad-table-scroll">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="font-bold text-slate-800">{t('الأصناف المتوفرة بالفاتورة الأصلية للإرجاع:', 'Available Items in Original Invoice for Return:')}</h4>
-              </div>
-              <LinkedGroupCategoryFilter
-                productGroups={productGroups}
-                categories={categories}
-                selectedGroupId={retGroupFilter}
-                selectedCategoryId={retCatFilter}
-                allowAll={false}
-                minSearchChars={1}
-                autoAdvanceOnSelect
-                onFilterChange={(nextGroupId, nextCategoryId) => {
-                  setRetGroupFilter(nextGroupId);
-                  setRetCatFilter(nextCategoryId);
-                }}
-              />
-              <EditableItemGrid
-                rows={filteredReturnInvoiceItems.map((it) => {
-                  const alreadyRet = selectedInvoice.returnedQuantityByItem?.[it.productId] || 0;
-                  const maxAllowed = Math.max(0, it.quantity - alreadyRet);
-                  const currentQty = Number(returnQuantities[it.productId] || 0);
-                  const currentPrice = returnUnitPrices[it.productId] ?? it.unitPrice;
-                  return {
-                    rowKey: it.productId,
-                    productId: it.productId,
-                    productName: it.productName,
-                    barcode: it.barcode,
-                    unit: it.unit,
-                    unitFactor: it.unitFactor || 1,
-                    quantity: currentQty,
-                    maxQuantity: maxAllowed,
-                    unitPrice: currentPrice,
-                    total: currentQty * currentPrice,
-                    availableStock: maxAllowed,
-                    secondaryBadge:
-                      alreadyRet > 0
-                        ? t(`سابق: ${alreadyRet}`, `Prev ret: ${alreadyRet}`)
-                        : undefined,
-                  };
-                })}
-                products={products}
-                warehouses={warehouses}
-                currency={settings.currency}
-                priceMode={returnType === 'purchase_return' ? 'purchase' : 'selling'}
-                showPriceColumns
-                showStockColumn
-                stockColumnLabel={t('المتاح للإرجاع', 'Max Returnable')}
-                qtyColumnLabel={t('الكمية المرتجعة', 'Return Qty')}
-                allowUnitEdit={false}
-                allowQtyEdit
-                allowPriceEdit
-                minQty={0}
-                canDelete={false}
-                canDuplicate={false}
-                canAddNew={false}
-                hideCostInfo={isRepRole}
-                onUpdateRow={(idx, patch) => {
-                  const targetItem = filteredReturnInvoiceItems[idx];
-                  if (!targetItem) return;
-                  const alreadyRet = selectedInvoice.returnedQuantityByItem?.[targetItem.productId] || 0;
-                  const maxAllowed = Math.max(0, targetItem.quantity - alreadyRet);
-                  if (patch.quantity !== undefined) {
-                    const clamped = Math.min(maxAllowed, Math.max(0, patch.quantity));
-                    setReturnQuantities((prev) => ({
-                      ...prev,
-                      [targetItem.productId]: clamped === 0 ? '' : clamped,
-                    }));
-                  }
-                  if (patch.unitPrice !== undefined) {
-                    setReturnUnitPrices((prev) => ({
-                      ...prev,
-                      [targetItem.productId]: Math.max(0, patch.unitPrice!),
-                    }));
-                  }
-                }}
-                onNotify={(msg) => setRequestBanner({ type: 'success', text: msg })}
-                maxHeightClass="max-h-60"
-                compact
-              />
-
-              <div className="flex justify-between items-center pt-1">
-                <span className="font-bold text-slate-700">{t('إجمالي قيمة المرتجع المحتسب:', 'Calculated Return Total:')}</span>
-                <span className="text-sm font-black text-blue-900 font-mono">
-                  {calculatedGrandTotal.toFixed(2)} {t(settings.currency)}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Refund method */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-slate-50 p-2 rounded-lg border border-slate-200">
-            <div>
-              <label className="block font-bold mb-0.5">{t('طريقة التسوية المالية:', 'Financial Settlement Method:')}</label>
-              <select
-                value={canUseTreasuryCashRefund || (isRepRole && returnType === 'sales_return') ? refundType : 'balance'}
-                onChange={(e) => setRefundType(e.target.value as 'balance' | 'cash')}
-                className="w-full h-8 bg-white border border-slate-300 rounded-md py-1 px-2 font-bold"
-              >
-                <option value="balance">{t('تعديل وخصم من رصيد الحساب الآجل', 'Adjust & deduct from credit account balance')}</option>
-                {(canUseTreasuryCashRefund || (isRepRole && returnType === 'sales_return')) && (
-                  <option value="cash">
-                    {isRepRole ? t('طلب رد نقدي (يرفع لموافقة الخزينة/الإدارة)', 'Cash refund request (requires treasury/admin approval)') : t('رد نقدي فوري من الخزينة', 'Immediate cash refund from treasury')}
-                  </option>
-                )}
-              </select>
-            </div>
-            {canUseTreasuryCashRefund && refundType === 'cash' ? (
+          <fieldset disabled={Boolean(savedReturnSnap) || isSubmitting} className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block font-bold mb-0.5">{t('الخزينة المسدد منها:', 'Paid from Cashbox:')}</label>
+                <label className="block font-bold mb-0.5">{t('نوع المرتجع:', 'Return Type:')}</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {canCreateSalesReturn && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReturnType('sales_return');
+                        setSelectedInvoiceId('');
+                        setReturnQuantities({});
+                      }}
+                      className={`h-8 px-2 rounded-md font-bold border transition-colors cursor-pointer ${
+                        returnType === 'sales_return' ? 'bg-blue-900 text-white border-blue-900' : 'bg-slate-50 border-slate-300'
+                      }`}
+                    >
+                      {t('مرتجع مبيعات من عميل', 'Customer Sales Return')}
+                    </button>
+                  )}
+                  {canCreatePurchaseReturn && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReturnType('purchase_return');
+                        setSelectedInvoiceId('');
+                        setReturnQuantities({});
+                      }}
+                      className={`h-8 px-2 rounded-md font-bold border transition-colors cursor-pointer ${
+                        returnType === 'purchase_return' ? 'bg-blue-900 text-white border-blue-900' : 'bg-slate-50 border-slate-300'
+                      }`}
+                    >
+                      {t('مرتجع مشتريات لمورد', 'Supplier Purchase Return')}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold mb-0.5">{t('تاريخ المرتجع:', 'Return Date:')}</label>
+                <input
+                  type="date"
+                  value={returnDate}
+                  onChange={(e) => setReturnDate(e.target.value)}
+                  className="w-full h-8 border border-slate-300 rounded-md py-1 px-2 font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            <div>
+              <SearchableFilterSelect
+                isDocPartySelect
+                label={t('اختر الفاتورة الأصلية المراد الإرجاع منها:', 'Select Original Invoice to Return From:')}
+                value={selectedInvoiceId}
+                onChange={handleSelectInvoice}
+                includeAllOption={false}
+                minSearchChars={1}
+                placeholder={t('-- اختيار الفاتورة الأصلية --', '-- Select Original Invoice --')}
+                searchPlaceholder={t('اكتب حرفاً واحداً على الأقل برقم الفاتورة أو الاسم...', 'Type at least 1 char for invoice or party...')}
+                options={availableInvoices.map((inv) => ({
+                  value: inv.id,
+                  label: `${inv.invoiceNumber} — ${inv.customerName || inv.supplierName}`,
+                  subtitle: `${t('بتاريخ', 'on')} ${inv.date}`,
+                  badge: `${formatLocaleNumber(inv.grandTotal)} ${t(settings.currency)}`,
+                  searchText: `${inv.invoiceNumber} ${inv.customerName || ''} ${inv.supplierName || ''} ${inv.date}`,
+                }))}
+              />
+            </div>
+
+            {/* Item Quantities Return Form */}
+            {selectedInvoice && (
+              <div className="border border-slate-200 rounded-lg p-2 bg-slate-50 space-y-1.5 awlad-table-scroll">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-bold text-slate-800">{t('الأصناف المتوفرة بالفاتورة الأصلية للإرجاع:', 'Available Items in Original Invoice for Return:')}</h4>
+                </div>
+                <LinkedGroupCategoryFilter
+                  productGroups={productGroups}
+                  categories={categories}
+                  selectedGroupId={retGroupFilter}
+                  selectedCategoryId={retCatFilter}
+                  allowAll={false}
+                  minSearchChars={1}
+                  autoAdvanceOnSelect
+                  onFilterChange={(nextGroupId, nextCategoryId) => {
+                    setRetGroupFilter(nextGroupId);
+                    setRetCatFilter(nextCategoryId);
+                  }}
+                />
+                <EditableItemGrid
+                  rows={filteredReturnInvoiceItems.map((it) => {
+                    const alreadyRet = selectedInvoice.returnedQuantityByItem?.[it.productId] || 0;
+                    const maxAllowed = Math.max(0, it.quantity - alreadyRet);
+                    const currentQty = Number(returnQuantities[it.productId] || 0);
+                    const currentPrice = returnUnitPrices[it.productId] ?? it.unitPrice;
+                    return {
+                      rowKey: it.productId,
+                      productId: it.productId,
+                      productName: it.productName,
+                      barcode: it.barcode,
+                      unit: it.unit,
+                      unitFactor: it.unitFactor || 1,
+                      quantity: currentQty,
+                      maxQuantity: maxAllowed,
+                      unitPrice: currentPrice,
+                      total: currentQty * currentPrice,
+                      availableStock: maxAllowed,
+                      secondaryBadge:
+                        alreadyRet > 0
+                          ? t(`سابق: ${alreadyRet}`, `Prev ret: ${alreadyRet}`)
+                          : undefined,
+                    };
+                  })}
+                  products={products}
+                  warehouses={warehouses}
+                  currency={settings.currency}
+                  priceMode={returnType === 'purchase_return' ? 'purchase' : 'selling'}
+                  showPriceColumns
+                  showStockColumn
+                  stockColumnLabel={t('المتاح للإرجاع', 'Max Returnable')}
+                  qtyColumnLabel={t('الكمية المرتجعة', 'Return Qty')}
+                  allowUnitEdit={false}
+                  allowQtyEdit={!savedReturnSnap}
+                  allowPriceEdit={!savedReturnSnap}
+                  minQty={0}
+                  canDelete={false}
+                  canDuplicate={false}
+                  canAddNew={false}
+                  hideCostInfo={isRepRole}
+                  onUpdateRow={(idx, patch) => {
+                    if (savedReturnSnap) return;
+                    const targetItem = filteredReturnInvoiceItems[idx];
+                    if (!targetItem) return;
+                    const alreadyRet = selectedInvoice.returnedQuantityByItem?.[targetItem.productId] || 0;
+                    const maxAllowed = Math.max(0, targetItem.quantity - alreadyRet);
+                    if (patch.quantity !== undefined) {
+                      const clamped = Math.min(maxAllowed, Math.max(0, patch.quantity));
+                      setReturnQuantities((prev) => ({
+                        ...prev,
+                        [targetItem.productId]: clamped === 0 ? '' : clamped,
+                      }));
+                    }
+                    if (patch.unitPrice !== undefined) {
+                      setReturnUnitPrices((prev) => ({
+                        ...prev,
+                        [targetItem.productId]: Math.max(0, patch.unitPrice!),
+                      }));
+                    }
+                  }}
+                  onNotify={(msg) => setRequestBanner({ type: 'success', text: msg })}
+                  maxHeightClass="max-h-60"
+                  compact
+                />
+
+                <div className="flex justify-between items-center pt-1">
+                  <span className="font-bold text-slate-700">{t('إجمالي قيمة المرتجع المحتسب:', 'Calculated Return Total:')}</span>
+                  <span className="text-sm font-black text-blue-900 font-mono">
+                    {calculatedGrandTotal.toFixed(2)} {t(settings.currency)}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Refund method */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-slate-50 p-2 rounded-lg border border-slate-200">
+              <div>
+                <label className="block font-bold mb-0.5">{t('طريقة التسوية المالية:', 'Financial Settlement Method:')}</label>
                 <select
-                  value={refundCashboxId}
-                  onChange={(e) => setRefundCashboxId(e.target.value)}
+                  value={canUseTreasuryCashRefund || (isRepRole && returnType === 'sales_return') ? refundType : 'balance'}
+                  onChange={(e) => setRefundType(e.target.value as 'balance' | 'cash')}
                   className="w-full h-8 bg-white border border-slate-300 rounded-md py-1 px-2 font-bold"
                 >
-                  <option value="">{t('-- اختيار الخزينة --', '-- Select Cashbox --')}</option>
-                  {cashboxes.map(c => (
-                    <option key={c.id} value={c.id}>{t(c.name)}</option>
-                  ))}
+                  <option value="balance">{t('تعديل وخصم من رصيد الحساب الآجل', 'Adjust & deduct from credit account balance')}</option>
+                  {(canUseTreasuryCashRefund || (isRepRole && returnType === 'sales_return')) && (
+                    <option value="cash">
+                      {isRepRole ? t('طلب رد نقدي (يرفع لموافقة الخزينة/الإدارة)', 'Cash refund request (requires treasury/admin approval)') : t('رد نقدي فوري من الخزينة', 'Immediate cash refund from treasury')}
+                    </option>
+                  )}
                 </select>
               </div>
-            ) : isRepRole && refundType === 'cash' ? (
-              <div className="flex items-center px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[11px]">
-                {t('يُرسل هذا المرتجع كطلب مراجعة للخزينة والإدارة، ولا يتم صرف أو خصم أي مبلغ من أي خزينة إلا بعد الاعتماد.', 'This return is sent as a review request to treasury & management; no amount is disbursed or deducted from any cashbox until approved.')}
-              </div>
-            ) : !canUseTreasuryCashRefund ? (
-              <div className="flex items-center px-2 py-1 rounded-md bg-slate-100 border border-slate-200 text-slate-600 font-bold text-[11px]">
-                {t('الرد النقدي من الخزينة متاح لصلاحية إدارة الخزائن والحسابات فقط.', 'Cash refund from treasury is available only with cashboxes and accounts management permission.')}
-              </div>
-            ) : null}
-          </div>
+              {canUseTreasuryCashRefund && refundType === 'cash' ? (
+                <div>
+                  <label className="block font-bold mb-0.5">{t('الخزينة المسدد منها:', 'Paid from Cashbox:')}</label>
+                  <select
+                    value={refundCashboxId}
+                    onChange={(e) => setRefundCashboxId(e.target.value)}
+                    className="w-full h-8 bg-white border border-slate-300 rounded-md py-1 px-2 font-bold"
+                  >
+                    <option value="">{t('-- اختيار الخزينة --', '-- Select Cashbox --')}</option>
+                    {cashboxes.map(c => (
+                      <option key={c.id} value={c.id}>{t(c.name)}</option>
+                    ))}
+                  </select>
+                </div>
+              ) : isRepRole && refundType === 'cash' ? (
+                <div className="flex items-center px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[11px]">
+                  {t('يُرسل هذا المرتجع كطلب مراجعة للخزينة والإدارة، ولا يتم صرف أو خصم أي مبلغ من أي خزينة إلا بعد الاعتماد.', 'This return is sent as a review request to treasury & management; no amount is disbursed or deducted from any cashbox until approved.')}
+                </div>
+              ) : !canUseTreasuryCashRefund ? (
+                <div className="flex items-center px-2 py-1 rounded-md bg-slate-100 border border-slate-200 text-slate-600 font-bold text-[11px]">
+                  {t('الرد النقدي من الخزينة متاح لصلاحية إدارة الخزائن والحسابات فقط.', 'Cash refund from treasury is available only with cashboxes and accounts management permission.')}
+                </div>
+              ) : null}
+            </div>
 
-          <div>
-            <label className="block font-bold mb-0.5">{t('سبب المرتجع:', 'Return Reason:')}</label>
-            <input
-              type="text"
-              required
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              className="w-full h-8 border border-slate-300 rounded-md py-1 px-2"
-            />
-          </div>
-
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setIsNewModalOpen(false)} className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
-            <button type="submit" data-doc-save-btn="true" disabled={isSubmitting || calculatedGrandTotal === 0} className="px-3 py-1 bg-[#011E58] text-white rounded-md font-bold hover:bg-[#002160] cursor-pointer disabled:opacity-50">
-              {isSubmitting ? t('جاري الحفظ...', 'Saving...') : (isRepRole && returnType === 'sales_return' && refundType === 'cash' ? t('حفظ وإرسال الطلب', 'Save & Submit Request') : t('حفظ', 'Save'))}
-            </button>
-            {!(isRepRole && returnType === 'sales_return' && refundType === 'cash') && (
-              <button
-                type="button"
-                disabled={isSubmitting || calculatedGrandTotal === 0}
-                onClick={() => submitReturn(true)}
-                className="inline-flex items-center gap-1 px-3 py-1 bg-[#003589] text-white rounded-md font-bold hover:bg-[#0049B0] cursor-pointer disabled:opacity-50"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-              </button>
-            )}
-          </div>
+            <div>
+              <label className="block font-bold mb-0.5">{t('سبب المرتجع:', 'Return Reason:')}</label>
+              <input
+                type="text"
+                required
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                className="w-full h-8 border border-slate-300 rounded-md py-1 px-2"
+              />
+            </div>
+          </fieldset>
         </form>
       </Modal>
 
@@ -1421,9 +1540,29 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         title={approvingReq ? `${t('اعتماد طلب مرتجع مشتريات:', 'Approve Purchase Return Request:')} ${approvingReq.requestNumber}` : ''}
         subtitle={t('سيتم إنشاء سند مرتجع مشتريات رسمي وخصم الكميات من المخزن وتحديث حساب المورد/الخزينة.', 'An official purchase return voucher will be created, stock deducted, and supplier/treasury account updated.')}
         maxWidth="md"
+        footer={
+          <div className="awlad-action-bar w-full justify-end">
+            <button
+              type="button"
+              disabled={isProcessingReq}
+              onClick={() => setApprovingReq(null)}
+              className="px-2.5 py-1.5 border border-slate-300 dark:border-[#2A436E] rounded-md font-bold text-xs cursor-pointer"
+            >
+              {t('إلغاء', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="approve-purchase-ret-req-form"
+              disabled={isProcessingReq}
+              className="px-3 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black text-xs cursor-pointer disabled:opacity-50"
+            >
+              {isProcessingReq ? t('جاري الاعتماد...', 'Approving...') : t('تأكيد الاعتماد والترحيل', 'Confirm Approval & Post')}
+            </button>
+          </div>
+        }
       >
         {approvingReq && (
-          <form onSubmit={handleConfirmApproveReq} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
+          <form id="approve-purchase-ret-req-form" onSubmit={handleConfirmApproveReq} onKeyDown={(e) => handleFormEnterAdvance(e)} className="space-y-2 text-xs">
             {approveError && (
               <div className="px-2.5 py-1.5 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold">{approveError}</div>
             )}
@@ -1483,24 +1622,6 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 className="w-full h-8 border border-slate-300 rounded-md py-1 px-2"
               />
             </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button
-                type="button"
-                disabled={isProcessingReq}
-                onClick={() => setApprovingReq(null)}
-                className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer"
-              >
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button
-                type="submit"
-                disabled={isProcessingReq}
-                className="h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
-              >
-                {isProcessingReq ? t('جاري الاعتماد...', 'Approving...') : t('تأكيد الاعتماد والترحيل', 'Confirm Approval & Post')}
-              </button>
-            </div>
           </form>
         )}
       </Modal>
@@ -1511,9 +1632,29 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         onClose={() => !isProcessingReq && setRejectingReq(null)}
         title={rejectingReq ? `${t('رفض طلب مرتجع مشتريات:', 'Reject Purchase Return Request:')} ${rejectingReq.requestNumber}` : ''}
         maxWidth="md"
+        footer={
+          <div className="awlad-action-bar w-full justify-end">
+            <button
+              type="button"
+              disabled={isProcessingReq}
+              onClick={() => setRejectingReq(null)}
+              className="px-2.5 py-1.5 border border-slate-300 dark:border-[#2A436E] rounded-md font-bold text-xs cursor-pointer"
+            >
+              {t('إلغاء', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="reject-purchase-ret-req-form"
+              disabled={isProcessingReq}
+              className="px-3 py-1.5 bg-red-700 hover:bg-red-800 text-white rounded-md font-black text-xs cursor-pointer disabled:opacity-50"
+            >
+              {isProcessingReq ? t('جاري الرفض...', 'Rejecting...') : t('تأكيد رفض الطلب', 'Confirm Rejection')}
+            </button>
+          </div>
+        }
       >
         {rejectingReq && (
-          <form onSubmit={handleConfirmRejectReq} className="space-y-2 text-xs">
+          <form id="reject-purchase-ret-req-form" onSubmit={handleConfirmRejectReq} className="space-y-2 text-xs">
             {rejectError && (
               <div className="px-2.5 py-1.5 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold">{rejectError}</div>
             )}
@@ -1527,23 +1668,6 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 className="w-full border border-slate-300 rounded-md py-1.5 px-2"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button
-                type="button"
-                disabled={isProcessingReq}
-                onClick={() => setRejectingReq(null)}
-                className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer"
-              >
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button
-                type="submit"
-                disabled={isProcessingReq}
-                className="px-3 py-1 bg-red-700 hover:bg-red-800 text-white rounded-md font-black cursor-pointer disabled:opacity-50"
-              >
-                {isProcessingReq ? t('جاري الرفض...', 'Rejecting...') : t('تأكيد رفض الطلب', 'Confirm Rejection')}
-              </button>
-            </div>
           </form>
         )}
       </Modal>
@@ -1555,9 +1679,29 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         title={approvingSalesReq ? `${t('اعتماد طلب مرتجع مبيعات:', 'Approve Sales Return Request:')} ${approvingSalesReq.requestNumber}` : ''}
         subtitle={t('سيتم إنشاء سند مرتجع مبيعات رسمي وإرجاع الكميات للمخزن وتحديث الخزينة أو حساب العميل.', 'An official sales return voucher will be created, stock returned, and treasury or customer account updated.')}
         maxWidth="md"
+        footer={
+          <div className="awlad-action-bar w-full justify-end">
+            <button
+              type="button"
+              disabled={isProcessingSalesReq}
+              onClick={() => setApprovingSalesReq(null)}
+              className="px-2.5 py-1.5 border border-slate-300 dark:border-[#2A436E] rounded-md font-bold text-xs cursor-pointer"
+            >
+              {t('إلغاء', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="approve-sales-ret-req-form"
+              disabled={isProcessingSalesReq}
+              className="px-3 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black text-xs cursor-pointer disabled:opacity-50"
+            >
+              {isProcessingSalesReq ? t('جاري الاعتماد...', 'Approving...') : t('تأكيد الاعتماد والترحيل', 'Confirm Approval & Post')}
+            </button>
+          </div>
+        }
       >
         {approvingSalesReq && (
-          <form onSubmit={handleConfirmApproveSalesReq} className="space-y-2 text-xs">
+          <form id="approve-sales-ret-req-form" onSubmit={handleConfirmApproveSalesReq} className="space-y-2 text-xs">
             {approveSalesError && (
               <div className="px-2.5 py-1.5 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold">{approveSalesError}</div>
             )}
@@ -1617,24 +1761,6 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 className="w-full h-8 border border-slate-300 rounded-md py-1 px-2"
               />
             </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button
-                type="button"
-                disabled={isProcessingSalesReq}
-                onClick={() => setApprovingSalesReq(null)}
-                className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer"
-              >
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button
-                type="submit"
-                disabled={isProcessingSalesReq}
-                className="h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
-              >
-                {isProcessingSalesReq ? t('جاري الاعتماد...', 'Approving...') : t('تأكيد الاعتماد والترحيل', 'Confirm Approval & Post')}
-              </button>
-            </div>
           </form>
         )}
       </Modal>
@@ -1645,9 +1771,29 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         onClose={() => !isProcessingSalesReq && setRejectingSalesReq(null)}
         title={rejectingSalesReq ? `${t('رفض طلب مرتجع مبيعات:', 'Reject Sales Return Request:')} ${rejectingSalesReq.requestNumber}` : ''}
         maxWidth="md"
+        footer={
+          <div className="awlad-action-bar w-full justify-end">
+            <button
+              type="button"
+              disabled={isProcessingSalesReq}
+              onClick={() => setRejectingSalesReq(null)}
+              className="px-2.5 py-1.5 border border-slate-300 dark:border-[#2A436E] rounded-md font-bold text-xs cursor-pointer"
+            >
+              {t('إلغاء', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="reject-sales-ret-req-form"
+              disabled={isProcessingSalesReq}
+              className="px-3 py-1.5 bg-red-700 hover:bg-red-800 text-white rounded-md font-black text-xs cursor-pointer disabled:opacity-50"
+            >
+              {isProcessingSalesReq ? t('جاري الرفض...', 'Rejecting...') : t('تأكيد رفض الطلب', 'Confirm Rejection')}
+            </button>
+          </div>
+        }
       >
         {rejectingSalesReq && (
-          <form onSubmit={handleConfirmRejectSalesReq} className="space-y-2 text-xs">
+          <form id="reject-sales-ret-req-form" onSubmit={handleConfirmRejectSalesReq} className="space-y-2 text-xs">
             {rejectSalesError && (
               <div className="px-2.5 py-1.5 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold">{rejectSalesError}</div>
             )}
@@ -1661,23 +1807,6 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 className="w-full border border-slate-300 rounded-md py-1.5 px-2"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button
-                type="button"
-                disabled={isProcessingSalesReq}
-                onClick={() => setRejectingSalesReq(null)}
-                className="px-2.5 py-1 border border-slate-300 rounded-md font-bold cursor-pointer"
-              >
-                {t('إلغاء', 'Cancel')}
-              </button>
-              <button
-                type="submit"
-                disabled={isProcessingSalesReq}
-                className="px-3 py-1 bg-red-700 hover:bg-red-800 text-white rounded-md font-black cursor-pointer disabled:opacity-50"
-              >
-                {isProcessingSalesReq ? t('جاري الرفض...', 'Rejecting...') : t('تأكيد رفض الطلب', 'Confirm Rejection')}
-              </button>
-            </div>
           </form>
         )}
       </Modal>
@@ -1688,6 +1817,41 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         onClose={() => setPreviewReturn(null)}
         title={previewReturn ? `${t('تفاصيل سند المرتجع:', 'Return Voucher Details:')} ${previewReturn.returnNumber}` : ''}
         maxWidth="2xl"
+        footer={
+          previewReturn ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+              <div className="font-black text-xs sm:text-sm text-slate-900 dark:text-[#F3F7FC]">
+                {t('الإجمالي:', 'Total:')}{' '}
+                <span className="font-mono tabular-nums text-[#003589] dark:text-[#85B8FF]">
+                  {formatLocaleNumber(Number(previewReturn.grandTotal || 0))} {t(settings.currency)}
+                </span>
+              </div>
+              <div className="awlad-action-bar">
+                <button
+                  type="button"
+                  onClick={() => setPreviewReturn(null)}
+                  className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] font-bold text-xs cursor-pointer"
+                >
+                  {t('إغلاق', 'Close')}
+                </button>
+                {canPrintDoc && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = previewReturn;
+                      setPreviewReturn(null);
+                      handlePrintReturn(target);
+                    }}
+                    className="px-3 py-1.5 rounded-md bg-[#003589] dark:bg-[#1659C8] hover:bg-[#0049B0] text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{t('طباعة السند', 'Print Voucher')}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : undefined
+        }
       >
         {previewReturn && (
           <div className="space-y-2.5 text-xs">
@@ -1753,36 +1917,6 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 </tbody>
               </table>
             </div>
-
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
-              <div className="font-black text-sm text-slate-900 dark:text-[#F3F7FC]">
-                {t('الإجمالي:', 'Total:')}{' '}
-                <span className="font-mono tabular-nums text-[#003589] dark:text-[#85B8FF]">
-                  {formatLocaleNumber(Number(previewReturn.grandTotal || 0))} {t(settings.currency)}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = previewReturn;
-                    setPreviewReturn(null);
-                    handlePrintReturn(target);
-                  }}
-                  className="h-8 px-3 rounded-md bg-[#003589] dark:bg-[#1659C8] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>{t('طباعة السند', 'Print Voucher')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewReturn(null)}
-                  className="h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] font-bold cursor-pointer"
-                >
-                  {t('إغلاق', 'Close')}
-                </button>
-              </div>
-            </div>
           </div>
         )}
       </Modal>
@@ -1794,6 +1928,66 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         title={previewSalesRequest ? `${t('تفاصيل طلب مرتجع مبيعات:', 'Sales Return Request Details:')} ${previewSalesRequest.requestNumber}` : t('تفاصيل طلب مرتجع مبيعات', 'Sales Return Request Details')}
         subtitle={previewSalesRequest?.customerName ? translateSystemEntityName(previewSalesRequest.customerName) : undefined}
         maxWidth="2xl"
+        footer={
+          previewSalesRequest ? (
+            <div className="awlad-action-bar w-full justify-end">
+              <button
+                type="button"
+                onClick={() => setPreviewSalesRequest(null)}
+                className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] font-bold text-xs cursor-pointer"
+              >
+                {t('إغلاق', 'Close')}
+              </button>
+              {canPrintDoc && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const req = previewSalesRequest;
+                    setPrintData({
+                      title: t('طلب مرتجع مبيعات نقدي', 'Cash Sales Return Request'),
+                      docNumber: req.requestNumber,
+                      docType: t('طلب مرتجع مبيعات', 'Sales Return Request'),
+                      date: req.date,
+                      isDraft: req.status !== 'approved',
+                      partyName: translateSystemEntityName(req.customerName),
+                      warehouseName: translateSystemEntityName(req.warehouseName),
+                      representativeName: req.representativeName || req.requestedByName,
+                      grandTotal: Number(req.grandTotal || 0),
+                      paidAmount: 0,
+                      paymentType: req.refundType === 'cash' ? t('رد نقدي (قيد المراجعة)', 'Cash Refund (Under Review)') : t('خصم من الحساب', 'Deduct from Balance'),
+                      notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${req.originalInvoiceNumber}${req.reason ? ` | ${t('السبب:', 'Reason:')} ${req.reason}` : ''}`,
+                      items: (req.items || []).map((it) => ({
+                        name: it.productName,
+                        unit: t(it.unit),
+                        quantity: it.quantity,
+                        price: Number(it.unitPrice || 0),
+                        total: Number(it.total ?? Number(it.quantity || 0) * Number(it.unitPrice || 0)),
+                      })),
+                    });
+                    setIsPrintModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-900 dark:bg-[#132544] dark:text-[#F3F7FC] font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('طباعة', 'Print')}</span>
+                </button>
+              )}
+              {previewSalesRequest.status === 'pending' && canManageSalesReturnRequests && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const req = previewSalesRequest;
+                    setPreviewSalesRequest(null);
+                    handleOpenApproveSalesReq(req);
+                  }}
+                  className="px-3 py-1.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold text-xs cursor-pointer"
+                >
+                  {t('مراجعة واعتماد', 'Review & Approve')}
+                </button>
+              )}
+            </div>
+          ) : undefined
+        }
       >
         {previewSalesRequest && (
           <div className="space-y-3 text-xs">
@@ -1831,7 +2025,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 <span>{previewSalesRequest.reason}</span>
               </div>
             )}
-            <div className="border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden">
+            <div className="border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden awlad-table-scroll">
               <table className="w-full text-start text-xs">
                 <thead>
                   <tr className="bg-slate-100 dark:bg-[#172E56] font-bold border-b border-slate-200 dark:border-[#2A436E]">
@@ -1853,60 +2047,6 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 </tbody>
               </table>
             </div>
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
-              <button
-                type="button"
-                onClick={() => {
-                  const req = previewSalesRequest;
-                  setPrintData({
-                    title: t('طلب مرتجع مبيعات نقدي', 'Cash Sales Return Request'),
-                    docNumber: req.requestNumber,
-                    docType: t('طلب مرتجع مبيعات', 'Sales Return Request'),
-                    date: req.date,
-                    isDraft: req.status !== 'approved',
-                    partyName: translateSystemEntityName(req.customerName),
-                    warehouseName: translateSystemEntityName(req.warehouseName),
-                    representativeName: req.representativeName || req.requestedByName,
-                    grandTotal: Number(req.grandTotal || 0),
-                    paidAmount: 0,
-                    paymentType: req.refundType === 'cash' ? t('رد نقدي (قيد المراجعة)', 'Cash Refund (Under Review)') : t('خصم من الحساب', 'Deduct from Balance'),
-                    notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${req.originalInvoiceNumber}${req.reason ? ` | ${t('السبب:', 'Reason:')} ${req.reason}` : ''}`,
-                    items: (req.items || []).map((it) => ({
-                      name: it.productName,
-                      unit: t(it.unit),
-                      quantity: it.quantity,
-                      price: Number(it.unitPrice || 0),
-                      total: Number(it.total ?? Number(it.quantity || 0) * Number(it.unitPrice || 0)),
-                    })),
-                  });
-                  setIsPrintModalOpen(true);
-                }}
-                className="h-8 px-3 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-900 dark:bg-[#132544] dark:text-[#F3F7FC] font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('طباعة', 'Print')}</span>
-              </button>
-              {previewSalesRequest.status === 'pending' && canManageSalesReturnRequests && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const req = previewSalesRequest;
-                    setPreviewSalesRequest(null);
-                    handleOpenApproveSalesReq(req);
-                  }}
-                  className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
-                >
-                  {t('مراجعة واعتماد', 'Review & Approve')}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setPreviewSalesRequest(null)}
-                className="h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] font-bold cursor-pointer"
-              >
-                {t('إغلاق', 'Close')}
-              </button>
-            </div>
           </div>
         )}
       </Modal>
@@ -1918,6 +2058,53 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         title={previewPurchaseRequest ? `${t('تفاصيل طلب مرتجع مشتريات:', 'Purchase Return Request Details:')} ${previewPurchaseRequest.requestNumber}` : t('تفاصيل طلب مرتجع مشتريات', 'Purchase Return Request Details')}
         subtitle={previewPurchaseRequest?.supplierName}
         maxWidth="2xl"
+        footer={
+          previewPurchaseRequest ? (
+            <div className="awlad-action-bar w-full justify-end">
+              <button
+                type="button"
+                onClick={() => setPreviewPurchaseRequest(null)}
+                className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] font-bold text-xs cursor-pointer"
+              >
+                {t('إغلاق', 'Close')}
+              </button>
+              {canPrintDoc && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const req = previewPurchaseRequest;
+                    setPrintData({
+                      title: t('طلب مرتجع مشتريات', 'Purchase Return Request'),
+                      docNumber: req.requestNumber,
+                      docType: t('طلب مرتجع مشتريات', 'Purchase Return Request'),
+                      date: req.date,
+                      isDraft: req.status !== 'approved',
+                      partyName: req.supplierName,
+                      warehouseName: translateSystemEntityName(req.warehouseName),
+                      representativeName: req.representativeName || req.requestedByName,
+                      grandTotal: Number(req.grandTotal || 0),
+                      paidAmount: 0,
+                      paymentType: req.refundType === 'cash' ? t('استرداد نقدي', 'Cash Refund') : t('خصم من حساب المورد', 'Deduct from Supplier Balance'),
+                      notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${req.originalInvoiceNumber}${req.reason ? ` | ${t('السبب:', 'Reason:')} ${req.reason}` : ''}`,
+                      items: (req.items || []).map((it) => ({
+                        name: it.productName,
+                        unit: t(it.unit),
+                        quantity: it.quantity,
+                        price: Number(it.unitPrice || 0),
+                        total: Number(it.total ?? Number(it.quantity || 0) * Number(it.unitPrice || 0)),
+                      })),
+                    });
+                    setIsPrintModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('طباعة', 'Print')}</span>
+                </button>
+              )}
+            </div>
+          ) : undefined
+        }
       >
         {previewPurchaseRequest && (
           <div className="space-y-3 text-xs">
@@ -1955,7 +2142,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                 <span>{previewPurchaseRequest.reason}</span>
               </div>
             )}
-            <div className="border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden">
+            <div className="border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden awlad-table-scroll">
               <table className="w-full text-start text-xs">
                 <thead>
                   <tr className="bg-slate-100 dark:bg-[#172E56] font-bold border-b border-slate-200 dark:border-[#2A436E]">
@@ -1976,47 +2163,6 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                   ))}
                 </tbody>
               </table>
-            </div>
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
-              <button
-                type="button"
-                onClick={() => {
-                  const req = previewPurchaseRequest;
-                  setPrintData({
-                    title: t('طلب مرتجع مشتريات', 'Purchase Return Request'),
-                    docNumber: req.requestNumber,
-                    docType: t('طلب مرتجع مشتريات', 'Purchase Return Request'),
-                    date: req.date,
-                    isDraft: req.status !== 'approved',
-                    partyName: req.supplierName,
-                    warehouseName: translateSystemEntityName(req.warehouseName),
-                    representativeName: req.representativeName || req.requestedByName,
-                    grandTotal: Number(req.grandTotal || 0),
-                    paidAmount: 0,
-                    paymentType: req.refundType === 'cash' ? t('استرداد نقدي', 'Cash Refund') : t('خصم من حساب المورد', 'Deduct from Supplier Balance'),
-                    notes: `${t('الفاتورة الأصلية:', 'Original Invoice:')} ${req.originalInvoiceNumber}${req.reason ? ` | ${t('السبب:', 'Reason:')} ${req.reason}` : ''}`,
-                    items: (req.items || []).map((it) => ({
-                      name: it.productName,
-                      unit: t(it.unit),
-                      quantity: it.quantity,
-                      price: Number(it.unitPrice || 0),
-                      total: Number(it.total ?? Number(it.quantity || 0) * Number(it.unitPrice || 0)),
-                    })),
-                  });
-                  setIsPrintModalOpen(true);
-                }}
-                className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('طباعة', 'Print')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreviewPurchaseRequest(null)}
-                className="h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] font-bold cursor-pointer"
-              >
-                {t('إغلاق', 'Close')}
-              </button>
             </div>
           </div>
         )}

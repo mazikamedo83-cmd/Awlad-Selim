@@ -19,6 +19,7 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDate, formatLocaleNumber } from '../../../i18n/translator';
 import { CustomerItemOrderRequest } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 
@@ -56,7 +57,17 @@ export const CustomerRepOrdersView: React.FC = () => {
   } = useData();
   const { currentUser, hasPermission } = useAuth();
   const { t, locale, isRtl } = usePreferences();
-  const canManageSales = hasPermission('canManageSales');
+  const canManageSales = currentUser?.role === 'admin' || hasPermission('canManageSales');
+  const canRecordAdvance =
+    currentUser?.role === 'admin' ||
+    canManageSales ||
+    hasPermission('canManageAccounts');
+  const canAdvanceStage =
+    currentUser?.role === 'admin' ||
+    canManageSales ||
+    hasPermission('canManageAccounts') ||
+    hasPermission('canApprove');
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
   const hasTreasuryAccess =
     currentUser?.role === 'admin' ||
     hasPermission('canManageCashboxes') ||
@@ -116,6 +127,10 @@ export const CustomerRepOrdersView: React.FC = () => {
     hasTreasuryAccess ? 'cash' : 'credit'
   );
   const [convertNotes, setConvertNotes] = useState('');
+
+  const [savedCollectSnap, setSavedCollectSnap] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
+  const [savedAdvanceSnap, setSavedAdvanceSnap] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
+  const [savedConvertSnap, setSavedConvertSnap] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -177,12 +192,12 @@ export const CustomerRepOrdersView: React.FC = () => {
     );
   };
 
-  const handlePrintOrder = (ord: CustomerItemOrderRequest) => {
+  const buildOrderPrintData = (ord: CustomerItemOrderRequest): PrintData => {
     const total = Number(ord.invoiceTotal ?? getOrderTotal(ord));
     const paid = Number(ord.invoicePaidAmount ?? ord.advancePaidAmount ?? 0);
     const remaining = Number(ord.invoiceRemainingAmount ?? ord.remainingAmount ?? Math.max(0, total - paid));
     const isFinalized = ['invoiced', 'delivered', 'collected', 'closed'].includes(ord.status);
-    setPrintData({
+    return {
       title: t('بيان طلب عميل / مندوب', 'Customer / Representative Order Sheet'),
       docNumber: ord.invoiceNumber || ord.requestNumber,
       docType: ord.invoiceNumber ? t('طلب مفوتر', 'Invoiced Order') : t('طلب عميل / مندوب', 'Customer / Rep Order'),
@@ -204,8 +219,138 @@ export const CustomerRepOrdersView: React.FC = () => {
         ord.deliveryAddress ? `${t('العنوان:', 'Address:')} ${ord.deliveryAddress}` : '',
         ord.notes || '',
       ].filter(Boolean).join(' | ') || undefined,
-    });
+    };
+  };
+
+  const handlePrintOrder = (ord: CustomerItemOrderRequest) => {
+    if (!canPrintDoc) return;
+    setPrintData(buildOrderPrintData(ord));
     setIsPrintModalOpen(true);
+  };
+
+  const handleSaveCollectOrderStage = async () => {
+    if (!collectStageOrder || savedCollectSnap || busy || !canAdvanceStage) return;
+    const target = collectStageOrder;
+    const ok = await runAction(
+      () =>
+        advanceOrderStage(target.id, {
+          status: 'collected',
+          collectedAmount: collectAmount,
+          ...(hasTreasuryAccess ? { cashboxId: collectCashboxId } : {}),
+          paymentMethod: collectMethod,
+          notes: collectNotes,
+        }),
+      t('تم تسجيل التحصيل وتحديث مرحلة الطلب', 'Collection recorded and order stage updated')
+    );
+    if (ok) {
+      const updatedOrd: CustomerItemOrderRequest = {
+        ...target,
+        status: 'collected',
+        invoicePaidAmount: Number(target.invoicePaidAmount ?? target.advancePaidAmount ?? 0) + Number(collectAmount || 0),
+        invoiceRemainingAmount: Math.max(0, Number(target.invoiceRemainingAmount ?? target.remainingAmount ?? 0) - Number(collectAmount || 0)),
+      };
+      setSavedCollectSnap({
+        meta: {
+          docNumber: updatedOrd.invoiceNumber || updatedOrd.requestNumber,
+          docTypeLabel: t('تحصيل دفعة طلب', 'Order Collection'),
+          statusLabel: t('تم التحصيل', 'Collected'),
+        },
+        printData: buildOrderPrintData(updatedOrd),
+      });
+    }
+  };
+
+  const handleSaveAdvancePayment = async () => {
+    if (!advanceModalOrder || savedAdvanceSnap || busy || !canRecordAdvance || advanceAmount <= 0) return;
+    const target = advanceModalOrder;
+    const ok = await runAction(
+      () =>
+        recordOrderAdvancePayment(target.id, {
+          amount: advanceAmount,
+          ...(hasTreasuryAccess ? { cashboxId: advanceCashboxId } : {}),
+          paymentMethod: advanceMethod,
+          notes: advanceNotes,
+        }),
+      t('تم تسجيل الدفعة المقدمة بنجاح', 'Advance payment recorded successfully')
+    );
+    if (ok) {
+      const updatedOrd: CustomerItemOrderRequest = {
+        ...target,
+        advancePaidAmount: Number(target.advancePaidAmount || 0) + Number(advanceAmount || 0),
+      };
+      setSavedAdvanceSnap({
+        meta: {
+          docNumber: updatedOrd.requestNumber,
+          docTypeLabel: t('دفعة مقدمة على طلب', 'Order Advance Payment'),
+          statusLabel: t('محفوظ ومقيد', 'Saved & Posted'),
+        },
+        printData: buildOrderPrintData(updatedOrd),
+      });
+    }
+  };
+
+  const handleSaveConvertOrder = async () => {
+    if (!convertModalOrder || savedConvertSnap || busy || !canManageSales) return;
+    const target = convertModalOrder;
+    setBusy(true);
+    setFeedback(null);
+    const res = await convertOrderToInvoice(target.id, {
+      warehouseId: convertWarehouseId,
+      ...(hasTreasuryAccess
+        ? {
+            cashboxId: convertCashboxId,
+            paymentType: convertPaymentType,
+            paidAtInvoice: convertPaid,
+          }
+        : {
+            paymentType: 'credit',
+            paidAtInvoice: 0,
+          }),
+      discountTotal: convertDiscount,
+      notes: convertNotes,
+    });
+    setBusy(false);
+    if (res.success) {
+      setFeedback({ type: 'ok', text: t('تم تحويل الطلب إلى فاتورة مبيعات معتمدة بنجاح', 'Order converted to confirmed sales invoice successfully') });
+      const inv = res.invoice;
+      const docNum = inv?.invoiceNumber || target.requestNumber;
+      const invPrintData: PrintData = inv
+        ? {
+            title: t('فاتورة مبيعات أولاد سليم', 'Awlad Selim Sales Invoice'),
+            docNumber: inv.invoiceNumber,
+            docType: t('فاتورة مبيعات', 'Sales Invoice'),
+            date: inv.date,
+            isDraft: inv.status === 'draft',
+            partyName: inv.customerName,
+            warehouseName: inv.warehouseName,
+            representativeName: inv.representativeName,
+            items: inv.items.map((it) => ({
+              name: it.productName,
+              unit: t(it.unit),
+              quantity: it.quantity,
+              price: it.unitPrice,
+              discount: it.discount,
+              total: it.total,
+            })),
+            subtotal: inv.subtotal,
+            discountTotal: inv.discountTotal,
+            grandTotal: inv.grandTotal,
+            paidAmount: inv.paidAmount,
+            remainingAmount: inv.remainingAmount,
+            notes: inv.notes,
+          }
+        : buildOrderPrintData({ ...target, status: 'invoiced' });
+      setSavedConvertSnap({
+        meta: {
+          docNumber: docNum,
+          docTypeLabel: t('فاتورة مبيعات محوّلة', 'Converted Sales Invoice'),
+          statusLabel: inv?.status === 'draft' ? t('مسودة', 'Draft') : t('معتمد', 'Confirmed'),
+        },
+        printData: invPrintData,
+      });
+    } else {
+      setFeedback({ type: 'err', text: res.error ? t(res.error) : t('تعذر تنفيذ العملية', 'Failed to execute action') });
+    }
   };
 
   return (
@@ -433,14 +578,16 @@ export const CustomerRepOrdersView: React.FC = () => {
             sortable: false,
             render: (ord) => (
               <div className="flex items-center justify-center gap-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
-                <button
-                  type="button"
-                  onClick={() => handlePrintOrder(ord)}
-                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-900 cursor-pointer"
-                  title={t('طباعة الطلب', 'Print Order')}
-                >
-                  <Printer className="w-4 h-4" />
-                </button>
+                {canPrintDoc && (
+                  <button
+                    type="button"
+                    onClick={() => handlePrintOrder(ord)}
+                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-900 cursor-pointer"
+                    title={t('طباعة الطلب', 'Print Order')}
+                  >
+                    <Printer className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSelectedOrderId(ord.id)}
@@ -529,10 +676,11 @@ export const CustomerRepOrdersView: React.FC = () => {
                           {t('تم التسليم', 'Mark Delivered')}
                         </button>
                       )}
-                      {(ord.status === 'delivered' || (ord.status === 'collected' && ord.paymentStatus !== 'paid')) && (
+                      {(ord.status === 'delivered' || (ord.status === 'collected' && ord.paymentStatus !== 'paid')) && canAdvanceStage && (
                         <button
                           type="button"
                           onClick={() => {
+                            setSavedCollectSnap(null);
                             setCollectStageOrder(ord);
                             setCollectAmount(Number(ord.invoiceRemainingAmount ?? ord.remainingAmount ?? 0));
                             setCollectCashboxId(defaultCashboxId);
@@ -572,28 +720,32 @@ export const CustomerRepOrdersView: React.FC = () => {
                       )}
                       {!ord.invoiceId && (
                         <>
+                          {canRecordAdvance && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSavedAdvanceSnap(null);
+                                setAdvanceModalOrder(ord);
+                                setAdvanceAmount(0);
+                                setAdvanceCashboxId(defaultCashboxId);
+                                setAdvanceNotes('');
+                              }}
+                              className="p-1.5 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#003589] cursor-pointer"
+                              title={t('تسجيل دفعة مقدمة', 'Record Advance Payment')}
+                            >
+                              <DollarSign className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
-                              setAdvanceModalOrder(ord);
-                              setAdvanceAmount(0);
-                              setAdvanceCashboxId(defaultCashboxId);
-                              setAdvanceNotes('');
-                            }}
-                            className="p-1.5 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#003589] cursor-pointer"
-                            title={t('تسجيل دفعة مقدمة', 'Record Advance Payment')}
-                          >
-                            <DollarSign className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
+                              setSavedConvertSnap(null);
                               setConvertModalOrder(ord);
                               setConvertWarehouseId(defaultWarehouseId);
                               setConvertCashboxId(defaultCashboxId);
                               setConvertPaid(0);
                               setConvertDiscount(0);
-                              setConvertPaymentType('cash');
+                              setConvertPaymentType(hasTreasuryAccess ? 'cash' : 'credit');
                               setConvertNotes(ord.notes || '');
                             }}
                             className="px-2 py-1 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-bold flex items-center gap-1 cursor-pointer"
@@ -631,6 +783,125 @@ export const CustomerRepOrdersView: React.FC = () => {
         title={selectedOrder ? t(`تفاصيل الطلب ${selectedOrder.requestNumber}`, `Order Details ${selectedOrder.requestNumber}`) : ''}
         subtitle={selectedOrder ? `${selectedOrder.customerName} · ${getStatusLabel(selectedOrder.status)}` : ''}
         maxWidth="4xl"
+        footer={
+          selectedOrder ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {canPrintDoc && (
+                  <button
+                    type="button"
+                    onClick={() => handlePrintOrder(selectedOrder)}
+                    className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{t('طباعة الطلب', 'Print Order')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrderId(null)}
+                  className="h-8 px-3 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold cursor-pointer"
+                >
+                  {t('إغلاق', 'Close')}
+                </button>
+              </div>
+              {canManageSales &&
+                ['approved', 'invoiced', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected'].includes(selectedOrder.status) && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {['approved', 'invoiced'].includes(selectedOrder.status) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            () => advanceOrderStage(selectedOrder.id, { status: 'preparing' }),
+                            t('تم تحديث الحالة إلى قيد التجهيز', 'Status updated to preparing')
+                          )
+                        }
+                        className="h-8 px-2.5 rounded-md bg-[#0049B0] hover:bg-[#003589] text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('بدء التجهيز', 'Start Preparing')}
+                      </button>
+                    )}
+                    {['preparing', 'rep_assigned', 'approved', 'invoiced'].includes(selectedOrder.status) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            () => advanceOrderStage(selectedOrder.id, { status: 'out_for_delivery' }),
+                            t('تم تحديث الحالة إلى خرج للتوصيل', 'Status updated to out for delivery')
+                          )
+                        }
+                        className="h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('خروج للتوصيل', 'Out for Delivery')}
+                      </button>
+                    )}
+                    {['out_for_delivery', 'rep_assigned'].includes(selectedOrder.status) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            () => advanceOrderStage(selectedOrder.id, { status: 'delivered' }),
+                            t('تم تأكيد تسليم الطلب', 'Order delivery confirmed')
+                          )
+                        }
+                        className="h-8 px-2.5 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('تم التسليم', 'Mark Delivered')}
+                      </button>
+                    )}
+                    {(selectedOrder.status === 'delivered' || (selectedOrder.status === 'collected' && selectedOrder.paymentStatus !== 'paid')) && canAdvanceStage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSavedCollectSnap(null);
+                          setCollectStageOrder(selectedOrder);
+                          setCollectAmount(Number(selectedOrder.invoiceRemainingAmount ?? selectedOrder.remainingAmount ?? 0));
+                          setCollectCashboxId(defaultCashboxId);
+                          setCollectMethod('cash');
+                          setCollectNotes('');
+                        }}
+                        className="h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
+                      >
+                        {t('تحصيل الدفعة', 'Collect Payment')}
+                      </button>
+                    )}
+                    {['delivered', 'collected'].includes(selectedOrder.status) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            () => advanceOrderStage(selectedOrder.id, { status: 'closed' }),
+                            t('تم إغلاق الطلب', 'Order closed')
+                          )
+                        }
+                        className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-black text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('إغلاق الطلب', 'Close Order')}
+                      </button>
+                    )}
+                    {!selectedOrder.invoiceId && ['approved', 'preparing', 'rep_assigned', 'out_for_delivery'].includes(selectedOrder.status) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setCancelModalOrder(selectedOrder);
+                          setCancelReason('');
+                        }}
+                        className="h-8 px-2.5 rounded-md bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('إلغاء الطلب', 'Cancel Order')}
+                      </button>
+                    )}
+                  </div>
+                )}
+            </div>
+          ) : undefined
+        }
       >
         {selectedOrder && (
           <div className="space-y-2 text-xs">
@@ -793,110 +1064,6 @@ export const CustomerRepOrdersView: React.FC = () => {
                 )}
               </div>
             )}
-
-            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => handlePrintOrder(selectedOrder)}
-                className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('طباعة الطلب', 'Print Order')}</span>
-              </button>
-              {canManageSales &&
-                ['approved', 'invoiced', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected'].includes(selectedOrder.status) && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {['approved', 'invoiced'].includes(selectedOrder.status) && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          runAction(
-                            () => advanceOrderStage(selectedOrder.id, { status: 'preparing' }),
-                            t('تم تحديث الحالة إلى قيد التجهيز', 'Status updated to preparing')
-                          )
-                        }
-                        className="h-8 px-2.5 rounded-md bg-[#0049B0] hover:bg-[#003589] text-white font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        {t('بدء التجهيز', 'Start Preparing')}
-                      </button>
-                    )}
-                    {['preparing', 'rep_assigned', 'approved', 'invoiced'].includes(selectedOrder.status) && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          runAction(
-                            () => advanceOrderStage(selectedOrder.id, { status: 'out_for_delivery' }),
-                            t('تم تحديث الحالة إلى خرج للتوصيل', 'Status updated to out for delivery')
-                          )
-                        }
-                        className="h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        {t('خروج للتوصيل', 'Out for Delivery')}
-                      </button>
-                    )}
-                    {['out_for_delivery', 'rep_assigned'].includes(selectedOrder.status) && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          runAction(
-                            () => advanceOrderStage(selectedOrder.id, { status: 'delivered' }),
-                            t('تم تأكيد تسليم الطلب', 'Order delivery confirmed')
-                          )
-                        }
-                        className="h-8 px-2.5 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        {t('تم التسليم', 'Mark Delivered')}
-                      </button>
-                    )}
-                    {(selectedOrder.status === 'delivered' || (selectedOrder.status === 'collected' && selectedOrder.paymentStatus !== 'paid')) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCollectStageOrder(selectedOrder);
-                          setCollectAmount(Number(selectedOrder.invoiceRemainingAmount ?? selectedOrder.remainingAmount ?? 0));
-                          setCollectCashboxId(defaultCashboxId);
-                          setCollectMethod('cash');
-                          setCollectNotes('');
-                        }}
-                        className="h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
-                      >
-                        {t('تحصيل الدفعة', 'Collect Payment')}
-                      </button>
-                    )}
-                    {['delivered', 'collected'].includes(selectedOrder.status) && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          runAction(
-                            () => advanceOrderStage(selectedOrder.id, { status: 'closed' }),
-                            t('تم إغلاق الطلب', 'Order closed')
-                          )
-                        }
-                        className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-black text-white font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        {t('إغلاق الطلب', 'Close Order')}
-                      </button>
-                    )}
-                    {!selectedOrder.invoiceId && ['approved', 'preparing', 'rep_assigned', 'out_for_delivery'].includes(selectedOrder.status) && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setCancelModalOrder(selectedOrder);
-                          setCancelReason('');
-                        }}
-                        className="h-8 px-2.5 rounded-md bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        {t('إلغاء الطلب', 'Cancel Order')}
-                      </button>
-                    )}
-                  </div>
-                )}
-            </div>
           </div>
         )}
       </Modal>
@@ -904,129 +1071,128 @@ export const CustomerRepOrdersView: React.FC = () => {
       {/* Collect Order Stage Modal */}
       <Modal
         isOpen={Boolean(collectStageOrder)}
-        onClose={() => setCollectStageOrder(null)}
+        onClose={() => !busy && setCollectStageOrder(null)}
         title={collectStageOrder ? t(`تحصيل دفعة للطلب ${collectStageOrder.requestNumber}`, `Collect Payment for Order ${collectStageOrder.requestNumber}`) : ''}
         maxWidth="md"
+        footer={
+          <DocumentActionFooter
+            isSaving={busy}
+            canSave={canAdvanceStage}
+            saveDisabled={Boolean(savedCollectSnap)}
+            saveDisabledReason={
+              !canAdvanceStage
+                ? t('لا تملك صلاحية تسجيل تحصيل الطلب', 'Missing order collection permission')
+                : savedCollectSnap
+                ? t('تم حفظ التحصيل بالفعل — اضغط طباعة أو ابدأ مستنداً جديداً', 'Collection already saved — click Print or close')
+                : undefined
+            }
+            canPrint={canPrintDoc}
+            savedDoc={savedCollectSnap?.meta || null}
+            printDisabledReason={
+              !canPrintDoc
+                ? t('لا تملك صلاحية الطباعة', 'Missing print permission')
+                : t('احفظ التحصيل أولاً لتفعيل الطباعة', 'Save collection first to enable print')
+            }
+            onSave={() => { void handleSaveCollectOrderStage(); }}
+            onPrint={() => {
+              if (!savedCollectSnap || !canPrintDoc) return;
+              setPrintData(savedCollectSnap.printData);
+              setIsPrintModalOpen(true);
+            }}
+            onCancel={() => setCollectStageOrder(null)}
+          />
+        }
       >
         <form
-          onSubmit={async (e) => {
+          id="collect-order-stage-form"
+          onSubmit={(e) => {
             e.preventDefault();
-            if (!collectStageOrder) return;
-            const ok = await runAction(
-              () =>
-                advanceOrderStage(collectStageOrder.id, {
-                  status: 'collected',
-                  collectedAmount: collectAmount,
-                  ...(hasTreasuryAccess ? { cashboxId: collectCashboxId } : {}),
-                  paymentMethod: collectMethod,
-                  notes: collectNotes,
-                }),
-              t('تم تسجيل التحصيل وتحديث مرحلة الطلب', 'Collection recorded and order stage updated')
-            );
-            if (ok) setCollectStageOrder(null);
+            void handleSaveCollectOrderStage();
           }}
           className="space-y-2 text-xs"
         >
-          <div>
-            <label className="block font-bold text-slate-700 mb-0.5">{t(`المبلغ المحصل (${t(settings.currency)}):`, `Collected Amount (${t(settings.currency)}):`)}</label>
-            <input
-              type="number"
-              min={0}
-              step="0.01"
-              required
-              value={Number.isFinite(collectAmount) ? collectAmount : 0}
-              onChange={(e) => setCollectAmount(e.target.value === '' ? 0 : Number(e.target.value))}
-              className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold"
-            />
-          </div>
-          <div className={hasTreasuryAccess ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-1 gap-2'}>
-            {hasTreasuryAccess && (
+          <fieldset disabled={Boolean(savedCollectSnap) || busy} className="space-y-2">
+            <div>
+              <label className="block font-bold text-slate-700 mb-0.5">{t(`المبلغ المحصل (${t(settings.currency)}):`, `Collected Amount (${t(settings.currency)}):`)}</label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                required
+                value={Number.isFinite(collectAmount) ? collectAmount : 0}
+                onChange={(e) => setCollectAmount(e.target.value === '' ? 0 : Number(e.target.value))}
+                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold"
+              />
+            </div>
+            <div className={hasTreasuryAccess ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : 'grid grid-cols-1 gap-2'}>
+              {hasTreasuryAccess && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-0.5">{t('الخزينة:', 'Cashbox:')}</label>
+                  <select
+                    value={collectCashboxId}
+                    onChange={(e) => setCollectCashboxId(e.target.value)}
+                    className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
+                  >
+                    {cashboxes.map((cb) => (
+                      <option key={cb.id} value={cb.id}>{cb.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
-                <label className="block font-bold text-slate-700 mb-0.5">{t('الخزينة:', 'Cashbox:')}</label>
+                <label className="block font-bold text-slate-700 mb-0.5">{t('طريقة الدفع:', 'Payment Method:')}</label>
                 <select
-                  value={collectCashboxId}
-                  onChange={(e) => setCollectCashboxId(e.target.value)}
+                  value={collectMethod}
+                  onChange={(e) => setCollectMethod(e.target.value as any)}
                   className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
                 >
-                  {cashboxes.map((cb) => (
-                    <option key={cb.id} value={cb.id}>{cb.name}</option>
-                  ))}
+                  <option value="cash">{t('نقدي', 'Cash')}</option>
+                  <option value="bank">{t('تحويل بنكي', 'Bank Transfer')}</option>
+                  <option value="cheque">{t('شيك', 'Cheque')}</option>
                 </select>
               </div>
-            )}
-            <div>
-              <label className="block font-bold text-slate-700 mb-0.5">{t('طريقة الدفع:', 'Payment Method:')}</label>
-              <select
-                value={collectMethod}
-                onChange={(e) => setCollectMethod(e.target.value as any)}
-                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
-              >
-                <option value="cash">{t('نقدي', 'Cash')}</option>
-                <option value="bank">{t('تحويل بنكي', 'Bank Transfer')}</option>
-                <option value="cheque">{t('شيك', 'Cheque')}</option>
-              </select>
             </div>
-          </div>
-          <div>
-            <label className="block font-bold text-slate-700 mb-0.5">{t('ملاحظات:', 'Notes:')}</label>
-            <input
-              type="text"
-              value={collectNotes}
-              onChange={(e) => setCollectNotes(e.target.value)}
-              className="w-full h-8 py-1 px-2 rounded-md border border-slate-300"
-            />
-          </div>
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setCollectStageOrder(null)} className="px-2.5 py-1 rounded-md bg-slate-100 font-bold cursor-pointer">
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button type="submit" disabled={busy} className="h-8 px-3 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-bold cursor-pointer disabled:opacity-50">
-              {busy ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                if (!collectStageOrder) return;
-                const target = collectStageOrder;
-                const ok = await runAction(
-                  () =>
-                    advanceOrderStage(target.id, {
-                      status: 'collected',
-                      collectedAmount: collectAmount,
-                      ...(hasTreasuryAccess ? { cashboxId: collectCashboxId } : {}),
-                      paymentMethod: collectMethod,
-                      notes: collectNotes,
-                    }),
-                  t('تم تسجيل التحصيل وتحديث مرحلة الطلب', 'Collection recorded and order stage updated')
-                );
-                if (ok) {
-                  setCollectStageOrder(null);
-                  handlePrintOrder({
-                    ...target,
-                    status: 'collected',
-                    invoicePaidAmount: Number(target.invoicePaidAmount ?? target.advancePaidAmount ?? 0) + Number(collectAmount || 0),
-                    invoiceRemainingAmount: Math.max(0, Number(target.invoiceRemainingAmount ?? target.remainingAmount ?? 0) - Number(collectAmount || 0)),
-                  });
-                }
-              }}
-              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
-          </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-0.5">{t('ملاحظات:', 'Notes:')}</label>
+              <input
+                type="text"
+                value={collectNotes}
+                onChange={(e) => setCollectNotes(e.target.value)}
+                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300"
+              />
+            </div>
+          </fieldset>
         </form>
       </Modal>
 
       {/* Reject Modal */}
       <Modal
         isOpen={Boolean(rejectModalOrder)}
-        onClose={() => setRejectModalOrder(null)}
+        onClose={() => !busy && setRejectModalOrder(null)}
         title={t('رفض الطلب', 'Reject Order')}
         maxWidth="md"
+        footer={
+          <div className="flex justify-end gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setRejectModalOrder(null)}
+              className="h-8 px-3 rounded-md border border-slate-300 bg-white font-bold cursor-pointer"
+            >
+              {t('إلغاء', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="reject-order-form"
+              disabled={busy}
+              className="h-8 px-3 rounded-md bg-red-600 hover:bg-red-700 text-white font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <XCircle className="w-3.5 h-3.5" /> {t('تأكيد الرفض', 'Confirm Rejection')}
+            </button>
+          </div>
+        }
       >
         <form
+          id="reject-order-form"
           onSubmit={async (e) => {
             e.preventDefault();
             if (!rejectModalOrder) return;
@@ -1046,33 +1212,37 @@ export const CustomerRepOrdersView: React.FC = () => {
             onChange={(e) => setRejectReason(e.target.value)}
             className="w-full py-1.5 px-2 rounded-md border border-slate-300"
           />
-          <div className="flex justify-end gap-2 pt-2 border-t">
-            <button
-              type="button"
-              onClick={() => setRejectModalOrder(null)}
-              className="px-2.5 py-1 rounded-md bg-slate-100 font-bold cursor-pointer"
-            >
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="px-3 py-1 rounded-md bg-red-600 text-white font-bold flex items-center gap-1 cursor-pointer"
-            >
-              <XCircle className="w-3.5 h-3.5" /> {t('تأكيد الرفض', 'Confirm Rejection')}
-            </button>
-          </div>
         </form>
       </Modal>
 
       {/* Cancel Order Modal */}
       <Modal
         isOpen={Boolean(cancelModalOrder)}
-        onClose={() => setCancelModalOrder(null)}
+        onClose={() => !busy && setCancelModalOrder(null)}
         title={cancelModalOrder ? t(`إلغاء الطلب ${cancelModalOrder.requestNumber}`, `Cancel Order ${cancelModalOrder.requestNumber}`) : ''}
         maxWidth="md"
+        footer={
+          <div className="flex justify-end gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setCancelModalOrder(null)}
+              className="h-8 px-3 rounded-md border border-slate-300 bg-white font-bold cursor-pointer"
+            >
+              {t('تراجع', 'Back')}
+            </button>
+            <button
+              type="submit"
+              form="cancel-order-form"
+              disabled={busy}
+              className="h-8 px-3 rounded-md bg-red-600 hover:bg-red-700 text-white font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <XCircle className="w-3.5 h-3.5" /> {busy ? t('جاري الإلغاء...', 'Cancelling...') : t('تأكيد الإلغاء', 'Confirm Cancellation')}
+            </button>
+          </div>
+        }
       >
         <form
+          id="cancel-order-form"
           onSubmit={async (e) => {
             e.preventDefault();
             if (!cancelModalOrder) return;
@@ -1101,33 +1271,37 @@ export const CustomerRepOrdersView: React.FC = () => {
             onChange={(e) => setCancelReason(e.target.value)}
             className="w-full py-1.5 px-2 rounded-md border border-slate-300"
           />
-          <div className="flex justify-end gap-2 pt-2 border-t">
-            <button
-              type="button"
-              onClick={() => setCancelModalOrder(null)}
-              className="px-2.5 py-1 rounded-md bg-slate-100 font-bold cursor-pointer"
-            >
-              {t('تراجع', 'Back')}
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="px-3 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <XCircle className="w-3.5 h-3.5" /> {busy ? t('جاري الإلغاء...', 'Cancelling...') : t('تأكيد الإلغاء', 'Confirm Cancellation')}
-            </button>
-          </div>
         </form>
       </Modal>
 
       {/* Assign Delivery Rep Modal */}
       <Modal
         isOpen={Boolean(assignModalOrder)}
-        onClose={() => setAssignModalOrder(null)}
+        onClose={() => !busy && setAssignModalOrder(null)}
         title={t('إسناد مندوب توصيل', 'Assign Delivery Representative')}
         maxWidth="md"
+        footer={
+          <div className="flex justify-end gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setAssignModalOrder(null)}
+              className="h-8 px-3 rounded-md border border-slate-300 bg-white font-bold cursor-pointer"
+            >
+              {t('إلغاء', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="assign-rep-order-form"
+              disabled={busy || !assignRepId}
+              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer disabled:opacity-50"
+            >
+              {busy ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+            </button>
+          </div>
+        }
       >
         <form
+          id="assign-rep-order-form"
           onSubmit={async (e) => {
             e.preventDefault();
             if (!assignModalOrder || !assignRepId) return;
@@ -1164,344 +1338,237 @@ export const CustomerRepOrdersView: React.FC = () => {
               className="w-full h-8 py-1 px-2 rounded-md border border-slate-300"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-2 border-t">
-            <button
-              type="button"
-              onClick={() => setAssignModalOrder(null)}
-              className="px-2.5 py-1 rounded-md bg-slate-100 font-bold cursor-pointer"
-            >
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="submit"
-              disabled={busy || !assignRepId}
-              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer disabled:opacity-50"
-            >
-              {busy ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-            </button>
-          </div>
         </form>
       </Modal>
 
       {/* Advance Payment Modal */}
       <Modal
         isOpen={Boolean(advanceModalOrder)}
-        onClose={() => setAdvanceModalOrder(null)}
+        onClose={() => !busy && setAdvanceModalOrder(null)}
         title={t('تسجيل دفعة مقدمة على الطلب', 'Record Advance Payment on Order')}
         maxWidth="md"
+        footer={
+          <DocumentActionFooter
+            isSaving={busy}
+            canSave={canRecordAdvance}
+            saveDisabled={Boolean(savedAdvanceSnap) || advanceAmount <= 0}
+            saveDisabledReason={
+              !canRecordAdvance
+                ? t('لا تملك صلاحية تسجيل الدفعات المقدمة', 'Missing advance payment permission')
+                : savedAdvanceSnap
+                ? t('تم تسجيل الدفعة بالفعل — اضغط طباعة أو إغلاق', 'Advance payment already saved')
+                : advanceAmount <= 0
+                ? t('أدخل مبلغاً أكبر من صفر', 'Enter an amount greater than zero')
+                : undefined
+            }
+            canPrint={canPrintDoc}
+            savedDoc={savedAdvanceSnap?.meta || null}
+            printDisabledReason={
+              !canPrintDoc
+                ? t('لا تملك صلاحية الطباعة', 'Missing print permission')
+                : t('احفظ الدفعة المقدمة أولاً لتفعيل الطباعة', 'Save advance payment first to print')
+            }
+            onSave={() => { void handleSaveAdvancePayment(); }}
+            onPrint={() => {
+              if (!savedAdvanceSnap || !canPrintDoc) return;
+              setPrintData(savedAdvanceSnap.printData);
+              setIsPrintModalOpen(true);
+            }}
+            onCancel={() => setAdvanceModalOrder(null)}
+          />
+        }
       >
         <form
-          onSubmit={async (e) => {
+          id="advance-payment-order-form"
+          onSubmit={(e) => {
             e.preventDefault();
-            if (!advanceModalOrder || advanceAmount <= 0) return;
-            const ok = await runAction(
-              () =>
-                recordOrderAdvancePayment(advanceModalOrder.id, {
-                  amount: advanceAmount,
-                  ...(hasTreasuryAccess ? { cashboxId: advanceCashboxId } : {}),
-                  paymentMethod: advanceMethod,
-                  notes: advanceNotes,
-                }),
-              t('تم تسجيل الدفعة المقدمة بنجاح', 'Advance payment recorded successfully')
-            );
-            if (ok) setAdvanceModalOrder(null);
+            void handleSaveAdvancePayment();
           }}
           className="space-y-2 text-xs"
         >
-          <div>
-            <label className="block font-bold text-slate-700 mb-0.5">{t(`المبلغ (${t(settings.currency)}):`, `Amount (${t(settings.currency)}):`)}</label>
-            <input
-              type="number"
-              min={0.01}
-              step="0.01"
-              required
-              value={advanceAmount || ''}
-              onChange={(e) => setAdvanceAmount(e.target.value === '' ? 0 : Number(e.target.value))}
-              className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold"
-            />
-          </div>
-          <div className={hasTreasuryAccess ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-1 gap-2'}>
-            {hasTreasuryAccess && (
+          <fieldset disabled={Boolean(savedAdvanceSnap) || busy} className="space-y-2">
+            <div>
+              <label className="block font-bold text-slate-700 mb-0.5">{t(`المبلغ (${t(settings.currency)}):`, `Amount (${t(settings.currency)}):`)}</label>
+              <input
+                type="number"
+                min={0.01}
+                step="0.01"
+                required
+                value={advanceAmount || ''}
+                onChange={(e) => setAdvanceAmount(e.target.value === '' ? 0 : Number(e.target.value))}
+                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold"
+              />
+            </div>
+            <div className={hasTreasuryAccess ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : 'grid grid-cols-1 gap-2'}>
+              {hasTreasuryAccess && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-0.5">{t('الخزينة:', 'Cashbox:')}</label>
+                  <select
+                    value={advanceCashboxId}
+                    onChange={(e) => setAdvanceCashboxId(e.target.value)}
+                    className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
+                  >
+                    {cashboxes.map((cb) => (
+                      <option key={cb.id} value={cb.id}>
+                        {cb.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
-                <label className="block font-bold text-slate-700 mb-0.5">{t('الخزينة:', 'Cashbox:')}</label>
+                <label className="block font-bold text-slate-700 mb-0.5">{t('الطريقة:', 'Method:')}</label>
                 <select
-                  value={advanceCashboxId}
-                  onChange={(e) => setAdvanceCashboxId(e.target.value)}
+                  value={advanceMethod}
+                  onChange={(e) => setAdvanceMethod(e.target.value as any)}
                   className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
                 >
-                  {cashboxes.map((cb) => (
-                    <option key={cb.id} value={cb.id}>
-                      {cb.name}
-                    </option>
-                  ))}
+                  <option value="cash">{t('نقدي', 'Cash')}</option>
+                  <option value="bank">{t('تحويل بنكي', 'Bank Transfer')}</option>
+                  <option value="cheque">{t('شيك', 'Cheque')}</option>
                 </select>
               </div>
-            )}
-            <div>
-              <label className="block font-bold text-slate-700 mb-0.5">{t('الطريقة:', 'Method:')}</label>
-              <select
-                value={advanceMethod}
-                onChange={(e) => setAdvanceMethod(e.target.value as any)}
-                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
-              >
-                <option value="cash">{t('نقدي', 'Cash')}</option>
-                <option value="bank">{t('تحويل بنكي', 'Bank Transfer')}</option>
-                <option value="cheque">{t('شيك', 'Cheque')}</option>
-              </select>
             </div>
-          </div>
-          <div>
-            <label className="block font-bold text-slate-700 mb-0.5">{t('ملاحظات:', 'Notes:')}</label>
-            <input
-              type="text"
-              value={advanceNotes}
-              onChange={(e) => setAdvanceNotes(e.target.value)}
-              className="w-full h-8 py-1 px-2 rounded-md border border-slate-300"
-            />
-          </div>
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-            <button
-              type="button"
-              onClick={() => setAdvanceModalOrder(null)}
-              className="px-2.5 py-1 rounded-md bg-slate-100 font-bold cursor-pointer"
-            >
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="submit"
-              disabled={busy || advanceAmount <= 0}
-              className="h-8 px-3 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-bold cursor-pointer disabled:opacity-50"
-            >
-              {busy ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-            </button>
-            <button
-              type="button"
-              disabled={busy || advanceAmount <= 0}
-              onClick={async () => {
-                if (!advanceModalOrder || advanceAmount <= 0) return;
-                const target = advanceModalOrder;
-                const ok = await runAction(
-                  () =>
-                    recordOrderAdvancePayment(target.id, {
-                      amount: advanceAmount,
-                      ...(hasTreasuryAccess ? { cashboxId: advanceCashboxId } : {}),
-                      paymentMethod: advanceMethod,
-                      notes: advanceNotes,
-                    }),
-                  t('تم تسجيل الدفعة المقدمة بنجاح', 'Advance payment recorded successfully')
-                );
-                if (ok) {
-                  setAdvanceModalOrder(null);
-                  handlePrintOrder({
-                    ...target,
-                    advancePaidAmount: Number(target.advancePaidAmount || 0) + Number(advanceAmount || 0),
-                  });
-                }
-              }}
-              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
-          </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-0.5">{t('ملاحظات:', 'Notes:')}</label>
+              <input
+                type="text"
+                value={advanceNotes}
+                onChange={(e) => setAdvanceNotes(e.target.value)}
+                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300"
+              />
+            </div>
+          </fieldset>
         </form>
       </Modal>
 
       {/* Convert Order to Sales Invoice Modal */}
       <Modal
         isOpen={Boolean(convertModalOrder)}
-        onClose={() => setConvertModalOrder(null)}
+        onClose={() => !busy && setConvertModalOrder(null)}
         title={convertModalOrder ? t(`تحويل الطلب ${convertModalOrder.requestNumber} إلى فاتورة`, `Convert Order ${convertModalOrder.requestNumber} to Invoice`) : ''}
         maxWidth="md"
+        footer={
+          <DocumentActionFooter
+            isSaving={busy}
+            canSave={canManageSales}
+            saveDisabled={Boolean(savedConvertSnap)}
+            saveDisabledReason={
+              !canManageSales
+                ? t('لا تملك صلاحية إدارة المبيعات', 'Missing sales management permission')
+                : savedConvertSnap
+                ? t('تم تحويل الطلب إلى فاتورة بالفعل — اضغط طباعة لعرض الفاتورة', 'Order already converted — press Print to print invoice')
+                : undefined
+            }
+            saveLabel={t('حفظ وتحويل لفاتورة', 'Save & Convert')}
+            canPrint={canPrintDoc}
+            savedDoc={savedConvertSnap?.meta || null}
+            printDisabledReason={
+              !canPrintDoc
+                ? t('لا تملك صلاحية الطباعة', 'Missing print permission')
+                : t('احفظ وحوّل الطلب لفاتورة أولاً لتفعيل الطباعة', 'Save & convert to invoice first to print')
+            }
+            onSave={() => { void handleSaveConvertOrder(); }}
+            onPrint={() => {
+              if (!savedConvertSnap || !canPrintDoc) return;
+              setPrintData(savedConvertSnap.printData);
+              setIsPrintModalOpen(true);
+            }}
+            onCancel={() => setConvertModalOrder(null)}
+          />
+        }
       >
         <form
-          onSubmit={async (e) => {
+          id="convert-order-invoice-form"
+          onSubmit={(e) => {
             e.preventDefault();
-            if (!convertModalOrder) return;
-            const ok = await runAction(
-              () =>
-                convertOrderToInvoice(convertModalOrder.id, {
-                  warehouseId: convertWarehouseId,
-                  ...(hasTreasuryAccess
-                    ? {
-                        cashboxId: convertCashboxId,
-                        paymentType: convertPaymentType,
-                        paidAtInvoice: convertPaid,
-                      }
-                    : {
-                        paymentType: 'credit',
-                        paidAtInvoice: 0,
-                      }),
-                  discountTotal: convertDiscount,
-                  notes: convertNotes,
-                }),
-              t('تم تحويل الطلب إلى فاتورة مبيعات معتمدة بنجاح', 'Order converted to confirmed sales invoice successfully')
-            );
-            if (ok) setConvertModalOrder(null);
+            void handleSaveConvertOrder();
           }}
           className="space-y-2 text-xs"
         >
-          <div className={hasTreasuryAccess ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-1 gap-2'}>
-            <div>
-              <label className="block font-bold text-slate-700 mb-0.5">{t('مستودع الصرف:', 'Issue Warehouse:')}</label>
-              <select
-                value={convertWarehouseId}
-                onChange={(e) => setConvertWarehouseId(e.target.value)}
-                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
-              >
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {t(w.name)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {hasTreasuryAccess && (
+          <fieldset disabled={Boolean(savedConvertSnap) || busy} className="space-y-2">
+            <div className={hasTreasuryAccess ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : 'grid grid-cols-1 gap-2'}>
               <div>
-                <label className="block font-bold text-slate-700 mb-0.5">{t('الخزينة:', 'Cashbox:')}</label>
+                <label className="block font-bold text-slate-700 mb-0.5">{t('مستودع الصرف:', 'Issue Warehouse:')}</label>
                 <select
-                  value={convertCashboxId}
-                  onChange={(e) => setConvertCashboxId(e.target.value)}
+                  value={convertWarehouseId}
+                  onChange={(e) => setConvertWarehouseId(e.target.value)}
                   className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
                 >
-                  {cashboxes.map((cb) => (
-                    <option key={cb.id} value={cb.id}>
-                      {cb.name}
+                  {warehouses.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {t(w.name)}
                     </option>
                   ))}
                 </select>
               </div>
-            )}
-          </div>
-          <div className={hasTreasuryAccess ? 'grid grid-cols-3 gap-2' : 'grid grid-cols-1 gap-2'}>
-            {hasTreasuryAccess && (
-              <>
+              {hasTreasuryAccess && (
                 <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">{t('نوع الدفع:', 'Payment Type:')}</label>
+                  <label className="block font-bold text-slate-700 mb-0.5">{t('الخزينة:', 'Cashbox:')}</label>
                   <select
-                    value={convertPaymentType}
-                    onChange={(e) => setConvertPaymentType(e.target.value as any)}
+                    value={convertCashboxId}
+                    onChange={(e) => setConvertCashboxId(e.target.value)}
                     className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
                   >
-                    <option value="cash">{t('نقدي', 'Cash')}</option>
-                    <option value="partial">{t('جزئي', 'Partial')}</option>
-                    <option value="credit">{t('آجل', 'Credit')}</option>
+                    {cashboxes.map((cb) => (
+                      <option key={cb.id} value={cb.id}>
+                        {cb.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">{t('المدفوع عند الفاتورة:', 'Paid at Invoice:')}</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={convertPaid || ''}
-                    onChange={(e) => setConvertPaid(e.target.value === '' ? 0 : Number(e.target.value))}
-                    className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold"
-                  />
-                </div>
-              </>
-            )}
+              )}
+            </div>
+            <div className={hasTreasuryAccess ? 'grid grid-cols-1 sm:grid-cols-3 gap-2' : 'grid grid-cols-1 gap-2'}>
+              {hasTreasuryAccess && (
+                <>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-0.5">{t('نوع الدفع:', 'Payment Type:')}</label>
+                    <select
+                      value={convertPaymentType}
+                      onChange={(e) => setConvertPaymentType(e.target.value as any)}
+                      className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
+                    >
+                      <option value="cash">{t('نقدي', 'Cash')}</option>
+                      <option value="partial">{t('جزئي', 'Partial')}</option>
+                      <option value="credit">{t('آجل', 'Credit')}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-0.5">{t('المدفوع عند الفاتورة:', 'Paid at Invoice:')}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={convertPaid || ''}
+                      onChange={(e) => setConvertPaid(e.target.value === '' ? 0 : Number(e.target.value))}
+                      className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold"
+                    />
+                  </div>
+                </>
+              )}
+              <div>
+                <label className="block font-bold text-slate-700 mb-0.5">{t('الخصم:', 'Discount:')}</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={convertDiscount || ''}
+                  onChange={(e) => setConvertDiscount(e.target.value === '' ? 0 : Number(e.target.value))}
+                  className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold"
+                />
+              </div>
+            </div>
             <div>
-              <label className="block font-bold text-slate-700 mb-0.5">{t('الخصم:', 'Discount:')}</label>
+              <label className="block font-bold text-slate-700 mb-0.5">{t('ملاحظات الفاتورة:', 'Invoice Notes:')}</label>
               <input
-                type="number"
-                min={0}
-                step="0.01"
-                value={convertDiscount || ''}
-                onChange={(e) => setConvertDiscount(e.target.value === '' ? 0 : Number(e.target.value))}
-                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold"
+                type="text"
+                value={convertNotes}
+                onChange={(e) => setConvertNotes(e.target.value)}
+                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300"
               />
             </div>
-          </div>
-          <div>
-            <label className="block font-bold text-slate-700 mb-0.5">{t('ملاحظات الفاتورة:', 'Invoice Notes:')}</label>
-            <input
-              type="text"
-              value={convertNotes}
-              onChange={(e) => setConvertNotes(e.target.value)}
-              className="w-full h-8 py-1 px-2 rounded-md border border-slate-300"
-            />
-          </div>
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-            <button
-              type="button"
-              onClick={() => setConvertModalOrder(null)}
-              className="px-2.5 py-1 rounded-md bg-slate-100 font-bold cursor-pointer"
-            >
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="h-8 px-3 rounded-md bg-[#011E58] hover:bg-[#002160] text-white font-bold cursor-pointer disabled:opacity-50"
-            >
-              {busy ? t('جاري الحفظ...', 'Saving...') : t('حفظ وتحويل لفاتورة', 'Save & Convert')}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                if (!convertModalOrder || busy) return;
-                const target = convertModalOrder;
-                setBusy(true);
-                setFeedback(null);
-                const res = await convertOrderToInvoice(target.id, {
-                  warehouseId: convertWarehouseId,
-                  ...(hasTreasuryAccess
-                    ? {
-                        cashboxId: convertCashboxId,
-                        paymentType: convertPaymentType,
-                        paidAtInvoice: convertPaid,
-                      }
-                    : {
-                        paymentType: 'credit',
-                        paidAtInvoice: 0,
-                      }),
-                  discountTotal: convertDiscount,
-                  notes: convertNotes,
-                });
-                setBusy(false);
-                if (res.success) {
-                  setFeedback({ type: 'ok', text: t('تم تحويل الطلب إلى فاتورة مبيعات معتمدة بنجاح', 'Order converted to confirmed sales invoice successfully') });
-                  setConvertModalOrder(null);
-                  if (res.invoice) {
-                    const inv = res.invoice;
-                    setPrintData({
-                      title: t('فاتورة مبيعات أولاد سليم', 'Awlad Selim Sales Invoice'),
-                      docNumber: inv.invoiceNumber,
-                      docType: t('فاتورة مبيعات', 'Sales Invoice'),
-                      date: inv.date,
-                      isDraft: inv.status === 'draft',
-                      partyName: inv.customerName,
-                      warehouseName: inv.warehouseName,
-                      representativeName: inv.representativeName,
-                      items: inv.items.map((it) => ({
-                        name: it.productName,
-                        unit: t(it.unit),
-                        quantity: it.quantity,
-                        price: it.unitPrice,
-                        discount: it.discount,
-                        total: it.total,
-                      })),
-                      subtotal: inv.subtotal,
-                      discountTotal: inv.discountTotal,
-                      grandTotal: inv.grandTotal,
-                      paidAmount: inv.paidAmount,
-                      remainingAmount: inv.remainingAmount,
-                      notes: inv.notes,
-                    });
-                    setIsPrintModalOpen(true);
-                  }
-                } else {
-                  setFeedback({ type: 'err', text: res.error ? t(res.error) : t('تعذر تنفيذ العملية', 'Failed to execute action') });
-                }
-              }}
-              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
-          </div>
+          </fieldset>
         </form>
       </Modal>
 

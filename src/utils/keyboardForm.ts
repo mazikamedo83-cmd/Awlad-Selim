@@ -108,12 +108,18 @@ export function handleFormEnterAdvance(
  */
 export function handleDocumentKeyDown(
   e: React.KeyboardEvent<HTMLElement>,
-  options?: { onSave?: () => void; onFocusProductSearch?: () => void; onFocusPartySelect?: () => void }
+  options?: { onSave?: () => void; onPrint?: () => void; onFocusProductSearch?: () => void; onFocusPartySelect?: () => void }
 ): void {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
     e.stopPropagation();
     options?.onSave?.();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p' && options?.onPrint) {
+    e.preventDefault();
+    e.stopPropagation();
+    options.onPrint();
     return;
   }
   if (e.key === 'F2' && options?.onFocusProductSearch) {

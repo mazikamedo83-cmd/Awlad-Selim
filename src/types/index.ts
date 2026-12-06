@@ -101,7 +101,12 @@ export type ShortcutActionId =
   | 'action:add_expense'
   | 'action:cash_deposit'
   | 'action:cash_withdrawal'
-  | 'action:new_stock_transfer';
+  | 'action:new_stock_transfer'
+  | 'action:new_sale_invoice'
+  | 'action:new_purchase_invoice'
+  | 'action:new_sales_return'
+  | 'action:new_purchase_return'
+  | 'action:new_damaged_stock';
 
 export interface UserShortcutItem {
   id: string;

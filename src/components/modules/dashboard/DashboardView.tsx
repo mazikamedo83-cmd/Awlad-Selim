@@ -368,7 +368,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           allowed: checkPerm('canManageInventory'),
           colorClass:
             'bg-[#A32727] hover:bg-[#BA2E2E] border-[#C44242] text-white dark:bg-[#8E2222] dark:hover:bg-[#AA2B2B] dark:border-[#BE4848]',
-          onClick: () => onNavigate('damaged-stock'),
+          onClick: () =>
+            shortcuts ? shortcuts.triggerAction('action:new_damaged_stock') : onNavigate('damaged-stock'),
         },
         {
           id: 'stock_transfer',
@@ -382,7 +383,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           ]),
           colorClass:
             'bg-[#2D4570] hover:bg-[#375385] border-[#456399] text-white dark:bg-[#23385E] dark:hover:bg-[#2D4775] dark:border-[#416099]',
-          onClick: () => onNavigate('stock-transfers-orders'),
+          onClick: () =>
+            checkPerm('canCreateStockTransfer') && shortcuts
+              ? shortcuts.triggerAction('action:new_stock_transfer')
+              : onNavigate('stock-transfers-orders'),
         },
         {
           id: 'purchase_return',
@@ -391,7 +395,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           allowed: checkPerm('canManagePurchases'),
           colorClass:
             'bg-[#785319] hover:bg-[#8E6320] border-[#9C702B] text-white dark:bg-[#6B4A16] dark:hover:bg-[#835B1D] dark:border-[#9E732F]',
-          onClick: () => onNavigate('purchase-returns'),
+          onClick: () =>
+            shortcuts ? shortcuts.triggerAction('action:new_purchase_return') : onNavigate('purchase-returns'),
         },
         {
           id: 'purchase_invoice',
@@ -400,7 +405,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           allowed: checkPerm(['canManagePurchases', 'canCreatePurchase']),
           colorClass:
             'bg-[#146C53] hover:bg-[#198264] border-[#259474] text-white dark:bg-[#115E48] dark:hover:bg-[#17775B] dark:border-[#278F71]',
-          onClick: () => onNavigate('new-purchase'),
+          onClick: () =>
+            shortcuts ? shortcuts.triggerAction('action:new_purchase_invoice') : onNavigate('new-purchase'),
         },
         {
           id: 'sales_return',
@@ -409,7 +415,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           allowed: checkPerm('canManageSales'),
           colorClass:
             'bg-[#9F2B48] hover:bg-[#B73354] border-[#C44766] text-white dark:bg-[#8D243F] dark:hover:bg-[#A82C4B] dark:border-[#BF4563]',
-          onClick: () => onNavigate('sales-returns'),
+          onClick: () =>
+            shortcuts ? shortcuts.triggerAction('action:new_sales_return') : onNavigate('sales-returns'),
         },
         {
           id: 'sales_invoice',
@@ -418,7 +425,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           allowed: checkPerm('canManageSales'),
           colorClass:
             'bg-[#003589] hover:bg-[#0046B3] border-[#1659C8] text-white dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] dark:border-[#60A5FA]/50',
-          onClick: () => onNavigate('new-sale'),
+          onClick: () =>
+            shortcuts ? shortcuts.triggerAction('action:new_sale_invoice') : onNavigate('new-sale'),
         },
       ].filter((sc) => sc.allowed),
     [currentUser?.role, hasPermission, language, onNavigate, onOpenCashOp, shortcuts]

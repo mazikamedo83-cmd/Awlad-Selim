@@ -665,23 +665,23 @@ export const MobilePortal: React.FC = () => {
 
       {isSettingsModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 bg-slate-950/60 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-2.5 bg-slate-950/60 backdrop-blur-xs"
           onClick={() => setIsSettingsModalOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-white dark:bg-[#0E1C36] rounded-lg p-3 shadow-2xl border border-slate-200 dark:border-[#21375C] space-y-2 text-xs"
+            className="w-full max-w-sm bg-white dark:bg-[#0E1C36] rounded-t-xl sm:rounded-lg shadow-2xl border border-slate-200 dark:border-[#21375C] max-h-[92dvh] flex flex-col overflow-hidden text-xs"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#1B2F52] pb-1.5">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-md bg-blue-50 dark:bg-[#172E56] text-blue-800 dark:text-[#85B8FF] flex items-center justify-center">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#1B2F52] px-3 py-2 shrink-0 bg-white dark:bg-[#0E1C36]">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-md bg-blue-50 dark:bg-[#172E56] text-blue-800 dark:text-[#85B8FF] flex items-center justify-center shrink-0">
                   <Settings className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="font-black text-xs text-slate-900 dark:text-[#F3F7FC]">{t('إعدادات التطبيق والحساب', 'App & Account Settings')}</h3>
-                  <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
+                <div className="min-w-0">
+                  <h3 className="font-black text-xs text-slate-900 dark:text-[#F3F7FC] truncate">{t('إعدادات التطبيق والحساب', 'App & Account Settings')}</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-[#97AECE] truncate">
                     {isRep ? t('بوابة المندوب', 'Rep Portal') : t('بوابة العميل', 'Customer Portal')} · {currentUser?.fullName}
                   </p>
                 </div>
@@ -689,14 +689,14 @@ export const MobilePortal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsSettingsModalOpen(false)}
-                className="h-8 w-8 rounded-md bg-slate-100 dark:bg-[#132544] hover:bg-slate-200 dark:hover:bg-[#1A3461] flex items-center justify-center text-slate-700 dark:text-[#DCE6F5] cursor-pointer"
+                className="h-8 w-8 rounded-md bg-slate-100 dark:bg-[#132544] hover:bg-slate-200 dark:hover:bg-[#1A3461] flex items-center justify-center text-slate-700 dark:text-[#DCE6F5] cursor-pointer shrink-0"
                 aria-label={t('إغلاق', 'Close')}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-1.5 max-h-[72vh] overflow-y-auto pe-0.5">
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-1.5">
               {/* Theme Switcher */}
               <div className="p-2 rounded-md bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] space-y-1">
                 <p className="font-black text-[11px] text-slate-800 dark:text-[#F3F7FC]">{t('مظهر التطبيق', 'App Theme')}</p>
@@ -981,13 +981,16 @@ export const MobilePortal: React.FC = () => {
                 </button>
               )}
 
+            </div>
+
+            <div className="shrink-0 border-t border-slate-100 dark:border-[#1B2F52] px-3 py-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-50/90 dark:bg-[#0E1C36]">
               <button
                 type="button"
                 onClick={() => {
                   setIsSettingsModalOpen(false);
                   logout();
                 }}
-                className="w-full min-h-[34px] px-2.5 rounded-md bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 border border-red-200 dark:border-red-500/35 text-red-700 dark:text-red-300 flex items-center justify-center gap-1.5 font-black cursor-pointer"
+                className="w-full min-h-[36px] px-2.5 rounded-md bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 border border-red-200 dark:border-red-500/35 text-red-700 dark:text-red-300 flex items-center justify-center gap-1.5 font-black cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>{t('تسجيل الخروج من الحساب', 'Log Out of Account')}</span>

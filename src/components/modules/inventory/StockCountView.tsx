@@ -9,6 +9,7 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { StockCountSession } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { exportToExcel } from '../../common/ExcelExporter';
 import { exportTableToPdf } from '../../common/PdfExporter';
@@ -46,6 +47,7 @@ export const StockCountView: React.FC = () => {
 
   const canCreate = currentUser?.role === 'admin' || hasPermission('canCreateStockCount');
   const canApprove = currentUser?.role === 'admin' || hasPermission('canApproveStockCount');
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
 
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [warehouseFilter, setWarehouseFilter] = useState<string>('all');
@@ -74,6 +76,11 @@ export const StockCountView: React.FC = () => {
   }>>([]);
   const [modalError, setModalError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [savedCountDoc, setSavedCountDoc] = useState<{
+    meta: SavedDocumentMeta;
+    session: StockCountSession;
+  } | null>(null);
+  const [isCountDirtyAfterSave, setIsCountDirtyAfterSave] = useState(false);
 
   // Inspect / Review Modal
   const [reviewCount, setReviewCount] = useState<StockCountSession | null>(null);
@@ -127,6 +134,8 @@ export const StockCountView: React.FC = () => {
   const openNewCountModal = () => {
     const whId = warehouses[0]?.id || '';
     setEditingCount(null);
+    setSavedCountDoc(null);
+    setIsCountDirtyAfterSave(false);
     setSelectedWhId(whId);
     setCountDate(new Date().toISOString().split('T')[0]);
     setCountNotes('');
@@ -141,6 +150,15 @@ export const StockCountView: React.FC = () => {
 
   const openEditDraftModal = (session: StockCountSession) => {
     setEditingCount(session);
+    setSavedCountDoc({
+      meta: {
+        docNumber: session.countNumber,
+        statusLabel: getStatusLabel(session.status),
+        isDraft: session.status === 'draft',
+      },
+      session,
+    });
+    setIsCountDirtyAfterSave(false);
     setSelectedWhId(session.warehouseId);
     setCountDate(session.date);
     setCountNotes(session.notes || '');
@@ -167,60 +185,96 @@ export const StockCountView: React.FC = () => {
   const handleWarehouseSwitch = (nextWhId: string) => {
     setSelectedWhId(nextWhId);
     setDraftLines(buildLinesForWarehouse(nextWhId));
+    if (savedCountDoc) setIsCountDirtyAfterSave(true);
   };
 
   const handleSaveDraft = async (andSubmit: boolean) => {
     if (isSaving) return;
+    if (!canCreate) {
+      setModalError(t('ليس لديك صلاحية إنشاء أو تعديل جلسات الجرد', 'You do not have permission to save stock count sessions'));
+      return;
+    }
     setModalError(null);
     if (!selectedWhId || draftLines.length === 0) {
       setModalError(t('يجب اختيار المستودع وتوفر صنف واحد على الأقل.', 'Please select a warehouse and ensure at least one product exists.'));
       return;
     }
     setIsSaving(true);
-    const payload = {
-      warehouseId: selectedWhId,
-      date: countDate,
-      notes: countNotes.trim(),
-      items: draftLines.map((l) => ({
-        productId: l.productId,
-        actualQty: Number(l.actualQty || 0),
-        reason: l.reason.trim(),
-      })),
-    };
+    try {
+      const payload = {
+        warehouseId: selectedWhId,
+        date: countDate,
+        notes: countNotes.trim(),
+        items: draftLines.map((l) => ({
+          productId: l.productId,
+          actualQty: Number(l.actualQty || 0),
+          reason: l.reason.trim(),
+        })),
+      };
 
-    const res = editingCount
-      ? await updateStockCount(editingCount.id, payload)
-      : await createStockCount(payload);
+      const res = editingCount
+        ? await updateStockCount(editingCount.id, payload)
+        : await createStockCount(payload);
 
-    if (!res.success || !res.count) {
-      setIsSaving(false);
-      setModalError(res.error ? t(res.error) : t('تعذر حفظ جلسة الجرد', 'Unable to save stock count session'));
-      return;
-    }
-
-    if (andSubmit) {
-      const subRes = await submitStockCount(res.count.id);
-      setIsSaving(false);
-      if (!subRes.success) {
-        setModalError(subRes.error ? t(subRes.error) : t('تم حفظ المسودة ولكن تعذر إرسالها للاعتماد', 'Draft saved but failed to submit for approval'));
+      if (!res.success || !res.count) {
+        setModalError(res.error ? t(res.error) : t('تعذر حفظ جلسة الجرد', 'Unable to save stock count session'));
         return;
       }
-      setIsCountModalOpen(false);
-      setBanner({
-        type: 'success',
-        text: isLtr
-          ? `Stock count (${res.count.countNumber}) saved and submitted for review and approval.`
-          : `تم حفظ وإرسال الجرد (${res.count.countNumber}) للمراجعة والاعتماد.`,
-      });
-    } else {
+
+      let finalSession = res.count;
+      setEditingCount(finalSession);
+
+      if (andSubmit) {
+        const subRes = await submitStockCount(res.count.id);
+        if (!subRes.success) {
+          setSavedCountDoc({
+            meta: {
+              docNumber: res.count.countNumber,
+              statusLabel: getStatusLabel(res.count.status),
+              isDraft: true,
+            },
+            session: res.count,
+          });
+          setIsCountDirtyAfterSave(false);
+          setModalError(subRes.error ? t(subRes.error) : t('تم حفظ المسودة ولكن تعذر إرسالها للاعتماد', 'Draft saved but failed to submit for approval'));
+          return;
+        }
+        if (subRes.count) finalSession = subRes.count;
+        setEditingCount(finalSession);
+        setSavedCountDoc({
+          meta: {
+            docNumber: finalSession.countNumber,
+            statusLabel: getStatusLabel(finalSession.status),
+            isDraft: false,
+          },
+          session: finalSession,
+        });
+        setIsCountDirtyAfterSave(false);
+        setBanner({
+          type: 'success',
+          text: isLtr
+            ? `Stock count (${finalSession.countNumber}) saved and submitted for review and approval.`
+            : `تم حفظ وإرسال الجرد (${finalSession.countNumber}) للمراجعة والاعتماد.`,
+        });
+      } else {
+        setSavedCountDoc({
+          meta: {
+            docNumber: finalSession.countNumber,
+            statusLabel: getStatusLabel(finalSession.status),
+            isDraft: true,
+          },
+          session: finalSession,
+        });
+        setIsCountDirtyAfterSave(false);
+        setBanner({
+          type: 'success',
+          text: isLtr
+            ? `Stock count draft (${finalSession.countNumber}) saved without modifying warehouse balances.`
+            : `تم حفظ مسودة الجرد (${finalSession.countNumber}) دون تعديل أرصدة المخزن.`,
+        });
+      }
+    } finally {
       setIsSaving(false);
-      setIsCountModalOpen(false);
-      setBanner({
-        type: 'success',
-        text: isLtr
-          ? `Stock count draft (${res.count.countNumber}) saved without modifying warehouse balances.`
-          : `تم حفظ مسودة الجرد (${res.count.countNumber}) دون تعديل أرصدة المخزن.`,
-      });
     }
   };
 
@@ -601,14 +655,16 @@ export const StockCountView: React.FC = () => {
                     <Edit className="w-4 h-4" />
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handlePrintSession(c)}
-                  className="p-1.5 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
-                  title={t('طباعة محضر الجرد', 'Print Stock Count')}
-                >
-                  <Printer className="w-4 h-4" />
-                </button>
+                {canPrintDoc && (
+                  <button
+                    type="button"
+                    onClick={() => handlePrintSession(c)}
+                    className="p-1.5 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    title={t('طباعة محضر الجرد', 'Print Stock Count')}
+                  >
+                    <Printer className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleExportSessionExcel(c)}
@@ -638,12 +694,40 @@ export const StockCountView: React.FC = () => {
         title={editingCount ? `${t('تعديل مسودة جرد', 'Edit Count Draft')} (${editingCount.countNumber})` : t('جلسة جرد مخزن جديدة', 'New Stock Count Session')}
         subtitle={t('الكمية المحفوظة في المسودة لا تعدل رصيد المخزون إلا بعد الاعتماد النهائي', 'Saved draft quantities do not modify stock until final approval')}
         maxWidth="4xl"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSaving}
+            canSave={canCreate && (!savedCountDoc || Boolean(savedCountDoc.meta.isDraft) || isCountDirtyAfterSave)}
+            saveDisabledReason={!canCreate ? t('ليس لديك صلاحية إنشاء أو تعديل جلسات الجرد', 'You do not have permission to save stock counts') : undefined}
+            canPrint={canPrintDoc}
+            savedDoc={savedCountDoc?.meta || null}
+            isDirtyAfterSave={isCountDirtyAfterSave}
+            allowSaveWhenSavedDraft={Boolean(savedCountDoc?.meta.isDraft)}
+            onSaveDraft={
+              !savedCountDoc || savedCountDoc.meta.isDraft
+                ? () => void handleSaveDraft(false)
+                : undefined
+            }
+            saveDraftLabel={t('حفظ كمسودة', 'Save as Draft')}
+            canSaveDraft={canCreate}
+            onSave={() => void handleSaveDraft(true)}
+            saveLabel={t('حفظ وإرسال للاعتماد', 'Save & Submit for Approval')}
+            onPrint={() => {
+              if (savedCountDoc && !isCountDirtyAfterSave && canPrintDoc) {
+                handlePrintSession(savedCountDoc.session);
+              }
+            }}
+            onNewDocument={openNewCountModal}
+            onClose={() => setIsCountModalOpen(false)}
+          />
+        }
       >
         <div className="space-y-2 text-xs">
           {modalError && (
             <div className="p-2 rounded-md bg-red-50 border border-red-200 text-red-800 font-bold">{modalError}</div>
           )}
 
+          <fieldset disabled={Boolean(savedCountDoc && !savedCountDoc.meta.isDraft)} className="space-y-2 border-0 p-0 m-0 min-w-0">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 bg-slate-50 p-2 rounded-lg border border-slate-200">
             <div>
               <label className="block text-[11px] font-bold mb-0.5">{t('المستودع:', 'Warehouse:')}</label>
@@ -663,7 +747,10 @@ export const StockCountView: React.FC = () => {
               <input
                 type="date"
                 value={countDate}
-                onChange={(e) => setCountDate(e.target.value)}
+                onChange={(e) => {
+                  setCountDate(e.target.value);
+                  if (savedCountDoc) setIsCountDirtyAfterSave(true);
+                }}
                 className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono font-bold"
               />
             </div>
@@ -672,7 +759,10 @@ export const StockCountView: React.FC = () => {
               <input
                 type="text"
                 value={countNotes}
-                onChange={(e) => setCountNotes(e.target.value)}
+                onChange={(e) => {
+                  setCountNotes(e.target.value);
+                  if (savedCountDoc) setIsCountDirtyAfterSave(true);
+                }}
                 className="w-full h-8 bg-white border border-slate-300 rounded-md px-2"
               />
             </div>
@@ -744,6 +834,7 @@ export const StockCountView: React.FC = () => {
                             setDraftLines((prev) =>
                               prev.map((row, i) => (i === line.originalIndex ? { ...row, actualQty: val } : row))
                             );
+                            if (savedCountDoc) setIsCountDirtyAfterSave(true);
                           }}
                           className="w-24 border border-blue-300 rounded-md p-1 text-center font-mono font-black bg-white"
                         />
@@ -767,6 +858,7 @@ export const StockCountView: React.FC = () => {
                             setDraftLines((prev) =>
                               prev.map((row, i) => (i === line.originalIndex ? { ...row, reason: val } : row))
                             );
+                            if (savedCountDoc) setIsCountDirtyAfterSave(true);
                           }}
                           className="w-full border border-slate-300 rounded-md p-1"
                         />
@@ -777,33 +869,7 @@ export const StockCountView: React.FC = () => {
               </tbody>
             </table>
           </div>
-
-          <div className="flex flex-wrap justify-end gap-1.5 pt-2 border-t">
-            <button
-              type="button"
-              onClick={() => setIsCountModalOpen(false)}
-              className="h-8 px-2.5 border border-slate-300 rounded-md font-bold cursor-pointer"
-            >
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="button"
-              disabled={isSaving}
-              onClick={() => handleSaveDraft(false)}
-              className="h-8 px-3 bg-slate-700 hover:bg-slate-800 text-white rounded-md font-bold cursor-pointer"
-            >
-              {t('حفظ كمسودة', 'Save as Draft')}
-            </button>
-            <button
-              type="button"
-              disabled={isSaving}
-              onClick={() => handleSaveDraft(true)}
-              className="flex items-center gap-1 h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>{t('حفظ وإرسال للاعتماد', 'Save & Submit for Approval')}</span>
-            </button>
-          </div>
+          </fieldset>
         </div>
       </Modal>
 
@@ -815,6 +881,73 @@ export const StockCountView: React.FC = () => {
           title={`${t('تفاصيل جرد المخزن', 'Stock Count Details')} (${reviewCount.countNumber})`}
           subtitle={`${t(reviewCount.warehouseName)} · ${reviewCount.date}`}
           maxWidth="4xl"
+          footer={
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 w-full">
+              <div>
+                {reviewCount.status === 'submitted' && canApprove && (
+                  <div className="flex items-center gap-1.5">
+                    <label className="font-bold text-slate-700 whitespace-nowrap text-xs">{t('ملاحظة الاعتماد (اختياري):', 'Approval Note (Optional):')}</label>
+                    <input
+                      type="text"
+                      value={approveNotes}
+                      onChange={(e) => setApproveNotes(e.target.value)}
+                      className="h-8 border border-slate-300 rounded-md px-2 text-xs w-48 sm:w-56"
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="awlad-action-bar w-full sm:w-auto">
+                {canPrintDoc && (
+                  <button
+                    type="button"
+                    onClick={() => handlePrintSession(reviewCount)}
+                    className="h-8 px-2.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 rounded-md font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> {t('طباعة', 'Print')}
+                  </button>
+                )}
+                {reviewCount.status === 'draft' && canCreate && (
+                  <button
+                    type="button"
+                    disabled={isProcessingReview}
+                    onClick={() => handleSubmitDraftFromReview(reviewCount.id)}
+                    className="h-8 px-2.5 bg-[#011E58] text-white rounded-md font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {t('إرسال للاعتماد', 'Submit for Approval')}
+                  </button>
+                )}
+                {(reviewCount.status === 'submitted' || reviewCount.status === 'draft') && canApprove && !divergenceList && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isProcessingReview}
+                      onClick={() => setShowRejectBox(true)}
+                      className="flex items-center justify-center gap-1 h-8 px-2.5 bg-red-50 text-red-700 border border-red-200 rounded-md font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>{t('رفض', 'Reject')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isProcessingReview}
+                      onClick={() => handleApproveReview(false)}
+                      className="flex items-center justify-center gap-1 h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{t('اعتماد وتعديل أرصدة المخزن', 'Approve & Reconcile Stock')}</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setReviewCount(null)}
+                  className="h-8 px-2.5 border border-slate-300 rounded-md font-bold cursor-pointer"
+                >
+                  {t('إغلاق', 'Close')}
+                </button>
+              </div>
+            </div>
+          }
         >
           <div className="space-y-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2 rounded-lg border border-slate-200">
@@ -826,13 +959,6 @@ export const StockCountView: React.FC = () => {
                 )}
               </div>
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => handlePrintSession(reviewCount)}
-                  className="h-7 px-2 bg-white border border-slate-300 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <Printer className="w-3 h-3" /> {t('طباعة', 'Print')}
-                </button>
                 <button
                   type="button"
                   onClick={() => handleExportSessionPdf(reviewCount)}
@@ -995,62 +1121,6 @@ export const StockCountView: React.FC = () => {
               </div>
             )}
 
-            <div className="flex flex-wrap justify-between items-center gap-1.5 pt-2 border-t">
-              <div>
-                {reviewCount.status === 'submitted' && canApprove && (
-                  <div className="flex items-center gap-1.5">
-                    <label className="font-bold text-slate-700 whitespace-nowrap">{t('ملاحظة الاعتماد (اختياري):', 'Approval Note (Optional):')}</label>
-                    <input
-                      type="text"
-                      value={approveNotes}
-                      onChange={(e) => setApproveNotes(e.target.value)}
-                      className="h-8 border border-slate-300 rounded-md px-2 text-xs w-56"
-                    />
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5">
-                {reviewCount.status === 'draft' && canCreate && (
-                  <button
-                    type="button"
-                    disabled={isProcessingReview}
-                    onClick={() => handleSubmitDraftFromReview(reviewCount.id)}
-                    className="h-8 px-2.5 bg-[#011E58] text-white rounded-md font-bold cursor-pointer"
-                  >
-                    {t('إرسال للاعتماد', 'Submit for Approval')}
-                  </button>
-                )}
-                {(reviewCount.status === 'submitted' || reviewCount.status === 'draft') && canApprove && !divergenceList && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={isProcessingReview}
-                      onClick={() => setShowRejectBox(true)}
-                      className="flex items-center gap-1 h-8 px-2.5 bg-red-50 text-red-700 border border-red-200 rounded-md font-bold cursor-pointer"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>{t('رفض', 'Reject')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isProcessingReview}
-                      onClick={() => handleApproveReview(false)}
-                      className="flex items-center gap-1 h-8 px-3 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{t('اعتماد وتعديل أرصدة المخزن', 'Approve & Reconcile Stock')}</span>
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setReviewCount(null)}
-                  className="h-8 px-2.5 border border-slate-300 rounded-md font-bold cursor-pointer"
-                >
-                  {t('إغلاق', 'Close')}
-                </button>
-              </div>
-            </div>
           </div>
         </Modal>
       )}

@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Wallet, ArrowLeftRight, TrendingDown, TrendingUp, AlertCircle, CheckCircle2, Printer } from 'lucide-react';
+import { Wallet, AlertCircle } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
+import { useAuth } from '../../../context/AuthContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { CashOperationType, FinancialTransaction } from '../../../types';
 import { Modal } from '../../common/Modal';
+import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { handleFormEnterAdvance, handleDocumentKeyDown } from '../../../utils/keyboardForm';
 
@@ -17,14 +19,13 @@ interface CashOperationModalProps {
 
 const OP_LABELS: Record<
   CashOperationType,
-  { titleAr: string; titleEn: string; badgeAr: string; badgeEn: string; btnClass: string; defaultCategory: string }
+  { titleAr: string; titleEn: string; badgeAr: string; badgeEn: string; defaultCategory: string }
 > = {
   cash_withdrawal: {
     titleAr: 'سحب نقدي من الخزينة',
     titleEn: 'Cash Withdrawal from Cashbox',
     badgeAr: 'سحب نقدي',
     badgeEn: 'Withdrawal',
-    btnClass: 'bg-rose-700 hover:bg-rose-800',
     defaultCategory: 'سحب نقدي',
   },
   cash_deposit: {
@@ -32,7 +33,6 @@ const OP_LABELS: Record<
     titleEn: 'Cash Deposit to Cashbox',
     badgeAr: 'إيداع نقدي',
     badgeEn: 'Deposit',
-    btnClass: 'bg-[#003589] hover:bg-[#0049B0]',
     defaultCategory: 'إيداع نقدي',
   },
   cashbox_transfer: {
@@ -40,7 +40,6 @@ const OP_LABELS: Record<
     titleEn: 'Transfer Between Cashboxes',
     badgeAr: 'ترحيل نقدي',
     badgeEn: 'Transfer',
-    btnClass: 'bg-[#011E58] hover:bg-[#002160]',
     defaultCategory: 'ترحيل بين الخزائن',
   },
   expense: {
@@ -48,7 +47,6 @@ const OP_LABELS: Record<
     titleEn: 'Record Operating Expense',
     badgeAr: 'مصروفات',
     badgeEn: 'Expense',
-    btnClass: 'bg-amber-700 hover:bg-amber-800',
     defaultCategory: 'مصروفات تشغيل',
   },
   profit_deposit: {
@@ -56,7 +54,6 @@ const OP_LABELS: Record<
     titleEn: 'Profit / Revenue Deposit',
     badgeAr: 'إيداع ربحي',
     badgeEn: 'Profit Deposit',
-    btnClass: 'bg-[#003589] hover:bg-[#0049B0]',
     defaultCategory: 'إيداع ربحي',
   },
 };
@@ -68,6 +65,7 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
   onCompleted,
 }) => {
   const { cashboxes, settings, executeCashOperation } = useData();
+  const { currentUser, hasPermission } = useAuth();
   const { t } = usePreferences();
   const [opType, setOpType] = useState<CashOperationType>(initialMode);
   const [cashboxId, setCashboxId] = useState<string>('');
@@ -79,19 +77,28 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [savedOpSnapshot, setSavedOpSnapshot] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
   const [printData, setPrintData] = useState<PrintData | null>(null);
+
+  const canSaveOp = currentUser?.role === 'admin' || hasPermission('canManageCashboxes');
+  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
+
+  const resetFormFields = (nextMode: CashOperationType) => {
+    setOpType(nextMode);
+    setCategory('');
+    setCashboxId(cashboxes[0]?.id || '');
+    setTargetCashboxId(cashboxes[1]?.id || cashboxes[0]?.id || '');
+    setAmount('');
+    setDate(new Date().toISOString().split('T')[0]);
+    setRecipientOrPayer('');
+    setNotes('');
+    setError(null);
+    setSavedOpSnapshot(null);
+  };
 
   useEffect(() => {
     if (isOpen) {
-      setOpType(initialMode);
-      setCategory('');
-      setCashboxId(cashboxes[0]?.id || '');
-      setTargetCashboxId(cashboxes[1]?.id || cashboxes[0]?.id || '');
-      setAmount('');
-      setDate(new Date().toISOString().split('T')[0]);
-      setRecipientOrPayer('');
-      setNotes('');
-      setError(null);
+      resetFormFields(initialMode);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialMode]);
@@ -107,6 +114,7 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
   }, [isOpen, cashboxes, cashboxId, targetCashboxId]);
 
   const handleModeChange = (nextMode: CashOperationType) => {
+    if (savedOpSnapshot) return;
     setOpType(nextMode);
     setError(null);
   };
@@ -118,8 +126,12 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
   const amountNum = Number(amount || 0);
   const projectedBalance = isOutflow ? currentBalance - amountNum : currentBalance + amountNum;
 
-  const executeSubmit = async (shouldPrint: boolean) => {
-    if (isSubmitting) return;
+  const handleSave = async () => {
+    if (isSubmitting || savedOpSnapshot) return;
+    if (!canSaveOp) {
+      setError(t('ليس لديك صلاحية تنفيذ العمليات النقدية', 'You do not have permission to record cashbox operations'));
+      return;
+    }
     setError(null);
 
     if (!cashboxId) {
@@ -168,15 +180,20 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
 
     if (onCompleted) onCompleted(res.transaction);
 
-    if (shouldPrint) {
-      const m = OP_LABELS[opType];
-      const txNum = res.transaction?.transactionNumber || `CASH-${Date.now().toString().slice(-6)}`;
-      const transferNote =
-        opType === 'cashbox_transfer' && targetCb
-          ? `${t('من:', 'From:')} ${selectedCb ? t(selectedCb.name) : ''} → ${t('إلى:', 'To:')} ${t(targetCb.name)}`
-          : '';
-      const combinedNotes = [transferNote, category.trim(), notes.trim()].filter(Boolean).join(' | ');
-      setPrintData({
+    const m = OP_LABELS[opType];
+    const txNum = res.transaction?.transactionNumber || `CASH-${Date.now().toString().slice(-6)}`;
+    const transferNote =
+      opType === 'cashbox_transfer' && targetCb
+        ? `${t('من:', 'From:')} ${selectedCb ? t(selectedCb.name) : ''} → ${t('إلى:', 'To:')} ${t(targetCb.name)}`
+        : '';
+    const combinedNotes = [transferNote, category.trim(), notes.trim()].filter(Boolean).join(' | ');
+
+    setSavedOpSnapshot({
+      meta: {
+        docNumber: txNum,
+        statusLabel: t(m.badgeAr, m.badgeEn),
+      },
+      printData: {
         title: t(m.titleAr, m.titleEn),
         docNumber: txNum,
         docType: isOutflow ? t('سند صرف', 'Payment Voucher') : t('سند قبض', 'Receipt Voucher'),
@@ -195,18 +212,17 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
         previousBalance: currentBalance,
         currentBalance: projectedBalance,
         notes: combinedNotes,
-      });
-    } else {
-      onClose();
-    }
+      },
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await executeSubmit(false);
+    await handleSave();
   };
 
   const meta = OP_LABELS[opType];
+  const isLockedSaved = Boolean(savedOpSnapshot);
 
   return (
     <>
@@ -216,13 +232,30 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
         title={t(meta.titleAr, meta.titleEn)}
         subtitle={t('تسجيل وتوثيق فوري للعملية النقدية على الخزينة وسجل المراجعة', 'Instant recording and audit logging of cashbox transaction')}
         maxWidth="lg"
+        footer={
+          <DocumentActionFooter
+            isSaving={isSubmitting}
+            canSave={canSaveOp}
+            saveDisabledReason={t('ليس لديك صلاحية تنفيذ العمليات النقدية', 'No permission to record cashbox transactions')}
+            canPrint={canPrintDoc}
+            savedDoc={savedOpSnapshot?.meta || null}
+            onSave={handleSave}
+            onPrint={() => {
+              if (!savedOpSnapshot || !canPrintDoc) return;
+              setPrintData(savedOpSnapshot.printData);
+            }}
+            onNewDocument={() => resetFormFields(opType)}
+            onClose={onClose}
+            compact
+          />
+        }
       >
         <form
           data-document-hotkey-scope="true"
           onSubmit={handleSubmit}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-              handleDocumentKeyDown(e, { onSave: () => executeSubmit(false) });
+              handleDocumentKeyDown(e, { onSave: handleSave });
               return;
             }
             handleFormEnterAdvance(e);
@@ -235,8 +268,9 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
               <button
                 key={key}
                 type="button"
+                disabled={isLockedSaved}
                 onClick={() => handleModeChange(key)}
-                className={`py-1.5 px-2 rounded-md font-bold text-[11px] transition-all cursor-pointer ${
+                className={`py-1.5 px-2 rounded-md font-bold text-[11px] transition-all cursor-pointer disabled:opacity-60 ${
                   opType === key
                     ? 'bg-blue-900 text-white shadow-xs'
                     : 'text-slate-600 hover:bg-white'
@@ -261,9 +295,10 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
               </label>
               <select
                 value={cashboxId}
+                disabled={isLockedSaved}
                 onChange={(e) => setCashboxId(e.target.value)}
                 required
-                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-bold"
+                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
               >
                 {cashboxes.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -280,9 +315,10 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
                 <label className="block font-bold text-slate-700 mb-0.5">{t('إلى خزينة / حساب وجهة:', 'To Destination Cashbox / Account:')}</label>
                 <select
                   value={targetCashboxId}
+                  disabled={isLockedSaved}
                   onChange={(e) => setTargetCashboxId(e.target.value)}
                   required
-                  className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-bold"
+                  className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
                 >
                   {cashboxes.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -299,9 +335,10 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
                 <input
                   type="date"
                   required
+                  disabled={isLockedSaved}
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-mono font-bold"
+                  className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-mono font-bold disabled:bg-slate-100"
                 />
               </div>
             )}
@@ -341,9 +378,10 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
                 step="0.01"
                 min="0.01"
                 required
+                disabled={isLockedSaved}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
-                className="w-full h-8 bg-blue-50 border border-blue-300 rounded-md px-2.5 py-1 font-mono font-black text-center text-sm text-blue-950"
+                className="w-full h-8 bg-blue-50 border border-blue-300 rounded-md px-2.5 py-1 font-mono font-black text-center text-sm text-blue-950 disabled:bg-slate-100"
               />
             </div>
 
@@ -357,9 +395,10 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
               </label>
               <input
                 type="text"
+                disabled={isLockedSaved}
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-bold"
+                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
               />
             </div>
           </div>
@@ -369,9 +408,10 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
               <label className="block font-bold text-slate-700 mb-0.5">{t('المستفيد / المودع / المسؤول:', 'Beneficiary / Payer / Responsible:')}</label>
               <input
                 type="text"
+                disabled={isLockedSaved}
                 value={recipientOrPayer}
                 onChange={(e) => setRecipientOrPayer(e.target.value)}
-                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-bold"
+                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
               />
             </div>
             {opType === 'cashbox_transfer' && (
@@ -380,9 +420,10 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
                 <input
                   type="date"
                   required
+                  disabled={isLockedSaved}
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-mono font-bold"
+                  className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 py-1 font-mono font-bold disabled:bg-slate-100"
                 />
               </div>
             )}
@@ -392,49 +433,21 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
             <label className="block font-bold text-slate-700 mb-0.5">{t('ملاحظات وتفاصيل:', 'Notes & Details:')}</label>
             <textarea
               rows={2}
+              disabled={isLockedSaved}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded-md p-2"
+              className="w-full bg-white border border-slate-300 rounded-md p-2 disabled:bg-slate-100"
             />
-          </div>
-
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3 py-1.5 border border-slate-300 rounded-md font-bold text-slate-700 cursor-pointer"
-            >
-              {t('إلغاء', 'Cancel')}
-            </button>
-            <button
-              type="submit"
-              data-doc-save-btn="true"
-              disabled={isSubmitting}
-              className={`px-4 py-1.5 text-white rounded-md font-black transition-all cursor-pointer disabled:opacity-50 ${meta.btnClass}`}
-            >
-              {isSubmitting ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-            </button>
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => executeSubmit(true)}
-              className="px-3.5 py-1.5 bg-[#011E58] hover:bg-[#002160] text-white rounded-md font-black inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('حفظ وطباعة', 'Save & Print')}</span>
-            </button>
           </div>
         </form>
       </Modal>
 
       <PrintDocumentModal
         isOpen={!!printData}
-        onClose={() => {
-          setPrintData(null);
-          onClose();
-        }}
+        onClose={() => setPrintData(null)}
         data={printData}
       />
     </>
   );
 };
+

@@ -78,9 +78,9 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
 
   return (
     <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-3">
-      <div className="bg-white dark:bg-[#0E1C36] w-full sm:max-w-lg rounded-t-xl sm:rounded-lg border border-slate-200 dark:border-[#21375C] max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+      <div className="bg-white dark:bg-[#0E1C36] w-full sm:max-w-lg rounded-t-xl sm:rounded-lg border border-slate-200 dark:border-[#21375C] max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
         {/* Header */}
-        <div className="px-3.5 py-2.5 border-b border-slate-100 dark:border-[#21375C] flex items-center justify-between gap-2 bg-[#011E58] text-white">
+        <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-100 dark:border-[#21375C] flex items-center justify-between gap-2 bg-[#011E58] text-white">
           <div className="flex items-center gap-2 min-w-0">
             <Tag className="w-4 h-4 shrink-0 text-amber-300" />
             <h3 className="text-xs sm:text-sm font-black truncate">{offer.title}</h3>
@@ -97,7 +97,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
 
         {/* Admin Pre-Publish Banner */}
         {isAdminPreview && (
-          <div className="px-3.5 py-2 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="shrink-0 px-3.5 py-2 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-black text-amber-900 dark:text-amber-200">
               {isDraftOffer
                 ? t('معاينة العرض قبل النشر (مسودة — غير ظاهر للعملاء بعد)', 'Pre-Publish Preview (Draft — Not Visible Yet)')
@@ -107,7 +107,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
               <button
                 type="button"
                 onClick={onPublishNow}
-                className="h-7 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
+                className="h-7 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-[11px] font-black cursor-pointer"
               >
                 {t('نشر ومزامنة العرض الآن', 'Publish & Sync Now')}
               </button>
@@ -116,7 +116,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
         )}
 
         {/* Body */}
-        <div className="p-3 space-y-3 overflow-y-auto flex-1">
+        <div className="p-3 space-y-3 overflow-y-auto flex-1 min-h-0">
           {/* Multi-Image Gallery */}
           {images.length > 0 && (
             <div className="space-y-1.5">
@@ -399,6 +399,15 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
               </div>
             </div>
           )}
+        </div>
+        <div className="shrink-0 px-3.5 py-2.5 border-t border-slate-200 dark:border-[#21375C] bg-slate-50 dark:bg-[#0B172E] flex justify-end pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 px-4 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-xs font-bold cursor-pointer"
+          >
+            {t('إغلاق', 'Close')}
+          </button>
         </div>
       </div>
     </div>

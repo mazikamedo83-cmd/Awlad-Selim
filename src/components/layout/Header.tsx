@@ -128,7 +128,7 @@ export const Header: React.FC<HeaderProps> = ({
       key: 'new-sale',
       label: t('فاتورة بيع', 'Sales Invoice'),
       icon: FilePlus2,
-      onClick: () => triggerAction('nav:new-sale'),
+      onClick: () => triggerAction('action:new_sale_invoice'),
       allowed: canPerm('canManageSales'),
       isActive: currentPage === 'new-sale',
     },
@@ -136,7 +136,7 @@ export const Header: React.FC<HeaderProps> = ({
       key: 'new-purchase',
       label: t('فاتورة شراء', 'Purchase Invoice'),
       icon: ShoppingCart,
-      onClick: () => triggerAction('nav:new-purchase'),
+      onClick: () => triggerAction('action:new_purchase_invoice'),
       allowed: canPerm(['canManagePurchases', 'canCreatePurchase']),
       isActive: currentPage === 'new-purchase',
     },
@@ -144,7 +144,10 @@ export const Header: React.FC<HeaderProps> = ({
       key: 'stock-transfer',
       label: t('أمر تحويل', 'Transfer Order'),
       icon: Truck,
-      onClick: () => onNavigate('stock-transfers-orders'),
+      onClick: () =>
+        canPerm('canCreateStockTransfer')
+          ? triggerAction('action:new_stock_transfer')
+          : onNavigate('stock-transfers-orders'),
       allowed: canPerm(['canCreateStockTransfer', 'canApproveStockTransfer', 'canExecuteStockTransfer', 'canManageInventory']),
       isActive: currentPage === 'stock-transfers-orders',
     },
