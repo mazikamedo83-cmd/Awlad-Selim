@@ -340,6 +340,7 @@ export const CORE_REQUIRED_TABLES = [
   'owner_transactions',
   'stock_counts',
   'stock_transfer_requests',
+  'stock_transfer_request_items',
   'paired_devices',
   'sync_dispatch_batches',
   'marketing_collections',
@@ -378,6 +379,15 @@ export const CORE_REQUIRED_COLUMNS = {
     'wholesale_tiers',
   ],
   invoices: ['id', 'invoice_number', 'type', 'status', 'created_by_user_id', 'linked_customer_order_id'],
+  stock_movements: ['id', 'movement_number', 'unit', 'unit_factor', 'balance_before', 'balance_after', 'related_doc_type', 'created_by_user_id'],
+  stock_transfer_requests: ['id', 'transfer_number', 'source_warehouse_id', 'target_warehouse_id', 'transfer_type', 'status', 'idempotency_key'],
+  stock_transfer_request_items: ['id', 'transfer_id', 'product_id', 'requested_qty', 'executed_qty'],
+  rep_transfers: ['id', 'transfer_number', 'direction', 'amount', 'status', 'created_by'],
+  rep_item_transfers: ['id', 'request_number', 'representative_id', 'source_warehouse_id', 'target_warehouse_id', 'transfer_mode', 'status', 'created_by'],
+  rep_item_transfer_items: ['id', 'transfer_id', 'product_id', 'requested_qty', 'approved_qty', 'executed_qty', 'received_qty', 'discrepancy_qty'],
+  rep_custody_operations: ['id', 'operation_number', 'representative_id', 'operation_type', 'product_id', 'quantity', 'warehouse_id'],
+  rep_custody_return_requests: ['id', 'request_number', 'representative_id', 'van_warehouse_id', 'target_warehouse_id', 'status'],
+  rep_custody_return_request_items: ['id', 'request_id', 'product_id', 'requested_qty', 'approved_qty'],
   marketing_collections: ['id', 'parent_id', 'name', 'is_active'],
   marketing_brands: ['id', 'name', 'normalized_name', 'logo_url', 'is_active'],
   marketing_section_brands: ['id', 'collection_id', 'brand_id', 'sort_order', 'is_active'],
@@ -1015,7 +1025,13 @@ export async function initializeSchema(customPool = null, options = {}) {
         return endIdx !== -1 ? sql.slice(startIdx, endIdx) : sql.slice(startIdx);
       };
 
-      const hasV4Tables = ['owner_accounts', 'owner_transactions'].every((t) => existingSet.has(t));
+      const hasV4Tables = [
+        'owner_accounts',
+        'owner_transactions',
+        'stock_counts',
+        'stock_transfer_requests',
+        'stock_transfer_request_items',
+      ].every((t) => existingSet.has(t));
       if (!hasV4Tables) {
         const frag4 = sliceBetween('-- 34. الحسابات الشخصية', '-- 40. روابط الربط الذكي');
         if (frag4) {
@@ -2603,6 +2619,243 @@ export async function initializeSchema(customPool = null, options = {}) {
         for (const [idxName, idxSql] of v24Indexes) {
           if (!existingIndexNames.has(idxName)) {
             await txClient.query(idxSql);
+          }
+        }
+      }, currentPool);
+    });
+
+    await runTrackedMigrationStep('09c_v25_transfer_schema_hardening', 'v25', async () => {
+      const transferSeqs = [
+        'seq_stock_transfer_no',
+        'seq_rep_transfer_no',
+        'seq_rep_item_transfer_no',
+        'seq_rep_custody_op_no',
+        'seq_rep_custody_return_req_no',
+        'seq_fin_tx_no',
+      ];
+      for (const seqName of transferSeqs) {
+        const seqStmt = `CREATE SEQUENCE IF NOT EXISTS ${seqName}`;
+        try {
+          await currentPool.query(seqStmt);
+        } catch (seqErr) {
+          if (!isIdempotentDdlError(seqErr, seqStmt)) {
+            throw attachPgErrorDiagnostics(seqErr, seqStmt, '09c_v25_transfer_schema_hardening');
+          }
+        }
+      }
+
+      await withTransaction(async (txClient) => {
+        const tblRes = await txClient.query(
+          `SELECT table_name FROM information_schema.tables WHERE table_schema = $1`,
+          [activeSchema]
+        );
+        const existingTblSet = new Set((tblRes.rows || []).map((r) => r.table_name));
+        const colRes = await txClient.query(
+          `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = $1`,
+          [activeSchema]
+        );
+        const colMap = new Map();
+        for (const r of colRes.rows || []) {
+          if (!colMap.has(r.table_name)) colMap.set(r.table_name, new Set());
+          colMap.get(r.table_name).add(r.column_name);
+        }
+        const hasCol = (tbl, col) => colMap.get(tbl)?.has(col) || false;
+        let existingIndexNames = new Set();
+        try {
+          const idxRes = await txClient.query(
+            `SELECT indexname FROM pg_indexes WHERE schemaname = $1`,
+            [activeSchema]
+          );
+          existingIndexNames = new Set((idxRes.rows || []).map((r) => r.indexname));
+        } catch {
+          existingIndexNames = new Set();
+        }
+
+        if (!existingTblSet.has('stock_transfer_requests')) {
+          await txClient.query(`
+            CREATE TABLE IF NOT EXISTS stock_transfer_requests (
+              id VARCHAR(64) PRIMARY KEY,
+              transfer_number VARCHAR(64) UNIQUE NOT NULL,
+              date DATE NOT NULL,
+              source_warehouse_id VARCHAR(64) NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+              source_warehouse_name TEXT NOT NULL,
+              target_warehouse_id VARCHAR(64) NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+              target_warehouse_name TEXT NOT NULL,
+              transfer_type VARCHAR(32) NOT NULL DEFAULT 'warehouse_transfer',
+              status VARCHAR(24) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'executed')),
+              reason TEXT DEFAULT '',
+              notes TEXT DEFAULT '',
+              rejection_reason TEXT,
+              created_by_user_id VARCHAR(64),
+              created_by TEXT NOT NULL,
+              submitted_at TIMESTAMPTZ,
+              approved_by_user_id VARCHAR(64),
+              approved_by TEXT,
+              approved_at TIMESTAMPTZ,
+              executed_by_user_id VARCHAR(64),
+              executed_by TEXT,
+              executed_at TIMESTAMPTZ,
+              idempotency_key VARCHAR(128),
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+          `);
+          existingTblSet.add('stock_transfer_requests');
+        }
+
+        if (!existingTblSet.has('stock_transfer_request_items')) {
+          await txClient.query(`
+            CREATE TABLE IF NOT EXISTS stock_transfer_request_items (
+              id VARCHAR(64) PRIMARY KEY,
+              transfer_id VARCHAR(64) NOT NULL REFERENCES stock_transfer_requests(id) ON DELETE CASCADE,
+              product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+              product_code VARCHAR(64) DEFAULT '',
+              product_barcode VARCHAR(64) DEFAULT '',
+              product_name TEXT NOT NULL,
+              unit VARCHAR(32) NOT NULL,
+              unit_factor NUMERIC(12, 3) NOT NULL DEFAULT 1.000,
+              requested_qty NUMERIC(14, 3) NOT NULL CHECK (requested_qty > 0),
+              available_qty_snapshot NUMERIC(14, 3) NOT NULL DEFAULT 0.000,
+              executed_qty NUMERIC(14, 3),
+              notes TEXT DEFAULT ''
+            )
+          `);
+          existingTblSet.add('stock_transfer_request_items');
+        }
+
+        const missingColPatches = [
+          ['stock_transfer_requests', 'transfer_type', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS transfer_type VARCHAR(32) NOT NULL DEFAULT 'warehouse_transfer'`],
+          ['stock_transfer_requests', 'reason', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS reason TEXT DEFAULT ''`],
+          ['stock_transfer_requests', 'notes', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT ''`],
+          ['stock_transfer_requests', 'rejection_reason', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS rejection_reason TEXT`],
+          ['stock_transfer_requests', 'created_by_user_id', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)`],
+          ['stock_transfer_requests', 'submitted_at', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ`],
+          ['stock_transfer_requests', 'approved_by_user_id', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS approved_by_user_id VARCHAR(64)`],
+          ['stock_transfer_requests', 'approved_by', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS approved_by TEXT`],
+          ['stock_transfer_requests', 'approved_at', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ`],
+          ['stock_transfer_requests', 'executed_by_user_id', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS executed_by_user_id VARCHAR(64)`],
+          ['stock_transfer_requests', 'executed_by', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS executed_by TEXT`],
+          ['stock_transfer_requests', 'executed_at', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS executed_at TIMESTAMPTZ`],
+          ['stock_transfer_requests', 'idempotency_key', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)`],
+          ['stock_transfer_requests', 'updated_at', `ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`],
+          ['stock_transfer_request_items', 'product_code', `ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS product_code VARCHAR(64) DEFAULT ''`],
+          ['stock_transfer_request_items', 'product_barcode', `ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS product_barcode VARCHAR(64) DEFAULT ''`],
+          ['stock_transfer_request_items', 'unit_factor', `ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS unit_factor NUMERIC(12, 3) NOT NULL DEFAULT 1.000`],
+          ['stock_transfer_request_items', 'available_qty_snapshot', `ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS available_qty_snapshot NUMERIC(14, 3) NOT NULL DEFAULT 0.000`],
+          ['stock_transfer_request_items', 'executed_qty', `ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS executed_qty NUMERIC(14, 3)`],
+          ['stock_transfer_request_items', 'notes', `ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT ''`],
+          ['stock_movements', 'movement_number', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS movement_number VARCHAR(64)`],
+          ['stock_movements', 'target_warehouse_id', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS target_warehouse_id VARCHAR(64)`],
+          ['stock_movements', 'target_warehouse_name', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS target_warehouse_name TEXT`],
+          ['stock_movements', 'unit', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS unit VARCHAR(32) DEFAULT ''`],
+          ['stock_movements', 'unit_factor', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS unit_factor NUMERIC(12, 3) NOT NULL DEFAULT 1.000`],
+          ['stock_movements', 'unit_cost', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS unit_cost NUMERIC(14, 2) NOT NULL DEFAULT 0.00`],
+          ['stock_movements', 'balance_before', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS balance_before NUMERIC(12, 3)`],
+          ['stock_movements', 'balance_after', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS balance_after NUMERIC(12, 3) DEFAULT 0.000`],
+          ['stock_movements', 'related_doc_type', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS related_doc_type VARCHAR(32)`],
+          ['stock_movements', 'related_doc_id', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS related_doc_id VARCHAR(64)`],
+          ['stock_movements', 'related_doc_number', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS related_doc_number VARCHAR(64)`],
+          ['stock_movements', 'created_by_user_id', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)`],
+          ['stock_movements', 'actor_identity_id', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)`],
+          ['stock_movements', 'actor_employee_id', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)`],
+          ['stock_movements', 'acting_role', `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)`],
+          ['rep_transfers', 'direction', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS direction VARCHAR(32)`],
+          ['rep_transfers', 'sender_id', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS sender_id VARCHAR(64)`],
+          ['rep_transfers', 'sender_name', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS sender_name TEXT`],
+          ['rep_transfers', 'receiver_id', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS receiver_id VARCHAR(64)`],
+          ['rep_transfers', 'receiver_name', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS receiver_name TEXT`],
+          ['rep_transfers', 'type', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS type VARCHAR(32)`],
+          ['rep_transfers', 'rejection_reason', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS rejection_reason TEXT`],
+          ['rep_transfers', 'sent_at', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ`],
+          ['rep_transfers', 'confirmed_at', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ`],
+          ['rep_transfers', 'rejected_at', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ`],
+          ['rep_transfers', 'confirmed_by', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS confirmed_by TEXT`],
+          ['rep_transfers', 'audit_trail', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS audit_trail JSONB NOT NULL DEFAULT '[]'::jsonb`],
+          ['rep_transfers', 'idempotency_key', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)`],
+          ['rep_transfers', 'actor_identity_id', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)`],
+          ['rep_transfers', 'actor_employee_id', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)`],
+          ['rep_transfers', 'acting_role', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)`],
+          ['rep_item_transfers', 'sender_representative_id', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sender_representative_id VARCHAR(64)`],
+          ['rep_item_transfers', 'sender_representative_name', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sender_representative_name TEXT DEFAULT ''`],
+          ['rep_item_transfers', 'transfer_mode', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS transfer_mode VARCHAR(32) NOT NULL DEFAULT 'transfer'`],
+          ['rep_item_transfers', 'dispatched_by', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS dispatched_by TEXT`],
+          ['rep_item_transfers', 'dispatched_at', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS dispatched_at TIMESTAMPTZ`],
+          ['rep_item_transfers', 'sent_by', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sent_by TEXT`],
+          ['rep_item_transfers', 'sent_at', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ`],
+          ['rep_item_transfers', 'duration_ms', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS duration_ms INT`],
+          ['rep_item_transfers', 'reviewed_by', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS reviewed_by TEXT`],
+          ['rep_item_transfers', 'reviewed_at', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`],
+          ['rep_item_transfers', 'executed_at', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS executed_at TIMESTAMPTZ`],
+          ['rep_item_transfers', 'received_by', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS received_by TEXT`],
+          ['rep_item_transfers', 'received_at', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS received_at TIMESTAMPTZ`],
+          ['rep_item_transfers', 'confirmed_by_user_id', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS confirmed_by_user_id VARCHAR(64)`],
+          ['rep_item_transfers', 'confirmation_notes', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS confirmation_notes TEXT DEFAULT ''`],
+          ['rep_item_transfers', 'idempotency_key', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)`],
+          ['rep_item_transfers', 'actor_identity_id', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)`],
+          ['rep_item_transfers', 'actor_employee_id', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)`],
+          ['rep_item_transfers', 'acting_role', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)`],
+          ['rep_item_transfer_items', 'barcode', `ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS barcode VARCHAR(64)`],
+          ['rep_item_transfer_items', 'approved_qty', `ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS approved_qty NUMERIC(12, 3)`],
+          ['rep_item_transfer_items', 'executed_qty', `ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS executed_qty NUMERIC(12, 3)`],
+          ['rep_item_transfer_items', 'received_qty', `ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS received_qty NUMERIC(12, 3)`],
+          ['rep_item_transfer_items', 'discrepancy_qty', `ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS discrepancy_qty NUMERIC(12, 3)`],
+          ['rep_custody_operations', 'invoice_id', `ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS invoice_id VARCHAR(64)`],
+          ['rep_custody_operations', 'invoice_number', `ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(64)`],
+          ['rep_custody_operations', 'customer_id', `ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS customer_id VARCHAR(64)`],
+          ['rep_custody_operations', 'customer_name', `ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS customer_name TEXT DEFAULT ''`],
+          ['rep_custody_operations', 'created_by_user_id', `ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)`],
+          ['rep_custody_operations', 'actor_identity_id', `ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)`],
+          ['rep_custody_operations', 'actor_employee_id', `ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)`],
+          ['rep_custody_operations', 'acting_role', `ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)`],
+        ];
+        for (const [tbl, col, ddl] of missingColPatches) {
+          if (existingTblSet.has(tbl) && !hasCol(tbl, col)) {
+            await txClient.query(ddl);
+          }
+        }
+
+        if (!existingIndexNames.has('idx_stock_transfers_status')) {
+          await txClient.query('CREATE INDEX IF NOT EXISTS idx_stock_transfers_status ON stock_transfer_requests(status)');
+        }
+        if (!existingIndexNames.has('idx_stock_transfer_items_transfer')) {
+          await txClient.query('CREATE INDEX IF NOT EXISTS idx_stock_transfer_items_transfer ON stock_transfer_request_items(transfer_id)');
+        }
+
+        // Non-destructively advance transfer/custody sequences ahead of any existing document numbers
+        const seqSources = [
+          ['seq_stock_transfer_no', 'stock_transfer_requests', 'transfer_number'],
+          ['seq_rep_transfer_no', 'rep_transfers', 'transfer_number'],
+          ['seq_rep_item_transfer_no', 'rep_item_transfers', 'request_number'],
+          ['seq_rep_custody_op_no', 'rep_custody_operations', 'operation_number'],
+          ['seq_rep_custody_return_req_no', 'rep_custody_return_requests', 'request_number'],
+        ];
+        for (const [seqName, tblName, colName] of seqSources) {
+          try {
+            const numRows = await txClient.query(`SELECT ${colName} AS num FROM ${tblName} WHERE ${colName} IS NOT NULL`);
+            let maxVal = 0;
+            for (const nr of numRows.rows || []) {
+              const m = String(nr.num || '').match(/(\d+)$/);
+              if (m) {
+                const parsed = Number.parseInt(m[1], 10);
+                if (Number.isFinite(parsed) && parsed > maxVal) maxVal = parsed;
+              }
+            }
+            if (maxVal > 0) {
+              let currentLast = 0;
+              try {
+                const lvRes = await txClient.query(`SELECT last_value, is_called FROM ${seqName}`);
+                if (lvRes.rows?.[0]) {
+                  currentLast = lvRes.rows[0].is_called ? Number(lvRes.rows[0].last_value || 0) : 0;
+                }
+              } catch {
+                currentLast = 0;
+              }
+              if (maxVal > currentLast) {
+                await txClient.query(`SELECT setval($1, $2, true)`, [seqName, maxVal]);
+              }
+            }
+          } catch {
+            // Skip sequence adjustment if sequence metadata differs (e.g., pg-mem)
           }
         }
       }, currentPool);

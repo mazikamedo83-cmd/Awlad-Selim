@@ -22,6 +22,25 @@ import {
   emitBackInStockEvents,
 } from './stockAvailabilityStore.js';
 
+function safeActorName(actor) {
+  const raw = String(actor?.fullName || actor?.username || actor?.id || 'النظام').trim();
+  return raw ? raw.slice(0, 60) : 'النظام';
+}
+
+function resolveSafeDateOnly(val) {
+  if (val === undefined || val === null || String(val).trim() === '') return todayIso();
+  const s = String(val).trim();
+  const match = /^(\d{4}-\d{2}-\d{2})(?:[T\s].*)?$/.exec(s);
+  if (!match) {
+    throw new AppError(400, 'تنسيق التاريخ غير صالح، يجب أن يكون بصيغة YYYY-MM-DD', 'INVALID_DATE');
+  }
+  const d = new Date(`${match[1]}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== match[1]) {
+    throw new AppError(400, 'التاريخ المدخل غير صحيح', 'INVALID_DATE');
+  }
+  return match[1];
+}
+
 function mapPgTransferRequest(row, itemRows = []) {
   return {
     id: row.id,
@@ -83,8 +102,9 @@ export async function listStockTransferRequests() {
 }
 
 export async function createStockTransferRequest(payload, actor, idempotencyKey = '') {
-  const initialSourceWhId = String(payload.sourceWarehouseId || '').trim();
-  const initialTargetWhId = String(payload.targetWarehouseId || '').trim();
+  const actorName = safeActorName(actor);
+  let initialSourceWhId = String(payload.sourceWarehouseId || '').trim();
+  let initialTargetWhId = String(payload.targetWarehouseId || '').trim();
 
   const rawItems = Array.isArray(payload.items) ? payload.items : [];
 
@@ -104,7 +124,7 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
   const cleanIdem = String(idempotencyKey || payload?.idempotencyKey || '').trim();
   const endpoint = 'POST /api/stock-transfers';
   const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
-  const dateStr = payload.date || todayIso();
+  const dateStr = resolveSafeDateOnly(payload.date);
   const reason = String(payload.reason || '').trim();
   const notes = String(payload.notes || '').trim();
   const transferType = String(
@@ -124,10 +144,20 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
       let sourceWarehouseId = initialSourceWhId;
       let targetWarehouseId = initialTargetWhId;
 
+      if (sourceWarehouseId.startsWith('VAN-')) {
+        const exists = (await client.query('SELECT id FROM warehouses WHERE id = $1 LIMIT 1', [sourceWarehouseId])).rows[0];
+        if (!exists) sourceWarehouseId = '';
+      }
+      if (targetWarehouseId.startsWith('VAN-')) {
+        const exists = (await client.query('SELECT id FROM warehouses WHERE id = $1 LIMIT 1', [targetWarehouseId])).rows[0];
+        if (!exists) targetWarehouseId = '';
+      }
+
       if (!sourceWarehouseId && payload.sourceRepId) {
         const r = await client.query('SELECT name, warehouse_id FROM representatives WHERE id = $1 LIMIT 1', [payload.sourceRepId]);
-        if (r.rows[0]?.warehouse_id) sourceWarehouseId = r.rows[0].warehouse_id;
-        const repName = payload.sourceRepName || r.rows[0]?.name || '';
+        if (!r.rows[0]) throw new AppError(404, 'المندوب المصدر غير موجود', 'REP_NOT_FOUND');
+        if (r.rows[0].warehouse_id) sourceWarehouseId = r.rows[0].warehouse_id;
+        const repName = r.rows[0].name || payload.sourceRepName || '';
         if (!sourceWarehouseId && repName) {
           const wh = await ensureRepVanWarehousePgTx(client, repName, actor, payload.sourceRepId);
           sourceWarehouseId = wh.warehouse.id;
@@ -136,8 +166,9 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
 
       if (!targetWarehouseId && payload.targetRepId) {
         const r = await client.query('SELECT name, warehouse_id FROM representatives WHERE id = $1 LIMIT 1', [payload.targetRepId]);
-        if (r.rows[0]?.warehouse_id) targetWarehouseId = r.rows[0].warehouse_id;
-        const repName = payload.targetRepName || r.rows[0]?.name || '';
+        if (!r.rows[0]) throw new AppError(404, 'المندوب الوجهة غير موجود', 'REP_NOT_FOUND');
+        if (r.rows[0].warehouse_id) targetWarehouseId = r.rows[0].warehouse_id;
+        const repName = r.rows[0].name || payload.targetRepName || '';
         if (!targetWarehouseId && repName) {
           const wh = await ensureRepVanWarehousePgTx(client, repName, actor, payload.targetRepId);
           targetWarehouseId = wh.warehouse.id;
@@ -158,15 +189,29 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
       await client.query(
         `INSERT INTO stock_transfer_requests (id, transfer_number, date, source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name, transfer_type, status, reason, notes, idempotency_key, created_by_user_id, created_by, created_at, updated_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'draft',$9,$10,$11,$12,$13,$14,$14)`,
-        [id, transferNumber, dateStr, srcWh.id, srcWh.name, dstWh.id, dstWh.name, transferType, reason, notes, scopedIdem || null, actor.id, actor.fullName, now]
+        [id, transferNumber, dateStr, srcWh.id, srcWh.name, dstWh.id, dstWh.name, transferType, reason, notes, scopedIdem || null, actor.id, actorName, now]
       );
 
       for (const item of rawItems) {
+        if (!item?.productId) {
+          throw new AppError(400, 'يجب تحديد الصنف لكل بند في طلب التحويل', 'PRODUCT_REQUIRED');
+        }
         const prod = (await client.query('SELECT * FROM products WHERE id = $1 LIMIT 1', [item.productId])).rows[0];
         if (!prod) throw new AppError(404, `الصنف غير موجود (${item.productId})`, 'PRODUCT_NOT_FOUND');
-        const requestedQty = round3(Number(item.requestedQty || 0));
+        const rawQty = Number(item.requestedQty);
+        if (!Number.isFinite(rawQty) || rawQty <= 0) {
+          throw new AppError(400, `الكمية المطلوبة غير صالحة للصنف ${prod.name}`, 'INVALID_QTY');
+        }
+        const requestedQty = round3(rawQty);
         if (requestedQty <= 0) throw new AppError(400, `الكمية المطلوبة غير صالحة للصنف ${prod.name}`, 'INVALID_QTY');
-        const unitFactor = Number(item.unitFactor || 1);
+        const uRes = await client.query('SELECT name, conversion_factor FROM product_units WHERE product_id = $1', [prod.id]);
+        const unitName = String(item.unit || prod.base_unit || 'قطعة');
+        const unitObj = uRes.rows.find((u) => u.name === unitName);
+        const rawFactor = unitObj ? Number(unitObj.conversion_factor || 1) : Number(item.unitFactor ?? 1);
+        if (!Number.isFinite(rawFactor) || rawFactor <= 0) {
+          throw new AppError(400, `معامل الوحدة غير صالح للصنف ${prod.name}`, 'INVALID_UNIT_FACTOR');
+        }
+        const unitFactor = round3(rawFactor);
         const availableSnapshot = round3(Number(prod.stock_per_warehouse?.[srcWh.id] || 0));
 
         await client.query(
@@ -174,7 +219,7 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
           [
             generateServerId('STI'), id, prod.id, prod.code || '', prod.barcode || '',
-            prod.name, item.unit || prod.base_unit || 'قطعة', unitFactor,
+            prod.name, unitName, unitFactor,
             requestedQty, availableSnapshot, String(item.notes || '').trim(),
           ]
         );
@@ -192,7 +237,7 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
     if (!created.deduplicated) {
       await recordAuditLog({
         userId: actor.id,
-        userName: actor.fullName,
+        userName: actorName,
         action: `إنشاء مسودة طلب تحويل مخزني (${created.transfer.transferNumber})`,
         module: 'تحويل الأصناف',
         recordId: created.transfer.id,
@@ -211,10 +256,18 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
     let sourceWarehouseId = initialSourceWhId;
     let targetWarehouseId = initialTargetWhId;
 
+    if (sourceWarehouseId.startsWith('VAN-') && !(db.warehouses || []).some((w) => w.id === sourceWarehouseId)) {
+      sourceWarehouseId = '';
+    }
+    if (targetWarehouseId.startsWith('VAN-') && !(db.warehouses || []).some((w) => w.id === targetWarehouseId)) {
+      targetWarehouseId = '';
+    }
+
     if (!sourceWarehouseId && payload.sourceRepId) {
       const rep = (db.representatives || []).find((x) => x.id === payload.sourceRepId);
-      if (rep?.warehouseId) sourceWarehouseId = rep.warehouseId;
-      const repName = payload.sourceRepName || rep?.name || '';
+      if (!rep) throw new AppError(404, 'المندوب المصدر غير موجود', 'REP_NOT_FOUND');
+      if (rep.warehouseId) sourceWarehouseId = rep.warehouseId;
+      const repName = rep.name || payload.sourceRepName || '';
       if (!sourceWarehouseId && repName) {
         const wh = ensureRepVanWarehouseJsonTx(db, repName, actor, payload.sourceRepId);
         sourceWarehouseId = wh.warehouse.id;
@@ -223,8 +276,9 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
 
     if (!targetWarehouseId && payload.targetRepId) {
       const rep = (db.representatives || []).find((x) => x.id === payload.targetRepId);
-      if (rep?.warehouseId) targetWarehouseId = rep.warehouseId;
-      const repName = payload.targetRepName || rep?.name || '';
+      if (!rep) throw new AppError(404, 'المندوب الوجهة غير موجود', 'REP_NOT_FOUND');
+      if (rep.warehouseId) targetWarehouseId = rep.warehouseId;
+      const repName = rep.name || payload.targetRepName || '';
       if (!targetWarehouseId && repName) {
         const wh = ensureRepVanWarehouseJsonTx(db, repName, actor, payload.targetRepId);
         targetWarehouseId = wh.warehouse.id;
@@ -243,18 +297,31 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
     const transferNumber = `STR-${String(seq).padStart(5, '0')}`;
 
     const items = rawItems.map((item) => {
+      if (!item?.productId) {
+        throw new AppError(400, 'يجب تحديد الصنف لكل بند في طلب التحويل', 'PRODUCT_REQUIRED');
+      }
       const prod = db.products.find((p) => p.id === item.productId);
       if (!prod) throw new AppError(404, `الصنف غير موجود (${item.productId})`, 'PRODUCT_NOT_FOUND');
-      const requestedQty = round3(Number(item.requestedQty || 0));
+      const rawQty = Number(item.requestedQty);
+      if (!Number.isFinite(rawQty) || rawQty <= 0) {
+        throw new AppError(400, `الكمية المطلوبة غير صالحة للصنف ${prod.name}`, 'INVALID_QTY');
+      }
+      const requestedQty = round3(rawQty);
       if (requestedQty <= 0) throw new AppError(400, `الكمية المطلوبة غير صالحة للصنف ${prod.name}`, 'INVALID_QTY');
+      const unitName = String(item.unit || prod.baseUnit || 'قطعة');
+      const unitObj = (prod.units || []).find((u) => u.name === unitName);
+      const rawFactor = unitObj ? Number(unitObj.conversionFactor || 1) : Number(item.unitFactor ?? 1);
+      if (!Number.isFinite(rawFactor) || rawFactor <= 0) {
+        throw new AppError(400, `معامل الوحدة غير صالح للصنف ${prod.name}`, 'INVALID_UNIT_FACTOR');
+      }
       return {
         id: generateServerId('STI'),
         productId: prod.id,
         productCode: prod.code || '',
         productBarcode: prod.barcode || '',
         productName: prod.name,
-        unit: item.unit || prod.baseUnit || 'قطعة',
-        unitFactor: Number(item.unitFactor || 1),
+        unit: unitName,
+        unitFactor: round3(rawFactor),
         requestedQty,
         availableQtySnapshot: round3(Number(prod.stockPerWarehouse?.[srcWh.id] || 0)),
         notes: String(item.notes || '').trim(),
@@ -275,7 +342,7 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
       notes,
       idempotencyKey: scopedIdem || undefined,
       createdByUserId: actor.id,
-      createdBy: actor.fullName,
+      createdBy: actorName,
       items,
       createdAt: now,
       updatedAt: now,
@@ -290,7 +357,7 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
   if (!created.deduplicated) {
     await recordAuditLog({
       userId: actor.id,
-      userName: actor.fullName,
+      userName: actorName,
       action: `إنشاء مسودة طلب تحويل مخزني (${created.transfer.transferNumber})`,
       module: 'تحويل الأصناف',
       recordId: created.transfer.id,
@@ -300,6 +367,7 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
 }
 
 export async function submitStockTransferRequest(id, actor, idempotencyKey = '') {
+  const actorName = safeActorName(actor);
   const cleanIdem = String(idempotencyKey || '').trim();
   const endpoint = `POST /api/stock-transfers/${id}/submit`;
   const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
@@ -321,7 +389,7 @@ export async function submitStockTransferRequest(id, actor, idempotencyKey = '')
       return { transfer, deduplicated: false };
     });
     if (!out.deduplicated) {
-      await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إرسال طلب تحويل للاعتماد (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+      await recordAuditLog({ userId: actor.id, userName: actorName, action: `إرسال طلب تحويل للاعتماد (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
     }
     return out;
   }
@@ -341,7 +409,7 @@ export async function submitStockTransferRequest(id, actor, idempotencyKey = '')
     return { transfer: cur, deduplicated: false };
   });
   if (!out.deduplicated) {
-    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إرسال طلب تحويل للاعتماد (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+    await recordAuditLog({ userId: actor.id, userName: actorName, action: `إرسال طلب تحويل للاعتماد (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
   }
   return out;
 }
@@ -350,6 +418,7 @@ export async function approveStockTransferRequest(id, { notes = '' } = {}, actor
   if (!actor || !actor.id || !actor.role || actor.role === 'representative' || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للمندوبين أو العملاء باعتماد طلبات التحويل المخزني', 'FORBIDDEN_TRANSFER_APPROVE');
   }
+  const actorName = safeActorName(actor);
   const cleanIdem = String(idempotencyKey || '').trim();
   const endpoint = `POST /api/stock-transfers/${id}/approve`;
   const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
@@ -368,7 +437,7 @@ export async function approveStockTransferRequest(id, { notes = '' } = {}, actor
       const nextNotes = notes ? `${row.notes ? `${row.notes} | ` : ''}${notes}` : row.notes;
       await client.query(
         `UPDATE stock_transfer_requests SET status = 'approved', notes = $1, approved_by_user_id = $2, approved_by = $3, approved_at = $4, updated_at = $4 WHERE id = $5`,
-        [nextNotes, actor.id, actor.fullName, now, id]
+        [nextNotes, actor.id, actorName, now, id]
       );
       const next = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1', [id])).rows[0];
       const itRows = (await client.query('SELECT * FROM stock_transfer_request_items WHERE transfer_id = $1', [id])).rows;
@@ -377,7 +446,7 @@ export async function approveStockTransferRequest(id, { notes = '' } = {}, actor
       return { transfer, deduplicated: false };
     });
     if (!out.deduplicated) {
-      await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `اعتماد طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+      await recordAuditLog({ userId: actor.id, userName: actorName, action: `اعتماد طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
     }
     return out;
   }
@@ -395,14 +464,14 @@ export async function approveStockTransferRequest(id, { notes = '' } = {}, actor
     if (notes) cur.notes = `${cur.notes ? `${cur.notes} | ` : ''}${notes}`;
     cur.status = 'approved';
     cur.approvedByUserId = actor.id;
-    cur.approvedBy = actor.fullName;
+    cur.approvedBy = actorName;
     cur.approvedAt = now;
     cur.updatedAt = now;
     if (scopedIdem) saveJsonIdempotency(scopedIdem, { transfer: cur });
     return { transfer: cur, deduplicated: false };
   });
   if (!out.deduplicated) {
-    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `اعتماد طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
+    await recordAuditLog({ userId: actor.id, userName: actorName, action: `اعتماد طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
   }
   return out;
 }
@@ -411,6 +480,7 @@ export async function rejectStockTransferRequest(id, { reason } = {}, actor, ide
   if (!actor || !actor.id || !actor.role || actor.role === 'representative' || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للمندوبين أو العملاء برفض طلبات التحويل المخزني', 'FORBIDDEN_TRANSFER_REJECT');
   }
+  const actorName = safeActorName(actor);
   const cleanReason = String(reason || '').trim();
   if (!cleanReason) throw new AppError(400, 'يرجى كتابة سبب رفض التحويل', 'REASON_REQUIRED');
   const cleanIdem = String(idempotencyKey || '').trim();
@@ -431,7 +501,7 @@ export async function rejectStockTransferRequest(id, { reason } = {}, actor, ide
       }
       await client.query(
         `UPDATE stock_transfer_requests SET status = 'rejected', rejection_reason = $1, approved_by_user_id = $2, approved_by = $3, approved_at = $4, updated_at = $4 WHERE id = $5`,
-        [cleanReason, actor.id, actor.fullName, now, id]
+        [cleanReason, actor.id, actorName, now, id]
       );
       const next = (await client.query('SELECT * FROM stock_transfer_requests WHERE id = $1', [id])).rows[0];
       const itRows = (await client.query('SELECT * FROM stock_transfer_request_items WHERE transfer_id = $1', [id])).rows;
@@ -440,7 +510,7 @@ export async function rejectStockTransferRequest(id, { reason } = {}, actor, ide
       return { transfer, deduplicated: false };
     });
     if (!out.deduplicated) {
-      await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `رفض طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id, notes: cleanReason });
+      await recordAuditLog({ userId: actor.id, userName: actorName, action: `رفض طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id, notes: cleanReason });
     }
     return out;
   }
@@ -458,14 +528,14 @@ export async function rejectStockTransferRequest(id, { reason } = {}, actor, ide
     cur.status = 'rejected';
     cur.rejectionReason = cleanReason;
     cur.approvedByUserId = actor.id;
-    cur.approvedBy = actor.fullName;
+    cur.approvedBy = actorName;
     cur.approvedAt = now;
     cur.updatedAt = now;
     if (scopedIdem) saveJsonIdempotency(scopedIdem, { transfer: cur });
     return { transfer: cur, deduplicated: false };
   });
   if (!out.deduplicated) {
-    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `رفض طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id, notes: cleanReason });
+    await recordAuditLog({ userId: actor.id, userName: actorName, action: `رفض طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id, notes: cleanReason });
   }
   return out;
 }
@@ -474,6 +544,7 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
   if (!actor || !actor.id || !actor.role || actor.role === 'representative' || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للمندوبين أو العملاء بتنفيذ التحويلات المخزنية', 'FORBIDDEN_TRANSFER_EXECUTE');
   }
+  const actorName = safeActorName(actor);
   const cleanIdem = String(idempotencyKey || '').trim();
   const endpoint = `POST /api/stock-transfers/${id}/execute`;
   const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
@@ -494,16 +565,61 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
       if (row.status !== 'approved') {
         throw new AppError(409, 'يجب اعتماد طلب التحويل أولاً قبل التنفيذ المخزني', 'NOT_APPROVED');
       }
+      if (row.source_warehouse_id === row.target_warehouse_id) {
+        throw new AppError(400, 'لا يمكن التحويل إلى نفس المستودع', 'INVALID_WAREHOUSES');
+      }
+
+      const srcWh = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [row.source_warehouse_id])).rows[0];
+      const dstWh = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [row.target_warehouse_id])).rows[0];
+      if (!srcWh || !dstWh) throw new AppError(404, 'المستودع المصدر أو الوجهة غير موجود', 'WAREHOUSE_NOT_FOUND');
 
       const items = (await client.query('SELECT * FROM stock_transfer_request_items WHERE transfer_id = $1 ORDER BY product_id ASC FOR UPDATE', [id])).rows;
+      if (!items.length) {
+        throw new AppError(400, 'لا توجد أصناف مسجلة داخل طلب التحويل', 'EMPTY_ITEMS');
+      }
+
+      const stRes = await client.query('SELECT allow_negative_stock FROM system_settings LIMIT 1');
+      const allowNeg = Boolean(stRes.rows[0]?.allow_negative_stock);
+
+      const lockedProds = new Map();
+      const totalRequestedByProduct = new Map();
+      for (const it of items) {
+        if (!lockedProds.has(it.product_id)) {
+          const prod = (await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [it.product_id])).rows[0];
+          if (!prod) throw new AppError(404, `الصنف غير موجود (${it.product_name})`, 'PRODUCT_NOT_FOUND');
+          lockedProds.set(it.product_id, prod);
+        }
+        const reqQty = Number(it.requested_qty || 0);
+        const unitFactor = Math.max(0.001, Number(it.unit_factor || 1));
+        if (!Number.isFinite(reqQty) || reqQty <= 0) {
+          throw new AppError(400, `الكمية المطلوبة غير صالحة للصنف (${it.product_name})`, 'INVALID_QTY');
+        }
+        const baseQty = round3(reqQty * unitFactor);
+        totalRequestedByProduct.set(it.product_id, round3((totalRequestedByProduct.get(it.product_id) || 0) + baseQty));
+      }
+
+      if (!allowNeg) {
+        for (const [productId, totalBaseQty] of totalRequestedByProduct.entries()) {
+          const prod = lockedProds.get(productId);
+          const liveSourceQty = round3(Number(prod?.stock_per_warehouse?.[row.source_warehouse_id] || 0));
+          if (liveSourceQty < totalBaseQty) {
+            throw new AppError(
+              409,
+              `الرصيد المتاح حالياً في ${row.source_warehouse_name} للصنف (${prod.name}) هو ${liveSourceQty} ولا يكفي لتحويل ${totalBaseQty}`,
+              'INSUFFICIENT_STOCK'
+            );
+          }
+        }
+      }
+
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       for (const it of items) {
-        const prod = (await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [it.product_id])).rows[0];
-        if (!prod) throw new AppError(404, `الصنف غير موجود (${it.product_name})`, 'PRODUCT_NOT_FOUND');
+        const prod = lockedProds.get(it.product_id);
         const stockMap = { ...(prod.stock_per_warehouse || {}) };
-        const baseQty = round3(Number(it.requested_qty || 0) * Number(it.unit_factor || 1));
+        const baseQty = round3(Number(it.requested_qty || 0) * Math.max(0.001, Number(it.unit_factor || 1)));
         const liveSourceQty = round3(Number(stockMap[row.source_warehouse_id] || 0));
-        if (liveSourceQty < baseQty) {
+        const liveTargetQty = round3(Number(stockMap[row.target_warehouse_id] || 0));
+        if (!allowNeg && liveSourceQty < baseQty) {
           throw new AppError(
             409,
             `الرصيد المتاح حالياً في ${row.source_warehouse_name} للصنف (${prod.name}) هو ${liveSourceQty} ولا يكفي لتحويل ${baseQty}`,
@@ -511,9 +627,10 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
           );
         }
         const nextSourceQty = round3(liveSourceQty - baseQty);
-        const nextTargetQty = round3(Number(stockMap[row.target_warehouse_id] || 0) + baseQty);
+        const nextTargetQty = round3(liveTargetQty + baseQty);
         stockMap[row.source_warehouse_id] = nextSourceQty;
         stockMap[row.target_warehouse_id] = nextTargetQty;
+        prod.stock_per_warehouse = stockMap;
 
         await client.query(`UPDATE products SET stock_per_warehouse = $1, updated_at = $2 WHERE id = $3`, [JSON.stringify(stockMap), now, prod.id]);
         await client.query(`UPDATE stock_transfer_request_items SET executed_qty = $1 WHERE id = $2`, [Number(it.requested_qty), it.id]);
@@ -521,16 +638,16 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
         const mvOutId = generateServerId('SM');
         const mvInId = generateServerId('SM');
         await client.query(
-          `INSERT INTO stock_movements (id, movement_number, date, movement_type, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, quantity, unit, unit_factor, unit_cost, balance_after, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,$3,'transfer_out',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+          `INSERT INTO stock_movements (id, movement_number, date, movement_type, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, quantity, unit, unit_factor, unit_cost, balance_before, balance_after, related_doc_type, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,$3,'transfer_out',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'stock_transfer',$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
           [
             mvOutId, mvOutId, dateStr, prod.id, prod.name,
             row.source_warehouse_id, row.source_warehouse_name,
             row.target_warehouse_id, row.target_warehouse_name,
             baseQty, it.unit || prod.base_unit || 'قطعة', Number(it.unit_factor || 1),
-            Number(prod.purchase_price || 0), nextSourceQty, row.id, row.transfer_number,
+            Number(prod.purchase_price || 0), liveSourceQty, nextSourceQty, row.id, row.transfer_number,
             `صرف تحويل مخزني (${row.transfer_number}) إلى ${row.target_warehouse_name}`,
-            actor.id, actor.fullName,
+            actor.id, actorName,
             actorCtx.actorIdentityId || null,
             actorCtx.actorEmployeeId || null,
             actorCtx.actingRole || actor.role || null,
@@ -538,16 +655,16 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
           ]
         );
         await client.query(
-          `INSERT INTO stock_movements (id, movement_number, date, movement_type, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, quantity, unit, unit_factor, unit_cost, balance_after, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,$3,'transfer_in',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+          `INSERT INTO stock_movements (id, movement_number, date, movement_type, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, quantity, unit, unit_factor, unit_cost, balance_before, balance_after, related_doc_type, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,$3,'transfer_in',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'stock_transfer',$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
           [
             mvInId, mvInId, dateStr, prod.id, prod.name,
             row.target_warehouse_id, row.target_warehouse_name,
             row.source_warehouse_id, row.source_warehouse_name,
             baseQty, it.unit || prod.base_unit || 'قطعة', Number(it.unit_factor || 1),
-            Number(prod.purchase_price || 0), nextTargetQty, row.id, row.transfer_number,
+            Number(prod.purchase_price || 0), liveTargetQty, nextTargetQty, row.id, row.transfer_number,
             `استلام تحويل مخزني (${row.transfer_number}) من ${row.source_warehouse_name}`,
-            actor.id, actor.fullName,
+            actor.id, actorName,
             actorCtx.actorIdentityId || null,
             actorCtx.actorEmployeeId || null,
             actorCtx.actingRole || actor.role || null,
@@ -558,7 +675,7 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
 
       await client.query(
         `UPDATE stock_transfer_requests SET status = 'executed', executed_by_user_id = $1, executed_by = $2, executed_at = $3, updated_at = $3 WHERE id = $4`,
-        [actor.id, actor.fullName, now, id]
+        [actor.id, actorName, now, id]
       );
       const backInStockTransition = await evaluateBackInStockTransitionsPgTx(client, {
         productIds: items.map((it) => it.product_id),
@@ -578,7 +695,7 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
       emitBackInStockEvents(executed.backInStockTransition, actor);
       await recordAuditLog({
         userId: actor.id,
-        userName: actor.fullName,
+        userName: actorName,
         action: `تنفيذ تحويل الأصناف (${executed.transfer.transferNumber}) من ${executed.transfer.sourceWarehouseName} إلى ${executed.transfer.targetWarehouseName}`,
         module: 'تحويل الأصناف',
         recordId: id,
@@ -602,24 +719,42 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
     if (cur.status !== 'approved') {
       throw new AppError(409, 'يجب اعتماد طلب التحويل أولاً قبل التنفيذ المخزني', 'NOT_APPROVED');
     }
+    if (cur.sourceWarehouseId === cur.targetWarehouseId) {
+      throw new AppError(400, 'لا يمكن التحويل إلى نفس المستودع', 'INVALID_WAREHOUSES');
+    }
+    const srcWh = (db.warehouses || []).find((w) => w.id === cur.sourceWarehouseId);
+    const dstWh = (db.warehouses || []).find((w) => w.id === cur.targetWarehouseId);
+    if (!srcWh || !dstWh) throw new AppError(404, 'المستودع المصدر أو الوجهة غير موجود', 'WAREHOUSE_NOT_FOUND');
+    if (!Array.isArray(cur.items) || !cur.items.length) {
+      throw new AppError(400, 'لا توجد أصناف مسجلة داخل طلب التحويل', 'EMPTY_ITEMS');
+    }
 
+    const allowNeg = Boolean(db.settings?.allowNegativeStock);
+    const totalRequestedByProduct = new Map();
     const planned = cur.items.map((it) => {
       const prod = db.products.find((p) => p.id === it.productId);
       if (!prod) throw new AppError(404, `الصنف غير موجود (${it.productName})`, 'PRODUCT_NOT_FOUND');
-      const baseQty = round3(Number(it.requestedQty || 0) * Number(it.unitFactor || 1));
+      const reqQty = Number(it.requestedQty || 0);
+      const unitFactor = Math.max(0.001, Number(it.unitFactor || 1));
+      if (!Number.isFinite(reqQty) || reqQty <= 0) {
+        throw new AppError(400, `الكمية المطلوبة غير صالحة للصنف (${prod.name})`, 'INVALID_QTY');
+      }
+      const baseQty = round3(reqQty * unitFactor);
+      const nextSum = round3((totalRequestedByProduct.get(prod.id) || 0) + baseQty);
+      totalRequestedByProduct.set(prod.id, nextSum);
       const liveSourceQty = round3(Number(prod.stockPerWarehouse?.[cur.sourceWarehouseId] || 0));
-      if (liveSourceQty < baseQty) {
+      if (!allowNeg && liveSourceQty < nextSum) {
         throw new AppError(
           409,
-          `الرصيد المتاح حالياً في ${cur.sourceWarehouseName} للصنف (${prod.name}) هو ${liveSourceQty} ولا يكفي لتحويل ${baseQty}`,
+          `الرصيد المتاح حالياً في ${cur.sourceWarehouseName} للصنف (${prod.name}) هو ${liveSourceQty} ولا يكفي لتحويل ${nextSum}`,
           'INSUFFICIENT_STOCK'
         );
       }
-      return { it, prod, baseQty };
+      return { it, prod, baseQty, unitFactor };
     });
 
     const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
-    for (const { it, prod, baseQty } of planned) {
+    for (const { it, prod, baseQty, unitFactor } of planned) {
       const srcBal = round3(Number(prod.stockPerWarehouse?.[cur.sourceWarehouseId] || 0));
       const dstBal = round3(Number(prod.stockPerWarehouse?.[cur.targetWarehouseId] || 0));
       const nextSrcBal = round3(srcBal - baseQty);
@@ -630,9 +765,12 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
         [cur.targetWarehouseId]: nextDstBal,
       };
       it.executedQty = Number(it.requestedQty);
+      const mvOutId = generateServerId('SM');
+      const mvInId = generateServerId('SM');
       db.stockMovements.unshift(
         {
-          id: generateServerId('SM'),
+          id: mvOutId,
+          movementNumber: mvOutId,
           date: dateStr,
           type: 'transfer_out',
           productId: prod.id,
@@ -643,21 +781,24 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
           targetWarehouseName: cur.targetWarehouseName,
           quantity: baseQty,
           unit: it.unit || prod.baseUnit || 'قطعة',
-          unitFactor: Number(it.unitFactor || 1),
+          unitFactor,
+          balanceBefore: srcBal,
           balanceAfter: nextSrcBal,
           unitCost: Number(prod.purchasePrice || 0),
+          relatedDocType: 'stock_transfer',
           referenceId: cur.id,
           referenceNumber: cur.transferNumber,
           notes: `صرف تحويل مخزني (${cur.transferNumber}) إلى ${cur.targetWarehouseName}`,
           createdByUserId: actor.id,
-          createdBy: actor.fullName,
+          createdBy: actorName,
           actorIdentityId: actorCtxJson.actorIdentityId,
           actorEmployeeId: actorCtxJson.actorEmployeeId,
           actingRole: actorCtxJson.actingRole,
           createdAt: now,
         },
         {
-          id: generateServerId('SM'),
+          id: mvInId,
+          movementNumber: mvInId,
           date: dateStr,
           type: 'transfer_in',
           productId: prod.id,
@@ -668,14 +809,16 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
           targetWarehouseName: cur.sourceWarehouseName,
           quantity: baseQty,
           unit: it.unit || prod.baseUnit || 'قطعة',
-          unitFactor: Number(it.unitFactor || 1),
+          unitFactor,
+          balanceBefore: dstBal,
           balanceAfter: nextDstBal,
           unitCost: Number(prod.purchasePrice || 0),
+          relatedDocType: 'stock_transfer',
           referenceId: cur.id,
           referenceNumber: cur.transferNumber,
           notes: `استلام تحويل مخزني (${cur.transferNumber}) من ${cur.sourceWarehouseName}`,
           createdByUserId: actor.id,
-          createdBy: actor.fullName,
+          createdBy: actorName,
           actorIdentityId: actorCtxJson.actorIdentityId,
           actorEmployeeId: actorCtxJson.actorEmployeeId,
           actingRole: actorCtxJson.actingRole,
@@ -686,7 +829,7 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
 
     cur.status = 'executed';
     cur.executedByUserId = actor.id;
-    cur.executedBy = actor.fullName;
+    cur.executedBy = actorName;
     cur.executedAt = now;
     cur.updatedAt = now;
     const backInStockTransition = evaluateBackInStockTransitionsJsonTx(db, {
@@ -704,7 +847,7 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
     emitBackInStockEvents(executed.backInStockTransition, actor);
     await recordAuditLog({
       userId: actor.id,
-      userName: actor.fullName,
+      userName: actorName,
       action: `تنفيذ تحويل الأصناف (${executed.transfer.transferNumber}) من ${executed.transfer.sourceWarehouseName} إلى ${executed.transfer.targetWarehouseName}`,
       module: 'تحويل الأصناف',
       recordId: id,

@@ -714,86 +714,91 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
     const snapshotGrandTotal = selectedItemsForReq.reduce((s, it) => s + Number(it.requestedQty || 0), 0);
 
     setIsSubmittingItemReq(true);
-    const res = await createRepItemTransfer({
-      date: effectiveDate,
-      representativeId: targetRep.id,
-      representativeName: targetRep.name,
-      senderRepresentativeId: senderRep?.id,
-      senderRepresentativeName: senderRep?.name,
-      invoiceId: linkedInv?.id,
-      invoiceNumber: linkedInv?.invoiceNumber,
-      sourceWarehouseId: sourceWh?.id || '',
-      sourceWarehouseName: sourceWh?.name || (senderRep ? `سيارة المندوب - ${senderRep.name}` : ''),
-      targetWarehouseId: targetWh?.id || '',
-      targetWarehouseName: targetWh?.name || `سيارة المندوب - ${targetRep.name}`,
-      transferMode: effectiveMode,
-      autoDispatch: autoDispatchFlag,
-      items: selectedItemsForReq.map(it => ({
-        productId: it.productId,
-        productName: it.productName,
-        unit: it.unit,
-        requestedQty: it.requestedQty,
-        approvedQty: it.requestedQty,
-        availableInVanQty: it.availableInVanQty,
-        shortageQty: it.shortageQty,
-      })),
-      notes: combinedNotes,
-    });
-    setIsSubmittingItemReq(false);
-
-    if (res.success) {
-      setIsNewItemReqModalOpen(false);
-      setSelectedItemsForReq([]);
-      setItemReqNotes('');
-      setItemReqTransferMode('transfer');
-      setStatusBanner({
-        type: 'success',
-        text: res.queuedOffline
-          ? t('تم حفظ طلب تحويل الأصناف محلياً وسيتم إرساله عند المزامنة.', 'Item transfer saved locally and will sync when sent.')
-          : effectiveMode === 'rep_to_rep'
-          ? t('تم شحن تحويل البضاعة بين المناديب — بانتظار تأكيد استلام المندوب المستلم.', 'Rep-to-rep goods transfer dispatched — awaiting receiving rep confirmation.')
-          : effectiveMode === 'custody_dispatch' && autoDispatchFlag
-          ? t('تم صرف العهدة من المخزن الرئيسي — بانتظار تأكيد استلام المندوب.', 'Custody dispatched from main warehouse — awaiting representative confirmation.')
-          : t('تم إرسال طلب تحويل الأصناف للمراجعة بنجاح.', 'Item transfer request submitted for review.'),
+    try {
+      const res = await createRepItemTransfer({
+        date: effectiveDate,
+        representativeId: targetRep.id,
+        representativeName: targetRep.name,
+        senderRepresentativeId: senderRep?.id,
+        senderRepresentativeName: senderRep?.name,
+        invoiceId: linkedInv?.id,
+        invoiceNumber: linkedInv?.invoiceNumber,
+        sourceWarehouseId: sourceWh?.id || '',
+        sourceWarehouseName: sourceWh?.name || (senderRep ? `سيارة المندوب - ${senderRep.name}` : ''),
+        targetWarehouseId: targetWh?.id || '',
+        targetWarehouseName: targetWh?.name || `سيارة المندوب - ${targetRep.name}`,
+        transferMode: effectiveMode,
+        autoDispatch: autoDispatchFlag,
+        items: selectedItemsForReq.map(it => ({
+          productId: it.productId,
+          productName: it.productName,
+          unit: it.unit,
+          requestedQty: it.requestedQty,
+          approvedQty: it.requestedQty,
+          availableInVanQty: it.availableInVanQty,
+          shortageQty: it.shortageQty,
+        })),
+        notes: combinedNotes,
       });
-      if (andPrint) {
-        if (res.request) {
-          handlePrintItemTransfer(res.request);
-        } else {
-          setPrintData({
-            title:
-              effectiveMode === 'rep_to_rep'
-                ? t('أمر تحويل بضاعة بين المناديب', 'Rep-to-Rep Goods Transfer')
-                : effectiveMode === 'custody_dispatch' && autoDispatchFlag
-                ? t('إذن صرف عهدة للمندوب', 'Custody Dispatch Voucher')
-                : t('طلب تحويل أصناف للمندوب', 'Representative Stock Transfer Request'),
-            docNumber: `TR-${Date.now().toString().slice(-6)}`,
-            docType: t('تحويل بضاعة', 'Stock Transfer'),
-            date: effectiveDate,
-            isDraft: !autoDispatchFlag,
-            partyName: senderRep
-              ? `${senderRep.name} ← ${targetRep.name}`
-              : `${targetRep.name} (${t(sourceWh?.name || '')} ← ${t(targetWh?.name || '')})`,
-            warehouseName: `${t(sourceWh?.name || '')} -> ${t(targetWh?.name || '')}`,
-            representativeName: targetRep.name,
-            tableHeaders: [
-              t('م', '#'),
-              t('الصنف', 'Item'),
-              t('الوحدة', 'Unit'),
-              t('الكمية المطلوبة', 'Requested Qty'),
-              t('المتاح بالسيارة', 'Available in Van'),
-              t('العجز', 'Shortage'),
-              t('المعتمد', 'Approved'),
-            ],
-            items: snapshotPrintItems,
-            grandTotal: snapshotGrandTotal,
-            notes: combinedNotes || undefined,
-          });
-          setIsPrintModalOpen(true);
+
+      if (res.success) {
+        setIsNewItemReqModalOpen(false);
+        setSelectedItemsForReq([]);
+        setItemReqNotes('');
+        setItemReqTransferMode('transfer');
+        setStatusBanner({
+          type: 'success',
+          text: res.queuedOffline
+            ? t('تم حفظ طلب تحويل الأصناف محلياً وسيتم إرساله عند المزامنة.', 'Item transfer saved locally and will sync when sent.')
+            : effectiveMode === 'rep_to_rep'
+            ? t('تم شحن تحويل البضاعة بين المناديب — بانتظار تأكيد استلام المندوب المستلم.', 'Rep-to-rep goods transfer dispatched — awaiting receiving rep confirmation.')
+            : effectiveMode === 'custody_dispatch' && autoDispatchFlag
+            ? t('تم صرف العهدة من المخزن الرئيسي — بانتظار تأكيد استلام المندوب.', 'Custody dispatched from main warehouse — awaiting representative confirmation.')
+            : t('تم إرسال طلب تحويل الأصناف للمراجعة بنجاح.', 'Item transfer request submitted for review.'),
+        });
+        if (andPrint) {
+          if (res.request) {
+            handlePrintItemTransfer(res.request);
+          } else {
+            setPrintData({
+              title:
+                effectiveMode === 'rep_to_rep'
+                  ? t('أمر تحويل بضاعة بين المناديب', 'Rep-to-Rep Goods Transfer')
+                  : effectiveMode === 'custody_dispatch' && autoDispatchFlag
+                  ? t('إذن صرف عهدة للمندوب', 'Custody Dispatch Voucher')
+                  : t('طلب تحويل أصناف للمندوب', 'Representative Stock Transfer Request'),
+              docNumber: `TR-${Date.now().toString().slice(-6)}`,
+              docType: t('تحويل بضاعة', 'Stock Transfer'),
+              date: effectiveDate,
+              isDraft: !autoDispatchFlag,
+              partyName: senderRep
+                ? `${senderRep.name} ← ${targetRep.name}`
+                : `${targetRep.name} (${t(sourceWh?.name || '')} ← ${t(targetWh?.name || '')})`,
+              warehouseName: `${t(sourceWh?.name || '')} -> ${t(targetWh?.name || '')}`,
+              representativeName: targetRep.name,
+              tableHeaders: [
+                t('م', '#'),
+                t('الصنف', 'Item'),
+                t('الوحدة', 'Unit'),
+                t('الكمية المطلوبة', 'Requested Qty'),
+                t('المتاح بالسيارة', 'Available in Van'),
+                t('العجز', 'Shortage'),
+                t('المعتمد', 'Approved'),
+              ],
+              items: snapshotPrintItems,
+              grandTotal: snapshotGrandTotal,
+              notes: combinedNotes || undefined,
+            });
+            setIsPrintModalOpen(true);
+          }
         }
+      } else {
+        setItemReqError(t(res.error || 'فشل إرسال طلب التحويل', res.error || 'Failed to submit transfer request'));
       }
-    } else {
-      setItemReqError(t(res.error || 'فشل إرسال طلب التحويل', res.error || 'Failed to submit transfer request'));
+    } catch (err: any) {
+      setItemReqError(err?.message ? t(err.message) : t('فشل إرسال طلب التحويل', 'Failed to submit transfer request'));
+    } finally {
+      setIsSubmittingItemReq(false);
     }
   };
 
@@ -831,7 +836,10 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
   const submitCustodyOp = async (printAfter: boolean) => {
     if (isSubmittingCustodyOp) return;
     const qtyVal = Number(custodyOpQty || 0);
-    if (!custodyActionModal || !custodyOpProductId || qtyVal <= 0) return;
+    if (!custodyActionModal || !custodyOpProductId || !Number.isFinite(qtyVal) || qtyVal <= 0) {
+      setStatusBanner({ type: 'error', text: t('يرجى اختيار الصنف وإدخال كمية صحيحة أكبر من صفر.', 'Please select a product and enter a valid quantity greater than zero.') });
+      return;
+    }
     setIsSubmittingCustodyOp(true);
     try {
       let res: { success: boolean; error?: string } = { success: false };
@@ -915,6 +923,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
         });
         await loadCustodyStatement(custodyRepId);
       }
+    } catch (err: any) {
+      setStatusBanner({ type: 'error', text: err?.message ? t(err.message) : t('تعذر تنفيذ عملية العهدة', 'Could not execute custody operation') });
     } finally {
       setIsSubmittingCustodyOp(false);
     }

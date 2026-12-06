@@ -211,6 +211,11 @@ export function resolveChainedLocalIdsInOp(op, localIdMap) {
   if (p.originalInvoiceId) p.originalInvoiceId = mapVal(p.originalInvoiceId);
   if (p.orderId) p.orderId = mapVal(p.orderId);
   if (p.linkedCustomerOrderId) p.linkedCustomerOrderId = mapVal(p.linkedCustomerOrderId);
+  if (p.transferId) p.transferId = mapVal(p.transferId);
+  if (p.requestId) p.requestId = mapVal(p.requestId);
+  if (p.senderRepresentativeId) p.senderRepresentativeId = mapVal(p.senderRepresentativeId);
+  if (p.representativeId) p.representativeId = mapVal(p.representativeId);
+  if (p.id && op.operationType !== 'stock_transfer_create') p.id = mapVal(p.id);
   const resolvedEntityId = op.entityId ? mapVal(op.entityId) : op.entityId;
   return {
     ...op,
@@ -227,7 +232,10 @@ export function registerCreatedLocalIdMapping(op, result, localIdMap) {
     result?.supplier?.id ||
     result?.invoice?.id ||
     result?.order?.id ||
-    result?.returnDoc?.id;
+    result?.returnDoc?.id ||
+    result?.transfer?.id ||
+    result?.request?.id ||
+    result?.operation?.id;
   if (!createdId) return;
   const candidates = [
     op.localId,

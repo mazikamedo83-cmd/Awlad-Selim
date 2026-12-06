@@ -300,7 +300,13 @@ router.post(
     if (u.role === 'representative' || u.role === 'customer') {
       return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'اعتماد طلبات إرجاع العهدة متاح للإدارة فقط' });
     }
-    if (u.role !== 'admin' && !u.permissions?.canManageReps && !u.permissions?.canManageTransfers && !u.permissions?.canManageInventory) {
+    if (
+      u.role !== 'admin' &&
+      !u.permissions?.canApprove &&
+      !u.permissions?.canManageReps &&
+      !u.permissions?.canManageTransfers &&
+      !u.permissions?.canManageInventory
+    ) {
       return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'ليس لديك صلاحية اعتماد طلب إرجاع البضاعة' });
     }
     const idempotencyKey = req.get('Idempotency-Key') || req.body?.idempotencyKey || '';

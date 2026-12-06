@@ -749,8 +749,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       setTransferModalError(t('يرجى تحديد المستودع المحول منه والمستودع المحول إليه.', 'Please select source and target warehouses.'));
       return;
     }
+    if (fromWhId === toWhId) {
+      setTransferModalError(t('يجب اختيار مستودعين مختلفين للتحويل.', 'Please select different source and target warehouses.'));
+      return;
+    }
     const qtyVal = Number(transferQty || 0);
-    if (qtyVal <= 0) {
+    if (!Number.isFinite(qtyVal) || qtyVal <= 0) {
       setTransferModalError(t('يرجى إدخال كمية محولة أكبر من صفر.', 'Please enter a transfer quantity greater than zero.'));
       return;
     }
@@ -789,6 +793,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           });
         }
       }
+    } catch (err: any) {
+      setTransferModalError(err?.message ? t(err.message) : t('فشل التحويل المخزني', 'Stock transfer failed'));
     } finally {
       setIsSubmittingTransfer(false);
     }

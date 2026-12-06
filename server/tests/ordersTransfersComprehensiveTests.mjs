@@ -936,6 +936,7 @@ async function runSuite(label, isPg) {
 
         assert.equal(crashRes.status, 500);
         assert.equal(crashRes.json.code, 'INTERNAL_ERROR');
+        assert.match(String(crashRes.json.errorRef || ''), /^ERR-/);
         assert.equal(crashRes.json.error.includes('SIMULATED_PG_MID_TX_CRASH'), false, 'Internal error message must stay redacted');
 
         const afterRb = await getBootstrap(baseUrl, adminToken);
@@ -946,6 +947,213 @@ async function runSuite(label, isPg) {
         assert.equal(cbAfterRb, cbBeforeRb, 'Cashbox balance rolled back cleanly');
       });
     }
+
+    // Scenario 13: Hardened validation, duplicate-line aggregation, two-stage custody state machine, return filters & chained sync
+    await test(`${label} | 13. Hardened validation, duplicate product lines, two-stage custody guards, return approval RBAC & chained sync`, async () => {
+      // 13a. Invalid date & NaN qty return 400 (never 500)
+      const badDateTr = await req(baseUrl, 'POST', '/api/stock-transfers', {
+        token: adminToken,
+        body: {
+          sourceWarehouseId: wh1Id,
+          targetWarehouseId: wh2Id,
+          date: '2026-02-30',
+          items: [{ productId: prodId, requestedQty: 1 }],
+        },
+      });
+      assert.equal(badDateTr.status, 400);
+      assert.equal(badDateTr.json.code, 'INVALID_DATE');
+
+      const badQtyTr = await req(baseUrl, 'POST', '/api/stock-transfers', {
+        token: adminToken,
+        body: {
+          sourceWarehouseId: wh1Id,
+          targetWarehouseId: wh2Id,
+          items: [{ productId: prodId, requestedQty: 'abc' }],
+        },
+      });
+      assert.equal(badQtyTr.status, 400);
+      assert.equal(badQtyTr.json.code, 'INVALID_QTY');
+
+      // 13b. Multi-line duplicate productId stock transfer checks cumulative total and tracks balanceBefore -> balanceAfter
+      const bootSnap = await getBootstrap(baseUrl, adminToken);
+      const curWh1 = Number(bootSnap.products.find((p) => p.id === prodId).stockPerWarehouse[wh1Id] || 0);
+      const overHalf = Math.ceil(curWh1 / 2) + 1;
+      const dupOverTr = await req(baseUrl, 'POST', '/api/stock-transfers', {
+        token: adminToken,
+        body: {
+          sourceWarehouseId: wh1Id,
+          targetWarehouseId: wh2Id,
+          items: [
+            { productId: prodId, requestedQty: overHalf },
+            { productId: prodId, requestedQty: overHalf },
+          ],
+        },
+      });
+      assert.equal(dupOverTr.status, 201);
+      await req(baseUrl, 'POST', `/api/stock-transfers/${dupOverTr.json.transfer.id}/approve`, { token: adminToken, body: {} });
+      const execDupOver = await req(baseUrl, 'POST', `/api/stock-transfers/${dupOverTr.json.transfer.id}/execute`, { token: adminToken });
+      assert.equal(execDupOver.status, 409, 'Duplicate lines whose sum exceeds warehouse balance must fail with 409');
+
+      // 13c. Create rep item transfer validation (missing rep -> 400 REP_REQUIRED, missing product -> 404 PRODUCT_NOT_FOUND)
+      const missingRepRit = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+        token: adminToken,
+        body: {
+          sourceWarehouseId: wh1Id,
+          targetWarehouseId: wh2Id,
+          transferMode: 'custody_dispatch',
+          items: [{ productId: prodId, requestedQty: 1 }],
+        },
+      });
+      assert.equal(missingRepRit.status, 400);
+      assert.equal(missingRepRit.json.code, 'REP_REQUIRED');
+
+      const missingProdRit = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+        token: adminToken,
+        body: {
+          representativeId: rep1Id,
+          sourceWarehouseId: wh1Id,
+          transferMode: 'custody_dispatch',
+          items: [{ productId: 'PRD-DOES-NOT-EXIST', requestedQty: 1 }],
+        },
+      });
+      assert.equal(missingProdRit.status, 404);
+      assert.equal(missingProdRit.json.code, 'PRODUCT_NOT_FOUND');
+
+      // 13d. Two-stage custody dispatch state machine: block premature 'received' before 'executed' & test partial receipt statement accuracy
+      const bootBefore = await getBootstrap(baseUrl, adminToken);
+      const rep1BeforeObj = bootBefore.representatives.find((r) => r.id === rep1Id);
+      const rep1VanBefore = Number(bootBefore.products.find((p) => p.id === prodId).stockPerWarehouse[rep1BeforeObj.warehouseId] || 0);
+
+      const twoStageCreate = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+        token: adminToken,
+        body: {
+          representativeId: rep1Id,
+          sourceWarehouseId: wh1Id,
+          transferMode: 'custody_dispatch',
+          autoDispatch: false,
+          items: [{ productId: prodId, requestedQty: 4 }],
+        },
+      });
+      assert.equal(twoStageCreate.status, 201);
+      const tsId = twoStageCreate.json.request.id;
+
+      // Receiving while pending -> 409
+      const recvPendingAdmin = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${tsId}/status`, {
+        token: adminToken,
+        body: { status: 'received' },
+      });
+      assert.equal(recvPendingAdmin.status, 409);
+
+      // Approve with omitted approvedItems preserves items cleanly
+      const appNoItems = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${tsId}/status`, {
+        token: adminToken,
+        body: { status: 'approved' },
+      });
+      assert.equal(appNoItems.status, 200);
+      assert.equal(appNoItems.json.status, 'approved');
+      const bootAfterAppNoItems = await getBootstrap(baseUrl, adminToken);
+      const savedTs = bootAfterAppNoItems.repItemTransfers.find((r) => r.id === tsId);
+      assert.equal(savedTs.items.length, 1);
+
+      // Receiving while approved (before executed) -> 409
+      const recvBeforeExec = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${tsId}/status`, {
+        token: rep1Token,
+        body: { status: 'received' },
+      });
+      assert.equal(recvBeforeExec.status, 409);
+
+      // Execute then confirm partial receipt (3 of 4 received; 1 returned to wh1)
+      const execTs = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${tsId}/status`, {
+        token: adminToken,
+        body: { status: 'executed' },
+      });
+      assert.equal(execTs.status, 200);
+      const recvPartial = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${tsId}/status`, {
+        token: rep1Token,
+        body: { status: 'received', receivedItems: [{ productId: prodId, actualReceivedQty: 3 }] },
+      });
+      assert.equal(recvPartial.status, 200);
+
+      // Custody statement receivedQty must reflect actual received qty (7 initial + 3 now - 2 sent to rep2 earlier = 8), matching vanPhysicalStockQty!
+      const stmtRes = await req(baseUrl, 'GET', `/api/inventory/rep-custody/statement?repId=${rep1Id}`, { token: adminToken });
+      assert.equal(stmtRes.status, 200);
+      const stmtItem = stmtRes.json.statement.itemsSummary.find((x) => x.productId === prodId);
+      assert.equal(stmtItem.receivedQty, stmtItem.vanPhysicalStockQty + stmtItem.deliveredToCustomersQty + stmtItem.returnedToWarehouseQty + stmtItem.approvedReductionsQty);
+      assert.equal(stmtItem.vanPhysicalStockQty, rep1VanBefore + 3);
+
+      // 13e. Rep custody return request + NaN guard + filter query + partial approval
+      const retReqRes = await req(baseUrl, 'POST', '/api/inventory/rep-custody/return-requests', {
+        token: rep1Token,
+        body: {
+          representativeId: rep1Id,
+          targetWarehouseId: wh1Id,
+          items: [{ productId: prodId, requestedQty: 2 }],
+          notes: 'إرجاع جزئي للاختبار',
+        },
+      });
+      assert.equal(retReqRes.status, 201);
+      const rcrId = retReqRes.json.request.id;
+
+      const listPending = await req(baseUrl, 'GET', `/api/inventory/rep-custody/return-requests?status=pending&representativeId=${rep1Id}`, {
+        token: adminToken,
+      });
+      assert.equal(listPending.status, 200);
+      assert.ok(listPending.json.requests.some((r) => r.id === rcrId));
+
+      const badApprove = await req(baseUrl, 'POST', `/api/inventory/rep-custody/return-requests/${rcrId}/approve`, {
+        token: adminToken,
+        body: { items: [{ productId: prodId, actualReceivedQty: 'bad', approvedQty: 1 }] },
+      });
+      assert.equal(badApprove.status, 400);
+
+      const goodApprove = await req(baseUrl, 'POST', `/api/inventory/rep-custody/return-requests/${rcrId}/approve`, {
+        token: adminToken,
+        body: { items: [{ productId: prodId, actualReceivedQty: 1, approvedQty: 1 }] },
+      });
+      assert.equal(goodApprove.status, 200);
+      assert.equal(goodApprove.json.request.status, 'partially_approved');
+
+      // 13f. Chained offline sync push: create -> submit -> approve -> execute in one batch using localId
+      const bootBeforeChain = await getBootstrap(baseUrl, adminToken);
+      const wh2BeforeChain = Number(bootBeforeChain.products.find((p) => p.id === prodId).stockPerWarehouse[wh2Id] || 0);
+      const chainRes = await req(baseUrl, 'POST', '/api/sync/push', {
+        token: adminToken,
+        body: {
+          operations: [
+            {
+              operationId: 'CHAIN-STR-1',
+              operationType: 'stock_transfer_create',
+              entityType: 'stock_transfer_request',
+              localId: 'LOC-CHAIN-STR-1',
+              payload: { sourceWarehouseId: wh1Id, targetWarehouseId: wh2Id, items: [{ productId: prodId, requestedQty: 2 }] },
+            },
+            {
+              operationId: 'CHAIN-STR-2',
+              operationType: 'stock_transfer_submit',
+              entityType: 'stock_transfer_request',
+              payload: { transferId: 'LOC-CHAIN-STR-1' },
+            },
+            {
+              operationId: 'CHAIN-STR-3',
+              operationType: 'stock_transfer_approve',
+              entityType: 'stock_transfer_request',
+              payload: { transferId: 'LOC-CHAIN-STR-1' },
+            },
+            {
+              operationId: 'CHAIN-STR-4',
+              operationType: 'stock_transfer_execute',
+              entityType: 'stock_transfer_request',
+              payload: { transferId: 'LOC-CHAIN-STR-1' },
+            },
+          ],
+        },
+      });
+      assert.equal(chainRes.status, 200);
+      assert.equal(chainRes.json.results.every((r) => r.status === 'synced'), true, 'All 4 chained offline transfer ops should sync');
+      const bootAfterChain = await getBootstrap(baseUrl, adminToken);
+      const wh2AfterChain = Number(bootAfterChain.products.find((p) => p.id === prodId).stockPerWarehouse[wh2Id] || 0);
+      assert.equal(wh2AfterChain, wh2BeforeChain + 2);
+    });
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -978,6 +1186,11 @@ async function testLegacyPgUpgrade() {
     assert.equal(hasCol('stock_transfer_requests', 'idempotency_key'), true);
     assert.equal(hasCol('rep_item_transfer_items', 'received_qty'), true);
     assert.equal(hasCol('rep_item_transfer_items', 'discrepancy_qty'), true);
+    assert.equal(hasCol('rep_custody_return_requests', 'request_number'), true);
+    assert.equal(hasCol('stock_movements', 'balance_before'), true);
+
+    const mig09c = await legacyPool.query(`SELECT status FROM schema_migrations WHERE migration_name = '09c_v25_transfer_schema_hardening'`);
+    assert.equal(mig09c.rows[0]?.status, 'applied', '09c_v25_transfer_schema_hardening must be recorded as applied');
 
     const preserved = await legacyPool.query(`SELECT id, transfer_number FROM stock_transfer_requests WHERE id = 'LEG-STR-1'`);
     assert.equal(preserved.rows.length, 1);
@@ -995,11 +1208,12 @@ async function testLegacyPgUpgrade() {
        VALUES ('OAD-CHK-1', 'ADV-CHK-1', 'ORD-CHK-1', 'C-CHK', 'CB-CHK', 'خزينة اختبار', 50, '2026-01-01', 'credited', 'النظام')`
     );
 
-    const seqTest = await legacyPool.query(`SELECT nextval('seq_fin_tx_no') AS f, nextval('seq_rep_transfer_no') AS rt, nextval('seq_rep_item_transfer_no') AS rit, nextval('seq_customer_order_no') AS co`);
+    const seqTest = await legacyPool.query(`SELECT nextval('seq_fin_tx_no') AS f, nextval('seq_rep_transfer_no') AS rt, nextval('seq_rep_item_transfer_no') AS rit, nextval('seq_customer_order_no') AS co, nextval('seq_rep_custody_return_req_no') AS rcr`);
     assert.ok(Number(seqTest.rows[0].f) >= 1);
     assert.ok(Number(seqTest.rows[0].rt) >= 1);
     assert.ok(Number(seqTest.rows[0].rit) >= 1);
     assert.ok(Number(seqTest.rows[0].co) >= 1);
+    assert.ok(Number(seqTest.rows[0].rcr) >= 1);
   });
 }
 

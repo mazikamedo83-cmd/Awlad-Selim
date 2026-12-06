@@ -70,6 +70,7 @@ import {
 import {
   createStockTransferRequest,
   submitStockTransferRequest,
+  approveStockTransferRequest,
   executeStockTransferRequest,
 } from '../db/stores/stockTransfersStore.js';
 import {
@@ -709,6 +710,20 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
     return out;
   }
 
+  if (opType === 'stock_transfer_submit') {
+    assertStaffPermission(user, 'canCreateStockTransfer');
+    const targetTransferId = payload.transferId || payload.id || op.entityId;
+    if (!targetTransferId) throw new AppError(400, 'معرف طلب التحويل مطلوب', 'NOT_FOUND');
+    return submitStockTransferRequest(targetTransferId, user, opId);
+  }
+
+  if (opType === 'stock_transfer_approve') {
+    assertStaffPermission(user, 'canApproveStockTransfer');
+    const targetTransferId = payload.transferId || payload.id || op.entityId;
+    if (!targetTransferId) throw new AppError(400, 'معرف طلب التحويل مطلوب', 'NOT_FOUND');
+    return approveStockTransferRequest(targetTransferId, { notes: payload.notes || '' }, user, opId);
+  }
+
   if (opType === 'stock_transfer_execute') {
     assertStaffPermission(user, 'canExecuteStockTransfer');
     const targetTransferId = payload.transferId || payload.id || op.entityId;
@@ -951,7 +966,14 @@ router.post(
           deviceId: op.deviceId || req.auth.deviceId,
           operationType: op.operationType,
           entityType: op.entityType || 'unknown',
-          entityId: op.entityId || result?.id || result?.order?.id || result?.invoice?.id,
+          entityId:
+            op.entityId ||
+            result?.id ||
+            result?.order?.id ||
+            result?.invoice?.id ||
+            result?.transfer?.id ||
+            result?.request?.id ||
+            result?.operation?.id,
           status: 'synced',
           responseJson: result || {},
         });
