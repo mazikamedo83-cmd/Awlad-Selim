@@ -132,8 +132,8 @@ function showLanDialog() {
     : [isEn ? 'Close' : 'إغلاق'];
   dialog.showMessageBox(mainWindow || undefined, {
     type: 'info',
-    title: isEn ? 'Local Network (LAN) - AL MOSTAKBAL' : 'اتصال الشبكة المحلية - شركة المستقبل لتجارة الجملة',
-    message: isEn ? 'AL MOSTAKBAL WHOLESALE TRADING LAN Server Info' : 'بيانات خادم شركة المستقبل على الشبكة المحلية (LAN)',
+    title: isEn ? 'Local Network (LAN) - AL MOSTAKBAL WHOLESALE TRADING' : 'اتصال الشبكة المحلية - شركة المستقبل لتجارة الجملة',
+    message: isEn ? 'AL MOSTAKBAL WHOLESALE TRADING LAN Server Info' : 'بيانات خادم شركة المستقبل لتجارة الجملة على الشبكة المحلية (LAN)',
     detail,
     buttons,
     defaultId: 0,
@@ -152,7 +152,7 @@ function buildApplicationMenu(lang = desktopLang) {
       label: isEn ? 'File' : 'ملف',
       submenu: [
         {
-          label: isEn ? 'Open Data Folder (%APPDATA%\\AWLAD SELIM\\data)' : 'فتح مجلد البيانات (%APPDATA%\\AWLAD SELIM\\data)',
+          label: isEn ? 'Open Application Data Folder' : 'فتح مجلد بيانات البرنامج',
           click: () => {
             if (desktopState.dataDir) shell.openPath(desktopState.dataDir);
           },
@@ -211,7 +211,7 @@ function buildApplicationMenu(lang = desktopLang) {
           click: () => {
             dialog.showMessageBox(mainWindow || undefined, {
               type: 'info',
-              title: 'شركة المستقبل لتجارة الجملة - Desktop',
+              title: isEn ? 'AL MOSTAKBAL WHOLESALE TRADING' : 'شركة المستقبل لتجارة الجملة',
               message: isEn
                 ? `AL MOSTAKBAL WHOLESALE TRADING (${app.getVersion()})`
                 : `شركة المستقبل لتجارة الجملة (${app.getVersion()})`,
@@ -1029,7 +1029,7 @@ if (gotSingleInstanceLock) {
   app.whenReady().then(() => {
     bootstrapApplication().catch((err) => {
       console.error('[Electron Fatal Bootstrap Error]:', err);
-      dialog.showErrorBox('خطأ غير متوقع عند تشغيل نظام شركة المستقبل', err?.stack || err?.message || String(err));
+      dialog.showErrorBox('خطأ غير متوقع عند تشغيل نظام شركة المستقبل لتجارة الجملة', err?.stack || err?.message || String(err));
       app.exit(1);
     });
   });

@@ -58,6 +58,7 @@ import { SendReceiveView } from '../sync/SendReceiveView';
 import { EditableItemGrid } from '../../common/EditableItemGrid';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
+import { FontSizeControls } from '../../common/FontSizeControls';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
 import {
   LinkedGroupCategoryFilter,
@@ -5756,6 +5757,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               );
             })}
           </div>
+          <FontSizeControls />
         </div>
       )}
 

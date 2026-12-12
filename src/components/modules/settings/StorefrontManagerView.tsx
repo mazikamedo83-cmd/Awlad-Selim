@@ -1726,7 +1726,7 @@ export const StorefrontManagerView: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <p className="text-xs font-black leading-none">{t('شركة المستقبل', 'AL MOSTAKBAL')}</p>
+                    <p className="text-[11px] font-black leading-tight">{t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}</p>
                     <p className="text-[10px] text-[#DCE6F5] mt-0.5">{t('معاينة المسودة المباشرة', 'Live Draft Preview')}</p>
                   </div>
                 </div>

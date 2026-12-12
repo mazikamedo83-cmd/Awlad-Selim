@@ -1,7 +1,7 @@
 export const AR_TO_EN_MAP: Record<string, string> = {
   // Brand & Core App
-  'أولاد سليم': 'AL MOSTAKBAL',
-  'شركة المستقبل': 'AL MOSTAKBAL',
+  'أولاد سليم': 'AL MOSTAKBAL WHOLESALE TRADING',
+  'شركة المستقبل': 'AL MOSTAKBAL WHOLESALE TRADING',
   'شركة المستقبل لتجارة الجملة': 'AL MOSTAKBAL WHOLESALE TRADING',
   'أولاد سليم للمحاسبة وإدارة الأعمال': 'AL MOSTAKBAL WHOLESALE TRADING - Accounting & ERP',
   'شركة المستقبل لتجارة الجملة - المحاسبة وإدارة الأعمال': 'AL MOSTAKBAL WHOLESALE TRADING - Accounting & ERP',
@@ -165,8 +165,9 @@ export const AR_TO_EN_MAP: Record<string, string> = {
   'متزن': 'Balanced',
   'مخزون رئيسي': 'Main Warehouse',
   'المخزن الرئيسي': 'Main Warehouse',
-  'الفرع الرئيسي - أولاد سليم': 'Main Branch - AL MOSTAKBAL',
-  'الفرع الرئيسي - شركة المستقبل': 'Main Branch - AL MOSTAKBAL',
+  'الفرع الرئيسي - أولاد سليم': 'Main Branch - AL MOSTAKBAL WHOLESALE TRADING',
+  'الفرع الرئيسي - شركة المستقبل': 'Main Branch - AL MOSTAKBAL WHOLESALE TRADING',
+  'الفرع الرئيسي - شركة المستقبل لتجارة الجملة': 'Main Branch - AL MOSTAKBAL WHOLESALE TRADING',
 
   // Network / Auth / Sync / Error Messages
   'متصل بالشبكة المركزية': 'Connected to Central Server',
@@ -226,11 +227,11 @@ export const AR_TO_EN_MAP: Record<string, string> = {
   'متصفح الويب': 'Web Browser',
   'كمبيوتر المحل (Windows Desktop)': 'Store PC (Windows Desktop)',
   'جهاز Windows': 'Windows Device',
-  'تطبيق Android (شركة المستقبل لتجارة الجملة)': 'Android App (AL MOSTAKBAL)',
-  'تطبيق Android (AWLAD SELIM)': 'Android App (AL MOSTAKBAL)',
+  'تطبيق Android (شركة المستقبل لتجارة الجملة)': 'Android App (AL MOSTAKBAL WHOLESALE TRADING)',
+  'تطبيق Android (AWLAD SELIM)': 'Android App (AL MOSTAKBAL WHOLESALE TRADING)',
   'هاتف Android': 'Android Phone',
-  'تطبيق iPhone (شركة المستقبل لتجارة الجملة)': 'iPhone App (AL MOSTAKBAL)',
-  'تطبيق iPhone (AWLAD SELIM)': 'iPhone App (AL MOSTAKBAL)',
+  'تطبيق iPhone (شركة المستقبل لتجارة الجملة)': 'iPhone App (AL MOSTAKBAL WHOLESALE TRADING)',
+  'تطبيق iPhone (AWLAD SELIM)': 'iPhone App (AL MOSTAKBAL WHOLESALE TRADING)',
   'هاتف iPhone / iPad': 'iPhone / iPad',
 
   // Shortcuts Catalog & Categories

@@ -346,7 +346,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
       ? `\n${t('الحساب المخصص:', 'Assigned Account:')} ${invite.tokenRecord.targetUserName}`
       : '';
     return [
-      t('دعوة ربط جهاز بنظام شركة المستقبل لتجارة الجملة (AL MOSTAKBAL):', 'AL MOSTAKBAL WHOLESALE TRADING Device Pairing Invite:'),
+      t('دعوة ربط جهاز بنظام شركة المستقبل لتجارة الجملة:', 'AL MOSTAKBAL WHOLESALE TRADING Device Pairing Invite:'),
       t(
         `اضغط على الرابط التالي لإعداد السيرفر تلقائياً على جهازك (${modeTitle}):`,
         `Tap the link below to automatically configure the server on your device (${modeTitle}):`
@@ -370,13 +370,13 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
           filename: 'al-mostakbal-invite.txt',
           content: text,
           mimeType: 'text/plain',
-          title: t('رابط ربط جهاز — شركة المستقبل لتجارة الجملة', 'Device Pairing Link — AL MOSTAKBAL'),
+          title: t('رابط ربط جهاز — شركة المستقبل لتجارة الجملة', 'Device Pairing Link — AL MOSTAKBAL WHOLESALE TRADING'),
         });
         return;
       }
       try {
         await (navigator as any).share({
-          title: t('دعوة ربط جهاز — شركة المستقبل لتجارة الجملة', 'Device Pairing Invite — AL MOSTAKBAL'),
+          title: t('دعوة ربط جهاز — شركة المستقبل لتجارة الجملة', 'Device Pairing Invite — AL MOSTAKBAL WHOLESALE TRADING'),
           text,
           url: invite.directInviteUrl,
         });

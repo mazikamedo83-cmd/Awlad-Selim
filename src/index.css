@@ -4,6 +4,21 @@
 
 @theme {
   --font-sans: 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --spacing: 4px;
+  --text-xs: calc(12px * var(--awlad-font-scale, 1));
+  --text-xs--line-height: 1.3333;
+  --text-sm: calc(14px * var(--awlad-font-scale, 1));
+  --text-sm--line-height: 1.4286;
+  --text-base: calc(16px * var(--awlad-font-scale, 1));
+  --text-base--line-height: 1.5;
+  --text-lg: calc(18px * var(--awlad-font-scale, 1));
+  --text-lg--line-height: 1.5556;
+  --text-xl: calc(20px * var(--awlad-font-scale, 1));
+  --text-xl--line-height: 1.4;
+  --text-2xl: calc(24px * var(--awlad-font-scale, 1));
+  --text-2xl--line-height: 1.3333;
+  --text-3xl: calc(30px * var(--awlad-font-scale, 1));
+  --text-3xl--line-height: 1.2;
 }
 
 @layer base {
@@ -28,6 +43,7 @@
 
   body {
     font-family: var(--awlad-font-sans);
+    font-size: calc(16px * var(--awlad-font-scale, 1));
     background-color: var(--awlad-surface-page);
     color: var(--awlad-text-body);
     -webkit-font-smoothing: antialiased;

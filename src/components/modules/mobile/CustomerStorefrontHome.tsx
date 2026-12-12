@@ -45,6 +45,7 @@ import {
   warmProductMediaCache,
 } from '../../../services/mediaCache';
 import { MarketingOfferDetailModal } from './MarketingOfferDetailModal';
+import { FontSizeControls } from '../../common/FontSizeControls';
 
 export interface CustomerCartItem {
   product: Product;
@@ -934,7 +935,9 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
       ) : (
         postSearchSections.map((sec) => {
           if (sec.key === 'shortcuts') {
-            if (activeShortcuts.length === 0) return null;
+            if (activeShortcuts.length === 0) {
+              return <FontSizeControls key="shortcuts-font-ctl" />;
+            }
             return (
               <section key="shortcuts" aria-label={t('اختصاراتك', 'Your Shortcuts')} className="space-y-1.5">
                 <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] px-0.5">
@@ -960,6 +963,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                     );
                   })}
                 </div>
+                <FontSizeControls />
               </section>
             );
           }

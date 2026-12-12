@@ -143,4 +143,40 @@ test('All 11 Windows UI module families preserve compact brand tokens and avoid 
   }
 });
 
+test('Home T− / T+ Font Size Controls persist safely with min/max bounds and scale typography across Windows & Android without distorting icons or spacing', () => {
+  const prefsSrc = readSrc('src/context/PreferencesContext.tsx');
+  assert.ok(prefsSrc.includes('awlad_selim_font_scale_v1'), 'Missing persistent font scale key');
+  assert.ok(prefsSrc.includes('export const MIN_FONT_SCALE = 0.85;'));
+  assert.ok(prefsSrc.includes('export const MAX_FONT_SCALE = 1.25;'));
+  assert.ok(prefsSrc.includes('export const FONT_SCALE_STEP = 0.05;'));
+  assert.ok(prefsSrc.includes('--awlad-font-scale'));
+  assert.ok(prefsSrc.includes('getPref(FONT_SCALE_PREF_KEY)') && prefsSrc.includes('setPref(FONT_SCALE_PREF_KEY'));
+
+  const ctlSrc = readSrc('src/components/common/FontSizeControls.tsx');
+  assert.ok(ctlSrc.includes('data-testid="font-scale-decrease"') && ctlSrc.includes('T−'));
+  assert.ok(ctlSrc.includes('data-testid="font-scale-increase"') && ctlSrc.includes('T+'));
+  assert.ok(ctlSrc.includes('bg-[#002888]') && ctlSrc.includes('hover:bg-[#0038A0]'));
+  assert.ok(ctlSrc.includes('disabled={!canDecreaseFontScale}') && ctlSrc.includes('disabled={!canIncreaseFontScale}'));
+
+  const dashSrc = readSrc('src/components/modules/dashboard/DashboardView.tsx');
+  const shortcutsEndIdx = dashSrc.indexOf('data-testid="dashboard-quick-shortcuts"');
+  const dashFontCtlIdx = dashSrc.indexOf('<FontSizeControls');
+  const dashSummaryIdx = dashSrc.indexOf('data-testid="dashboard-filter-row"');
+  assert.ok(shortcutsEndIdx !== -1 && dashFontCtlIdx > shortcutsEndIdx && dashFontCtlIdx < dashSummaryIdx, 'FontSizeControls must sit directly below quick shortcuts in DashboardView');
+
+  const staffMobileSrc = readSrc('src/components/modules/mobile/StaffMobileShell.tsx');
+  const repSrc = readSrc('src/components/modules/mobile/RepPortal.tsx');
+  const customerHomeSrc = readSrc('src/components/modules/mobile/CustomerStorefrontHome.tsx');
+  assert.ok(staffMobileSrc.includes('<FontSizeControls'), 'StaffMobileShell must render FontSizeControls below home shortcuts');
+  assert.ok(repSrc.includes('<FontSizeControls'), 'RepPortal must render FontSizeControls below home shortcuts');
+  assert.ok(customerHomeSrc.includes('<FontSizeControls'), 'CustomerStorefrontHome must render FontSizeControls below shortcuts');
+
+  const indexCss = readSrc('src/index.css');
+  const designCss = readSrc('src/styles/design-system.css');
+  assert.ok(indexCss.includes('--spacing: 4px;'), 'Spacing must remain locked in px so icons/images/spacing do not distort');
+  assert.ok(indexCss.includes('--text-xs: calc(12px * var(--awlad-font-scale, 1));'));
+  assert.ok(designCss.includes('font-size: calc(11px * var(--awlad-font-scale, 1));'));
+  assert.ok(designCss.includes('--awlad-font-scale: 1 !important;'), 'Print styles must keep font scale locked at 1');
+});
+
 console.log(`\n[Dashboard & Windows UI Tests] ${passed} checks passed.\n`);
