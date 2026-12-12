@@ -391,6 +391,71 @@ function resolveWindowsPackagedStartupPlan({
   };
 }
 
+function hasExplicitPgCredentials({ env = process.env, envFilePath = null } = {}) {
+  const { unquoteEnvValue, normalizePgPasswordValue } = require('./smartSetup/dpapiVault.cjs');
+  const merged = {
+    DATABASE_URL: env?.DATABASE_URL,
+    PG_CONNECTION_STRING: env?.PG_CONNECTION_STRING,
+    PGHOST: env?.PGHOST,
+    DB_HOST: env?.DB_HOST,
+    PGPASSWORD: env?.PGPASSWORD,
+    DB_PASSWORD: env?.DB_PASSWORD,
+    PG_ALLOW_PASSWORDLESS: env?.PG_ALLOW_PASSWORDLESS,
+  };
+
+  if (envFilePath && fs.existsSync(envFilePath)) {
+    try {
+      const raw = fs.readFileSync(envFilePath, 'utf8').replace(/^\uFEFF/, '');
+      for (const rawLine of raw.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) continue;
+        const normalizedLine = line.replace(/^export\s+/i, '');
+        const eq = normalizedLine.indexOf('=');
+        if (eq <= 0) continue;
+        const k = normalizedLine.slice(0, eq).trim();
+        const v = unquoteEnvValue(normalizedLine.slice(eq + 1));
+        if (
+          k in merged &&
+          v !== '' &&
+          (merged[k] === undefined || (typeof merged[k] === 'string' && merged[k].trim() === ''))
+        ) {
+          merged[k] = v;
+        }
+      }
+    } catch {
+      // Ignore unreadable env file
+    }
+  }
+
+  const allowPasswordless = String(merged.PG_ALLOW_PASSWORDLESS || '').trim().toLowerCase() === 'true';
+  const rawConn = String(merged.DATABASE_URL || merged.PG_CONNECTION_STRING || '').trim();
+  if (rawConn) {
+    try {
+      const parsed = new URL(rawConn);
+      let decodedPass = '';
+      try {
+        decodedPass = parsed.password ? decodeURIComponent(parsed.password) : '';
+      } catch {
+        decodedPass = parsed.password || '';
+      }
+      if (decodedPass.trim().length > 0 || allowPasswordless) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  const hasHost = Boolean(String(merged.PGHOST || merged.DB_HOST || '').trim());
+  if (!hasHost) return false;
+
+  const rawPass = merged.PGPASSWORD !== undefined && String(merged.PGPASSWORD).trim() !== ''
+    ? merged.PGPASSWORD
+    : merged.DB_PASSWORD;
+  const passCheck = normalizePgPasswordValue(rawPass, { allowPasswordless });
+  return passCheck.valid;
+}
+
 module.exports = {
   inspectDatabaseFile,
   prepareElectronDataDirectory,
@@ -398,4 +463,5 @@ module.exports = {
   determineFreshDatabaseState,
   getWindowsProgramDataPaths,
   resolveWindowsPackagedStartupPlan,
+  hasExplicitPgCredentials,
 };

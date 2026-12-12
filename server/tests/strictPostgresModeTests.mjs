@@ -1033,6 +1033,47 @@ await saveAndRestoreEnv(async () => {
       const migAdv = await migPool.query(`SELECT amount FROM order_advance_payments WHERE id = 'oap-1'`);
       assert.equal(Number(migAdv.rows[0].amount), 250);
     });
+
+    await test('15. Strict Mode with PGHOST from runtime.env but missing PGPASSWORD returns 503 PG_PASSWORD_MISSING cleanly (no SCRAM TypeError, no JSON fallback)', async () => {
+      const prevHost = process.env.PGHOST;
+      const prevPass = process.env.PGPASSWORD;
+      const prevDbPass = process.env.DB_PASSWORD;
+      const prevUrl = process.env.DATABASE_URL;
+      setInjectedPool(null);
+      resetPgModeCache();
+      delete process.env.DATABASE_URL;
+      delete process.env.PGPASSWORD;
+      delete process.env.DB_PASSWORD;
+      process.env.PGHOST = '127.0.0.1';
+      process.env.PGPORT = '5432';
+      process.env.PGUSER = 'awlad_selim_app';
+      process.env.PGDATABASE = 'awlad_selim';
+      try {
+        const healthMissing = await req(baseUrl, 'GET', '/api/health');
+        assert.equal(healthMissing.status, 503);
+        assert.equal(healthMissing.json.code, DATABASE_UNAVAILABLE_CODE);
+        assert.equal(healthMissing.json.reason, 'PG_PASSWORD_MISSING');
+        assert.equal(healthMissing.json.postgres?.code, 'PG_PASSWORD_MISSING');
+        assert.equal(healthMissing.text.includes('client password must be a string'), false);
+
+        const apiMissing = await req(baseUrl, 'GET', '/api/customers', { token: adminToken });
+        assert.equal(apiMissing.status, 503);
+        assert.equal(apiMissing.json.code, DATABASE_UNAVAILABLE_CODE);
+        assert.equal(apiMissing.text.includes('client password must be a string'), false);
+        assertNoJsonLedgerFiles('after PG_PASSWORD_MISSING 503 check');
+      } finally {
+        if (prevUrl === undefined) delete process.env.DATABASE_URL;
+        else process.env.DATABASE_URL = prevUrl;
+        if (prevHost === undefined) delete process.env.PGHOST;
+        else process.env.PGHOST = prevHost;
+        if (prevPass === undefined) delete process.env.PGPASSWORD;
+        else process.env.PGPASSWORD = prevPass;
+        if (prevDbPass === undefined) delete process.env.DB_PASSWORD;
+        else process.env.DB_PASSWORD = prevDbPass;
+        setInjectedPool(togglePool);
+        resetPgModeCache();
+      }
+    });
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

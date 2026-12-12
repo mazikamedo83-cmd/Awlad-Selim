@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { newDb } from 'pg-mem';
+import pgPkg from 'pg';
 
 const require = createRequire(import.meta.url);
 const { createSetupLogger, redactSecrets } = require('../../electron/smartSetup/logger.cjs');
@@ -14,14 +15,23 @@ const {
   resolveProgramDataPaths,
   resolveUnifiedPgConfig,
   normalizePgIdentifier,
+  normalizePgPasswordValue,
   saveProtectedDatabaseConfig,
   readProtectedDatabaseSecrets,
+  readNonSecretRuntimeEnv,
   applyProtectedRuntimeToEnv,
+  inspectRuntimeCredentialState,
 } = require('../../electron/smartSetup/dpapiVault.cjs');
 const {
   selectBestPostgreSqlInstance,
   verifyDownloadedPgInstaller,
   runDatabaseMigrations,
+  testPgCredentialsConnection,
+  extractJsonFromPowerShellOutput,
+  extractBaseDirFromPathName,
+  extractDataDirFromPathName,
+  extractPortFromPathName,
+  readPortFromPostgresqlConf,
 } = require('../../electron/smartSetup/postgresProvisioner.cjs');
 const {
   detectPrimaryLanIps,
@@ -32,8 +42,19 @@ const {
   finalizeInstallation,
 } = require('../../electron/smartSetup/networkService.cjs');
 const { runSmartSetupOrchestration } = require('../../electron/smartSetup/orchestrator.cjs');
-const { resolveWindowsPackagedStartupPlan } = require('../../electron/dataBootstrap.cjs');
-const { initializeSchema, getPostgresConfig, CORE_REQUIRED_TABLES, CORE_REQUIRED_COLUMNS } = await import('../db/postgres.js');
+const { resolveWindowsPackagedStartupPlan, hasExplicitPgCredentials } = require('../../electron/dataBootstrap.cjs');
+const {
+  initializeSchema,
+  getPostgresConfig,
+  getPool,
+  closePostgresPool,
+  checkPostgresHealth,
+  normalizePgPassword,
+  setInjectedPool,
+  CORE_REQUIRED_TABLES,
+  CORE_REQUIRED_COLUMNS,
+} = await import('../db/postgres.js');
+const { loadEnvCandidates } = await import('../index.js');
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'awlad_smart_setup_tests_'));
 console.log('=== Windows Smart Installer & Provisioning Verification ===');
@@ -970,7 +991,255 @@ try {
   assert.ok(setupUiHtml.includes('state.failedTable') && setupUiHtml.includes('state.failedColumn'), 'setupUi.html must render table & column diagnostics');
   console.log('  [PASS] 17. PG 18 readiness wait, structured table/column error attribution, and LTR UI isolation verified');
 
-  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (17/17)');
+  // 18. Regression checks for Windows PostgreSQL path/port/PowerShell discovery & startup recovery wiring
+  const noisyPsOutput = `\uFEFFWARNING: PowerShell profile warning\n{"services":[{"Name":"postgresql-x64-18","State":"Running"}],"installs":[]}`;
+  const parsedPsJson = extractJsonFromPowerShellOutput(noisyPsOutput);
+  assert.equal(parsedPsJson?.services?.[0]?.Name, 'postgresql-x64-18', 'extractJsonFromPowerShellOutput must strip BOM and preamble text');
+
+  assert.equal(
+    extractBaseDirFromPathName('"C:\\Program Files\\PostgreSQL\\18\\bin\\postgres.exe" -D "D:\\PGData 18"'),
+    'C:\\Program Files\\PostgreSQL\\18',
+    'extractBaseDirFromPathName must recognize postgres.exe as well as pg_ctl.exe'
+  );
+  assert.equal(
+    extractDataDirFromPathName('"D:\\PG\\16\\bin\\pg_ctl.exe" runservice -N pg16 -D D:\\PGDATA16 -p 5434'),
+    'D:\\PGDATA16',
+    'extractDataDirFromPathName must parse unquoted -D paths'
+  );
+  assert.equal(
+    extractPortFromPathName('"C:\\Program Files\\PostgreSQL\\16\\bin\\pg_ctl.exe" -D C:\\pgdata -p 5435'),
+    5435
+  );
+
+  const mockPgDataDir = path.join(sandbox, 'MockPgConfData');
+  fs.mkdirSync(mockPgDataDir, { recursive: true });
+  fs.writeFileSync(path.join(mockPgDataDir, 'postgresql.conf'), "listen_addresses = 'localhost'\nport = 5432\n", 'utf8');
+  fs.writeFileSync(path.join(mockPgDataDir, 'postgresql.auto.conf'), "# ALTER SYSTEM\nport = '5438'\n", 'utf8');
+  assert.equal(readPortFromPostgresqlConf(mockPgDataDir), 5438, 'postgresql.auto.conf port override must supersede postgresql.conf');
+
+  assert.ok(mainSrc.includes('readRuntimePortOnly'), 'electron/main.cjs must read only PORT before explicit PG check');
+  assert.ok(mainSrc.includes('hasExternalProcessPgEnv'), 'electron/main.cjs must capture external PG env before loading runtime.env');
+  assert.ok(mainSrc.includes('promptPostgresRecoveryDialog'), 'electron/main.cjs must offer interactive Smart Setup / Retry recovery on PG failures');
+  const serviceHostSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'serviceHost.cjs'), 'utf8');
+  assert.ok(serviceHostSrc.includes('ensureLocalPostgresRunning'), 'electron/serviceHost.cjs must attempt starting local PG Windows service before timing out');
+  console.log('  [PASS] 18. PostgreSQL discovery helpers, auto.conf override, BOM/noise PS JSON parsing, and startup recovery wiring verified');
+
+  // Helper to isolate process.env around SCRAM/PG config tests
+  const withIsolatedPgEnv = async (fn) => {
+    const keys = [
+      'DATABASE_URL',
+      'PG_CONNECTION_STRING',
+      'PGHOST',
+      'PGPORT',
+      'PGUSER',
+      'PGDATABASE',
+      'PGPASSWORD',
+      'DB_HOST',
+      'DB_PORT',
+      'DB_USER',
+      'DB_NAME',
+      'DB_PASSWORD',
+      'PG_ALLOW_PASSWORDLESS',
+      'AWLAD_ENV_FILE',
+      'AWLAD_PROGRAM_DATA_ROOT',
+      'AWLAD_PG_CREDENTIAL_DIAGNOSTIC',
+      'JWT_SECRET',
+    ];
+    const snap = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    try {
+      for (const k of keys) delete process.env[k];
+      await closePostgresPool();
+      setInjectedPool(null);
+      return await fn();
+    } finally {
+      await closePostgresPool();
+      setInjectedPool(null);
+      for (const k of keys) {
+        if (snap[k] === undefined) delete process.env[k];
+        else process.env[k] = snap[k];
+      }
+    }
+  };
+
+  // 19. Missing PGPASSWORD alongside PGHOST never crashes pg SCRAM and reports PG_PASSWORD_MISSING cleanly
+  await withIsolatedPgEnv(async () => {
+    process.env.PGHOST = '127.0.0.1';
+    process.env.PGPORT = '5432';
+    process.env.PGUSER = 'awlad_selim_app';
+    process.env.PGDATABASE = 'awlad_selim';
+    const missingCfg = getPostgresConfig();
+    assert.equal(missingCfg.host, '127.0.0.1');
+    assert.equal(missingCfg.user, 'awlad_selim_app');
+    assert.equal(missingCfg.passwordValid, false);
+    assert.equal(missingCfg.passwordErrorCode, 'PG_PASSWORD_MISSING');
+    assert.equal(missingCfg.password, undefined, 'getPostgresConfig must NEVER inject empty password string');
+    assert.equal(getPool(), null, 'getPool must refuse creating pg.Pool when SCRAM password is missing');
+
+    const health = await checkPostgresHealth();
+    assert.equal(health.configured, true);
+    assert.equal(health.status, 'connection_failed');
+    assert.equal(health.code, 'PG_PASSWORD_MISSING');
+    assert.equal(String(health.message || '').includes('must be a string'), false, 'Never surface raw pg SCRAM TypeError');
+  });
+  console.log('  [PASS] 19. Missing PGPASSWORD with PGHOST reports PG_PASSWORD_MISSING cleanly without crashing pg SCRAM');
+
+  // 20. Password validation rejects invalid types/empty/whitespace and unwraps CRLF/quotes + preserves symbols
+  for (const invalidVal of [undefined, null, 12345, true, {}, []]) {
+    const res = normalizePgPassword(invalidVal);
+    assert.equal(res.valid, false);
+    assert.equal(typeof res.code, 'string');
+  }
+  assert.equal(normalizePgPassword('').code, 'PG_PASSWORD_MISSING');
+  assert.equal(normalizePgPassword('   \t  ').code, 'PG_PASSWORD_EMPTY');
+  assert.equal(normalizePgPasswordValue('"P@ss#2026!$%"\r\n', { fromEnvFile: true }).value, 'P@ss#2026!$%');
+  assert.equal(normalizePgPasswordValue("'Quoted_Pass!99'").value, 'Quoted_Pass!99');
+  assert.equal(normalizePgPasswordValue('PlainPass&Key#1\r\n').value, 'PlainPass&Key#1');
+  console.log('  [PASS] 20. Strict string PGPASSWORD validation handles CRLF, quotes, special chars, and rejects non-strings');
+
+  // 21. DATABASE_URL password verification and PGPASSWORD fallback
+  await withIsolatedPgEnv(async () => {
+    process.env.DATABASE_URL = 'postgresql://awlad_selim_app@127.0.0.1:5432/awlad_selim';
+    const noPassUrlCfg = getPostgresConfig();
+    assert.equal(noPassUrlCfg.passwordValid, false);
+    assert.equal(noPassUrlCfg.passwordErrorCode, 'DATABASE_URL_MISSING_PASSWORD');
+    assert.equal(getPool(), null);
+
+    process.env.PGPASSWORD = 'FallbackUrlPassword#2026';
+    const urlWithFallbackPass = getPostgresConfig();
+    assert.equal(urlWithFallbackPass.passwordValid, true);
+    assert.ok(urlWithFallbackPass.connectionString.includes('FallbackUrlPassword'));
+
+    delete process.env.PGPASSWORD;
+    process.env.DATABASE_URL = 'postgresql://awlad_selim_app:DirectUrlPass!2026@127.0.0.1:5432/awlad_selim';
+    const directUrlCfg = getPostgresConfig();
+    assert.equal(directUrlCfg.passwordValid, true);
+    const pool = getPool();
+    assert.ok(pool);
+  });
+  console.log('  [PASS] 21. DATABASE_URL rejects missing passwords cleanly and respects PGPASSWORD fallback');
+
+  // 22. Pool signature recycling when credentials load or rotate after earlier failure
+  await withIsolatedPgEnv(async () => {
+    process.env.PGHOST = '127.0.0.1';
+    process.env.PGUSER = 'awlad_selim_app';
+    process.env.PGDATABASE = 'awlad_selim';
+    assert.equal(getPool(), null, 'Initial pool is null while password is missing');
+
+    process.env.PGPASSWORD = 'FirstPoolPassword#1';
+    const pool1 = getPool();
+    assert.ok(pool1, 'Pool created once valid string password arrives');
+    assert.equal(typeof pool1.options.password, 'string');
+    assert.equal(pool1.options.password, 'FirstPoolPassword#1');
+
+    const pgClientCheck = new pgPkg.Client(getPostgresConfig());
+    assert.equal(typeof pgClientCheck.password, 'string');
+    assert.equal(pgClientCheck.password, 'FirstPoolPassword#1');
+
+    process.env.PGPASSWORD = 'SecondPoolPassword#2';
+    const pool2 = getPool();
+    assert.ok(pool2);
+    assert.notEqual(pool2, pool1, 'Pool instance must recycle when password changes');
+    assert.equal(pool2.options.password, 'SecondPoolPassword#2');
+  });
+  console.log('  [PASS] 22. PostgreSQL Pool automatically creates and recycles cleanly on credential updates');
+
+  // 23. Windows path with spaces + BOM/CRLF/quotes + empty placeholder override + secret guard in runtime.env
+  await withIsolatedPgEnv(async () => {
+    const spaceRoot = path.join(sandbox, 'Program Data With Spaces');
+    const spacePaths = resolveProgramDataPaths({ programDataRoot: spaceRoot });
+    saveProtectedDatabaseConfig({
+      paths: spacePaths,
+      pgHost: '127.0.0.1',
+      pgPort: 5432,
+      pgDatabase: 'awlad_selim',
+      pgUser: 'awlad_selim_app',
+      pgPassword: 'VaultPassword#Spaces!2026',
+      jwtSecret: 'VaultJwtSecret#Spaces!2026_123456',
+      ...testDpapiAdapter,
+    });
+
+    // Inject UTF-8 BOM + CRLF + fake secret line into runtime.env and blank PGPASSWORD="" into an app .env
+    const originalRuntime = fs.readFileSync(spacePaths.runtimeEnvPath, 'utf8');
+    fs.writeFileSync(
+      spacePaths.runtimeEnvPath,
+      `\uFEFF${originalRuntime.replace(/\n/g, '\r\n')}PGPASSWORD=HackerInjectedSecret\r\nJWT_SECRET=HackerJwt\r\n`,
+      'utf8'
+    );
+    const localDotEnv = path.join(sandbox, 'empty-pass-app.env');
+    fs.writeFileSync(localDotEnv, '\uFEFFPGHOST="127.0.0.1"\r\nPGPASSWORD=""\r\nDB_PASSWORD="   "\r\n', 'utf8');
+
+    const runtimeOnlyEnv = {};
+    readNonSecretRuntimeEnv({ paths: spacePaths, env: runtimeOnlyEnv });
+    assert.equal(runtimeOnlyEnv.PGHOST, '127.0.0.1');
+    assert.equal(runtimeOnlyEnv.PGPASSWORD, undefined, 'runtime.env MUST still never inject PGPASSWORD directly');
+    assert.equal(runtimeOnlyEnv.JWT_SECRET, undefined, 'runtime.env MUST still never inject JWT_SECRET directly');
+
+    const testProcessEnv = { PGPASSWORD: '' };
+    loadEnvCandidates([localDotEnv], {
+      env: testProcessEnv,
+      programDataPaths: spacePaths,
+      dpapiUnprotect: testDpapiAdapter.dpapiUnprotect,
+    });
+    assert.equal(testProcessEnv.PGHOST, '127.0.0.1');
+    assert.equal(testProcessEnv.PGPASSWORD, 'VaultPassword#Spaces!2026', 'Empty PGPASSWORD placeholder must not shadow DPAPI vault');
+    assert.equal(testProcessEnv.JWT_SECRET, 'VaultJwtSecret#Spaces!2026_123456');
+  });
+  console.log('  [PASS] 23. Windows space-paths, BOM/CRLF/quote env parsing, secret blocking, and DPAPI non-shadowing verified');
+
+  // 24. hasExplicitPgCredentials prevents passwordless PGHOST in .env from bypassing service/DPAPI guard
+  const envFileHostOnly = path.join(sandbox, 'host-only.env');
+  fs.writeFileSync(envFileHostOnly, 'PGHOST=127.0.0.1\r\nPGPORT=5432\r\nPGUSER=awlad_selim_app\r\n', 'utf8');
+  assert.equal(hasExplicitPgCredentials({ env: {}, envFilePath: envFileHostOnly }), false);
+
+  const envFileEmptyPass = path.join(sandbox, 'empty-pass.env');
+  fs.writeFileSync(envFileEmptyPass, 'PGHOST=127.0.0.1\r\nPGPASSWORD=""\r\n', 'utf8');
+  assert.equal(hasExplicitPgCredentials({ env: {}, envFilePath: envFileEmptyPass }), false);
+
+  const envFileComplete = path.join(sandbox, 'complete.env');
+  fs.writeFileSync(envFileComplete, 'PGHOST=127.0.0.1\r\nPGPASSWORD="ValidPassword#2026"\r\n', 'utf8');
+  assert.equal(hasExplicitPgCredentials({ env: {}, envFilePath: envFileComplete }), true);
+  assert.equal(hasExplicitPgCredentials({ env: { DATABASE_URL: 'postgresql://u@127.0.0.1:5432/awlad_selim' } }), false);
+  assert.equal(hasExplicitPgCredentials({ env: { DATABASE_URL: 'postgresql://u:secret@127.0.0.1:5432/awlad_selim' } }), true);
+  console.log('  [PASS] 24. hasExplicitPgCredentials strictly requires password alongside PGHOST/DATABASE_URL');
+
+  // 25. Translation of SCRAM client-password error & runDatabaseMigrations / testPgCredentialsConnection safety guards
+  await withIsolatedPgEnv(async () => {
+    setInjectedPool({
+      async connect() {
+        throw new Error('SASL: SCRAM-SERVER-FIRST-MESSAGE: client password must be a string');
+      },
+    });
+    const scramTranslated = await checkPostgresHealth();
+    assert.equal(scramTranslated.status, 'connection_failed');
+    assert.equal(scramTranslated.code, 'PG_PASSWORD_MISSING');
+    assert.equal(scramTranslated.message.includes('client password must be a string'), false);
+
+    const connGuard = await testPgCredentialsConnection({
+      host: '127.0.0.1',
+      port: 5432,
+      user: 'awlad_selim_app',
+      password: '',
+      database: 'awlad_selim',
+    });
+    assert.equal(connGuard.ok, false);
+    assert.equal(connGuard.code, 'PG_PASSWORD_MISSING');
+
+    const emptyVaultRoot = path.join(sandbox, 'EmptyVault_MigFail');
+    const emptyVaultPaths = resolveProgramDataPaths({ programDataRoot: emptyVaultRoot });
+    fs.mkdirSync(emptyVaultPaths.configDir, { recursive: true });
+    fs.writeFileSync(emptyVaultPaths.runtimeEnvPath, 'PGHOST=127.0.0.1\nPGPORT=5432\nPGUSER=awlad_selim_app\nPGDATABASE=awlad_selim\n', 'utf8');
+    await assert.rejects(
+      () => runDatabaseMigrations({ paths: emptyVaultPaths, appRoot: process.cwd() }),
+      (err) => err?.code === 'PG_PASSWORD_MISSING' && err?.migrationStep === 'pg_credentials_load'
+    );
+
+    const stateCheck = inspectRuntimeCredentialState({ paths: emptyVaultPaths, env: { PGHOST: '127.0.0.1' } });
+    assert.equal(stateCheck.passwordValid, false);
+    assert.equal(stateCheck.diagnosticCode, 'PG_PASSWORD_MISSING');
+  });
+  console.log('  [PASS] 25. SCRAM error translation, credential guard in testPgCredentialsConnection & runDatabaseMigrations verified');
+
+  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (25/25)');
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }

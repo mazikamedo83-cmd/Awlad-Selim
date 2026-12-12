@@ -18,46 +18,114 @@ const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 
-function loadEnvCandidates(extraEnvFiles = []) {
-  let programDataPaths = null;
+export function loadEnvCandidates(extraEnvFiles = [], options = {}) {
+  const env = options.env || process.env;
+  let programDataPaths = options.programDataPaths || null;
   let dpapiVaultModule = null;
   try {
     dpapiVaultModule = require('../electron/smartSetup/dpapiVault.cjs');
-    programDataPaths = dpapiVaultModule.resolveProgramDataPaths();
+    if (!programDataPaths) {
+      programDataPaths = dpapiVaultModule.resolveProgramDataPaths();
+    }
   } catch {
     programDataPaths = null;
   }
 
+  const normalizeEnvValue = (raw) => {
+    if (dpapiVaultModule?.unquoteEnvValue) {
+      return dpapiVaultModule.unquoteEnvValue(raw);
+    }
+    return String(raw ?? '').replace(/[\r\n]+$/g, '').trim();
+  };
+
+  const blockedSecretRe =
+    /^(PGPASSWORD|DB_PASSWORD|JWT_SECRET|BOOTSTRAP_ADMIN_SECRET|AWLAD_INTERNAL_BOOTSTRAP_TOKEN)$/i;
+  const resolvedRuntimeEnv = programDataPaths?.runtimeEnvPath
+    ? path.resolve(programDataPaths.runtimeEnvPath)
+    : '';
+
+  const seenPaths = new Set();
   const candidates = [
     ...extraEnvFiles,
-    process.env.AWLAD_ENV_FILE || '',
+    env.AWLAD_ENV_FILE || '',
     path.join(rootDir, '.env'),
     programDataPaths?.runtimeEnvPath || '',
-  ].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .filter((p) => {
+      const resolved = path.resolve(p);
+      if (seenPaths.has(resolved)) return false;
+      seenPaths.add(resolved);
+      return true;
+    });
 
   for (const envPath of candidates) {
     try {
-      if (fs.existsSync(envPath)) {
-        dotenv.config({ path: envPath, override: false });
+      if (!fs.existsSync(envPath)) continue;
+      const isRuntimeEnv = resolvedRuntimeEnv && path.resolve(envPath) === resolvedRuntimeEnv;
+      const rawContent = fs.readFileSync(envPath, 'utf8').replace(/^\uFEFF/, '');
+      const parsed = dotenv.parse(rawContent);
+      for (const [key, rawVal] of Object.entries(parsed)) {
+        if (!key) continue;
+        if (isRuntimeEnv && blockedSecretRe.test(key)) {
+          continue;
+        }
+        const cleaned = normalizeEnvValue(rawVal);
+        if (!cleaned) continue;
+        const current = env[key];
+        if (current === undefined || (typeof current === 'string' && current.trim() === '')) {
+          env[key] = cleaned;
+        }
       }
     } catch {
       // Ignore unreadable optional .env candidate
     }
   }
 
-  // Only unlock sealed DPAPI credentials when vault file actually exists on disk
-  // and caller has not supplied DATABASE_URL / PGPASSWORD explicitly.
-  if (
-    dpapiVaultModule &&
-    programDataPaths?.credentialsVaultPath &&
-    fs.existsSync(programDataPaths.credentialsVaultPath)
-  ) {
-    try {
-      dpapiVaultModule.applyProtectedRuntimeToEnv({ paths: programDataPaths, env: process.env });
-    } catch (err) {
-      console.warn('[DPAPI Runtime Load Warning]:', err?.message || err);
+  // Drop blank whitespace PGPASSWORD/DB_PASSWORD placeholders inherited from OS/shell
+  // so DPAPI vault or fallback keys can populate valid string credentials.
+  if (typeof env.PGPASSWORD === 'string' && env.PGPASSWORD.trim() === '') {
+    delete env.PGPASSWORD;
+  }
+  if (typeof env.DB_PASSWORD === 'string' && env.DB_PASSWORD.trim() === '') {
+    delete env.DB_PASSWORD;
+  }
+
+  let vaultUnlockError = null;
+  if (dpapiVaultModule && programDataPaths?.credentialsVaultPath) {
+    if (dpapiVaultModule.isVaultReadable(programDataPaths.credentialsVaultPath)) {
+      try {
+        dpapiVaultModule.applyProtectedRuntimeToEnv({
+          paths: programDataPaths,
+          env,
+          dpapiUnprotect: options.dpapiUnprotect,
+        });
+      } catch (err) {
+        vaultUnlockError = err;
+        console.warn('[DPAPI Runtime Load Warning]:', err?.message || err);
+      }
     }
   }
+
+  if (dpapiVaultModule?.inspectRuntimeCredentialState && programDataPaths) {
+    const diag = dpapiVaultModule.inspectRuntimeCredentialState({ paths: programDataPaths, env });
+    if (vaultUnlockError && !diag.passwordValid && !diag.hasDatabaseUrl && diag.hasPgHost) {
+      env.AWLAD_PG_CREDENTIAL_DIAGNOSTIC = JSON.stringify({
+        code: vaultUnlockError?.code || 'DPAPI_VAULT_UNREADABLE',
+        message: vaultUnlockError?.message || diag.diagnosticMessage,
+      });
+    } else if (!diag.passwordValid && !diag.hasDatabaseUrl && diag.hasPgHost) {
+      env.AWLAD_PG_CREDENTIAL_DIAGNOSTIC = JSON.stringify({
+        code: diag.diagnosticCode,
+        message: diag.diagnosticMessage,
+      });
+      console.warn(`[PostgreSQL Credential Diagnostic] (${diag.diagnosticCode}): ${diag.diagnosticMessage}`);
+    } else {
+      delete env.AWLAD_PG_CREDENTIAL_DIAGNOSTIC;
+    }
+  }
+
+  return env;
 }
 
 export function getLanAddresses(activePort) {

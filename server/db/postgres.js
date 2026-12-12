@@ -2,14 +2,24 @@ import pg from 'pg';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { normalizePhoneDigits } from '../utils/errors.js';
 import { autoBackupBeforeMigration } from './pgBackup.js';
 
 const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+
+let dpapiVaultHelpers = null;
+try {
+  dpapiVaultHelpers = require('../../electron/smartSetup/dpapiVault.cjs');
+} catch {
+  dpapiVaultHelpers = null;
+}
 
 let pool = null;
+let poolConfigSignature = '';
 let injectedPool = null;
 let poolErrorNotifier = null;
 
@@ -41,6 +51,110 @@ export function sanitizePgErrorMessage(rawMessage) {
   return msg
     .replace(/postgres(?:ql)?:\/\/[^\s"'`]+/gi, 'postgresql://***:***@***')
     .replace(/(password\s*[=:]\s*)([^\s,;]+)/gi, '$1***');
+}
+
+export function normalizePgPassword(rawValue, options = {}) {
+  if (dpapiVaultHelpers && typeof dpapiVaultHelpers.normalizePgPasswordValue === 'function') {
+    return dpapiVaultHelpers.normalizePgPasswordValue(rawValue, options);
+  }
+  const allowPasswordless = Boolean(options?.allowPasswordless);
+  if (rawValue === undefined || rawValue === null) {
+    if (allowPasswordless) {
+      return { valid: true, code: 'PG_PASSWORDLESS_ALLOWED', value: '', passwordless: true };
+    }
+    return {
+      valid: false,
+      code: 'PG_PASSWORD_MISSING',
+      message: 'كلمة مرور PostgreSQL غير موجودة في إعدادات التشغيل (PGPASSWORD / DB_PASSWORD).',
+      value: undefined,
+    };
+  }
+  if (typeof rawValue !== 'string') {
+    return {
+      valid: false,
+      code: 'PG_PASSWORD_INVALID_TYPE',
+      message: 'صيغة كلمة مرور PostgreSQL غير صالحة (يجب أن تكون نصًا صحيحًا String لتجاوز مصادقة SCRAM).',
+      value: undefined,
+    };
+  }
+  let candidate = rawValue.replace(/[\r\n]+$/g, '');
+  if (
+    candidate.length >= 2 &&
+    ((candidate.startsWith('"') && candidate.endsWith('"')) ||
+      (candidate.startsWith("'") && candidate.endsWith("'")))
+  ) {
+    candidate = candidate.slice(1, -1);
+  }
+  if (candidate.length === 0 || candidate.trim().length === 0) {
+    if (allowPasswordless) {
+      return { valid: true, code: 'PG_PASSWORDLESS_ALLOWED', value: '', passwordless: true };
+    }
+    return {
+      valid: false,
+      code: candidate.length === 0 ? 'PG_PASSWORD_MISSING' : 'PG_PASSWORD_EMPTY',
+      message: 'كلمة مرور PostgreSQL فارغة. لا يمكن إتمام مصادقة SCRAM-SHA-256 بدون كلمة مرور صالحة.',
+      value: undefined,
+    };
+  }
+  return { valid: true, code: 'OK', value: candidate, passwordless: false };
+}
+
+function unquoteSimpleEnv(raw) {
+  if (typeof raw !== 'string') return '';
+  let val = raw.replace(/[\r\n]+$/g, '').trim();
+  if (
+    val.length >= 2 &&
+    ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'")))
+  ) {
+    val = val.slice(1, -1);
+  }
+  return val.trim();
+}
+
+function resolveEnvPgPassword(allowPasswordless = false) {
+  const hasPgPass = process.env.PGPASSWORD !== undefined;
+  const hasDbPass = process.env.DB_PASSWORD !== undefined;
+
+  if (hasPgPass && typeof process.env.PGPASSWORD !== 'string') {
+    return normalizePgPassword(process.env.PGPASSWORD, { allowPasswordless });
+  }
+  const pgPassCheck = hasPgPass ? normalizePgPassword(process.env.PGPASSWORD, { allowPasswordless: false }) : null;
+  if (pgPassCheck && pgPassCheck.valid) {
+    return pgPassCheck;
+  }
+
+  if (hasDbPass) {
+    if (typeof process.env.DB_PASSWORD !== 'string') {
+      return normalizePgPassword(process.env.DB_PASSWORD, { allowPasswordless });
+    }
+    const dbPassCheck = normalizePgPassword(process.env.DB_PASSWORD, { allowPasswordless: false });
+    if (dbPassCheck.valid) {
+      return dbPassCheck;
+    }
+    // Preserve PG_PASSWORD_EMPTY when whitespace-only was supplied without valid fallback
+    if (pgPassCheck && pgPassCheck.code === 'PG_PASSWORD_EMPTY') {
+      return pgPassCheck;
+    }
+    return normalizePgPassword(process.env.DB_PASSWORD, { allowPasswordless });
+  }
+
+  return normalizePgPassword(process.env.PGPASSWORD, { allowPasswordless });
+}
+
+function buildPoolConfigSignature(config) {
+  if (!config || config.injected) return '';
+  const secretMaterial = config.connectionString || config.password || '';
+  const secretHash = crypto.createHash('sha256').update(String(secretMaterial)).digest('hex').slice(0, 16);
+  return JSON.stringify({
+    mode: config.connectionString ? 'url' : 'discrete',
+    host: config.host || '',
+    port: config.port || '',
+    user: config.user || '',
+    database: config.database || '',
+    ssl: Boolean(config.ssl),
+    passwordValid: Boolean(config.passwordValid),
+    secretHash,
+  });
 }
 
 const PG_CONNECTION_ERROR_CODES = new Set([
@@ -132,38 +246,111 @@ export function resolveDefaultPgBackupsDir() {
 
 export function getPostgresConfig() {
   if (injectedPool) {
-    return { injected: true };
+    return { injected: true, passwordValid: true };
   }
 
-  const connectionString = (process.env.DATABASE_URL || process.env.PG_CONNECTION_STRING || '').trim();
-  if (connectionString) {
-    return {
-      connectionString,
-      ssl: process.env.PG_SSL === 'true' ? { rejectUnauthorized: false } : false,
-      max: 20,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000,
-    };
+  const allowPasswordless = String(process.env.PG_ALLOW_PASSWORDLESS || '').trim().toLowerCase() === 'true';
+  const ssl = process.env.PG_SSL === 'true' ? { rejectUnauthorized: false } : false;
+  const rawConnStr = process.env.DATABASE_URL ?? process.env.PG_CONNECTION_STRING;
+
+  if (rawConnStr !== undefined && rawConnStr !== null && String(rawConnStr).trim() !== '') {
+    if (typeof rawConnStr !== 'string') {
+      return {
+        ssl,
+        passwordValid: false,
+        passwordErrorCode: 'DATABASE_URL_INVALID',
+        passwordErrorMessage: 'صيغة متغير DATABASE_URL غير صالحة (يجب أن يكون نصًا).',
+      };
+    }
+    const connectionString = unquoteSimpleEnv(rawConnStr);
+    try {
+      const parsedUrl = new URL(connectionString);
+      let urlPassword = '';
+      try {
+        urlPassword = parsedUrl.password ? decodeURIComponent(parsedUrl.password) : '';
+      } catch {
+        urlPassword = parsedUrl.password || '';
+      }
+      const envPass = resolveEnvPgPassword(allowPasswordless);
+      const urlPassCheck = normalizePgPassword(urlPassword || undefined, { allowPasswordless: false });
+
+      if (!urlPassCheck.valid && !(envPass.valid && !envPass.passwordless) && !allowPasswordless) {
+        return {
+          host: parsedUrl.hostname || '127.0.0.1',
+          port: parsedUrl.port ? Number(parsedUrl.port) : 5432,
+          user: parsedUrl.username ? decodeURIComponent(parsedUrl.username) : 'postgres',
+          database: parsedUrl.pathname ? parsedUrl.pathname.replace(/^\/+/, '') : 'awlad_selim',
+          ssl,
+          max: 20,
+          idleTimeoutMillis: 30000,
+          connectionTimeoutMillis: 5000,
+          passwordValid: false,
+          passwordErrorCode: 'DATABASE_URL_MISSING_PASSWORD',
+          passwordErrorMessage:
+            'رابط اتصال DATABASE_URL لا يحتوي على كلمة مرور صالحة لإتمام مصادقة SCRAM-SHA-256.',
+        };
+      }
+
+      if (!urlPassCheck.valid && envPass.valid && !envPass.passwordless) {
+        parsedUrl.password = encodeURIComponent(envPass.value);
+      }
+
+      return {
+        connectionString: parsedUrl.toString(),
+        host: parsedUrl.hostname || undefined,
+        port: parsedUrl.port ? Number(parsedUrl.port) : 5432,
+        user: parsedUrl.username ? decodeURIComponent(parsedUrl.username) : undefined,
+        database: parsedUrl.pathname ? parsedUrl.pathname.replace(/^\/+/, '') : undefined,
+        ssl,
+        max: 20,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 5000,
+        passwordValid: true,
+        passwordless: allowPasswordless && !urlPassCheck.valid && !(envPass.valid && !envPass.passwordless),
+      };
+    } catch {
+      return {
+        ssl,
+        passwordValid: false,
+        passwordErrorCode: 'DATABASE_URL_INVALID',
+        passwordErrorMessage: 'صيغة رابط الاتصال DATABASE_URL غير صالحة ولا يمكن تحليلها.',
+      };
+    }
   }
 
   const normalizeIdent = (rawVal, fallback) => {
-    const cleaned = String(rawVal || '').trim().toLowerCase();
+    const cleaned = unquoteSimpleEnv(String(rawVal ?? '')).toLowerCase();
     return /^[a-z_][a-z0-9_]*$/.test(cleaned) ? cleaned : fallback;
   };
 
-  const host = (process.env.PGHOST || process.env.DB_HOST || '').trim();
+  const host = unquoteSimpleEnv(String(process.env.PGHOST ?? process.env.DB_HOST ?? ''));
   if (host) {
-    const rawPort = Number(process.env.PGPORT || process.env.DB_PORT || 5432);
-    return {
+    const rawPort = Number(unquoteSimpleEnv(String(process.env.PGPORT ?? process.env.DB_PORT ?? '5432')));
+    const port = Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 5432;
+    const user = normalizeIdent(process.env.PGUSER ?? process.env.DB_USER, 'postgres');
+    const database = normalizeIdent(process.env.PGDATABASE ?? process.env.DB_NAME, 'awlad_selim');
+    const passCheck = resolveEnvPgPassword(allowPasswordless);
+
+    const cfg = {
       host,
-      port: Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 5432,
-      user: normalizeIdent(process.env.PGUSER || process.env.DB_USER, 'postgres'),
-      password: process.env.PGPASSWORD || process.env.DB_PASSWORD || '',
-      database: normalizeIdent(process.env.PGDATABASE || process.env.DB_NAME, 'awlad_selim'),
+      port,
+      user,
+      database,
+      ssl,
       max: 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000,
+      passwordValid: passCheck.valid,
+      passwordless: Boolean(passCheck.passwordless),
     };
+
+    if (passCheck.valid && !passCheck.passwordless) {
+      cfg.password = passCheck.value;
+    } else if (!passCheck.valid) {
+      cfg.passwordErrorCode = passCheck.code;
+      cfg.passwordErrorMessage = passCheck.message;
+    }
+    return cfg;
   }
 
   return null;
@@ -171,22 +358,100 @@ export function getPostgresConfig() {
 
 export function getPool() {
   if (injectedPool) return injectedPool;
-  if (pool) return pool;
   const config = getPostgresConfig();
-  if (!config) return null;
+  if (!config || config.passwordValid === false) {
+    if (pool) {
+      const oldPool = pool;
+      pool = null;
+      poolConfigSignature = '';
+      oldPool.end().catch(() => {});
+    }
+    return null;
+  }
+
+  const nextSignature = buildPoolConfigSignature(config);
+  if (pool && poolConfigSignature === nextSignature) {
+    return pool;
+  }
+
+  if (pool) {
+    const oldPool = pool;
+    pool = null;
+    poolConfigSignature = '';
+    oldPool.end().catch(() => {});
+  }
+
+  const poolOpts = {
+    max: config.max || 20,
+    idleTimeoutMillis: config.idleTimeoutMillis || 30000,
+    connectionTimeoutMillis: config.connectionTimeoutMillis || 5000,
+    ssl: config.ssl ?? false,
+  };
+  if (config.connectionString) {
+    poolOpts.connectionString = config.connectionString;
+  } else {
+    poolOpts.host = config.host;
+    poolOpts.port = config.port;
+    poolOpts.user = config.user;
+    poolOpts.database = config.database;
+    if (typeof config.password === 'string' && config.password.length > 0) {
+      poolOpts.password = config.password;
+    }
+  }
 
   try {
-    pool = new Pool(config);
+    pool = new Pool(poolOpts);
+    poolConfigSignature = nextSignature;
     pool.on('error', (err) => {
       notifyPgConnectionFailure(err?.code || 'pool_error');
       console.error('[PostgreSQL Pool Error]:', sanitizePgErrorMessage(err?.message));
     });
     return pool;
   } catch (error) {
+    poolConfigSignature = '';
     notifyPgConnectionFailure(error?.code || 'pool_init_error');
     console.error('[PostgreSQL Init Error]:', sanitizePgErrorMessage(error?.message));
     return null;
   }
+}
+
+function resolveCredentialFailureDiagnostics(config) {
+  let diagCode = config?.passwordErrorCode || 'PG_PASSWORD_MISSING';
+  let diagMessage =
+    config?.passwordErrorMessage ||
+    'تعذر مصادقة الاتصال بـ PostgreSQL: كلمة مرور الاتصال مفقودة أو ليست نصًا صالحًا.';
+
+  if (process.env.AWLAD_PG_CREDENTIAL_DIAGNOSTIC) {
+    try {
+      const parsed = JSON.parse(process.env.AWLAD_PG_CREDENTIAL_DIAGNOSTIC);
+      if (parsed?.code && parsed?.message) {
+        diagCode = parsed.code;
+        diagMessage = parsed.message;
+      }
+    } catch {
+      // ignore malformed env diagnostic note
+    }
+  }
+
+  if (dpapiVaultHelpers && typeof dpapiVaultHelpers.inspectRuntimeCredentialState === 'function') {
+    try {
+      const inspected = dpapiVaultHelpers.inspectRuntimeCredentialState({ env: process.env });
+      if (inspected && inspected.diagnosticCode && inspected.diagnosticCode !== 'OK') {
+        if (
+          inspected.diagnosticCode === 'DPAPI_VAULT_ACL_RESTRICTED' ||
+          inspected.diagnosticCode === 'DPAPI_VAULT_UNREADABLE' ||
+          diagCode === 'PG_PASSWORD_MISSING'
+        ) {
+          diagCode = inspected.diagnosticCode;
+          diagMessage = inspected.diagnosticMessage || diagMessage;
+        }
+      }
+    } catch {
+      // ignore fs inspection failures
+    }
+  }
+
+  return { code: diagCode, message: diagMessage };
 }
 
 export async function checkPostgresHealth() {
@@ -198,6 +463,18 @@ export async function checkPostgresHealth() {
       message: isStrictPostgresMode()
         ? 'لم يتم ضبط إعدادات PostgreSQL المطلوبة لتشغيل وضع الإنتاج الصارم.'
         : 'لم يتم ضبط إعدادات PostgreSQL بعد. يعمل الخادم بقاعدة السجلات التسلسلية المؤمنة.',
+    };
+  }
+
+  if (config.passwordValid === false) {
+    const diag = resolveCredentialFailureDiagnostics(config);
+    return {
+      configured: true,
+      status: 'connection_failed',
+      code: diag.code,
+      latencyMs: 0,
+      error: diag.message,
+      message: diag.message,
     };
   }
 
@@ -238,13 +515,28 @@ export async function checkPostgresHealth() {
       client.release();
     }
   } catch (err) {
-    const safeError = sanitizePgErrorMessage(err?.message);
+    const rawSafe = sanitizePgErrorMessage(err?.message);
+    const isScramTypeErr = /client password must be a string|scram-server-first-message/i.test(rawSafe);
+    const isAuthFail = String(err?.code || '') === '28P01' || /password authentication failed/i.test(rawSafe);
+    let finalMsg = `فشل الاتصال بـ PostgreSQL: ${rawSafe}`;
+    let errCode = err?.code || 'CONNECTION_FAILED';
+
+    if (isScramTypeErr) {
+      const diag = resolveCredentialFailureDiagnostics(config);
+      errCode = diag.code || 'PG_PASSWORD_MISSING';
+      finalMsg = diag.message;
+    } else if (isAuthFail) {
+      errCode = '28P01';
+      finalMsg = `فشل مصادقة PostgreSQL (SCRAM / كلمة المرور غير متطابقة للمستخدم ${config.user || 'المحدد'}). يرجى إعادة مزامنة بيانات الاتصال عبر Smart Setup.`;
+    }
+
     return {
       configured: true,
       status: 'connection_failed',
+      code: errCode,
       latencyMs: Date.now() - start,
-      error: safeError,
-      message: `فشل الاتصال بـ PostgreSQL: ${safeError}`,
+      error: isScramTypeErr || isAuthFail ? finalMsg : rawSafe,
+      message: finalMsg,
     };
   }
 }
@@ -2940,6 +3232,7 @@ export async function closePostgresPool() {
       // ignore pool close errors during shutdown
     } finally {
       pool = null;
+      poolConfigSignature = '';
     }
   }
 }
