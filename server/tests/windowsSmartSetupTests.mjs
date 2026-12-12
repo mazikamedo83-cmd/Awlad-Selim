@@ -389,11 +389,118 @@ try {
   assert.equal(pkgJson.build.nsis.runAfterFinish, false);
 
   const nshSrc = fs.readFileSync(path.join(process.cwd(), 'build', 'installer.nsh'), 'utf8');
+  assert.ok(nshSrc.includes('!macro preInit'), 'build/installer.nsh must define !macro preInit');
+  assert.ok(nshSrc.includes('!macro customInstall'), 'build/installer.nsh must define !macro customInstall');
+  assert.ok(nshSrc.includes('!macro customUnInstall'), 'build/installer.nsh must define !macro customUnInstall');
   assert.ok(nshSrc.includes('--smart-setup'));
   assert.ok(nshSrc.includes('AWLAD_SELIM_Central_Server'));
   assert.ok(nshSrc.includes('AWLAD SELIM Central Server (TCP 3000)'));
+  assert.equal(/\$COMMONAPPDATA\b/i.test(nshSrc), false, 'NSIS MUST NOT use undefined constant $COMMONAPPDATA (warning 6000)');
+  assert.equal(/\$PROGRAMDATA\b/i.test(nshSrc), false, 'NSIS MUST NOT use undefined constant $PROGRAMDATA (warning 6000)');
+  assert.equal(/\$COMMONPROGRAMDATA\b/i.test(nshSrc), false, 'NSIS 3.04 bundled by electron-builder MUST NOT use unsupported constant $COMMONPROGRAMDATA (warning 6000)');
+  const customInstallMatch = nshSrc.match(/!macro\s+customInstall([\s\S]*?)!macroend/);
+  assert.ok(customInstallMatch, 'build/installer.nsh must contain !macro customInstall ... !macroend');
+  const customInstallBody = customInstallMatch[1];
+  const shellAllIdx = customInstallBody.indexOf('SetShellVarContext all');
+  const appDataContainerIdx = customInstallBody.indexOf('$APPDATA\\AWLAD SELIM');
+  assert.ok(shellAllIdx !== -1, 'customInstall must set SetShellVarContext all so $APPDATA resolves to C:\\ProgramData');
+  assert.ok(
+    appDataContainerIdx !== -1 && shellAllIdx < appDataContainerIdx,
+    'SetShellVarContext all must appear BEFORE $APPDATA\\AWLAD SELIM in customInstall'
+  );
+  for (const sub of ['config', 'secrets', 'logs', 'cache', 'backups', 'bin']) {
+    assert.ok(customInstallBody.includes(`$APPDATA\\AWLAD SELIM\\${sub}`), `customInstall must ensure $APPDATA\\AWLAD SELIM\\${sub}`);
+  }
+  assert.notEqual(pkgJson.build.nsis.warningsAsErrors, false, 'Treat warnings as errors (-WX) must remain enabled');
+  // Validate every $ token in non-comment NSIS lines belongs to built-in NSIS 3.04 variables/registers
+  const nshCodeOnly = nshSrc
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*[;#]/.test(line))
+    .join('\n');
+  const allowedNsisVars = new Set([
+    'INSTDIR',
+    'APPDATA',
+    'LOCALAPPDATA',
+    'PROGRAMFILES',
+    'PROGRAMFILES64',
+    'DESKTOP',
+    'SMPROGRAMS',
+    'TEMP',
+    'SYSDIR',
+    'WINDIR',
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+    'R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9',
+  ]);
+  for (const m of nshCodeOnly.matchAll(/\$([A-Za-z0-9_]+)/g)) {
+    assert.ok(allowedNsisVars.has(m[1]), `Disallowed or unknown NSIS 3.04 variable/constant in build/installer.nsh: $${m[1]}`);
+  }
   assert.equal(/(^|[^$])\$_(?:\.|[A-Za-z0-9_]*)/.test(nshSrc), false, 'NSIS MUST NOT contain unescaped $_ variables (makensis warning 6000 treated as error)');
-  assert.equal(/RMDir\s+\/r.*(ProgramData|APPDATA|PostgreSQL)/i.test(nshSrc), false, 'NSIS MUST NOT recursively delete ProgramData/AppData/PostgreSQL');
+  assert.equal(/RMDir\s+\/r.*(ProgramData|APPDATA|COMMONPROGRAMDATA|PostgreSQL)/i.test(nshSrc), false, 'NSIS MUST NOT recursively delete ProgramData/AppData/PostgreSQL');
+
+  // If electron-builder NSIS cache is present on this host, compile build/installer.nsh with makensis -WX
+  const ebCacheBase = path.join(os.homedir(), '.cache', 'electron-builder');
+  if (fs.existsSync(ebCacheBase)) {
+    const nsisVerDir = fs.readdirSync(ebCacheBase).find((d) => d.startsWith('nsis-3.'));
+    const resVerDir = fs.readdirSync(ebCacheBase).find((d) => d.startsWith('nsis-resources-'));
+    if (nsisVerDir && resVerDir) {
+      const nsisSub = fs.readdirSync(path.join(ebCacheBase, nsisVerDir))[0];
+      const resSub = fs.readdirSync(path.join(ebCacheBase, resVerDir))[0];
+      if (nsisSub && resSub) {
+        const nsisRoot = path.join(ebCacheBase, nsisVerDir, nsisSub);
+        const makensisBin = process.platform === 'win32'
+          ? path.join(nsisRoot, 'Bin', 'makensis.exe')
+          : path.join(nsisRoot, process.platform === 'darwin' ? 'mac' : 'linux', 'makensis');
+        const pluginsDir = path.join(ebCacheBase, resVerDir, resSub, 'plugins', 'x86-unicode');
+        const tplDir = path.join(process.cwd(), 'node_modules', 'app-builder-lib', 'templates', 'nsis');
+        if (fs.existsSync(makensisBin) && fs.existsSync(pluginsDir) && fs.existsSync(tplDir)) {
+          const testNsisExe = path.join(sandbox, 'nsis_wx_check.exe');
+          const testScript = [
+            'Unicode true',
+            `!addincludedir "${path.join(tplDir, 'include')}"`,
+            `!addincludedir "${path.join(process.cwd(), 'build')}"`,
+            `!addplugindir /x86-unicode "${pluginsDir}"`,
+            '!include "MUI2.nsh"',
+            '!include "LogicLib.nsh"',
+            '!include "StdUtils.nsh"',
+            `!include "${path.join(process.cwd(), 'build', 'installer.nsh')}"`,
+            '!insertmacro MUI_PAGE_INSTFILES',
+            '!insertmacro MUI_UNPAGE_INSTFILES',
+            '!insertmacro MUI_LANGUAGE "English"',
+            '!insertmacro MUI_LANGUAGE "Arabic"',
+            `OutFile "${testNsisExe}"`,
+            'InstallDir "$PROGRAMFILES64\\AWLAD SELIM"',
+            'Name "AWLAD SELIM"',
+            'Function .onInit',
+            '  !insertmacro preInit',
+            '  !insertmacro customInit',
+            'FunctionEnd',
+            'Section "Install"',
+            '  WriteUninstaller "$INSTDIR\\Uninstall AWLAD SELIM.exe"',
+            '  !insertmacro customInstall',
+            'SectionEnd',
+            'Function un.onInit',
+            '  SetShellVarContext all',
+            'FunctionEnd',
+            'Section "Uninstall"',
+            '  !insertmacro customUnInstall',
+            'SectionEnd',
+          ].join('\n');
+          const nsisRes = spawnSync(makensisBin, ['-WX', '-INPUTCHARSET', 'UTF8', '-'], {
+            input: testScript,
+            cwd: tplDir,
+            env: { ...process.env, NSISDIR: nsisRoot },
+            encoding: 'utf8',
+          });
+          assert.equal(
+            nsisRes.status,
+            0,
+            `makensis -WX compile check failed:\n${nsisRes.stdout}\n${nsisRes.stderr}`
+          );
+          assert.ok(fs.existsSync(testNsisExe) && fs.statSync(testNsisExe).size > 0, 'makensis -WX must emit installer exe cleanly');
+        }
+      }
+    }
+  }
 
   const mainSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'main.cjs'), 'utf8');
   assert.ok(mainSrc.includes('probeLocalHealth'), 'electron/main.cjs must probe and attach to running background service');
