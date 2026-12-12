@@ -629,16 +629,17 @@ try {
   );
   console.log('  [PASS] 8. Standard/Admin Windows startup decision tree verified across all 6 service & provisioning scenarios');
 
-  // 9. Unified PGHOST/PGPORT/PGUSER/PGDATABASE normalization (uppercase/lowercase consistency)
-  assert.equal(normalizePgIdentifier('Awlad_Selim'), 'awlad_selim');
-  assert.equal(normalizePgIdentifier('AWLAD_SELIM_APP'), 'awlad_selim_app');
+  // 9. Unified PGHOST/PGPORT/PGUSER/PGDATABASE preservation (uppercase/lowercase exact match)
+  assert.equal(normalizePgIdentifier('Awlad_Selim'), 'Awlad_Selim');
+  assert.equal(normalizePgIdentifier('AWLAD_SELIM_APP'), 'AWLAD_SELIM_APP');
+  assert.equal(normalizePgIdentifier('bad-name; DROP TABLE users;'), 'awlad_selim');
   const unifiedCustom = resolveUnifiedPgConfig({
     env: { PGHOST: '127.0.0.1', PGPORT: '5433', DB_NAME: 'Awlad_Branch_1', DB_USER: 'AWLAD_Worker_1' },
   });
   assert.equal(unifiedCustom.pgHost, '127.0.0.1');
   assert.equal(unifiedCustom.pgPort, 5433);
-  assert.equal(unifiedCustom.pgDatabase, 'awlad_branch_1');
-  assert.equal(unifiedCustom.pgUser, 'awlad_worker_1');
+  assert.equal(unifiedCustom.pgDatabase, 'Awlad_Branch_1');
+  assert.equal(unifiedCustom.pgUser, 'AWLAD_Worker_1');
 
   const prevPgEnv = {
     PGHOST: process.env.PGHOST,
@@ -654,8 +655,8 @@ try {
     process.env.PGUSER = 'AWLAD_SELIM_APP';
     process.env.PGDATABASE = 'Awlad_Selim';
     const runtimePgCfg = getPostgresConfig();
-    assert.equal(runtimePgCfg.database, 'awlad_selim');
-    assert.equal(runtimePgCfg.user, 'awlad_selim_app');
+    assert.equal(runtimePgCfg.database, 'Awlad_Selim');
+    assert.equal(runtimePgCfg.user, 'AWLAD_SELIM_APP');
     assert.equal(runtimePgCfg.port, 5433);
   } finally {
     for (const [k, v] of Object.entries(prevPgEnv)) {
@@ -674,10 +675,10 @@ try {
     liveCheckResult: { needsFirstAdminSetup: true, networkStatus: { primaryLanUrl: 'http://192.168.1.42:3000' } },
     skipWindowsCommands: true,
   });
-  assert.equal(unifiedManifestRes.manifest.postgres.database, 'awlad_branch_1');
-  assert.equal(unifiedManifestRes.manifest.postgres.appUser, 'awlad_worker_1');
+  assert.equal(unifiedManifestRes.manifest.postgres.database, 'Awlad_Branch_1');
+  assert.equal(unifiedManifestRes.manifest.postgres.appUser, 'AWLAD_Worker_1');
   assert.equal(unifiedManifestRes.manifest.postgres.port, 5433);
-  console.log('  [PASS] 9. Unified PGHOST/PGPORT/PGUSER/PGDATABASE config & case normalization verified across vault, manifest & server');
+  console.log('  [PASS] 9. Unified PGHOST/PGPORT/PGUSER/PGDATABASE config & exact case preservation verified across vault, manifest & server');
 
   // 10. Multi-version PostgreSQL detection & old-version compatibility guard (never misparse x64 as version 64)
   const multiVerPick = selectBestPostgreSqlInstance(

@@ -627,7 +627,7 @@ export const SuppliersView: React.FC = () => {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder={t('بحث باسم المورد أو الكود أو رقم الهاتف أو العنوان...', 'Search by supplier name, code, phone, or address...')}
-        exportFilename="AWLAD_SELIM_Suppliers"
+        exportFilename="AL_MOSTAKBAL_Suppliers"
         pdfTitle={t('دليل الموردين والمطاحن', 'Suppliers & Mills Directory')}
         emptyTitle={t('لا يوجد موردون مسجلون حالياً', 'No Suppliers Registered Yet')}
         emptySubtitle={t('انقر على زر "إضافة مورد جديد" لإضافة أول شركة توريد أو مورد للمنظومة.', 'Click "Add New Supplier" to add your first supplier or vendor.')}
@@ -964,7 +964,7 @@ export const SuppliersView: React.FC = () => {
               data={supplierMovements}
               rowKey={(mov) => mov.id}
               searchPlaceholder={t('بحث برقم المستند أو البيان...', 'Search by document number or description...')}
-              exportFilename={`AWLAD_SELIM_Supplier_${statementSupplier.code}`}
+              exportFilename={`AL_MOSTAKBAL_Supplier_${statementSupplier.code}`}
               pdfTitle={t(`كشف حساب المورد: ${statementSupplier.name}`, `Supplier Statement: ${statementSupplier.name}`)}
               emptyTitle={t('لا توجد فواتير أو حركات مشتريات مسجلة لهذا المورد بعد', 'No purchase invoices or transactions recorded for this supplier yet')}
               emptySubtitle={t(

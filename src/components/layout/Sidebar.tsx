@@ -416,22 +416,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
             : `relative shrink-0 h-full ${isLtr ? 'border-r' : 'border-l'} ${
                 isCollapsed ? 'w-12' : 'w-[186px] sm:w-[214px]'
               }`
-        } bg-[#011E58] dark:bg-[#081326] text-white border-[#0A2D6E] dark:border-[#1E355E] flex flex-col pt-safe pb-safe select-none no-print`}
+        } bg-[#001868] dark:bg-[#060F2E] text-white border-[#002888] dark:border-[#1D3570] flex flex-col pt-safe pb-safe select-none no-print`}
       >
         {/* Top Brand Identity Header */}
-        <div className="h-11 flex items-center justify-between px-2.5 bg-[#001A49] dark:bg-[#060E1D] border-b border-white/10 shrink-0">
+        <div className="h-11 flex items-center justify-between px-2.5 bg-[#001050] dark:bg-[#040A20] border-b border-[#FFB800]/45 shrink-0">
           <div className={`flex items-center gap-2 min-w-0 ${isCollapsed ? 'lg:hidden' : ''}`}>
             <img
-              src="/awlad-selim-logo.png"
-              alt={t('أولاد سليم', 'Awlad Selim')}
-              className="h-7 w-7 object-contain bg-white no-dark-surface rounded-md p-0.5 shrink-0"
+              src="/mostakbal-logo.png"
+              alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+              className="h-7 w-9 object-contain bg-white no-dark-surface rounded-md p-0.5 shrink-0"
             />
             <div className="text-start min-w-0 leading-tight">
               <span className="block font-black text-xs text-white tracking-wide truncate">
-                {t('أولاد سليم', 'AWLAD SELIM')}
+                {t('شركة المستقبل', 'AL MOSTAKBAL')}
               </span>
-              <span className="block text-[10px] font-semibold text-blue-200/80 truncate">
-                {t('للمحاسبة والأعمال', 'Accounting ERP')}
+              <span className="block text-[10px] font-semibold text-[#FFC000] truncate">
+                {t('لتجارة الجملة', 'Wholesale Trading')}
               </span>
             </div>
           </div>
@@ -475,7 +475,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title={t('الصفحة الرئيسية', 'Home Dashboard')}
               className={`w-9 h-9 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                 currentPage === 'dashboard'
-                  ? 'bg-[#1659C8] text-white'
+                  ? 'bg-[#002888] ring-1 ring-[#FFB800]/60 text-white'
                   : 'text-blue-200 hover:text-white hover:bg-white/10'
               }`}
             >
@@ -495,7 +495,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                   className={`w-9 h-9 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                     hasActiveChild
-                      ? 'bg-[#1659C8] text-white'
+                      ? 'bg-[#002888] ring-1 ring-[#FFB800]/60 text-white'
                       : 'text-blue-200 hover:text-white hover:bg-white/10'
                   }`}
                 >
@@ -517,7 +517,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => handleItemClick('dashboard')}
             className={`w-full h-8 flex items-center justify-between px-2.5 rounded-md text-xs transition-colors cursor-pointer ${
               currentPage === 'dashboard'
-                ? 'bg-[#1659C8] text-white font-black'
+                ? 'bg-[#002888] border-s-2 border-[#FFB800] text-white font-black'
                 : 'text-blue-100 hover:bg-white/10 hover:text-white font-bold'
             }`}
           >
@@ -550,7 +550,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     aria-expanded={isExpanded}
                     className={`w-full h-8 flex items-center justify-between px-2.5 rounded-md text-xs transition-colors cursor-pointer ${
                       hasActiveChild
-                        ? 'bg-[#003589] dark:bg-[#1659C8]/90 text-white font-black'
+                        ? 'bg-[#002888] dark:bg-[#0E4BB8]/90 text-white font-black'
                         : isExpanded
                         ? 'bg-white/12 text-white font-bold'
                         : 'text-blue-100/90 hover:bg-white/10 hover:text-white font-bold'
@@ -582,7 +582,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             onClick={() => handleItemClick(item.key)}
                             className={`w-full min-h-[28px] flex items-center justify-between gap-1.5 px-2 py-1 rounded-md text-[11.5px] transition-colors cursor-pointer text-start ${
                               isActive
-                                ? 'bg-[#1659C8] text-white font-black'
+                                ? 'bg-[#0038A0] border-s-2 border-[#FFB800] text-white font-black'
                                 : 'text-blue-100/80 hover:bg-white/10 hover:text-white font-medium'
                             }`}
                           >
@@ -593,7 +593,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 className={`text-[10px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
                                   isActive
                                     ? 'bg-white/25 text-white'
-                                    : 'bg-[#003589] text-blue-100 border border-white/15'
+                                    : 'bg-[#002888] text-blue-100 border border-white/15'
                                 }`}
                               >
                                 {item.badge}
@@ -657,12 +657,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Clean Dark Navy Footer */}
         <div
-          className={`px-2 py-1.5 border-t border-white/10 bg-[#001746] dark:bg-[#060E1D] text-center shrink-0 ${
+          className={`px-2 py-1.5 border-t border-white/10 bg-[#001050] dark:bg-[#040A20] text-center shrink-0 ${
             isCollapsed ? 'lg:hidden' : ''
           }`}
         >
-          <div className="text-[10px] text-blue-200/75 font-semibold">
-            <span>{t('أولاد سليم للمحاسبة • v3.0.0', 'AWLAD SELIM Accounting • v3.0.0')}</span>
+          <div className="text-[10px] text-blue-100/85 font-semibold">
+            <span>{t('شركة المستقبل لتجارة الجملة • v3.0.0', 'AL MOSTAKBAL • v3.0.0')}</span>
           </div>
         </div>
       </aside>

@@ -910,21 +910,29 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
       });
 
       if (res.success && res.invoice) {
+        const isOfflineQueued = Boolean(res.queuedOffline);
         setSavedPurchaseSnapshot({
           meta: {
             docNumber: res.invoice.invoiceNumber,
-            statusLabel: !createAsDraft
+            statusLabel: isOfflineQueued
+              ? t('محفوظة محلياً بانتظار الإرسال', 'Saved Locally Pending Send')
+              : !createAsDraft
               ? t('مؤكدة ومعتمدة', 'Confirmed & Approved')
               : sendToAdmin
               ? t('مرسلة للإدارة', 'Sent to Management')
               : t('مسودة', 'Draft'),
-            isDraft: createAsDraft,
+            isDraft: createAsDraft || isOfflineQueued,
           },
           invoice: res.invoice,
         });
         setActionMessage({
           type: 'success',
-          text: !createAsDraft
+          text: isOfflineQueued
+            ? t(
+                `تم حفظ الفاتورة محلياً في قائمة الانتظار فقط (${res.invoice.invoiceNumber}) — لم تُرحّل بعد إلى قاعدة البيانات أو المخزون، اضغط إرسال من شاشة الإرسال والاستلام عند الاتصال.`,
+                `Invoice saved locally in queue only (${res.invoice.invoiceNumber}) — not yet posted to database or stock; click Send in Send & Receive when online.`
+              )
+            : !createAsDraft
             ? t(`تم حفظ فاتورة المشتريات رقم (${res.invoice.invoiceNumber}) وتحديث المخزون والأصناف بنجاح.`, `Purchase invoice (${res.invoice.invoiceNumber}) saved and inventory updated successfully.`)
             : sendToAdmin
             ? t(`تم حفظ فاتورة الشراء وإرسالها للإدارة (${res.invoice.invoiceNumber}) بانتظار الاستلام والاعتماد دون تعديل الأرصدة.`, `Purchase invoice (${res.invoice.invoiceNumber}) saved and sent to management pending receipt and approval without affecting balances.`)
@@ -1207,7 +1215,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder={t('بحث برقم الفاتورة أو المورد أو المندوب...', 'Search by invoice #, supplier, or rep...')}
-        exportFilename="AWLAD_SELIM_PurchaseInvoices"
+        exportFilename="AL_MOSTAKBAL_PurchaseInvoices"
         pdfTitle={t('سجل فواتير المشتريات', 'Purchase Invoices Log')}
         emptyTitle={t('لا توجد فواتير مشتريات مسجلة', 'No purchase invoices recorded')}
         toolbarFilters={

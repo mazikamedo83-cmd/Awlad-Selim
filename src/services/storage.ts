@@ -136,8 +136,8 @@ export function getEmptyClientDatabaseState(): DatabaseState {
     identityRoles: [],
     identityConflicts: [],
     settings: {
-      companyName: 'أولاد سليم لتجارة المواد الغذائية بالجملة',
-      companySubtitle: 'AWLAD SELIM - برنامج محاسبة وإدارة الأعمال المتكامل',
+      companyName: 'شركة المستقبل لتجارة الجملة',
+      companySubtitle: 'AL MOSTAKBAL WHOLESALE TRADING - نظام المحاسبة وإدارة الأعمال المتكامل',
       phone1: '',
       phone2: '',
       address: '',

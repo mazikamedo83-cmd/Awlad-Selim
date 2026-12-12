@@ -272,7 +272,7 @@ export async function ensureInstallationId() {
     if (!row) {
       await pool.query(
         `INSERT INTO system_settings (id, company_name, company_subtitle, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings)
-         VALUES ('default', 'مؤسسة أولاد سليم للتجارة والتوزيع', 'نظام المحاسبة وإدارة الأعمال المتكامل', 'ج.م', 'a4', 'شكرًا لتعاملكم معنا', FALSE, $1)
+         VALUES ('default', 'شركة المستقبل لتجارة الجملة', 'نظام المحاسبة وإدارة الأعمال المتكامل', 'ج.م', 'a4', 'شكرًا لتعاملكم معنا', FALSE, $1)
          ON CONFLICT (id) DO NOTHING`,
         [JSON.stringify({ installationId: instId })]
       );
@@ -445,7 +445,11 @@ export async function bootstrapAdmin(
         isPrivateLan,
         hasForwardedFor,
       });
-      throw new AppError(403, 'تعذر إتمام عملية التهيئة الأولية للنظام.', 'BOOTSTRAP_FORBIDDEN');
+      throw new AppError(
+        403,
+        'مفتاح تهيئة الخادم غير صحيح أو مفقود. يرجى إدخال المفتاح الصحيح ثم إعادة المحاولة.',
+        'BOOTSTRAP_FORBIDDEN'
+      );
     }
   } else if (isProd && !isAuthenticatedElectronInternal && !isAuthorizedLanHttp && !isAuthorizedLocalStandaloneHttp) {
     logBootstrapEvent('warn', 'bootstrap_admin_rejected', {
@@ -463,7 +467,11 @@ export async function bootstrapAdmin(
       hasInternalTokenHeader: Boolean(internalProvidedToken),
       hasExpectedInternalToken: internalExpectedToken.length >= 32,
     });
-    throw new AppError(403, 'تعذر إتمام عملية التهيئة الأولية للنظام.', 'BOOTSTRAP_FORBIDDEN');
+    throw new AppError(
+      403,
+      'تعذر إتمام التهيئة الأولية لأن الطلب غير صادر من تطبيق سطح المكتب المحلي أو من جهاز متصل مباشرة على نفس الشبكة المحلية المصرّح بها.',
+      'BOOTSTRAP_FORBIDDEN'
+    );
   }
 
   if (!cleanUser || cleanUser.length < 3 || cleanUser.length > 64) {
@@ -547,7 +555,7 @@ export async function bootstrapAdmin(
               `INSERT INTO system_settings (id, company_name, company_subtitle, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings)
                VALUES ('default', $1, 'نظام المحاسبة وإدارة الأعمال المتكامل', 'ج.م', 'a4', 'شكرًا لتعاملكم معنا', FALSE, $2)
                ON CONFLICT (id) DO NOTHING`,
-              [cleanCompany || 'مؤسسة أولاد سليم للتجارة والتوزيع', JSON.stringify({ installationId: ensuredInstallationId })]
+              [cleanCompany || 'شركة المستقبل لتجارة الجملة', JSON.stringify({ installationId: ensuredInstallationId })]
             );
           } else {
             const curRow = stRes.rows[0];

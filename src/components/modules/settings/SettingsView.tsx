@@ -31,6 +31,13 @@ import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { PairingAndDevicesPanel } from './PairingAndDevicesPanel';
 import { DiagnosticLogsPanel } from './DiagnosticLogsPanel';
 import {
+  OFFICIAL_LOGO_PATH,
+  COMPANY_NAME_EN,
+  COMPANY_SHORT_AR,
+  COMPANY_SHORT_EN,
+  resolveDisplayCompanyName,
+} from '../../../utils/branding';
+import {
   ServerConnectionSettings, ProductImportCandidate, ConnectionMode, ConnectionProfilesConfig,
   BranchSettingItem, PrinterSettingItem, ExtraSettingsConfig, UserShortcutItem, ShortcutCategory,
   TunnelRuntimeStatus, PairedDevicesSummary,
@@ -156,7 +163,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   }, []);
 
   // General Settings Form
-  const [formData, setFormData] = useState({ ...settings });
+  const [formData, setFormData] = useState({
+    ...settings,
+    companyName: resolveDisplayCompanyName(settings.companyName, language),
+  });
   const [isSaved, setIsSaved] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string>(() => t('تم حفظ الإعدادات بنجاح', 'Settings saved successfully'));
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -168,7 +178,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   // Extra Control Panel Settings State
   const extra: ExtraSettingsConfig = settings.extraSettings || {};
   const [branches, setBranches] = useState<BranchSettingItem[]>(extra.branches || [
-    { id: 'BR-MAIN', name: t('الفرع الرئيسي - أولاد سليم', 'Main Branch - Awlad Selim'), code: 'MAIN', warehouseId: warehouses[0]?.id, cashboxId: cashboxes[0]?.id, isDefault: true, isActive: true },
+    { id: 'BR-MAIN', name: t('الفرع الرئيسي - شركة المستقبل', 'Main Branch - AL MOSTAKBAL'), code: 'MAIN', warehouseId: warehouses[0]?.id, cashboxId: cashboxes[0]?.id, isDefault: true, isActive: true },
   ]);
   const [newBranchName, setNewBranchName] = useState('');
   const [newBranchCode, setNewBranchCode] = useState('');
@@ -208,7 +218,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
     showPreviousBalance: true,
     showRemainingBalance: true,
     showSignatureBoxes: true,
-    footerText: settings.invoiceNotes || t('شكراً لتعاملكم مع مؤسسة أولاد سليم', 'Thank you for doing business with Awlad Selim'),
+    footerText: settings.invoiceNotes || t('شكراً لتعاملكم مع شركة المستقبل لتجارة الجملة', 'Thank you for doing business with AL MOSTAKBAL WHOLESALE TRADING'),
     ...(extra.invoiceTemplate || {}),
     repPhoneConfig: {
       ...defaultRepPhoneConfig,
@@ -249,7 +259,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   });
 
   useEffect(() => {
-    setFormData({ ...settings });
+    setFormData({
+      ...settings,
+      companyName: resolveDisplayCompanyName(settings.companyName, language),
+    });
     if (settings.extraSettings) {
       if (settings.extraSettings.branches) setBranches(settings.extraSettings.branches);
       if (settings.extraSettings.barcodeConfig) setBarcodeConfig(settings.extraSettings.barcodeConfig);
@@ -955,17 +968,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   return (
     <div className="space-y-2.5 w-full">
       {/* Header */}
-      <div className="bg-white dark:bg-[#0E1C36] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#21375C] shadow-xs flex items-center justify-between">
+      <div className="bg-white dark:bg-[#0E1C36] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#21375C] border-b-2 border-b-[#FFB800] shadow-xs flex items-center justify-between">
         <div>
-          <h2 className="text-sm font-black text-slate-900 dark:text-[#F3F7FC] tracking-tight">{t('إعدادات منظومة أولاد سليم الشاملة', 'AWLAD SELIM Comprehensive System Settings')}</h2>
+          <h2 className="text-sm font-black text-slate-900 dark:text-[#F3F7FC] tracking-tight">{t('إعدادات منظومة شركة المستقبل لتجارة الجملة الشاملة', 'AL MOSTAKBAL WHOLESALE TRADING Comprehensive Settings')}</h2>
           <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
             {t('إدارة المنشأة، ربط السيرفر المركزي، استيراد الملفات، والنسخ الاحتياطي', 'Company management, central server connection, file imports, and backups')}
           </p>
         </div>
-        <div className="no-dark-surface dark:bg-white rounded-md px-2 py-0.5 border border-transparent dark:border-[#2A436E] flex items-center justify-center shrink-0">
+        <div className="no-dark-surface dark:bg-white rounded-md px-2 py-0.5 border border-slate-200 dark:border-[#2A436E] flex items-center justify-center shrink-0">
           <img
-            src="/awlad-selim-logo.png"
-            alt={t('أولاد سليم', 'AWLAD SELIM')}
+            src={OFFICIAL_LOGO_PATH}
+            alt={t(COMPANY_SHORT_AR, COMPANY_NAME_EN)}
             className="h-8 w-auto object-contain"
           />
         </div>
@@ -1235,8 +1248,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
         <form onSubmit={handleSaveGeneral} className="space-y-2.5 text-xs">
           <div className="bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200 shadow-xs space-y-2.5">
             <h3 className="text-xs sm:text-sm font-black text-slate-900 border-b pb-1.5 flex items-center gap-1.5">
-              <Building2 className="w-4 h-4 text-blue-900" />
-              <span>{t('بيانات منشأة أولاد سليم ورأس الفواتير', 'AWLAD SELIM Company Profile & Invoice Header')}</span>
+              <Building2 className="w-4 h-4 text-[#002888]" />
+              <span>{t('بيانات شركة المستقبل لتجارة الجملة ورأس الفواتير', 'AL MOSTAKBAL Company Profile & Invoice Header')}</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
@@ -1464,7 +1477,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
         return (
           <div className="space-y-2.5 text-xs">
             {/* Section Title & Live Status Banner */}
-            <div className="bg-[#001A49] text-white p-3 rounded-lg shadow-sm border border-[#011E58] space-y-2.5">
+            <div className="bg-[#001050] text-white p-3 rounded-lg shadow-sm border border-[#002888] border-b-2 border-b-[#FFB800] space-y-2.5">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
                 <div>
                   <span className="text-[10px] uppercase tracking-wider text-[#DCE6F5] font-bold block mb-0.5">
@@ -1486,7 +1499,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                     type="button"
                     onClick={() => handleTestConnection()}
                     disabled={isTestingServer}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-[#002888] hover:bg-[#0038A0] text-white rounded-md font-bold shadow-xs cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isTestingServer && testingModeKey === 'active' ? 'animate-spin' : ''}`} />
                     <span>{isTestingServer && testingModeKey === 'active' ? t('جاري الفحص...', 'Testing...') : t('اختبار الاتصال الحالي', 'Test Current Connection')}</span>
@@ -3074,7 +3087,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label className="flex items-center gap-2 p-2 bg-slate-50 dark:bg-[#132544] rounded-md border border-slate-200 dark:border-[#21375C] cursor-pointer">
                   <input type="checkbox" checked={invoiceTemplate.showLogo} onChange={(e) => setInvoiceTemplate({ ...invoiceTemplate, showLogo: e.target.checked })} />
-                  <span className="font-bold">{t('إظهار شعار أولاد سليم في رأس الفاتورة', 'Show Awlad Selim Logo in Invoice Header')}</span>
+                  <span className="font-bold">{t('إظهار شعار شركة المستقبل في رأس الفاتورة', 'Show AL MOSTAKBAL Logo in Invoice Header')}</span>
                 </label>
                 <label className="flex items-center gap-2 p-2 bg-slate-50 dark:bg-[#132544] rounded-md border border-slate-200 dark:border-[#21375C] cursor-pointer">
                   <input type="checkbox" checked={invoiceTemplate.showPreviousBalance} onChange={(e) => setInvoiceTemplate({ ...invoiceTemplate, showPreviousBalance: e.target.checked })} />

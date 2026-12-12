@@ -1,8 +1,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const {
   resolveProgramDataPaths,
+  readEnvFileIntoEnv,
   applyProtectedRuntimeToEnv,
   inspectRuntimeCredentialState,
   writeDesktopBootstrapTokenFile,
@@ -45,7 +47,13 @@ async function startServiceHost() {
   process.env.AWLAD_BACKGROUND_SERVICE = 'true';
 
   try {
+    if (process.env.AWLAD_ENV_FILE && fs.existsSync(process.env.AWLAD_ENV_FILE)) {
+      readEnvFileIntoEnv({ filePath: process.env.AWLAD_ENV_FILE, env: process.env, allowSecrets: true });
+    }
     applyProtectedRuntimeToEnv({ paths, env: process.env });
+    if (process.env.ALLOW_MOBILE_LAN_HTTP === undefined) {
+      process.env.ALLOW_MOBILE_LAN_HTTP = 'true';
+    }
   } catch (err) {
     writeServiceLog('ERROR', `Failed to load runtime config / DPAPI secrets: ${err.message}`);
     process.exit(1);
@@ -88,9 +96,10 @@ async function startServiceHost() {
     process.exit(1);
   }
 
-  if (process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN && process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim().length >= 32) {
-    writeDesktopBootstrapTokenFile({ paths, token: process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim() });
+  if (!process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN || process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim().length < 32) {
+    process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN = crypto.randomBytes(32).toString('base64url');
   }
+  writeDesktopBootstrapTokenFile({ paths, token: process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim() });
 
   writeNetworkStatusSnapshot({ paths, port });
 
@@ -101,7 +110,7 @@ async function startServiceHost() {
     host: '0.0.0.0',
     port,
     distDir,
-    envFiles: [paths.runtimeEnvPath],
+    envFiles: [process.env.AWLAD_ENV_FILE, paths.runtimeEnvPath].filter(Boolean),
     allowPortFallback: false,
   });
 

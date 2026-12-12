@@ -346,7 +346,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
       ? `\n${t('الحساب المخصص:', 'Assigned Account:')} ${invite.tokenRecord.targetUserName}`
       : '';
     return [
-      t('دعوة ربط جهاز بنظام AWLAD SELIM (أولاد سليم):', 'AWLAD SELIM Device Pairing Invite:'),
+      t('دعوة ربط جهاز بنظام شركة المستقبل لتجارة الجملة (AL MOSTAKBAL):', 'AL MOSTAKBAL WHOLESALE TRADING Device Pairing Invite:'),
       t(
         `اضغط على الرابط التالي لإعداد السيرفر تلقائياً على جهازك (${modeTitle}):`,
         `Tap the link below to automatically configure the server on your device (${modeTitle}):`
@@ -367,16 +367,16 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
     if (isNativeCapacitor() || (typeof navigator !== 'undefined' && (navigator as any).share)) {
       if (isNativeCapacitor()) {
         await saveAndShareDocument({
-          filename: 'awlad-selim-invite.txt',
+          filename: 'al-mostakbal-invite.txt',
           content: text,
           mimeType: 'text/plain',
-          title: t('رابط ربط جهاز — AWLAD SELIM', 'Device Pairing Link — AWLAD SELIM'),
+          title: t('رابط ربط جهاز — شركة المستقبل لتجارة الجملة', 'Device Pairing Link — AL MOSTAKBAL'),
         });
         return;
       }
       try {
         await (navigator as any).share({
-          title: t('دعوة ربط جهاز — AWLAD SELIM', 'Device Pairing Invite — AWLAD SELIM'),
+          title: t('دعوة ربط جهاز — شركة المستقبل لتجارة الجملة', 'Device Pairing Invite — AL MOSTAKBAL'),
           text,
           url: invite.directInviteUrl,
         });
@@ -593,7 +593,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
                 value={createdInvite.qrPayload}
                 title={t('امسح الرمز بكاميرا الهاتف أو التطبيق', 'Scan with Phone Camera or App')}
                 subtitle={`${t('ينتهي في', 'Expires at')} ${formatLocaleDateTime(createdInvite.tokenRecord.expiresAt)}`}
-                filename={`AWLAD_SELIM_QR_${createdInvite.tokenRecord.id}.png`}
+                filename={`AL_MOSTAKBAL_QR_${createdInvite.tokenRecord.id}.png`}
               />
             </div>
             <div className="md:col-span-8 space-y-2">
@@ -641,7 +641,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => handleShareInvite(createdInvite)}
-                  className="px-3 py-1.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-md bg-[#002888] hover:bg-[#001868] text-white font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Share2 className="w-3.5 h-3.5" />
                   <span>{t('مشاركة / نسخ رسالة الدعوة الكاملة', 'Share / Copy Full Invite Message')}</span>
@@ -684,7 +684,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
               rowKey={(tok) => tok.id}
               defaultPageSize={12}
               searchPlaceholder={t('بحث بالرمز أو المستخدم أو الوضع...', 'Search by token, user, or mode...')}
-              exportFilename="AWLAD_SELIM_Pairing_Tokens"
+              exportFilename="AL_MOSTAKBAL_Pairing_Tokens"
               columns={[
                 {
                   key: 'tokenPreview',
@@ -851,7 +851,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
           data={devices}
           rowKey={(dev) => dev.deviceId}
           searchPlaceholder={t('بحث باسم الجهاز أو المستخدم أو العنوان...', 'Search by device name, user, or address...')}
-          exportFilename="AWLAD_SELIM_Paired_Devices"
+          exportFilename="AL_MOSTAKBAL_Paired_Devices"
           pdfTitle={t('الأجهزة المرتبطة بالسيرفر', 'Paired Server Devices')}
           emptyTitle={t('لا توجد أجهزة مسجلة في السجل بعد', 'No paired devices registered yet')}
           emptySubtitle={t('ستظهر هنا أي أجهزة يتم ربطها عبر رابط الدعوة أو QR أو عند تسجيل الدخول.', 'Devices paired via invite link, QR code, or login will appear here.')}

@@ -213,7 +213,7 @@ export async function startStandaloneServer(options = {}) {
           const sys = await getSystemSettingsSafe().catch(() => null);
           return {
             serverId: authStatus?.installationId || '',
-            companyName: sys?.companyName || 'مؤسسة أولاد سليم للتجارة والتوزيع',
+            companyName: sys?.companyName || 'شركة المستقبل لتجارة الجملة',
           };
         },
         ...discoveryOpts,

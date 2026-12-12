@@ -316,7 +316,7 @@ export const CustomerRepOrdersView: React.FC = () => {
       const docNum = inv?.invoiceNumber || target.requestNumber;
       const invPrintData: PrintData = inv
         ? {
-            title: t('فاتورة مبيعات أولاد سليم', 'Awlad Selim Sales Invoice'),
+            title: t('فاتورة مبيعات شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING Sales Invoice'),
             docNumber: inv.invoiceNumber,
             docType: t('فاتورة مبيعات', 'Sales Invoice'),
             date: inv.date,
@@ -425,7 +425,7 @@ export const CustomerRepOrdersView: React.FC = () => {
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder={t('بحث برقم الطلب، العميل، المحل، أو المندوب...', 'Search by order #, customer, shop, or rep...')}
-        exportFilename="AWLAD_SELIM_Orders"
+        exportFilename="AL_MOSTAKBAL_Orders"
         pdfTitle={t('طلبات العملاء والمندوبين', 'Customer & Representative Orders')}
         emptyTitle={t('لا توجد طلبات مطابقة لخيارات البحث الحالية', 'No orders match the current filters')}
         emptySubtitle={t('جرّب تغيير فلاتر الحالة أو المصدر.', 'Try changing the status or source filters.')}

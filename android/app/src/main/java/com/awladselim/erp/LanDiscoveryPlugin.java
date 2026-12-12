@@ -308,7 +308,7 @@ public class LanDiscoveryPlugin extends Plugin {
 
                                 int port = json.optInt("port", 3000);
                                 String serverId = json.optString("serverId", json.optString("installationId", ""));
-                                String companyName = json.optString("companyName", "AWLAD SELIM");
+                                String companyName = json.optString("companyName", "شركة المستقبل لتجارة الجملة");
                                 String hostname = json.optString("hostname", "");
                                 String senderIp = packet.getAddress() != null ? packet.getAddress().getHostAddress() : "";
                                 String primaryUrl = json.optString("primaryLanUrl", "");

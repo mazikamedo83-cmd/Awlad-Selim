@@ -470,10 +470,10 @@ export const StockAvailabilityRequestsView: React.FC = () => {
 
       {/* Unread Admin DB Notifications Strip */}
       {adminNotifications.length > 0 && (
-        <div className="bg-emerald-50/80 dark:bg-emerald-950/25 rounded-lg border border-emerald-200 dark:border-emerald-800/60 p-2.5 space-y-2">
+        <div className="bg-[#EEF3FA] dark:bg-[#112254] rounded-lg border border-[#C6D5EE] dark:border-[#25438A] p-2.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-black text-emerald-900 dark:text-emerald-200">
-              <BellRing className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+            <div className="flex items-center gap-1.5 text-xs font-black text-[#001868] dark:text-[#8EC0FF]">
+              <BellRing className="w-4 h-4 text-[#002888] dark:text-[#8EC0FF]" />
               <span>
                 {t('تنبيهات توفر الأصناف بالمخزون', 'Back-in-Stock Notifications')} (
                 {formatLocaleNumber(adminNotificationsUnreadCount)} {t('غير مقروء', 'unread')})
@@ -483,7 +483,7 @@ export const StockAvailabilityRequestsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void markAllAdminNotificationsRead()}
-                className="h-7 px-2.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                className="h-7 px-2.5 rounded bg-[#002888] hover:bg-[#001868] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
                 <span>{t('تحديد الكل كمقروء', 'Mark All Read')}</span>
@@ -644,7 +644,7 @@ export const StockAvailabilityRequestsView: React.FC = () => {
                     <span
                       className={`px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${
                         card.isCurrentlyAvailable
-                          ? 'bg-emerald-600 text-white'
+                          ? 'bg-[#002888] text-white'
                           : 'bg-red-100 dark:bg-red-950/50 text-red-700 dark:text-red-300'
                       }`}
                     >
@@ -917,12 +917,12 @@ export const StockAvailabilityRequestsView: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-lg bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
           >
-            <div className="px-3.5 py-2.5 bg-emerald-800 text-white flex items-center justify-between gap-2">
+            <div className="px-3.5 py-2.5 bg-[#001868] border-b-2 border-[#FFB800] text-white flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="text-xs sm:text-sm font-black truncate">
                   {selectedNotification.title || t('تفاصيل إشعار توفر الصنف', 'Back-in-Stock Notification Details')}
                 </h3>
-                <p className="text-[10.5px] text-emerald-100 font-mono">
+                <p className="text-[10.5px] text-blue-100 font-mono">
                   {formatLocaleDateTime(selectedNotification.createdAt)}
                 </p>
               </div>

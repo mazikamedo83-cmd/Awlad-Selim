@@ -42,8 +42,8 @@ export function syncDocumentLanguageAndDir(lang: LanguagePreference): void {
     }
     const desiredTitle =
       lang === 'en'
-        ? 'AWLAD SELIM - Accounting & Business Management'
-        : 'AWLAD SELIM - أولاد سليم للمحاسبة وإدارة الأعمال';
+        ? 'AL MOSTAKBAL WHOLESALE TRADING - Accounting & Business Management'
+        : 'شركة المستقبل لتجارة الجملة - المحاسبة وإدارة الأعمال';
     if (document.title !== desiredTitle) {
       document.title = desiredTitle;
     }
@@ -90,7 +90,8 @@ const SYSTEM_ENTITY_AR_TO_EN: Record<string, string> = {
   'الخزينة الرئيسية': 'Main Cashbox',
   'الفرع الرئيسي': 'Main Branch',
   'الفرع الرئيسي (الخزينة)': 'Main Branch (Cashbox)',
-  'الفرع الرئيسي - أولاد سليم': 'Main Branch - AWLAD SELIM',
+  'الفرع الرئيسي - أولاد سليم': 'Main Branch - AL MOSTAKBAL',
+  'الفرع الرئيسي - شركة المستقبل': 'Main Branch - AL MOSTAKBAL',
   'الإدارة العامة': 'General Administration',
   'الإدارة': 'Administration',
   'تحصيل محلي': 'Local Collection',

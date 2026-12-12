@@ -1216,7 +1216,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                 )}
                 <span className={`absolute -bottom-1 -end-1 px-1.5 py-0.5 rounded text-[9px] font-black border ${
                   selectedCustomer.status === 'active' 
-                    ? 'bg-emerald-600 text-white border-white' 
+                    ? 'bg-[#002888] text-white border-white' 
                     : 'bg-red-600 text-white border-white'
                 }`}>
                   {selectedCustomer.status === 'active' ? t('محل نشط', 'Active Shop') : t('محظور', 'Blocked')}

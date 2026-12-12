@@ -311,8 +311,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     const isQuote = inv.type === 'quote';
     setPrintData({
       title: isQuote
-        ? t('عرض سعر — أولاد سليم', 'Price Quote — Awlad Selim')
-        : t('فاتورة مبيعات أولاد سليم', 'Awlad Selim Sales Invoice'),
+        ? t('عرض سعر — شركة المستقبل لتجارة الجملة', 'Price Quote — AL MOSTAKBAL WHOLESALE TRADING')
+        : t('فاتورة مبيعات شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING Sales Invoice'),
       docNumber: inv.invoiceNumber,
       docType: isQuote ? t('عرض سعر', 'Price Quote') : t('فاتورة مبيعات', 'Sales Invoice'),
       date: inv.date,
@@ -376,7 +376,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     ]);
 
     exportToExcel(
-      `${isLtr ? 'AWLAD_SELIM_SalesInvoices' : 'فواتير_مبيعات_أولاد_سليم'}_${new Date().toISOString().split('T')[0]}`,
+      `${isLtr ? 'AL_MOSTAKBAL_SalesInvoices' : 'فواتير_مبيعات_شركة_المستقبل'}_${new Date().toISOString().split('T')[0]}`,
       headers,
       rows
     );
@@ -931,7 +931,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
           searchValue={searchTerm}
           onSearchChange={setSearchTerm}
           searchPlaceholder={t('بحث برقم الفاتورة أو العميل أو المندوب...', 'Search by invoice #, customer, or rep...')}
-          exportFilename="AWLAD_SELIM_SalesInvoices"
+          exportFilename="AL_MOSTAKBAL_SalesInvoices"
           pdfTitle={t('سجل فواتير المبيعات', 'Sales Invoices Log')}
           emptyTitle={t('لا توجد فواتير مبيعات مطابقة لمعايير البحث الحالية', 'No sales invoices match the current search criteria')}
           toolbarFilters={
@@ -1266,7 +1266,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
           searchValue={searchTerm}
           onSearchChange={setSearchTerm}
           searchPlaceholder={t('بحث برقم العرض أو العميل...', 'Search by quote # or customer...')}
-          exportFilename="AWLAD_SELIM_Quotes"
+          exportFilename="AL_MOSTAKBAL_Quotes"
           pdfTitle={t('سجل عروض الأسعار', 'Price Quotes Log')}
           emptyTitle={t('لا توجد عروض أسعار مسجلة بعد', 'No price quotes recorded yet')}
           headerActions={

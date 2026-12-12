@@ -248,13 +248,13 @@ export function UnifiedDataTable<T>({
 
   const handleExcelExport = () => {
     const { headers, rows } = buildExportMatrix();
-    exportToExcel(exportFilename || title || 'AWLAD_SELIM_TABLE', headers, rows);
+    exportToExcel(exportFilename || title || 'AL_MOSTAKBAL_TABLE', headers, rows);
   };
 
   const handlePdfExport = () => {
     const { headers, rows } = buildExportMatrix();
     exportTableToPdf(
-      pdfTitle || title || t('تقرير جدول نظام أولاد سليم', 'AWLAD SELIM Table Report'),
+      pdfTitle || title || t('تقرير جدول نظام شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL Table Report'),
       headers,
       rows.map((r) =>
         r.map((cell) => (typeof cell === 'boolean' ? (cell ? t('نعم', 'Yes') : t('لا', 'No')) : cell))

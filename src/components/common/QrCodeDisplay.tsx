@@ -16,7 +16,7 @@ export const QrCodeDisplay: React.FC<QrCodeDisplayProps> = ({
   value,
   title,
   subtitle,
-  filename = 'awlad-selim-pairing-qr.png',
+  filename = 'al-mostakbal-pairing-qr.png',
   size = 240,
 }) => {
   const { t } = usePreferences();
@@ -62,7 +62,7 @@ export const QrCodeDisplay: React.FC<QrCodeDisplayProps> = ({
         filename,
         content: base64,
         mimeType: 'image/png',
-        title: title || t('رمز QR لربط الجهاز — AWLAD SELIM', 'Device Pairing QR Code — AWLAD SELIM'),
+        title: title || t('رمز QR لربط الجهاز — شركة المستقبل لتجارة الجملة', 'Device Pairing QR Code — AL MOSTAKBAL WHOLESALE TRADING'),
         isBase64: true,
       });
     } finally {
@@ -98,7 +98,7 @@ export const QrCodeDisplay: React.FC<QrCodeDisplayProps> = ({
           type="button"
           onClick={handleDownloadOrShare}
           disabled={saving}
-          className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          className="px-3 py-1.5 rounded-lg bg-[#001868] hover:bg-[#002888] dark:bg-[#0E4BB8] dark:hover:bg-[#195FD6] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
         >
           {isNativeCapacitor() ? <Share2 className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
           <span>

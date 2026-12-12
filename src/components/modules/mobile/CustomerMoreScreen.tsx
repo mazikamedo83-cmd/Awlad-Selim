@@ -30,6 +30,7 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../common/CustomerLocationPickerModal';
 import { CustomerLocationViewerModal } from '../../common/CustomerLocationViewerModal';
+import { resolveDisplayCompanyName } from '../../../utils/branding';
 
 interface CustomerMoreScreenProps {
   allowPriceView: boolean;
@@ -292,7 +293,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           </span>
           <span className="flex items-center gap-1.5 text-slate-500 dark:text-[#97AECE] font-bold awlad-tabular">
             {backInStockCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black">
+              <span className="px-1.5 py-0.5 rounded bg-[#002888] text-white text-[10px] font-black">
                 {t('متوفر الآن', 'Available')} ({formatLocaleNumber(backInStockCount)})
               </span>
             )}
@@ -562,7 +563,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
         >
           <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-[#F3F7FC]">
             <Info className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
-            <span>{t('عن تطبيق أولاد سليم', 'About App')}</span>
+            <span>{t('عن تطبيق شركة المستقبل', 'About App')}</span>
           </span>
           <span className="text-[11px] font-mono text-slate-400 dark:text-[#97AECE]">v3.0.0</span>
         </button>
@@ -613,7 +614,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
                   ? t('سياسة الخصوصية وأمان الحساب', 'Privacy Policy & Account Security')
                   : infoModal === 'help'
                   ? t('التواصل والدعم الفني', 'Contact & Support')
-                  : t('عن نظام أولاد سليم', 'About Awlad Selim')}
+                  : t('عن نظام شركة المستقبل لتجارة الجملة', 'About AL MOSTAKBAL WHOLESALE TRADING')}
               </h3>
               <button
                 type="button"
@@ -627,14 +628,14 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
             {infoModal === 'privacy' && (
               <p className="text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
                 {t(
-                  'يتم حفظ بيانات حسابك وفواتيرك وموقع المحل بشكل مشفر ومرتبط مباشرة بسيرفر مؤسسة أولاد سليم. يتم استخدام إحداثيات الموقع فقط لتحديد عنوان التوصيل بدقة وتوجيه المندوبين، ولا تتم مشاركتها مع أي طرف خارجي.',
-                  'Your account details, invoices, and shop location are encrypted and synced directly with the Awlad Selim server. Location coordinates are used solely to ensure accurate delivery and guide representatives, and are never shared with third parties.'
+                  'يتم حفظ بيانات حسابك وفواتيرك وموقع المحل بشكل مشفر ومرتبط مباشرة بسيرفر شركة المستقبل لتجارة الجملة. يتم استخدام إحداثيات الموقع فقط لتحديد عنوان التوصيل بدقة وتوجيه المندوبين، ولا تتم مشاركتها مع أي طرف خارجي.',
+                  'Your account details, invoices, and shop location are encrypted and synced directly with the AL MOSTAKBAL WHOLESALE TRADING server. Location coordinates are used solely to ensure accurate delivery and guide representatives, and are never shared with third parties.'
                 )}
               </p>
             )}
             {infoModal === 'help' && (
               <div className="space-y-2 text-slate-700 dark:text-[#DCE6F5]">
-                <p className="font-bold">{data.settings.companyName}</p>
+                <p className="font-bold">{resolveDisplayCompanyName(data.settings.companyName)}</p>
                 {data.settings.address && <p>{t('العنوان:', 'Address:')} {data.settings.address}</p>}
                 {data.settings.phone1 && (
                   <p className="flex items-center gap-1.5 font-mono" dir="ltr">
@@ -650,7 +651,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
             )}
             {infoModal === 'about' && (
               <div className="space-y-1.5 text-slate-600 dark:text-[#A9BCD9]">
-                <p className="font-black text-slate-900 dark:text-[#F3F7FC]">{data.settings.companyName}</p>
+                <p className="font-black text-slate-900 dark:text-[#F3F7FC]">{resolveDisplayCompanyName(data.settings.companyName)}</p>
                 <p>{data.settings.companySubtitle}</p>
                 <p className="font-mono text-[11px]">{t('الإصدار:', 'Version:')} v3.0.0</p>
               </div>

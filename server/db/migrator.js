@@ -401,7 +401,7 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
               allow_negative_stock = EXCLUDED.allow_negative_stock,
               extra_settings = EXCLUDED.extra_settings;
           `, [
-            s.companyName || 'أولاد سليم لتجارة المواد الغذائية بالجملة',
+            s.companyName || 'شركة المستقبل لتجارة الجملة',
             s.companySubtitle || '',
             s.phone1 || '',
             s.phone2 || '',

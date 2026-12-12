@@ -90,7 +90,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
           label: isDatabaseUnavailable
             ? t('قاعدة البيانات غير متاحة مؤقتًا')
             : canSync
-            ? t('تعذر المزامنة والإرسال والاستلام')
+            ? t('تعذر الإرسال والاستلام اليدوي')
             : t('تعذر الاتصال المؤقت بالسيرفر'),
         };
     }

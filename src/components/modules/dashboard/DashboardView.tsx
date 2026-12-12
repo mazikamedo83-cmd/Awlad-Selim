@@ -33,6 +33,7 @@ import {
   usePreferences,
 } from '../../../context/PreferencesContext';
 import { NavItemKey } from '../../layout/Sidebar';
+import { resolveDisplayCompanyName } from '../../../utils/branding';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { Modal } from '../../common/Modal';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
@@ -764,7 +765,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             )}
           </h2>
           <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
-            {settings.companyName || t('أولاد سليم', 'Awlad Selim')} • {formatLocaleDate(new Date())}
+            {resolveDisplayCompanyName(settings.companyName, language)} • {formatLocaleDate(new Date())}
           </p>
         </div>
 

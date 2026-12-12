@@ -247,23 +247,23 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       {/* Top Logo-Navy/Royal Header */}
-      <header className="sticky top-0 z-30 awlad-brand-gradient text-white shadow-sm border-b border-[var(--awlad-royal-500)]/40 dark:border-[#2A4D86] pt-safe no-print">
+      <header className="sticky top-0 z-30 awlad-brand-gradient text-white shadow-sm border-b-2 border-[#FFB800]/65 dark:border-[#FFB800]/55 pt-safe no-print">
         <div className="max-w-full mx-auto px-2 sm:px-3">
           {/* Top Row: Brand Identity + (Windows Sidebar Toggle) + Utility Controls */}
           <div className="h-10 flex items-center justify-between gap-2">
             {/* Brand Logo & Name (+ Independent Sidebar Toggle strictly on Windows Desktop) */}
             <div className="flex items-center gap-2 min-w-0">
               <img
-                src="/awlad-selim-logo.png"
-                alt="AWLAD SELIM"
-                className="h-7 w-7 object-contain bg-white no-dark-surface rounded-md p-0.5 shrink-0"
+                src="/mostakbal-logo.png"
+                alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+                className="h-7 w-9 object-contain bg-white no-dark-surface rounded-md p-0.5 shrink-0"
               />
               <div className="min-w-0">
                 <h1 className="text-xs font-black text-white leading-tight truncate">
-                  AWLAD SELIM
+                  {t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
                 </h1>
                 <p className="text-[10px] text-blue-100 font-semibold truncate">
-                  {currentUser ? `${currentUser.fullName} · ${getRoleLabel(currentUser.role)}` : t('أولاد سليم', 'Awlad Selim')}
+                  {currentUser ? `${currentUser.fullName} · ${getRoleLabel(currentUser.role)}` : t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
                 </p>
               </div>
               {!isSidebarOpen && (

@@ -79,13 +79,13 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       Icon: AlertTriangle,
     },
     info: {
-      iconBg: 'bg-[#EEF3FA] dark:bg-[#16366B] text-[#003589] dark:text-[#85B8FF] border-[#DCE6F5] dark:border-[#2A436E]',
-      btn: 'bg-[#003589] hover:bg-[#011E58] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white',
+      iconBg: 'bg-[#EEF3FA] dark:bg-[#16366B] text-[#002888] dark:text-[#85B8FF] border-[#DCE6F5] dark:border-[#2A436E]',
+      btn: 'bg-[#002888] hover:bg-[#001868] dark:bg-[#0E4BB8] dark:hover:bg-[#195FD6] text-white',
       Icon: Info,
     },
     success: {
-      iconBg: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-100 dark:border-emerald-500/30',
-      btn: 'bg-emerald-700 hover:bg-emerald-800 text-white',
+      iconBg: 'bg-[#EEF3FA] dark:bg-[#143682] text-[#002888] dark:text-[#8EC0FF] border-[#C6D5EE] dark:border-[#25438A]',
+      btn: 'bg-[#002888] hover:bg-[#001868] dark:bg-[#0E4BB8] dark:hover:bg-[#195FD6] text-white',
       Icon: CheckCircle2,
     },
   }[variant];

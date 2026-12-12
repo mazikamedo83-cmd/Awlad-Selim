@@ -618,7 +618,7 @@ export const PersonalAccountsView: React.FC = () => {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder={t('بحث برقم القيد أو السبب...', 'Search by entry number or reason...')}
-        exportFilename="AWLAD_SELIM_Owner_Personal_Accounts"
+        exportFilename="AL_MOSTAKBAL_Owner_Personal_Accounts"
         pdfTitle={t('كشف الحسابات الشخصية لأصحاب النشاط', 'Business Owners Personal Accounts Statement')}
         emptyTitle={t('لا توجد حركات شخصية مطابقة للبحث', 'No Matching Personal Transactions')}
         toolbarFilters={

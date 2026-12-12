@@ -1253,7 +1253,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           searchFilter={(wh, q) =>
             `${wh.name} ${t(wh.name)} ${wh.code} ${wh.location || ''} ${wh.managerName || ''} ${wh.phone || ''}`.toLowerCase().includes(q)
           }
-          exportFilename="AWLAD_SELIM_Warehouses"
+          exportFilename="AL_MOSTAKBAL_Warehouses"
           pdfTitle={t('قائمة المستودعات', 'Warehouses List')}
           emptyTitle={t('لا توجد مستودعات مسجلة', 'No warehouses registered')}
           rowClassName={(wh) => wh.status === 'suspended' ? 'opacity-70 bg-slate-50/70' : ''}
@@ -1616,7 +1616,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           searchValue={movementSearch}
           onSearchChange={setMovementSearch}
           searchPlaceholder={t('بحث بالصنف أو رقم المرجع أو البيان...', 'Search by item, reference #, or description...')}
-          exportFilename="AWLAD_SELIM_StockMovements"
+          exportFilename="AL_MOSTAKBAL_StockMovements"
           pdfTitle={t('سجل حركات المخازن التفصيلي', 'Detailed Stock Movements Log')}
           emptyTitle={t('لا توجد حركات مخزنية مطابقة للبحث', 'No matching stock movements found')}
           toolbarFilters={
@@ -2134,7 +2134,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           compact
           searchPlaceholder={t('بحث باسم التصنيف أو المجموعة...', 'Search by category or group name...')}
           searchFilter={(cat, q) => `${cat.name} ${t(cat.name)} ${cat.groupName || ''} ${cat.description || ''}`.toLowerCase().includes(q)}
-          exportFilename="AWLAD_SELIM_Categories"
+          exportFilename="AL_MOSTAKBAL_Categories"
           pdfTitle={t('دليل المجموعات والتصنيفات', 'Product Groups & Categories Directory')}
           toolbarFilters={
             <select
@@ -2474,7 +2474,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           searchFilter={(u, q) =>
             normalizeArabicSearchText(`${u.name} ${t(u.name)} ${u.shortCode || ''} ${u.notes || ''}`).includes(normalizeArabicSearchText(q))
           }
-          exportFilename="AWLAD_SELIM_Units"
+          exportFilename="AL_MOSTAKBAL_Units"
           pdfTitle={t('إدارة الوحدات المسجلة', 'Registered Units')}
           emptyTitle={t('لا توجد وحدات مسجلة بعد — أضف أول وحدة من النموذج أعلاه أو مباشرة من شاشة الصنف', 'No registered units yet — add your first unit above or directly from the product screen')}
           columns={[
@@ -2748,7 +2748,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder={t('بحث بالاسم أو الباركود أو الكود أو التصنيف...', 'Search by name, barcode, code, or category...')}
-        exportFilename="AWLAD_SELIM_Products"
+        exportFilename="AL_MOSTAKBAL_Products"
         pdfTitle={t('قائمة الأصناف وأرصدة المخازن', 'Products List & Warehouse Stock')}
         emptyTitle={t('لا توجد أصناف غذائية مطابقة للبحث أو لم تتم إضافة أصناف بعد', 'No matching food products found or none added yet')}
         rowClassName={(prod) => prod.status !== 'active' ? 'opacity-65 bg-slate-50 dark:bg-[#101E38]' : ''}
