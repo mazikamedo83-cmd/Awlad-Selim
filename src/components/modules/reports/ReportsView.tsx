@@ -690,7 +690,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
     // Header info rows for Excel clarity
     rows.push([
-      `AL MOSTAKBAL - ${resolveDisplayCompanyName(settings.companyName, language)}`,
+      resolveDisplayCompanyName(settings.companyName, language),
       `${t('نوع التقرير:', 'Report Type:')} ${sourceReport ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`,
       `${t('الفترة:', 'Period:')} ${dateFrom || t('البداية', 'Start')} ${t('إلى', 'to')} ${useDateTo ? dateTo : t('الآن', 'Now')}`,
       `${t('تاريخ الاستخراج:', 'Exported At:')} ${formatLocaleDateTime(new Date())}`,

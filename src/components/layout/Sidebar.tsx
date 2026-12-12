@@ -427,11 +427,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="h-7 w-9 object-contain bg-white no-dark-surface rounded-md p-0.5 shrink-0"
             />
             <div className="text-start min-w-0 leading-tight">
-              <span className="block font-black text-xs text-white tracking-wide truncate">
-                {t('شركة المستقبل', 'AL MOSTAKBAL')}
-              </span>
-              <span className="block text-[10px] font-semibold text-[#FFC000] truncate">
-                {t('لتجارة الجملة', 'Wholesale Trading')}
+              <span className="block font-black text-[11px] text-white leading-snug line-clamp-2">
+                {t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
               </span>
             </div>
           </div>
@@ -662,7 +659,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }`}
         >
           <div className="text-[10px] text-blue-100/85 font-semibold">
-            <span>{t('شركة المستقبل لتجارة الجملة • v3.0.0', 'AL MOSTAKBAL • v3.0.0')}</span>
+            <span>{t('شركة المستقبل لتجارة الجملة • v3.0.0', 'AL MOSTAKBAL WHOLESALE TRADING • v3.0.0')}</span>
           </div>
         </div>
       </aside>

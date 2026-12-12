@@ -495,9 +495,9 @@ function ensureDesktopAndStartMenuShortcuts({ installDir, exePath, appRoot, logg
 $ErrorActionPreference = 'Stop'
 $shell = New-Object -ComObject WScript.Shell
 $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
-$startMenu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'AWLAD SELIM'
+$startMenu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'شركة المستقبل لتجارة الجملة'
 if (-not (Test-Path $startMenu)) { New-Item -ItemType Directory -Path $startMenu -Force | Out-Null }
-foreach ($lnkPath in @((Join-Path $desktop 'AWLAD SELIM.lnk'), (Join-Path $startMenu 'AWLAD SELIM.lnk'))) {
+foreach ($lnkPath in @((Join-Path $desktop 'شركة المستقبل لتجارة الجملة.lnk'), (Join-Path $startMenu 'شركة المستقبل لتجارة الجملة.lnk'))) {
   $sc = $shell.CreateShortcut($lnkPath)
   $sc.TargetPath = '${targetExe}'
   $sc.WorkingDirectory = '${workDir}'

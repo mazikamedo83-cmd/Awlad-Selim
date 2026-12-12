@@ -1083,7 +1083,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         totalQty * p.purchasePrice,
       ];
     });
-    exportToExcel(`${t('مخزون_أولاد_سليم', 'Awlad_Selim_Inventory')}_${new Date().toISOString().split('T')[0]}`, headers, rows);
+    exportToExcel(`${t('مخزون_شركة_المستقبل_لتجارة_الجملة', 'Al_Mostakbal_Wholesale_Inventory')}_${new Date().toISOString().split('T')[0]}`, headers, rows);
   };
 
   const handlePrintProductsList = () => {

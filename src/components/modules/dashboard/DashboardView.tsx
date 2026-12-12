@@ -37,6 +37,7 @@ import { resolveDisplayCompanyName } from '../../../utils/branding';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { Modal } from '../../common/Modal';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
+import { FontSizeControls } from '../../common/FontSizeControls';
 import {
   CashOperationType,
   Cashbox,
@@ -752,6 +753,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           })}
         </section>
       )}
+
+      {/* Compact Font Size Controls (T− / T+) directly beneath Quick Shortcuts */}
+      <FontSizeControls />
 
       {/* Compact Header, Balance Visibility Master Control & Period Filter */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 bg-white dark:bg-[#0E1C36] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#21375C]">

@@ -483,7 +483,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       <span className="border-t border-slate-400 block pt-1 text-slate-400">{t('التوقيع', 'Signature')}</span>
                     </div>
                     <div>
-                      <span className="block text-slate-500 font-semibold mb-8">{t('ختم شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL Stamp')}</span>
+                      <span className="block text-slate-500 font-semibold mb-8">{t('ختم شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING Stamp')}</span>
                       <div className="w-20 h-10 border-2 border-dashed border-[#002888]/40 rounded-lg mx-auto flex items-center justify-center text-[10px] text-[#002888]">
                         {t('ختم الإدارة', 'Official Stamp')}
                       </div>

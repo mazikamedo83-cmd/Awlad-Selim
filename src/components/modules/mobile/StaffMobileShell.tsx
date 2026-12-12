@@ -48,6 +48,7 @@ import { CashOperationType, MobileNotificationItem, UserPermissions } from '../.
 import type { NavItemKey } from '../../layout/Sidebar';
 import { MobileNotificationsSheet } from './MobileNotificationsSheet';
 import { MobileServerModal } from './MobileServerModal';
+import { FontSizeControls } from '../../common/FontSizeControls';
 import { MobileAddProductModal } from './MobileAddProductModal';
 import { SendReceiveView } from '../sync/SendReceiveView';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
@@ -1217,6 +1218,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                       </button>
                     ))}
                   </div>
+                  <FontSizeControls className="mt-1.5" />
                 </div>
               </section>
             )}

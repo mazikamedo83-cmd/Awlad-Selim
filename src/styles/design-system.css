@@ -1,5 +1,6 @@
 :root {
   --awlad-font-sans: 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --awlad-font-scale: 1;
   --awlad-text-body: #0F172A;
   --awlad-text-muted: #475569;
   --awlad-surface-page: #F4F6FA;
@@ -576,5 +577,50 @@ html[dir='ltr'] .awlad-brand-gradient {
   html.dark .no-dark-surface {
     background-color: #FFFFFF !important;
     color: #011E58 !important;
+  }
+}
+
+/* ============================================================================
+   Typography-only User Font Scaling (Icons, Images, Spacing & Print unaffected)
+   ============================================================================ */
+.print-container,
+.print-only {
+  --awlad-font-scale: 1;
+}
+
+@media print {
+  :root,
+  html,
+  body {
+    --awlad-font-scale: 1 !important;
+  }
+}
+
+@media not print {
+  .text-\[8px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
+    font-size: calc(8px * var(--awlad-font-scale, 1));
+  }
+  .text-\[9px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
+    font-size: calc(9px * var(--awlad-font-scale, 1));
+  }
+  .text-\[9\.5px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
+    font-size: calc(9.5px * var(--awlad-font-scale, 1));
+  }
+  .text-\[10px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
+    font-size: calc(10px * var(--awlad-font-scale, 1));
+  }
+  .text-\[10\.5px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
+    font-size: calc(10.5px * var(--awlad-font-scale, 1));
+  }
+  .text-\[11px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
+    font-size: calc(11px * var(--awlad-font-scale, 1));
+  }
+  .text-\[11\.5px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
+    font-size: calc(11.5px * var(--awlad-font-scale, 1));
+  }
+
+  .awlad-font-ctl-btn {
+    font-size: 11px !important;
+    line-height: 1 !important;
   }
 }

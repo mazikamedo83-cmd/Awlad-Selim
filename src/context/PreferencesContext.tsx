@@ -10,8 +10,29 @@ import {
 } from '../i18n/translator';
 
 const THEME_PREF_KEY = 'awlad_selim_theme_pref_v1';
+const FONT_SCALE_PREF_KEY = 'awlad_selim_font_scale_v1';
 const DASHBOARD_HIDDEN_BALANCES_KEY = 'awlad_selim_hidden_balances_v1';
 const DASHBOARD_BALANCES_RESET_EVENT = 'awlad_selim:reset_dashboard_balances';
+
+export const MIN_FONT_SCALE = 0.85;
+export const MAX_FONT_SCALE = 1.25;
+export const DEFAULT_FONT_SCALE = 1;
+export const FONT_SCALE_STEP = 0.05;
+
+export function clampFontScale(raw: unknown): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return DEFAULT_FONT_SCALE;
+  const clamped = Math.min(MAX_FONT_SCALE, Math.max(MIN_FONT_SCALE, num));
+  return Math.round(clamped * 100) / 100;
+}
+
+function applyFontScaleToDocument(scale: number): void {
+  if (typeof document === 'undefined') return;
+  const safe = clampFontScale(scale);
+  const root = document.documentElement;
+  root.style.setProperty('--awlad-font-scale', String(safe));
+  root.setAttribute('data-font-scale', String(Math.round(safe * 100)));
+}
 
 export const MASKED_BALANCE_TEXT = '••••••';
 
@@ -102,6 +123,14 @@ interface PreferencesContextType {
   locale: 'ar-EG' | 'en-US';
   setLanguage: (lang: LanguagePreference) => void;
   t: (arText: string, enText?: string) => string;
+  fontScale: number;
+  fontScalePercent: number;
+  canDecreaseFontScale: boolean;
+  canIncreaseFontScale: boolean;
+  setFontScale: (scale: number) => void;
+  increaseFontScale: () => void;
+  decreaseFontScale: () => void;
+  resetFontScale: () => void;
   hiddenDashboardBalances: Record<DashboardBalanceSectionKey, boolean>;
   isDashboardBalanceHidden: (key: DashboardBalanceSectionKey) => boolean;
   toggleDashboardBalanceSection: (key: DashboardBalanceSectionKey) => void;
@@ -143,6 +172,20 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return 'ar';
   });
 
+  const [fontScale, setFontScaleState] = useState<number>(() => {
+    let initial = DEFAULT_FONT_SCALE;
+    try {
+      const saved = localStorage.getItem(FONT_SCALE_PREF_KEY);
+      if (saved !== null) {
+        initial = clampFontScale(saved);
+      }
+    } catch {
+      // ignore
+    }
+    applyFontScaleToDocument(initial);
+    return initial;
+  });
+
   const [hiddenDashboardBalances, setHiddenDashboardBalances] = useState<Record<DashboardBalanceSectionKey, boolean>>(
     () => readHiddenBalancesFromSessionStorage()
   );
@@ -152,9 +195,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const [savedTheme, savedLang] = await Promise.all([
+      const [savedTheme, savedLang, savedFontScale] = await Promise.all([
         getPref(THEME_PREF_KEY),
         getPref(LANGUAGE_PREF_KEY),
+        getPref(FONT_SCALE_PREF_KEY),
       ]);
       if (!mounted) return;
       if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'system') {
@@ -163,6 +207,11 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
       if (savedLang === 'ar' || savedLang === 'en') {
         setActiveLanguageRuntime(savedLang);
         setLanguageState(savedLang);
+      }
+      if (savedFontScale !== null && savedFontScale !== '') {
+        const clamped = clampFontScale(savedFontScale);
+        applyFontScaleToDocument(clamped);
+        setFontScaleState(clamped);
       }
     })();
     return () => {
@@ -203,6 +252,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     syncNativeStatusBarStyle('dark-header');
   }, [resolvedTheme, dir, language]);
 
+  useEffect(() => {
+    applyFontScaleToDocument(fontScale);
+  }, [fontScale]);
+
   const setThemePreference = useCallback((pref: ThemePreference) => {
     setThemePrefState(pref);
     setPref(THEME_PREF_KEY, pref).catch(() => {});
@@ -212,6 +265,37 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setActiveLanguageRuntime(lang);
     setLanguageState(lang);
     setPref(LANGUAGE_PREF_KEY, lang).catch(() => {});
+  }, []);
+
+  const setFontScale = useCallback((scale: number) => {
+    const next = clampFontScale(scale);
+    applyFontScaleToDocument(next);
+    setFontScaleState(next);
+    setPref(FONT_SCALE_PREF_KEY, String(next)).catch(() => {});
+  }, []);
+
+  const increaseFontScale = useCallback(() => {
+    setFontScaleState((prev) => {
+      const next = clampFontScale(prev + FONT_SCALE_STEP);
+      applyFontScaleToDocument(next);
+      setPref(FONT_SCALE_PREF_KEY, String(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const decreaseFontScale = useCallback(() => {
+    setFontScaleState((prev) => {
+      const next = clampFontScale(prev - FONT_SCALE_STEP);
+      applyFontScaleToDocument(next);
+      setPref(FONT_SCALE_PREF_KEY, String(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const resetFontScale = useCallback(() => {
+    applyFontScaleToDocument(DEFAULT_FONT_SCALE);
+    setFontScaleState(DEFAULT_FONT_SCALE);
+    setPref(FONT_SCALE_PREF_KEY, String(DEFAULT_FONT_SCALE)).catch(() => {});
   }, []);
 
   const t = useCallback(
@@ -267,6 +351,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   }, []);
 
+  const fontScalePercent = Math.round(fontScale * 100);
+  const canDecreaseFontScale = fontScale > MIN_FONT_SCALE;
+  const canIncreaseFontScale = fontScale < MAX_FONT_SCALE;
+
   const value = useMemo<PreferencesContextType>(
     () => ({
       themePreference,
@@ -279,6 +367,14 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
       locale,
       setLanguage,
       t,
+      fontScale,
+      fontScalePercent,
+      canDecreaseFontScale,
+      canIncreaseFontScale,
+      setFontScale,
+      increaseFontScale,
+      decreaseFontScale,
+      resetFontScale,
       hiddenDashboardBalances,
       isDashboardBalanceHidden,
       toggleDashboardBalanceSection,
@@ -296,6 +392,14 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
       locale,
       setLanguage,
       t,
+      fontScale,
+      fontScalePercent,
+      canDecreaseFontScale,
+      canIncreaseFontScale,
+      setFontScale,
+      increaseFontScale,
+      decreaseFontScale,
+      resetFontScale,
       hiddenDashboardBalances,
       isDashboardBalanceHidden,
       toggleDashboardBalanceSection,
@@ -323,6 +427,14 @@ export function usePreferences(): PreferencesContextType {
       locale: getActiveLocale(),
       setLanguage: () => {},
       t: (arText: string, enText?: string) => tr(arText, enText),
+      fontScale: DEFAULT_FONT_SCALE,
+      fontScalePercent: 100,
+      canDecreaseFontScale: true,
+      canIncreaseFontScale: true,
+      setFontScale: () => {},
+      increaseFontScale: () => {},
+      decreaseFontScale: () => {},
+      resetFontScale: () => {},
       hiddenDashboardBalances: createInitialHiddenBalancesMap(false),
       isDashboardBalanceHidden: () => false,
       toggleDashboardBalanceSection: () => {},

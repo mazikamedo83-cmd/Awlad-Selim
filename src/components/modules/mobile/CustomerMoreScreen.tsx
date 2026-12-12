@@ -30,7 +30,7 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../common/CustomerLocationPickerModal';
 import { CustomerLocationViewerModal } from '../../common/CustomerLocationViewerModal';
-import { resolveDisplayCompanyName } from '../../../utils/branding';
+import { OFFICIAL_LOGO_PATH, resolveDisplayCompanyName } from '../../../utils/branding';
 
 interface CustomerMoreScreenProps {
   allowPriceView: boolean;
@@ -563,7 +563,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
         >
           <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-[#F3F7FC]">
             <Info className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
-            <span>{t('عن تطبيق شركة المستقبل', 'About App')}</span>
+            <span>{t('عن تطبيق شركة المستقبل لتجارة الجملة', 'About AL MOSTAKBAL WHOLESALE TRADING App')}</span>
           </span>
           <span className="text-[11px] font-mono text-slate-400 dark:text-[#97AECE]">v3.0.0</span>
         </button>
@@ -650,10 +650,21 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
               </div>
             )}
             {infoModal === 'about' && (
-              <div className="space-y-1.5 text-slate-600 dark:text-[#A9BCD9]">
-                <p className="font-black text-slate-900 dark:text-[#F3F7FC]">{resolveDisplayCompanyName(data.settings.companyName)}</p>
+              <div className="space-y-2 text-slate-600 dark:text-[#A9BCD9]">
+                <div className="flex items-center gap-2.5">
+                  <div className="no-dark-surface h-11 w-11 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0">
+                    <img
+                      src={OFFICIAL_LOGO_PATH}
+                      alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-black text-slate-900 dark:text-[#F3F7FC]">{resolveDisplayCompanyName(data.settings.companyName)}</p>
+                    <p className="font-mono text-[11px]">{t('الإصدار:', 'Version:')} v3.0.0</p>
+                  </div>
+                </div>
                 <p>{data.settings.companySubtitle}</p>
-                <p className="font-mono text-[11px]">{t('الإصدار:', 'Version:')} v3.0.0</p>
               </div>
             )}
           </div>
