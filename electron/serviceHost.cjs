@@ -4,10 +4,11 @@ const { pathToFileURL } = require('node:url');
 const {
   resolveProgramDataPaths,
   applyProtectedRuntimeToEnv,
+  inspectRuntimeCredentialState,
   writeDesktopBootstrapTokenFile,
   clearDesktopBootstrapTokenFile,
 } = require('./smartSetup/dpapiVault.cjs');
-const { waitForPostgresTcp } = require('./smartSetup/postgresProvisioner.cjs');
+const { waitForPostgresTcp, ensureLocalPostgresRunning } = require('./smartSetup/postgresProvisioner.cjs');
 const { writeNetworkStatusSnapshot } = require('./smartSetup/networkService.cjs');
 const { redactSecrets } = require('./smartSetup/logger.cjs');
 
@@ -50,6 +51,15 @@ async function startServiceHost() {
     process.exit(1);
   }
 
+  const credState = inspectRuntimeCredentialState({ paths, env: process.env });
+  if (!credState.hasDatabaseUrl && (!credState.hasPgHost || !credState.passwordValid)) {
+    writeServiceLog(
+      'ERROR',
+      `PostgreSQL credentials unavailable (${credState.diagnosticCode}): ${credState.diagnosticMessage || 'Missing DPAPI vault or PGPASSWORD'}`
+    );
+    process.exit(1);
+  }
+
   const port = Number(process.env.PORT || process.env.API_PORT || 3000);
   const pgHost = process.env.PGHOST || '127.0.0.1';
   const pgPort = Number(process.env.PGPORT || 5432);
@@ -61,7 +71,17 @@ async function startServiceHost() {
     `Starting AWLAD SELIM Central Service Host (port=${port}, pg=${pgHost}:${pgPort}, db=${process.env.PGDATABASE || 'awlad_selim'})`
   );
 
-  // Power-outage / boot-race guard: wait up to 90 seconds for PostgreSQL TCP port to come online
+  // Power-outage / boot-race guard: ensure local PostgreSQL Windows service is started, then wait up to 90s
+  await ensureLocalPostgresRunning({
+    host: pgHost,
+    port: pgPort,
+    logger: {
+      info: (m) => writeServiceLog('INFO', m),
+      warn: (m) => writeServiceLog('WARN', m),
+      error: (m) => writeServiceLog('ERROR', m),
+    },
+  }).catch(() => {});
+
   const pgReady = await waitForPostgresTcp({ host: pgHost, port: pgPort, timeoutMs: 90000 });
   if (!pgReady) {
     writeServiceLog('ERROR', `PostgreSQL did not become reachable on ${pgHost}:${pgPort} within 90 seconds.`);

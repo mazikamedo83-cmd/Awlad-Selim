@@ -445,6 +445,7 @@
         autocomplete="off"
         required
       />
+      <p id="pgPassHint" class="modal-desc" style="color:#b91c1c; display:none; margin-top:-6px;"></p>
       <div class="btn-row" style="justify-content:flex-end;">
         <button id="pgPassCancel" type="button" class="btn-secondary">إلغاء</button>
         <button type="submit" class="btn-primary">متابعة التهيئة</button>
@@ -481,9 +482,11 @@
     const pgPassModal = document.getElementById('pgPassModal');
     const pgPassForm = document.getElementById('pgPassForm');
     const pgPassInput = document.getElementById('pgPassInput');
+    const pgPassHint = document.getElementById('pgPassHint');
     const pgPassCancel = document.getElementById('pgPassCancel');
 
     let autoLaunchScheduled = false;
+    let submittedPgPassOnce = false;
 
     logsToggle.addEventListener('click', () => {
       const open = logsBody.classList.toggle('open');
@@ -511,6 +514,7 @@
     pgPassForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const val = pgPassInput.value;
+      submittedPgPassOnce = true;
       pgPassModal.classList.remove('show');
       pgPassInput.value = '';
       retryBtn.disabled = true;
@@ -675,6 +679,15 @@
         launchBtn.style.display = 'none';
 
         if (state.errorCode === 'PG_ADMIN_PASSWORD_REQUIRED') {
+          if (pgPassHint) {
+            if (submittedPgPassOnce) {
+              pgPassHint.textContent = 'كلمة المرور المدخلة غير صحيحة أو لا تملك صلاحية كافية. يرجى المحاولة مرة أخرى.';
+              pgPassHint.style.display = 'block';
+            } else {
+              pgPassHint.textContent = '';
+              pgPassHint.style.display = 'none';
+            }
+          }
           pgPassModal.classList.add('show');
           setTimeout(() => pgPassInput.focus(), 50);
         }

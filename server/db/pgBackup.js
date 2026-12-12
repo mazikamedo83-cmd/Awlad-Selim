@@ -13,9 +13,17 @@ function findPgBinary(binaryName) {
   const candidates = [];
   if (process.platform === 'win32') {
     const exeName = binaryName.endsWith('.exe') ? binaryName : `${binaryName}.exe`;
+    for (const envBin of [process.env.AWLAD_PG_BIN, process.env.PGBIN]) {
+      if (envBin) candidates.push(path.join(envBin, exeName));
+    }
+    const pf64 = process.env.ProgramFiles || 'C:\\Program Files';
+    const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
     for (const major of [18, 17, 16, 15, 14, 13, 12]) {
-      candidates.push(`C:\\Program Files\\PostgreSQL\\${major}\\bin\\${exeName}`);
-      candidates.push(`C:\\Program Files (x86)\\PostgreSQL\\${major}\\bin\\${exeName}`);
+      candidates.push(path.join(pf64, 'PostgreSQL', String(major), 'bin', exeName));
+      candidates.push(path.join(pf86, 'PostgreSQL', String(major), 'bin', exeName));
+      candidates.push(`C:\\PostgreSQL\\${major}\\bin\\${exeName}`);
+      candidates.push(`D:\\PostgreSQL\\${major}\\bin\\${exeName}`);
+      candidates.push(`D:\\Program Files\\PostgreSQL\\${major}\\bin\\${exeName}`);
     }
     candidates.push(exeName);
   } else {

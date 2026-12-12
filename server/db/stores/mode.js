@@ -72,8 +72,23 @@ export async function ensureStrictPgReady({ forceHealthCheck = false } = {}) {
   }
 
   const config = getPostgresConfig();
+  if (!config) {
+    markPgUnavailable('not_configured');
+    throw createDatabaseUnavailableError('not_configured');
+  }
+
+  if (config.passwordValid === false) {
+    const credHealth = await checkPostgresHealth();
+    const reason = credHealth.code || config.passwordErrorCode || 'PG_PASSWORD_MISSING';
+    markPgUnavailable(reason);
+    throw createDatabaseUnavailableError(
+      reason,
+      `${DATABASE_UNAVAILABLE_MESSAGE} (${credHealth.message || config.passwordErrorMessage || reason})`
+    );
+  }
+
   const pool = getPool();
-  if (!config || !pool) {
+  if (!pool) {
     markPgUnavailable('not_configured');
     throw createDatabaseUnavailableError('not_configured');
   }

@@ -111,11 +111,12 @@ export async function initializeServerRuntime() {
       const reasonDetail =
         health.status === 'not_configured'
           ? 'متغيرات اتصال PostgreSQL (DATABASE_URL أو PGHOST) غير مضبوطة.'
-          : `تعذر الاتصال بقاعدة بيانات PostgreSQL (${health.status}): ${sanitizePgErrorMessage(health.error || health.message)}`;
+          : `تعذر الاتصال بقاعدة بيانات PostgreSQL (${health.code || health.status}): ${sanitizePgErrorMessage(health.error || health.message)}`;
       const err = new Error(
         `[Production Strict Mode] تم رفض تشغيل السيرفر المركزي لأن PostgreSQL غير متاحة: ${reasonDetail} يُمنع الرجوع إلى JSON Ledger لحماية البيانات ومنع انقسامها.`
       );
       err.code = DATABASE_UNAVAILABLE_CODE;
+      err.reason = health.code || health.status;
       err.statusCode = 503;
       throw err;
     }
@@ -429,10 +430,11 @@ export function createApiApp() {
       const lanDiscovery = getLanDiscoveryRuntimeStatus();
 
       if (strict && pgStatus.status !== 'online') {
-        markPgUnavailable(pgStatus.status || 'connection_failed');
+        markPgUnavailable(pgStatus.code || pgStatus.status || 'connection_failed');
         return res.status(503).json({
           ok: false,
           code: DATABASE_UNAVAILABLE_CODE,
+          reason: pgStatus.code || pgStatus.status,
           error: DATABASE_UNAVAILABLE_MESSAGE,
           service: 'AWLAD SELIM Enterprise Server',
           version: '3.0.0',
@@ -453,8 +455,9 @@ export function createApiApp() {
           postgres: {
             configured: pgStatus.configured,
             status: pgStatus.status,
+            code: pgStatus.code || undefined,
             latencyMs: pgStatus.latencyMs,
-            message: DATABASE_UNAVAILABLE_MESSAGE,
+            message: pgStatus.message || DATABASE_UNAVAILABLE_MESSAGE,
           },
         });
       }

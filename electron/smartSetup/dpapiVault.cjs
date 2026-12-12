@@ -42,6 +42,91 @@ function generateStrongSecret(bytes = 24, urlSafe = true) {
   return raw.toString('hex');
 }
 
+function resolveWindowsPowerShellExe() {
+  const candidates = [
+    process.env.SystemRoot
+      ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+      : '',
+    process.env.WINDIR
+      ? path.join(process.env.WINDIR, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+      : '',
+    'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+  ].filter(Boolean);
+  for (const exe of candidates) {
+    try {
+      if (fs.existsSync(exe)) return exe;
+    } catch {
+      // ignore probe failure
+    }
+  }
+  return 'powershell.exe';
+}
+
+function unquoteEnvValue(rawVal) {
+  if (typeof rawVal !== 'string') return '';
+  let val = rawVal.replace(/[\r\n]+$/g, '').trim();
+  if (
+    val.length >= 2 &&
+    ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'")))
+  ) {
+    val = val.slice(1, -1);
+  }
+  return val;
+}
+
+function normalizePgPasswordValue(rawValue, { allowPasswordless = false, fromEnvFile = false } = {}) {
+  if (rawValue === undefined || rawValue === null) {
+    if (allowPasswordless) {
+      return { valid: true, code: 'PG_PASSWORDLESS_ALLOWED', value: '', passwordless: true };
+    }
+    return {
+      valid: false,
+      code: 'PG_PASSWORD_MISSING',
+      message: 'كلمة مرور PostgreSQL غير موجودة في إعدادات التشغيل (PGPASSWORD / DB_PASSWORD).',
+      value: undefined,
+    };
+  }
+  if (typeof rawValue !== 'string') {
+    return {
+      valid: false,
+      code: 'PG_PASSWORD_INVALID_TYPE',
+      message: 'صيغة كلمة مرور PostgreSQL غير صالحة (يجب أن تكون نصًا صحيحًا String لتجاوز مصادقة SCRAM).',
+      value: undefined,
+    };
+  }
+
+  let candidate = rawValue.replace(/[\r\n]+$/g, '');
+  if (fromEnvFile) {
+    candidate = unquoteEnvValue(candidate);
+  } else if (
+    candidate.length >= 2 &&
+    ((candidate.startsWith('"') && candidate.endsWith('"')) ||
+      (candidate.startsWith("'") && candidate.endsWith("'")))
+  ) {
+    const inner = candidate.slice(1, -1);
+    candidate = inner;
+  }
+
+  if (candidate.length === 0 || candidate.trim().length === 0) {
+    if (allowPasswordless) {
+      return { valid: true, code: 'PG_PASSWORDLESS_ALLOWED', value: '', passwordless: true };
+    }
+    return {
+      valid: false,
+      code: candidate.length === 0 ? 'PG_PASSWORD_MISSING' : 'PG_PASSWORD_EMPTY',
+      message: 'كلمة مرور PostgreSQL فارغة. لا يمكن إتمام مصادقة SCRAM-SHA-256 بدون كلمة مرور صالحة.',
+      value: undefined,
+    };
+  }
+
+  return {
+    valid: true,
+    code: 'OK',
+    value: candidate,
+    passwordless: false,
+  };
+}
+
 function hardenSecretsDirectoryWindows(secretsDir) {
   if (process.platform !== 'win32') return { ok: true, skipped: true };
   fs.mkdirSync(secretsDir, { recursive: true });
@@ -66,6 +151,44 @@ function hardenSecretsDirectoryWindows(secretsDir) {
   };
 }
 
+function hardenConfigDirectoryWindows(configDir, runtimeEnvPath = '') {
+  if (process.platform !== 'win32') return { ok: true, skipped: true };
+  try {
+    fs.mkdirSync(configDir, { recursive: true });
+    spawnSync(
+      'icacls.exe',
+      [
+        configDir,
+        '/grant',
+        '*S-1-5-32-545:(OI)(CI)(RX)',
+        '/grant',
+        '*S-1-5-18:(OI)(CI)F',
+        '/grant',
+        '*S-1-5-32-544:(OI)(CI)F',
+      ],
+      { encoding: 'utf8', windowsHide: true }
+    );
+    if (runtimeEnvPath && fs.existsSync(runtimeEnvPath)) {
+      spawnSync(
+        'icacls.exe',
+        [
+          runtimeEnvPath,
+          '/grant',
+          '*S-1-5-32-545:(R)',
+          '/grant',
+          '*S-1-5-18:(F)',
+          '/grant',
+          '*S-1-5-32-544:(F)',
+        ],
+        { encoding: 'utf8', windowsHide: true }
+      );
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, stderr: err?.message || String(err) };
+  }
+}
+
 function defaultWindowsDpapiProtect(plainBuffer) {
   if (process.platform !== 'win32') {
     throw new Error('Windows DPAPI is only available on Windows hosts.');
@@ -74,6 +197,9 @@ function defaultWindowsDpapiProtect(plainBuffer) {
   const entropyB64 = Buffer.from(MACHINE_ENTROPY_LABEL, 'utf8').toString('base64');
   const psScript = [
     "$ErrorActionPreference = 'Stop'",
+    '[Console]::InputEncoding = [System.Text.Encoding]::UTF8',
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    '$OutputEncoding = [System.Text.Encoding]::UTF8',
     'Add-Type -AssemblyName System.Security',
     '$inB64 = [Console]::In.ReadToEnd().Trim()',
     '$bytes = [Convert]::FromBase64String($inB64)',
@@ -83,7 +209,7 @@ function defaultWindowsDpapiProtect(plainBuffer) {
   ].join('; ');
 
   const res = spawnSync(
-    'powershell.exe',
+    resolveWindowsPowerShellExe(),
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
     {
       input: b64Input,
@@ -92,10 +218,19 @@ function defaultWindowsDpapiProtect(plainBuffer) {
       maxBuffer: 1024 * 1024,
     }
   );
-  if (res.status !== 0) {
-    throw new Error(`فشل تشفير بيانات الاعتماد عبر Windows DPAPI: ${(res.stderr || res.stdout || '').trim()}`);
+  if (res.error || res.status !== 0) {
+    const detail = (res.error?.message || res.stderr || res.stdout || '').trim();
+    const err = new Error(`فشل تشفير بيانات الاعتماد عبر Windows DPAPI: ${detail || `exit ${res.status}`}`);
+    err.code = 'DPAPI_PROTECT_FAILED';
+    throw err;
   }
-  return Buffer.from(String(res.stdout || '').trim(), 'base64');
+  const cleanB64 = String(res.stdout || '').replace(/^\uFEFF/, '').trim();
+  if (!cleanB64 || !/^[A-Za-z0-9+/=]+$/.test(cleanB64)) {
+    const err = new Error('فشل تشفير بيانات الاعتماد عبر Windows DPAPI: مخرجات التشفير فارغة أو غير صالحة.');
+    err.code = 'DPAPI_PROTECT_FAILED';
+    throw err;
+  }
+  return Buffer.from(cleanB64, 'base64');
 }
 
 function defaultWindowsDpapiUnprotect(cipherBuffer) {
@@ -106,6 +241,9 @@ function defaultWindowsDpapiUnprotect(cipherBuffer) {
   const entropyB64 = Buffer.from(MACHINE_ENTROPY_LABEL, 'utf8').toString('base64');
   const psScript = [
     "$ErrorActionPreference = 'Stop'",
+    '[Console]::InputEncoding = [System.Text.Encoding]::UTF8',
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    '$OutputEncoding = [System.Text.Encoding]::UTF8',
     'Add-Type -AssemblyName System.Security',
     '$inB64 = [Console]::In.ReadToEnd().Trim()',
     '$bytes = [Convert]::FromBase64String($inB64)',
@@ -115,7 +253,7 @@ function defaultWindowsDpapiUnprotect(cipherBuffer) {
   ].join('; ');
 
   const res = spawnSync(
-    'powershell.exe',
+    resolveWindowsPowerShellExe(),
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
     {
       input: b64Input,
@@ -124,10 +262,19 @@ function defaultWindowsDpapiUnprotect(cipherBuffer) {
       maxBuffer: 1024 * 1024,
     }
   );
-  if (res.status !== 0) {
-    throw new Error(`تعذر فك تشفير خزنة بيانات الاتصال المحمية بـ DPAPI: ${(res.stderr || res.stdout || '').trim()}`);
+  if (res.error || res.status !== 0) {
+    const detail = (res.error?.message || res.stderr || res.stdout || '').trim();
+    const err = new Error(`تعذر فك تشفير خزنة بيانات الاتصال المحمية بـ DPAPI: ${detail || `exit ${res.status}`}`);
+    err.code = 'DPAPI_UNPROTECT_FAILED';
+    throw err;
   }
-  return Buffer.from(String(res.stdout || '').trim(), 'base64');
+  const cleanB64 = String(res.stdout || '').replace(/^\uFEFF/, '').trim();
+  if (!cleanB64 || !/^[A-Za-z0-9+/=]+$/.test(cleanB64)) {
+    const err = new Error('تعذر فك تشفير خزنة بيانات الاتصال المحمية بـ DPAPI: المخرجات المفكوكة فارغة أو تالفة.');
+    err.code = 'DPAPI_UNPROTECT_FAILED';
+    throw err;
+  }
+  return Buffer.from(cleanB64, 'base64');
 }
 
 function atomicWriteBuffer(targetPath, buffer, mode = 0o600) {
@@ -260,8 +407,13 @@ function saveProtectedDatabaseConfig({
   dpapiProtect = defaultWindowsDpapiProtect,
   dpapiUnprotect = defaultWindowsDpapiUnprotect,
 } = {}) {
-  if (!pgPassword || !jwtSecret) {
-    throw new Error('pgPassword and jwtSecret are required to seal the protected database vault.');
+  if (typeof pgPassword !== 'string' || pgPassword.trim().length === 0) {
+    const err = new Error('كلمة مرور PostgreSQL (pgPassword) مطلوبة كـ String غير فارغ لتأمين خزنة الاعتماد.');
+    err.code = typeof pgPassword !== 'string' && pgPassword !== undefined && pgPassword !== null ? 'PG_PASSWORD_INVALID_TYPE' : 'PG_PASSWORD_MISSING';
+    throw err;
+  }
+  if (typeof jwtSecret !== 'string' || jwtSecret.trim().length === 0) {
+    throw new Error('jwtSecret must be a non-empty string to seal the protected database vault.');
   }
   const unified = resolveUnifiedPgConfig({
     env: {},
@@ -303,11 +455,17 @@ function saveProtectedDatabaseConfig({
   }
   const verifiedPlain = dpapiUnprotect(readBackRaw.subarray(6));
   const parsed = JSON.parse(verifiedPlain.toString('utf8'));
-  if (parsed.pgPassword !== pgPassword || parsed.jwtSecret !== jwtSecret || parsed.pgUser !== unified.pgUser) {
+  if (
+    typeof parsed.pgPassword !== 'string' ||
+    parsed.pgPassword !== pgPassword ||
+    typeof parsed.jwtSecret !== 'string' ||
+    parsed.jwtSecret !== jwtSecret ||
+    parsed.pgUser !== unified.pgUser
+  ) {
     throw new Error('DPAPI roundtrip verification mismatch.');
   }
 
-  // Write non-secret runtime.env
+  // Write non-secret runtime.env and explicitly grant standard Users read access
   const envText = formatRuntimeEnvContent({
     port,
     pgHost: unified.pgHost,
@@ -318,6 +476,7 @@ function saveProtectedDatabaseConfig({
     allowMobileLanHttp,
   });
   atomicWriteBuffer(paths.runtimeEnvPath, Buffer.from(envText, 'utf8'), 0o644);
+  hardenConfigDirectoryWindows(paths.configDir, paths.runtimeEnvPath);
   writeDesktopBootstrapTokenFile({ paths, token: cleanInternalToken });
 
   return {
@@ -342,8 +501,15 @@ function readProtectedDatabaseSecrets({
   }
   const plainBuf = dpapiUnprotect(raw.subarray(6));
   const parsed = JSON.parse(plainBuf.toString('utf8'));
-  if (!parsed || typeof parsed !== 'object' || !parsed.pgUser || !parsed.pgPassword) {
-    throw new Error('بنية بيانات الاتصال المفكوكة غير مكتملة.');
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    typeof parsed.pgUser !== 'string' ||
+    !parsed.pgUser.trim() ||
+    typeof parsed.pgPassword !== 'string' ||
+    parsed.pgPassword.trim().length === 0
+  ) {
+    throw new Error('بنية بيانات الاتصال المفكوكة غير مكتملة أو كلمة المرور غير صالحة.');
   }
   return parsed;
 }
@@ -368,22 +534,31 @@ function isVaultReadable(filePath) {
   }
 }
 
+const RUNTIME_ENV_BLOCKED_SECRET_RE =
+  /^(PGPASSWORD|DB_PASSWORD|JWT_SECRET|BOOTSTRAP_ADMIN_SECRET|AWLAD_INTERNAL_BOOTSTRAP_TOKEN)$/i;
+
 function readNonSecretRuntimeEnv({
   paths = resolveProgramDataPaths(),
   env = process.env,
 } = {}) {
   if (paths.runtimeEnvPath && fs.existsSync(paths.runtimeEnvPath)) {
     try {
-      const content = fs.readFileSync(paths.runtimeEnvPath, 'utf8');
+      const content = fs.readFileSync(paths.runtimeEnvPath, 'utf8').replace(/^\uFEFF/, '');
       for (const rawLine of content.split(/\r?\n/)) {
-        const line = rawLine.trim();
-        if (!line || line.startsWith('#')) continue;
-        const eq = line.indexOf('=');
+        const trimmed = rawLine.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const normalizedLine = trimmed.replace(/^export\s+/i, '');
+        const eq = normalizedLine.indexOf('=');
         if (eq <= 0) continue;
-        const key = line.slice(0, eq).trim();
-        const val = line.slice(eq + 1).trim();
+        const key = normalizedLine.slice(0, eq).trim();
+        const val = unquoteEnvValue(normalizedLine.slice(eq + 1));
         // Never allow runtime.env to inject secrets even if manually edited
-        if (key && !/^(PGPASSWORD|DB_PASSWORD|JWT_SECRET|BOOTSTRAP_ADMIN_SECRET|AWLAD_INTERNAL_BOOTSTRAP_TOKEN)$/i.test(key) && env[key] === undefined) {
+        if (
+          key &&
+          !RUNTIME_ENV_BLOCKED_SECRET_RE.test(key) &&
+          val !== '' &&
+          (env[key] === undefined || (typeof env[key] === 'string' && env[key].trim() === ''))
+        ) {
           env[key] = val;
         }
       }
@@ -402,26 +577,124 @@ function applyProtectedRuntimeToEnv({
   // Parse non-secret runtime.env without overriding explicitly configured env vars
   readNonSecretRuntimeEnv({ paths, env });
 
-  // Only attempt Windows DPAPI unlock if credentials vault is readable and caller did not override DATABASE_URL / PGPASSWORD
-  const hasExplicitConn = Boolean((env.DATABASE_URL || env.PG_CONNECTION_STRING || '').trim());
-  const hasExplicitPass = Boolean((env.PGPASSWORD || env.DB_PASSWORD || '').trim());
-  if (!hasExplicitConn && (!hasExplicitPass || !env.JWT_SECRET)) {
+  const allowPasswordless = String(env.PG_ALLOW_PASSWORDLESS || '').trim().toLowerCase() === 'true';
+  const hasExplicitConn =
+    typeof (env.DATABASE_URL ?? env.PG_CONNECTION_STRING) === 'string' &&
+    Boolean(String(env.DATABASE_URL || env.PG_CONNECTION_STRING || '').trim());
+
+  const rawExplicitPass = env.PGPASSWORD !== undefined ? env.PGPASSWORD : env.DB_PASSWORD;
+  const explicitPassCheck = normalizePgPasswordValue(rawExplicitPass, { allowPasswordless });
+  const hasExplicitPass = explicitPassCheck.valid && !explicitPassCheck.passwordless;
+
+  // Normalize valid quoted string in env; purge blank placeholder so DPAPI vault can populate it
+  if (explicitPassCheck.valid && !explicitPassCheck.passwordless && env.PGPASSWORD !== undefined) {
+    env.PGPASSWORD = explicitPassCheck.value;
+  } else if (typeof env.PGPASSWORD === 'string' && env.PGPASSWORD.trim() === '') {
+    delete env.PGPASSWORD;
+  }
+  if (typeof env.DB_PASSWORD === 'string' && env.DB_PASSWORD.trim() === '') {
+    delete env.DB_PASSWORD;
+  }
+
+  const hasExplicitJwt = typeof env.JWT_SECRET === 'string' && env.JWT_SECRET.trim().length > 0;
+
+  if (!hasExplicitConn && (!hasExplicitPass || !hasExplicitJwt)) {
     if (isVaultReadable(paths.credentialsVaultPath)) {
       const secrets = readProtectedDatabaseSecrets({ paths, dpapiUnprotect });
       if (secrets) {
-        if (!env.PGHOST && secrets.pgHost) env.PGHOST = String(secrets.pgHost).trim();
-        if (!env.PGPORT && secrets.pgPort) env.PGPORT = String(normalizePgPort(secrets.pgPort));
-        if (!env.PGDATABASE && secrets.pgDatabase) env.PGDATABASE = normalizePgIdentifier(secrets.pgDatabase, DEFAULT_PG_DATABASE);
-        if (!env.PGUSER && secrets.pgUser) env.PGUSER = normalizePgIdentifier(secrets.pgUser, DEFAULT_PG_USER);
-        if (!hasExplicitPass && secrets.pgPassword) env.PGPASSWORD = String(secrets.pgPassword);
-        if (!env.JWT_SECRET && secrets.jwtSecret) env.JWT_SECRET = String(secrets.jwtSecret);
-        if (!env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN && secrets.internalBootstrapToken) {
+        if ((!env.PGHOST || String(env.PGHOST).trim() === '') && secrets.pgHost) {
+          env.PGHOST = String(secrets.pgHost).trim();
+        }
+        if ((!env.PGPORT || String(env.PGPORT).trim() === '') && secrets.pgPort) {
+          env.PGPORT = String(normalizePgPort(secrets.pgPort));
+        }
+        if ((!env.PGDATABASE || String(env.PGDATABASE).trim() === '') && secrets.pgDatabase) {
+          env.PGDATABASE = normalizePgIdentifier(secrets.pgDatabase, DEFAULT_PG_DATABASE);
+        }
+        if ((!env.PGUSER || String(env.PGUSER).trim() === '') && secrets.pgUser) {
+          env.PGUSER = normalizePgIdentifier(secrets.pgUser, DEFAULT_PG_USER);
+        }
+        if (!hasExplicitPass && typeof secrets.pgPassword === 'string' && secrets.pgPassword.trim().length > 0) {
+          env.PGPASSWORD = secrets.pgPassword;
+        }
+        if (!hasExplicitJwt && typeof secrets.jwtSecret === 'string' && secrets.jwtSecret.trim().length > 0) {
+          env.JWT_SECRET = secrets.jwtSecret;
+        }
+        if (
+          (!env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN || String(env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN).trim() === '') &&
+          secrets.internalBootstrapToken
+        ) {
           env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN = String(secrets.internalBootstrapToken);
         }
       }
     }
   }
   return env;
+}
+
+function inspectRuntimeCredentialState({
+  paths = resolveProgramDataPaths(),
+  env = process.env,
+} = {}) {
+  const hasRuntimeEnv = Boolean(paths?.runtimeEnvPath && fs.existsSync(paths.runtimeEnvPath));
+  const hasVaultFile = Boolean(paths?.credentialsVaultPath && fs.existsSync(paths.credentialsVaultPath));
+  let vaultReadable = false;
+  let vaultAccessCode = hasVaultFile ? null : 'ENOENT';
+  if (hasVaultFile) {
+    let fd = null;
+    try {
+      fd = fs.openSync(paths.credentialsVaultPath, 'r');
+      vaultReadable = true;
+      vaultAccessCode = null;
+    } catch (err) {
+      vaultReadable = false;
+      vaultAccessCode = err?.code || 'UNREADABLE';
+    } finally {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          // ignore close error
+        }
+      }
+    }
+  }
+
+  const allowPasswordless = String(env?.PG_ALLOW_PASSWORDLESS || '').trim().toLowerCase() === 'true';
+  const hasDatabaseUrl = Boolean(String(env?.DATABASE_URL || env?.PG_CONNECTION_STRING || '').trim());
+  const hasPgHost = Boolean(String(env?.PGHOST || env?.DB_HOST || '').trim());
+  const rawPass = env?.PGPASSWORD !== undefined ? env.PGPASSWORD : env?.DB_PASSWORD;
+  const passCheck = normalizePgPasswordValue(rawPass, { allowPasswordless });
+
+  let diagnosticCode = 'OK';
+  let diagnosticMessage = '';
+
+  if (!hasDatabaseUrl && hasPgHost && !passCheck.valid) {
+    if (hasVaultFile && !vaultReadable && (vaultAccessCode === 'EACCES' || vaultAccessCode === 'EPERM')) {
+      diagnosticCode = 'DPAPI_VAULT_ACL_RESTRICTED';
+      diagnosticMessage =
+        'ملف إعدادات PostgreSQL محمّل من runtime.env بدون كلمة مرور لأن خزنة DPAPI محمية بصلاحيات SYSTEM/Administrator. يرجى تشغيل خدمة الخادم المركزية (AWLAD_SELIM_Central_Server) أو فتح البرنامج كمسؤول (Run as Administrator).';
+    } else if (hasVaultFile && !vaultReadable) {
+      diagnosticCode = 'DPAPI_VAULT_UNREADABLE';
+      diagnosticMessage =
+        'تعذر قراءة خزنة بيانات اتصال PostgreSQL المحمية (db.credentials.dpapi). يرجى إعادة تشغيل Smart Setup كمسؤول للتحقق من الاتصال.';
+    } else {
+      diagnosticCode = passCheck.code || 'PG_PASSWORD_MISSING';
+      diagnosticMessage = passCheck.message || 'كلمة مرور PostgreSQL غير متوفرة أو غير صالحة.';
+    }
+  }
+
+  return {
+    hasRuntimeEnv,
+    hasVaultFile,
+    vaultReadable,
+    vaultAccessCode,
+    hasDatabaseUrl,
+    hasPgHost,
+    passwordValid: hasDatabaseUrl ? true : passCheck.valid,
+    diagnosticCode,
+    diagnosticMessage,
+  };
 }
 
 function writeDesktopBootstrapTokenFile({ paths = resolveProgramDataPaths(), token = '' } = {}) {
@@ -469,12 +742,16 @@ module.exports = {
   DEFAULT_PG_PORT,
   DEFAULT_PG_DATABASE,
   DEFAULT_PG_USER,
+  resolveWindowsPowerShellExe,
+  unquoteEnvValue,
+  normalizePgPasswordValue,
   normalizePgIdentifier,
   normalizePgPort,
   resolveUnifiedPgConfig,
   resolveProgramDataPaths,
   generateStrongSecret,
   hardenSecretsDirectoryWindows,
+  hardenConfigDirectoryWindows,
   defaultWindowsDpapiProtect,
   defaultWindowsDpapiUnprotect,
   saveProtectedDatabaseConfig,
@@ -482,6 +759,7 @@ module.exports = {
   readNonSecretRuntimeEnv,
   isVaultReadable,
   applyProtectedRuntimeToEnv,
+  inspectRuntimeCredentialState,
   writeDesktopBootstrapTokenFile,
   readDesktopBootstrapTokenFile,
   clearDesktopBootstrapTokenFile,

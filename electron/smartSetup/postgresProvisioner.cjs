@@ -10,6 +10,9 @@ const {
   resolveUnifiedPgConfig,
   normalizePgIdentifier,
   normalizePgPort,
+  normalizePgPasswordValue,
+  hardenSecretsDirectoryWindows,
+  inspectRuntimeCredentialState,
   generateStrongSecret,
   saveProtectedDatabaseConfig,
   readProtectedDatabaseSecrets,
@@ -38,10 +41,63 @@ function isValidPg16X64Filename(fileName) {
   return /^postgresql-16\.\d+-\d+-windows-x64\.exe$/i.test(String(fileName || '').trim());
 }
 
+function resolveWindowsPowerShellExe() {
+  const candidates = [
+    process.env.SystemRoot ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '',
+    process.env.WINDIR ? path.join(process.env.WINDIR, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '',
+    'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+  ].filter(Boolean);
+  for (const exe of candidates) {
+    try {
+      if (fs.existsSync(exe)) return exe;
+    } catch {
+      // ignore probe failure
+    }
+  }
+  return 'powershell.exe';
+}
+
+function extractJsonFromPowerShellOutput(raw) {
+  const cleaned = String(raw || '').replace(/^\uFEFF/, '').trim();
+  if (!cleaned) return null;
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    // PowerShell profiles or localized warnings can prepend text before JSON
+  }
+  const lines = cleaned.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if ((line.startsWith('{') && line.endsWith('}')) || (line.startsWith('[') && line.endsWith(']'))) {
+      try {
+        return JSON.parse(line);
+      } catch {
+        // try earlier lines or brace scan
+      }
+    }
+  }
+  const firstObj = cleaned.indexOf('{');
+  const lastObj = cleaned.lastIndexOf('}');
+  if (firstObj >= 0 && lastObj > firstObj) {
+    try {
+      return JSON.parse(cleaned.slice(firstObj, lastObj + 1));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function runPowerShell(script, { timeoutMs = 60000 } = {}) {
+  const wrappedScript = [
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+    "$OutputEncoding = [System.Text.Encoding]::UTF8",
+    "$ProgressPreference = 'SilentlyContinue'",
+    String(script || ''),
+  ].join('; ');
   const res = spawnSync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+    resolveWindowsPowerShellExe(),
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', wrappedScript],
     {
       encoding: 'utf8',
       windowsHide: true,
@@ -52,7 +108,7 @@ function runPowerShell(script, { timeoutMs = 60000 } = {}) {
   return {
     ok: res.status === 0,
     status: res.status,
-    stdout: String(res.stdout || '').trim(),
+    stdout: String(res.stdout || '').replace(/^\uFEFF/, '').trim(),
     stderr: String(res.stderr || '').trim(),
   };
 }
@@ -107,21 +163,36 @@ function parseVersionNumber(verStr) {
   };
 }
 
+function compareVersionDesc(a, b) {
+  const pa = parseVersionNumber(a);
+  const pb = parseVersionNumber(b);
+  if (pb.major !== pa.major) return pb.major - pa.major;
+  if (pb.minor !== pa.minor) return pb.minor - pa.minor;
+  return String(b || '').localeCompare(String(a || ''));
+}
+
 function readPortFromPostgresqlConf(dataDir) {
   if (!dataDir) return 5432;
-  const confPath = path.join(dataDir, 'postgresql.conf');
-  if (!fs.existsSync(confPath)) return 5432;
-  try {
-    const raw = fs.readFileSync(confPath, 'utf8');
-    const m = raw.match(/^\s*port\s*=\s*(\d+)/m);
-    if (m) {
-      const p = Number(m[1]);
-      if (p >= 1024 && p <= 65535) return p;
+  let resolvedPort = 5432;
+  // PostgreSQL loads postgresql.conf first and overrides with postgresql.auto.conf
+  for (const fileName of ['postgresql.conf', 'postgresql.auto.conf']) {
+    const confPath = path.join(dataDir, fileName);
+    if (!fs.existsSync(confPath)) continue;
+    try {
+      const raw = fs.readFileSync(confPath, 'utf8');
+      const regex = /^\s*port\s*=\s*'?(\d+)'?/gm;
+      let match;
+      while ((match = regex.exec(raw)) !== null) {
+        const p = Number(match[1]);
+        if (p >= 1024 && p <= 65535) {
+          resolvedPort = p;
+        }
+      }
+    } catch {
+      // ignore unreadable conf file
     }
-  } catch {
-    // fallback default 5432
   }
-  return 5432;
+  return resolvedPort;
 }
 
 function hardenPostgresqlListenAddress(dataDir, logger) {
@@ -298,10 +369,155 @@ function selectBestPostgreSqlInstance(services = [], installs = []) {
   };
 }
 
+function expandWindowsEnvVars(rawPath) {
+  return String(rawPath || '').replace(/%([^%]+)%/g, (full, name) => {
+    const key = String(name || '');
+    if (process.env[key]) return process.env[key];
+    const upperKey = Object.keys(process.env).find((k) => k.toLowerCase() === key.toLowerCase());
+    return upperKey ? process.env[upperKey] : full;
+  });
+}
+
+function checkWindowsServiceExists(serviceName) {
+  if (process.platform !== 'win32' || !serviceName) return false;
+  const res = spawnSync('sc.exe', ['query', serviceName], { encoding: 'utf8', windowsHide: true });
+  return res.status === 0;
+}
+
+function scanFilesystemPostgresInstalls() {
+  const found = [];
+  const seenBaseDirs = new Set();
+
+  const registerBinDir = (binDirRaw, inferredVersion = '') => {
+    const binDir = path.normalize(String(binDirRaw || '').trim());
+    if (!binDir) return;
+    const psqlExe = path.join(binDir, 'psql.exe');
+    const pgCtlExe = path.join(binDir, 'pg_ctl.exe');
+    const postgresExe = path.join(binDir, 'postgres.exe');
+    if (!fs.existsSync(psqlExe) && !fs.existsSync(pgCtlExe) && !fs.existsSync(postgresExe)) {
+      return;
+    }
+    const baseDir = path.basename(binDir).toLowerCase() === 'bin' ? path.dirname(binDir) : binDir;
+    const normKey = baseDir.toLowerCase();
+    if (seenBaseDirs.has(normKey)) return;
+    seenBaseDirs.add(normKey);
+
+    const verName = inferredVersion || path.basename(baseDir) || '';
+    const parsedVer = parseVersionNumber(verName);
+    found.push({
+      Version: parsedVer.raw || verName,
+      BaseDir: baseDir,
+      DataDir: path.join(baseDir, 'data'),
+      ServiceId: parsedVer.major > 0 ? `postgresql-x64-${parsedVer.major}` : '',
+    });
+  };
+
+  for (const envBin of [process.env.AWLAD_PG_BIN, process.env.PGBIN]) {
+    if (envBin) registerBinDir(envBin);
+  }
+
+  const rootParents = Array.from(
+    new Set(
+      [
+        process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'PostgreSQL') : '',
+        process.env['ProgramFiles(x86)'] ? path.join(process.env['ProgramFiles(x86)'], 'PostgreSQL') : '',
+        'C:\\Program Files\\PostgreSQL',
+        'C:\\Program Files (x86)\\PostgreSQL',
+        'D:\\Program Files\\PostgreSQL',
+        'C:\\PostgreSQL',
+        'D:\\PostgreSQL',
+      ].filter(Boolean)
+    )
+  );
+
+  for (const rootDir of rootParents) {
+    try {
+      if (!fs.existsSync(rootDir)) continue;
+      // Direct portable layout (rootDir\bin\psql.exe)
+      registerBinDir(path.join(rootDir, 'bin'), path.basename(rootDir));
+      const dirs = fs
+        .readdirSync(rootDir, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name)
+        .sort(compareVersionDesc);
+      for (const verDir of dirs) {
+        registerBinDir(path.join(rootDir, verDir, 'bin'), verDir);
+      }
+    } catch {
+      // ignore inaccessible directories
+    }
+  }
+
+  if (process.platform === 'win32') {
+    for (const exe of ['pg_ctl.exe', 'psql.exe']) {
+      try {
+        const whereRes = spawnSync('where.exe', [exe], { encoding: 'utf8', windowsHide: true });
+        if (whereRes.status === 0 && whereRes.stdout) {
+          for (const line of String(whereRes.stdout).split(/\r?\n/)) {
+            const p = line.trim();
+            if (p && fs.existsSync(p)) {
+              registerBinDir(path.dirname(p));
+            }
+          }
+        }
+      } catch {
+        // ignore where.exe failure
+      }
+    }
+  }
+
+  return found;
+}
+
+async function ensureLocalPostgresRunning({ port = 5432, host = '127.0.0.1', logger } = {}) {
+  const cleanHost = String(host || '127.0.0.1').trim().toLowerCase();
+  const isLoopback = cleanHost === '127.0.0.1' || cleanHost === 'localhost' || cleanHost === '::1';
+  const targetPort = Number(port || 5432);
+  if (!isLoopback) return { ok: true, remote: true };
+
+  if (await testTcpPort('127.0.0.1', targetPort, 1200)) {
+    return { ok: true, alreadyRunning: true, port: targetPort };
+  }
+
+  if (process.platform !== 'win32') {
+    return { ok: false, reason: 'not_win32', port: targetPort };
+  }
+
+  const psScript = `
+$ErrorActionPreference = 'SilentlyContinue'
+$services = @(Get-CimInstance Win32_Service | Where-Object {
+  $_.Name -like '*postgres*' -or $_.DisplayName -like '*PostgreSQL*' -or $_.PathName -like '*pg_ctl.exe*' -or $_.PathName -like '*postgres.exe*'
+} | Select-Object Name, DisplayName, State, PathName)
+[PSCustomObject]@{ services = $services } | ConvertTo-Json -Depth 3 -Compress
+`;
+  const psOut = runPowerShell(psScript, { timeoutMs: 15000 });
+  const parsed = extractJsonFromPowerShellOutput(psOut.stdout) || {};
+  const services = Array.isArray(parsed.services) ? parsed.services : parsed.services ? [parsed.services] : [];
+  const selection = selectBestPostgreSqlInstance(services, []);
+  const svcName = selection?.service?.Name || services[0]?.Name || '';
+  if (svcName && String(selection?.service?.State || '').trim().toLowerCase() !== 'running') {
+    logger?.info?.(`جارٍ تشغيل خدمة PostgreSQL المحلية (${svcName})...`);
+    spawnSync('sc.exe', ['config', svcName, 'start=', 'auto'], { windowsHide: true });
+    let started = runPowerShell(`Start-Service -Name '${svcName.replace(/'/g, "''")}'`, { timeoutMs: 30000 }).ok;
+    if (!started) {
+      const scStart = spawnSync('sc.exe', ['start', svcName], { encoding: 'utf8', windowsHide: true });
+      started = scStart.status === 0;
+    }
+    if (started) {
+      const tcpLive = await waitForPostgresTcp({ host: '127.0.0.1', port: targetPort, timeoutMs: 15000 });
+      return { ok: tcpLive, started: true, serviceName: svcName, port: targetPort };
+    }
+  }
+
+  return { ok: await testTcpPort('127.0.0.1', targetPort, 1200), serviceName: svcName, port: targetPort };
+}
+
 async function detectPostgreSQL({ paths = resolveProgramDataPaths(), logger }) {
   const psScript = `
 $ErrorActionPreference = 'SilentlyContinue'
-$services = @(Get-CimInstance Win32_Service | Where-Object { $_.Name -like '*postgres*' -or $_.DisplayName -like '*PostgreSQL*' } | Select-Object Name, DisplayName, State, StartMode, PathName)
+$services = @(Get-CimInstance Win32_Service | Where-Object {
+  $_.Name -like '*postgres*' -or $_.DisplayName -like '*PostgreSQL*' -or $_.PathName -like '*pg_ctl.exe*' -or $_.PathName -like '*postgres.exe*'
+} | Select-Object Name, DisplayName, State, StartMode, PathName)
 $regRoots = @(
   'HKLM:\\SOFTWARE\\PostgreSQL\\Installations\\*',
   'HKLM:\\SOFTWARE\\WOW6432Node\\PostgreSQL\\Installations\\*'
@@ -318,20 +534,55 @@ foreach ($r in $regRoots) {
     }
   }
 }
+Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\PostgreSQL\\Services\\*' | ForEach-Object {
+  $installs += [PSCustomObject]@{
+    Key = $_.PSChildName
+    Version = $_.Version
+    BaseDir = $_.'Base Directory'
+    DataDir = $_.'Data Directory'
+    ServiceId = ($_.PSChildName)
+  }
+}
+$procs = @(Get-CimInstance Win32_Process -Filter "Name = 'postgres.exe'" | Select-Object ProcessId, ExecutablePath, CommandLine)
 [PSCustomObject]@{
   services = $services
   installs = $installs
+  processes = $procs
 } | ConvertTo-Json -Depth 4 -Compress
 `;
-  const psOut = runPowerShell(psScript, { timeoutMs: 20000 });
-  let parsed = { services: [], installs: [] };
-  if (psOut.ok && psOut.stdout) {
-    try {
-      const json = JSON.parse(psOut.stdout);
-      parsed.services = Array.isArray(json.services) ? json.services : json.services ? [json.services] : [];
-      parsed.installs = Array.isArray(json.installs) ? json.installs : json.installs ? [json.installs] : [];
-    } catch {
-      parsed = { services: [], installs: [] };
+  const psOut = runPowerShell(psScript, { timeoutMs: 25000 });
+  let parsed = { services: [], installs: [], processes: [] };
+  const json = extractJsonFromPowerShellOutput(psOut.stdout);
+  if (json && typeof json === 'object') {
+    parsed.services = Array.isArray(json.services) ? json.services : json.services ? [json.services] : [];
+    parsed.installs = Array.isArray(json.installs) ? json.installs : json.installs ? [json.installs] : [];
+    parsed.processes = Array.isArray(json.processes) ? json.processes : json.processes ? [json.processes] : [];
+  }
+
+  // Merge running postgres.exe processes into installs/services if service lookup missed them
+  for (const proc of parsed.processes) {
+    const exePath = expandWindowsEnvVars(proc?.ExecutablePath || '');
+    const cmdLine = expandWindowsEnvVars(proc?.CommandLine || '');
+    const baseDir = extractBaseDirFromPathName(exePath) || extractBaseDirFromPathName(cmdLine);
+    const dataDir = extractDataDirFromPathName(cmdLine);
+    if (baseDir && !parsed.installs.some((i) => String(i?.BaseDir || '').toLowerCase() === baseDir.toLowerCase())) {
+      parsed.installs.push({
+        Key: 'running-postgres-process',
+        Version: '',
+        BaseDir: baseDir,
+        DataDir: dataDir || path.join(baseDir, 'data'),
+        ServiceId: '',
+      });
+    }
+  }
+
+  const fsInstalls = scanFilesystemPostgresInstalls();
+  for (const fsInst of fsInstalls) {
+    const existsInParsed = parsed.installs.some(
+      (i) => i?.BaseDir && path.normalize(String(i.BaseDir)).toLowerCase() === path.normalize(fsInst.BaseDir).toLowerCase()
+    );
+    if (!existsInParsed) {
+      parsed.installs.push(fsInst);
     }
   }
 
@@ -339,28 +590,23 @@ foreach ($r in $regRoots) {
   let matchedService = selection.service;
   let matchedInstall = selection.install;
 
-  // Fallback filesystem scan in C:\Program Files\PostgreSQL\*
-  if (!matchedInstall && !matchedService) {
-    const basePgRoot = 'C:\\Program Files\\PostgreSQL';
-    if (fs.existsSync(basePgRoot)) {
-      const dirs = fs
-        .readdirSync(basePgRoot, { withFileTypes: true })
-        .filter((d) => d.isDirectory())
-        .map((d) => d.name)
-        .sort((a, b) => Number(b) - Number(a));
-      for (const verDir of dirs) {
-        const psqlCandidate = path.join(basePgRoot, verDir, 'bin', 'psql.exe');
-        if (fs.existsSync(psqlCandidate)) {
-          matchedInstall = {
-            Version: verDir,
-            BaseDir: path.join(basePgRoot, verDir),
-            DataDir: path.join(basePgRoot, verDir, 'data'),
-            ServiceId: `postgresql-x64-${verDir}`,
-          };
-          break;
-        }
-      }
-    }
+  // Final safeguard: if PostgreSQL is already listening locally on expected port, don't overwrite it!
+  const fallbackProbePort = Number(process.env.PGPORT || 5432);
+  if (!matchedService && !matchedInstall && (await testTcpPort('127.0.0.1', fallbackProbePort, 1500))) {
+    logger?.success(`تم اكتشاف خادم PostgreSQL يعمل بالفعل على المنفذ المحلي 127.0.0.1:${fallbackProbePort}.`);
+    return {
+      installed: true,
+      compatible: true,
+      serviceName: '',
+      version: 'detected-live',
+      majorVersion: 16,
+      baseDir: '',
+      dataDir: '',
+      binDir: '',
+      psqlPath: '',
+      pgIsReadyPath: '',
+      port: fallbackProbePort,
+    };
   }
 
   if (!matchedService && !matchedInstall) {
@@ -378,13 +624,22 @@ foreach ($r in $regRoots) {
     return { installed: false };
   }
 
-  const baseDir = matchedInstall?.BaseDir || extractBaseDirFromPathName(matchedService?.PathName) || '';
-  const dataDir = matchedInstall?.DataDir || extractDataDirFromPathName(matchedService?.PathName) || (baseDir ? path.join(baseDir, 'data') : '');
+  const baseDir = expandWindowsEnvVars(matchedInstall?.BaseDir || extractBaseDirFromPathName(matchedService?.PathName) || '');
+  const dataDir = expandWindowsEnvVars(
+    matchedInstall?.DataDir || extractDataDirFromPathName(matchedService?.PathName) || (baseDir ? path.join(baseDir, 'data') : '')
+  );
   const binDir = baseDir ? path.join(baseDir, 'bin') : '';
   const psqlPath = binDir && fs.existsSync(path.join(binDir, 'psql.exe')) ? path.join(binDir, 'psql.exe') : '';
+  const pgCtlPath = binDir && fs.existsSync(path.join(binDir, 'pg_ctl.exe')) ? path.join(binDir, 'pg_ctl.exe') : '';
   const pgIsReadyPath = binDir && fs.existsSync(path.join(binDir, 'pg_isready.exe')) ? path.join(binDir, 'pg_isready.exe') : '';
-  const serviceName = matchedService?.Name || matchedInstall?.ServiceId || 'postgresql-x64-16';
-  const port = readPortFromPostgresqlConf(dataDir);
+
+  const candidateServiceName = matchedService?.Name || matchedInstall?.ServiceId || '';
+  const hasRegisteredService = Boolean(
+    matchedService?.Name || (candidateServiceName && checkWindowsServiceExists(candidateServiceName))
+  );
+  const serviceName = hasRegisteredService ? candidateServiceName : '';
+  const cmdPort = extractPortFromPathName(matchedService?.PathName);
+  const port = cmdPort || readPortFromPostgresqlConf(dataDir);
 
   let verString = matchedInstall?.Version || '';
   if (!verString && psqlPath) {
@@ -398,7 +653,10 @@ foreach ($r in $regRoots) {
     );
   }
 
-  // Ensure Automatic startup + failure recovery + running state
+  const alreadyListening = await testTcpPort('127.0.0.1', port, 1200);
+  const serviceStateNormalized = String(matchedService?.State || '').trim().toLowerCase();
+
+  // Ensure Automatic startup + failure recovery + running state ONLY when a Windows service actually exists
   if (serviceName) {
     spawnSync('sc.exe', ['config', serviceName, 'start=', 'auto'], { windowsHide: true });
     spawnSync(
@@ -406,30 +664,45 @@ foreach ($r in $regRoots) {
       ['failure', serviceName, 'reset=', '86400', 'actions=', 'restart/5000/restart/10000/restart/30000'],
       { windowsHide: true }
     );
-    if (matchedService?.State !== 'Running') {
+    if (!alreadyListening && serviceStateNormalized !== 'running') {
       logger?.info(`خدمة PostgreSQL (${serviceName}) متوقفة حاليًا — جارٍ تشغيلها وضبط التشغيل التلقائي...`);
       const startRes = runPowerShell(`Start-Service -Name '${serviceName.replace(/'/g, "''")}'`, { timeoutMs: 45000 });
       if (!startRes.ok) {
-        throw new Error(`تعذر تشغيل خدمة PostgreSQL الموجودة (${serviceName}): ${startRes.stderr || startRes.stdout}`);
+        const scStart = spawnSync('sc.exe', ['start', serviceName], { encoding: 'utf8', windowsHide: true });
+        if (scStart.status !== 0) {
+          const liveAfterSc = await testTcpPort('127.0.0.1', port, 1200);
+          if (!liveAfterSc) {
+            throw new Error(
+              `تعذر تشغيل خدمة PostgreSQL الموجودة (${serviceName}): ${startRes.stderr || startRes.stdout || scStart.stderr || scStart.stdout}`
+            );
+          }
+        }
       }
     }
+  } else if (!alreadyListening && pgCtlPath && dataDir && fs.existsSync(dataDir)) {
+    // Portable or unregistered PostgreSQL install: start via pg_ctl
+    logger?.info(`جارٍ تشغيل خادم PostgreSQL المحلي مباشرة من المجلد (${dataDir})...`);
+    spawnSync(pgCtlPath, ['-D', dataDir, '-w', '-t', '20', 'start'], {
+      encoding: 'utf8',
+      windowsHide: true,
+    });
   }
 
   const ready = await waitForPostgresTcp({ host: '127.0.0.1', port, pgIsReadyPath, timeoutMs: 25000 });
   if (!ready) {
     throw new Error(
-      `تم اكتشاف PostgreSQL (${serviceName}) لكنه لا يستجيب على المنفذ المحلي 127.0.0.1:${port}. يرجى فحص خدمة PostgreSQL ثم إعادة المحاولة.`
+      `تم اكتشاف PostgreSQL (${serviceName || baseDir || 'محلي'}) لكنه لا يستجيب على المنفذ المحلي 127.0.0.1:${port}. يرجى فحص خدمة PostgreSQL ثم إعادة المحاولة.`
     );
   }
 
   logger?.success(
-    `تم اكتشاف PostgreSQL (${parsedVer.raw || 'متوافق'}) عبر الخدمة ${serviceName} ويعمل على المنفذ ${port}.`
+    `تم اكتشاف PostgreSQL (${parsedVer.raw || 'متوافق'}) عبر ${serviceName || baseDir || `المنفذ ${port}`} ويعمل على المنفذ ${port}.`
   );
 
   return {
     installed: true,
     compatible: true,
-    serviceName,
+    serviceName: serviceName || 'postgresql-local',
     version: parsedVer.raw || verString || 'detected',
     majorVersion: parsedVer.major || 16,
     baseDir,
@@ -442,13 +715,25 @@ foreach ($r in $regRoots) {
 }
 
 function extractBaseDirFromPathName(pathName) {
-  const m = String(pathName || '').match(/"?([A-Za-z]:\\[^"]+?\\bin)\\pg_ctl\.exe"?/i);
-  return m ? path.dirname(m[1]) : '';
+  const expanded = expandWindowsEnvVars(pathName);
+  const m = expanded.match(/"?([A-Za-z]:[\\/][^"]*?[\\/]bin)[\\/](?:pg_ctl|postgres)\.exe"?/i);
+  if (!m?.[1]) return '';
+  return /^[A-Za-z]:\\/.test(m[1]) ? path.win32.dirname(m[1]) : path.posix.dirname(m[1].replace(/\\/g, '/'));
 }
 
 function extractDataDirFromPathName(pathName) {
-  const m = String(pathName || '').match(/-D\s+"([^"]+)"/i);
-  return m ? m[1] : '';
+  const expanded = expandWindowsEnvVars(pathName);
+  const quoted = expanded.match(/-D\s+"([^"]+)"/i);
+  if (quoted?.[1]) return quoted[1].trim();
+  const unquoted = expanded.match(/-D\s+([^\s"]+)/i);
+  return unquoted?.[1] ? unquoted[1].trim() : '';
+}
+
+function extractPortFromPathName(pathName) {
+  const m = String(pathName || '').match(/(?:^|\s)(?:-p\s*|--port=)(\d+)/i);
+  if (!m) return null;
+  const p = Number(m[1]);
+  return p >= 1024 && p <= 65535 ? p : null;
 }
 
 async function waitForPostgresTcp({ host = '127.0.0.1', port = 5432, pgIsReadyPath = '', timeoutMs = 30000 }) {
@@ -802,6 +1087,7 @@ async function installPostgreSQLSilently({ installerPath, detectResult, paths = 
   logger?.registerSecret(superPassword);
 
   const optionsFile = path.join(paths.secretsDir, `pg-unattended-${process.pid}.opts`);
+  hardenSecretsDirectoryWindows(paths.secretsDir);
   fs.mkdirSync(paths.secretsDir, { recursive: true });
 
   const optionsContent = [
@@ -875,16 +1161,24 @@ async function installPostgreSQLSilently({ installerPath, detectResult, paths = 
 }
 
 async function testPgCredentialsConnection({ host = '127.0.0.1', port = 5432, user, password, database }) {
+  const allowPasswordless = String(process.env.PG_ALLOW_PASSWORDLESS || '').trim().toLowerCase() === 'true';
+  const passCheck = normalizePgPasswordValue(password, { allowPasswordless });
+  if (!passCheck.valid) {
+    return { ok: false, error: passCheck.message, code: passCheck.code };
+  }
   const { Pool } = require('pg');
-  const pool = new Pool({
+  const poolOpts = {
     host,
     port: Number(port),
     user,
-    password,
     database,
     max: 2,
     connectionTimeoutMillis: 5000,
-  });
+  };
+  if (!passCheck.passwordless) {
+    poolOpts.password = passCheck.value;
+  }
+  const pool = new Pool(poolOpts);
   try {
     const res = await pool.query(`
       SELECT
@@ -1324,27 +1618,60 @@ async function runDatabaseMigrations({
       dpapiUnprotect: dpapiAdapter.dpapiUnprotect,
     });
 
+    const allowPasswordless = String(envCopy.PG_ALLOW_PASSWORDLESS || '').trim().toLowerCase() === 'true';
+    const rawConnStr = String(envCopy.DATABASE_URL || envCopy.PG_CONNECTION_STRING || '').trim();
+    const rawMigPass =
+      envCopy.PGPASSWORD !== undefined && String(envCopy.PGPASSWORD).trim() !== ''
+        ? envCopy.PGPASSWORD
+        : envCopy.DB_PASSWORD;
+    const passCheck = normalizePgPasswordValue(rawMigPass, { allowPasswordless });
+
+    if (!rawConnStr && !passCheck.valid) {
+      const credState = inspectRuntimeCredentialState({ paths, env: envCopy });
+      const err = new Error(
+        credState.diagnosticMessage ||
+          passCheck.message ||
+          'تعذر تحميل كلمة مرور PostgreSQL لتشغيل الترحيلات (SCRAM authentication).'
+      );
+      err.code = credState.diagnosticCode || passCheck.code || 'PG_PASSWORD_MISSING';
+      err.migrationStep = 'pg_credentials_load';
+      throw err;
+    }
+
     const unified = resolveUnifiedPgConfig({ env: envCopy });
 
-    // Apply non-secret + DPAPI-decrypted connection settings into current process for postgres.js
+    // Apply validated non-secret + DPAPI-decrypted connection settings into current process for postgres.js
     process.env.PGHOST = unified.pgHost;
     process.env.PGPORT = String(unified.pgPort);
     process.env.PGDATABASE = unified.pgDatabase;
     process.env.PGUSER = unified.pgUser;
-    process.env.PGPASSWORD = envCopy.PGPASSWORD || '';
-    process.env.JWT_SECRET = envCopy.JWT_SECRET || '';
+    if (passCheck.valid && !passCheck.passwordless) {
+      process.env.PGPASSWORD = passCheck.value;
+    }
+    if (typeof envCopy.JWT_SECRET === 'string' && envCopy.JWT_SECRET.trim()) {
+      process.env.JWT_SECRET = envCopy.JWT_SECRET;
+    }
     process.env.AWLAD_REQUIRE_POSTGRES = 'true';
 
     const { Pool } = require('pg');
-    pool = new Pool({
-      host: process.env.PGHOST,
-      port: Number(process.env.PGPORT),
-      user: process.env.PGUSER,
-      password: process.env.PGPASSWORD,
-      database: process.env.PGDATABASE,
-      max: 5,
-      connectionTimeoutMillis: 5000,
-    });
+    const migPoolOpts = rawConnStr
+      ? {
+          connectionString: rawConnStr,
+          max: 5,
+          connectionTimeoutMillis: 5000,
+        }
+      : {
+          host: process.env.PGHOST,
+          port: Number(process.env.PGPORT),
+          user: process.env.PGUSER,
+          database: process.env.PGDATABASE,
+          max: 5,
+          connectionTimeoutMillis: 5000,
+        };
+    if (!rawConnStr && passCheck.valid && !passCheck.passwordless) {
+      migPoolOpts.password = passCheck.value;
+    }
+    pool = new Pool(migPoolOpts);
   }
 
   try {
@@ -1652,6 +1979,13 @@ async function runDatabaseMigrations({
 module.exports = {
   PINNED_PG_DOWNLOAD,
   selectBestPostgreSqlInstance,
+  resolveWindowsPowerShellExe,
+  extractJsonFromPowerShellOutput,
+  extractBaseDirFromPathName,
+  extractDataDirFromPathName,
+  extractPortFromPathName,
+  readPortFromPostgresqlConf,
+  ensureLocalPostgresRunning,
   runPowerShell,
   testTcpPort,
   checkIsAdminWindows,
@@ -1661,6 +1995,7 @@ module.exports = {
   installPostgreSQLSilently,
   provisionDatabaseAndRole,
   runDatabaseMigrations,
+  testPgCredentialsConnection,
   verifyDownloadedPgInstaller,
   verifyPeExecutableHeader,
   resolveTrustedSha256ForFilename,
