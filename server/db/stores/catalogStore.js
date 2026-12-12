@@ -247,7 +247,7 @@ export async function getSystemSettingsSafe() {
     const extra = s?.extra_settings || {};
     const mobileConfig = { ...DEFAULT_MOBILE_CONFIG, ...(extra.mobileConfig || {}) };
     return {
-      companyName: s?.company_name || 'مؤسسة أولاد سليم للتجارة والتوزيع',
+      companyName: s?.company_name || 'شركة المستقبل لتجارة الجملة',
       companySubtitle: s?.company_subtitle || '',
       phone1: s?.phone1 || '',
       phone2: s?.phone2 || '',

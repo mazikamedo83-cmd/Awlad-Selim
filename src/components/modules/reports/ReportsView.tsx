@@ -25,6 +25,7 @@ import { exportTableToPdf } from '../../common/PdfExporter';
 import { PrintDocumentModal, type PrintData } from '../../common/PrintDocument';
 import { SourceDocumentModal } from './SourceDocumentModal';
 import { ItemLifecycleAndPnlPanel } from './ItemLifecycleAndPnlPanel';
+import { resolveDisplayCompanyName } from '../../../utils/branding';
 import type {
   ComprehensiveReportOption,
   ComprehensiveReportResponse,
@@ -689,7 +690,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
     // Header info rows for Excel clarity
     rows.push([
-      `AWLAD SELIM - ${settings.companyName}`,
+      `AL MOSTAKBAL - ${resolveDisplayCompanyName(settings.companyName, language)}`,
       `${t('نوع التقرير:', 'Report Type:')} ${sourceReport ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`,
       `${t('الفترة:', 'Period:')} ${dateFrom || t('البداية', 'Start')} ${t('إلى', 'to')} ${useDateTo ? dateTo : t('الآن', 'Now')}`,
       `${t('تاريخ الاستخراج:', 'Exported At:')} ${formatLocaleDateTime(new Date())}`,
@@ -765,7 +766,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       ]);
     }
 
-    exportToExcel(`AWLAD_SELIM_${reportType}_${todayYmd()}`, headers, rows);
+    exportToExcel(`AL_MOSTAKBAL_${reportType}_${todayYmd()}`, headers, rows);
   };
 
   const handleExportPdf = async () => {
@@ -830,7 +831,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     }
 
     exportTableToPdf(`${t('تقرير', 'Report')} ${sourceReport ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`, headers, rows, {
-      companyName: settings.companyName || 'AWLAD SELIM — أولاد سليم',
+      companyName: resolveDisplayCompanyName(settings.companyName, language),
       subtitle: t('نظام التقارير الشامل والموحد', 'Unified Comprehensive Reporting System'),
       dateRangeText: `${t('من:', 'From:')} ${dateFrom || t('البداية', 'Start')} ${t('إلى:', 'To:')} ${useDateTo ? dateTo : t('الآن', 'Now')}`,
       summaryPairs: sumToExport && !isRepRole

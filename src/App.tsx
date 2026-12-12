@@ -459,9 +459,18 @@ const MainAppContent: React.FC = () => {
   if (isLoading) {
     return (
       <div dir={dir} className="flex items-center justify-center min-h-screen awlad-brand-gradient text-white font-sans">
-        <div className="text-center space-y-3">
-          <div className="w-12 h-12 border-4 border-white/80 border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="text-sm font-bold text-blue-100">{t('جاري تشغيل نظام أولاد سليم...')}</p>
+        <div className="text-center space-y-3 px-4">
+          <div className="inline-flex items-center justify-center bg-white rounded-xl p-2.5 shadow-lg border-2 border-[#FFB800]/70 mx-auto">
+            <img
+              src="/mostakbal-logo.png"
+              alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+              className="h-16 w-auto object-contain"
+            />
+          </div>
+          <div className="w-10 h-10 border-4 border-[#FFC000] border-t-transparent rounded-full animate-spin mx-auto"></div>
+          <p className="text-sm font-bold text-blue-100">
+            {t('جاري تشغيل نظام شركة المستقبل لتجارة الجملة...', 'Starting AL MOSTAKBAL WHOLESALE TRADING...')}
+          </p>
         </div>
       </div>
     );

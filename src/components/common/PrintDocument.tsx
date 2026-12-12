@@ -10,6 +10,11 @@ import {
   getApplicableCustomPrintFields,
 } from './PdfExporter';
 import { isNativeCapacitor } from '../../services/native';
+import {
+  OFFICIAL_LOGO_PATH,
+  COMPANY_NAME_EN,
+  resolveDisplayCompanyName,
+} from '../../utils/branding';
 
 export interface PrintData {
   title: string;
@@ -103,7 +108,13 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   const partyInfoCustomFields = applicableCustomFields.filter((f) => f.placement === 'party_info');
   const footerCustomFields = applicableCustomFields.filter((f) => f.placement === 'footer');
 
-  const resolvedFooterText = (tpl?.footerText || settings.invoiceNotes || t('شكراً لتعاملكم مع مؤسسة أولاد سليم', 'Thank you for doing business with Awlad Selim')).trim();
+  const brandLang: 'ar' | 'en' = locale.toLowerCase().startsWith('en') ? 'en' : 'ar';
+  const displayCompanyName = resolveDisplayCompanyName(settings.companyName, brandLang);
+  const resolvedFooterText = (
+    tpl?.footerText ||
+    settings.invoiceNotes ||
+    t('شكراً لتعاملكم مع شركة المستقبل لتجارة الجملة', 'Thank you for doing business with AL MOSTAKBAL WHOLESALE TRADING')
+  ).trim();
 
   useEffect(() => {
     if (isOpen) {
@@ -126,7 +137,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
       title: t(data.docType),
       docTypeCategory: data.docType,
       subtitle: settings.companySubtitle,
-      companyName: settings.companyName,
+      companyName: displayCompanyName,
       address: resolvedAddressStr || undefined,
       phone1: settings.phone1?.trim() || undefined,
       phone2: settings.phone2?.trim() || undefined,
@@ -216,15 +227,15 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
       <div dir={dir} className="flex min-h-full items-center justify-center p-1.5 sm:p-3 text-start">
         <div className="relative w-full max-w-[calc(100vw-0.75rem)] sm:max-w-4xl max-h-[94dvh] flex flex-col rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden no-print-wrapper">
           {/* Controls Bar (hidden during actual print) */}
-          <div className="shrink-0 flex flex-wrap items-center justify-between border-b border-[#002160] bg-[#011E58] text-white px-2.5 sm:px-4 py-2 no-print gap-2">
+          <div className="shrink-0 flex flex-wrap items-center justify-between border-b-2 border-[#FFB800] bg-[#001868] text-white px-2.5 sm:px-4 py-2 no-print gap-2">
             <div className="flex items-center gap-2 flex-wrap min-w-0">
               <span className="font-bold text-xs whitespace-nowrap">{t('معاينة المستند والطباعة:', 'Document Preview & Print:')}</span>
-              <div className="flex flex-wrap bg-[#001A49] p-0.5 rounded-lg text-[11px] sm:text-xs font-medium">
+              <div className="flex flex-wrap bg-[#001050] p-0.5 rounded-lg text-[11px] sm:text-xs font-medium">
                 <button
                   type="button"
                   onClick={() => setPrintFormat('a4')}
                   className={`px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                    printFormat === 'a4' ? 'bg-[#003589] text-white shadow-xs' : 'text-slate-300 hover:text-white'
+                    printFormat === 'a4' ? 'bg-[#002888] text-white shadow-xs' : 'text-slate-300 hover:text-white'
                   }`}
                 >
                   {t('ورق قياسي A4', 'Standard A4')}
@@ -233,7 +244,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   type="button"
                   onClick={() => setPrintFormat('thermal80')}
                   className={`px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                    printFormat === 'thermal80' ? 'bg-[#003589] text-white shadow-xs' : 'text-slate-300 hover:text-white'
+                    printFormat === 'thermal80' ? 'bg-[#002888] text-white shadow-xs' : 'text-slate-300 hover:text-white'
                   }`}
                 >
                   {t('حراري 80 مم', 'Thermal 80mm')}
@@ -242,7 +253,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   type="button"
                   onClick={() => setPrintFormat('thermal58')}
                   className={`px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                    printFormat === 'thermal58' ? 'bg-[#003589] text-white shadow-xs' : 'text-slate-300 hover:text-white'
+                    printFormat === 'thermal58' ? 'bg-[#002888] text-white shadow-xs' : 'text-slate-300 hover:text-white'
                   }`}
                 >
                   {t('حراري 58 مم', 'Thermal 58mm')}
@@ -254,7 +265,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
               <button
                 type="button"
                 onClick={handleExportPdf}
-                className="flex items-center gap-1.5 bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer"
+                className="flex items-center gap-1.5 bg-[#002888] hover:bg-[#0038A0] text-white text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer"
               >
                 <FileDown className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('تصدير / حفظ PDF', 'Export / Save PDF')}</span>
@@ -262,7 +273,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
               <button
                 type="button"
                 onClick={handlePrint}
-                className="flex items-center gap-1.5 bg-white text-[#011E58] hover:bg-[#EEF3FA] text-[11px] sm:text-xs font-black px-2.5 sm:px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer"
+                className="flex items-center gap-1.5 bg-white text-[#001868] hover:bg-[#EEF3FA] text-[11px] sm:text-xs font-black px-2.5 sm:px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5 shrink-0" />
                 <span>{isNativeCapacitor() ? t('مشاركة / حفظ المستند', 'Share / Save Document') : t('طباعة المستند الآن', 'Print Document Now')}</span>
@@ -289,12 +300,12 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
                 {/* Header with Official Logo */}
-                <div className="flex items-center justify-between border-b-2 border-blue-900 pb-5">
+                <div className="flex items-center justify-between border-b-2 border-[#001868] pb-5">
                   {showLogo ? (
                     <div className="w-48">
                       <img
-                        src="/awlad-selim-logo.png"
-                        alt="AWLAD SELIM"
+                        src={OFFICIAL_LOGO_PATH}
+                        alt={COMPANY_NAME_EN}
                         className="max-h-20 object-contain"
                       />
                     </div>
@@ -302,7 +313,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                     <div className="w-16" />
                   )}
                   <div className="text-center flex-1 px-4">
-                    <h1 className="text-2xl font-black text-blue-950 tracking-tight">{settings.companyName}</h1>
+                    <h1 className="text-2xl font-black text-[#001868] tracking-tight">{displayCompanyName}</h1>
                     {settings.companySubtitle?.trim() && (
                       <p className="text-xs font-semibold text-slate-600 mt-1">{settings.companySubtitle}</p>
                     )}
@@ -472,8 +483,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       <span className="border-t border-slate-400 block pt-1 text-slate-400">{t('التوقيع', 'Signature')}</span>
                     </div>
                     <div>
-                      <span className="block text-slate-500 font-semibold mb-8">{t('ختم مؤسسة أولاد سليم', 'AWLAD SELIM Stamp')}</span>
-                      <div className="w-20 h-10 border-2 border-dashed border-blue-300 rounded-lg mx-auto flex items-center justify-center text-[10px] text-blue-400">
+                      <span className="block text-slate-500 font-semibold mb-8">{t('ختم شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL Stamp')}</span>
+                      <div className="w-20 h-10 border-2 border-dashed border-[#002888]/40 rounded-lg mx-auto flex items-center justify-center text-[10px] text-[#002888]">
                         {t('ختم الإدارة', 'Official Stamp')}
                       </div>
                     </div>
@@ -493,12 +504,12 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 <div className="text-center pb-2 border-b border-dashed border-slate-400">
                   {showLogo && (
                     <img
-                      src="/awlad-selim-logo.png"
-                      alt="AWLAD SELIM"
+                      src={OFFICIAL_LOGO_PATH}
+                      alt={COMPANY_NAME_EN}
                       className="max-h-12 mx-auto object-contain mb-1"
                     />
                   )}
-                  <h2 className="font-extrabold text-sm">{settings.companyName}</h2>
+                  <h2 className="font-extrabold text-sm">{displayCompanyName}</h2>
                   {branchLabelStr && <p className="text-[10px] font-bold text-slate-700">{branchLabelStr}</p>}
                   {resolvedPhonesStr && <p className="text-[10px] text-slate-600">{resolvedPhonesStr}</p>}
                   {resolvedAddressStr && <p className="text-[10px] text-slate-500">{resolvedAddressStr}</p>}
@@ -625,7 +636,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
                 <div className="text-center pb-1 border-b border-dashed border-slate-400">
-                  <h3 className="font-black text-xs">{settings.companyName || t('أولاد سليم', 'AWLAD SELIM')}</h3>
+                  <h3 className="font-black text-xs">{displayCompanyName}</h3>
                   {resolvedBranchNumber && <p className="text-[9px] font-bold">{t('فرع رقم:', 'Branch No:')} {resolvedBranchNumber}</p>}
                   {resolvedPhonesStr && <p className="text-[8px] text-slate-600">{resolvedPhonesStr}</p>}
                   {showRepPhone && repPhonePlacement === 'header' && resolvedRepPhone && (

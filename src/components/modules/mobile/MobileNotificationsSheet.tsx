@@ -104,13 +104,13 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
                     onClose();
                   }}
                   className={`w-full text-start px-2.5 py-2 hover:bg-slate-50 dark:hover:bg-[#1A3461] active:bg-slate-100 transition-colors flex items-start justify-between gap-2 cursor-pointer ${
-                    isUnreadSuccess ? 'bg-emerald-50/70 dark:bg-emerald-950/25' : ''
+                    isUnreadSuccess ? 'bg-[#EEF3FA] dark:bg-[#143682]/35' : ''
                   }`}
                 >
                   <div className="space-y-0.5 flex-1 min-w-0">
                     <div className="flex items-center flex-wrap gap-1.5 text-xs">
                       {isBackInStock && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9.5px] font-black shrink-0">
+                        <span className="px-1.5 py-0.5 rounded bg-[#002888] text-white border border-[#FFB800]/60 text-[9.5px] font-black shrink-0">
                           {t('توفر بالمخزون', 'Back in Stock')}
                         </span>
                       )}

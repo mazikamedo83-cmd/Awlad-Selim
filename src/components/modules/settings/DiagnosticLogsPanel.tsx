@@ -121,10 +121,10 @@ export const DiagnosticLogsPanel: React.FC = () => {
   const handleDownloadExport = async () => {
     const payload = formatDiagnosticsExport();
     const res = await saveAndShareDocument({
-      filename: `awlad-selim-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
+      filename: `al-mostakbal-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
       content: payload,
       mimeType: 'application/json;charset=utf-8',
-      title: t('تصدير سجل التشخيص والأخطاء — أولاد سليم', 'Export Diagnostic Logs — Awlad Selim'),
+      title: t('تصدير سجل التشخيص والأخطاء — شركة المستقبل لتجارة الجملة', 'Export Diagnostic Logs — AL MOSTAKBAL WHOLESALE TRADING'),
     });
     if (!res.ok) {
       setActionNotice(res.error ? t(res.error) : t('تعذر تصدير ملف التشخيص.', 'Could not export diagnostic file.'));

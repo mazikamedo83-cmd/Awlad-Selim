@@ -2,7 +2,7 @@
   "name": "awlad-selim",
   "private": true,
   "version": "3.0.0",
-  "description": "AWLAD SELIM - نظام أولاد سليم للمحاسبة وإدارة الأعمال",
+  "description": "شركة المستقبل لتجارة الجملة - AL MOSTAKBAL WHOLESALE TRADING Accounting & ERP",
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
@@ -87,11 +87,11 @@
     "electron",
     "esbuild"
   ],
-  "author": "AWLAD SELIM",
+  "author": "شركة المستقبل لتجارة الجملة - AL MOSTAKBAL WHOLESALE TRADING",
   "build": {
     "appId": "com.awladselim.erp",
     "productName": "AWLAD SELIM",
-    "copyright": "Copyright © 2026 AWLAD SELIM",
+    "copyright": "Copyright © 2026 AL MOSTAKBAL WHOLESALE TRADING",
     "npmRebuild": false,
     "directories": {
       "output": "dist-electron",
@@ -140,7 +140,7 @@
       ],
       "icon": "build/icon.ico",
       "requestedExecutionLevel": "asInvoker",
-      "legalTrademarks": "AWLAD SELIM",
+      "legalTrademarks": "AL MOSTAKBAL WHOLESALE TRADING",
       "artifactName": "AWLAD-SELIM-Setup-${version}.exe"
     },
     "portable": {
@@ -153,7 +153,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "AWLAD SELIM",
+      "shortcutName": "شركة المستقبل لتجارة الجملة",
       "deleteAppDataOnUninstall": false,
       "runAfterFinish": false,
       "include": "build/installer.nsh",

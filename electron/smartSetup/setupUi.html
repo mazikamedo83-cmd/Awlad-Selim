@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>إعداد وتجهيز نظام AWLAD SELIM</title>
+  <title>إعداد وتجهيز نظام شركة المستقبل لتجارة الجملة</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -12,7 +12,7 @@
       width: 100%;
       height: 100%;
       font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-      background: #f1f5f9;
+      background: #f4f6fa;
       color: #0f172a;
       user-select: none;
     }
@@ -23,14 +23,14 @@
       background: #ffffff;
     }
     .header {
-      background: linear-gradient(135deg, #011e58 0%, #003589 100%);
+      background: linear-gradient(135deg, #001050 0%, #001868 55%, #002888 100%);
       color: #ffffff;
       padding: 18px 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      border-bottom: 3px solid #1d4ed8;
+      border-bottom: 3px solid #FFB800;
     }
     .brand {
       display: flex;
@@ -92,12 +92,12 @@
     .progress-label {
       font-size: 14px;
       font-weight: 700;
-      color: #011e58;
+      color: #001868;
     }
     .progress-pct {
       font-size: 14px;
       font-weight: 800;
-      color: #003589;
+      color: #002888;
       font-family: Consolas, monospace;
       direction: ltr;
     }
@@ -111,14 +111,14 @@
     .progress-bar {
       height: 100%;
       width: 0%;
-      background: linear-gradient(90deg, #003589, #2563eb);
+      background: linear-gradient(90deg, #002888, #0038A0);
       transition: width 0.25s ease;
     }
     .progress-bar.error {
-      background: linear-gradient(90deg, #b91c1c, #ef4444);
+      background: linear-gradient(90deg, #B80000, #D80000);
     }
     .progress-bar.done {
-      background: linear-gradient(90deg, #047857, #10b981);
+      background: linear-gradient(90deg, #002888, #FFB000);
     }
     .stages-grid {
       display: grid;
@@ -137,12 +137,12 @@
       transition: border-color 0.2s, background 0.2s;
     }
     .stage-item.running {
-      border-color: #2563eb;
-      background: #eff6ff;
+      border-color: #0038A0;
+      background: #EEF3FA;
     }
     .stage-item.completed {
-      border-color: #a7f3d0;
-      background: #f0fdf4;
+      border-color: #93C5FD;
+      background: #F4F7FC;
     }
     .stage-item.skipped {
       border-color: #cbd5e1;
@@ -172,9 +172,9 @@
       flex-shrink: 0;
       margin-top: 1px;
     }
-    .stage-item.running .stage-num { background: #003589; color: #ffffff; }
-    .stage-item.completed .stage-num { background: #059669; color: #ffffff; }
-    .stage-item.failed .stage-num { background: #dc2626; color: #ffffff; }
+    .stage-item.running .stage-num { background: #002888; color: #ffffff; }
+    .stage-item.completed .stage-num { background: #0038A0; color: #ffffff; }
+    .stage-item.failed .stage-num { background: #C80000; color: #ffffff; }
     .stage-text { min-width: 0; }
     .stage-title {
       font-size: 13px;
@@ -199,10 +199,10 @@
       color: #64748b;
       border: 1px solid #e2e8f0;
     }
-    .stage-item.running .stage-badge { background: #dbeafe; color: #1d4ed8; border-color: #93c5fd; }
-    .stage-item.completed .stage-badge { background: #dcfce7; color: #047857; border-color: #86efac; }
+    .stage-item.running .stage-badge { background: #D0E0F8; color: #001868; border-color: #93C5FD; }
+    .stage-item.completed .stage-badge { background: #EEF3FA; color: #002888; border-color: #BBD0F5; }
     .stage-item.skipped .stage-badge { background: #e2e8f0; color: #475569; border-color: #cbd5e1; }
-    .stage-item.failed .stage-badge { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+    .stage-item.failed .stage-badge { background: #fee2e2; color: #B80000; border-color: #fca5a5; }
     .alert-box {
       border-radius: 10px;
       padding: 12px 14px;
@@ -213,13 +213,13 @@
     .alert-box.show { display: flex; }
     .alert-error {
       background: #fef2f2;
-      border: 1px solid #f87171;
+      border: 1px solid #C80000;
       color: #7f1d1d;
     }
     .alert-success {
-      background: #ecfdf5;
-      border: 1px solid #34d399;
-      color: #064e3b;
+      background: #EEF3FA;
+      border: 1px solid #002888;
+      color: #001050;
     }
     .alert-title {
       font-size: 14px;
@@ -240,12 +240,12 @@
     }
     .summary-chip {
       background: #ffffff;
-      border: 1px solid #a7f3d0;
+      border: 1px solid #D0E0F8;
       border-radius: 7px;
       padding: 6px 10px;
       font-size: 12px;
       font-weight: 700;
-      color: #065f46;
+      color: #001868;
       display: flex;
       align-items: center;
       gap: 6px;
@@ -253,7 +253,7 @@
     .lan-code {
       font-family: Consolas, monospace;
       direction: ltr;
-      background: #ecfdf5;
+      background: #EEF3FA;
       padding: 2px 6px;
       border-radius: 4px;
       user-select: text;
@@ -316,15 +316,16 @@
     }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary {
-      background: #003589;
+      background: #002888;
       color: #ffffff;
     }
-    .btn-primary:hover:not(:disabled) { background: #011e58; }
+    .btn-primary:hover:not(:disabled) { background: #001868; }
     .btn-success {
-      background: #059669;
+      background: #002888;
       color: #ffffff;
+      border: 1px solid #FFB000;
     }
-    .btn-success:hover:not(:disabled) { background: #047857; }
+    .btn-success:hover:not(:disabled) { background: #001868; }
     .btn-secondary {
       background: #ffffff;
       color: #1e293b;
@@ -378,9 +379,9 @@
   <div class="shell">
     <div class="header">
       <div class="brand">
-        <img id="brandLogo" class="brand-logo" alt="AWLAD SELIM Logo" />
+        <img id="brandLogo" class="brand-logo" alt="شعار شركة المستقبل لتجارة الجملة" />
         <div>
-          <h1 class="brand-title">أولاد سليم للمحاسبة وإدارة الأعمال</h1>
+          <h1 class="brand-title">شركة المستقبل لتجارة الجملة</h1>
           <p class="brand-sub">نظام التثبيت والتهيئة الذكية التلقائية على Windows (PostgreSQL + الخادم المركزي)</p>
         </div>
       </div>
@@ -426,7 +427,7 @@
       </div>
       <div class="btn-row">
         <button id="retryBtn" type="button" class="btn-primary" style="display:none;">إعادة المحاولة</button>
-        <button id="launchBtn" type="button" class="btn-success" style="display:none;">فتح برنامج AWLAD SELIM الآن</button>
+        <button id="launchBtn" type="button" class="btn-success" style="display:none;">فتح برنامج شركة المستقبل الآن</button>
       </div>
     </div>
   </div>

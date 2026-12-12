@@ -971,9 +971,9 @@ export function getClientDeviceDescriptor(): {
   if (deviceType === 'windows') {
     deviceName = isElectronDesktop ? tr('كمبيوتر المحل (Windows Desktop)') : tr('جهاز Windows');
   } else if (deviceType === 'android') {
-    deviceName = isNativeCapacitor() ? tr('تطبيق Android (AWLAD SELIM)') : tr('هاتف Android');
+    deviceName = isNativeCapacitor() ? tr('تطبيق Android (شركة المستقبل لتجارة الجملة)') : tr('هاتف Android');
   } else if (deviceType === 'ios') {
-    deviceName = isNativeCapacitor() ? tr('تطبيق iPhone (AWLAD SELIM)') : tr('هاتف iPhone / iPad');
+    deviceName = isNativeCapacitor() ? tr('تطبيق iPhone (شركة المستقبل لتجارة الجملة)') : tr('هاتف iPhone / iPad');
   }
 
   return {

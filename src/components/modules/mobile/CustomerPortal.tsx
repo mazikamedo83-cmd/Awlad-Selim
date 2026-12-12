@@ -1133,14 +1133,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         <h3 className="text-sm font-black text-slate-900 dark:text-[#F3F7FC]">{t('بوابة العملاء متوقفة مؤقتاً', 'Customer Portal Temporarily Paused')}</h3>
         <p className="text-xs text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
           {t(
-            'تم إيقاف استقبال طلبات العملاء عبر تطبيق الموبايل مؤقتاً من إعدادات الإدارة. يرجى التواصل مع مؤسسة أولاد سليم.',
-            'Customer mobile app orders are temporarily paused by management settings. Please contact AWLAD SELIM.'
+            'تم إيقاف استقبال طلبات العملاء عبر تطبيق الموبايل مؤقتاً من إعدادات الإدارة. يرجى التواصل مع شركة المستقبل لتجارة الجملة.',
+            'Customer mobile app orders are temporarily paused by management settings. Please contact AL MOSTAKBAL WHOLESALE TRADING.'
           )}
         </p>
         <button
           type="button"
           onClick={() => data.refreshData()}
-          className="h-8 px-3.5 rounded-md bg-[#003589] hover:bg-[#011E58] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          className="h-8 px-3.5 rounded-md bg-[#002888] hover:bg-[#001868] dark:bg-[#0E4BB8] dark:hover:bg-[#195FD6] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           <span>{t('إعادة التحقق', 'Recheck')}</span>
@@ -2376,7 +2376,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                               : isLocalQueued
                               ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
                               : isBackInStock
-                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              ? 'bg-[#002888] text-white border-[#002888]'
                               : req.status === 'customer_notified'
                               ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-200 border-teal-200'
                               : req.status === 'closed'

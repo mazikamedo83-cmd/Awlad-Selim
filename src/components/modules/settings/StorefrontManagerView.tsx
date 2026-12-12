@@ -1716,17 +1716,17 @@ export const StorefrontManagerView: React.FC = () => {
         {showMobilePreview && (
           <div className="xl:col-span-5 xl:sticky xl:top-20 flex flex-col items-center">
             <div className="w-full max-w-[390px] bg-slate-900 rounded-[2.2rem] p-3 shadow-2xl border-4 border-slate-800">
-              <div className="bg-[#011E58] text-white rounded-t-[1.6rem] px-4 py-3 flex items-center justify-between">
+              <div className="bg-[#001868] border-b-2 border-[#FFB800] text-white rounded-t-[1.6rem] px-4 py-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-lg bg-white p-0.5 flex items-center justify-center shrink-0">
                     <img
-                      src="/awlad-selim-logo.png"
-                      alt={t('أولاد سليم', 'Awlad Selim')}
+                      src="/mostakbal-logo.png"
+                      alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
                       className="w-full h-full object-contain"
                     />
                   </div>
                   <div>
-                    <p className="text-xs font-black leading-none">{t('أولاد سليم', 'Awlad Selim')}</p>
+                    <p className="text-xs font-black leading-none">{t('شركة المستقبل', 'AL MOSTAKBAL')}</p>
                     <p className="text-[10px] text-[#DCE6F5] mt-0.5">{t('معاينة المسودة المباشرة', 'Live Draft Preview')}</p>
                   </div>
                 </div>

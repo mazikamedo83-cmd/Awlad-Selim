@@ -1,9 +1,14 @@
 export const AR_TO_EN_MAP: Record<string, string> = {
   // Brand & Core App
-  'أولاد سليم': 'AWLAD SELIM',
-  'أولاد سليم للمحاسبة وإدارة الأعمال': 'AWLAD SELIM Accounting & ERP',
-  'AWLAD SELIM - أولاد سليم للمحاسبة وإدارة الأعمال': 'AWLAD SELIM - Accounting & Business Management',
-  'جاري تشغيل نظام أولاد سليم...': 'Starting AWLAD SELIM...',
+  'أولاد سليم': 'AL MOSTAKBAL',
+  'شركة المستقبل': 'AL MOSTAKBAL',
+  'شركة المستقبل لتجارة الجملة': 'AL MOSTAKBAL WHOLESALE TRADING',
+  'أولاد سليم للمحاسبة وإدارة الأعمال': 'AL MOSTAKBAL WHOLESALE TRADING - Accounting & ERP',
+  'شركة المستقبل لتجارة الجملة - المحاسبة وإدارة الأعمال': 'AL MOSTAKBAL WHOLESALE TRADING - Accounting & ERP',
+  'AWLAD SELIM - أولاد سليم للمحاسبة وإدارة الأعمال': 'AL MOSTAKBAL WHOLESALE TRADING - Accounting & Business Management',
+  'شركة المستقبل لتجارة الجملة - AL MOSTAKBAL WHOLESALE TRADING': 'AL MOSTAKBAL WHOLESALE TRADING - Accounting & Business Management',
+  'جاري تشغيل نظام أولاد سليم...': 'Starting AL MOSTAKBAL WHOLESALE TRADING...',
+  'جاري تشغيل نظام شركة المستقبل لتجارة الجملة...': 'Starting AL MOSTAKBAL WHOLESALE TRADING...',
   'النظام المحاسبي والإداري المتكامل': 'Integrated Accounting & ERP System',
   'الرئيسية': 'Home',
   'لوحة التحكم': 'Dashboard',
@@ -160,7 +165,8 @@ export const AR_TO_EN_MAP: Record<string, string> = {
   'متزن': 'Balanced',
   'مخزون رئيسي': 'Main Warehouse',
   'المخزن الرئيسي': 'Main Warehouse',
-  'الفرع الرئيسي - أولاد سليم': 'Main Branch - AWLAD SELIM',
+  'الفرع الرئيسي - أولاد سليم': 'Main Branch - AL MOSTAKBAL',
+  'الفرع الرئيسي - شركة المستقبل': 'Main Branch - AL MOSTAKBAL',
 
   // Network / Auth / Sync / Error Messages
   'متصل بالشبكة المركزية': 'Connected to Central Server',
@@ -168,6 +174,7 @@ export const AR_TO_EN_MAP: Record<string, string> = {
   'جاري مزامنة البيانات...': 'Synchronizing data...',
   'قاعدة البيانات غير متاحة مؤقتًا': 'Database temporarily unavailable',
   'تعذر المزامنة والإرسال والاستلام': 'Sync send/receive failed',
+  'تعذر الإرسال والاستلام اليدوي': 'Manual send/receive failed',
   'صلاحيات محلية': 'Offline Permissions',
   'إعادة المحاولة': 'Retry',
   'جاري الفحص...': 'Checking...',
@@ -219,9 +226,11 @@ export const AR_TO_EN_MAP: Record<string, string> = {
   'متصفح الويب': 'Web Browser',
   'كمبيوتر المحل (Windows Desktop)': 'Store PC (Windows Desktop)',
   'جهاز Windows': 'Windows Device',
-  'تطبيق Android (AWLAD SELIM)': 'Android App (AWLAD SELIM)',
+  'تطبيق Android (شركة المستقبل لتجارة الجملة)': 'Android App (AL MOSTAKBAL)',
+  'تطبيق Android (AWLAD SELIM)': 'Android App (AL MOSTAKBAL)',
   'هاتف Android': 'Android Phone',
-  'تطبيق iPhone (AWLAD SELIM)': 'iPhone App (AWLAD SELIM)',
+  'تطبيق iPhone (شركة المستقبل لتجارة الجملة)': 'iPhone App (AL MOSTAKBAL)',
+  'تطبيق iPhone (AWLAD SELIM)': 'iPhone App (AL MOSTAKBAL)',
   'هاتف iPhone / iPad': 'iPhone / iPad',
 
   // Shortcuts Catalog & Categories

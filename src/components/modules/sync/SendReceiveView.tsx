@@ -780,7 +780,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
               data-testid="manual-receive-btn"
               disabled={isBusy}
               onClick={handleReceiveClick}
-              className="w-full min-h-[44px] px-4 rounded-md bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full min-h-[44px] px-4 rounded-md bg-[#002888] hover:bg-[#001868] dark:bg-[#0E4BB8] dark:hover:bg-[#195FD6] disabled:opacity-60 text-white text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               {activeMode === 'receive_preview' || activeMode === 'receive_confirm' ? (
                 <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
@@ -799,7 +799,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
             {(activeMode === 'receive_preview' || activeMode === 'receive_confirm') && (
               <div
                 data-testid="receive-live-timer"
-                className="rounded-md bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-700/60 px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold text-emerald-900 dark:text-emerald-200"
+                className="rounded-md bg-[#EEF3FA] dark:bg-[#143682]/35 border border-[#C6D5EE] dark:border-[#25438A] px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold text-[#001868] dark:text-[#8EC0FF]"
               >
                 <span className="flex items-center gap-1.5 truncate">
                   <Timer className="w-4 h-4 shrink-0" />
@@ -1633,7 +1633,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                 data-testid="confirm-receive-modal-btn"
                 disabled={isBusy}
                 onClick={handleConfirmReceive}
-                className="h-9 px-4 rounded-md bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 text-white font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="h-9 px-4 rounded-md bg-[#002888] hover:bg-[#001868] dark:bg-[#0E4BB8] text-white font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>{isBusy ? t('جاري الاستلام...', 'Receiving...') : t('تأكيد الاستلام', 'Confirm Receipt')}</span>

@@ -33,6 +33,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
+import {
+  OFFICIAL_LOGO_PATH,
+  COMPANY_NAME_EN,
+  COMPANY_SHORT_AR,
+  COMPANY_SHORT_EN,
+  resolveDisplayCompanyName,
+} from '../../../utils/branding';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { useOptionalShortcuts } from '../../../context/ShortcutsContext';
 import { formatLocaleNumber, formatLocaleTime } from '../../../i18n/translator';
@@ -115,7 +122,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
 }) => {
   const { currentUser, hasPermission, logout, refreshAuthContext, setIsAccountSwitcherOpen, savedAccounts } = useAuth();
   const data = useData();
-  const { t, dir, isRtl } = usePreferences();
+  const { t, dir, isRtl, language } = usePreferences();
   const shortcuts = useOptionalShortcuts();
   const BackArrow = isRtl ? ArrowRight : ArrowLeft;
   const NavChevron = isRtl ? ChevronLeft : ChevronRight;
@@ -839,16 +846,16 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
   return (
     <div dir={dir} className="h-[100dvh] overflow-hidden print:h-auto print:overflow-visible bg-[var(--awlad-surface-page)] dark:bg-[#081326] text-slate-800 dark:text-[#DCE6F5] font-['Cairo'] antialiased flex flex-col">
       {/* Slim Logo-Navy/Royal Top App Header Bar */}
-      <header className="shrink-0 z-30 awlad-brand-gradient text-white border-b border-[var(--awlad-royal-500)]/40 pt-safe no-print">
+      <header className="shrink-0 z-30 awlad-brand-gradient text-white border-b-2 border-[#FFB800] pt-safe no-print">
         <div className="w-full max-w-full mx-auto px-2 h-11 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 min-w-0 shrink">
             <img
-              src="/awlad-selim-logo.png"
-              alt="AWLAD SELIM"
-              className="no-dark-surface h-7 w-7 object-contain bg-white dark:bg-white rounded-md p-0.5 shrink-0"
+              src={OFFICIAL_LOGO_PATH}
+              alt={COMPANY_NAME_EN}
+              className="no-dark-surface h-7 w-7 object-contain bg-white dark:bg-white rounded-md p-0.5 shrink-0 border border-[#FFB800]/60"
             />
             <div className="min-w-0">
-              <h1 className="text-xs font-black truncate leading-tight">AWLAD SELIM</h1>
+              <h1 className="text-xs font-black truncate leading-tight">{t(COMPANY_SHORT_AR, COMPANY_SHORT_EN)}</h1>
               <p className="text-[10px] text-blue-100 truncate">
                 {getRoleArabicLabel(currentUser?.role)} · {currentUser?.fullName}
               </p>
@@ -1164,16 +1171,20 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                   <BackArrow className="w-3.5 h-3.5 shrink-0" />
                   <span>{t('العودة للرئيسية', 'Back to Home')}</span>
                 </button>
-                <span className="text-[11px] font-bold text-slate-500 truncate">{data.settings.companyName || t('أولاد سليم', 'AWLAD SELIM')}</span>
+                <span className="text-[11px] font-bold text-slate-500 truncate">
+                  {resolveDisplayCompanyName(data.settings.companyName, language)}
+                </span>
               </div>
             )}
 
             {currentPage === 'dashboard' && (
               <section aria-label={t('الاختصارات السريعة', 'Quick Shortcuts')} className="space-y-2 no-print">
                 {/* Compact Logo-Navy Banner */}
-                <div className="rounded-lg awlad-brand-gradient text-white px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="rounded-lg awlad-brand-gradient text-white px-2.5 py-2 flex items-center justify-between gap-2 border-b-2 border-[#FFB800]">
                   <div className="min-w-0">
-                    <div className="text-xs font-black truncate">{data.settings.companyName || 'AWLAD SELIM'}</div>
+                    <div className="text-xs font-black truncate">
+                      {resolveDisplayCompanyName(data.settings.companyName, language)}
+                    </div>
                     <div className="text-[11px] text-blue-100 truncate">
                       {getRoleArabicLabel(currentUser?.role)} · {currentUser?.fullName}
                     </div>

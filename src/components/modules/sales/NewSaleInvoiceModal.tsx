@@ -881,7 +881,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     if (!savedInvoiceSnapshot || !canPrintDoc) return;
     const inv = savedInvoiceSnapshot;
     setPrintData({
-      title: t('فاتورة مبيعات أولاد سليم', 'Awlad Selim Sales Invoice'),
+      title: t('فاتورة مبيعات شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING Sales Invoice'),
       docNumber: inv.invoiceNumber,
       docType: t('فاتورة مبيعات', 'Sales Invoice'),
       date: inv.date,

@@ -334,13 +334,13 @@ export const LoginView: React.FC = () => {
   };
 
   return (
-    <div dir={dir} className="min-h-screen bg-slate-900 dark:bg-[#081326] flex items-center justify-center p-2.5 sm:p-4 relative overflow-hidden font-sans pt-safe pb-safe">
-      <div className="absolute top-0 right-0 -mr-20 -mt-20 w-96 h-96 rounded-full bg-blue-600/10 dark:bg-[#1659C8]/15 blur-3xl pointer-events-none"></div>
-      <div className="absolute bottom-0 left-0 -ml-20 -mb-20 w-96 h-96 rounded-full bg-[#003589]/15 dark:bg-[#1D63D8]/12 blur-3xl pointer-events-none"></div>
+    <div dir={dir} className="min-h-screen bg-[#001050] dark:bg-[#060F2E] flex items-center justify-center p-2.5 sm:p-4 relative overflow-hidden font-sans pt-safe pb-safe">
+      <div className="absolute top-0 right-0 -mr-20 -mt-20 w-96 h-96 rounded-full bg-[#0038A0]/20 dark:bg-[#0E4BB8]/20 blur-3xl pointer-events-none"></div>
+      <div className="absolute bottom-0 left-0 -ml-20 -mb-20 w-96 h-96 rounded-full bg-[#FFB800]/10 dark:bg-[#FFB800]/10 blur-3xl pointer-events-none"></div>
 
-      <div className="w-full max-w-lg bg-white dark:bg-[#0E1C36] rounded-xl shadow-2xl border border-slate-200 dark:border-[#21375C] overflow-hidden relative z-10 text-start animate-in fade-in duration-300">
+      <div className="w-full max-w-lg bg-white dark:bg-[#0B1942] rounded-xl shadow-2xl border border-slate-200 dark:border-[#1D3570] overflow-hidden relative z-10 text-start animate-in fade-in duration-300">
         {/* Header / Logo banner */}
-        <div className="awlad-brand-gradient p-3.5 text-center text-white relative">
+        <div className="awlad-brand-gradient p-3.5 text-center text-white relative border-b-2 border-[#FFB800]/80">
           <button
             type="button"
             onClick={() => setShowServerModal(true)}
@@ -363,20 +363,20 @@ export const LoginView: React.FC = () => {
             <span>{language === 'ar' ? 'English' : 'العربية'}</span>
           </button>
 
-          <div className="bg-white dark:bg-white no-dark-surface rounded-lg px-3 py-1.5 inline-flex items-center justify-center border border-white/80 mb-1.5">
+          <div className="bg-white dark:bg-white no-dark-surface rounded-lg px-3.5 py-2 inline-flex items-center justify-center border-2 border-[#FFB800]/75 shadow-sm mb-2">
             <img
-              src="/awlad-selim-logo.png"
-              alt="AWLAD SELIM"
-              className="max-h-11 mx-auto object-contain"
+              src="/mostakbal-logo.png"
+              alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+              className="max-h-14 mx-auto object-contain"
             />
           </div>
           <h2 className="text-base font-black tracking-tight text-white">
-            {t('نظام أولاد سليم للمحاسبة وإدارة الأعمال', 'AWLAD SELIM Accounting & Business Management')}
+            {t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
           </h2>
           <p className="text-[11px] text-blue-100 mt-0.5 font-medium">
             {needsAdminSetup
               ? t('الإعداد الأولي: إنشاء حساب المالك والمدير العام للنظام', 'Initial Setup: Create System Owner & General Manager Account')
-              : t('بوابة تسجيل الدخول الآمن لتجارة المواد الغذائية بالجملة', 'Secure Sign-In Portal for Wholesale Food Trading')}
+              : t('نظام المحاسبة وإدارة الأعمال المتكامل لتجارة الجملة', 'Integrated Wholesale Trading Accounting & ERP Portal')}
           </p>
         </div>
 
@@ -902,8 +902,8 @@ export const LoginView: React.FC = () => {
           </form>
         </div>
 
-        <div className="bg-slate-50 dark:bg-[#0A162B] border-t border-slate-100 dark:border-[#21375C] px-3 py-2 text-center text-[11px] text-slate-500 dark:text-[#97AECE] font-medium">
-          {t('مؤسسة أولاد سليم لتجارة المواد الغذائية بالجملة • جميع الحقوق محفوظة 2026', 'Awlad Selim Wholesale Food Trading • All Rights Reserved 2026')}
+        <div className="bg-slate-50 dark:bg-[#0A162B] border-t border-slate-100 dark:border-[#21375C] px-3 py-2 text-center text-[11px] text-slate-600 dark:text-[#97AECE] font-medium">
+          {t('شركة المستقبل لتجارة الجملة • جميع الحقوق محفوظة 2026', 'AL MOSTAKBAL WHOLESALE TRADING • All Rights Reserved 2026')}
         </div>
       </div>
 

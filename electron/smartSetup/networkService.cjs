@@ -502,7 +502,7 @@ foreach ($lnkPath in @((Join-Path $desktop 'AWLAD SELIM.lnk'), (Join-Path $start
   $sc.TargetPath = '${targetExe}'
   $sc.WorkingDirectory = '${workDir}'
   $sc.IconLocation = '${iconLoc},0'
-  $sc.Description = 'AWLAD SELIM - نظام أولاد سليم للمحاسبة وإدارة الأعمال'
+  $sc.Description = 'شركة المستقبل لتجارة الجملة - AL MOSTAKBAL WHOLESALE TRADING'
   $sc.Save()
 }
 `;
@@ -511,7 +511,7 @@ foreach ($lnkPath in @((Join-Path $desktop 'AWLAD SELIM.lnk'), (Join-Path $start
     logger?.warn(`تعذر إنشاء بعض الاختصارات: ${res.stderr || res.stdout}`);
     return { ok: false, error: res.stderr || res.stdout };
   }
-  logger?.success('تم تأكيد اختصارات سطح المكتب وقائمة ابدأ (AWLAD SELIM).');
+  logger?.success('تم تأكيد اختصارات سطح المكتب وقائمة ابدأ (شركة المستقبل لتجارة الجملة).');
   return { ok: true };
 }
 
@@ -578,7 +578,7 @@ async function finalizeInstallation({
   fs.writeFileSync(tmp, JSON.stringify(manifest, null, 2), 'utf8');
   fs.renameSync(tmp, paths.installManifestPath);
 
-  logger?.success('اكتمل التثبيت والتهيئة بنجاح وأصبح برنامج AWLAD SELIM جاهزًا للعمل فورًا.');
+  logger?.success('اكتمل التثبيت والتهيئة بنجاح وأصبح برنامج شركة المستقبل لتجارة الجملة جاهزًا للعمل فورًا.');
   return {
     ok: true,
     manifest,

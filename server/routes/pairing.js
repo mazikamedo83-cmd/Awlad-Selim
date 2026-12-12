@@ -180,20 +180,20 @@ async function handlePublicPairingLanding(req, res) {
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; background:#eef3fa; color:#0f172a; margin:0; padding:24px; }
     .card { max-width:520px; margin:24px auto; background:#fff; border:1px solid #dce6f5; border-radius:12px; overflow:hidden; box-shadow:0 10px 30px rgba(1,30,88,.12); }
-    .hdr { background:linear-gradient(135deg,#011E58,#003589); color:#fff; padding:18px 20px; }
+    .hdr { background:linear-gradient(135deg,#001050,#001868 55%,#002888); color:#fff; padding:18px 20px; border-bottom:3px solid #FFB800; }
     .body { padding:20px; line-height:1.7; font-size:14px; }
-    .btn { display:inline-block; background:#003589; color:#fff; text-decoration:none; font-weight:700; padding:11px 18px; border-radius:8px; margin-top:10px; }
+    .btn { display:inline-block; background:#002888; color:#fff; text-decoration:none; font-weight:700; padding:11px 18px; border-radius:8px; margin-top:10px; }
     .code { background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:10px; font-family:monospace; direction:ltr; word-break:break-all; font-size:12px; }
   </style>
 </head>
 <body>
   <div class="card">
     <div class="hdr">
-      <h1 style="margin:0;font-size:18px;">AWLAD SELIM — ${escapeHtml(discovery.companyName)}</h1>
+      <h1 style="margin:0;font-size:18px;">${escapeHtml(discovery.companyName)}</h1>
       <div style="font-size:12px;opacity:.9;margin-top:4px;">${escapeHtml(statusBadge)}</div>
     </div>
     <div class="body">
-      <p>يُستخدم هذا الرابط لإعداد عنوان السيرفر المركزي تلقائياً داخل تطبيق أولاد سليم.</p>
+      <p>يُستخدم هذا الرابط لإعداد عنوان السيرفر المركزي تلقائياً داخل تطبيق شركة المستقبل لتجارة الجملة.</p>
       <div class="code">${serverBaseUrl}</div>
       ${
         inspection.valid

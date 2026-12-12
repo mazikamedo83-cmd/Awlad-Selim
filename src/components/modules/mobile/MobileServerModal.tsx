@@ -34,6 +34,7 @@ import {
   type DiscoveredServerCandidate,
   type PairingProgressStep,
 } from '../../../services/discovery';
+import { resolveDisplayCompanyName } from '../../../utils/branding';
 import { useAuth } from '../../../context/AuthContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
@@ -110,7 +111,7 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
   onSaved,
 }) => {
   const { setPairingBanner } = useAuth();
-  const { t, dir } = usePreferences();
+  const { t, dir, language } = usePreferences();
   const [profiles, setProfiles] = useState<ConnectionProfilesConfig>(() =>
     getStoredConnectionProfiles()
   );
@@ -414,30 +415,30 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
         </div>
 
         {pairingProgressText && (
-          <div className="p-2.5 rounded-lg bg-[#EEF3FA] border border-[#DCE6F5] text-[#011E58] text-xs font-bold flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#003589]" />
+          <div className="p-2.5 rounded-lg bg-[#EEF3FA] border border-[#DCE6F5] text-[#001868] text-xs font-bold flex items-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#002888]" />
             <span>{pairingProgressText}</span>
           </div>
         )}
 
         {qrVerifiedResult?.ok && (
-          <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-950 space-y-2">
+          <div className="p-2.5 rounded-lg bg-[#EEF3FA] border border-[#002888]/30 text-[#001868] space-y-2">
             <div className="flex items-start gap-2">
-              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-5 h-5 text-[#002888] shrink-0 mt-0.5" />
               <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="text-xs font-black text-emerald-900">
+                <div className="text-xs font-black text-[#001868]">
                   {t('تم الاتصال والتحقق من السيرفر تلقائياً بنجاح', 'Server Connected & Verified Automatically')}
                 </div>
-                <div className="text-[11px] font-bold text-emerald-800">
-                  {qrVerifiedResult.companyName || 'AWLAD SELIM Server'}
+                <div className="text-[11px] font-bold text-[#002888]">
+                  {resolveDisplayCompanyName(qrVerifiedResult.companyName, language)}
                   {qrVerifiedResult.latencyMs ? ` • ${qrVerifiedResult.latencyMs}ms` : ''}
                 </div>
                 {qrVerifiedResult.endpointUrl && (
-                  <div className="text-[11px] font-mono text-emerald-900 break-all" dir="ltr">
+                  <div className="text-[11px] font-mono text-[#001868] break-all" dir="ltr">
                     {qrVerifiedResult.endpointUrl}
                   </div>
                 )}
-                <div className="flex flex-wrap gap-2 pt-0.5 text-[10px] font-bold text-emerald-800">
+                <div className="flex flex-wrap gap-2 pt-0.5 text-[10px] font-bold text-[#002888]">
                   <span>✓ /api/health</span>
                   <span>✓ /api/auth/status</span>
                   {qrVerifiedResult.switchedViaRediscovery && (
@@ -449,7 +450,7 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#011E58] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full h-8 rounded-md bg-[#002888] hover:bg-[#001868] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{t('تم — المتابعة إلى شاشة الدخول', 'Done — Continue to Sign In')}</span>
@@ -470,10 +471,12 @@ export const MobileServerModal: React.FC<MobileServerModalProps> = ({
                     className="w-full px-2.5 py-2 hover:bg-[#EEF3FA] flex items-center justify-between gap-2 text-start cursor-pointer"
                   >
                     <div>
-                      <div className="text-xs font-black text-slate-900">{srv.companyName || 'AWLAD SELIM Server'}</div>
-                      <div className="text-[11px] font-mono text-[#003589]" dir="ltr">{srv.url}</div>
+                      <div className="text-xs font-black text-slate-900">
+                        {resolveDisplayCompanyName(srv.companyName, language)}
+                      </div>
+                      <div className="text-[11px] font-mono text-[#002888]" dir="ltr">{srv.url}</div>
                     </div>
-                    <span className="text-[10px] font-mono text-[#011E58] font-bold">
+                    <span className="text-[10px] font-mono text-[#001868] font-bold">
                       {srv.latencyMs}ms
                     </span>
                   </button>

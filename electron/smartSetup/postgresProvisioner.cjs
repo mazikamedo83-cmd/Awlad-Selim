@@ -16,6 +16,7 @@ const {
   generateStrongSecret,
   saveProtectedDatabaseConfig,
   readProtectedDatabaseSecrets,
+  readEnvFileIntoEnv,
   applyProtectedRuntimeToEnv,
 } = require('./dpapiVault.cjs');
 
@@ -1306,7 +1307,7 @@ async function connectAsPgAdmin({ host = '127.0.0.1', port = 5432, adminPassword
     }
   }
   const err = new Error(
-    'تم اكتشاف PostgreSQL مثبت مسبقًا ومحمي بكلمة مرور للمستخدم postgres. يرجى إدخال كلمة مرور postgres لإنشاء قاعدة بيانات أولاد سليم ومستخدمها المخصص.'
+    'تم اكتشاف PostgreSQL مثبت مسبقًا ومحمي بكلمة مرور للمستخدم postgres. يرجى إدخال كلمة مرور postgres لإنشاء قاعدة بيانات شركة المستقبل لتجارة الجملة ومستخدمها المخصص.'
   );
   err.code = 'PG_ADMIN_PASSWORD_REQUIRED';
   throw err;
@@ -1611,6 +1612,9 @@ async function runDatabaseMigrations({
       ]) {
         delete envCopy[k];
       }
+    }
+    if (envCopy.AWLAD_ENV_FILE && fs.existsSync(envCopy.AWLAD_ENV_FILE)) {
+      readEnvFileIntoEnv({ filePath: envCopy.AWLAD_ENV_FILE, env: envCopy, allowSecrets: true });
     }
     applyProtectedRuntimeToEnv({
       paths,

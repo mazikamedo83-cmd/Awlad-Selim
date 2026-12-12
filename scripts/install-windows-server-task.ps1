@@ -32,10 +32,10 @@ if (-not $ExistingRule) {
   Write-Host "[OK] قاعدة جدار الحماية موجودة بالفعل: $RuleName" -ForegroundColor Green
 }
 
-# 2. تحديد مجلد البيانات المركزي إن لم يتم تمريره
+# 2. تحديد مجلد البيانات المركزي وبيئة PostgreSQL الإنتاجية
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
   $AppDataDir = Join-Path $env:APPDATA "AWLAD SELIM\data"
-  if (Test-Path (Join-Path $AppDataDir "database.json")) {
+  if (Test-Path $AppDataDir) {
     $DataDir = $AppDataDir
   } else {
     $DataDir = Join-Path $ProjectRoot "server\data"
@@ -43,13 +43,23 @@ if ([string]::IsNullOrWhiteSpace($DataDir)) {
 }
 Write-Host "Data Dir     : $DataDir" -ForegroundColor Yellow
 
+$PgService = Get-Service -Name "postgresql-x64-*" -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+if ($PgService) {
+  Write-Host "[OK] خدمة PostgreSQL المكتشفة: $($PgService.Name) ($($PgService.Status))" -ForegroundColor Green
+  if ($PgService.Status -ne "Running") {
+    Start-Service -Name $PgService.Name -ErrorAction SilentlyContinue
+  }
+} else {
+  Write-Host "[WARN] لم يتم العثور على خدمة postgresql-x64-* محلياً." -ForegroundColor Yellow
+}
+
 # 3. إنشاء مهمة تشغيل تلقائي عند إقلاع الويندوز (Windows Task Scheduler)
 $TaskName = "AWLAD_SELIM_Central_Server"
 $BatPath = Join-Path $ProjectRoot "scripts\start-central-server.bat"
 
 $Action = New-ScheduledTaskAction `
   -Execute "cmd.exe" `
-  -Argument "/c `"set PORT=$Port&& set AWLAD_DATA_DIR=$DataDir&& `"$BatPath`"`"" `
+  -Argument "/c `"set NODE_ENV=production&& set AWLAD_REQUIRE_POSTGRES=true&& set PORT=$Port&& set AWLAD_DATA_DIR=$DataDir&& `"$BatPath`"`"" `
   -WorkingDirectory $ProjectRoot
 
 $Trigger = New-ScheduledTaskTrigger -AtLogOn

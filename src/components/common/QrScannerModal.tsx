@@ -114,7 +114,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           outcome.reason ||
             (mode === 'barcode'
               ? t('الرمز المقروء قصير جداً أو غير صالح كباركود صنف — قرّب الكاميرا قليلاً.', 'Scanned code is too short or invalid as an item barcode — move closer.')
-              : t('تم التقاط رمز QR لا يخص رابط ربط أولاد سليم — وجّه الكاميرا نحو QR الدعوة.', 'Scanned QR is not an AWLAD SELIM pairing link — aim at the invitation QR.'))
+              : t('تم التقاط رمز QR لا يخص رابط ربط شركة المستقبل — وجّه الكاميرا نحو QR الدعوة.', 'Scanned QR is not an AL MOSTAKBAL pairing link — aim at the invitation QR.'))
         );
         return false;
       }
@@ -301,7 +301,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         setScanHint(
           mode === 'barcode'
             ? t('الباركود المقروء غير صالح.', 'Scanned barcode is invalid.')
-            : t('رمز QR المقروء تالف أو لا يخص سيرفر أولاد سليم.', 'Scanned QR is invalid or not an AWLAD SELIM pairing QR.')
+            : t('رمز QR المقروء تالف أو لا يخص سيرفر شركة المستقبل.', 'Scanned QR is invalid or not an AL MOSTAKBAL pairing QR.')
         );
         return;
       }
@@ -345,7 +345,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             setFileError(
               mode === 'barcode'
                 ? t('الرمز داخل الصورة غير صالح كباركود صنف.', 'Code inside image is not a valid barcode.')
-                : t('رمز QR داخل الصورة لا يطابق رابط ربط أولاد سليم.', 'QR code inside image is not a valid pairing link.')
+                : t('رمز QR داخل الصورة لا يطابق رابط ربط شركة المستقبل.', 'QR code inside image is not a valid pairing link.')
             );
             return;
           }
@@ -372,7 +372,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       setFileError(
         mode === 'barcode'
           ? t('أدخل كود باركود صالحاً (حرفين أو رقمين على الأقل).', 'Enter a valid barcode (at least 2 characters).')
-          : t('الرابط أو الرمز المدخل غير صالح لربط أولاد سليم.', 'Entered link or token is not a valid pairing invitation.')
+          : t('الرابط أو الرمز المدخل غير صالح لربط شركة المستقبل.', 'Entered link or token is not a valid pairing invitation.')
       );
       return;
     }
@@ -465,7 +465,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                       {stabilityProgress > 0 && (
                         <div className="absolute inset-x-2 bottom-2 h-1.5 bg-slate-900/80 rounded-full overflow-hidden">
                           <div
-                            className="h-full bg-emerald-400 transition-all duration-150"
+                            className="h-full bg-[#FFB800] transition-all duration-150"
                             style={{ width: `${stabilityProgress}%` }}
                           />
                         </div>
@@ -481,7 +481,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setCameraRetryKey((k) => k + 1)}
-                        className="h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        className="h-8 px-2.5 rounded-md bg-[#002888] hover:bg-[#0038A0] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         <span>{t('إعادة المحاولة', 'Retry')}</span>
@@ -508,7 +508,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                   type="button"
                   disabled={manualCapturing}
                   onClick={handleManualFrameCapture}
-                  className="w-full h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="w-full h-8 px-2.5 rounded-md bg-[#002888] hover:bg-[#0038A0] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Camera className="w-3.5 h-3.5" />
                   <span>
@@ -563,7 +563,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                     setManualInput(e.target.value);
                     if (fileError) setFileError(null);
                   }}
-                  className="w-full rounded-md border border-slate-300 dark:border-[#2A436E] p-2 text-xs font-mono text-left focus:border-[#003589] outline-hidden"
+                  className="w-full rounded-md border border-slate-300 dark:border-[#2A436E] p-2 text-xs font-mono text-left focus:border-[#002888] outline-hidden"
                 />
               </div>
               {fileError && (
@@ -575,7 +575,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
               <button
                 type="submit"
                 disabled={!manualInput.trim()}
-                className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="w-full h-8 rounded-md bg-[#002888] hover:bg-[#0038A0] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>{mode === 'barcode' ? t('بحث بالباركود', 'Search by Barcode') : t('تطبيق الربط تلقائياً', 'Apply Pairing Automatically')}</span>

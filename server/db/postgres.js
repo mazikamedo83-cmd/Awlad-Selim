@@ -319,8 +319,8 @@ export function getPostgresConfig() {
   }
 
   const normalizeIdent = (rawVal, fallback) => {
-    const cleaned = unquoteSimpleEnv(String(rawVal ?? '')).toLowerCase();
-    return /^[a-z_][a-z0-9_]*$/.test(cleaned) ? cleaned : fallback;
+    const cleaned = unquoteSimpleEnv(String(rawVal ?? ''));
+    return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(cleaned) ? cleaned : fallback;
   };
 
   const host = unquoteSimpleEnv(String(process.env.PGHOST ?? process.env.DB_HOST ?? ''));
@@ -356,15 +356,26 @@ export function getPostgresConfig() {
   return null;
 }
 
+function resetStalePoolReference(targetPool = null) {
+  if (!pool) return;
+  if (targetPool && pool !== targetPool) return;
+  const stale = pool;
+  pool = null;
+  poolConfigSignature = '';
+  stale.end().catch(() => {});
+}
+
+function resolveConfiguredPgSchema() {
+  const raw = unquoteSimpleEnv(String(process.env.PGSCHEMA ?? process.env.PG_SCHEMA ?? 'public'));
+  return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(raw) ? raw : 'public';
+}
+
 export function getPool() {
   if (injectedPool) return injectedPool;
   const config = getPostgresConfig();
   if (!config || config.passwordValid === false) {
     if (pool) {
-      const oldPool = pool;
-      pool = null;
-      poolConfigSignature = '';
-      oldPool.end().catch(() => {});
+      resetStalePoolReference();
     }
     return null;
   }
@@ -375,10 +386,7 @@ export function getPool() {
   }
 
   if (pool) {
-    const oldPool = pool;
-    pool = null;
-    poolConfigSignature = '';
-    oldPool.end().catch(() => {});
+    resetStalePoolReference();
   }
 
   const poolOpts = {
@@ -400,12 +408,24 @@ export function getPool() {
   }
 
   try {
-    pool = new Pool(poolOpts);
+    const createdPool = new Pool(poolOpts);
+    const activeSchema = resolveConfiguredPgSchema();
+    if (typeof createdPool.on === 'function') {
+      createdPool.on('connect', (client) => {
+        if (client && typeof client.query === 'function') {
+          client.query(`SET search_path TO "${activeSchema}"`).catch(() => {});
+        }
+      });
+      createdPool.on('error', (err) => {
+        notifyPgConnectionFailure(err?.code || 'pool_error');
+        console.error('[PostgreSQL Pool Error]:', sanitizePgErrorMessage(err?.message));
+        if (isPgConnectionError(err)) {
+          resetStalePoolReference(createdPool);
+        }
+      });
+    }
+    pool = createdPool;
     poolConfigSignature = nextSignature;
-    pool.on('error', (err) => {
-      notifyPgConnectionFailure(err?.code || 'pool_error');
-      console.error('[PostgreSQL Pool Error]:', sanitizePgErrorMessage(err?.message));
-    });
     return pool;
   } catch (error) {
     poolConfigSignature = '';
@@ -515,6 +535,10 @@ export async function checkPostgresHealth() {
       client.release();
     }
   } catch (err) {
+    if (!injectedPool && isPgConnectionError(err)) {
+      resetStalePoolReference(currentPool);
+      notifyPgConnectionFailure(err?.code || 'health_check_error');
+    }
     const rawSafe = sanitizePgErrorMessage(err?.message);
     const isScramTypeErr = /client password must be a string|scram-server-first-message/i.test(rawSafe);
     const isAuthFail = String(err?.code || '') === '28P01' || /password authentication failed/i.test(rawSafe);
@@ -542,30 +566,70 @@ export async function checkPostgresHealth() {
 }
 
 export async function withTransaction(callback, customPool = null) {
-  const currentPool = customPool || getPool();
-  if (!currentPool) {
+  let activePool = customPool || getPool();
+  if (!activePool) {
     const err = new Error('قاعدة بيانات PostgreSQL غير متصلة.');
     err.code = 'DATABASE_UNAVAILABLE';
     throw err;
   }
 
   let client;
+  const canRetryConnect = !customPool && !injectedPool;
   try {
-    client = await currentPool.connect();
-  } catch (error) {
-    if (isPgConnectionError(error)) {
-      notifyPgConnectionFailure(error?.code || 'connect_error');
-    }
-    throw error;
-  }
-  try {
+    client = await activePool.connect();
     await client.query('BEGIN');
+  } catch (error) {
+    if (client) {
+      try {
+        client.release();
+      } catch {
+        // ignore release error on dead socket
+      }
+      client = null;
+    }
+    if (canRetryConnect && isPgConnectionError(error)) {
+      resetStalePoolReference(activePool);
+      activePool = getPool();
+      if (activePool) {
+        try {
+          client = await activePool.connect();
+          await client.query('BEGIN');
+        } catch (retryErr) {
+          if (client) {
+            try {
+              client.release();
+            } catch {
+              // ignore release error
+            }
+            client = null;
+          }
+          if (isPgConnectionError(retryErr)) {
+            notifyPgConnectionFailure(retryErr?.code || 'connect_error');
+          }
+          throw retryErr;
+        }
+      } else {
+        notifyPgConnectionFailure(error?.code || 'connect_error');
+        throw error;
+      }
+    } else {
+      if (isPgConnectionError(error)) {
+        notifyPgConnectionFailure(error?.code || 'connect_error');
+      }
+      throw error;
+    }
+  }
+
+  try {
     const result = await callback(client);
     await client.query('COMMIT');
     return result;
   } catch (error) {
     if (isPgConnectionError(error)) {
       notifyPgConnectionFailure(error?.code || 'transaction_error');
+      if (!customPool && !injectedPool) {
+        resetStalePoolReference(activePool);
+      }
     }
     try {
       await client.query('ROLLBACK');

@@ -16,6 +16,7 @@ import {
   detectModeFromUrl,
   testServerHealth,
   getDefaultConnectionProfiles,
+  isLoopbackServerHost,
   subscribeServerDbStatus,
   fetchIdentitiesOverview,
   runIdentityAuditApi,
@@ -54,7 +55,7 @@ import {
   deriveCustomerPriceHistoryFromLocalData,
   mergeServerAndLocalPendingPriceHistory,
 } from '../utils/customerPriceHistory';
-import { getOrCreatePersistentDeviceId, subscribeNetworkStatus } from '../services/native';
+import { getOrCreatePersistentDeviceId, isWindowsDesktopApp, subscribeNetworkStatus } from '../services/native';
 import { localDb } from '../services/localDb';
 import { normalizeServerOrigin, refreshCachedUserAuthorization } from '../services/offlineAuth';
 import {
@@ -628,6 +629,22 @@ export function isNetworkFailure(err: any): boolean {
     return false;
   }
   return err?.status === 0 || (typeof navigator !== 'undefined' && navigator.onLine === false);
+}
+
+export function isLocalWindowsServerClient(): boolean {
+  if (!isWindowsDesktopApp()) return false;
+  const configured = String(getConfiguredApiBaseUrl() || '').trim();
+  if (!configured) return true;
+  return isLoopbackServerHost(configured);
+}
+
+export function shouldAllowOfflineFallback(err: any): boolean {
+  // Windows Desktop runs against local Express + PostgreSQL (127.0.0.1);
+  // never mask server/DB failures behind fake local offline queues.
+  if (isLocalWindowsServerClient()) {
+    return false;
+  }
+  return isNetworkFailure(err);
 }
 
 function mergeAvailabilityRequestsWithQueue(
@@ -2470,7 +2487,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsRefreshing(true);
       try {
         if (currentUser.role === 'customer') {
-          await flushCustomerAvailabilityRequestsRef.current?.({ ignoreBackoff: true }).catch(() => {});
           const outcome = await runSyncCycle({ userId: currentUser.id, forceAll: false, mode: 'receive_only', silent: true });
           await refreshQueueAndConflictsFromLocal(currentUser.id);
           if (outcome.authRevoked) {
@@ -2488,8 +2504,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const errMsg = outcome.error
             ? tr(outcome.error)
             : tr('تعذر تحديث بيانات الشاشة — بقيت بياناتك المحلية محفوظة', 'Could not refresh screen data — your local data remains saved');
-          setNetworkStatus(outcome.serverReachable ? 'error' : 'disconnected');
-          setLastError(errMsg);
+          if (!outcome.serverReachable) {
+            setNetworkStatus('disconnected');
+          } else if (isDbUnavailableRef.current) {
+            setNetworkStatus('error');
+            setLastError(errMsg);
+          } else {
+            const q = await localDb.listSyncQueue(currentUser.id);
+            const hasPending = q.some((item) => item.status !== 'synced');
+            setNetworkStatus(hasPending ? 'pending' : 'connected');
+          }
           setLastRefreshError(errMsg);
           return { ok: false, error: errMsg };
         }
@@ -2523,8 +2547,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? tr(err.message)
           : tr('تعذر تحديث البيانات حالياً — يرجى إعادة المحاولة', 'Could not refresh data right now — please retry');
         setIsServerReachable(!networkDown);
-        setNetworkStatus(networkDown ? 'disconnected' : 'error');
-        setLastError(errMsg);
+        const isDbErr = err?.status === 503 || code === 'DATABASE_UNAVAILABLE' || isDbUnavailableRef.current;
+        if (networkDown) {
+          setNetworkStatus('disconnected');
+        } else if (isDbErr) {
+          setNetworkStatus('error');
+          setLastError(errMsg);
+        } else {
+          // Do not hijack Send/Receive status with "تعذر المزامنة والإرسال والاستلام" on background screen read errors
+          const q = await localDb.listSyncQueue(currentUser.id).catch(() => []);
+          const hasPending = q.some((item) => item.status !== 'synced');
+          setNetworkStatus(hasPending ? 'pending' : 'connected');
+        }
         setLastRefreshError(errMsg);
         return { ok: false, error: errMsg };
       } finally {
@@ -2661,19 +2695,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
         const hasPendingOps = queue.some((q) => q.status !== 'synced');
-        const hasPendingAvailOps = queue.some(
-          (q) => q.operationType === 'create_availability_request' && q.status !== 'synced'
-        );
         const hasUnresolvedConflicts = conflicts.some((c) => c.status === 'needs_review');
         setIsServerReachable(onlineNow);
         setNetworkStatus(!onlineNow ? 'disconnected' : (hasPendingOps || hasUnresolvedConflicts) ? 'pending' : 'connected');
         setIsUsingOfflineCache(!onlineNow);
         setLastCacheTimestamp(snap.cachedAt);
         setIsInitialLoaded(true);
-
-        if (onlineNow && hasPendingAvailOps) {
-          flushCustomerAvailabilityRequestsRef.current?.({ ignoreBackoff: true }).catch(() => {});
-        }
       } else {
         // Brand new device/login with no cached snapshot: run one-time read-only baseline bootstrap
         await loadRoleScopedData();
@@ -3563,8 +3590,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [currentUser?.id]);
 
-  // Track network reachability and automatically flush offline customer availability requests
-  // upon reconnect (without exposing staff sync UI or permissions, and never auto-sending staff financial ops).
+  // Track network reachability ONLY without firing any automatic sync/send/receive requests.
   useEffect(() => {
     if (!isAuthenticated || !currentUser) return;
     const unsubscribeNet = subscribeNetworkStatus((connected) => {
@@ -3573,38 +3599,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setNetworkStatus('disconnected');
       } else {
         setNetworkStatus((prev) => (prev === 'disconnected' ? 'connected' : prev));
-        flushCustomerAvailabilityRequestsRef.current?.({ ignoreBackoff: true }).catch(() => {});
-        if (currentUser.role === 'customer') {
-          refreshPublishedMarketing().catch(() => {});
-        }
       }
     });
     return () => {
       unsubscribeNet();
     };
-  }, [isAuthenticated, currentUser?.id, currentUser?.role, refreshPublishedMarketing]);
-
-  const hasPendingAvailabilitySync = syncQueue.some(
-    (q) =>
-      q.operationType === 'create_availability_request' &&
-      q.status !== 'synced' &&
-      q.status !== 'needs_review'
-  );
-
-  useEffect(() => {
-    if (!isAuthenticated || !currentUser?.id || !hasPendingAvailabilitySync) return;
-    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-      flushCustomerAvailabilityRequestsRef.current?.({ ignoreBackoff: false }).catch(() => {});
-    }
-    const timer = window.setInterval(() => {
-      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        flushCustomerAvailabilityRequestsRef.current?.({ ignoreBackoff: false }).catch(() => {});
-      }
-    }, 12000);
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [isAuthenticated, currentUser?.id, hasPendingAvailabilitySync]);
+  }, [isAuthenticated, currentUser?.id]);
 
   const triggerMandatorySendNow = useCallback(async () => {
     return {
@@ -4502,7 +4502,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `AWLAD_SELIM_BACKUP_${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `AL_MOSTAKBAL_BACKUP_${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -4542,7 +4542,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const existing = data.products.find((pr) => pr.id === id);
         await queueOfflineOp({
           operationType: 'update_product',
@@ -4612,7 +4612,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const prod = data.products.find((pr) => pr.id === productId);
         await queueOfflineOp({
           operationType: 'transfer_stock',
@@ -4645,7 +4645,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const prod = data.products.find((pr) => pr.id === productId);
         await queueOfflineOp({
           operationType: 'record_damaged_stock',
@@ -4831,7 +4831,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return res.customer;
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('CUS-LOC');
         const op = await queueOfflineOp({
           operationType: 'create_customer',
@@ -4877,7 +4877,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         await queueOfflineOp({
           operationType: 'update_customer',
           entityType: 'customer',
@@ -4914,7 +4914,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await Promise.all([loadRoleScopedData(), refreshAuthContext()]);
       return { success: true, customer: res.customer };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const myCustomer = data.customers[0];
         await queueOfflineOp({
           operationType: 'update_own_profile',
@@ -5002,7 +5002,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, collectionLocation: res?.collectionLocation };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const cust = data.customers.find((c) => c.id === customerId);
         await queueOfflineOp({
           operationType: 'record_customer_payment',
@@ -5026,7 +5026,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return res.supplier;
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('SUP-LOC');
         const op = await queueOfflineOp({
           operationType: 'create_supplier',
@@ -5058,7 +5058,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const existing = data.suppliers.find((s) => s.id === id);
         await queueOfflineOp({
           operationType: 'update_supplier',
@@ -5132,7 +5132,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, invoice: res.invoice };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         if (!data.settings?.allowNegativeStock && invoiceData.status !== 'draft' && invoiceData.warehouseId) {
           for (const item of invoiceData.items || []) {
             const prod = data.products.find((p) => p.id === item.productId);
@@ -5211,7 +5211,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, invoice: res.invoice };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('PUR-LOC');
         const op = await queueOfflineOp({
           operationType: 'create_purchase_invoice',
@@ -5276,7 +5276,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, invoice: res.invoice };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const existing = data.invoices.find((i) => i.id === invoiceId);
         await queueOfflineOp({
           operationType: 'send_purchase_invoice',
@@ -5323,7 +5323,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const existing = data.invoices.find((i) => i.id === invoiceId);
         await queueOfflineOp({
           operationType: 'delete_purchase_draft',
@@ -5349,7 +5349,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, invoice: res.invoice };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('QUO-LOC');
         const op = await queueOfflineOp({
           operationType: 'create_sales_quote',
@@ -5461,7 +5461,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, invoice: res?.invoice };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         await queueOfflineOp({
           operationType: 'add_invoice_payment',
           entityType: 'payment',
@@ -5486,7 +5486,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, invoice: res?.invoice };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         await queueOfflineOp({
           operationType: 'edit_sales_invoice',
           entityType: 'invoice',
@@ -5526,7 +5526,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, invoice: res.invoice };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         await queueOfflineOp({
           operationType: 'edit_purchase_invoice',
           entityType: 'invoice',
@@ -5550,7 +5550,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, invoiceReturn: res?.invoiceReturn };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('RET-LOC');
         const opType = returnData.type === 'purchase_return' ? 'create_purchase_return' : 'create_invoice_return';
         await queueOfflineOp({
@@ -5579,7 +5579,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, request: res.request };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('PRR-LOC');
         const origInv = (data.invoices || []).find((i) => i.id === payload.originalInvoiceId);
         await queueOfflineOp({
@@ -5650,7 +5650,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, request: res.request };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('SRR-LOC');
         const origInv = (data.invoices || []).find((i) => i.id === payload.originalInvoiceId);
         await queueOfflineOp({
@@ -5739,7 +5739,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await apiRequest('/api/admin/expenses', { method: 'POST', body: record });
       await loadRoleScopedData();
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const opType = record.type === 'income' ? 'profit_deposit' : 'expense';
         await queueOfflineOp({
           operationType: 'execute_cash_operation',
@@ -5813,7 +5813,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         : transferData.direction === 'rep_to_rep'
         ? 'تحويل بين مناديب'
         : 'صرف عهدة لمندوب';
-    if (typeof navigator !== 'undefined' && navigator.onLine === false && currentUser) {
+    if (!isLocalWindowsServerClient() && typeof navigator !== 'undefined' && navigator.onLine === false && currentUser) {
       const localId = generateId('TRF-LOC');
       await queueOfflineOp({
         operationType: 'create_rep_transfer',
@@ -5833,7 +5833,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, transfer: res.transfer };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('TRF-LOC');
         await queueOfflineOp({
           operationType: 'create_rep_transfer',
@@ -5851,7 +5851,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const confirmRepTransferReceipt = async (transferId: string, note?: string) => {
     const idempotencyKey = generateId('CTRF');
     const trObj = (data.repTransfers || []).find((t) => t.id === transferId);
-    if (typeof navigator !== 'undefined' && navigator.onLine === false && currentUser) {
+    if (!isLocalWindowsServerClient() && typeof navigator !== 'undefined' && navigator.onLine === false && currentUser) {
       await queueOfflineOp({
         operationType: 'confirm_rep_transfer',
         entityType: 'rep_transfer',
@@ -5870,7 +5870,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         await queueOfflineOp({
           operationType: 'confirm_rep_transfer',
           entityType: 'rep_transfer',
@@ -5900,7 +5900,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const createRepItemTransfer = async (transferData: Omit<RepItemTransferRequest, 'id' | 'requestNumber' | 'createdAt' | 'status' | 'createdBy'> & { autoDispatch?: boolean }) => {
     const idempotencyKey = generateId('RITF');
-    if (typeof navigator !== 'undefined' && navigator.onLine === false && currentUser) {
+    if (!isLocalWindowsServerClient() && typeof navigator !== 'undefined' && navigator.onLine === false && currentUser) {
       const localId = generateId('RIT-LOC');
       await queueOfflineOp({
         operationType: 'create_rep_item_transfer',
@@ -5920,7 +5920,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, request: res.request };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('RIT-LOC');
         await queueOfflineOp({
           operationType: 'create_rep_item_transfer',
@@ -5952,7 +5952,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, discrepancies: res?.discrepancies };
     } catch (err: any) {
-      if (newStatus === 'received' && isNetworkFailure(err) && currentUser) {
+      if (newStatus === 'received' && shouldAllowOfflineFallback(err) && currentUser) {
         const req = (data.repItemTransfers || []).find((r) => r.id === requestId);
         await queueOfflineOp({
           operationType: 'confirm_custody_receipt',
@@ -5990,7 +5990,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, operation: res.operation || res.operations?.[0] };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('CDL-LOC');
         const prod = data.products.find((p) => p.id === payload.productId);
         const rep = (data.representatives || []).find((r) => r.id === payload.representativeId || r.userId === currentUser.id);
@@ -6034,7 +6034,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, operation: res.operation || res.operations?.[0] };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('CRET-LOC');
         const prod = data.products.find((p) => p.id === payload.productId);
         const rep = (data.representatives || []).find(
@@ -6188,7 +6188,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, order: res.order };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const localId = generateId('ORD-LOC');
         const op = await queueOfflineOp({
           operationType: 'create_order',
@@ -6314,7 +6314,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, order: res.order };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const ord = data.customerItemOrders?.find((o) => o.id === orderId);
         await queueOfflineOp({
           operationType: 'update_order_delivery',
@@ -6362,7 +6362,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         customerCreditAdded: Number(res.customerCreditAdded || 0),
       };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const ord = data.customerItemOrders?.find((o) => o.id === orderId);
         await queueOfflineOp({
           operationType: 'advance_order_stage',
@@ -6402,7 +6402,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, order: res.order, advancePayment: res.advancePayment };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const ord = data.customerItemOrders?.find((o) => o.id === orderId);
         const localId = generateId('ADV-LOC');
         await queueOfflineOp({
@@ -6836,7 +6836,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         expenseIncomeRecord: res.expenseIncomeRecord,
       };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         await queueOfflineOp({
           operationType: 'execute_cash_operation',
           entityType: 'cash_operation',
@@ -7071,7 +7071,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, transfer: res.transfer };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         const trReq = (data.stockTransferRequests || []).find((r) => r.id === id);
         await queueOfflineOp({
           operationType: 'stock_transfer_execute',
@@ -7166,7 +7166,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isFavorite: Boolean(res.isFavorite),
       };
     } catch (err: any) {
-      if (isNetworkFailure(err) && currentUser) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
         await queueOfflineOp({
           operationType: 'update_customer_favorites',
           entityType: 'customer',
@@ -7478,7 +7478,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       };
 
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (!isLocalWindowsServerClient() && typeof navigator !== 'undefined' && navigator.onLine === false) {
         return enqueueLocalPendingRequest();
       }
 
@@ -7507,7 +7507,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           deduplicated: Boolean(res.deduplicated),
         };
       } catch (err: any) {
-        if (isNetworkFailure(err) && currentUser) {
+        if (shouldAllowOfflineFallback(err) && currentUser) {
           return enqueueLocalPendingRequest();
         }
         return {
@@ -7700,10 +7700,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   if (!isInitialLoaded && isAuthenticated) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-slate-900 text-white font-sans">
-        <div className="text-center space-y-4">
-          <div className="w-16 h-16 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="text-lg font-bold">{tr('جاري تحميل ومزامنة بيانات نظام أولاد سليم...', 'Loading and syncing AWLAD SELIM system data...')}</p>
+      <div className="flex items-center justify-center min-h-screen awlad-brand-gradient text-white font-sans">
+        <div className="text-center space-y-4 px-4">
+          <div className="inline-flex items-center justify-center bg-white rounded-xl p-2.5 shadow-lg border-2 border-[#FFB800]/70 mx-auto">
+            <img
+              src="/mostakbal-logo.png"
+              alt={tr('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+              className="h-16 w-auto object-contain"
+            />
+          </div>
+          <div className="w-12 h-12 border-4 border-[#FFC000] border-t-transparent rounded-full animate-spin mx-auto"></div>
+          <p className="text-base sm:text-lg font-bold">
+            {tr('جاري تحميل ومزامنة بيانات نظام شركة المستقبل لتجارة الجملة...', 'Loading and syncing AL MOSTAKBAL WHOLESALE TRADING data...')}
+          </p>
         </div>
       </div>
     );

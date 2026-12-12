@@ -7880,7 +7880,7 @@ export async function updateSystemSettings(updates, actor) {
           `INSERT INTO system_settings (id, company_name, company_subtitle, phone1, phone2, address, commercial_registration, tax_number, branch_number, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings, updated_at)
            VALUES ('default',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
           [
-            updates.companyName || 'أولاد سليم',
+            updates.companyName || 'شركة المستقبل لتجارة الجملة',
             updates.companySubtitle || '',
             updates.phone1 || '',
             updates.phone2 || '',
@@ -8004,7 +8004,7 @@ export async function updateRolePermissionPresets(payload = {}, actor) {
       } else {
         const nextPresets = resolveRolePermissionPresets({ roleDefaultPermissions: payload });
         await client.query(
-          `INSERT INTO system_settings (id, company_name, extra_settings, updated_at) VALUES ('default','أولاد سليم',$1,$2)`,
+          `INSERT INTO system_settings (id, company_name, extra_settings, updated_at) VALUES ('default','شركة المستقبل لتجارة الجملة',$1,$2)`,
           [JSON.stringify({ roleDefaultPermissions: nextPresets }), now]
         );
         return nextPresets;

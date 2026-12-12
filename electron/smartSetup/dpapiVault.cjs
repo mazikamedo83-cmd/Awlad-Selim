@@ -290,9 +290,9 @@ const DEFAULT_PG_DATABASE = 'awlad_selim';
 const DEFAULT_PG_USER = 'awlad_selim_app';
 
 function normalizePgIdentifier(rawValue, fallback = DEFAULT_PG_DATABASE) {
-  const cleaned = String(rawValue ?? '').trim().toLowerCase();
+  const cleaned = String(rawValue ?? '').trim();
   if (!cleaned) return fallback;
-  if (/^[a-z_][a-z0-9_]*$/.test(cleaned)) {
+  if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(cleaned)) {
     return cleaned;
   }
   return fallback;
@@ -537,34 +537,41 @@ function isVaultReadable(filePath) {
 const RUNTIME_ENV_BLOCKED_SECRET_RE =
   /^(PGPASSWORD|DB_PASSWORD|JWT_SECRET|BOOTSTRAP_ADMIN_SECRET|AWLAD_INTERNAL_BOOTSTRAP_TOKEN)$/i;
 
+function readEnvFileIntoEnv({
+  filePath = '',
+  env = process.env,
+  allowSecrets = true,
+} = {}) {
+  if (!filePath || !fs.existsSync(filePath)) return env;
+  try {
+    const content = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+    for (const rawLine of content.split(/\r?\n/)) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const normalizedLine = trimmed.replace(/^export\s+/i, '');
+      const eq = normalizedLine.indexOf('=');
+      if (eq <= 0) continue;
+      const key = normalizedLine.slice(0, eq).trim();
+      const val = unquoteEnvValue(normalizedLine.slice(eq + 1));
+      if (!key || val === '') continue;
+      if (!allowSecrets && RUNTIME_ENV_BLOCKED_SECRET_RE.test(key)) continue;
+      if (env[key] === undefined || (typeof env[key] === 'string' && env[key].trim() === '')) {
+        env[key] = val;
+      }
+    }
+  } catch {
+    // Non-fatal if env file cannot be read
+  }
+  return env;
+}
+
 function readNonSecretRuntimeEnv({
   paths = resolveProgramDataPaths(),
   env = process.env,
 } = {}) {
   if (paths.runtimeEnvPath && fs.existsSync(paths.runtimeEnvPath)) {
-    try {
-      const content = fs.readFileSync(paths.runtimeEnvPath, 'utf8').replace(/^\uFEFF/, '');
-      for (const rawLine of content.split(/\r?\n/)) {
-        const trimmed = rawLine.trim();
-        if (!trimmed || trimmed.startsWith('#')) continue;
-        const normalizedLine = trimmed.replace(/^export\s+/i, '');
-        const eq = normalizedLine.indexOf('=');
-        if (eq <= 0) continue;
-        const key = normalizedLine.slice(0, eq).trim();
-        const val = unquoteEnvValue(normalizedLine.slice(eq + 1));
-        // Never allow runtime.env to inject secrets even if manually edited
-        if (
-          key &&
-          !RUNTIME_ENV_BLOCKED_SECRET_RE.test(key) &&
-          val !== '' &&
-          (env[key] === undefined || (typeof env[key] === 'string' && env[key].trim() === ''))
-        ) {
-          env[key] = val;
-        }
-      }
-    } catch {
-      // Non-fatal if runtime.env cannot be read by current user
-    }
+    // Never allow runtime.env to inject secrets even if manually edited
+    readEnvFileIntoEnv({ filePath: paths.runtimeEnvPath, env, allowSecrets: false });
   }
   return env;
 }
@@ -756,6 +763,7 @@ module.exports = {
   defaultWindowsDpapiUnprotect,
   saveProtectedDatabaseConfig,
   readProtectedDatabaseSecrets,
+  readEnvFileIntoEnv,
   readNonSecretRuntimeEnv,
   isVaultReadable,
   applyProtectedRuntimeToEnv,

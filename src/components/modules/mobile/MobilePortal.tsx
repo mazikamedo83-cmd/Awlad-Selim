@@ -33,6 +33,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
+import {
+  OFFICIAL_LOGO_PATH,
+  COMPANY_NAME_EN,
+  COMPANY_SHORT_AR,
+  COMPANY_SHORT_EN,
+} from '../../../utils/branding';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber, formatLocaleTime } from '../../../i18n/translator';
 import { getStoredTokens } from '../../../services/api';
@@ -322,17 +328,17 @@ export const MobilePortal: React.FC = () => {
   return (
     <div className="h-[100dvh] overflow-hidden bg-[#F4F6FA] dark:bg-[#081326] text-slate-800 dark:text-[#DCE6F5] font-sans antialiased flex flex-col pb-safe">
       {/* Slim Brand Mobile App Header */}
-      <header className="shrink-0 z-30 awlad-brand-gradient text-white shadow-sm border-b border-[var(--awlad-navy-950)] pt-safe">
+      <header className="shrink-0 z-30 awlad-brand-gradient text-white shadow-sm border-b-2 border-[#FFB800] pt-safe">
         <div className="w-full max-w-full mx-auto px-2 sm:px-3">
           <div className="h-11 flex items-center justify-between gap-1.5">
             <div className="flex items-center gap-1.5 min-w-0">
               <img
-                src="/awlad-selim-logo.png"
-                alt="AWLAD SELIM"
-                className="no-dark-surface h-7 w-7 object-contain bg-white dark:bg-white rounded-md p-0.5 shrink-0"
+                src={OFFICIAL_LOGO_PATH}
+                alt={COMPANY_NAME_EN}
+                className="no-dark-surface h-7 w-7 object-contain bg-white dark:bg-white rounded-md p-0.5 shrink-0 border border-[#FFB800]/60"
               />
               <div className="min-w-0">
-                <h1 className="text-xs sm:text-sm font-black truncate leading-tight">{t('أولاد سليم', 'AWLAD SELIM')}</h1>
+                <h1 className="text-xs sm:text-sm font-black truncate leading-tight">{t(COMPANY_SHORT_AR, COMPANY_SHORT_EN)}</h1>
                 <p className="text-[10px] text-blue-100 truncate">
                   {isRep ? t('بوابة المندوب', 'Rep Portal') : t('متجر العملاء', 'Customer Store')} · {currentUser?.fullName}
                 </p>

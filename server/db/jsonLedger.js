@@ -111,7 +111,7 @@ export function createEmptyDatabaseState() {
     stockAvailabilityRequests: [],
     adminNotifications: [],
     settings: {
-      companyName: 'مؤسسة أولاد سليم للتجارة والتوزيع',
+      companyName: 'شركة المستقبل لتجارة الجملة',
       companySubtitle: 'نظام المحاسبة وإدارة الأعمال المتكامل',
       phone1: '',
       phone2: '',

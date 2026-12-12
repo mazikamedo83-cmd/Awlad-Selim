@@ -18,6 +18,7 @@ const {
 const {
   applyProtectedRuntimeToEnv,
   readProtectedDatabaseSecrets,
+  readEnvFileIntoEnv,
   readNonSecretRuntimeEnv,
   isVaultReadable,
   inspectRuntimeCredentialState,
@@ -110,7 +111,7 @@ function showLanDialog() {
 
   const detail = isEn
     ? [
-        `AWLAD SELIM server is running on port: ${desktopState.port}`,
+        `AL MOSTAKBAL WHOLESALE TRADING server is running on port: ${desktopState.port}`,
         '',
         'Local Network (LAN) URLs (for Representatives & Customer App):',
         urlListText,
@@ -118,7 +119,7 @@ function showLanDialog() {
         `Active data directory:\n${desktopState.dataDir}`,
       ].join('\n')
     : [
-        `يعمل خادم أولاد سليم حاليًا على المنفذ: ${desktopState.port}`,
+        `يعمل خادم شركة المستقبل لتجارة الجملة حاليًا على المنفذ: ${desktopState.port}`,
         '',
         'عناوين الاتصال على الشبكة المحلية (للمندوبين وتطبيق العملاء):',
         urlListText,
@@ -131,8 +132,8 @@ function showLanDialog() {
     : [isEn ? 'Close' : 'إغلاق'];
   dialog.showMessageBox(mainWindow || undefined, {
     type: 'info',
-    title: isEn ? 'Local Network (LAN) - AWLAD SELIM' : 'اتصال الشبكة المحلية - AWLAD SELIM',
-    message: isEn ? 'AWLAD SELIM Local Network (LAN) Server Info' : 'بيانات خادم أولاد سليم على الشبكة المحلية (LAN)',
+    title: isEn ? 'Local Network (LAN) - AL MOSTAKBAL' : 'اتصال الشبكة المحلية - شركة المستقبل لتجارة الجملة',
+    message: isEn ? 'AL MOSTAKBAL WHOLESALE TRADING LAN Server Info' : 'بيانات خادم شركة المستقبل على الشبكة المحلية (LAN)',
     detail,
     buttons,
     defaultId: 0,
@@ -210,10 +211,10 @@ function buildApplicationMenu(lang = desktopLang) {
           click: () => {
             dialog.showMessageBox(mainWindow || undefined, {
               type: 'info',
-              title: 'AWLAD SELIM Desktop',
+              title: 'شركة المستقبل لتجارة الجملة - Desktop',
               message: isEn
-                ? `AWLAD SELIM Accounting & Business Management (${app.getVersion()})`
-                : `AWLAD SELIM للمحاسبة وإدارة الأعمال (${app.getVersion()})`,
+                ? `AL MOSTAKBAL WHOLESALE TRADING (${app.getVersion()})`
+                : `شركة المستقبل لتجارة الجملة (${app.getVersion()})`,
               detail: isEn
                 ? [
                     `Data Folder: ${desktopState.dataDir}`,
@@ -355,8 +356,8 @@ function registerIpcHandlers() {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.setTitle(
         cleanLang === 'en'
-          ? 'AWLAD SELIM - Accounting & Business Management'
-          : 'AWLAD SELIM - أولاد سليم للمحاسبة وإدارة الأعمال'
+          ? 'AL MOSTAKBAL WHOLESALE TRADING - Accounting & Business Management'
+          : 'شركة المستقبل لتجارة الجملة - نظام المحاسبة وإدارة الأعمال'
       );
     }
     return { ok: true };
@@ -496,7 +497,7 @@ async function createMainWindow(startUrl, appRoot, options = {}) {
     minHeight: 680,
     show: false,
     backgroundColor: '#f8fafc',
-    title: 'AWLAD SELIM - أولاد سليم للمحاسبة وإدارة الأعمال',
+    title: 'شركة المستقبل لتجارة الجملة - نظام المحاسبة وإدارة الأعمال',
     icon: fs.existsSync(chosenIcon) ? chosenIcon : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -626,7 +627,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
     });
   } catch (err) {
     dialog.showErrorBox(
-      'فشل التحقق من سلامة قاعدة البيانات - AWLAD SELIM',
+      'فشل التحقق من سلامة قاعدة البيانات - شركة المستقبل لتجارة الجملة',
       `تم إيقاف التشغيل لحماية بياناتك ومنع استبدالها بقاعدة بيانات فارغة.\n\nالتفاصيل:\n${err.message}`
     );
     app.exit(1);
@@ -701,7 +702,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
     if (startupPlan.action === 'service_db_unavailable') {
       await promptPostgresRecoveryDialog({
         title: 'قاعدة البيانات المركزية PostgreSQL غير متاحة (503)',
-        detail: `يعمل خادم AWLAD SELIM الخلفي على المنفذ ${targetPort}، ولكن قاعدة البيانات المركزية PostgreSQL غير متاحة حاليًا.\n\nيمكنك الضغط على "فتح معالج إعداد PostgreSQL" لفحص وتشغيل PostgreSQL وإعادة الربط تلقائيًا دون حذف أي بيانات.\n\nمجلد السجلات:\n${programDataPaths.logsDir}`,
+        detail: `يعمل خادم شركة المستقبل لتجارة الجملة الخلفي على المنفذ ${targetPort}، ولكن قاعدة البيانات المركزية PostgreSQL غير متاحة حاليًا.\n\nيمكنك الضغط على "فتح معالج إعداد PostgreSQL" لفحص وتشغيل PostgreSQL وإعادة الربط تلقائيًا دون حذف أي بيانات.\n\nمجلد السجلات:\n${programDataPaths.logsDir}`,
         appRoot,
         targetPort,
         logsDir: programDataPaths.logsDir,
@@ -728,7 +729,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
       }
       if (!wokeHealthyService) {
         await promptPostgresRecoveryDialog({
-          title: 'خدمة الخادم الخلفية متوقفة - AWLAD SELIM',
+          title: 'خدمة الخادم الخلفية متوقفة - شركة المستقبل لتجارة الجملة',
           detail: `البرنامج مُعد مسبقًا على هذا الجهاز، لكن خدمة الخادم المركزية متوقفة حاليًا وحساب المستخدم الحالي لا يملك صلاحية فك قفل خزنة الاتصال (${programDataPaths.containerDir}).\n\nيمكنك إعادة المحاولة أو فتح معالج إعداد PostgreSQL (كـ Administrator) لإصلاح وتشغيل الخدمة والربط بقاعدة البيانات.`,
           appRoot,
           targetPort,
@@ -757,7 +758,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
     const distIndexPath = path.join(distDir, 'index.html');
     if (!fs.existsSync(distIndexPath)) {
       dialog.showErrorBox(
-        'ملفات الواجهة مفقودة - AWLAD SELIM',
+        'ملفات الواجهة مفقودة - شركة المستقبل لتجارة الجملة',
         `تعذر العثور على ملف الواجهة المحدث:\n${distIndexPath}\n\nيرجى إعادة تثبيت أو إعادة بناء نسخة Windows.`
       );
       app.exit(1);
@@ -791,6 +792,12 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
       }
     } else {
       let vaultLoadError = null;
+      if (prepResult.envFilePath && fs.existsSync(prepResult.envFilePath)) {
+        readEnvFileIntoEnv({ filePath: prepResult.envFilePath, env: process.env, allowSecrets: true });
+      }
+      if (process.env.AWLAD_ENV_FILE && fs.existsSync(process.env.AWLAD_ENV_FILE)) {
+        readEnvFileIntoEnv({ filePath: process.env.AWLAD_ENV_FILE, env: process.env, allowSecrets: true });
+      }
       if (fs.existsSync(programDataPaths.runtimeEnvPath)) {
         readNonSecretRuntimeEnv({ paths: programDataPaths, env: process.env });
       }
@@ -859,7 +866,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
           return;
         }
         dialog.showErrorBox(
-          'تعذر تشغيل خادم AWLAD SELIM المحلي',
+          'تعذر تشغيل خادم شركة المستقبل لتجارة الجملة المحلي',
           `حدث خطأ أثناء تشغيل الخادم الداخلي على المنفذ ${targetPort}.\n\n${err.message}\n\nإذا كان هناك خادم قديم أو آخر يعمل على نفس المنفذ، أغلقه ثم أعد فتح البرنامج.`
         );
         app.exit(1);
@@ -1022,7 +1029,7 @@ if (gotSingleInstanceLock) {
   app.whenReady().then(() => {
     bootstrapApplication().catch((err) => {
       console.error('[Electron Fatal Bootstrap Error]:', err);
-      dialog.showErrorBox('خطأ غير متوقع عند تشغيل AWLAD SELIM', err?.stack || err?.message || String(err));
+      dialog.showErrorBox('خطأ غير متوقع عند تشغيل نظام شركة المستقبل', err?.stack || err?.message || String(err));
       app.exit(1);
     });
   });
