@@ -412,7 +412,7 @@ export const EmployeesView: React.FC = () => {
         onRowClick={canManageEmployees ? (emp) => openEditEmployeeModal(emp) : undefined}
         compact
         searchPlaceholder={t('بحث باسم الموظف أو الكود أو المسمى الوظيفي أو الهاتف...', 'Search by name, code, job title, or phone...')}
-        exportFilename="AL_MOSTAKBAL_Employees"
+        exportFilename="TEJARTY_STORE_Employees"
         pdfTitle={t('قائمة الموظفين والكادر الوظيفي', 'Employees & Staff Directory')}
         emptyTitle={t('لا يوجد موظفون مطابقون', 'No Matching Employees')}
         emptySubtitle={t('انقر على زر "+ إضافة موظف" للبدء بتسجيل بيانات الكادر الوظيفي والربط مع الحسابات.', 'Click "+ Add Employee" to start registering staff records and linking user accounts.')}

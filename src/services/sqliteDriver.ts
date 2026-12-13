@@ -1,0 +1,151 @@
+import { getNativeLocalSqlitePlugin } from './native';
+
+export interface SqliteTransactionStep {
+  sql: string;
+  params?: any[];
+  kind?: 'query' | 'queryOne' | 'execute';
+}
+
+export interface SqliteDiagnostics {
+  engine: 'electron:sqlite' | 'android:sqlite' | 'custom:sqlite' | 'web:idb';
+  dbPath?: string;
+  backupsDir?: string;
+  schemaVersion?: number;
+  sizeBytes?: number;
+  counts?: Record<string, number>;
+  pendingOutbox?: number;
+}
+
+export interface SqliteDriverAdapter {
+  engineName: 'electron:sqlite' | 'android:sqlite' | 'custom:sqlite';
+  query: (sql: string, params?: any[]) => Promise<any[]>;
+  queryOne: (sql: string, params?: any[]) => Promise<any | null>;
+  execute: (sql: string, params?: any[]) => Promise<{ changes: number }>;
+  runTransaction: (steps: SqliteTransactionStep[]) => Promise<any[]>;
+  kvGet: <T = any>(namespace: string, key: string) => Promise<T | null>;
+  kvSet: <T = any>(namespace: string, key: string, value: T) => Promise<void>;
+  kvRemove: (namespace: string, key: string) => Promise<void>;
+  writeMedia?: (mediaKey: string, dataUrl: string) => Promise<void>;
+  readMedia?: (mediaKey: string) => Promise<string | null>;
+  getDiagnostics: () => Promise<SqliteDiagnostics>;
+}
+
+let customDriverAdapter: SqliteDriverAdapter | null = null;
+
+export function registerCustomSqliteDriver(adapter: SqliteDriverAdapter | null): void {
+  customDriverAdapter = adapter;
+}
+
+export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
+  if (customDriverAdapter) {
+    return customDriverAdapter;
+  }
+
+  if (typeof window !== 'undefined' && window.awladDesktop?.sqlite) {
+    const bridge = window.awladDesktop.sqlite;
+    return {
+      engineName: 'electron:sqlite',
+      async query(sql: string, params: any[] = []) {
+        const res = await bridge.query(sql, params);
+        if (!res?.ok) throw new Error(res?.error || 'Electron SQLite query failed');
+        return Array.isArray(res.rows) ? res.rows : [];
+      },
+      async queryOne(sql: string, params: any[] = []) {
+        const res = await bridge.queryOne(sql, params);
+        if (!res?.ok) throw new Error(res?.error || 'Electron SQLite queryOne failed');
+        return res.row ?? null;
+      },
+      async execute(sql: string, params: any[] = []) {
+        const res = await bridge.execute(sql, params);
+        if (!res?.ok) throw new Error(res?.error || 'Electron SQLite execute failed');
+        return { changes: Number(res.changes || 0) };
+      },
+      async runTransaction(steps: SqliteTransactionStep[]) {
+        const res = await bridge.runTransaction(steps);
+        if (!res?.ok) throw new Error(res?.error || 'Electron SQLite transaction failed');
+        return Array.isArray(res.results) ? res.results : [];
+      },
+      async kvGet<T = any>(namespace: string, key: string): Promise<T | null> {
+        const res = await bridge.kvGet(namespace, key);
+        return res?.ok && res.value !== undefined && res.value !== null ? (res.value as T) : null;
+      },
+      async kvSet<T = any>(namespace: string, key: string, value: T): Promise<void> {
+        const res = await bridge.kvSet(namespace, key, value);
+        if (!res?.ok) throw new Error(res?.error || 'Electron SQLite kvSet failed');
+      },
+      async kvRemove(namespace: string, key: string): Promise<void> {
+        const res = await bridge.kvRemove(namespace, key);
+        if (!res?.ok) throw new Error(res?.error || 'Electron SQLite kvRemove failed');
+      },
+      async writeMedia(mediaKey: string, dataUrl: string): Promise<void> {
+        await bridge.writeMedia(mediaKey, dataUrl);
+      },
+      async readMedia(mediaKey: string): Promise<string | null> {
+        const res = await bridge.readMedia(mediaKey);
+        return res?.ok ? res.dataUrl : null;
+      },
+      async getDiagnostics(): Promise<SqliteDiagnostics> {
+        const res = await bridge.getDiagnostics();
+        return {
+          engine: 'electron:sqlite',
+          ...(res?.diagnostics || {}),
+        };
+      },
+    };
+  }
+
+  const androidPlugin = getNativeLocalSqlitePlugin();
+  if (androidPlugin) {
+    return {
+      engineName: 'android:sqlite',
+      async query(sql: string, params: any[] = []) {
+        const res = await androidPlugin.query({ sql, params });
+        return Array.isArray(res?.rows) ? res.rows : [];
+      },
+      async queryOne(sql: string, params: any[] = []) {
+        const res = await androidPlugin.queryOne({ sql, params });
+        return res?.row ?? null;
+      },
+      async execute(sql: string, params: any[] = []) {
+        const res = await androidPlugin.execute({ sql, params });
+        return { changes: Number(res?.changes || 0) };
+      },
+      async runTransaction(steps: SqliteTransactionStep[]) {
+        const res = await androidPlugin.runTransaction({ steps });
+        return Array.isArray(res?.results) ? res.results : [];
+      },
+      async kvGet<T = any>(namespace: string, key: string): Promise<T | null> {
+        const res = await androidPlugin.kvGet({ namespace, key });
+        if (!res?.ok || !res.valueJson) return null;
+        try {
+          return JSON.parse(res.valueJson) as T;
+        } catch {
+          return null;
+        }
+      },
+      async kvSet<T = any>(namespace: string, key: string, value: T): Promise<void> {
+        const valueJson = JSON.stringify(value === undefined ? null : value);
+        await androidPlugin.kvSet({ namespace, key, valueJson });
+      },
+      async kvRemove(namespace: string, key: string): Promise<void> {
+        await androidPlugin.kvRemove({ namespace, key });
+      },
+      async getDiagnostics(): Promise<SqliteDiagnostics> {
+        const res = await androidPlugin.getDiagnostics();
+        return {
+          engine: 'android:sqlite',
+          dbPath: res?.dbPath,
+          schemaVersion: res?.schemaVersion,
+          sizeBytes: res?.sizeBytes,
+          pendingOutbox: res?.pendingOutbox,
+        };
+      },
+    };
+  }
+
+  return null;
+}
+
+export function isRealSqliteAvailable(): boolean {
+  return getActiveSqliteDriver() !== null;
+}

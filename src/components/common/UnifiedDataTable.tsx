@@ -248,13 +248,13 @@ export function UnifiedDataTable<T>({
 
   const handleExcelExport = () => {
     const { headers, rows } = buildExportMatrix();
-    exportToExcel(exportFilename || title || 'AL_MOSTAKBAL_WHOLESALE_TRADING_TABLE', headers, rows);
+    exportToExcel(exportFilename || title || 'TEJARTY_STORE_TABLE', headers, rows);
   };
 
   const handlePdfExport = () => {
     const { headers, rows } = buildExportMatrix();
     exportTableToPdf(
-      pdfTitle || title || t('تقرير جدول نظام شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING Table Report'),
+      pdfTitle || title || t('تقرير جدول نظام تجارتي ستور', 'TEJARTY STORE Table Report'),
       headers,
       rows.map((r) =>
         r.map((cell) => (typeof cell === 'boolean' ? (cell ? t('نعم', 'Yes') : t('لا', 'No')) : cell))

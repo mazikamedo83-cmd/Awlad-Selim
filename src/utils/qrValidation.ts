@@ -17,7 +17,7 @@ export function validateQrPayloadStrict(rawText: string): {
   if (!parsed || !parsed.token || parsed.token.length < 10) {
     return {
       valid: false,
-      error: 'رمز QR غير صالح أو لا يخص برنامج شركة المستقبل لتجارة الجملة.',
+      error: 'رمز QR غير صالح أو لا يخص برنامج تجارتي ستور (TEJARTY STORE).',
     };
   }
   if (parsed.rawFormat === 'json' || parsed.rawFormat === 'deeplink' || parsed.rawFormat === 'http_url') {

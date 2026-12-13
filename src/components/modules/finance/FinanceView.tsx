@@ -1415,7 +1415,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
           compact
           searchPlaceholder={t('بحث باسم الخزينة أو رقم الحساب...', 'Search by cashbox name or account #...')}
           searchFilter={(cb, q) => `${cb.name} ${cb.accountNumber || ''}`.toLowerCase().includes(q)}
-          exportFilename="AL_MOSTAKBAL_Cashboxes"
+          exportFilename="TEJARTY_STORE_Cashboxes"
           pdfTitle={t('الخزائن والحسابات البنكية', 'Cashboxes & Bank Accounts')}
           headerActions={
             <button
@@ -1487,7 +1487,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
           searchValue={searchTerm}
           onSearchChange={setSearchTerm}
           searchPlaceholder={t('بحث برقم الحركة، الخزينة، أو البيان...', 'Search by tx #, cashbox, or description...')}
-          exportFilename="AL_MOSTAKBAL_FinancialTransactions"
+          exportFilename="TEJARTY_STORE_FinancialTransactions"
           pdfTitle={t('سجل حركات الخزائن والبنوك', 'Cashbox & Bank Transactions Log')}
           columns={[
             {

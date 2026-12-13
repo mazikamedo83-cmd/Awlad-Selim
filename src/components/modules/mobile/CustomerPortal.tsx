@@ -1136,8 +1136,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         <h3 className="text-sm font-black text-slate-900 dark:text-[#F3F7FC]">{t('بوابة العملاء متوقفة مؤقتاً', 'Customer Portal Temporarily Paused')}</h3>
         <p className="text-xs text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
           {t(
-            'تم إيقاف استقبال طلبات العملاء عبر تطبيق الموبايل مؤقتاً من إعدادات الإدارة. يرجى التواصل مع شركة المستقبل لتجارة الجملة.',
-            'Customer mobile app orders are temporarily paused by management settings. Please contact AL MOSTAKBAL WHOLESALE TRADING.'
+            'تم إيقاف استقبال طلبات العملاء عبر تطبيق الموبايل مؤقتاً من إعدادات الإدارة. يرجى التواصل مع شركة تجارتي ستور لتجارة الجملة والتوزيع.',
+            'Customer mobile app orders are temporarily paused by management settings. Please contact TEJARTY STORE.'
           )}
         </p>
         <button

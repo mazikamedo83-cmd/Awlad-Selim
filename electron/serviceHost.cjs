@@ -76,7 +76,7 @@ async function startServiceHost() {
 
   writeServiceLog(
     'INFO',
-    `Starting AWLAD SELIM Central Service Host (port=${port}, pg=${pgHost}:${pgPort}, db=${process.env.PGDATABASE || 'awlad_selim'})`
+    `Starting TEJARTY STORE Central Service Host (port=${port}, pg=${pgHost}:${pgPort}, db=${process.env.PGDATABASE || 'awlad_selim'})`
   );
 
   // Power-outage / boot-race guard: ensure local PostgreSQL Windows service is started, then wait up to 90s
@@ -126,7 +126,7 @@ async function startServiceHost() {
 
   writeServiceLog(
     'INFO',
-    `AWLAD SELIM Central Server online on port ${serverInstance.port}. Primary LAN: ${writeNetworkStatusSnapshot({ paths, port: serverInstance.port }).primaryLanUrl}`
+    `TEJARTY STORE Central Server online on port ${serverInstance.port}. Primary LAN: ${writeNetworkStatusSnapshot({ paths, port: serverInstance.port }).primaryLanUrl}`
   );
 
   // Refresh LAN IP snapshot periodically (15s) to adapt cleanly to router/Wi-Fi DHCP changes
@@ -140,7 +140,7 @@ async function startServiceHost() {
   lanMonitor.unref?.();
 
   const shutdown = async (signal) => {
-    writeServiceLog('INFO', `Received ${signal} — shutting down AWLAD SELIM Central Service cleanly...`);
+    writeServiceLog('INFO', `Received ${signal} — shutting down TEJARTY STORE Central Service cleanly...`);
     clearInterval(lanMonitor);
     try {
       await serverInstance.close();

@@ -1,4 +1,4 @@
-# AWLAD SELIM - Production Android Release Keystore Generator (RSA 4096-bit)
+# TEJARTY STORE - Production Android Release Keystore Generator (RSA 4096-bit)
 # Stores the keystore, encrypted backup, and Base64 export strictly OUTSIDE the Git repository.
 # NEVER commit keystore files, *.b64, or keystore.properties into GitHub!
 
@@ -131,7 +131,7 @@ function New-StrongPassword {
 # PKCS12 requires storepass and keypass to match so Gradle/apksigner/jarsigner always unlock cleanly
 $StorePassword = New-StrongPassword
 $KeyPassword = $StorePassword
-$DName = "CN=AWLAD SELIM ERP, OU=Mobile Engineering, O=AWLAD SELIM, L=Cairo, ST=Cairo, C=EG"
+$DName = "CN=TEJARTY STORE, OU=Mobile Engineering, O=TEJARTY STORE, L=Cairo, ST=Cairo, C=EG"
 
 Write-Host "=== Generating RSA 4096-bit Android Production Keystore ===" -ForegroundColor Cyan
 Write-Host "Keystore Path : $KeystorePath"
@@ -206,7 +206,7 @@ keyPassword=$KeyPassword
   [System.IO.File]::WriteAllText($LocalPropsPath, $LocalPropsContent, $Utf8NoBom)
 
   $SecretsContent = @"
-AWLAD SELIM - Android Production Release Secrets (KEEP STRICTLY OUTSIDE GIT / GITHUB REPO)
+TEJARTY STORE - Android Production Release Secrets (KEEP STRICTLY OUTSIDE GIT / GITHUB REPO)
 =========================================================================================
 Keystore File        : $KeystorePath
 External Backup      : $BackupPath

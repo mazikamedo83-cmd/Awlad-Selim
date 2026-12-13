@@ -208,6 +208,7 @@ export function resolveChainedLocalIdsInOp(op, localIdMap) {
   if (p.partyId) p.partyId = mapVal(p.partyId);
   if (p.supplierId) p.supplierId = mapVal(p.supplierId);
   if (p.invoiceId) p.invoiceId = mapVal(p.invoiceId);
+  if (p.quoteId) p.quoteId = mapVal(p.quoteId);
   if (p.originalInvoiceId) p.originalInvoiceId = mapVal(p.originalInvoiceId);
   if (p.orderId) p.orderId = mapVal(p.orderId);
   if (p.linkedCustomerOrderId) p.linkedCustomerOrderId = mapVal(p.linkedCustomerOrderId);
@@ -215,6 +216,23 @@ export function resolveChainedLocalIdsInOp(op, localIdMap) {
   if (p.requestId) p.requestId = mapVal(p.requestId);
   if (p.senderRepresentativeId) p.senderRepresentativeId = mapVal(p.senderRepresentativeId);
   if (p.representativeId) p.representativeId = mapVal(p.representativeId);
+  if (p.productId) p.productId = mapVal(p.productId);
+  if (p.groupId) p.groupId = mapVal(p.groupId);
+  if (p.categoryId) p.categoryId = mapVal(p.categoryId);
+  if (p.unitId) p.unitId = mapVal(p.unitId);
+  if (p.warehouseId) p.warehouseId = mapVal(p.warehouseId);
+  if (p.sourceWarehouseId) p.sourceWarehouseId = mapVal(p.sourceWarehouseId);
+  if (p.targetWarehouseId) p.targetWarehouseId = mapVal(p.targetWarehouseId);
+  if (p.cashboxId) p.cashboxId = mapVal(p.cashboxId);
+  if (p.sourceCashboxId) p.sourceCashboxId = mapVal(p.sourceCashboxId);
+  if (p.targetCashboxId) p.targetCashboxId = mapVal(p.targetCashboxId);
+  if (Array.isArray(p.items)) {
+    p.items = p.items.map((item) =>
+      item && typeof item === 'object' && item.productId
+        ? { ...item, productId: mapVal(item.productId) }
+        : item
+    );
+  }
   if (p.id && op.operationType !== 'stock_transfer_create') p.id = mapVal(p.id);
   const resolvedEntityId = op.entityId ? mapVal(op.entityId) : op.entityId;
   return {
@@ -228,9 +246,16 @@ export function registerCreatedLocalIdMapping(op, result, localIdMap) {
   if (!(localIdMap instanceof Map) || !op || !result) return;
   const createdId =
     result?.id ||
+    result?.product?.id ||
+    result?.productGroup?.id ||
+    result?.category?.id ||
+    result?.productUnit?.id ||
+    result?.warehouse?.id ||
+    result?.cashbox?.id ||
     result?.customer?.id ||
     result?.supplier?.id ||
     result?.invoice?.id ||
+    result?.quote?.id ||
     result?.order?.id ||
     result?.returnDoc?.id ||
     result?.transfer?.id ||

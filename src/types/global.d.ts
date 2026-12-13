@@ -7,6 +7,8 @@ export interface AwladDesktopInfo {
   logsDir?: string;
   programDataDir?: string;
   attachedToService?: boolean;
+  offlineMode?: boolean;
+  localSqlitePath?: string | null;
   envFilePath: string | null;
   port: number;
   lanUrls: Array<{ ip: string; url: string }>;
@@ -16,6 +18,24 @@ export interface AwladDesktopInfo {
     hasRealData: boolean;
     counts?: Record<string, number> | null;
   } | null;
+}
+
+export interface AwladDesktopSqliteBridge {
+  query: (sql: string, params?: any[]) => Promise<{ ok: boolean; rows?: any[]; error?: string }>;
+  queryOne: (sql: string, params?: any[]) => Promise<{ ok: boolean; row?: any | null; error?: string }>;
+  execute: (
+    sql: string,
+    params?: any[]
+  ) => Promise<{ ok: boolean; changes?: number; lastInsertRowid?: number | null; error?: string }>;
+  runTransaction: (
+    steps: Array<{ sql: string; params?: any[]; kind?: 'query' | 'queryOne' | 'execute' }>
+  ) => Promise<{ ok: boolean; results?: any[]; error?: string }>;
+  kvGet: (namespace: string, key: string) => Promise<{ ok: boolean; value: any; error?: string }>;
+  kvSet: (namespace: string, key: string, value: any) => Promise<{ ok: boolean; error?: string }>;
+  kvRemove: (namespace: string, key: string) => Promise<{ ok: boolean; error?: string }>;
+  writeMedia: (mediaKey: string, dataUrl: string) => Promise<{ ok: boolean; error?: string }>;
+  readMedia: (mediaKey: string) => Promise<{ ok: boolean; dataUrl: string | null; error?: string }>;
+  getDiagnostics: () => Promise<{ ok: boolean; diagnostics?: any; error?: string }>;
 }
 
 export interface AwladDesktopBridge {
@@ -42,6 +62,7 @@ export interface AwladDesktopBridge {
     writeMedia: (mediaKey: string, dataUrl: string) => Promise<{ ok: boolean }>;
     readMedia: (mediaKey: string) => Promise<{ ok: boolean; dataUrl: string | null }>;
   };
+  sqlite?: AwladDesktopSqliteBridge;
   secureVault?: {
     getItem: (key: string) => Promise<{ ok: boolean; value: string | null }>;
     setItem: (key: string, value: string) => Promise<{ ok: boolean }>;

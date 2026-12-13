@@ -95,14 +95,14 @@ test('Platform Navigation Shell: auto-open vertical Sidebar + reopen toggle, 7-s
   const mobilePortal = readSrc('src/components/modules/mobile/MobilePortal.tsx');
 
   assert.ok(native.includes('export function isWindowsDesktopApp()') && native.includes('export function getAppPlatform()'));
-  assert.ok(header.includes('/mostakbal-logo.png'), 'Official logo must be preserved in Header');
+  assert.ok(header.includes('/tejarty-store-logo.png'), 'Official logo must be preserved in Header');
   assert.ok(header.includes('{!isSidebarOpen && (') && header.includes('data-testid="sidebar-toggle-btn"'), 'Reopen sidebar toggle must appear when sidebar is closed');
   assert.ok(!header.includes('webHorizontalSections') && !header.includes('data-testid="web-horizontal-sections-nav"'), 'Header must not render duplicate horizontal sections bar');
   assert.ok(header.includes('data-testid="header-quick-shortcuts"'), 'Header quick shortcuts bar required');
   assert.ok(header.includes('data-testid="header-theme-toggle"'), '1-click theme toggle required in Header');
   assert.ok(header.includes('awlad-brand-gradient'), 'Top blue brand bar required');
 
-  assert.ok(sidebar.includes('/mostakbal-logo.png'), 'Official logo must be preserved in Sidebar');
+  assert.ok(sidebar.includes('/tejarty-store-logo.png'), 'Official logo must be preserved in Sidebar');
   assert.ok(sidebar.includes("isLtr ? 'left-0 border-r' : 'right-0 border-l'"), 'Sidebar must support symmetric LTR/RTL');
   assert.ok(sidebar.includes('data-testid="sidebar-close-btn"'), 'Sidebar must include explicit close button');
   assert.ok(app.includes('setIsSectionsOpen(true)'), 'Sidebar auto-open must run after login');

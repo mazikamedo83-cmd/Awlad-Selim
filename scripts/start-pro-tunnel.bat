@@ -1,8 +1,8 @@
 @echo off
-title AWLAD SELIM - Professional Remote Connection (Cloudflare Named Tunnel)
+title TEJARTY STORE - Professional Remote Connection (Cloudflare Named Tunnel)
 chcp 65001 >nul
 echo ============================================================
-echo   AWLAD SELIM - Professional Remote Connection (Named Tunnel)
+echo   TEJARTY STORE - Professional Remote Connection (Named Tunnel)
 echo   تشغيل الاتصال الخارجي الاحترافي بدومين ثابت مشفر HTTPS
 echo ============================================================
 echo.

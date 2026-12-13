@@ -1,8 +1,8 @@
 @echo off
 chcp 65001 > nul
-title AWLAD SELIM - السيرفر المركزي الرئيسي (Central Server)
+title TEJARTY STORE - تجارتي ستور (Central Server)
 echo ============================================================
-echo   AWLAD SELIM - تشغيل السيرفر المركزي الرئيسي على اللابتوب
+echo   TEJARTY STORE - تشغيل السيرفر المركزي لنظام تجارتي ستور
 echo ============================================================
 
 cd /d "%~dp0.."
@@ -39,7 +39,7 @@ node -e "const http=require('http');const p=Number(process.env.PORT||3000);const
 set PORT_CHECK=%errorlevel%
 
 if "%PORT_CHECK%"=="10" (
-  echo [Info] السيرفر المركزي AWLAD SELIM يعمل بالفعل على المنفذ %PORT% ^(عبر برنامج سطح المكتب أو مثيل سابق^).
+  echo [Info] السيرفر المركزي TEJARTY STORE يعمل بالفعل على المنفذ %PORT% ^(عبر برنامج سطح المكتب أو مثيل سابق^).
   echo [Info] لا حاجة لتشغيل نسخة إضافية لتجنب تعارض المنفذ وقاعدة البيانات.
   exit /b 0
 )

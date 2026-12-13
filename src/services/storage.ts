@@ -136,8 +136,8 @@ export function getEmptyClientDatabaseState(): DatabaseState {
     identityRoles: [],
     identityConflicts: [],
     settings: {
-      companyName: 'شركة المستقبل لتجارة الجملة',
-      companySubtitle: 'AL MOSTAKBAL WHOLESALE TRADING - نظام المحاسبة وإدارة الأعمال المتكامل',
+      companyName: 'تجارتي ستور',
+      companySubtitle: 'شركة تجارتي ستور لتجارة الجملة والتوزيع',
       phone1: '',
       phone2: '',
       address: '',

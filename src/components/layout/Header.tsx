@@ -254,16 +254,16 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Brand Logo & Name (+ Independent Sidebar Toggle strictly on Windows Desktop) */}
             <div className="flex items-center gap-2 min-w-0">
               <img
-                src="/mostakbal-logo.png"
-                alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+                src="/tejarty-store-logo.png"
+                alt={t('تجارتي ستور', 'TEJARTY STORE')}
                 className="h-7 w-9 object-contain bg-white no-dark-surface rounded-md p-0.5 shrink-0"
               />
               <div className="min-w-0">
                 <h1 className="text-xs font-black text-white leading-tight truncate">
-                  {t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+                  {t('تجارتي ستور', 'TEJARTY STORE')}
                 </h1>
                 <p className="text-[10px] text-blue-100 font-semibold truncate">
-                  {currentUser ? `${currentUser.fullName} · ${getRoleLabel(currentUser.role)}` : t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+                  {currentUser ? `${currentUser.fullName} · ${getRoleLabel(currentUser.role)}` : t('تجارتي ستور', 'TEJARTY STORE')}
                 </p>
               </div>
               {!isSidebarOpen && (

@@ -523,7 +523,7 @@ export const StockCountView: React.FC = () => {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder={t('بحث برقم الجرد أو المستودع أو اسم الجارد...', 'Search by count #, warehouse, or counter name...')}
-        exportFilename="AL_MOSTAKBAL_StockCounts"
+        exportFilename="TEJARTY_STORE_StockCounts"
         pdfTitle={t('سجل جلسات جرد المخزن', 'Stock Count Sessions Log')}
         defaultPageSize={25}
         emptyTitle={t('لا توجد جلسات جرد مخزن مسجلة حتى الآن', 'No stock count sessions recorded yet')}

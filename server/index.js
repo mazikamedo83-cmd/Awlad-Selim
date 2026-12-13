@@ -213,7 +213,7 @@ export async function startStandaloneServer(options = {}) {
           const sys = await getSystemSettingsSafe().catch(() => null);
           return {
             serverId: authStatus?.installationId || '',
-            companyName: sys?.companyName || 'شركة المستقبل لتجارة الجملة',
+            companyName: sys?.companyName || 'تجارتي ستور',
           };
         },
         ...discoveryOpts,
@@ -226,7 +226,7 @@ export async function startStandaloneServer(options = {}) {
 
   const lanUrls = getLanAddresses(activePort);
   const dataPaths = getDataPaths();
-  console.log(`AWLAD SELIM Enterprise Server listening on http://${host}:${activePort} (data: ${dataPaths.dataDir})`);
+  console.log(`TEJARTY STORE (AWLAD SELIM Enterprise Server) listening on http://${host}:${activePort} (data: ${dataPaths.dataDir})`);
 
   let closed = false;
   const close = async () => {

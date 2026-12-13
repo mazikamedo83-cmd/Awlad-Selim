@@ -692,7 +692,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder={t('بحث برقم المرتجع، الفاتورة الأصلية، أو الطرف...', 'Search by return #, original invoice, or party...')}
-        exportFilename="AL_MOSTAKBAL_Returns"
+        exportFilename="TEJARTY_STORE_Returns"
         pdfTitle={t('سجل مرتجعات المبيعات والمشتريات', 'Sales & Purchase Returns Log')}
         emptyTitle={t('لا توجد مرتجعات مسجلة حتى الآن', 'No returns recorded yet')}
         toolbarFilters={
@@ -878,7 +878,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
             data={filteredSrRequests}
             rowKey={(req) => req.id}
             onRowClick={(req) => setPreviewSalesRequest(req)}
-            exportFilename="AL_MOSTAKBAL_SalesReturnRequests"
+            exportFilename="TEJARTY_STORE_SalesReturnRequests"
             emptyTitle={t('لا توجد طلبات مرتجع مبيعات في هذا التصنيف', 'No sales return requests in this category')}
             columns={[
               {
@@ -1103,7 +1103,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
             data={filteredPrRequests}
             rowKey={(req) => req.id}
             onRowClick={(req) => setPreviewPurchaseRequest(req)}
-            exportFilename="AL_MOSTAKBAL_PurchaseReturnRequests"
+            exportFilename="TEJARTY_STORE_PurchaseReturnRequests"
             emptyTitle={t('لا توجد طلبات مرتجع مشتريات في هذا التصنيف', 'No purchase return requests in this category')}
             columns={[
               {

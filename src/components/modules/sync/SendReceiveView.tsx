@@ -132,6 +132,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
     previewReceiveUpdates,
     confirmReceiveUpdates,
     resolveSyncConflict,
+    retryFailedOutboxOps,
     getSendReceiveActivityLog,
     representatives = [],
     repItemTransfers = [],
@@ -241,10 +242,47 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
     [sendableOps]
   );
 
+  const technicalOutboxOps = useMemo(
+    () =>
+      userQueue.filter(
+        (q) =>
+          q.holdForDispatchBatch !== true &&
+          !q.dispatchBatchId &&
+          q.status !== 'synced'
+      ),
+    [userQueue]
+  );
+
   const unresolvedConflicts = useMemo(
     () => (syncConflicts || []).filter((c) => c.status === 'needs_review'),
     [syncConflicts]
   );
+
+  const [isRetryingTechnicalOutbox, setIsRetryingTechnicalOutbox] = useState(false);
+
+  const handleRetryTechnicalOutbox = async () => {
+    if (isBusy || isRetryingTechnicalOutbox) return;
+    setIsRetryingTechnicalOutbox(true);
+    setBanner(null);
+    try {
+      const res = await retryFailedOutboxOps();
+      setBanner({
+        type: res.ok ? 'success' : res.failedCount > 0 || res.conflictCount > 0 ? 'warning' : 'info',
+        text: res.ok
+          ? t(
+              `تمت مزامنة ${formatLocaleNumber(res.syncedCount)} عملية محلية بنجاح.`,
+              `Synced ${formatLocaleNumber(res.syncedCount)} local operation(s) successfully.`
+            )
+          : res.error ||
+            t(
+              `تمت معالجة ${formatLocaleNumber(res.syncedCount)} عملية · متبقٍ ${formatLocaleNumber(res.failedCount + res.conflictCount)} للمراجعة.`,
+              `Processed ${formatLocaleNumber(res.syncedCount)} · ${formatLocaleNumber(res.failedCount + res.conflictCount)} remaining for review.`
+            ),
+      });
+    } finally {
+      setIsRetryingTechnicalOutbox(false);
+    }
+  };
 
   const sendSummaryBreakdown = useMemo(() => {
     const ops = sendSummaryModalOps || [];
@@ -584,6 +622,66 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
           >
             {t('مراجعة التعارضات', 'Review Conflicts')}
           </button>
+        </div>
+      )}
+
+      {/* Technical Outbox Queue Panel (Offline-First automatic/retryable FIFO queue) */}
+      {technicalOutboxOps.length > 0 && (
+        <div
+          data-testid="technical-outbox-panel"
+          className="rounded-lg border border-blue-200 dark:border-[#24437A] bg-white dark:bg-[#0E1C36] p-3 space-y-2 text-xs shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#003589] dark:text-[#60A5FA]" />
+              <span className="font-black text-[#011E58] dark:text-[#F3F7FC]">
+                {t('طابور المزامنة المحلية التلقائية', 'Automatic Local Sync Outbox')}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[#EEF3FA] dark:bg-[#163161] text-[#003589] dark:text-[#7FB2FF] font-mono font-black">
+                {formatLocaleNumber(technicalOutboxOps.length)}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={isBusy || isRetryingTechnicalOutbox || networkStatus === 'disconnected'}
+              onClick={() => void handleRetryTechnicalOutbox()}
+              className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] disabled:opacity-50 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${isRetryingTechnicalOutbox ? 'animate-spin' : ''}`} />
+              <span>{t('إعادة محاولة المزامنة الآن', 'Retry Outbox Sync')}</span>
+            </button>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-[#1E3357] max-h-40 overflow-y-auto rounded-md border border-slate-200 dark:border-[#21375C]">
+            {technicalOutboxOps.slice(0, 12).map((op) => (
+              <div key={op.operationId} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="block font-bold text-slate-900 dark:text-[#F3F7FC] truncate">
+                    {op.summaryAr || OPERATION_LABELS[op.operationType]?.ar || op.operationType}
+                  </span>
+                  {op.lastError && (
+                    <span className="block text-[11px] font-bold text-rose-700 dark:text-rose-300 truncate">
+                      {op.lastError}
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                    op.status === 'failed'
+                      ? 'bg-rose-50 border border-rose-200 text-rose-700'
+                      : op.status === 'needs_review'
+                      ? 'bg-amber-50 border border-amber-200 text-amber-800'
+                      : 'bg-slate-100 border border-slate-200 text-slate-700'
+                  }`}
+                >
+                  {op.status === 'failed'
+                    ? t('فشلت', 'Failed')
+                    : op.status === 'needs_review'
+                    ? t('تعارض', 'Conflict')
+                    : t('معلقة', 'Pending')}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1682,7 +1780,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                     onClick={() => handleResolveConflict(cf, 'keep_server')}
                     className="h-8 px-2.5 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2B436E] text-slate-800 dark:text-[#DCE6F5] font-bold cursor-pointer disabled:opacity-50"
                   >
-                    {t('اعتماد نسخة الخادم', 'Keep Server')}
+                    {t('الاحتفاظ بنسخة السحابة', 'Keep Cloud Copy')}
                   </button>
                   <button
                     type="button"

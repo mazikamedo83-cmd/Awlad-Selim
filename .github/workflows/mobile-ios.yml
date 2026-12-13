@@ -1,4 +1,4 @@
-name: Build AWLAD SELIM iOS Production Release
+name: Build TEJARTY STORE iOS Production Release
 
 on:
   workflow_dispatch:
@@ -50,14 +50,14 @@ jobs:
       - name: Build production web bundle
         run: |
           bun run build
-          test -f dist/awlad-selim-logo.png
+          test -f dist/tejarty-store-logo.png
           test ! -e dist/product-images
           test ! -e dist/assets/aistudio
 
       - name: Sync Capacitor iOS project
         run: |
           npx cap sync ios
-          test -f ios/App/App/public/awlad-selim-logo.png
+          test -f ios/App/App/public/tejarty-store-logo.png
           test ! -e ios/App/App/public/product-images
           test ! -e ios/App/App/public/assets/aistudio
 
@@ -167,7 +167,7 @@ jobs:
 
           IPA_SRC=$(find "$EXPORT_DIR" -maxdepth 1 -name "*.ipa" | head -n 1)
           test -s "$IPA_SRC"
-          OUT_IPA="$EXPORT_DIR/AWLAD-SELIM-${VERSION}-Release.ipa"
+          OUT_IPA="$EXPORT_DIR/TEJARTY-STORE-${VERSION}-Release.ipa"
           if [ "$IPA_SRC" != "$OUT_IPA" ]; then
             mv "$IPA_SRC" "$OUT_IPA"
           fi
@@ -179,10 +179,10 @@ jobs:
 
           IPA_SHA256=$(shasum -a 256 "$OUT_IPA" | awk '{print $1}')
           {
-            echo "## iOS Production Release v${VERSION}"
+            echo "## TEJARTY STORE iOS Production Release v${VERSION}"
             echo "| File | SHA-256 |"
             echo "|---|---|"
-            echo "| \`AWLAD-SELIM-${VERSION}-Release.ipa\` | \`${IPA_SHA256}\` |"
+            echo "| \`TEJARTY-STORE-${VERSION}-Release.ipa\` | \`${IPA_SHA256}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cleanup Ephemeral Keychain & Signing Artifacts
@@ -199,7 +199,7 @@ jobs:
       - name: Upload Signed iOS Production IPA Artifact
         uses: actions/upload-artifact@v6
         with:
-          name: AWLAD-SELIM-iOS-${{ steps.meta.outputs.version }}
-          path: dist-ios/AWLAD-SELIM-${{ steps.meta.outputs.version }}-Release.ipa
+          name: TEJARTY-STORE-iOS-${{ steps.meta.outputs.version }}
+          path: dist-ios/TEJARTY-STORE-${{ steps.meta.outputs.version }}-Release.ipa
           if-no-files-found: error
           retention-days: 90

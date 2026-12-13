@@ -347,7 +347,7 @@ test('5. RBAC permissions strictly filter both visible filter buttons and table 
 test('6. Sidebar preserves dark-navy Brand Store aesthetic, all 11 sections, and open/close toggles', () => {
   const sidebar = readSrc('src/components/layout/Sidebar.tsx');
   assert.ok(sidebar.includes('bg-[#001868]'), 'Sidebar must use dark navy #001868 background');
-  assert.ok(sidebar.includes('/mostakbal-logo.png'), 'Sidebar must display official app logo at top');
+  assert.ok(sidebar.includes('/tejarty-store-logo.png'), 'Sidebar must display official app logo at top');
   assert.ok(sidebar.includes('data-testid="sidebar-close-btn"'), 'Sidebar must preserve close button');
   assert.ok(sidebar.includes('bg-[#002888]') && sidebar.includes('bg-[#0038A0]'), 'Sidebar must highlight active row with calm royal blue');
   for (const sec of [

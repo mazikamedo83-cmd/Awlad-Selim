@@ -485,7 +485,7 @@ export function createApiApp() {
         needsAdminSetup: authStatus.needsAdminSetup,
         installationId: authStatus.installationId,
         serverId: authStatus.installationId,
-        companyName: sysSettings?.companyName || 'شركة المستقبل لتجارة الجملة',
+        companyName: sysSettings?.companyName || 'تجارتي ستور',
         port,
         protocol: forwardedProto,
         httpsActive,

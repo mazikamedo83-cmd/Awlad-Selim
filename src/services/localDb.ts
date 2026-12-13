@@ -13,6 +13,26 @@ import type {
   User,
 } from '../types';
 import type { DatabaseState } from './storage';
+import { getActiveSqliteDriver } from './sqliteDriver';
+import {
+  appendSendReceiveHistorySqlite,
+  commitOfflineOperationAndEntities,
+  deleteOutboxOperationSqlite,
+  getLocalSqliteDiagnostics,
+  listConflictsSqlite,
+  listDispatchBatchesSqlite,
+  listOutboxOperationsSqlite,
+  listSendReceiveHistorySqlite,
+  putOutboxOperationSqlite,
+  queryInvoicesLocal,
+  saveConflictsSqlite,
+  saveDispatchBatchesSqlite,
+  saveOutboxOperationsSqlite,
+  searchCustomersLocal,
+  searchProductsLocal,
+  syncSnapshotToNormalizedSqlite,
+  type OfflineAtomicCommitPayload,
+} from './sqliteRepository';
 
 export interface LocalDbSnapshot {
   userId: string;
@@ -21,6 +41,7 @@ export interface LocalDbSnapshot {
   installationId?: string;
   cachedAt: string;
   serverTime?: string;
+  lastDeltaSyncAt?: string;
   user: User;
   customerProfile?: Customer | null;
   representativeProfile?: Representative | null;
@@ -164,6 +185,17 @@ async function idbRemove(storeName: string, key: string): Promise<void> {
 }
 
 export async function getKV<T = any>(namespace: string, key: string): Promise<T | null> {
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    try {
+      const val = await sqlite.kvGet<T>(namespace, key);
+      if (val !== undefined && val !== null) {
+        return val;
+      }
+    } catch {
+      // fall through
+    }
+  }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
     try {
@@ -179,14 +211,24 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
 }
 
 export async function setKV<T = any>(namespace: string, key: string, value: T): Promise<void> {
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    await sqlite.kvSet(namespace, key, value).catch(() => {});
+  }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
     await electronDb.set(namespace, key, value).catch(() => {});
   }
-  await idbSet(STORE_KV, `${namespace}::${key}`, value);
+  if (!sqlite) {
+    await idbSet(STORE_KV, `${namespace}::${key}`, value);
+  }
 }
 
 export async function removeKV(namespace: string, key: string): Promise<void> {
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    await sqlite.kvRemove(namespace, key).catch(() => {});
+  }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
     await electronDb.remove(namespace, key).catch(() => {});
@@ -210,10 +252,31 @@ export async function getSnapshot(userId: string): Promise<LocalDbSnapshot | nul
 export async function saveSnapshot(snapshot: LocalDbSnapshot): Promise<void> {
   if (!snapshot?.userId) return;
   await setKV('snapshots', snapshot.userId, snapshot);
+  if (snapshot.data?.dbState) {
+    await syncSnapshotToNormalizedSqlite(snapshot.data.dbState).catch(() => {});
+  }
 }
 
 export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
   if (!userId) return [];
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    try {
+      const sqlRows = await listOutboxOperationsSqlite(userId);
+      if (sqlRows.length > 0) {
+        return sqlRows;
+      }
+      // Transparent one-time migration from legacy KV if SQLite outbox is empty
+      const legacy = await getKV<SyncQueueItem[]>('sync_queue', userId);
+      if (Array.isArray(legacy) && legacy.length > 0) {
+        await saveOutboxOperationsSqlite(userId, legacy);
+        return [...legacy].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+      }
+      return [];
+    } catch {
+      // fallback below
+    }
+  }
   const items = await getKV<SyncQueueItem[]>('sync_queue', userId);
   if (!Array.isArray(items)) return [];
   return [...items].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
@@ -221,7 +284,15 @@ export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
 
 export async function saveSyncQueue(userId: string, queue: SyncQueueItem[]): Promise<void> {
   if (!userId) return;
-  // Retain non-synced operations, ops held/linked to a dispatch batch, plus at most 40 recent regular synced records
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    try {
+      await saveOutboxOperationsSqlite(userId, queue);
+      return;
+    } catch {
+      // fallback to KV
+    }
+  }
   const nonSyncedOrBatched = queue.filter((q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId);
   const recentRegularSynced = queue
     .filter((q) => q.status === 'synced' && !q.holdForDispatchBatch && !q.dispatchBatchId)
@@ -231,6 +302,15 @@ export async function saveSyncQueue(userId: string, queue: SyncQueueItem[]): Pro
 
 export async function putSyncOperation(item: SyncQueueItem): Promise<void> {
   if (!item?.userId || !item?.operationId) return;
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    try {
+      await putOutboxOperationSqlite(item);
+      return;
+    } catch {
+      // fallback to KV
+    }
+  }
   const current = await listSyncQueue(item.userId);
   const idx = current.findIndex((q) => q.operationId === item.operationId);
   if (idx >= 0) {
@@ -243,6 +323,15 @@ export async function putSyncOperation(item: SyncQueueItem): Promise<void> {
 
 export async function deleteSyncOperation(userId: string, operationId: string): Promise<void> {
   if (!userId || !operationId) return;
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    try {
+      await deleteOutboxOperationSqlite(userId, operationId);
+      return;
+    } catch {
+      // fallback to KV
+    }
+  }
   const current = await listSyncQueue(userId);
   await saveSyncQueue(
     userId,
@@ -250,19 +339,66 @@ export async function deleteSyncOperation(userId: string, operationId: string): 
   );
 }
 
+export async function commitOfflineAtomic(payload: OfflineAtomicCommitPayload): Promise<void> {
+  const committed = await commitOfflineOperationAndEntities(payload).catch(() => false);
+  if (!committed && payload?.operation) {
+    await putSyncOperation(payload.operation);
+  }
+}
+
 export async function listConflicts(userId: string): Promise<SyncConflictRecord[]> {
   if (!userId) return [];
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    try {
+      const rows = await listConflictsSqlite(userId);
+      if (rows.length > 0) return rows;
+      const legacy = await getKV<SyncConflictRecord[]>('conflicts', userId);
+      if (Array.isArray(legacy) && legacy.length > 0) {
+        await saveConflictsSqlite(userId, legacy);
+        return legacy;
+      }
+      return [];
+    } catch {
+      // fallback
+    }
+  }
   const list = await getKV<SyncConflictRecord[]>('conflicts', userId);
   return Array.isArray(list) ? list : [];
 }
 
 export async function saveConflicts(userId: string, conflicts: SyncConflictRecord[]): Promise<void> {
   if (!userId) return;
-  await setKV('conflicts', userId, Array.isArray(conflicts) ? conflicts : []);
+  const clean = Array.isArray(conflicts) ? conflicts : [];
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    try {
+      await saveConflictsSqlite(userId, clean);
+      return;
+    } catch {
+      // fallback
+    }
+  }
+  await setKV('conflicts', userId, clean);
 }
 
 export async function listDispatchBatches(userId: string): Promise<SyncDispatchBatch[]> {
   if (!userId) return [];
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    try {
+      const rows = await listDispatchBatchesSqlite(userId);
+      if (rows.length > 0) return rows;
+      const legacy = await getKV<SyncDispatchBatch[]>('dispatch_batches', userId);
+      if (Array.isArray(legacy) && legacy.length > 0) {
+        await saveDispatchBatchesSqlite(userId, legacy);
+        return [...legacy].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      }
+      return [];
+    } catch {
+      // fallback
+    }
+  }
   const list = await getKV<SyncDispatchBatch[]>('dispatch_batches', userId);
   if (!Array.isArray(list)) return [];
   return [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
@@ -270,7 +406,17 @@ export async function listDispatchBatches(userId: string): Promise<SyncDispatchB
 
 export async function saveDispatchBatches(userId: string, batches: SyncDispatchBatch[]): Promise<void> {
   if (!userId) return;
-  await setKV('dispatch_batches', userId, Array.isArray(batches) ? batches : []);
+  const clean = Array.isArray(batches) ? batches : [];
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    try {
+      await saveDispatchBatchesSqlite(userId, clean);
+      return;
+    } catch {
+      // fallback
+    }
+  }
+  await setKV('dispatch_batches', userId, clean);
 }
 
 export async function putDispatchBatch(userId: string, batch: SyncDispatchBatch): Promise<void> {
@@ -289,6 +435,11 @@ export async function putDispatchBatch(userId: string, batch: SyncDispatchBatch)
 
 export async function writeMedia(mediaKey: string, dataUrl: string): Promise<void> {
   if (!mediaKey || !dataUrl) return;
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite?.writeMedia) {
+    await sqlite.writeMedia(mediaKey, dataUrl).catch(() => {});
+    return;
+  }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
     await electronDb.writeMedia(mediaKey, dataUrl).catch(() => {});
@@ -298,6 +449,11 @@ export async function writeMedia(mediaKey: string, dataUrl: string): Promise<voi
 
 export async function readMedia(mediaKey: string): Promise<string | null> {
   if (!mediaKey) return null;
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite?.readMedia) {
+    const val = await sqlite.readMedia(mediaKey).catch(() => null);
+    if (val) return val;
+  }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
     try {
@@ -312,6 +468,23 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
 
 export async function listSendReceiveHistory(userId: string): Promise<SendReceiveHistoryEntry[]> {
   if (!userId) return [];
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    try {
+      const rows = await listSendReceiveHistorySqlite(userId);
+      if (rows.length > 0) return rows;
+      const legacy = await getKV<SendReceiveHistoryEntry[]>('send_receive_history', userId);
+      if (Array.isArray(legacy) && legacy.length > 0) {
+        for (const item of legacy) {
+          await appendSendReceiveHistorySqlite(userId, item);
+        }
+        return [...legacy].sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')));
+      }
+      return [];
+    } catch {
+      // fallback
+    }
+  }
   const list = await getKV<SendReceiveHistoryEntry[]>('send_receive_history', userId);
   if (!Array.isArray(list)) return [];
   return [...list].sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')));
@@ -322,6 +495,14 @@ export async function appendSendReceiveHistory(
   entry: SendReceiveHistoryEntry
 ): Promise<SendReceiveHistoryEntry[]> {
   if (!userId || !entry?.id) return [];
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    try {
+      return await appendSendReceiveHistorySqlite(userId, entry);
+    } catch {
+      // fallback
+    }
+  }
   const current = await listSendReceiveHistory(userId);
   const next = [entry, ...current.filter((e) => e.id !== entry.id)].slice(0, 100);
   await setKV('send_receive_history', userId, next);
@@ -340,6 +521,7 @@ export const localDb = {
   saveSyncQueue,
   putSyncOperation,
   deleteSyncOperation,
+  commitOfflineAtomic,
   listConflicts,
   saveConflicts,
   listDispatchBatches,
@@ -349,4 +531,8 @@ export const localDb = {
   appendSendReceiveHistory,
   writeMedia,
   readMedia,
+  searchProductsLocal,
+  searchCustomersLocal,
+  queryInvoicesLocal,
+  getLocalSqliteDiagnostics,
 };

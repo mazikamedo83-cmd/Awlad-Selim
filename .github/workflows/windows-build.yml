@@ -1,4 +1,4 @@
-name: Build AWLAD SELIM Windows Release
+name: Build TEJARTY STORE Windows Release
 
 on:
   workflow_dispatch:
@@ -107,7 +107,7 @@ jobs:
           bun run windows:customer-zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $customerZip = "dist-electron/AWLAD-SELIM-Windows-Customer-$version.zip"
+          $customerZip = "dist-electron/TEJARTY-STORE-Windows-Customer-$version.zip"
           if (-not (Test-Path $customerZip)) {
             Write-Error "Customer delivery ZIP was not created at expected path: $customerZip"
             exit 1
@@ -127,8 +127,8 @@ jobs:
             $entryNames = @($archive.Entries | ForEach-Object { $_.FullName })
             Write-Host "ZIP archive entries ($($entryNames.Count)):"
             $entryNames | ForEach-Object { Write-Host "  - $_" }
-            if ($entryNames -notcontains "AWLAD-SELIM-Windows-Customer-$version/01-Installer/AWLAD-SELIM-Setup-$version.exe") {
-              Write-Error "Customer ZIP missing AWLAD-SELIM-Setup-$version.exe"
+            if ($entryNames -notcontains "TEJARTY-STORE-Windows-Customer-$version/01-Installer/TEJARTY-STORE-Setup-$version.exe") {
+              Write-Error "Customer ZIP missing TEJARTY-STORE-Setup-$version.exe"
               exit 1
             }
             if ($entryNames | Where-Object { $_ -match 'Portable|\.env|\.jwt_secret|database\.json|sessions\.json|AWLAD_SELIM_BACKUP|server/tests|node_modules' }) {
@@ -143,10 +143,10 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ steps.meta.outputs.version }}"
-          $expectedInstaller = "dist-electron/AWLAD-SELIM-Setup-$version.exe"
-          $expectedPortable = "dist-electron/AWLAD-SELIM-Portable-$version.exe"
+          $expectedInstaller = "dist-electron/TEJARTY-STORE-Setup-$version.exe"
+          $expectedPortable = "dist-electron/TEJARTY-STORE-Portable-$version.exe"
 
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## Windows Production Release v$version"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## TEJARTY STORE Windows Production Release v$version"
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| File | Size (MB) | SHA-256 |"
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "|---|---|---|"
 
@@ -174,8 +174,8 @@ jobs:
             Write-Error "Missing packaged dist/index.html inside $unpackedApp"
             exit 1
           }
-          if (-not (Test-Path "$unpackedApp/dist/awlad-selim-logo.png")) {
-            Write-Error "Missing official logo inside packaged app: $unpackedApp/dist/awlad-selim-logo.png"
+          if (-not (Test-Path "$unpackedApp/dist/tejarty-store-logo.png")) {
+            Write-Error "Missing official logo inside packaged app: $unpackedApp/dist/tejarty-store-logo.png"
             exit 1
           }
           foreach ($forbidden in @(
@@ -203,7 +203,7 @@ jobs:
             exit 1
           }
 
-          $customerZip = "dist-electron/AWLAD-SELIM-Windows-Customer-$version.zip"
+          $customerZip = "dist-electron/TEJARTY-STORE-Windows-Customer-$version.zip"
           if (-not (Test-Path $customerZip)) {
             Write-Error "Missing organized customer delivery ZIP: $customerZip"
             exit 1
@@ -221,10 +221,10 @@ jobs:
       - name: Upload Windows Release Artifact
         uses: actions/upload-artifact@v6
         with:
-          name: AWLAD-SELIM-Windows-${{ steps.meta.outputs.version }}
+          name: TEJARTY-STORE-Windows-${{ steps.meta.outputs.version }}
           path: |
-            dist-electron/AWLAD-SELIM-Setup-${{ steps.meta.outputs.version }}.exe
-            dist-electron/AWLAD-SELIM-Portable-${{ steps.meta.outputs.version }}.exe
-            dist-electron/AWLAD-SELIM-Windows-Customer-${{ steps.meta.outputs.version }}.zip
+            dist-electron/TEJARTY-STORE-Setup-${{ steps.meta.outputs.version }}.exe
+            dist-electron/TEJARTY-STORE-Portable-${{ steps.meta.outputs.version }}.exe
+            dist-electron/TEJARTY-STORE-Windows-Customer-${{ steps.meta.outputs.version }}.zip
           if-no-files-found: error
           retention-days: 90

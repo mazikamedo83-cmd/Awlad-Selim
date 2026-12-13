@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AWLAD SELIM - Production Android Release Keystore Generator (RSA 4096-bit)
+# TEJARTY STORE - Production Android Release Keystore Generator (RSA 4096-bit)
 # Stores keystore, backup copy, and Base64 export strictly OUTSIDE the project repository.
 # NEVER commit keystore files, passwords, or *.b64 files to GitHub!
 
@@ -28,8 +28,8 @@ OUTPUT_DIR="${OUTPUT_DIR:-$HOME/.awlad-selim-keys}"
 BACKUP_DIR="$OUTPUT_DIR/backups"
 KEY_ALIAS="${ANDROID_KEY_ALIAS:-AWLAD-SELIM}"
 VALIDITY_DAYS=10000
-DNAME="/CN=AWLAD SELIM ERP/OU=Mobile Engineering/O=AWLAD SELIM/L=Cairo/ST=Cairo/C=EG"
-KEYTOOL_DNAME="CN=AWLAD SELIM ERP, OU=Mobile Engineering, O=AWLAD SELIM, L=Cairo, ST=Cairo, C=EG"
+DNAME="/CN=TEJARTY STORE/OU=Mobile Engineering/O=TEJARTY STORE/L=Cairo/ST=Cairo/C=EG"
+KEYTOOL_DNAME="CN=TEJARTY STORE, OU=Mobile Engineering, O=TEJARTY STORE, L=Cairo, ST=Cairo, C=EG"
 
 if [ "${KEY_ALIAS,,}" = "androiddebugkey" ]; then
   echo "ERROR: Refusing to use androiddebugkey for Production Release signing." >&2
@@ -123,7 +123,7 @@ chmod 600 "$LOCAL_PROPS_PATH"
 
 SECRETS_REF="$OUTPUT_DIR/GITHUB_SECRETS_REFERENCE.txt"
 cat > "$SECRETS_REF" <<EOF
-AWLAD SELIM - Android Production Release Secrets (KEEP OUTSIDE GIT / GITHUB)
+TEJARTY STORE - Android Production Release Secrets (KEEP OUTSIDE GIT / GITHUB)
 ============================================================================
 Keystore File        : $KEYSTORE_PATH
 External Backup      : $BACKUP_PATH

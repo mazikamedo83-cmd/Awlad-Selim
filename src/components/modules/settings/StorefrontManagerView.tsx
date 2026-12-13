@@ -1720,13 +1720,13 @@ export const StorefrontManagerView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-lg bg-white p-0.5 flex items-center justify-center shrink-0">
                     <img
-                      src="/mostakbal-logo.png"
-                      alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+                      src="/tejarty-store-logo.png"
+                      alt={t('تجارتي ستور', 'TEJARTY STORE')}
                       className="w-full h-full object-contain"
                     />
                   </div>
                   <div>
-                    <p className="text-[11px] font-black leading-tight">{t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}</p>
+                    <p className="text-[11px] font-black leading-tight">{t('تجارتي ستور', 'TEJARTY STORE')}</p>
                     <p className="text-[10px] text-[#DCE6F5] mt-0.5">{t('معاينة المسودة المباشرة', 'Live Draft Preview')}</p>
                   </div>
                 </div>

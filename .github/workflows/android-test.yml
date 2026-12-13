@@ -1,4 +1,4 @@
-name: Build AWLAD SELIM Android Test Debug APK (Manual Only)
+name: Build TEJARTY STORE Android Test Debug APK (Manual Only)
 
 on:
   workflow_dispatch:
@@ -63,14 +63,14 @@ jobs:
       - name: Build web bundle & verify asset hygiene
         run: |
           bun run build
-          test -f dist/awlad-selim-logo.png
+          test -f dist/tejarty-store-logo.png
           test ! -e dist/product-images
           test ! -e dist/assets/aistudio
 
       - name: Sync Capacitor Android project & verify synced web assets
         run: |
           npx cap sync android
-          test -f android/app/src/main/assets/public/awlad-selim-logo.png
+          test -f android/app/src/main/assets/public/tejarty-store-logo.png
           test ! -e android/app/src/main/assets/public/product-images
           test ! -e android/app/src/main/assets/public/assets/aistudio
 
@@ -128,7 +128,7 @@ jobs:
           fi
 
           mkdir -p dist-android
-          OUT_APK="dist-android/AWLAD-SELIM-${VERSION}-TEST.apk"
+          OUT_APK="dist-android/TEJARTY-STORE-${VERSION}-TEST.apk"
           cp "$APK_PATH" "$OUT_APK"
           ls -lh dist-android/
 
@@ -139,8 +139,8 @@ jobs:
           echo "SHA-256    : $APK_SHA256"
 
           {
-            echo "## Android Test Debug APK v${VERSION}"
-            echo "- File: \`AWLAD-SELIM-${VERSION}-TEST.apk\`"
+            echo "## TEJARTY STORE Android Test Debug APK v${VERSION}"
+            echo "- File: \`TEJARTY-STORE-${VERSION}-TEST.apk\`"
             echo "- Size: ${APK_HUMAN} (${APK_BYTES} bytes)"
             echo "- Application ID: \`com.awladselim.erp\`"
             echo "- Signing: Android Debug Keystore (verified via \`apksigner\`)"
@@ -150,7 +150,7 @@ jobs:
       - name: Upload Test Debug APK Artifact
         uses: actions/upload-artifact@v6
         with:
-          name: AWLAD-SELIM-${{ steps.meta.outputs.version }}-TEST-APK
-          path: dist-android/AWLAD-SELIM-${{ steps.meta.outputs.version }}-TEST.apk
+          name: TEJARTY-STORE-${{ steps.meta.outputs.version }}-TEST-APK
+          path: dist-android/TEJARTY-STORE-${{ steps.meta.outputs.version }}-TEST.apk
           if-no-files-found: error
           retention-days: 30

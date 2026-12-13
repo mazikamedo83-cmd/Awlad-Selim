@@ -193,7 +193,7 @@ async function handlePublicPairingLanding(req, res) {
       <div style="font-size:12px;opacity:.9;margin-top:4px;">${escapeHtml(statusBadge)}</div>
     </div>
     <div class="body">
-      <p>يُستخدم هذا الرابط لإعداد عنوان السيرفر المركزي تلقائياً داخل تطبيق شركة المستقبل لتجارة الجملة.</p>
+      <p>يُستخدم هذا الرابط لإعداد عنوان السيرفر المركزي تلقائياً داخل تطبيق تجارتي ستور (TEJARTY STORE).</p>
       <div class="code">${serverBaseUrl}</div>
       ${
         inspection.valid

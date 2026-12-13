@@ -900,7 +900,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     if (!savedInvoiceSnapshot || !canPrintDoc) return;
     const inv = savedInvoiceSnapshot;
     setPrintData({
-      title: t('فاتورة مبيعات شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING Sales Invoice'),
+      title: t('فاتورة مبيعات تجارتي ستور', 'TEJARTY STORE Sales Invoice'),
       docNumber: inv.invoiceNumber,
       docType: t('فاتورة مبيعات', 'Sales Invoice'),
       date: inv.date,
@@ -955,7 +955,9 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     ? {
         docNumber: savedInvoiceSnapshot.invoiceNumber,
         statusLabel:
-          savedInvoiceSnapshot.status === 'draft'
+          savedInvoiceSnapshot.syncStatus === 'pending' || Boolean(savedInvoiceSnapshot.localId)
+            ? t('تم حفظ الفاتورة محليًا وتنتظر المزامنة', 'Invoice saved locally and waiting to sync')
+            : savedInvoiceSnapshot.status === 'draft'
             ? t('مسودة', 'Draft')
             : t('مؤكدة ومعتمدة', 'Confirmed & Approved'),
         isDraft: savedInvoiceSnapshot.status === 'draft',

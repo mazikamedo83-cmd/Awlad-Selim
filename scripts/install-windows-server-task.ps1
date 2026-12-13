@@ -1,4 +1,4 @@
-# AWLAD SELIM - إعداد السيرفر المركزي والتشغيل التلقائي وجدار الحماية على Windows 10/11
+# TEJARTY STORE (تجارتي ستور) - إعداد السيرفر المركزي والتشغيل التلقائي وجدار الحماية على Windows 10/11
 # يجب تشغيل PowerShell بصلاحية المسؤول (Run as Administrator)
 
 param(
@@ -10,7 +10,7 @@ $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $NodeExe = (Get-Command node -ErrorAction Stop).Source
 
-Write-Host "=== AWLAD SELIM Central Server Setup ===" -ForegroundColor Cyan
+Write-Host "=== TEJARTY STORE Central Server Setup ===" -ForegroundColor Cyan
 Write-Host "Project Root : $ProjectRoot"
 Write-Host "Node Binary  : $NodeExe"
 Write-Host "ListeningPort: $Port"
@@ -26,7 +26,7 @@ if (-not $ExistingRule) {
     -Protocol TCP `
     -LocalPort $Port `
     -Profile Private,Domain `
-    -Description "Allow AWLAD SELIM mobile apps on local shop Wi-Fi/LAN to connect to Laptop Central Server" | Out-Null
+    -Description "Allow TEJARTY STORE mobile apps on local shop Wi-Fi/LAN to connect to Laptop Central Server" | Out-Null
   Write-Host "[OK] تم فتح المنفذ $Port في جدار الحماية لشبكات Private/Domain." -ForegroundColor Green
 } else {
   Write-Host "[OK] قاعدة جدار الحماية موجودة بالفعل: $RuleName" -ForegroundColor Green
@@ -75,7 +75,7 @@ Register-ScheduledTask `
   -Action $Action `
   -Trigger $Trigger `
   -Settings $Settings `
-  -Description "تشغيل السيرفر المركزي لنظام أولاد سليم تلقائياً لاستقبال طلبات الموبايل والأجهزة" `
+  -Description "تشغيل السيرفر المركزي لنظام تجارتي ستور تلقائياً لاستقبال طلبات الموبايل والأجهزة" `
   -Force | Out-Null
 
 Write-Host "[OK] تم تسجيل مهمة التشغيل التلقائي ($TaskName) بنجاح." -ForegroundColor Green

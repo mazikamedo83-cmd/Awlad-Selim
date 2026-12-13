@@ -1,4 +1,4 @@
-# AWLAD SELIM - تسجيل مهمة التشغيل التلقائي لنفق Cloudflare على Windows 10/11
+# TEJARTY STORE - تسجيل مهمة التشغيل التلقائي لنفق Cloudflare على Windows 10/11
 # يجب تشغيل PowerShell بصلاحية المسؤول (Run as Administrator)
 
 param(
@@ -40,7 +40,7 @@ Register-ScheduledTask `
   -Action $Action `
   -Trigger $Trigger `
   -Settings $Settings `
-  -Description "تشغيل نفق الاتصال الخارجي Cloudflare ($Mode) لنظام أولاد سليم تلقائياً" `
+  -Description "تشغيل نفق الاتصال الخارجي Cloudflare ($Mode) لنظام تجارتي ستور تلقائياً" `
   -Force | Out-Null
 
 Write-Host "[OK] تم تسجيل مهمة النفق ($TaskName) على المنفذ $Port بوضع $Mode بنجاح." -ForegroundColor Green
