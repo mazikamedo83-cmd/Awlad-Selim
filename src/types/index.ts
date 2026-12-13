@@ -374,6 +374,7 @@ export interface InlinePurchaseNewProduct {
 
 export interface InvoiceItem {
   productId: string;
+  productCode?: string;
   productName: string;
   barcode: string;
   groupId?: string;
@@ -384,6 +385,7 @@ export interface InvoiceItem {
   unitFactor: number;
   quantity: number;
   unitPrice: number;
+  sellingPrice?: number;
   purchasePriceAtTime: number;
   discount: number; // خصم بالجنيه لكل بند
   total: number;
@@ -2233,6 +2235,10 @@ export type SyncOperationType =
   | 'update_customer_favorites'
   | 'create_supplier'
   | 'update_supplier'
+  | 'create_product_group'
+  | 'create_category'
+  | 'create_product_unit'
+  | 'create_product'
   | 'update_product'
   | 'record_damaged_stock'
   | 'transfer_stock'

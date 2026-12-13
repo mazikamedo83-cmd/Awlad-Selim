@@ -28,6 +28,7 @@ import { EditableItemGrid } from '../../common/EditableItemGrid';
 import { CustomerLastPricesBar } from '../../common/CustomerLastPricesBar';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { computeLineTotal } from '../../../utils/quantity';
+import { computeProductPurchaseCostVisibility } from '../../../utils/productCode';
 import { formatCustomerPriceHistoryForDisplay } from '../../../utils/customerPriceHistory';
 import { handleDocumentKeyDown, handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import {
@@ -87,6 +88,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     hasPermission('canManageAccounts');
   const canPrintDoc =
     currentUser?.role === 'admin' || hasPermission('canPrint');
+  const canViewPurchaseCost = computeProductPurchaseCostVisibility(currentUser, hasPermission);
 
   const [activeTab, setActiveTab] = useState<'invoices' | 'quotes'>(initialTab);
   const [isNewModalOpen, setIsNewModalOpen] = useState(initialOpenNew);
@@ -1979,10 +1981,17 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                 {t('أصناف الفاتورة (انقر للتعديل السريع أو بالزر الأيمن للخيارات):', 'Invoice Items (Click to Edit Inline or Right-Click for Options):')}
               </label>
               <EditableItemGrid
-                rows={editItems.map((it, idx) => ({
-                  ...it,
-                  rowKey: `${it.productId}-${it.unit}-${idx}`,
-                }))}
+                rows={editItems.map((it, idx) => {
+                  const prod = products.find((p) => p.id === it.productId);
+                  return {
+                    ...it,
+                    productCode: it.productCode || prod?.code,
+                    groupName: it.groupName || prod?.groupName,
+                    categoryName: it.categoryName || prod?.category,
+                    sellingPrice: it.unitPrice,
+                    rowKey: `${it.productId}-${it.unit}-${idx}`,
+                  };
+                })}
                 products={products}
                 warehouses={warehouses}
                 currency={settings.currency}
@@ -1994,7 +2003,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                 canDelete={editItems.length > 1}
                 canDuplicate={false}
                 canAddNew={false}
-                hideCostInfo={currentUser?.role === 'representative'}
+                hideCostInfo={!canViewPurchaseCost}
+                canViewPurchasePrice={canViewPurchaseCost}
                 recalcPriceOnUnitChange
                 onUpdateRow={(idx, patch) => {
                   if (savedEditSnapshot) setIsEditDirtyAfterSave(true);
@@ -2366,10 +2376,17 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
               </div>
 
               <EditableItemGrid
-                rows={quoteItems.map((it, idx) => ({
-                  ...it,
-                  rowKey: `${it.productId}-${it.unit}-${idx}`,
-                }))}
+                rows={quoteItems.map((it, idx) => {
+                  const prod = products.find((p) => p.id === it.productId);
+                  return {
+                    ...it,
+                    productCode: it.productCode || prod?.code,
+                    groupName: it.groupName || prod?.groupName,
+                    categoryName: it.categoryName || prod?.category,
+                    sellingPrice: it.unitPrice,
+                    rowKey: `${it.productId}-${it.unit}-${idx}`,
+                  };
+                })}
                 products={products}
                 warehouses={warehouses}
                 currency={settings.currency}
@@ -2381,7 +2398,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                 canDelete={!savedQuoteSnapshot}
                 canDuplicate={!savedQuoteSnapshot}
                 canAddNew={!savedQuoteSnapshot}
-                hideCostInfo={currentUser?.role === 'representative'}
+                hideCostInfo={!canViewPurchaseCost}
+                canViewPurchasePrice={canViewPurchaseCost}
                 recalcPriceOnUnitChange
                 onUpdateRow={(idx, patch) => {
                   if (savedQuoteSnapshot) return;

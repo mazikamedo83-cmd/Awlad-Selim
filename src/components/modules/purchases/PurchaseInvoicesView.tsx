@@ -1,17 +1,20 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   Plus, Printer, Save, CheckCircle2, XCircle, PackagePlus, AlertTriangle,
-  Eye, Edit, AlertCircle, History, Clock, Send, UserCheck, Barcode, Camera, Upload, X
+  Eye, Edit, AlertCircle, History, Clock, Send, UserCheck, Barcode, RefreshCw
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
 import { useShortcuts } from '../../../context/ShortcutsContext';
 import { apiRequest } from '../../../services/api';
+import { getOrCreatePersistentDeviceId } from '../../../services/native';
 import { Invoice, InvoiceItem, InlinePurchaseNewProduct, Product, SupplierPriceHistoryEntry } from '../../../types';
 import { Modal } from '../../common/Modal';
 import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
+import { ProductImagePicker } from '../../common/ProductImagePicker';
+import { QuickAddProductModal } from '../../common/QuickAddProductModal';
 import {
   LinkedGroupCategoryFilter,
   filterProductsByGroupCategory,
@@ -25,7 +28,11 @@ import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { QuantityInput } from '../../common/QuantityInput';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { computeLineTotal, roundCurrency } from '../../../utils/quantity';
-import { compressImageFileToDataUrl } from '../../../utils/image';
+import {
+  computeCanAddProductPermission,
+  computeProductPurchaseCostVisibility,
+  generateClientUniqueProductCode,
+} from '../../../utils/productCode';
 import { handleDocumentKeyDown, handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber, translateSystemEntityName } from '../../../i18n/translator';
@@ -113,7 +120,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
 }) => {
   const {
     invoices, suppliers, products, productGroups = [], categories = [], productUnits = [], warehouses, cashboxes, purchaseReceivers = [],
-    settings, createPurchaseInvoice, editPurchaseInvoice, cancelInvoice,
+    settings, isServerReachable, createPurchaseInvoice, editPurchaseInvoice, cancelInvoice,
     sendPurchaseInvoice, receivePurchaseInvoice, rejectPurchaseInvoice, confirmDraftInvoice,
     addProductGroup, updateProductGroup, addCategory, updateCategory, addProductUnit, updateProductUnit,
     getSupplierPriceHistory,
@@ -137,6 +144,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     (canApprovePurchase || hasPermission('canReceive'));
   const canSavePurchase = canApprovePurchase || canCreatePurchaseDraft;
   const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
+  const canAddProduct = computeCanAddProductPermission(currentUser, hasPermission);
+  const canViewPurchaseCost = computeProductPurchaseCostVisibility(currentUser, hasPermission);
   const { registerHandler, consumePendingAction } = useShortcuts();
 
   const purchaseGroupTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -237,9 +246,9 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
   const [newProdPurchasePrice, setNewProdPurchasePrice] = useState<number | ''>('');
   const [newProdSellingPrice, setNewProdSellingPrice] = useState<number | ''>('');
   const [newProdImage, setNewProdImage] = useState<string>('');
-  const [isUploadingNewProdImg, setIsUploadingNewProdImg] = useState(false);
-  const inlineImgGalleryRef = useRef<HTMLInputElement | null>(null);
-  const inlineImgCameraRef = useRef<HTMLInputElement | null>(null);
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [quickAddInitialName, setQuickAddInitialName] = useState('');
+  const [quickAddTarget, setQuickAddTarget] = useState<'new' | 'edit'>('new');
   const [duplicateCheckState, setDuplicateCheckState] = useState<{
     checking: boolean;
     exactMatch: Product | null;
@@ -1582,7 +1591,21 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setShowInlineNewProduct((prev) => !prev);
+                  setShowInlineNewProduct((prev) => {
+                    const next = !prev;
+                    if (next && !newProdCode.trim()) {
+                      const existingCodes = [
+                        ...products.map((p) => p.code),
+                        ...items.map((it) => it.newProduct?.code || '').filter(Boolean),
+                      ];
+                      setNewProdCode(
+                        generateClientUniqueProductCode(existingCodes, {
+                          offlineDeviceId: !isServerReachable ? getOrCreatePersistentDeviceId() : undefined,
+                        })
+                      );
+                    }
+                    return next;
+                  });
                   setError(null);
                 }}
                 className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
@@ -1618,11 +1641,32 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('الكود:', 'Code:')}</label>
+                    <div className="flex items-center justify-between gap-1 mb-0.5">
+                      <label className="block text-[11px] font-bold text-slate-700">{t('كود الصنف (تلقائي):', 'Auto Code:')}</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const existingCodes = [
+                            ...products.map((p) => p.code),
+                            ...items.map((it) => it.newProduct?.code || '').filter(Boolean),
+                          ];
+                          setNewProdCode(
+                            generateClientUniqueProductCode(existingCodes, {
+                              offlineDeviceId: !isServerReachable ? getOrCreatePersistentDeviceId() : undefined,
+                            })
+                          );
+                        }}
+                        title={t('توليد كود جديد تلقائياً', 'Regenerate auto code')}
+                        className="text-[10px] font-bold text-[#003589] hover:text-[#0049B0] inline-flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                      </button>
+                    </div>
                     <input
                       type="text"
                       value={newProdCode}
                       onChange={(e) => setNewProdCode(e.target.value)}
+                      placeholder={t('تلقائي (PRD-...)', 'Auto (PRD-...)')}
                       className="w-full h-8 border border-slate-300 bg-white rounded-md px-2 font-mono text-xs"
                     />
                   </div>
@@ -1813,81 +1857,14 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       className="w-full h-8 border border-slate-300 bg-white rounded-md px-2 text-xs"
                     />
                   </div>
-                  <div className="col-span-2 sm:col-span-4 flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
-                    {newProdImage ? (
-                      <div className="relative w-12 h-12 rounded-md border border-slate-300 overflow-hidden bg-slate-50 shrink-0">
-                        <img src={newProdImage} alt={newProdName || 'Product'} className="w-full h-full object-cover" />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNewProdImage('');
-                            if (inlineImgGalleryRef.current) inlineImgGalleryRef.current.value = '';
-                            if (inlineImgCameraRef.current) inlineImgCameraRef.current.value = '';
-                          }}
-                          className="absolute top-0.5 end-0.5 p-0.5 rounded-full bg-red-600 text-white cursor-pointer"
-                          title={t('حذف الصورة', 'Remove photo')}
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </div>
-                    ) : null}
-                    <input
-                      ref={inlineImgGalleryRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/*"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        try {
-                          setIsUploadingNewProdImg(true);
-                          const dataUrl = await compressImageFileToDataUrl(file);
-                          setNewProdImage(dataUrl);
-                        } catch (err: any) {
-                          setError(err?.message || t('تعذر معالجة الصورة', 'Failed to process image'));
-                        } finally {
-                          setIsUploadingNewProdImg(false);
-                        }
-                      }}
+                  <div className="col-span-2 sm:col-span-4 pt-1 border-t border-slate-100">
+                    <ProductImagePicker
+                      compact
+                      value={newProdImage}
+                      productName={newProdName}
+                      onChange={setNewProdImage}
+                      onError={(msg) => setError(msg)}
                     />
-                    <input
-                      ref={inlineImgCameraRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/*"
-                      capture="environment"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        try {
-                          setIsUploadingNewProdImg(true);
-                          const dataUrl = await compressImageFileToDataUrl(file);
-                          setNewProdImage(dataUrl);
-                        } catch (err: any) {
-                          setError(err?.message || t('تعذر معالجة الصورة', 'Failed to process image'));
-                        } finally {
-                          setIsUploadingNewProdImg(false);
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={isUploadingNewProdImg}
-                      onClick={() => inlineImgGalleryRef.current?.click()}
-                      className="h-8 px-2.5 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>{newProdImage ? t('تغيير صورة الصنف', 'Change Image') : t('إضافة صورة للصنف', 'Add Product Photo')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isUploadingNewProdImg}
-                      onClick={() => inlineImgCameraRef.current?.click()}
-                      className="h-8 px-2.5 rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>{t('تصوير بالكاميرا', 'Camera')}</span>
-                    </button>
                   </div>
                 </div>
 
@@ -1999,6 +1976,12 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       priceMode="purchase"
                       currency={settings.currency}
                       minSearchChars={1}
+                      canQuickAddProduct={canAddProduct}
+                      onQuickAddProduct={(q) => {
+                        setQuickAddTarget('new');
+                        setQuickAddInitialName(q || '');
+                        setIsQuickAddOpen(true);
+                      }}
                       placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
                       onSelect={(p) => handleProductPick(p.id)}
                       onAfterSelect={() => window.setTimeout(() => qtyInputRef.current?.focus(), 20)}
@@ -2113,16 +2096,29 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
 
           {/* Editable Added Items Grid */}
           <EditableItemGrid
-            rows={items.map((it, idx) => ({
-              ...it,
-              rowKey: `${it.productId || it.productName}-${it.unit}-${idx}`,
-              secondaryBadge: it.newProduct ? t('صنف جديد', 'New') : undefined,
-            }))}
+            rows={items.map((it, idx) => {
+              const prod = products.find((p) => p.id === it.productId);
+              const factor = Number(it.unitFactor || 1) || 1;
+              return {
+                ...it,
+                productCode: it.newProduct?.code || prod?.code || it.barcode,
+                groupName: it.groupName || prod?.groupName || it.newProduct?.groupName,
+                categoryName: it.categoryName || prod?.category || it.newProduct?.category,
+                sellingPrice:
+                  it.newProduct?.sellingPrice !== undefined
+                    ? Number(it.newProduct.sellingPrice)
+                    : Number(prod?.sellingPrice || 0) * factor,
+                rowKey: `${it.productId || it.productName}-${it.unit}-${idx}`,
+                secondaryBadge: it.newProduct ? t('صنف جديد', 'New') : undefined,
+              };
+            })}
             products={products}
             warehouses={warehouses}
             currency={settings.currency}
             priceMode="purchase"
             showPriceColumns
+            canViewPurchasePrice={canViewPurchaseCost || canSavePurchase}
+            hideCostInfo={!(canViewPurchaseCost || canSavePurchase)}
             showDiscountColumn
             allowUnitEdit
             allowQtyEdit
@@ -2931,6 +2927,12 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       priceMode="purchase"
                       currency={settings.currency}
                       minSearchChars={1}
+                      canQuickAddProduct={canAddProduct}
+                      onQuickAddProduct={(q) => {
+                        setQuickAddTarget('edit');
+                        setQuickAddInitialName(q || '');
+                        setIsQuickAddOpen(true);
+                      }}
                       placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
                       onSelect={handleEditPickProduct}
                       onAfterSelect={() => {
@@ -3023,15 +3025,25 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
 
               {/* Editable items table */}
               <EditableItemGrid
-                rows={editItems.map((it, idx) => ({
-                  ...it,
-                  rowKey: `${it.productId}-${it.unit}-${idx}`,
-                }))}
+                rows={editItems.map((it, idx) => {
+                  const prod = products.find((p) => p.id === it.productId);
+                  const factor = Number(it.unitFactor || 1) || 1;
+                  return {
+                    ...it,
+                    productCode: it.productCode || prod?.code,
+                    groupName: it.groupName || prod?.groupName,
+                    categoryName: it.categoryName || prod?.category,
+                    sellingPrice: Number(prod?.sellingPrice || 0) * factor,
+                    rowKey: `${it.productId}-${it.unit}-${idx}`,
+                  };
+                })}
                 products={products}
                 warehouses={warehouses}
                 currency={settings.currency}
                 priceMode="purchase"
                 showPriceColumns
+                canViewPurchasePrice={canViewPurchaseCost || canSavePurchase}
+                hideCostInfo={!(canViewPurchaseCost || canSavePurchase)}
                 allowUnitEdit
                 allowQtyEdit
                 allowPriceEdit
@@ -3250,6 +3262,45 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
         onClose={() => setIsPrintModalOpen(false)}
         data={printData}
       />
+
+      {canAddProduct && (
+        <QuickAddProductModal
+          isOpen={isQuickAddOpen}
+          onClose={() => setIsQuickAddOpen(false)}
+          initialName={quickAddInitialName}
+          defaultWarehouseId={quickAddTarget === 'edit' ? editWarehouseId : selectedWarehouseId}
+          allowOpeningStock={false}
+          onProductCreated={(createdProd) => {
+            if (quickAddTarget === 'edit') {
+              setEditGroupFilter('');
+              setEditCatFilter('');
+              handleEditPickProduct(createdProd);
+              window.setTimeout(() => editQtyInputRef.current?.focus(), 30);
+            } else {
+              setPurchaseGroupFilter('');
+              setPurchaseCatFilter('');
+              setItemProdId(createdProd.id);
+              setItemUnitName(createdProd.baseUnit);
+              setItemPrice(createdProd.purchasePrice > 0 ? createdProd.purchasePrice : '');
+              setItemQty('');
+              setError(null);
+              window.setTimeout(() => qtyInputRef.current?.focus(), 30);
+            }
+          }}
+          onSelectExistingProduct={(existingProd) => {
+            if (quickAddTarget === 'edit') {
+              setEditGroupFilter('');
+              setEditCatFilter('');
+              handleEditPickProduct(existingProd);
+              window.setTimeout(() => editQtyInputRef.current?.focus(), 30);
+            } else {
+              setPurchaseGroupFilter('');
+              setPurchaseCatFilter('');
+              handleProductPick(existingProd.id);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

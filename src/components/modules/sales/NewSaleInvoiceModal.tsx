@@ -23,7 +23,12 @@ import {
 import { EditableItemGrid } from '../../common/EditableItemGrid';
 import { QuantityInput } from '../../common/QuantityInput';
 import { CustomerLastPricesBar } from '../../common/CustomerLastPricesBar';
+import { QuickAddProductModal } from '../../common/QuickAddProductModal';
 import { computeLineTotal, roundCurrency } from '../../../utils/quantity';
+import {
+  computeCanAddProductPermission,
+  computeProductPurchaseCostVisibility,
+} from '../../../utils/productCode';
 import { formatCustomerPriceHistoryForDisplay } from '../../../utils/customerPriceHistory';
 import { handleDocumentKeyDown } from '../../../utils/keyboardForm';
 import {
@@ -44,6 +49,7 @@ interface NewSaleInvoiceModalProps {
 interface DraftSaleRow {
   productId: string;
   productName: string;
+  productCode?: string;
   barcode: string;
   groupId?: string;
   groupName?: string;
@@ -53,6 +59,7 @@ interface DraftSaleRow {
   unitFactor: number;
   quantity: number;
   unitPrice: number;
+  sellingPrice?: number;
   purchasePriceAtTime: number;
   discount: number;
   total: number;
@@ -109,10 +116,14 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
   const canCreateSale = currentUser?.role === 'admin' || hasPermission('canManageSales');
   const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
   const canEditSalePrice = canCreateSale;
+  const canAddProduct = computeCanAddProductPermission(currentUser, hasPermission);
+  const canViewPurchaseCost = computeProductPurchaseCostVisibility(currentUser, hasPermission);
 
   // Added Invoice Items
   const [items, setItems] = useState<DraftSaleRow[]>([]);
   const [focusedGridRowIndex, setFocusedGridRowIndex] = useState<number | null>(null);
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [quickAddInitialName, setQuickAddInitialName] = useState('');
 
   // Classic Item Entry states
   const [itemGroupFilter, setItemGroupFilter] = useState('');
@@ -209,11 +220,17 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
         return {
           productId: oi.productId,
           productName: prod?.name || oi.productName,
+          productCode: prod?.code || oi.productCode || '',
           barcode: prod?.barcode || oi.productCode || '',
+          groupId: prod?.groupId,
+          groupName: prod?.groupName,
+          categoryId: prod?.categoryId,
+          categoryName: prod?.category,
           unit: unitName,
           unitFactor,
           quantity: oi.quantity,
           unitPrice,
+          sellingPrice: unitPrice,
           purchasePriceAtTime,
           discount: 0,
           total: computeLineTotal(oi.quantity, unitPrice, 0),
@@ -322,8 +339,8 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     selectedUnitName,
   ]);
 
-  const handleProductSelect = (prodId: string) => {
-    const prod = products.find((p) => p.id === prodId);
+  const handleProductSelect = (prodId: string, productOverride?: any) => {
+    const prod = productOverride || products.find((p) => p.id === prodId);
     if (!prod) {
       setSelectedProductId(prodId);
       return;
@@ -336,10 +353,10 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       setError(UNAVAILABLE_SALE_ITEM_MESSAGE);
       return;
     }
-    setSelectedProductId(prodId);
+    setSelectedProductId(prod.id);
     const opts = [
       { name: prod.baseUnit, conversionFactor: 1, sellingPrice: prod.sellingPrice },
-      ...(prod.units || []).map((u) => ({
+      ...(prod.units || []).map((u: any) => ({
         name: u.name,
         conversionFactor: u.conversionFactor || 1,
         sellingPrice: u.sellingPrice,
@@ -503,6 +520,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
         {
           productId: selectedProduct.id,
           productName: selectedProduct.name,
+          productCode: selectedProduct.code,
           barcode: selectedProduct.barcode,
           groupId: selectedProduct.groupId,
           groupName: selectedProduct.groupName,
@@ -512,6 +530,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           unitFactor,
           quantity: qtyVal,
           unitPrice: priceVal,
+          sellingPrice: priceVal,
           purchasePriceAtTime,
           discount: 0,
           total: itemTotal,
@@ -1172,9 +1191,24 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
               </div>
             </form>
             <div className="sm:col-span-8">
-              <label className="block text-[11px] font-bold text-slate-700 mb-0.5">
-                {t('اختيار الصنف:', 'Select Item:')}
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-0.5">
+                <label className="block text-[11px] font-bold text-slate-700">
+                  {t('اختيار الصنف:', 'Select Item:')}
+                </label>
+                {canAddProduct && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickAddInitialName('');
+                      setIsQuickAddOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#003589] hover:text-[#0049B0] cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{t('إضافة صنف جديد', 'Add New Product')}</span>
+                  </button>
+                )}
+              </div>
               <ProductSearchSelect
                 inputRef={productSearchRef}
                 products={scopedSaleProducts}
@@ -1184,8 +1218,13 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                 priceMode="selling"
                 currency={settings.currency}
                 minSearchChars={1}
+                canQuickAddProduct={canAddProduct}
+                onQuickAddProduct={(q) => {
+                  setQuickAddInitialName(q || '');
+                  setIsQuickAddOpen(true);
+                }}
                 placeholder={t('اكتب حرفاً واحداً على الأقل باسم الصنف أو الكود أو الباركود...', 'Type at least 1 char for item...')}
-                onSelect={(prod) => handleProductSelect(prod.id)}
+                onSelect={(prod) => handleProductSelect(prod.id, prod)}
                 onAfterSelect={() => {
                   window.setTimeout(() => qtyInputRef.current?.focus(), 20);
                 }}
@@ -1331,10 +1370,17 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
         )}
 
         <EditableItemGrid
-          rows={items.map((item, idx) => ({
-            ...item,
-            rowKey: `${item.productId}-${item.unit}-${idx}`,
-          }))}
+          rows={items.map((item, idx) => {
+            const prod = products.find((p) => p.id === item.productId);
+            return {
+              ...item,
+              productCode: item.productCode || prod?.code,
+              groupName: item.groupName || prod?.groupName,
+              categoryName: item.categoryName || prod?.category,
+              sellingPrice: item.sellingPrice ?? item.unitPrice,
+              rowKey: `${item.productId}-${item.unit}-${idx}`,
+            };
+          })}
           products={products}
           warehouses={warehouses}
           currency={settings.currency}
@@ -1348,7 +1394,8 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           canDelete
           canDuplicate
           canAddNew
-          hideCostInfo={currentUser?.role === 'representative'}
+          hideCostInfo={!canViewPurchaseCost}
+          canViewPurchasePrice={canViewPurchaseCost}
           recalcPriceOnUnitChange
           maxHeightClass="max-h-60"
           onFocusedRowChange={(_row, idx) => {
@@ -1766,6 +1813,25 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
         onClose={() => setIsPrintModalOpen(false)}
         data={printData}
       />
+      {canAddProduct && (
+        <QuickAddProductModal
+          isOpen={isQuickAddOpen}
+          onClose={() => setIsQuickAddOpen(false)}
+          initialName={quickAddInitialName}
+          defaultWarehouseId={selectedWarehouseId}
+          allowOpeningStock
+          onProductCreated={(createdProd) => {
+            setItemGroupFilter('');
+            setItemCategoryFilter('');
+            handleProductSelect(createdProd.id, createdProd);
+          }}
+          onSelectExistingProduct={(existingProd) => {
+            setItemGroupFilter('');
+            setItemCategoryFilter('');
+            handleProductSelect(existingProd.id, existingProd);
+          }}
+        />
+      )}
     </>
   );
 };

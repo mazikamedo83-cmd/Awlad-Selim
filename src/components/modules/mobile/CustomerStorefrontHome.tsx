@@ -364,10 +364,13 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     if (!q) return [];
     return visibleProducts.filter((p) => {
       const unitBarcodes = (p.units || []).map((u) => u.barcode || '').join(' ').toLowerCase();
+      const unitNames = (p.units || []).map((u) => u.name || '').join(' ').toLowerCase();
       return (
         p.name.toLowerCase().includes(q) ||
         p.code.toLowerCase().includes(q) ||
         (p.barcode && p.barcode.toLowerCase().includes(q)) ||
+        (p.baseUnit && p.baseUnit.toLowerCase().includes(q)) ||
+        unitNames.includes(q) ||
         (p.brand && p.brand.toLowerCase().includes(q)) ||
         (p.shortDescription && p.shortDescription.toLowerCase().includes(q)) ||
         (p.category && p.category.toLowerCase().includes(q)) ||
