@@ -33,6 +33,8 @@ import {
   getCustomerById,
   getSystemSettingsSafe,
   findProductDuplicateMatchInList,
+  generateUniqueProductCodePgTx,
+  generateUniqueProductCodeJsonTx,
   resolveProductUnitPgTx,
   resolveProductUnitJsonTx,
   syncCustomerPriceHistoryCachePgTx,
@@ -693,7 +695,7 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
     }, null);
 
     const newProdId = generateServerId('PRD');
-    const finalCode = candidate.code || `P-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
+    const finalCode = candidate.code || (await generateUniqueProductCodePgTx(client));
     const purchasePrice = round2(np.purchasePrice ?? (Number(item.unitPrice || 0) / Math.max(0.001, Number(item.unitFactor || 1))));
     const sellingPrice = round2(np.sellingPrice ?? 0);
     const cleanClass1 = String(np.class1 || '').trim() || null;
@@ -834,7 +836,7 @@ function resolvePurchaseItemsWithInlineProductsJsonTx(db, rawItems = [], now) {
     }, null);
 
     const newProdId = generateServerId('PRD');
-    const finalCode = candidate.code || `P-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
+    const finalCode = candidate.code || generateUniqueProductCodeJsonTx(db);
     const purchasePrice = round2(np.purchasePrice ?? (Number(item.unitPrice || 0) / Math.max(0.001, Number(item.unitFactor || 1))));
     const sellingPrice = round2(np.sellingPrice ?? 0);
     const resolvedInlineImage = resolveProductImageInput(newProdId, np, undefined) || undefined;

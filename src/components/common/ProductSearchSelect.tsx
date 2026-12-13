@@ -1,10 +1,10 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import ReactDOM from 'react-dom';
-import { Search, X, Package, ChevronDown } from 'lucide-react';
+import { Search, X, Package, ChevronDown, Plus } from 'lucide-react';
 import { Product, Warehouse } from '../../types';
 import { usePreferences } from '../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../i18n/translator';
-import { resolveProductMediaUrl } from '../../services/mediaCache';
+import { getCachedProductImageMap, resolveProductMediaUrl } from '../../services/mediaCache';
 
 function normalizeSearchText(raw: string): string {
   return String(raw || '')
@@ -27,6 +27,7 @@ interface ProductSearchSelectProps {
   warehouseId?: string;
   warehouses?: Warehouse[];
   priceMode?: 'selling' | 'purchase';
+  hidePrice?: boolean;
   currency?: string;
   placeholder?: string;
   excludeProductIds?: string[];
@@ -37,6 +38,8 @@ interface ProductSearchSelectProps {
   clearOnSelect?: boolean;
   minSearchChars?: number;
   minSearchMessage?: string;
+  canQuickAddProduct?: boolean;
+  onQuickAddProduct?: (initialQuery: string) => void;
   className?: string;
 }
 
@@ -48,6 +51,7 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
   warehouseId,
   warehouses = [],
   priceMode = 'selling',
+  hidePrice = false,
   currency = 'ج.م',
   placeholder,
   excludeProductIds = [],
@@ -58,6 +62,8 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
   clearOnSelect = false,
   minSearchChars = 1,
   minSearchMessage,
+  canQuickAddProduct = false,
+  onQuickAddProduct,
   className = '',
 }) => {
   const { t, dir } = usePreferences();
@@ -82,6 +88,8 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlightedIdx, setHighlightedIdx] = useState(0);
+  const [cachedMediaMap, setCachedMediaMap] = useState<Record<string, string>>({});
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [panelStyle, setPanelStyle] = useState<{
     top?: number;
     bottom?: number;
@@ -172,6 +180,21 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
     };
   }, [isOpen, updatePosition]);
 
+  useEffect(() => {
+    if (!isOpen || products.length === 0) return;
+    let active = true;
+    getCachedProductImageMap(products)
+      .then((map) => {
+        if (active && map && Object.keys(map).length > 0) {
+          setCachedMediaMap((prev) => ({ ...prev, ...map }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen, products]);
+
   const getProductStock = (p: Product): number => {
     if (warehouseId) {
       return Number(p.stockPerWarehouse?.[warehouseId] || 0);
@@ -218,8 +241,9 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
     const matched = activeList
       .map((p) => {
         const unitBarcodes = (p.units || []).map((u) => u.barcode || '').join(' ');
+        const unitNames = (p.units || []).map((u) => u.name || '').join(' ');
         const haystack = normalizeSearchText(
-          `${p.name} ${p.code} ${p.barcode || ''} ${unitBarcodes} ${p.groupName || ''} ${p.category || ''} ${p.class1 || ''} ${p.class2 || ''}`
+          `${p.name} ${p.code} ${p.barcode || ''} ${unitBarcodes} ${p.baseUnit || ''} ${unitNames} ${p.groupName || ''} ${p.category || ''} ${p.class1 || ''} ${p.class2 || ''}`
         );
         const matchesAll = tokens.every((tk) => haystack.includes(tk));
         if (!matchesAll) return null;
@@ -407,114 +431,170 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
             className="overflow-y-auto bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] rounded-lg shadow-xl divide-y divide-slate-100 dark:divide-[#1B2F52]"
           >
           {needsMoreChars ? (
-            <div className="p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
-              <Search className="w-4 h-4 text-slate-400 dark:text-[#5F789E] mx-auto mb-1" />
-              {minSearchMessage || t(
-                minSearchChars === 1
-                  ? 'اكتب حرفاً واحداً على الأقل للبحث...'
-                  : `اكتب ${minSearchChars === 2 ? 'حرفين' : minSearchChars + ' أحرف'} على الأقل للبحث...`,
-                `Type at least ${minSearchChars} ${minSearchChars === 1 ? 'character' : 'characters'} to search...`
+            <div className="p-3 text-center text-xs text-slate-500 dark:text-[#97AECE] space-y-2">
+              <div>
+                <Search className="w-4 h-4 text-slate-400 dark:text-[#5F789E] mx-auto mb-1" />
+                {minSearchMessage || t(
+                  minSearchChars === 1
+                    ? 'اكتب حرفاً واحداً على الأقل للبحث...'
+                    : `اكتب ${minSearchChars === 2 ? 'حرفين' : minSearchChars + ' أحرف'} على الأقل للبحث...`,
+                  `Type at least ${minSearchChars} ${minSearchChars === 1 ? 'character' : 'characters'} to search...`
+                )}
+              </div>
+              {canQuickAddProduct && onQuickAddProduct && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setIsOpen(false);
+                    onQuickAddProduct(query.trim());
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#EEF3FA] dark:bg-[#16366B] text-[#003589] dark:text-[#85B8FF] border border-[#DCE6F5] dark:border-[#2A436E] font-black text-[11px] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t('إضافة صنف جديد', 'Add New Product')}</span>
+                </button>
               )}
             </div>
           ) : filteredProducts.length === 0 ? (
-            <div className="p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
-              <Package className="w-5 h-5 text-slate-300 dark:text-[#5F789E] mx-auto mb-1" />
-              {t('لا توجد نتائج مطابقة', 'No matching results')}
-            </div>
-          ) : (
-            filteredProducts.map((p, idx) => {
-              const stockQty = getProductStock(p);
-              const price = priceMode === 'purchase' ? p.purchasePrice : p.sellingPrice;
-              const isHighlighted = idx === highlightedIdx;
-              const isSelected = p.id === selectedProductId;
-              const thumbUrl = resolveProductMediaUrl(p);
-
-              return (
+            <div className="p-3 text-center text-xs text-slate-500 dark:text-[#97AECE] space-y-2">
+              <div>
+                <Package className="w-5 h-5 text-slate-300 dark:text-[#5F789E] mx-auto mb-1" />
+                {t('لا توجد نتائج مطابقة', 'No matching results')}
+              </div>
+              {canQuickAddProduct && onQuickAddProduct && (
                 <button
-                  key={p.id}
                   type="button"
-                  data-idx={idx}
-                  onMouseEnter={() => setHighlightedIdx(idx)}
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    commitSelection(p);
+                    setIsOpen(false);
+                    onQuickAddProduct(query.trim());
                   }}
-                  className={`w-full px-3 py-1.5 text-start flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                    isHighlighted
-                      ? 'bg-[#EEF3FA] dark:bg-[#16366B] text-[#011E58] dark:text-[#F3F7FC]'
-                      : isSelected
-                      ? 'bg-[#DCE6F5]/70 dark:bg-[#132544]'
-                      : 'hover:bg-slate-50 dark:hover:bg-[#1A3461]'
-                  }`}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-[#003589] hover:bg-[#011E58] text-white font-black text-[11px] cursor-pointer"
                 >
-                  {thumbUrl ? (
-                    <div className="w-8 h-8 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] overflow-hidden shrink-0 flex items-center justify-center">
-                      <img
-                        src={thumbUrl}
-                        alt={p.name}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
-                      />
-                    </div>
-                  ) : null}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] truncate">{p.name}</span>
-                      <span className="text-[10px] font-mono bg-slate-100 dark:bg-[#172E56] text-slate-600 dark:text-[#A9BCD9] px-1.5 py-0.5 rounded font-bold">
-                        {p.code}
-                      </span>
-                      {p.barcode && (
-                        <span className="text-[10px] font-mono text-slate-400 dark:text-[#849BBF]">#{p.barcode}</span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-[#97AECE] mt-0.5 flex-wrap">
-                      {p.groupName && (
-                        <>
-                          <span className="font-bold text-[#003589] dark:text-[#85B8FF]">{p.groupName}</span>
-                          <span>•</span>
-                        </>
-                      )}
-                      <span>{p.category || t('بدون تصنيف', 'Uncategorized')}</span>
-                      {p.class1 && (
-                        <>
-                          <span>•</span>
-                          <span className="text-indigo-700 dark:text-indigo-300 font-semibold">{p.class1}</span>
-                        </>
-                      )}
-                      {p.class2 && (
-                        <>
-                          <span>•</span>
-                          <span className="text-teal-700 dark:text-teal-300 font-semibold">{p.class2}</span>
-                        </>
-                      )}
-                      <span>•</span>
-                      <span>{t('الوحدة:', 'Unit:')} {t(p.baseUnit)}</span>
-                      <span>•</span>
-                      <span className="text-slate-600 dark:text-[#CBD9EE] font-semibold">{getProductWarehouseDisplay(p)}</span>
-                    </div>
-                  </div>
-
-                  <div className="text-end shrink-0 space-y-0.5">
-                    <div className="text-xs font-black text-blue-900 dark:text-[#85B8FF] font-mono">
-                      {formatLocaleNumber(Number(price || 0))} {resolvedCurrency}
-                    </div>
-                    <div
-                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded inline-block ${
-                        stockQty <= 0
-                          ? 'bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-300'
-                          : stockQty <= (p.minStockLevel || 0)
-                          ? 'bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                          : 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                      }`}
-                    >
-                      {t('المتاح:', 'Available:')} {stockQty} {t(p.baseUnit)}
-                    </div>
-                  </div>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t('إضافة صنف جديد', 'Add New Product')}</span>
                 </button>
-              );
-            })
+              )}
+            </div>
+          ) : (
+            <>
+              {filteredProducts.map((p, idx) => {
+                const stockQty = getProductStock(p);
+                const price = priceMode === 'purchase' ? p.purchasePrice : p.sellingPrice;
+                const isHighlighted = idx === highlightedIdx;
+                const isSelected = p.id === selectedProductId;
+                const thumbUrl = brokenImages[p.id] ? '' : resolveProductMediaUrl(p, cachedMediaMap);
+
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    data-idx={idx}
+                    onMouseEnter={() => setHighlightedIdx(idx)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      commitSelection(p);
+                    }}
+                    className={`w-full px-3 py-1.5 text-start flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                      isHighlighted
+                        ? 'bg-[#EEF3FA] dark:bg-[#16366B] text-[#011E58] dark:text-[#F3F7FC]'
+                        : isSelected
+                        ? 'bg-[#DCE6F5]/70 dark:bg-[#132544]'
+                        : 'hover:bg-slate-50 dark:hover:bg-[#1A3461]'
+                    }`}
+                  >
+                    <div className="w-8 h-8 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] overflow-hidden shrink-0 flex items-center justify-center">
+                      {thumbUrl ? (
+                        <img
+                          src={thumbUrl}
+                          alt={p.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                          onError={() => setBrokenImages((prev) => ({ ...prev, [p.id]: true }))}
+                        />
+                      ) : (
+                        <Package className="w-4 h-4 text-slate-400 dark:text-[#7892B8]" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] truncate">{p.name}</span>
+                        <span className="text-[10px] font-mono bg-slate-100 dark:bg-[#172E56] text-slate-600 dark:text-[#A9BCD9] px-1.5 py-0.5 rounded font-bold">
+                          {p.code}
+                        </span>
+                        {p.barcode && (
+                          <span className="text-[10px] font-mono text-slate-400 dark:text-[#849BBF]">#{p.barcode}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-[#97AECE] mt-0.5 flex-wrap">
+                        {p.groupName && (
+                          <>
+                            <span className="font-bold text-[#003589] dark:text-[#85B8FF]">{p.groupName}</span>
+                            <span>•</span>
+                          </>
+                        )}
+                        <span>{p.category || t('بدون تصنيف', 'Uncategorized')}</span>
+                        {p.class1 && (
+                          <>
+                            <span>•</span>
+                            <span className="text-indigo-700 dark:text-indigo-300 font-semibold">{p.class1}</span>
+                          </>
+                        )}
+                        {p.class2 && (
+                          <>
+                            <span>•</span>
+                            <span className="text-teal-700 dark:text-teal-300 font-semibold">{p.class2}</span>
+                          </>
+                        )}
+                        <span>•</span>
+                        <span>{t('الوحدة:', 'Unit:')} {t(p.baseUnit)}</span>
+                        <span>•</span>
+                        <span className="text-slate-600 dark:text-[#CBD9EE] font-semibold">{getProductWarehouseDisplay(p)}</span>
+                      </div>
+                    </div>
+
+                    <div className="text-end shrink-0 space-y-0.5">
+                      {!hidePrice && (
+                        <div className="text-xs font-black text-blue-900 dark:text-[#85B8FF] font-mono">
+                          {formatLocaleNumber(Number(price || 0))} {resolvedCurrency}
+                        </div>
+                      )}
+                      <div
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded inline-block ${
+                          stockQty <= 0
+                            ? 'bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-300'
+                            : stockQty <= (p.minStockLevel || 0)
+                            ? 'bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                            : 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                        }`}
+                      >
+                        {t('المتاح:', 'Available:')} {stockQty} {t(p.baseUnit)}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+              {canQuickAddProduct && onQuickAddProduct && (
+                <div className="sticky bottom-0 bg-slate-50/95 dark:bg-[#0B172C]/95 border-t border-slate-200 dark:border-[#21375C] px-3 py-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-slate-500 dark:text-[#97AECE]">
+                    {t('لم تجد الصنف؟', 'Missing product?')}
+                  </span>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setIsOpen(false);
+                      onQuickAddProduct(query.trim());
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#003589] hover:bg-[#011E58] text-white font-black text-[11px] cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{t('إضافة صنف جديد', 'Add New Product')}</span>
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>,
           document.body

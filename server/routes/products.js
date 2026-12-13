@@ -20,6 +20,7 @@ import {
   getSystemSettingsSafe,
   deleteImportedProductsBatch,
   checkProductDuplicate,
+  previewNextProductCode,
 } from '../db/stores/catalogStore.js';
 import {
   requireAuth,
@@ -84,6 +85,15 @@ router.get(
       allowCustomerPriceView,
     });
     res.json({ ok: true, products, mobileConfig: settings.mobileConfig });
+  })
+);
+
+router.get(
+  '/next-code',
+  requireStaff,
+  asyncHandler(async (_req, res) => {
+    const code = await previewNextProductCode();
+    res.json({ ok: true, code });
   })
 );
 

@@ -4,6 +4,7 @@ import {
   ClipboardCopy,
   Copy,
   Eye,
+  Package,
   Pencil,
   Plus,
   RotateCcw,
@@ -14,18 +15,22 @@ import type { Product, Warehouse } from '../../types';
 import { usePreferences } from '../../context/PreferencesContext';
 import { QuantityInput } from './QuantityInput';
 import { computeLineTotal, formatQuantity, normalizeNumericText, roundCurrency } from '../../utils/quantity';
-import { resolveProductMediaUrl } from '../../services/mediaCache';
+import { getCachedProductImageMap, resolveProductMediaUrl } from '../../services/mediaCache';
 
 export interface EditableGridRow {
   rowKey: string;
   productId?: string;
   productName: string;
+  productCode?: string;
+  categoryName?: string;
+  groupName?: string;
   barcode?: string;
   unit: string;
   unitFactor: number;
   quantity: number;
   maxQuantity?: number;
   unitPrice: number;
+  sellingPrice?: number;
   purchasePriceAtTime?: number;
   discount?: number;
   total: number;
@@ -40,6 +45,9 @@ export interface EditableItemGridProps {
   currency?: string;
   priceMode?: 'selling' | 'purchase' | 'none';
   showPriceColumns?: boolean;
+  showProductDetailsCols?: boolean;
+  canViewPurchasePrice?: boolean;
+  canViewSellingPrice?: boolean;
   showDiscountColumn?: boolean;
   showStockColumn?: boolean;
   stockColumnLabel?: string;
@@ -81,6 +89,9 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
   currency = 'ج.م',
   priceMode = 'selling',
   showPriceColumns = true,
+  showProductDetailsCols,
+  canViewPurchasePrice,
+  canViewSellingPrice = true,
   showDiscountColumn = false,
   showStockColumn = false,
   stockColumnLabel,
@@ -122,6 +133,20 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
     row: EditableGridRow;
     product?: Product;
   } | null>(null);
+  const [cachedMediaMap, setCachedMediaMap] = useState<Record<string, string>>({});
+  const [brokenImageKeys, setBrokenImageKeys] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let active = true;
+    getCachedProductImageMap(products || [])
+      .then((map) => {
+        if (active) setCachedMediaMap(map);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [products]);
 
   const productsMap = useMemo(() => {
     const map = new Map<string, Product>();
@@ -485,6 +510,13 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
   };
 
   const showActionsCol = (canDuplicate && Boolean(onDuplicateRow)) || (canDelete && Boolean(onDeleteRow));
+  const resolvedCanViewPurchasePrice = canViewPurchasePrice ?? !hideCostInfo;
+  const effectiveShowPurchasePrice =
+    showPriceColumns && priceMode !== 'none' && !hideCostInfo && resolvedCanViewPurchasePrice;
+  const effectiveShowSellingPrice =
+    showPriceColumns && priceMode !== 'none' && canViewSellingPrice;
+  const effectiveShowDetails =
+    showProductDetailsCols ?? (priceMode !== 'none' && showPriceColumns);
   const resolvedEmpty =
     emptyStateText ||
     t('لم يتم إضافة أي أصناف بعد', 'No items added yet');
@@ -519,34 +551,57 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
       data-escape-layer={editingRowIndex !== null || contextMenu !== null || detailsModalState !== null ? 'true' : undefined}
       className="relative rounded-lg border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0E1C36] overflow-hidden"
     >
-      <div className={`overflow-auto ${maxHeightClass}`}>
+      <div className={`overflow-x-auto overflow-y-auto ${maxHeightClass}`}>
         <table className="w-full text-xs border-collapse awlad-tabular">
           <thead className="sticky top-0 z-10 bg-[#EEF3FA] dark:bg-[#172E56] text-[#011E58] dark:text-[#DCE6F5] border-b border-slate-200 dark:border-[#21375C]">
             <tr>
               <th className={`${padCell} text-center font-black w-8 whitespace-nowrap`}>#</th>
+              {effectiveShowDetails && (
+                <th className={`${padCell} text-center font-black w-12 whitespace-nowrap`}>
+                  {t('صورة الصنف', 'Image')}
+                </th>
+              )}
+              {effectiveShowDetails && (
+                <th className={`${padCell} text-start font-black min-w-[82px] whitespace-nowrap`}>
+                  {t('التصنيف', 'Category')}
+                </th>
+              )}
+              {effectiveShowDetails && (
+                <th className={`${padCell} text-start font-black min-w-[82px] whitespace-nowrap`}>
+                  {t('المجموعة', 'Group')}
+                </th>
+              )}
               <th className={`${padCell} text-start font-black min-w-[140px] whitespace-nowrap`}>
-                {t('الصنف', 'Item')}
+                {effectiveShowDetails ? t('اسم الصنف', 'Product Name') : t('الصنف', 'Item')}
               </th>
-              <th className={`${padCell} text-center font-black min-w-[88px] whitespace-nowrap`}>
+              {effectiveShowDetails && (
+                <th className={`${padCell} text-center font-black min-w-[86px] whitespace-nowrap`}>
+                  {t('كود الصنف', 'Code')}
+                </th>
+              )}
+              <th className={`${padCell} text-center font-black min-w-[82px] whitespace-nowrap`}>
                 {t('الوحدة', 'Unit')}
               </th>
               {showStockColumn && (
-                <th className={`${padCell} text-center font-black min-w-[78px] whitespace-nowrap`}>
+                <th className={`${padCell} text-center font-black min-w-[72px] whitespace-nowrap`}>
                   {stockColumnLabel || t('المتاح', 'Available')}
                 </th>
               )}
-              <th className={`${padCell} text-center font-black min-w-[92px] whitespace-nowrap`}>
+              <th className={`${padCell} text-center font-black min-w-[86px] whitespace-nowrap`}>
                 {qtyColumnLabel || t('الكمية', 'Quantity')}
               </th>
-              {showPriceColumns && priceMode !== 'none' && (
+              {effectiveShowPurchasePrice && (
                 <th className={`${padCell} text-center font-black min-w-[84px] whitespace-nowrap`}>
-                  {priceMode === 'purchase'
-                    ? t('سعر الشراء', 'Purchase Price')
-                    : t('السعر', 'Unit Price')}
+                  {t('سعر الشراء', 'Purchase Price')}
+                </th>
+              )}
+              {effectiveShowSellingPrice && (
+                <th className={`${padCell} text-center font-black min-w-[84px] whitespace-nowrap`}>
+                  {t('سعر البيع', 'Selling Price')}
                 </th>
               )}
               {showPriceColumns && priceMode !== 'none' && showDiscountColumn && (
-                <th className={`${padCell} text-center font-black min-w-[72px] whitespace-nowrap`}>
+                <th className={`${padCell} text-center font-black min-w-[70px] whitespace-nowrap`}>
                   {t('الخصم', 'Discount')}
                 </th>
               )}
@@ -565,10 +620,35 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
           <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
             {rows.map((row, idx) => {
               const unitOptions = getUnitOptions(row);
+              const prod = row.productId ? productsMap.get(row.productId) : undefined;
+              const thumbUrl = resolveProductMediaUrl(prod, cachedMediaMap);
+              const imgKey = `${row.rowKey}::${thumbUrl}`;
+              const hasRenderableImage = Boolean(thumbUrl) && !brokenImageKeys[imgKey];
+              const resolvedCode = row.productCode || prod?.code || '';
+              const resolvedCategory = row.categoryName || prod?.category || '';
+              const resolvedGroup = row.groupName || prod?.groupName || '';
+              const factor = Number(row.unitFactor || 1) || 1;
+              const matchedUnit = unitOptions.find((u) => u.name === row.unit);
+              const referencePurchasePrice =
+                row.purchasePriceAtTime !== undefined && row.purchasePriceAtTime !== null
+                  ? Number(row.purchasePriceAtTime)
+                  : matchedUnit
+                  ? matchedUnit.purchasePrice
+                  : Number(prod?.purchasePrice || 0) * factor;
+              const referenceSellingPrice =
+                row.sellingPrice !== undefined && row.sellingPrice !== null
+                  ? Number(row.sellingPrice)
+                  : matchedUnit
+                  ? matchedUnit.sellingPrice
+                  : Number(prod?.sellingPrice || 0) * factor;
+
               const isDiscountLast =
                 showPriceColumns && priceMode !== 'none' && showDiscountColumn && allowDiscountEdit;
-              const isPriceLast =
-                showPriceColumns && priceMode !== 'none' && allowPriceEdit && !isDiscountLast;
+              const isPriceEditableVisible =
+                allowPriceEdit &&
+                ((priceMode === 'purchase' && effectiveShowPurchasePrice) ||
+                  (priceMode === 'selling' && effectiveShowSellingPrice));
+              const isPriceLast = isPriceEditableVisible && !isDiscountLast;
               const isQtyLast = allowQtyEdit && !isPriceLast && !isDiscountLast;
               const isEditingThisRow = editingRowIndex === idx;
               const isFocusedThisRow = focusedRowIndex === idx;
@@ -623,41 +703,82 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                     {idx + 1}
                   </td>
 
+                  {effectiveShowDetails && (
+                    <td className={`${padCell} text-center whitespace-nowrap`}>
+                      <div className="w-8 h-8 mx-auto rounded-md border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] overflow-hidden flex items-center justify-center shrink-0">
+                        {hasRenderableImage ? (
+                          <img
+                            src={thumbUrl}
+                            alt={row.productName}
+                            className="w-full h-full object-cover"
+                            onError={() => {
+                              setBrokenImageKeys((prev) => (prev[imgKey] ? prev : { ...prev, [imgKey]: true }));
+                            }}
+                          />
+                        ) : (
+                          <Package className="w-4 h-4 text-slate-400 dark:text-[#849BBF]" />
+                        )}
+                      </div>
+                    </td>
+                  )}
+
+                  {effectiveShowDetails && (
+                    <td className={`${padCell} text-start whitespace-nowrap`}>
+                      <span className="text-[11px] font-bold text-slate-700 dark:text-[#DCE6F5] truncate block max-w-[110px]">
+                        {resolvedCategory || '—'}
+                      </span>
+                    </td>
+                  )}
+
+                  {effectiveShowDetails && (
+                    <td className={`${padCell} text-start whitespace-nowrap`}>
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] truncate block max-w-[110px]">
+                        {resolvedGroup || '—'}
+                      </span>
+                    </td>
+                  )}
+
                   <td className={`${padCell} text-start whitespace-nowrap`}>
-                    {(() => {
-                      const prod = row.productId ? productsMap.get(row.productId) : undefined;
-                      const thumbUrl = resolveProductMediaUrl(prod);
-                      return (
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          {thumbUrl ? (
-                            <div className="w-6 h-6 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] overflow-hidden shrink-0">
-                              <img
-                                src={thumbUrl}
-                                alt={row.productName}
-                                className="w-full h-full object-cover"
-                                onError={(e) => {
-                                  e.currentTarget.style.display = 'none';
-                                }}
-                              />
-                            </div>
-                          ) : null}
-                          <span className="font-bold text-slate-900 dark:text-[#F3F7FC] truncate max-w-[200px]">
-                            {row.productName}
-                          </span>
-                          {row.barcode && (
-                            <span className="text-[10px] font-mono text-slate-400 dark:text-[#849BBF] shrink-0">
-                              ({row.barcode})
-                            </span>
-                          )}
-                          {row.secondaryBadge && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-[10px] font-bold shrink-0">
-                              {row.secondaryBadge}
-                            </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {!effectiveShowDetails && (
+                        <div className="w-6 h-6 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] overflow-hidden flex items-center justify-center shrink-0">
+                          {hasRenderableImage ? (
+                            <img
+                              src={thumbUrl}
+                              alt={row.productName}
+                              className="w-full h-full object-cover"
+                              onError={() => {
+                                setBrokenImageKeys((prev) => (prev[imgKey] ? prev : { ...prev, [imgKey]: true }));
+                              }}
+                            />
+                          ) : (
+                            <Package className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF]" />
                           )}
                         </div>
-                      );
-                    })()}
+                      )}
+                      <span className="font-bold text-slate-900 dark:text-[#F3F7FC] truncate max-w-[180px]">
+                        {row.productName}
+                      </span>
+                      {row.barcode && (
+                        <span className="text-[10px] font-mono text-slate-400 dark:text-[#849BBF] shrink-0">
+                          ({row.barcode})
+                        </span>
+                      )}
+                      {row.secondaryBadge && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-[10px] font-bold shrink-0">
+                          {row.secondaryBadge}
+                        </span>
+                      )}
+                    </div>
                   </td>
+
+                  {effectiveShowDetails && (
+                    <td className={`${padCell} text-center whitespace-nowrap`}>
+                      <span className="inline-block px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#132544] font-mono text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9]">
+                        {resolvedCode || '—'}
+                      </span>
+                    </td>
+                  )}
 
                   <td className={`${padCell} text-center whitespace-nowrap`}>
                     {allowUnitEdit && unitOptions.length > 0 ? (
@@ -730,9 +851,9 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                     )}
                   </td>
 
-                  {showPriceColumns && priceMode !== 'none' && (
+                  {effectiveShowPurchasePrice && (
                     <td className={`${padCell} text-center whitespace-nowrap`}>
-                      {allowPriceEdit ? (
+                      {priceMode === 'purchase' && allowPriceEdit ? (
                         <input
                           type="number"
                           data-grid-col="price"
@@ -749,11 +870,43 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                           }}
                           onChange={(e) => handlePriceInputChange(idx, row, e.target.value)}
                           onKeyDown={(e) => handleCellKeyDown(idx, 'price', isPriceLast, e)}
-                          aria-label={t('السعر', 'Unit Price')}
+                          aria-label={t('سعر الشراء', 'Purchase Price')}
                           className={`w-20 ${inputH} rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] px-1.5 text-center font-mono font-bold text-slate-900 dark:text-[#F3F7FC] outline-hidden focus:border-[#003589]`}
                         />
                       ) : (
-                        <span className="font-mono font-bold">{fmtMoney(row.unitPrice)}</span>
+                        <span className="font-mono font-bold text-slate-700 dark:text-[#A9BCD9]">
+                          {fmtMoney(priceMode === 'purchase' ? row.unitPrice : referencePurchasePrice)}
+                        </span>
+                      )}
+                    </td>
+                  )}
+
+                  {effectiveShowSellingPrice && (
+                    <td className={`${padCell} text-center whitespace-nowrap`}>
+                      {priceMode === 'selling' && allowPriceEdit ? (
+                        <input
+                          type="number"
+                          data-grid-col="price"
+                          step="0.01"
+                          min="0"
+                          dir="ltr"
+                          value={row.unitPrice}
+                          onFocus={(e) => {
+                            if (editingRowIndex !== idx) {
+                              editSnapshotRef.current = { rowIndex: idx, row: { ...row } };
+                              setEditingRowIndex(idx);
+                            }
+                            e.currentTarget.select();
+                          }}
+                          onChange={(e) => handlePriceInputChange(idx, row, e.target.value)}
+                          onKeyDown={(e) => handleCellKeyDown(idx, 'price', isPriceLast, e)}
+                          aria-label={t('سعر البيع', 'Selling Price')}
+                          className={`w-20 ${inputH} rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] px-1.5 text-center font-mono font-bold text-slate-900 dark:text-[#F3F7FC] outline-hidden focus:border-[#003589]`}
+                        />
+                      ) : (
+                        <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                          {fmtMoney(priceMode === 'selling' ? row.unitPrice : referenceSellingPrice)}
+                        </span>
                       )}
                     </td>
                   )}
@@ -1007,17 +1160,36 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                   const totalStock = product
                     ? Object.values(product.stockPerWarehouse || {}).reduce((acc, q) => acc + Number(q || 0), 0)
                     : row.availableStock ?? 0;
+                  const modalThumb = resolveProductMediaUrl(product, cachedMediaMap);
+                  const modalImgKey = `detail::${row.rowKey}::${modalThumb}`;
+                  const showModalImg = Boolean(modalThumb) && !brokenImageKeys[modalImgKey];
                   return (
                     <>
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-[#1B2F52]">
-                        <div>
-                          <div className="font-black text-sm text-slate-900 dark:text-[#F3F7FC]">{row.productName}</div>
-                          <div className="text-[11px] font-mono text-slate-500 dark:text-[#97AECE]">
-                            {product?.code ? `${t('الكود:', 'Code:')} ${product.code}` : ''}{' '}
-                            {(product?.barcode || row.barcode) ? `· #${product?.barcode || row.barcode}` : ''}
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-11 h-11 rounded-md border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] overflow-hidden flex items-center justify-center shrink-0">
+                            {showModalImg ? (
+                              <img
+                                src={modalThumb}
+                                alt={row.productName}
+                                className="w-full h-full object-cover"
+                                onError={() => {
+                                  setBrokenImageKeys((prev) => (prev[modalImgKey] ? prev : { ...prev, [modalImgKey]: true }));
+                                }}
+                              />
+                            ) : (
+                              <Package className="w-5 h-5 text-slate-400 dark:text-[#849BBF]" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-black text-sm text-slate-900 dark:text-[#F3F7FC] truncate">{row.productName}</div>
+                            <div className="text-[11px] font-mono text-slate-500 dark:text-[#97AECE]">
+                              {(row.productCode || product?.code) ? `${t('الكود:', 'Code:')} ${row.productCode || product?.code}` : ''}{' '}
+                              {(product?.barcode || row.barcode) ? `· #${product?.barcode || row.barcode}` : ''}
+                            </div>
                           </div>
                         </div>
-                        <span className="px-2 py-0.5 rounded bg-[#EEF3FA] dark:bg-[#172E56] text-[#011E58] dark:text-[#85B8FF] font-bold">
+                        <span className="px-2 py-0.5 rounded bg-[#EEF3FA] dark:bg-[#172E56] text-[#011E58] dark:text-[#85B8FF] font-bold shrink-0">
                           {t(row.unit)}
                         </span>
                       </div>
@@ -1026,7 +1198,7 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                         <div className="p-2 rounded bg-slate-50 dark:bg-[#12223E] border border-slate-200 dark:border-[#21375C]">
                           <span className="text-slate-500 block">{t('المجموعة / التصنيف', 'Group / Category')}</span>
                           <span className="font-bold text-slate-800 dark:text-[#DCE6F5]">
-                            {[product?.groupName, product?.category].filter(Boolean).join(' · ') || '—'}
+                            {[row.groupName || product?.groupName, row.categoryName || product?.category].filter(Boolean).join(' · ') || '—'}
                           </span>
                         </div>
                         <div className="p-2 rounded bg-slate-50 dark:bg-[#12223E] border border-slate-200 dark:border-[#21375C]">
@@ -1043,7 +1215,7 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                             </span>
                           </div>
                         )}
-                        {!hideCostInfo && product && (
+                        {!hideCostInfo && resolvedCanViewPurchasePrice && product && (
                           <div className="p-2 rounded bg-slate-50 dark:bg-[#12223E] border border-slate-200 dark:border-[#21375C]">
                             <span className="text-slate-500 block">{t('سعر الشراء الأساسي', 'Base Purchase Price')}</span>
                             <span className="font-mono font-black text-slate-800 dark:text-[#DCE6F5]">

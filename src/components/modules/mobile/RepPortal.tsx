@@ -43,6 +43,7 @@ import { apiRequest, fetchRepSummaryReport } from '../../../services/api';
 import { exportHtmlToPdf } from '../../common/PdfExporter';
 import {
   getCurrentLocationSafe,
+  getOrCreatePersistentDeviceId,
   GpsCaptureResult,
   isNativeCapacitor,
   openAppLocationSettings,
@@ -53,6 +54,11 @@ import {
 import { QuantityInput } from '../../common/QuantityInput';
 import { computeLineTotal, roundCurrency } from '../../../utils/quantity';
 import { compressImageFileToDataUrl } from '../../../utils/image';
+import {
+  computeCanAddProductPermission,
+  computeProductPurchaseCostVisibility,
+  generateClientUniqueProductCode,
+} from '../../../utils/productCode';
 import { getCachedProductImageMap, resolveProductMediaUrl, warmProductMediaCache } from '../../../services/mediaCache';
 import { SendReceiveView } from '../sync/SendReceiveView';
 import { EditableItemGrid } from '../../common/EditableItemGrid';
@@ -60,6 +66,8 @@ import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { FontSizeControls } from '../../common/FontSizeControls';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
+import { ProductImagePicker } from '../../common/ProductImagePicker';
+import { QuickAddProductModal } from '../../common/QuickAddProductModal';
 import {
   LinkedGroupCategoryFilter,
   filterProductsByGroupCategory,
@@ -367,6 +375,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     !isRepRoleAccount && (isAdmin || hasPermission('canManageAccounts') || hasPermission('canViewReports'));
   const canSync = canUserAccessSync(currentUser);
   const canPrintDoc = isAdmin || hasPermission('canPrint');
+  const canAddProduct = computeCanAddProductPermission(currentUser, hasPermission);
+  const canViewPurchaseCost = computeProductPurchaseCostVisibility(currentUser, hasPermission);
 
   const rep =
     representativeProfile ||
@@ -422,6 +432,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [invNotes, setInvNotes] = useState<string>('');
   const [invItems, setInvItems] = useState<Array<{
     productId: string;
+    productCode?: string;
     productName: string;
     barcode: string;
     unit: string;
@@ -520,8 +531,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [newPurProdSellPrice, setNewPurProdSellPrice] = useState<number | ''>('');
   const [newPurProdImage, setNewPurProdImage] = useState('');
   const [cachedProductMedia, setCachedProductMedia] = useState<Record<string, string>>({});
-  const repPurImageGalleryRef = useRef<HTMLInputElement | null>(null);
-  const repPurImageCameraRef = useRef<HTMLInputElement | null>(null);
+  const [invQuickAddOpen, setInvQuickAddOpen] = useState(false);
+  const [invQuickAddInit, setInvQuickAddInit] = useState('');
+  const [purQuickAddOpen, setPurQuickAddOpen] = useState(false);
+  const [purQuickAddInit, setPurQuickAddInit] = useState('');
   const [supplierPriceHistoryMap, setSupplierPriceHistoryMap] = useState<Record<string, SupplierPriceHistoryEntry[]>>({});
   const [purDuplicateCheckState, setPurDuplicateCheckState] = useState<{
     checking: boolean;
@@ -1545,9 +1558,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     [productCategories, newPurProdGroupId]
   );
 
-  const handleSelectProduct = (prodId: string) => {
+  const handleSelectProduct = (prodId: string, productOverride?: Product) => {
     setInvProductId(prodId);
-    const prod = activeProducts.find((p) => p.id === prodId);
+    const prod = productOverride || activeProducts.find((p) => p.id === prodId);
     if (!prod) return;
     setInvUnitName(prod.baseUnit);
     setInvQty('');
@@ -2066,9 +2079,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     data.products,
   ]);
 
-  const handleSelectPurProduct = (prodId: string) => {
+  const handleSelectPurProduct = (prodId: string, productOverride?: Product) => {
     setPurProductId(prodId);
-    const prod = activeProducts.find((p) => p.id === prodId);
+    const prod = productOverride || activeProducts.find((p) => p.id === prodId);
     if (!prod) return;
     setPurUnitName(prod.baseUnit);
     setPurQty('');
@@ -6775,20 +6788,40 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 }}
               />
               <div>
-                <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                  {t('اختيار الصنف:', 'Select Item:')}
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-0.5">
+                  <label className="block text-[10px] font-bold text-slate-700">
+                    {t('اختيار الصنف:', 'Select Item:')}
+                  </label>
+                  {canAddProduct && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInvQuickAddInit('');
+                        setInvQuickAddOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 text-[10px] font-bold text-[#003589] hover:text-[#011E58] cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{t('إضافة صنف جديد', 'Add New Product')}</span>
+                    </button>
+                  )}
+                </div>
                 <ProductSearchSelect
                   inputRef={invProductSearchRef}
                   products={scopedInvoicePickerProducts}
                   selectedProductId={invProductId}
-                  onSelect={(prod) => handleSelectProduct(prod.id)}
+                  onSelect={(prod) => handleSelectProduct(prod.id, prod)}
                   onAfterSelect={() => window.setTimeout(() => invQtyRef.current?.focus(), 20)}
                   warehouseId={effectiveVanId}
                   warehouses={data.warehouses}
                   priceMode="selling"
                   currency={data.settings.currency}
                   minSearchChars={1}
+                  canQuickAddProduct={canAddProduct}
+                  onQuickAddProduct={(q) => {
+                    setInvQuickAddInit(q || '');
+                    setInvQuickAddOpen(true);
+                  }}
                   placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
                 />
               </div>
@@ -6919,10 +6952,17 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
           <EditableItemGrid
             compact
-            rows={invItems.map((it, idx) => ({
-              ...it,
-              rowKey: `${it.productId}-${it.unit}-${idx}`,
-            }))}
+            rows={invItems.map((it, idx) => {
+              const prod = data.products.find((p) => p.id === it.productId);
+              return {
+                ...it,
+                productCode: it.productCode || prod?.code,
+                groupName: it.groupName || prod?.groupName,
+                categoryName: it.categoryName || prod?.category,
+                sellingPrice: it.unitPrice,
+                rowKey: `${it.productId}-${it.unit}-${idx}`,
+              };
+            })}
             products={data.products}
             warehouses={data.warehouses}
             currency={data.settings.currency}
@@ -6936,7 +6976,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             canDelete
             canDuplicate
             canAddNew
-            hideCostInfo={isRepRoleAccount}
+            hideCostInfo={!canViewPurchaseCost}
+            canViewPurchasePrice={canViewPurchaseCost}
             recalcPriceOnUnitChange
             onFocusedRowChange={(_row, idx) => {
               setInvFocusedRowIndex(typeof idx === 'number' && idx >= 0 ? idx : null);
@@ -7329,7 +7370,21 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setShowPurInlineNewProduct((prev) => !prev);
+                  setShowPurInlineNewProduct((prev) => {
+                    const next = !prev;
+                    if (next && !newPurProdCode.trim()) {
+                      const existingCodes = [
+                        ...data.products.map((p) => p.code),
+                        ...purItems.map((it) => it.newProduct?.code || '').filter(Boolean),
+                      ];
+                      setNewPurProdCode(
+                        generateClientUniqueProductCode(existingCodes, {
+                          offlineDeviceId: !data.isServerReachable ? getOrCreatePersistentDeviceId() : undefined,
+                        })
+                      );
+                    }
+                    return next;
+                  });
                   setFeedback(null);
                 }}
                 className={`h-8 inline-flex items-center gap-1 px-2.5 rounded-md text-[11px] font-bold border transition-colors cursor-pointer shrink-0 ${
@@ -7371,12 +7426,33 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-700 mb-0.5">{t('الكود:', 'Code:')}</label>
+                    <div className="flex items-center justify-between gap-1 mb-0.5">
+                      <label className="block text-[10px] font-bold text-slate-700">{t('الكود (تلقائي):', 'Auto Code:')}</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const existingCodes = [
+                            ...data.products.map((p) => p.code),
+                            ...purItems.map((it) => it.newProduct?.code || '').filter(Boolean),
+                          ];
+                          setNewPurProdCode(
+                            generateClientUniqueProductCode(existingCodes, {
+                              offlineDeviceId: !data.isServerReachable ? getOrCreatePersistentDeviceId() : undefined,
+                            })
+                          );
+                        }}
+                        title={t('توليد كود جديد تلقائياً', 'Regenerate auto code')}
+                        className="text-[10px] font-bold text-[#003589] hover:text-[#011E58] inline-flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                      </button>
+                    </div>
                     <input
                       type="text"
                       dir="ltr"
                       value={newPurProdCode}
                       onChange={(e) => setNewPurProdCode(e.target.value)}
+                      placeholder={t('تلقائي (PRD-...)', 'Auto (PRD-...)')}
                       className="w-full h-7 border border-slate-300 rounded-md px-2 font-mono bg-white text-start text-[11px]"
                     />
                   </div>
@@ -7566,72 +7642,14 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 </div>
 
                 {/* Inline New Product Photo Upload / Camera */}
-                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
-                  <span className="text-[10px] font-bold text-slate-600">{t('صورة الصنف (اختياري):', 'Item Photo (Optional):')}</span>
-                  {newPurProdImage ? (
-                    <div className="relative w-10 h-10 rounded border border-slate-300 overflow-hidden bg-white shrink-0">
-                      <img src={newPurProdImage} alt={newPurProdName || t('معاينة الصنف', 'Preview')} className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => setNewPurProdImage('')}
-                        className="absolute top-0 end-0 w-4 h-4 bg-red-600 text-white flex items-center justify-center cursor-pointer"
-                        aria-label={t('إزالة الصورة', 'Remove Photo')}
-                      >
-                        <X className="w-2.5 h-2.5" />
-                      </button>
-                    </div>
-                  ) : null}
-                  <input
-                    ref={repPurImageGalleryRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/*"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      if (!file) return;
-                      try {
-                        const dataUrl = await compressImageFileToDataUrl(file, 720, 0.78);
-                        setNewPurProdImage(dataUrl);
-                      } catch (err: any) {
-                        setFeedback({ type: 'error', text: err?.message ? t(err.message) : t('تعذر معالجة الصورة', 'Image error') });
-                      }
-                    }}
+                <div className="pt-1 border-t border-slate-100">
+                  <ProductImagePicker
+                    compact
+                    value={newPurProdImage}
+                    productName={newPurProdName}
+                    onChange={setNewPurProdImage}
+                    onError={(msg) => setFeedback(msg ? { type: 'error', text: msg } : null)}
                   />
-                  <input
-                    ref={repPurImageCameraRef}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      if (!file) return;
-                      try {
-                        const dataUrl = await compressImageFileToDataUrl(file, 720, 0.78);
-                        setNewPurProdImage(dataUrl);
-                      } catch (err: any) {
-                        setFeedback({ type: 'error', text: err?.message ? t(err.message) : t('تعذر معالجة الصورة', 'Image error') });
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => repPurImageGalleryRef.current?.click()}
-                    className="h-7 px-2 rounded border border-slate-300 bg-white text-[#011E58] font-bold flex items-center gap-1 cursor-pointer text-[10px]"
-                  >
-                    <Upload className="w-3 h-3" />
-                    <span>{t('رفع صورة', 'Upload')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => repPurImageCameraRef.current?.click()}
-                    className="h-7 px-2 rounded border border-slate-300 bg-white text-[#003589] font-bold flex items-center gap-1 cursor-pointer text-[10px]"
-                  >
-                    <Camera className="w-3 h-3" />
-                    <span>{t('الكاميرا', 'Camera')}</span>
-                  </button>
                 </div>
 
                 {purDuplicateCheckState.exactMatch && (
@@ -7729,13 +7747,19 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       inputRef={purProductSearchRef}
                       products={scopedPurchasePickerProducts}
                       selectedProductId={purProductId}
-                      onSelect={(prod) => handleSelectPurProduct(prod.id)}
+                      onSelect={(prod) => handleSelectPurProduct(prod.id, prod)}
                       onAfterSelect={() => window.setTimeout(() => purQtyRef.current?.focus(), 20)}
                       warehouseId={purWarehouseId || mainWarehouse?.id || ''}
                       warehouses={data.warehouses}
                       priceMode="purchase"
+                      hidePrice={!canViewPurchaseCost}
                       currency={data.settings.currency}
                       minSearchChars={1}
+                      canQuickAddProduct={canAddProduct}
+                      onQuickAddProduct={(q) => {
+                        setPurQuickAddInit(q || '');
+                        setPurQuickAddOpen(true);
+                      }}
                       placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
                     />
                   </div>
@@ -7870,11 +7894,22 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
           <EditableItemGrid
             compact
-            rows={purItems.map((it, idx) => ({
-              ...it,
-              rowKey: `${it.productId || it.productName}-${it.unit}-${idx}`,
-              secondaryBadge: it.newProduct ? t('جديد', 'New') : undefined,
-            }))}
+            rows={purItems.map((it, idx) => {
+              const prod = data.products.find((p) => p.id === it.productId);
+              const factor = Number(it.unitFactor || 1) || 1;
+              return {
+                ...it,
+                productCode: it.newProduct?.code || prod?.code || it.barcode,
+                groupName: it.groupName || prod?.groupName || it.newProduct?.groupName,
+                categoryName: it.categoryName || prod?.category || it.newProduct?.category,
+                sellingPrice:
+                  it.newProduct?.sellingPrice !== undefined
+                    ? Number(it.newProduct.sellingPrice)
+                    : Number(prod?.sellingPrice || 0) * factor,
+                rowKey: `${it.productId || it.productName}-${it.unit}-${idx}`,
+                secondaryBadge: it.newProduct ? t('جديد', 'New') : undefined,
+              };
+            })}
             products={data.products}
             warehouses={data.warehouses}
             currency={data.settings.currency}
@@ -7888,7 +7923,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             canDelete
             canDuplicate
             canAddNew
-            hideCostInfo={isRepRoleAccount}
+            hideCostInfo={!(canViewPurchaseCost || canCreatePurchase)}
+            canViewPurchasePrice={canViewPurchaseCost || canCreatePurchase}
             recalcPriceOnUnitChange
             onUpdateRow={(idx, patch) => {
               setPurItems((prev) =>
@@ -8638,6 +8674,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   warehouseId={pRetWarehouseId || mainWarehouse?.id || ''}
                   warehouses={data.warehouses}
                   priceMode="purchase"
+                  hidePrice={!canViewPurchaseCost}
                   currency={data.settings.currency}
                   minSearchChars={1}
                   placeholder={t('-- ابحث واختر الصنف المرتجع للمورد (اكتب حرفاً) --', '-- Search & select supplier return item (1+ char) --')}
@@ -8750,10 +8787,18 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           {pRetItems.length > 0 && (
             <EditableItemGrid
               compact
-              rows={pRetItems.map((it, idx) => ({
-                ...it,
-                rowKey: `${it.productId}-${it.unit}-${idx}`,
-              }))}
+              rows={pRetItems.map((it, idx) => {
+                const prod = data.products.find((p) => p.id === it.productId);
+                const factor = Number(it.unitFactor || 1) || 1;
+                return {
+                  ...it,
+                  productCode: prod?.code,
+                  groupName: it.groupName || prod?.groupName,
+                  categoryName: it.categoryName || prod?.category,
+                  sellingPrice: Number(prod?.sellingPrice || 0) * factor,
+                  rowKey: `${it.productId}-${it.unit}-${idx}`,
+                };
+              })}
               products={data.products}
               warehouses={data.warehouses}
               currency={data.settings.currency}
@@ -8765,7 +8810,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               canDelete
               canDuplicate={false}
               canAddNew={false}
-              hideCostInfo={isRepRoleAccount}
+              hideCostInfo={!(canViewPurchaseCost || canCreatePurchase)}
+              canViewPurchasePrice={canViewPurchaseCost || canCreatePurchase}
               onUpdateRow={(idx, patch) => {
                 setPRetItems((prev) =>
                   prev.map((row, i) => {
@@ -10069,10 +10115,17 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             {quoteItems.length > 0 && (
               <EditableItemGrid
                 compact
-                rows={quoteItems.map((it, idx) => ({
-                  ...it,
-                  rowKey: `${it.productId}-${it.unit}-${idx}`,
-                }))}
+                rows={quoteItems.map((it, idx) => {
+                  const prod = data.products.find((p) => p.id === it.productId);
+                  return {
+                    ...it,
+                    productCode: prod?.code,
+                    groupName: it.groupName || prod?.groupName,
+                    categoryName: it.categoryName || prod?.category,
+                    sellingPrice: it.unitPrice,
+                    rowKey: `${it.productId}-${it.unit}-${idx}`,
+                  };
+                })}
                 products={data.products}
                 warehouses={data.warehouses}
                 currency={data.settings.currency}
@@ -10084,7 +10137,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 canDelete
                 canDuplicate
                 canAddNew
-                hideCostInfo={isRepRoleAccount}
+                hideCostInfo={!canViewPurchaseCost}
+                canViewPurchasePrice={canViewPurchaseCost}
                 recalcPriceOnUnitChange
                 onUpdateRow={(idx, patch) => {
                   setQuoteItems((prev) =>
@@ -11448,7 +11502,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         onAfterSelect={() => window.setTimeout(() => reqQtyRef.current?.focus(), 20)}
                         warehouseId={mainWarehouse?.id || ''}
                         warehouses={data.warehouses}
-                        priceMode="purchase"
+                        priceMode={canViewPurchaseCost ? 'purchase' : 'selling'}
+                        hidePrice={!canViewPurchaseCost}
                         currency={data.settings.currency}
                         minSearchChars={1}
                         placeholder={t('اكتب حرفاً واحداً على الأقل للبحث...', 'Type at least 1 char to search...')}
@@ -11547,7 +11602,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   canDelete
                   canDuplicate
                   canAddNew
-                  hideCostInfo={isRepRoleAccount}
+                  hideCostInfo={!canViewPurchaseCost}
+                  canViewPurchasePrice={canViewPurchaseCost}
                   recalcPriceOnUnitChange={false}
                   onUpdateRow={(idx, patch) => {
                     setReqItems((prev) =>
@@ -12106,16 +12162,23 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             {ordItems.length > 0 && (
               <EditableItemGrid
                 compact
-                rows={ordItems.map((it, idx) => ({
-                  rowKey: `${it.productId}-${it.unit}-${idx}`,
-                  productId: it.productId,
-                  productName: it.productName,
-                  unit: it.unit,
-                  unitFactor: it.unitFactor,
-                  quantity: it.quantity,
-                  unitPrice: it.unitPrice,
-                  total: computeLineTotal(it.quantity, it.unitPrice),
-                }))}
+                rows={ordItems.map((it, idx) => {
+                  const prod = data.products.find((p) => p.id === it.productId);
+                  return {
+                    rowKey: `${it.productId}-${it.unit}-${idx}`,
+                    productId: it.productId,
+                    productName: it.productName,
+                    productCode: prod?.code,
+                    groupName: prod?.groupName,
+                    categoryName: prod?.category,
+                    unit: it.unit,
+                    unitFactor: it.unitFactor,
+                    quantity: it.quantity,
+                    unitPrice: it.unitPrice,
+                    sellingPrice: it.unitPrice,
+                    total: computeLineTotal(it.quantity, it.unitPrice),
+                  };
+                })}
                 products={data.products}
                 warehouses={data.warehouses}
                 currency={data.settings.currency}
@@ -12127,7 +12190,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 canDelete
                 canDuplicate
                 canAddNew
-                hideCostInfo={isRepRoleAccount}
+                hideCostInfo={!canViewPurchaseCost}
+                canViewPurchasePrice={canViewPurchaseCost}
                 recalcPriceOnUnitChange
                 onUpdateRow={(idx, patch) => {
                   setOrdItems((prev) =>
@@ -15683,6 +15747,49 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         }
         confirmLabel={t('نعم، حذف العميل', 'Yes, Delete Customer')}
       />
+
+      {canAddProduct && (
+        <>
+          <QuickAddProductModal
+            isOpen={invQuickAddOpen}
+            onClose={() => setInvQuickAddOpen(false)}
+            initialName={invQuickAddInit}
+            defaultWarehouseId={effectiveVanId}
+            allowOpeningStock
+            onProductCreated={(createdProd) => {
+              setInvGroupFilter('');
+              setInvCatFilter('');
+              handleSelectProduct(createdProd.id, createdProd);
+              window.setTimeout(() => invQtyRef.current?.focus(), 30);
+            }}
+            onSelectExistingProduct={(existingProd) => {
+              setInvGroupFilter('');
+              setInvCatFilter('');
+              handleSelectProduct(existingProd.id, existingProd);
+              window.setTimeout(() => invQtyRef.current?.focus(), 30);
+            }}
+          />
+          <QuickAddProductModal
+            isOpen={purQuickAddOpen}
+            onClose={() => setPurQuickAddOpen(false)}
+            initialName={purQuickAddInit}
+            defaultWarehouseId={purWarehouseId || mainWarehouse?.id || ''}
+            allowOpeningStock={false}
+            onProductCreated={(createdProd) => {
+              setPurGroupFilter('');
+              setPurCatFilter('');
+              handleSelectPurProduct(createdProd.id, createdProd);
+              window.setTimeout(() => purQtyRef.current?.focus(), 30);
+            }}
+            onSelectExistingProduct={(existingProd) => {
+              setPurGroupFilter('');
+              setPurCatFilter('');
+              handleSelectPurProduct(existingProd.id, existingProd);
+              window.setTimeout(() => purQtyRef.current?.focus(), 30);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 };

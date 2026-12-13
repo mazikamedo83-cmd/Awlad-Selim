@@ -22,6 +22,7 @@ import {
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber, translateSystemEntityName } from '../../../i18n/translator';
 import { handleDocumentKeyDown, handleFormEnterAdvance } from '../../../utils/keyboardForm';
+import { computeProductPurchaseCostVisibility } from '../../../utils/productCode';
 
 export interface ReturnsViewProps {
   initialTypeFilter?: 'all' | 'sales_return' | 'purchase_return';
@@ -78,6 +79,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
     currentUser?.role !== 'customer' &&
     (currentUser?.role === 'admin' || hasPermission('canManagePurchases'));
   const canCreateAnyReturn = canCreateSalesReturn || canCreatePurchaseReturn;
+  const canViewPurchaseCost = computeProductPurchaseCostVisibility(currentUser, hasPermission);
 
   const [returnTypeFilter, setReturnTypeFilter] = useState<'all' | 'sales_return' | 'purchase_return'>(initialTypeFilter);
   const [searchTerm, setSearchTerm] = useState('');
@@ -1409,16 +1411,28 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                     const maxAllowed = Math.max(0, it.quantity - alreadyRet);
                     const currentQty = Number(returnQuantities[it.productId] || 0);
                     const currentPrice = returnUnitPrices[it.productId] ?? it.unitPrice;
+                    const prod = products.find((p) => p.id === it.productId);
                     return {
                       rowKey: it.productId,
                       productId: it.productId,
                       productName: it.productName,
+                      productCode: it.productCode || prod?.code,
+                      groupName: it.groupName || prod?.groupName,
+                      categoryName: it.categoryName || prod?.category,
                       barcode: it.barcode,
                       unit: it.unit,
                       unitFactor: it.unitFactor || 1,
                       quantity: currentQty,
                       maxQuantity: maxAllowed,
                       unitPrice: currentPrice,
+                      sellingPrice:
+                        returnType === 'sales_return'
+                          ? currentPrice
+                          : Number(prod?.sellingPrice || 0) * (it.unitFactor || 1),
+                      purchasePriceAtTime:
+                        returnType === 'purchase_return'
+                          ? currentPrice
+                          : Number(it.purchasePriceAtTime ?? ((prod?.purchasePrice || 0) * (it.unitFactor || 1))),
                       total: currentQty * currentPrice,
                       availableStock: maxAllowed,
                       secondaryBadge:
@@ -1442,7 +1456,8 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                   canDelete={false}
                   canDuplicate={false}
                   canAddNew={false}
-                  hideCostInfo={isRepRole}
+                  hideCostInfo={!canViewPurchaseCost && !(returnType === 'purchase_return' && canCreatePurchaseReturn)}
+                  canViewPurchasePrice={canViewPurchaseCost || (returnType === 'purchase_return' && canCreatePurchaseReturn)}
                   onUpdateRow={(idx, patch) => {
                     if (savedReturnSnap) return;
                     const targetItem = filteredReturnInvoiceItems[idx];
