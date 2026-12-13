@@ -271,6 +271,7 @@ export interface Product {
   version?: number;
   updatedAt?: string;
   createdAt: string;
+  syncStatus?: SyncQueueStatus | 'synced';
 }
 
 export interface Warehouse {
@@ -279,8 +280,10 @@ export interface Warehouse {
   code: string;
   location: string;
   managerName?: string;
+  manager?: string;
   phone?: string;
   isDefault: boolean;
+  isRepWarehouse?: boolean;
   status?: 'active' | 'suspended'; // إيقاف المستودع وفق الصلاحيات
 }
 
@@ -351,6 +354,8 @@ export interface Supplier {
   currentBalance: number;
   status?: 'active' | 'suspended'; // حالة المورد: نشط / موقوف
   syncStatus?: SyncQueueStatus | 'synced';
+  version?: number;
+  updatedAt?: string;
   createdAt: string;
 }
 
@@ -454,6 +459,7 @@ export interface Invoice {
   date: string;
   customerId?: string;
   customerName?: string;
+  customerPhone?: string;
   supplierId?: string;
   supplierName?: string;
   representativeId?: string;
@@ -500,6 +506,7 @@ export interface Invoice {
   cancelReason?: string;
   convertedFromQuoteId?: string;
   convertedFromQuoteNumber?: string;
+  convertedInvoiceId?: string;
   notes?: string;
   payments?: InvoicePayment[]; // دفعات متعددة مسجلة على نفس الفاتورة
   linkedRepTransferId?: string; // معرف طلب تحويل عهدة المندوب المرتبط
@@ -2219,16 +2226,23 @@ export type SyncOperationType =
   | 'send_purchase_invoice'
   | 'edit_purchase_invoice'
   | 'delete_purchase_draft'
+  | 'confirm_draft_invoice'
+  | 'convert_quote_to_invoice'
+  | 'cancel_invoice'
   | 'create_invoice_return'
   | 'create_purchase_return'
   | 'create_purchase_return_request'
   | 'create_sales_return_request'
   | 'add_invoice_payment'
   | 'record_customer_payment'
+  | 'record_supplier_payment'
+  | 'settle_supplier_advance'
   | 'record_order_advance'
   | 'update_order_delivery'
   | 'advance_order_stage'
   | 'execute_cash_operation'
+  | 'create_cashbox'
+  | 'update_cashbox'
   | 'create_customer'
   | 'update_customer'
   | 'update_own_profile'
@@ -2236,10 +2250,17 @@ export type SyncOperationType =
   | 'create_supplier'
   | 'update_supplier'
   | 'create_product_group'
+  | 'update_product_group'
   | 'create_category'
+  | 'update_category'
   | 'create_product_unit'
+  | 'update_product_unit'
+  | 'create_warehouse'
+  | 'update_warehouse'
   | 'create_product'
   | 'update_product'
+  | 'delete_product'
+  | 'adjust_stock'
   | 'record_damaged_stock'
   | 'transfer_stock'
   | 'stock_transfer_create'

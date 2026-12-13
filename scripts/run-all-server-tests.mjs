@@ -45,7 +45,7 @@ if (testFiles.length === 0) {
 }
 
 console.log(
-  `\n=== AWLAD SELIM Complete Server/Client Test Runner (${testFiles.length} suites | target=${targetPlatform}) ===\n`
+  `\n=== TEJARTY STORE Complete Server/Client Test Runner (${testFiles.length} suites | target=${targetPlatform}) ===\n`
 );
 
 const results = [];

@@ -247,8 +247,8 @@ export async function getSystemSettingsSafe() {
     const extra = s?.extra_settings || {};
     const mobileConfig = { ...DEFAULT_MOBILE_CONFIG, ...(extra.mobileConfig || {}) };
     return {
-      companyName: s?.company_name || 'شركة المستقبل لتجارة الجملة',
-      companySubtitle: s?.company_subtitle || '',
+      companyName: s?.company_name || 'تجارتي ستور',
+      companySubtitle: s?.company_subtitle || 'شركة تجارتي ستور لتجارة الجملة والتوزيع',
       phone1: s?.phone1 || '',
       phone2: s?.phone2 || '',
       address: s?.address || '',

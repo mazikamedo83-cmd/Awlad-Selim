@@ -2,7 +2,7 @@
   "name": "awlad-selim",
   "private": true,
   "version": "3.0.0",
-  "description": "شركة المستقبل لتجارة الجملة - AL MOSTAKBAL WHOLESALE TRADING Accounting & ERP",
+  "description": "شركة تجارتي ستور لتجارة الجملة والتوزيع - TEJARTY STORE Accounting & Wholesale Distribution ERP",
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
@@ -87,11 +87,11 @@
     "electron",
     "esbuild"
   ],
-  "author": "شركة المستقبل لتجارة الجملة - AL MOSTAKBAL WHOLESALE TRADING",
+  "author": "شركة تجارتي ستور لتجارة الجملة والتوزيع - TEJARTY STORE",
   "build": {
     "appId": "com.awladselim.erp",
-    "productName": "AWLAD SELIM",
-    "copyright": "Copyright © 2026 AL MOSTAKBAL WHOLESALE TRADING",
+    "productName": "TEJARTY STORE",
+    "copyright": "Copyright © 2026 TEJARTY STORE",
     "npmRebuild": false,
     "directories": {
       "output": "dist-electron",
@@ -140,11 +140,11 @@
       ],
       "icon": "build/icon.ico",
       "requestedExecutionLevel": "asInvoker",
-      "legalTrademarks": "AL MOSTAKBAL WHOLESALE TRADING",
-      "artifactName": "AWLAD-SELIM-Setup-${version}.exe"
+      "legalTrademarks": "TEJARTY STORE - Wholesale & Distribution",
+      "artifactName": "TEJARTY-STORE-Setup-${version}.exe"
     },
     "portable": {
-      "artifactName": "AWLAD-SELIM-Portable-${version}.exe"
+      "artifactName": "TEJARTY-STORE-Portable-${version}.exe"
     },
     "nsis": {
       "oneClick": false,
@@ -153,7 +153,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "شركة المستقبل لتجارة الجملة",
+      "shortcutName": "تجارتي ستور",
       "deleteAppDataOnUninstall": false,
       "runAfterFinish": false,
       "include": "build/installer.nsh",

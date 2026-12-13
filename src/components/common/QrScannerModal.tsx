@@ -114,7 +114,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           outcome.reason ||
             (mode === 'barcode'
               ? t('الرمز المقروء قصير جداً أو غير صالح كباركود صنف — قرّب الكاميرا قليلاً.', 'Scanned code is too short or invalid as an item barcode — move closer.')
-              : t('تم التقاط رمز QR لا يخص رابط ربط شركة المستقبل لتجارة الجملة — وجّه الكاميرا نحو QR الدعوة.', 'Scanned QR is not an AL MOSTAKBAL WHOLESALE TRADING pairing link — aim at the invitation QR.'))
+              : t('تم التقاط رمز QR لا يخص رابط ربط تجارتي ستور — وجّه الكاميرا نحو QR الدعوة.', 'Scanned QR is not a TEJARTY STORE pairing link — aim at the invitation QR.'))
         );
         return false;
       }
@@ -301,7 +301,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         setScanHint(
           mode === 'barcode'
             ? t('الباركود المقروء غير صالح.', 'Scanned barcode is invalid.')
-            : t('رمز QR المقروء تالف أو لا يخص سيرفر شركة المستقبل لتجارة الجملة.', 'Scanned QR is invalid or not an AL MOSTAKBAL WHOLESALE TRADING pairing QR.')
+            : t('رمز QR المقروء تالف أو لا يخص سيرفر تجارتي ستور.', 'Scanned QR is invalid or not a TEJARTY STORE pairing QR.')
         );
         return;
       }
@@ -345,7 +345,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             setFileError(
               mode === 'barcode'
                 ? t('الرمز داخل الصورة غير صالح كباركود صنف.', 'Code inside image is not a valid barcode.')
-                : t('رمز QR داخل الصورة لا يطابق رابط ربط شركة المستقبل لتجارة الجملة.', 'QR code inside image is not a valid pairing link for AL MOSTAKBAL WHOLESALE TRADING.')
+                : t('رمز QR داخل الصورة لا يطابق رابط ربط تجارتي ستور.', 'QR code inside image is not a valid pairing link for TEJARTY STORE.')
             );
             return;
           }
@@ -372,7 +372,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       setFileError(
         mode === 'barcode'
           ? t('أدخل كود باركود صالحاً (حرفين أو رقمين على الأقل).', 'Enter a valid barcode (at least 2 characters).')
-          : t('الرابط أو الرمز المدخل غير صالح لربط شركة المستقبل لتجارة الجملة.', 'Entered link or token is not a valid AL MOSTAKBAL WHOLESALE TRADING pairing invitation.')
+          : t('الرابط أو الرمز المدخل غير صالح لربط تجارتي ستور.', 'Entered link or token is not a valid TEJARTY STORE pairing invitation.')
       );
       return;
     }

@@ -422,13 +422,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="h-11 flex items-center justify-between px-2.5 bg-[#001050] dark:bg-[#040A20] border-b border-[#FFB800]/45 shrink-0">
           <div className={`flex items-center gap-2 min-w-0 ${isCollapsed ? 'lg:hidden' : ''}`}>
             <img
-              src="/mostakbal-logo.png"
-              alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+              src="/tejarty-store-logo.png"
+              alt={t('تجارتي ستور', 'TEJARTY STORE')}
               className="h-7 w-9 object-contain bg-white no-dark-surface rounded-md p-0.5 shrink-0"
             />
             <div className="text-start min-w-0 leading-tight">
               <span className="block font-black text-[11px] text-white leading-snug line-clamp-2">
-                {t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+                {t('تجارتي ستور', 'TEJARTY STORE')}
               </span>
             </div>
           </div>
@@ -659,7 +659,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }`}
         >
           <div className="text-[10px] text-blue-100/85 font-semibold">
-            <span>{t('شركة المستقبل لتجارة الجملة • v3.0.0', 'AL MOSTAKBAL WHOLESALE TRADING • v3.0.0')}</span>
+            <span>{t('تجارتي ستور • v3.0.0', 'TEJARTY STORE • v3.0.0')}</span>
           </div>
         </div>
       </aside>

@@ -1,4 +1,4 @@
-name: Build AWLAD SELIM Windows Desktop (Manual)
+name: Build TEJARTY STORE Windows Desktop (Manual)
 
 on:
   workflow_dispatch:
@@ -86,8 +86,8 @@ jobs:
           node server/tests/windowsSmartSetupTests.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $unpackedApp = "dist-electron/win-unpacked/resources/app"
-          if (-not (Test-Path "$unpackedApp/dist/awlad-selim-logo.png")) {
-            Write-Error "Missing official logo in $unpackedApp/dist/awlad-selim-logo.png"
+          if (-not (Test-Path "$unpackedApp/dist/tejarty-store-logo.png")) {
+            Write-Error "Missing official logo in $unpackedApp/dist/tejarty-store-logo.png"
             exit 1
           }
           foreach ($forbidden in @("$unpackedApp/dist/product-images", "$unpackedApp/dist/assets/aistudio", "$unpackedApp/server/data", "$unpackedApp/server/tests", "$unpackedApp/.env")) {
@@ -101,9 +101,9 @@ jobs:
           node scripts/package-windows-customer-zip.mjs --verify-only --dist-dir=dist-electron
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $customerZip = Get-ChildItem -Path "dist-electron" -Filter "AWLAD-SELIM-Windows-Customer-*.zip" -File | Select-Object -First 1
+          $customerZip = Get-ChildItem -Path "dist-electron" -Filter "TEJARTY-STORE-Windows-Customer-*.zip" -File | Select-Object -First 1
           if (-not $customerZip -or $customerZip.Length -le 0) {
-            Write-Error "Missing or empty AWLAD-SELIM-Windows-Customer-*.zip inside dist-electron"
+            Write-Error "Missing or empty TEJARTY-STORE-Windows-Customer-*.zip inside dist-electron"
             exit 1
           }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -121,7 +121,7 @@ jobs:
       - name: Upload Windows Installer Artifact
         uses: actions/upload-artifact@v6
         with:
-          name: AWLAD-SELIM-Windows-Installer
+          name: TEJARTY-STORE-Windows-Installer
           path: |
             dist-electron/*.exe
             dist-electron/*.zip

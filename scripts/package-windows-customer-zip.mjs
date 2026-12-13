@@ -185,8 +185,8 @@ export function verifyCustomerZipArchive({
   }
   const entries = readZipCentralDirectory(zipPath);
   const names = entries.map((e) => e.name);
-  const rootPrefix = `AWLAD-SELIM-Windows-Customer-${version}`;
-  const expectedSetupEntry = `${rootPrefix}/01-Installer/AWLAD-SELIM-Setup-${version}.exe`;
+  const rootPrefix = `TEJARTY-STORE-Windows-Customer-${version}`;
+  const expectedSetupEntry = `${rootPrefix}/01-Installer/TEJARTY-STORE-Setup-${version}.exe`;
   const expectedWinGuide = `${rootPrefix}/02-Instructions/WINDOWS_SETUP_GUIDE.md`;
   const expectedMobGuide = `${rootPrefix}/02-Instructions/MOBILE_CENTRAL_SERVER_GUIDE.md`;
   const expectedSums = `${rootPrefix}/SHA256SUMS.txt`;
@@ -238,7 +238,7 @@ export function buildCustomerZipArchive({
   const pkgVersion = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || '3.0.0';
   const ver = version || pkgVersion;
   const resolvedDistDir = path.resolve(distDir);
-  const setupFilename = `AWLAD-SELIM-Setup-${ver}.exe`;
+  const setupFilename = `TEJARTY-STORE-Setup-${ver}.exe`;
   const setupPath = path.join(resolvedDistDir, setupFilename);
 
   if (!fs.existsSync(setupPath)) {
@@ -255,7 +255,7 @@ export function buildCustomerZipArchive({
     ? fs.readFileSync(mobGuidePath)
     : Buffer.from('# MOBILE CENTRAL SERVER GUIDE\n', 'utf8');
 
-  const rootPrefix = `AWLAD-SELIM-Windows-Customer-${ver}`;
+  const rootPrefix = `TEJARTY-STORE-Windows-Customer-${ver}`;
   const filesWithoutSums = [
     {
       entryName: `${rootPrefix}/01-Installer/${setupFilename}`,
@@ -289,7 +289,7 @@ export function buildCustomerZipArchive({
     },
   ];
 
-  const zipPath = path.join(resolvedDistDir, `AWLAD-SELIM-Windows-Customer-${ver}.zip`);
+  const zipPath = path.join(resolvedDistDir, `TEJARTY-STORE-Windows-Customer-${ver}.zip`);
   writeZipArchive(zipPath, allFiles);
 
   const verified = verifyCustomerZipArchive({
@@ -326,8 +326,8 @@ if (isExecutedAsCli(import.meta.url, process.argv[1])) {
   const pkgVersion = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version || '3.0.0';
   const effectiveVersion = version || pkgVersion;
   const resolvedDistDir = path.resolve(distDir);
-  const zipPath = path.join(resolvedDistDir, `AWLAD-SELIM-Windows-Customer-${effectiveVersion}.zip`);
-  const setupPath = path.join(resolvedDistDir, `AWLAD-SELIM-Setup-${effectiveVersion}.exe`);
+  const zipPath = path.join(resolvedDistDir, `TEJARTY-STORE-Windows-Customer-${effectiveVersion}.zip`);
+  const setupPath = path.join(resolvedDistDir, `TEJARTY-STORE-Setup-${effectiveVersion}.exe`);
 
   const result = verifyOnly
     ? verifyCustomerZipArchive({

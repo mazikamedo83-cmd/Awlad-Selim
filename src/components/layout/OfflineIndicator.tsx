@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Wifi, WifiOff, RefreshCw, AlertCircle, Clock, AlertTriangle, ShieldAlert } from 'lucide-react';
+import { Wifi, WifiOff, RefreshCw, AlertCircle, Clock, AlertTriangle, ShieldAlert, RotateCcw } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { usePreferences } from '../../context/PreferencesContext';
@@ -17,16 +17,29 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
   const {
     networkStatus,
     pendingSyncCount,
+    failedSyncCount,
     conflictsCount,
     lastSyncTime,
     lastError,
     hasTentativeLocalBalances,
+    retryFailedOutboxOps,
   } = useData();
   const { t } = usePreferences();
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [isRetryingOutbox, setIsRetryingOutbox] = useState(false);
 
   const isDark = variant === 'dark';
   const canSync = canUserAccessSync(currentUser);
+
+  const handleRetryOutbox = async () => {
+    if (isRetryingOutbox) return;
+    setIsRetryingOutbox(true);
+    try {
+      await retryFailedOutboxOps();
+    } finally {
+      setIsRetryingOutbox(false);
+    }
+  };
 
   const getStatusConfig = () => {
     if (canSync && conflictsCount > 0) {
@@ -39,6 +52,16 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
         label: t(`تعارض يحتاج مراجعة (${conflictsCount})`, `Conflicts need review (${conflictsCount})`),
       };
     }
+    if (canSync && failedSyncCount > 0 && networkStatus !== 'disconnected' && networkStatus !== 'synchronizing') {
+      return {
+        icon: AlertTriangle,
+        color: isDark
+          ? 'text-rose-100 bg-rose-500/25 border-rose-300/40'
+          : 'text-rose-700 bg-rose-500/10 border-rose-500/30',
+        dot: 'bg-rose-400',
+        label: t(`فشل مزامنة (${failedSyncCount}) · محاولة لاحقة`, `Sync failed (${failedSyncCount}) · retry pending`),
+      };
+    }
     switch (networkStatus) {
       case 'connected':
         return {
@@ -47,7 +70,10 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
             ? 'text-emerald-100 bg-emerald-500/20 border-emerald-300/35'
             : 'text-emerald-600 bg-emerald-500/10 border-emerald-500/20',
           dot: 'bg-emerald-400',
-          label: t('متصل بالشبكة المركزية'),
+          label:
+            canSync && pendingSyncCount > 0
+              ? t(`متصل (${pendingSyncCount} معلقة)`, `Connected (${pendingSyncCount} pending)`)
+              : t('متصل بالشبكة المركزية', 'Connected to central network'),
         };
       case 'disconnected':
         return {
@@ -59,7 +85,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
           label:
             canSync && pendingSyncCount > 0
               ? t(`عمل محلي دون إنترنت (${pendingSyncCount} معلقة)`, `Offline mode (${pendingSyncCount} pending)`)
-              : t('وضع العمل دون إنترنت (محلي)'),
+              : t('وضع العمل دون إنترنت (محلي)', 'Offline mode (local)'),
         };
       case 'synchronizing':
         return {
@@ -68,7 +94,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
             ? 'text-blue-100 bg-[#1659C8]/30 border-blue-300/40'
             : 'text-[#003589] bg-[#EEF3FA] border-[#DCE6F5]',
           dot: 'bg-blue-300 animate-ping',
-          label: canSync ? t('جاري مزامنة البيانات...') : t('جاري تحديث البيانات...'),
+          label: canSync ? t('جاري مزامنة البيانات...', 'Syncing data...') : t('جاري تحديث البيانات...', 'Refreshing data...'),
         };
       case 'pending':
         return {
@@ -77,7 +103,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
             ? 'text-amber-100 bg-amber-500/25 border-amber-300/40'
             : 'text-amber-600 bg-amber-500/10 border-amber-500/20',
           dot: 'bg-amber-400',
-          label: canSync ? t(`مزامنة معلقة (${pendingSyncCount})`, `Pending sync (${pendingSyncCount})`) : t('تحديث معلق', 'Pending refresh'),
+          label: canSync ? t(`معلق محليًا (${pendingSyncCount})`, `Pending locally (${pendingSyncCount})`) : t('تحديث معلق', 'Pending refresh'),
         };
       case 'error':
       default:
@@ -88,10 +114,12 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
             : 'text-rose-600 bg-rose-500/10 border-rose-500/20',
           dot: 'bg-rose-400',
           label: isDatabaseUnavailable
-            ? t('قاعدة البيانات غير متاحة مؤقتًا')
+            ? t('قاعدة البيانات غير متاحة مؤقتًا', 'Database temporarily unavailable')
+            : canSync && failedSyncCount > 0
+            ? t(`عمليات بانتظار إعادة المحاولة (${failedSyncCount})`, `Operations awaiting retry (${failedSyncCount})`)
             : canSync
-            ? t('تعذر الإرسال والاستلام اليدوي')
-            : t('تعذر الاتصال المؤقت بالسيرفر'),
+            ? t('تعذر الإرسال والاستلام اليدوي', 'Manual Send & Receive unavailable')
+            : t('تعذر الاتصال المؤقت بالشبكة', 'Temporary network error'),
         };
     }
   };
@@ -99,6 +127,12 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
   const config = getStatusConfig();
   const IconComponent = config.icon;
   const totalBadge = canSync ? pendingSyncCount + conflictsCount : 0;
+  const showOutboxRetry =
+    canSync &&
+    !isDatabaseUnavailable &&
+    networkStatus !== 'disconnected' &&
+    networkStatus !== 'synchronizing' &&
+    (failedSyncCount > 0 || pendingSyncCount > 0);
 
   return (
     <>
@@ -138,13 +172,31 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
           </div>
         )}
 
+        {showOutboxRetry && (
+          <button
+            type="button"
+            disabled={isRetryingOutbox}
+            onClick={() => void handleRetryOutbox()}
+            title={t('إعادة محاولة مزامنة العمليات المحلية المعلقة', 'Retry queued local outbox sync')}
+            aria-label={t('إعادة محاولة المزامنة', 'Retry sync')}
+            className={`min-h-[32px] px-2 flex items-center gap-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+              isDark
+                ? 'bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 border border-amber-300/40'
+                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
+            }`}
+          >
+            <RotateCcw className={`w-3.5 h-3.5 shrink-0 ${isRetryingOutbox ? 'animate-spin' : ''}`} />
+            <span className="hidden xl:inline">{t('إعادة المحاولة', 'Retry Sync')}</span>
+          </button>
+        )}
+
         {!isDatabaseUnavailable && (isOfflineSession || permissionsMayBeStale) && (
           <div
             title={t('جلسة محلية موثقة — الصلاحيات المطبقة من آخر تحقق وقد تتحدث عند الاتصال', 'Verified offline session — permissions are from last online check and may update on reconnect')}
             className="hidden xl:flex items-center gap-1 px-2 py-1 rounded-md bg-amber-400/20 border border-amber-300/40 text-amber-100 text-[10px] font-bold whitespace-nowrap"
           >
             <ShieldAlert className="w-3 h-3 shrink-0" />
-            <span>{t('صلاحيات محلية')}</span>
+            <span>{t('صلاحيات محلية', 'Local permissions')}</span>
           </div>
         )}
 

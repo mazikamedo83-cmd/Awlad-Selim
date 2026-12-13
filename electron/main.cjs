@@ -1,8 +1,10 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell, clipboard, session, safeStorage } = require('electron');
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
+const { openLocalSqlite } = require('./localSqlite.cjs');
 const {
   prepareElectronDataDirectory,
   applyElectronRuntimeEnvironment,
@@ -32,6 +34,8 @@ const { openSmartSetupWindow } = require('./smartSetup/setupWindow.cjs');
 
 let mainWindow = null;
 let serverInstance = null;
+let offlineUiServer = null;
+let localSqliteEngine = null;
 let desktopState = {
   isElectron: true,
   platform: process.platform,
@@ -40,12 +44,14 @@ let desktopState = {
   logsDir: '',
   programDataDir: '',
   offlineClientDir: '',
+  localSqlitePath: null,
   distDir: '',
   uiEntry: '',
   envFilePath: null,
   port: 3000,
   lanUrls: [],
   attachedToService: false,
+  offlineMode: false,
   databaseState: null,
 };
 let isShuttingDown = false;
@@ -111,7 +117,7 @@ function showLanDialog() {
 
   const detail = isEn
     ? [
-        `AL MOSTAKBAL WHOLESALE TRADING server is running on port: ${desktopState.port}`,
+        `TEJARTY STORE server is running on port: ${desktopState.port}`,
         '',
         'Local Network (LAN) URLs (for Representatives & Customer App):',
         urlListText,
@@ -119,7 +125,7 @@ function showLanDialog() {
         `Active data directory:\n${desktopState.dataDir}`,
       ].join('\n')
     : [
-        `يعمل خادم شركة المستقبل لتجارة الجملة حاليًا على المنفذ: ${desktopState.port}`,
+        `يعمل خادم شركة تجارتي ستور لتجارة الجملة والتوزيع حاليًا على المنفذ: ${desktopState.port}`,
         '',
         'عناوين الاتصال على الشبكة المحلية (للمندوبين وتطبيق العملاء):',
         urlListText,
@@ -132,8 +138,8 @@ function showLanDialog() {
     : [isEn ? 'Close' : 'إغلاق'];
   dialog.showMessageBox(mainWindow || undefined, {
     type: 'info',
-    title: isEn ? 'Local Network (LAN) - AL MOSTAKBAL WHOLESALE TRADING' : 'اتصال الشبكة المحلية - شركة المستقبل لتجارة الجملة',
-    message: isEn ? 'AL MOSTAKBAL WHOLESALE TRADING LAN Server Info' : 'بيانات خادم شركة المستقبل لتجارة الجملة على الشبكة المحلية (LAN)',
+    title: isEn ? 'Local Network (LAN) - TEJARTY STORE' : 'اتصال الشبكة المحلية - تجارتي ستور',
+    message: isEn ? 'TEJARTY STORE LAN Server Info' : 'بيانات خادم تجارتي ستور على الشبكة المحلية (LAN)',
     detail,
     buttons,
     defaultId: 0,
@@ -211,10 +217,10 @@ function buildApplicationMenu(lang = desktopLang) {
           click: () => {
             dialog.showMessageBox(mainWindow || undefined, {
               type: 'info',
-              title: isEn ? 'AL MOSTAKBAL WHOLESALE TRADING' : 'شركة المستقبل لتجارة الجملة',
+              title: isEn ? 'TEJARTY STORE' : 'تجارتي ستور',
               message: isEn
-                ? `AL MOSTAKBAL WHOLESALE TRADING (${app.getVersion()})`
-                : `شركة المستقبل لتجارة الجملة (${app.getVersion()})`,
+                ? `TEJARTY STORE (${app.getVersion()})`
+                : `تجارتي ستور - شركة تجارتي ستور لتجارة الجملة والتوزيع (${app.getVersion()})`,
               detail: isEn
                 ? [
                     `Data Folder: ${desktopState.dataDir}`,
@@ -256,6 +262,103 @@ function readEncryptedOfflineFile(filePath) {
     safeStorage,
     filePath,
   });
+}
+
+function getOrInitLocalSqlite() {
+  if (localSqliteEngine) return localSqliteEngine;
+  const baseRoot = desktopState.dataDir
+    ? path.dirname(desktopState.dataDir)
+    : path.join(process.env.AWLAD_APP_DATA_ROOT || app.getPath('appData'), 'AWLAD SELIM');
+  const dbPath = path.join(baseRoot, 'local_db', 'awlad_selim.sqlite');
+  localSqliteEngine = openLocalSqlite({
+    dbPath,
+    backupsDir: desktopState.backupsDir || path.join(baseRoot, 'backups'),
+  });
+  desktopState.localSqlitePath = dbPath;
+  return localSqliteEngine;
+}
+
+const MIME_TYPES_BY_EXT = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ico': 'image/x-icon',
+};
+
+function startOfflineUiShell(distDir) {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const urlPath = decodeURIComponent(String((req.url || '/').split('?')[0] || '/'));
+      if (urlPath.startsWith('/api/')) {
+        // Central server is offline; abort /api/* immediately so client network layer triggers local SQLite Offline Mode
+        req.socket.destroy();
+        return;
+      }
+      let targetRel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+      let fullPath = path.resolve(distDir, targetRel);
+      if (!fullPath.startsWith(path.resolve(distDir))) {
+        res.statusCode = 403;
+        res.end('Forbidden');
+        return;
+      }
+      if (!fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+        fullPath = path.join(distDir, 'index.html');
+      }
+      const ext = path.extname(fullPath).toLowerCase();
+      res.setHeader('Content-Type', MIME_TYPES_BY_EXT[ext] || 'application/octet-stream');
+      if (ext === '.html') {
+        res.setHeader('Cache-Control', 'no-store');
+      }
+      fs.createReadStream(fullPath).pipe(res);
+    });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      resolve({
+        server,
+        port,
+        localUrl: `http://127.0.0.1:${port}`,
+      });
+    });
+  });
+}
+
+function hasCachedOfflineAuthOrData() {
+  try {
+    const sqlite = getOrInitLocalSqlite();
+    const snapRow = sqlite.queryOne(
+      `SELECT COUNT(*) AS cnt FROM kv_store WHERE namespace IN ('snapshots', 'offline_auth_session', 'offline_auth_creds', 'account_vault')`
+    );
+    if (Number(snapRow?.cnt || 0) > 0) return true;
+    const prodRow = sqlite.queryOne(`SELECT COUNT(*) AS cnt FROM products WHERE deleted_at IS NULL`);
+    if (Number(prodRow?.cnt || 0) > 0) return true;
+  } catch {
+    // ignore sqlite check failure
+  }
+  if (!desktopState.offlineClientDir || !fs.existsSync(desktopState.offlineClientDir)) {
+    return false;
+  }
+  for (const folder of ['snapshots', 'offline_auth_session', 'offline_auth_creds', 'account_vault']) {
+    try {
+      const dir = path.join(desktopState.offlineClientDir, folder);
+      if (fs.existsSync(dir) && fs.readdirSync(dir).some((f) => f.endsWith('.enc'))) {
+        return true;
+      }
+    } catch {
+      // ignore folder read error
+    }
+  }
+  return false;
 }
 
 function registerIpcHandlers() {
@@ -356,8 +459,8 @@ function registerIpcHandlers() {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.setTitle(
         cleanLang === 'en'
-          ? 'AL MOSTAKBAL WHOLESALE TRADING - Accounting & Business Management'
-          : 'شركة المستقبل لتجارة الجملة - نظام المحاسبة وإدارة الأعمال'
+          ? 'TEJARTY STORE - Accounting & Business Management'
+          : 'تجارتي ستور - نظام المحاسبة وإدارة الأعمال'
       );
     }
     return { ok: true };
@@ -365,15 +468,25 @@ function registerIpcHandlers() {
 
   ipcMain.handle('awlad:offline-kv-get', (_event, namespace, key) => {
     try {
-      if (!desktopState.offlineClientDir) return { ok: false, value: null };
-      const filePath = path.join(
-        desktopState.offlineClientDir,
-        sanitizeKeySegment(namespace),
-        `${sanitizeKeySegment(key)}.enc`
-      );
-      const buf = readEncryptedOfflineFile(filePath);
-      if (!buf) return { ok: true, value: null };
-      return { ok: true, value: JSON.parse(buf.toString('utf8')) };
+      const sqlite = getOrInitLocalSqlite();
+      const existing = sqlite.kvGet(namespace, key);
+      if (existing !== null) {
+        return { ok: true, value: existing };
+      }
+      if (desktopState.offlineClientDir) {
+        const filePath = path.join(
+          desktopState.offlineClientDir,
+          sanitizeKeySegment(namespace),
+          `${sanitizeKeySegment(key)}.enc`
+        );
+        const buf = readEncryptedOfflineFile(filePath);
+        if (buf) {
+          const parsed = JSON.parse(buf.toString('utf8'));
+          sqlite.kvSet(namespace, key, parsed);
+          return { ok: true, value: parsed };
+        }
+      }
+      return { ok: true, value: null };
     } catch (err) {
       return { ok: false, value: null, error: err?.message || String(err) };
     }
@@ -381,13 +494,8 @@ function registerIpcHandlers() {
 
   ipcMain.handle('awlad:offline-kv-set', (_event, namespace, key, value) => {
     try {
-      if (!desktopState.offlineClientDir) return { ok: false };
-      const filePath = path.join(
-        desktopState.offlineClientDir,
-        sanitizeKeySegment(namespace),
-        `${sanitizeKeySegment(key)}.enc`
-      );
-      writeEncryptedOfflineFile(filePath, Buffer.from(JSON.stringify(value), 'utf8'));
+      const sqlite = getOrInitLocalSqlite();
+      sqlite.kvSet(namespace, key, value);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
@@ -396,13 +504,16 @@ function registerIpcHandlers() {
 
   ipcMain.handle('awlad:offline-kv-delete', (_event, namespace, key) => {
     try {
-      if (!desktopState.offlineClientDir) return { ok: false };
-      const filePath = path.join(
-        desktopState.offlineClientDir,
-        sanitizeKeySegment(namespace),
-        `${sanitizeKeySegment(key)}.enc`
-      );
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      const sqlite = getOrInitLocalSqlite();
+      sqlite.kvRemove(namespace, key);
+      if (desktopState.offlineClientDir) {
+        const filePath = path.join(
+          desktopState.offlineClientDir,
+          sanitizeKeySegment(namespace),
+          `${sanitizeKeySegment(key)}.enc`
+        );
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
@@ -411,13 +522,8 @@ function registerIpcHandlers() {
 
   ipcMain.handle('awlad:offline-media-write', (_event, mediaKey, dataUrl) => {
     try {
-      if (!desktopState.offlineClientDir) return { ok: false };
-      const filePath = path.join(
-        desktopState.offlineClientDir,
-        'media',
-        `${sanitizeKeySegment(mediaKey)}.enc`
-      );
-      writeEncryptedOfflineFile(filePath, Buffer.from(String(dataUrl || ''), 'utf8'));
+      const sqlite = getOrInitLocalSqlite();
+      sqlite.writeMedia(mediaKey, dataUrl);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
@@ -426,16 +532,117 @@ function registerIpcHandlers() {
 
   ipcMain.handle('awlad:offline-media-read', (_event, mediaKey) => {
     try {
-      if (!desktopState.offlineClientDir) return { ok: false, dataUrl: null };
-      const filePath = path.join(
-        desktopState.offlineClientDir,
-        'media',
-        `${sanitizeKeySegment(mediaKey)}.enc`
-      );
-      const buf = readEncryptedOfflineFile(filePath);
-      return { ok: true, dataUrl: buf ? buf.toString('utf8') : null };
+      const sqlite = getOrInitLocalSqlite();
+      const existing = sqlite.readMedia(mediaKey);
+      if (existing !== null) {
+        return { ok: true, dataUrl: existing };
+      }
+      if (desktopState.offlineClientDir) {
+        const filePath = path.join(
+          desktopState.offlineClientDir,
+          'media',
+          `${sanitizeKeySegment(mediaKey)}.enc`
+        );
+        const buf = readEncryptedOfflineFile(filePath);
+        if (buf) {
+          const dataUrl = buf.toString('utf8');
+          sqlite.writeMedia(mediaKey, dataUrl);
+          return { ok: true, dataUrl };
+        }
+      }
+      return { ok: true, dataUrl: null };
     } catch (err) {
       return { ok: false, dataUrl: null, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:sqlite-query', (_event, sql, params = []) => {
+    try {
+      const rows = getOrInitLocalSqlite().query(sql, params);
+      return { ok: true, rows };
+    } catch (err) {
+      return { ok: false, rows: [], error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:sqlite-query-one', (_event, sql, params = []) => {
+    try {
+      const row = getOrInitLocalSqlite().queryOne(sql, params);
+      return { ok: true, row };
+    } catch (err) {
+      return { ok: false, row: null, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:sqlite-execute', (_event, sql, params = []) => {
+    try {
+      const info = getOrInitLocalSqlite().execute(sql, params);
+      return { ok: true, ...info };
+    } catch (err) {
+      return { ok: false, changes: 0, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:sqlite-run-tx', (_event, steps = []) => {
+    try {
+      const results = getOrInitLocalSqlite().runTransaction(steps);
+      return { ok: true, results };
+    } catch (err) {
+      return { ok: false, results: [], error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:sqlite-kv-get', (_event, namespace, key) => {
+    try {
+      const value = getOrInitLocalSqlite().kvGet(namespace, key);
+      return { ok: true, value };
+    } catch (err) {
+      return { ok: false, value: null, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:sqlite-kv-set', (_event, namespace, key, value) => {
+    try {
+      getOrInitLocalSqlite().kvSet(namespace, key, value);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:sqlite-kv-remove', (_event, namespace, key) => {
+    try {
+      getOrInitLocalSqlite().kvRemove(namespace, key);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:sqlite-media-write', (_event, mediaKey, dataUrl) => {
+    try {
+      getOrInitLocalSqlite().writeMedia(mediaKey, dataUrl);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:sqlite-media-read', (_event, mediaKey) => {
+    try {
+      const dataUrl = getOrInitLocalSqlite().readMedia(mediaKey);
+      return { ok: true, dataUrl };
+    } catch (err) {
+      return { ok: false, dataUrl: null, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:sqlite-diagnostics', () => {
+    try {
+      const diagnostics = getOrInitLocalSqlite().getDiagnostics();
+      return { ok: true, diagnostics };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
     }
   });
 
@@ -497,7 +704,7 @@ async function createMainWindow(startUrl, appRoot, options = {}) {
     minHeight: 680,
     show: false,
     backgroundColor: '#f8fafc',
-    title: 'شركة المستقبل لتجارة الجملة - نظام المحاسبة وإدارة الأعمال',
+    title: 'تجارتي ستور - نظام المحاسبة وإدارة الأعمال',
     icon: fs.existsSync(chosenIcon) ? chosenIcon : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -564,6 +771,22 @@ async function shutdownGracefully() {
       console.error('[Electron Server Shutdown Error]:', err);
     }
   }
+  if (offlineUiServer) {
+    try {
+      offlineUiServer.close();
+    } catch {
+      // ignore offline UI server close error
+    }
+    offlineUiServer = null;
+  }
+  if (localSqliteEngine) {
+    try {
+      localSqliteEngine.close();
+    } catch {
+      // ignore local SQLite close error
+    }
+    localSqliteEngine = null;
+  }
 }
 
 function hasExplicitPgEnvOrFile(envFilePath, externalProcessHasPg = false) {
@@ -627,7 +850,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
     });
   } catch (err) {
     dialog.showErrorBox(
-      'فشل التحقق من سلامة قاعدة البيانات - شركة المستقبل لتجارة الجملة',
+      'فشل التحقق من سلامة قاعدة البيانات - تجارتي ستور',
       `تم إيقاف التشغيل لحماية بياناتك ومنع استبدالها بقاعدة بيانات فارغة.\n\nالتفاصيل:\n${err.message}`
     );
     app.exit(1);
@@ -663,6 +886,13 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
   desktopState.offlineClientDir = offlineClientDir;
   desktopState.envFilePath = prepResult.envFilePath || null;
   desktopState.databaseState = prepResult.databaseState;
+  desktopState.offlineMode = false;
+
+  try {
+    getOrInitLocalSqlite();
+  } catch (err) {
+    console.warn('[Electron LocalSQLite Init Warning]:', err?.message || err);
+  }
 
   const devStartUrl = !app.isPackaged ? (process.env.ELECTRON_START_URL || '').trim() : '';
   let startUrl = devStartUrl;
@@ -702,7 +932,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
     if (startupPlan.action === 'service_db_unavailable') {
       await promptPostgresRecoveryDialog({
         title: 'قاعدة البيانات المركزية PostgreSQL غير متاحة (503)',
-        detail: `يعمل خادم شركة المستقبل لتجارة الجملة الخلفي على المنفذ ${targetPort}، ولكن قاعدة البيانات المركزية PostgreSQL غير متاحة حاليًا.\n\nيمكنك الضغط على "فتح معالج إعداد PostgreSQL" لفحص وتشغيل PostgreSQL وإعادة الربط تلقائيًا دون حذف أي بيانات.\n\nمجلد السجلات:\n${programDataPaths.logsDir}`,
+        detail: `يعمل خادم تجارتي ستور الخلفي على المنفذ ${targetPort}، ولكن قاعدة البيانات المركزية PostgreSQL غير متاحة حاليًا.\n\nيمكنك الضغط على "فتح معالج إعداد PostgreSQL" لفحص وتشغيل PostgreSQL وإعادة الربط تلقائيًا دون حذف أي بيانات.\n\nمجلد السجلات:\n${programDataPaths.logsDir}`,
         appRoot,
         targetPort,
         logsDir: programDataPaths.logsDir,
@@ -729,7 +959,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
       }
       if (!wokeHealthyService) {
         await promptPostgresRecoveryDialog({
-          title: 'خدمة الخادم الخلفية متوقفة - شركة المستقبل لتجارة الجملة',
+          title: 'خدمة الخادم الخلفية متوقفة - تجارتي ستور',
           detail: `البرنامج مُعد مسبقًا على هذا الجهاز، لكن خدمة الخادم المركزية متوقفة حاليًا وحساب المستخدم الحالي لا يملك صلاحية فك قفل خزنة الاتصال (${programDataPaths.containerDir}).\n\nيمكنك إعادة المحاولة أو فتح معالج إعداد PostgreSQL (كـ Administrator) لإصلاح وتشغيل الخدمة والربط بقاعدة البيانات.`,
           appRoot,
           targetPort,
@@ -758,7 +988,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
     const distIndexPath = path.join(distDir, 'index.html');
     if (!fs.existsSync(distIndexPath)) {
       dialog.showErrorBox(
-        'ملفات الواجهة مفقودة - شركة المستقبل لتجارة الجملة',
+        'ملفات الواجهة مفقودة - تجارتي ستور',
         `تعذر العثور على ملف الواجهة المحدث:\n${distIndexPath}\n\nيرجى إعادة تثبيت أو إعادة بناء نسخة Windows.`
       );
       app.exit(1);
@@ -866,7 +1096,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
           return;
         }
         dialog.showErrorBox(
-          'تعذر تشغيل خادم شركة المستقبل لتجارة الجملة المحلي',
+          'تعذر تشغيل خادم تجارتي ستور المحلي',
           `حدث خطأ أثناء تشغيل الخادم الداخلي على المنفذ ${targetPort}.\n\n${err.message}\n\nإذا كان هناك خادم قديم أو آخر يعمل على نفس المنفذ، أغلقه ثم أعد فتح البرنامج.`
         );
         app.exit(1);
@@ -930,26 +1160,62 @@ async function promptPostgresRecoveryDialog({
   targetPort,
   logsDir,
 }) {
+  const distDir = path.join(appRoot, 'dist');
+  const distIndexPath = path.join(distDir, 'index.html');
+  const canLaunchOfflineMode = fs.existsSync(distIndexPath) && hasCachedOfflineAuthOrData();
+
+  const buttons = canLaunchOfflineMode
+    ? [
+        'العمل محليًا دون اتصال (Offline Mode)',
+        'إعادة المحاولة',
+        'فتح معالج إعداد PostgreSQL (Smart Setup)',
+        'فتح مجلد السجلات',
+        'إغلاق',
+      ]
+    : [
+        'إعادة المحاولة',
+        'فتح معالج إعداد PostgreSQL (Smart Setup)',
+        'فتح مجلد السجلات',
+        'إغلاق',
+      ];
+
   const res = dialog.showMessageBoxSync(undefined, {
-    type: 'error',
+    type: canLaunchOfflineMode ? 'warning' : 'error',
     title,
     message: title,
-    detail,
-    buttons: [
-      'إعادة المحاولة',
-      'فتح معالج إعداد PostgreSQL (Smart Setup)',
-      'فتح مجلد السجلات',
-      'إغلاق',
-    ],
-    defaultId: 1,
-    cancelId: 3,
+    detail: canLaunchOfflineMode
+      ? `${detail}\n\nملاحظة: توجد نسخة محفوظة محليًا في SQLite، ويمكنك الضغط على "العمل محليًا دون اتصال (Offline Mode)" للمتابعة والبيع والحفظ محليًا ثم المزامنة تلقائيًا عند استعادة السيرفر.`
+      : detail,
+    buttons,
+    defaultId: canLaunchOfflineMode ? 0 : 1,
+    cancelId: buttons.length - 1,
   });
 
-  if (res === 0) {
+  if (canLaunchOfflineMode && res === 0) {
+    try {
+      const shellSrv = await startOfflineUiShell(distDir);
+      offlineUiServer = shellSrv.server;
+      desktopState.offlineMode = true;
+      desktopState.attachedToService = false;
+      desktopState.distDir = distDir;
+      desktopState.uiEntry = distIndexPath;
+      desktopState.port = targetPort;
+      activeMainOriginUrl = shellSrv.localUrl;
+      registerIpcHandlers();
+      buildApplicationMenu();
+      await createMainWindow(shellSrv.localUrl, appRoot, { isFreshDatabase: false });
+      return;
+    } catch (err) {
+      console.error('[Electron Offline Shell Error]:', err);
+    }
+  }
+
+  const normalizedRes = canLaunchOfflineMode ? res - 1 : res;
+  if (normalizedRes === 0) {
     await launchMainApplicationFlow(appRoot, { skipAutoSetupCheck: false });
     return;
   }
-  if (res === 1) {
+  if (normalizedRes === 1) {
     await openSmartSetupWindow({
       appRoot,
       installDir: path.dirname(process.execPath),
@@ -963,7 +1229,7 @@ async function promptPostgresRecoveryDialog({
     });
     return;
   }
-  if (res === 2 && logsDir) {
+  if (normalizedRes === 2 && logsDir) {
     shell.openPath(logsDir).catch(() => {});
   }
   app.exit(1);
@@ -1029,7 +1295,7 @@ if (gotSingleInstanceLock) {
   app.whenReady().then(() => {
     bootstrapApplication().catch((err) => {
       console.error('[Electron Fatal Bootstrap Error]:', err);
-      dialog.showErrorBox('خطأ غير متوقع عند تشغيل نظام شركة المستقبل لتجارة الجملة', err?.stack || err?.message || String(err));
+      dialog.showErrorBox('خطأ غير متوقع عند تشغيل نظام تجارتي ستور', err?.stack || err?.message || String(err));
       app.exit(1);
     });
   });

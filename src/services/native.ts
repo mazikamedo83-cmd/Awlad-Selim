@@ -65,8 +65,44 @@ interface LanDiscoveryPluginInterface {
   }>;
 }
 
+export interface LocalSqlitePluginInterface {
+  query(options: { sql: string; params?: any[] }): Promise<{ ok: boolean; rows: any[] }>;
+  queryOne(options: { sql: string; params?: any[] }): Promise<{ ok: boolean; row: any | null }>;
+  execute(options: { sql: string; params?: any[] }): Promise<{ ok: boolean; changes: number }>;
+  runTransaction(options: {
+    steps: Array<{ sql: string; params?: any[]; kind?: 'query' | 'queryOne' | 'execute' }>;
+  }): Promise<{ ok: boolean; results: any[] }>;
+  kvGet(options: { namespace: string; key: string }): Promise<{ ok: boolean; valueJson: string | null }>;
+  kvSet(options: { namespace: string; key: string; valueJson: string }): Promise<{ ok: boolean }>;
+  kvRemove(options: { namespace: string; key: string }): Promise<{ ok: boolean }>;
+  getDiagnostics(): Promise<{
+    ok: boolean;
+    engine: string;
+    dbPath: string;
+    schemaVersion: number;
+    sizeBytes: number;
+    pendingOutbox: number;
+  }>;
+}
+
 const DeviceSettings = registerPlugin<DeviceSettingsPluginInterface>('DeviceSettings');
 const LanDiscovery = registerPlugin<LanDiscoveryPluginInterface>('LanDiscovery');
+const LocalSqlite = registerPlugin<LocalSqlitePluginInterface>('LocalSqlite');
+
+export function getNativeLocalSqlitePlugin(): LocalSqlitePluginInterface | null {
+  try {
+    if (
+      isNativeCapacitor() &&
+      getNativePlatform() === 'android' &&
+      Capacitor.isPluginAvailable('LocalSqlite')
+    ) {
+      return LocalSqlite;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export function isNativeCapacitor(): boolean {
   try {
@@ -971,9 +1007,9 @@ export function getClientDeviceDescriptor(): {
   if (deviceType === 'windows') {
     deviceName = isElectronDesktop ? tr('كمبيوتر المحل (Windows Desktop)') : tr('جهاز Windows');
   } else if (deviceType === 'android') {
-    deviceName = isNativeCapacitor() ? tr('تطبيق Android (شركة المستقبل لتجارة الجملة)') : tr('هاتف Android');
+    deviceName = isNativeCapacitor() ? tr('تطبيق Android (تجارتي ستور)') : tr('هاتف Android');
   } else if (deviceType === 'ios') {
-    deviceName = isNativeCapacitor() ? tr('تطبيق iPhone (شركة المستقبل لتجارة الجملة)') : tr('هاتف iPhone / iPad');
+    deviceName = isNativeCapacitor() ? tr('تطبيق iPhone (تجارتي ستور)') : tr('هاتف iPhone / iPad');
   }
 
   return {

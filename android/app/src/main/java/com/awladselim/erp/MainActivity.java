@@ -23,6 +23,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GuardedCapacitorHttpPlugin.class);
         registerPlugin(DeviceSettingsPlugin.class);
         registerPlugin(LanDiscoveryPlugin.class);
+        registerPlugin(LocalSqlitePlugin.class);
         super.onCreate(savedInstanceState);
         attachNativeTransportGuard();
     }

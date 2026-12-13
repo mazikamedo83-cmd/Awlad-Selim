@@ -1921,7 +1921,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       meta: {
         docNumber: savedInvoice.invoiceNumber,
         statusLabel: res.queuedOffline
-          ? t('محفوظ محلياً للمزامنة', 'Saved Locally (Offline)')
+          ? t('تم حفظ الفاتورة محليًا وتنتظر المزامنة', 'Invoice saved locally and waiting to sync')
           : forceDraft
           ? t('مسودة محفوظة', 'Saved Draft')
           : t('فاتورة معتمدة', 'Confirmed'),
@@ -1933,8 +1933,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       type: res.queuedOffline ? 'warning' : 'success',
       text: res.queuedOffline
         ? t(
-            `تم حفظ الفاتورة محلياً (${savedInvoice.invoiceNumber}) في طابور المزامنة بانتظار الإرسال من REFRESH.`,
-            `Invoice saved locally (${savedInvoice.invoiceNumber}) in sync queue pending send from REFRESH.`
+            `تم حفظ الفاتورة محليًا وتنتظر المزامنة (${savedInvoice.invoiceNumber}).`,
+            `Invoice saved locally and waiting to sync (${savedInvoice.invoiceNumber}).`
           )
         : forceDraft
         ? t(

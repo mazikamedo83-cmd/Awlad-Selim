@@ -108,8 +108,8 @@ function buildScheduledTaskXml({ launcherPath, appRoot }) {
   return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Author>AWLAD SELIM Installer</Author>
-    <Description>AWLAD SELIM Central Accounting Server and Mobile LAN Sync Service (Auto-Recovery Enabled)</Description>
+    <Author>TEJARTY STORE Installer</Author>
+    <Description>TEJARTY STORE Central Accounting Server and Mobile LAN Sync Service (Auto-Recovery Enabled)</Description>
   </RegistrationInfo>
   <Triggers>
     <BootTrigger>
@@ -180,7 +180,7 @@ async function waitForBackendHealth(port = 3000, timeoutMs = 30000) {
     }
     await new Promise((r) => setTimeout(r, 800));
   }
-  return { ok: false, status: 0, error: 'Timed out waiting for AWLAD SELIM backend service health.' };
+  return { ok: false, status: 0, error: 'Timed out waiting for TEJARTY STORE backend service health.' };
 }
 
 async function configureBackendService({
@@ -195,7 +195,11 @@ async function configureBackendService({
   const resolvedAppRoot = path.resolve(appRoot);
   const resolvedExe =
     exePath ||
-    (installDir ? path.join(installDir, 'AWLAD SELIM.exe') : process.execPath);
+    (installDir
+      ? fs.existsSync(path.join(installDir, 'TEJARTY STORE.exe')) || !fs.existsSync(path.join(installDir, 'AWLAD SELIM.exe'))
+        ? path.join(installDir, 'TEJARTY STORE.exe')
+        : path.join(installDir, 'AWLAD SELIM.exe')
+      : process.execPath);
 
   const binDir = path.join(paths.containerDir, 'bin');
   fs.mkdirSync(binDir, { recursive: true });
@@ -483,10 +487,13 @@ function ensureDesktopAndStartMenuShortcuts({ installDir, exePath, appRoot, logg
   if (process.platform !== 'win32' || skipWindowsCommands) {
     return { ok: true, simulated: true };
   }
-  const targetExe = (exePath || path.join(installDir || path.dirname(process.execPath), 'AWLAD SELIM.exe')).replace(
-    /'/g,
-    "''"
-  );
+  const defaultExePath =
+    installDir
+      ? fs.existsSync(path.join(installDir, 'TEJARTY STORE.exe')) || !fs.existsSync(path.join(installDir, 'AWLAD SELIM.exe'))
+        ? path.join(installDir, 'TEJARTY STORE.exe')
+        : path.join(installDir, 'AWLAD SELIM.exe')
+      : path.join(path.dirname(process.execPath), 'TEJARTY STORE.exe');
+  const targetExe = (exePath || defaultExePath).replace(/'/g, "''");
   const workDir = (installDir || path.dirname(process.execPath)).replace(/'/g, "''");
   const iconCandidate = path.join(appRoot || process.cwd(), 'build', 'icon.ico');
   const iconLoc = fs.existsSync(iconCandidate) ? iconCandidate.replace(/'/g, "''") : targetExe;
@@ -495,14 +502,14 @@ function ensureDesktopAndStartMenuShortcuts({ installDir, exePath, appRoot, logg
 $ErrorActionPreference = 'Stop'
 $shell = New-Object -ComObject WScript.Shell
 $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
-$startMenu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'شركة المستقبل لتجارة الجملة'
+$startMenu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'تجارتي ستور'
 if (-not (Test-Path $startMenu)) { New-Item -ItemType Directory -Path $startMenu -Force | Out-Null }
-foreach ($lnkPath in @((Join-Path $desktop 'شركة المستقبل لتجارة الجملة.lnk'), (Join-Path $startMenu 'شركة المستقبل لتجارة الجملة.lnk'))) {
+foreach ($lnkPath in @((Join-Path $desktop 'تجارتي ستور.lnk'), (Join-Path $startMenu 'تجارتي ستور.lnk'))) {
   $sc = $shell.CreateShortcut($lnkPath)
   $sc.TargetPath = '${targetExe}'
   $sc.WorkingDirectory = '${workDir}'
   $sc.IconLocation = '${iconLoc},0'
-  $sc.Description = 'شركة المستقبل لتجارة الجملة - AL MOSTAKBAL WHOLESALE TRADING'
+  $sc.Description = 'شركة تجارتي ستور لتجارة الجملة والتوزيع - TEJARTY STORE'
   $sc.Save()
 }
 `;
@@ -511,7 +518,7 @@ foreach ($lnkPath in @((Join-Path $desktop 'شركة المستقبل لتجار
     logger?.warn(`تعذر إنشاء بعض الاختصارات: ${res.stderr || res.stdout}`);
     return { ok: false, error: res.stderr || res.stdout };
   }
-  logger?.success('تم تأكيد اختصارات سطح المكتب وقائمة ابدأ (شركة المستقبل لتجارة الجملة).');
+  logger?.success('تم تأكيد اختصارات سطح المكتب وقائمة ابدأ (تجارتي ستور).');
   return { ok: true };
 }
 
@@ -550,7 +557,7 @@ async function finalizeInstallation({
 
   const now = new Date().toISOString();
   const manifest = {
-    appName: 'AWLAD SELIM',
+    appName: 'TEJARTY STORE',
     version: appVersion,
     installedAt: existingManifest?.installedAt || now,
     updatedAt: now,
@@ -578,7 +585,7 @@ async function finalizeInstallation({
   fs.writeFileSync(tmp, JSON.stringify(manifest, null, 2), 'utf8');
   fs.renameSync(tmp, paths.installManifestPath);
 
-  logger?.success('اكتمل التثبيت والتهيئة بنجاح وأصبح برنامج شركة المستقبل لتجارة الجملة جاهزًا للعمل فورًا.');
+  logger?.success('اكتمل التثبيت والتهيئة بنجاح وأصبح برنامج تجارتي ستور جاهزًا للعمل فورًا.');
   return {
     ok: true,
     manifest,

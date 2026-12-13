@@ -431,7 +431,7 @@ export async function getConnectionDiscoveryPayload(req = null) {
     timestamp: nowIso(),
     installationId: authStatus.installationId,
     serverId: authStatus.installationId,
-    companyName: sys?.companyName || 'شركة المستقبل لتجارة الجملة',
+    companyName: sys?.companyName || 'تجارتي ستور',
     activeMode: profiles.activeMode,
     configVersion: profiles.configVersion || 1,
     supportedModes: ['local_network', 'free_remote', 'pro_remote', 'cloud_vps'],

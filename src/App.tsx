@@ -462,14 +462,14 @@ const MainAppContent: React.FC = () => {
         <div className="text-center space-y-3 px-4">
           <div className="inline-flex items-center justify-center bg-white rounded-xl p-2.5 shadow-lg border-2 border-[#FFB800]/70 mx-auto">
             <img
-              src="/mostakbal-logo.png"
-              alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+              src="/tejarty-store-logo.png"
+              alt={t('تجارتي ستور', 'TEJARTY STORE')}
               className="h-16 w-auto object-contain"
             />
           </div>
           <div className="w-10 h-10 border-4 border-[#FFC000] border-t-transparent rounded-full animate-spin mx-auto"></div>
           <p className="text-sm font-bold text-blue-100">
-            {t('جاري تشغيل نظام شركة المستقبل لتجارة الجملة...', 'Starting AL MOSTAKBAL WHOLESALE TRADING...')}
+            {t('جاري تشغيل نظام تجارتي ستور...', 'Starting TEJARTY STORE...')}
           </p>
         </div>
       </div>

@@ -5,10 +5,8 @@ const { createStageRunner } = require('./orchestrator.cjs');
 
 function loadLogoDataUrl(appRoot) {
   const candidates = [
-    path.join(appRoot, 'public', 'mostakbal-logo.png'),
-    path.join(appRoot, 'dist', 'mostakbal-logo.png'),
-    path.join(appRoot, 'public', 'awlad-selim-logo.png'),
-    path.join(appRoot, 'dist', 'awlad-selim-logo.png'),
+    path.join(appRoot, 'public', 'tejarty-store-logo.png'),
+    path.join(appRoot, 'dist', 'tejarty-store-logo.png'),
     path.join(appRoot, 'build', 'icon.png'),
   ];
   for (const file of candidates) {
@@ -44,7 +42,7 @@ async function openSmartSetupWindow({
     show: false,
     autoHideMenuBar: true,
     backgroundColor: '#f1f5f9',
-    title: 'تجهيز وتثبيت نظام شركة المستقبل لتجارة الجملة',
+    title: 'تجهيز وتثبيت نظام تجارتي ستور - TEJARTY STORE',
     icon: fs.existsSync(chosenIcon) ? chosenIcon : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'setupPreload.cjs'),

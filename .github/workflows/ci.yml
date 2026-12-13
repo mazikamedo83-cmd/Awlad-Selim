@@ -1,4 +1,4 @@
-name: AWLAD SELIM CI Verification (TypeScript, Security & PostgreSQL)
+name: TEJARTY STORE CI Verification (TypeScript, Security & PostgreSQL)
 
 on:
   push:
@@ -58,7 +58,7 @@ jobs:
         run: |
           bun run build
           test -s dist/index.html
-          test -f dist/awlad-selim-logo.png
+          test -f dist/tejarty-store-logo.png
           test ! -e dist/product-images
           test ! -e dist/assets/aistudio
 

@@ -178,7 +178,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   // Extra Control Panel Settings State
   const extra: ExtraSettingsConfig = settings.extraSettings || {};
   const [branches, setBranches] = useState<BranchSettingItem[]>(extra.branches || [
-    { id: 'BR-MAIN', name: t('الفرع الرئيسي - شركة المستقبل لتجارة الجملة', 'Main Branch - AL MOSTAKBAL WHOLESALE TRADING'), code: 'MAIN', warehouseId: warehouses[0]?.id, cashboxId: cashboxes[0]?.id, isDefault: true, isActive: true },
+    { id: 'BR-MAIN', name: t('الفرع الرئيسي - تجارتي ستور', 'Main Branch - TEJARTY STORE'), code: 'MAIN', warehouseId: warehouses[0]?.id, cashboxId: cashboxes[0]?.id, isDefault: true, isActive: true },
   ]);
   const [newBranchName, setNewBranchName] = useState('');
   const [newBranchCode, setNewBranchCode] = useState('');
@@ -218,7 +218,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
     showPreviousBalance: true,
     showRemainingBalance: true,
     showSignatureBoxes: true,
-    footerText: settings.invoiceNotes || t('شكراً لتعاملكم مع شركة المستقبل لتجارة الجملة', 'Thank you for doing business with AL MOSTAKBAL WHOLESALE TRADING'),
+    footerText: settings.invoiceNotes || t('شكراً لتعاملكم مع تجارتي ستور', 'Thank you for doing business with TEJARTY STORE'),
     ...(extra.invoiceTemplate || {}),
     repPhoneConfig: {
       ...defaultRepPhoneConfig,
@@ -970,7 +970,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       {/* Header */}
       <div className="bg-white dark:bg-[#0E1C36] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#21375C] border-b-2 border-b-[#FFB800] shadow-xs flex items-center justify-between">
         <div>
-          <h2 className="text-sm font-black text-slate-900 dark:text-[#F3F7FC] tracking-tight">{t('إعدادات منظومة شركة المستقبل لتجارة الجملة الشاملة', 'AL MOSTAKBAL WHOLESALE TRADING Comprehensive Settings')}</h2>
+          <h2 className="text-sm font-black text-slate-900 dark:text-[#F3F7FC] tracking-tight">{t('إعدادات منظومة تجارتي ستور الشاملة', 'TEJARTY STORE Comprehensive Settings')}</h2>
           <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
             {t('إدارة المنشأة، ربط السيرفر المركزي، استيراد الملفات، والنسخ الاحتياطي', 'Company management, central server connection, file imports, and backups')}
           </p>
@@ -1249,7 +1249,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
           <div className="bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200 shadow-xs space-y-2.5">
             <h3 className="text-xs sm:text-sm font-black text-slate-900 border-b pb-1.5 flex items-center gap-1.5">
               <Building2 className="w-4 h-4 text-[#002888]" />
-              <span>{t('بيانات شركة المستقبل لتجارة الجملة ورأس الفواتير', 'AL MOSTAKBAL WHOLESALE TRADING Profile & Invoice Header')}</span>
+              <span>{t('بيانات شركة تجارتي ستور لتجارة الجملة والتوزيع ورأس الفواتير', 'TEJARTY STORE Profile & Invoice Header')}</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
@@ -3087,7 +3087,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label className="flex items-center gap-2 p-2 bg-slate-50 dark:bg-[#132544] rounded-md border border-slate-200 dark:border-[#21375C] cursor-pointer">
                   <input type="checkbox" checked={invoiceTemplate.showLogo} onChange={(e) => setInvoiceTemplate({ ...invoiceTemplate, showLogo: e.target.checked })} />
-                  <span className="font-bold">{t('إظهار شعار شركة المستقبل لتجارة الجملة في رأس الفاتورة', 'Show AL MOSTAKBAL WHOLESALE TRADING Logo in Invoice Header')}</span>
+                  <span className="font-bold">{t('إظهار شعار تجارتي ستور في رأس الفاتورة', 'Show TEJARTY STORE Logo in Invoice Header')}</span>
                 </label>
                 <label className="flex items-center gap-2 p-2 bg-slate-50 dark:bg-[#132544] rounded-md border border-slate-200 dark:border-[#21375C] cursor-pointer">
                   <input type="checkbox" checked={invoiceTemplate.showPreviousBalance} onChange={(e) => setInvoiceTemplate({ ...invoiceTemplate, showPreviousBalance: e.target.checked })} />

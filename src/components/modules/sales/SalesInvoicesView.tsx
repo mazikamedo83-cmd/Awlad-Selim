@@ -313,8 +313,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     const isQuote = inv.type === 'quote';
     setPrintData({
       title: isQuote
-        ? t('عرض سعر — شركة المستقبل لتجارة الجملة', 'Price Quote — AL MOSTAKBAL WHOLESALE TRADING')
-        : t('فاتورة مبيعات شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING Sales Invoice'),
+        ? t('عرض سعر — تجارتي ستور', 'Price Quote — TEJARTY STORE')
+        : t('فاتورة مبيعات تجارتي ستور', 'TEJARTY STORE Sales Invoice'),
       docNumber: inv.invoiceNumber,
       docType: isQuote ? t('عرض سعر', 'Price Quote') : t('فاتورة مبيعات', 'Sales Invoice'),
       date: inv.date,
@@ -378,7 +378,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     ]);
 
     exportToExcel(
-      `${isLtr ? 'AL_MOSTAKBAL_SalesInvoices' : 'فواتير_مبيعات_شركة_المستقبل'}_${new Date().toISOString().split('T')[0]}`,
+      `${isLtr ? 'TEJARTY_STORE_SalesInvoices' : 'فواتير_مبيعات_تجارتي_ستور'}_${new Date().toISOString().split('T')[0]}`,
       headers,
       rows
     );
@@ -412,7 +412,11 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     } else {
       setActionMessage({
         type: 'success',
-        text: isLtr
+        text: res.queuedOffline
+          ? (isLtr
+              ? `Invoice (${confirmDraftTarget.invoiceNumber}) — Invoice saved locally and waiting to sync.`
+              : `الفاتورة (${confirmDraftTarget.invoiceNumber}) — تم حفظ الفاتورة محليًا وتنتظر المزامنة.`)
+          : isLtr
           ? `Invoice (${confirmDraftTarget.invoiceNumber}) confirmed and inventory & accounts updated successfully.`
           : `تم اعتماد الفاتورة (${confirmDraftTarget.invoiceNumber}) وتحديث المخزون والحسابات بنجاح.`,
       });
@@ -816,7 +820,11 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     setActiveTab('invoices');
     setActionMessage({
       type: 'success',
-      text: isLtr
+      text: res.queuedOffline
+        ? (isLtr
+            ? `Quote (${targetQuote.invoiceNumber}) converted (${res.invoice.invoiceNumber}) — Invoice saved locally and waiting to sync.`
+            : `تم تحويل عرض السعر (${targetQuote.invoiceNumber}) إلى (${res.invoice.invoiceNumber}) — تم حفظ الفاتورة محليًا وتنتظر المزامنة.`)
+        : isLtr
         ? `Quote (${targetQuote.invoiceNumber}) converted to sales invoice (${res.invoice.invoiceNumber}) successfully.`
         : `تم تحويل عرض السعر (${targetQuote.invoiceNumber}) إلى فاتورة بيع (${res.invoice.invoiceNumber}) بنجاح.`,
     });
@@ -933,7 +941,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
           searchValue={searchTerm}
           onSearchChange={setSearchTerm}
           searchPlaceholder={t('بحث برقم الفاتورة أو العميل أو المندوب...', 'Search by invoice #, customer, or rep...')}
-          exportFilename="AL_MOSTAKBAL_SalesInvoices"
+          exportFilename="TEJARTY_STORE_SalesInvoices"
           pdfTitle={t('سجل فواتير المبيعات', 'Sales Invoices Log')}
           emptyTitle={t('لا توجد فواتير مبيعات مطابقة لمعايير البحث الحالية', 'No sales invoices match the current search criteria')}
           toolbarFilters={
@@ -1268,7 +1276,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
           searchValue={searchTerm}
           onSearchChange={setSearchTerm}
           searchPlaceholder={t('بحث برقم العرض أو العميل...', 'Search by quote # or customer...')}
-          exportFilename="AL_MOSTAKBAL_Quotes"
+          exportFilename="TEJARTY_STORE_Quotes"
           pdfTitle={t('سجل عروض الأسعار', 'Price Quotes Log')}
           emptyTitle={t('لا توجد عروض أسعار مسجلة بعد', 'No price quotes recorded yet')}
           headerActions={
@@ -1480,9 +1488,14 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
         isOpen={isNewModalOpen}
         onClose={() => setIsNewModalOpen(false)}
         onInvoiceCreated={(newInv, shouldPrint) => {
+          const isOfflineSaved = newInv.syncStatus === 'pending' || Boolean(newInv.localId);
           setActionMessage({
             type: 'success',
-            text: isLtr
+            text: isOfflineSaved
+              ? (isLtr
+                  ? `Invoice #(${newInv.invoiceNumber}) — Invoice saved locally and waiting to sync.`
+                  : `الفاتورة رقم (${newInv.invoiceNumber}) — تم حفظ الفاتورة محليًا وتنتظر المزامنة.`)
+              : isLtr
               ? `Invoice #(${newInv.invoiceNumber}) saved successfully${newInv.status === 'draft' ? ' (as draft)' : ''}.`
               : `تم حفظ الفاتورة رقم (${newInv.invoiceNumber}) بنجاح${newInv.status === 'draft' ? ' (كمسودة)' : ''}.`,
           });

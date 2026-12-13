@@ -766,7 +766,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       ]);
     }
 
-    exportToExcel(`AL_MOSTAKBAL_${reportType}_${todayYmd()}`, headers, rows);
+    exportToExcel(`TEJARTY_STORE_${reportType}_${todayYmd()}`, headers, rows);
   };
 
   const handleExportPdf = async () => {

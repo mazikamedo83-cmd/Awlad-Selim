@@ -270,7 +270,7 @@ export async function startLanDiscoveryService({
         protocolVersion: '2',
         serverId: meta.serverId || meta.installationId || '',
         installationId: meta.serverId || meta.installationId || '',
-        companyName: meta.companyName || 'شركة المستقبل لتجارة الجملة',
+        companyName: meta.companyName || 'تجارتي ستور',
         hostname: os.hostname(),
         port: activeHttpPort,
         primaryLanUrl: lanUrls[0] || '',

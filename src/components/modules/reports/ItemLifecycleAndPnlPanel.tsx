@@ -226,7 +226,7 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
             data={lifecycle.timeline}
             rowKey={(ev) => ev.id}
             searchPlaceholder={t('بحث بالمستند أو نوع الحركة أو المخزن أو الطرف...', 'Search by doc, movement type, warehouse, or party...')}
-            exportFilename={`AL_MOSTAKBAL_Lifecycle_${lifecycle.product.code}`}
+            exportFilename={`TEJARTY_STORE_Lifecycle_${lifecycle.product.code}`}
             pdfTitle={t(`السجل التاريخي للصنف: ${lifecycle.product.name}`, `Item History: ${lifecycle.product.name}`)}
             defaultPageSize={50}
             onRowClick={(ev) => {
@@ -465,7 +465,7 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
             rowKey={(lt) => lt.id}
             onRowClick={(lt) => onInspectDocument(lt.docType, lt.docId)}
             rowClassName={() => 'cursor-pointer hover:bg-rose-50/70'}
-            exportFilename={`AL_MOSTAKBAL_LossTransactions_${selectedPnl.code}`}
+            exportFilename={`TEJARTY_STORE_LossTransactions_${selectedPnl.code}`}
             pdfTitle={`${t('الحركات الخاسرة للصنف:', 'Loss Transactions for Item:')} ${selectedPnl.productName}`}
             emptyTitle={t('لا توجد أي عمليات بيع خاسرة أو توالف لهذا الصنف ضمن الفترة المحددة', 'No loss-making sales or damaged items found for this product within the selected period')}
             columns={[
@@ -571,7 +571,7 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
             searchValue={portfolioSearch}
             onSearchChange={setPortfolioSearch}
             searchPlaceholder={t('بحث باسم الصنف أو الكود...', 'Search by item name or code...')}
-            exportFilename="AL_MOSTAKBAL_ItemsPnL"
+            exportFilename="TEJARTY_STORE_ItemsPnL"
             pdfTitle={t('تحليل أرباح وخسائر جميع الأصناف', 'All Items Profit & Loss Analysis')}
             defaultPageSize={50}
             onRowClick={(item) => {

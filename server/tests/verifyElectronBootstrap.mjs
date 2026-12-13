@@ -470,8 +470,8 @@ console.log('  [PASS] 6. Cross-company JWT and refresh tokens rejected (401) acr
 // 7. Windows Customer Delivery ZIP CLI packaging, Setup-only exclusion of Portable/secrets, & archive integrity
 const mockDistDir = path.join(sandbox, 'mock_dist_electron');
 fs.mkdirSync(mockDistDir, { recursive: true });
-fs.writeFileSync(path.join(mockDistDir, 'AWLAD-SELIM-Setup-3.0.0.exe'), Buffer.from('MZ-SETUP-INSTALLER-PAYLOAD-3.0.0'));
-fs.writeFileSync(path.join(mockDistDir, 'AWLAD-SELIM-Portable-3.0.0.exe'), Buffer.from('MZ-PORTABLE-SHOULD-BE-EXCLUDED'));
+fs.writeFileSync(path.join(mockDistDir, 'TEJARTY-STORE-Setup-3.0.0.exe'), Buffer.from('MZ-SETUP-INSTALLER-PAYLOAD-3.0.0'));
+fs.writeFileSync(path.join(mockDistDir, 'TEJARTY-STORE-Portable-3.0.0.exe'), Buffer.from('MZ-PORTABLE-SHOULD-BE-EXCLUDED'));
 fs.writeFileSync(path.join(mockDistDir, '.env'), 'JWT_SECRET=should_never_enter_zip');
 fs.writeFileSync(path.join(mockDistDir, 'database.json'), '{"users":[{"username":"owner"}]}');
 
@@ -481,7 +481,7 @@ const cliPack = spawnSync(
   { cwd: process.cwd(), encoding: 'utf8' }
 );
 assert.equal(cliPack.status, 0, `Customer ZIP CLI failed:\n${cliPack.stderr}\n${cliPack.stdout}`);
-const expectedZipPath = path.join(mockDistDir, 'AWLAD-SELIM-Windows-Customer-3.0.0.zip');
+const expectedZipPath = path.join(mockDistDir, 'TEJARTY-STORE-Windows-Customer-3.0.0.zip');
 assert.ok(fs.existsSync(expectedZipPath) && fs.statSync(expectedZipPath).size > 0, 'Customer ZIP file must exist and be non-empty');
 
 const cliVerify = spawnSync(
@@ -490,7 +490,7 @@ const cliVerify = spawnSync(
   { cwd: process.cwd(), encoding: 'utf8' }
 );
 assert.equal(cliVerify.status, 0, `Customer ZIP --verify-only failed:\n${cliVerify.stderr}\n${cliVerify.stdout}`);
-assert.ok(cliVerify.stdout.includes('01-Installer/AWLAD-SELIM-Setup-3.0.0.exe'));
+assert.ok(cliVerify.stdout.includes('01-Installer/TEJARTY-STORE-Setup-3.0.0.exe'));
 assert.ok(cliVerify.stdout.includes('02-Instructions/'));
 assert.ok(!cliVerify.stdout.includes('Portable'), 'Customer Setup ZIP must NOT include Portable EXE by default');
 
@@ -498,7 +498,7 @@ const { isExecutedAsCli, verifyCustomerZipArchive } = await import('../../script
 const verifiedMeta = verifyCustomerZipArchive({
   zipPath: expectedZipPath,
   version: '3.0.0',
-  expectedSetupPath: path.join(mockDistDir, 'AWLAD-SELIM-Setup-3.0.0.exe'),
+  expectedSetupPath: path.join(mockDistDir, 'TEJARTY-STORE-Setup-3.0.0.exe'),
   allowPortable: false,
 });
 assert.equal(verifiedMeta.entries.length, 4, 'Setup-only ZIP must contain exact 4 files: Setup EXE, 2 docs, SHA256SUMS.txt');

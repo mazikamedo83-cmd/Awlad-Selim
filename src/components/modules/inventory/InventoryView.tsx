@@ -1103,7 +1103,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         totalQty * p.purchasePrice,
       ];
     });
-    exportToExcel(`${t('مخزون_شركة_المستقبل_لتجارة_الجملة', 'Al_Mostakbal_Wholesale_Inventory')}_${new Date().toISOString().split('T')[0]}`, headers, rows);
+    exportToExcel(`${t('مخزون_تجارتي_ستور', 'Tejarty_Store_Inventory')}_${new Date().toISOString().split('T')[0]}`, headers, rows);
   };
 
   const handlePrintProductsList = () => {
@@ -1273,7 +1273,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           searchFilter={(wh, q) =>
             `${wh.name} ${t(wh.name)} ${wh.code} ${wh.location || ''} ${wh.managerName || ''} ${wh.phone || ''}`.toLowerCase().includes(q)
           }
-          exportFilename="AL_MOSTAKBAL_Warehouses"
+          exportFilename="TEJARTY_STORE_Warehouses"
           pdfTitle={t('قائمة المستودعات', 'Warehouses List')}
           emptyTitle={t('لا توجد مستودعات مسجلة', 'No warehouses registered')}
           rowClassName={(wh) => wh.status === 'suspended' ? 'opacity-70 bg-slate-50/70' : ''}
@@ -1636,7 +1636,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           searchValue={movementSearch}
           onSearchChange={setMovementSearch}
           searchPlaceholder={t('بحث بالصنف أو رقم المرجع أو البيان...', 'Search by item, reference #, or description...')}
-          exportFilename="AL_MOSTAKBAL_StockMovements"
+          exportFilename="TEJARTY_STORE_StockMovements"
           pdfTitle={t('سجل حركات المخازن التفصيلي', 'Detailed Stock Movements Log')}
           emptyTitle={t('لا توجد حركات مخزنية مطابقة للبحث', 'No matching stock movements found')}
           toolbarFilters={
@@ -2154,7 +2154,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           compact
           searchPlaceholder={t('بحث باسم التصنيف أو المجموعة...', 'Search by category or group name...')}
           searchFilter={(cat, q) => `${cat.name} ${t(cat.name)} ${cat.groupName || ''} ${cat.description || ''}`.toLowerCase().includes(q)}
-          exportFilename="AL_MOSTAKBAL_Categories"
+          exportFilename="TEJARTY_STORE_Categories"
           pdfTitle={t('دليل المجموعات والتصنيفات', 'Product Groups & Categories Directory')}
           toolbarFilters={
             <select
@@ -2494,7 +2494,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           searchFilter={(u, q) =>
             normalizeArabicSearchText(`${u.name} ${t(u.name)} ${u.shortCode || ''} ${u.notes || ''}`).includes(normalizeArabicSearchText(q))
           }
-          exportFilename="AL_MOSTAKBAL_Units"
+          exportFilename="TEJARTY_STORE_Units"
           pdfTitle={t('إدارة الوحدات المسجلة', 'Registered Units')}
           emptyTitle={t('لا توجد وحدات مسجلة بعد — أضف أول وحدة من النموذج أعلاه أو مباشرة من شاشة الصنف', 'No registered units yet — add your first unit above or directly from the product screen')}
           columns={[
@@ -2768,7 +2768,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder={t('بحث بالاسم أو الباركود أو الكود أو التصنيف...', 'Search by name, barcode, code, or category...')}
-        exportFilename="AL_MOSTAKBAL_Products"
+        exportFilename="TEJARTY_STORE_Products"
         pdfTitle={t('قائمة الأصناف وأرصدة المخازن', 'Products List & Warehouse Stock')}
         emptyTitle={t('لا توجد أصناف غذائية مطابقة للبحث أو لم تتم إضافة أصناف بعد', 'No matching food products found or none added yet')}
         rowClassName={(prod) => prod.status !== 'active' ? 'opacity-65 bg-slate-50 dark:bg-[#101E38]' : ''}

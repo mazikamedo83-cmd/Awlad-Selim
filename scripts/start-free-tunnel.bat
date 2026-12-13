@@ -1,8 +1,8 @@
 @echo off
-title AWLAD SELIM - Free Remote Connection (Auto Cloudflare Quick Tunnel)
+title TEJARTY STORE - Free Remote Connection (Auto Cloudflare Quick Tunnel)
 chcp 65001 >nul
 echo ============================================================
-echo   AWLAD SELIM - Free Remote Connection (Quick Tunnel)
+echo   TEJARTY STORE - Free Remote Connection (Quick Tunnel)
 echo   تشغيل الاتصال الخارجي المجاني مع التحديث التلقائي للرابط
 echo ============================================================
 echo.

@@ -761,7 +761,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
           rowKey={(u) => u.id}
           onRowClick={(u) => handleOpenEdit(u)}
           searchPlaceholder={t('بحث بالاسم أو اسم الدخول أو الدور أو الهاتف...', 'Search by name, username, role, or phone...')}
-          exportFilename="AL_MOSTAKBAL_Users"
+          exportFilename="TEJARTY_STORE_Users"
           pdfTitle={t('دليل المستخدمين والصلاحيات', 'Users & Permissions Directory')}
           defaultPageSize={25}
           emptyTitle={t('لا توجد حسابات مستخدمين', 'No user accounts found')}
@@ -1351,7 +1351,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
             searchValue={identitySearch}
             onSearchChange={setIdentitySearch}
             searchPlaceholder={t('بحث بالاسم أو الهاتف أو الرقم القومي أو معرف الهوية...', 'Search by name, phone, national ID, or identity ID...')}
-            exportFilename="AL_MOSTAKBAL_UnifiedIdentities"
+            exportFilename="TEJARTY_STORE_UnifiedIdentities"
             pdfTitle={t('دليل الهويات الموحدة', 'Unified Identities Directory')}
             defaultPageSize={25}
             compact
@@ -1427,7 +1427,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
           rowKey={(log) => log.id}
           onRowClick={(log) => setPreviewAuditLog(log)}
           searchPlaceholder={t('بحث بالمستخدم أو الوحدة أو الإجراء أو التفاصيل...', 'Search by user, module, action, or details...')}
-          exportFilename="AL_MOSTAKBAL_AuditLogs"
+          exportFilename="TEJARTY_STORE_AuditLogs"
           pdfTitle={t('سجل تدقيق العمليات', 'Audit Log')}
           defaultPageSize={25}
           emptyTitle={t('لا توجد سجلات بعد', 'No logs recorded yet')}

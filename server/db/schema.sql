@@ -1,5 +1,5 @@
 -- ==============================================================================
--- AWLAD SELIM - أولاد سليم للمحاسبة وإدارة الأعمال
+-- TEJARTY STORE - تجارتي ستور للمحاسبة وإدارة الأعمال
 -- PostgreSQL Relational Enterprise Schema
 -- Version: 3.0.0 (Secured Backend Auth, Customer Orders Lifecycle & ACID Inventory)
 -- ==============================================================================

@@ -346,7 +346,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
       ? `\n${t('الحساب المخصص:', 'Assigned Account:')} ${invite.tokenRecord.targetUserName}`
       : '';
     return [
-      t('دعوة ربط جهاز بنظام شركة المستقبل لتجارة الجملة:', 'AL MOSTAKBAL WHOLESALE TRADING Device Pairing Invite:'),
+      t('دعوة ربط جهاز بنظام تجارتي ستور:', 'TEJARTY STORE Device Pairing Invite:'),
       t(
         `اضغط على الرابط التالي لإعداد السيرفر تلقائياً على جهازك (${modeTitle}):`,
         `Tap the link below to automatically configure the server on your device (${modeTitle}):`
@@ -367,16 +367,16 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
     if (isNativeCapacitor() || (typeof navigator !== 'undefined' && (navigator as any).share)) {
       if (isNativeCapacitor()) {
         await saveAndShareDocument({
-          filename: 'al-mostakbal-invite.txt',
+          filename: 'tejarty-store-invite.txt',
           content: text,
           mimeType: 'text/plain',
-          title: t('رابط ربط جهاز — شركة المستقبل لتجارة الجملة', 'Device Pairing Link — AL MOSTAKBAL WHOLESALE TRADING'),
+          title: t('رابط ربط جهاز — تجارتي ستور', 'Device Pairing Link — TEJARTY STORE'),
         });
         return;
       }
       try {
         await (navigator as any).share({
-          title: t('دعوة ربط جهاز — شركة المستقبل لتجارة الجملة', 'Device Pairing Invite — AL MOSTAKBAL WHOLESALE TRADING'),
+          title: t('دعوة ربط جهاز — تجارتي ستور', 'Device Pairing Invite — TEJARTY STORE'),
           text,
           url: invite.directInviteUrl,
         });
@@ -593,7 +593,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
                 value={createdInvite.qrPayload}
                 title={t('امسح الرمز بكاميرا الهاتف أو التطبيق', 'Scan with Phone Camera or App')}
                 subtitle={`${t('ينتهي في', 'Expires at')} ${formatLocaleDateTime(createdInvite.tokenRecord.expiresAt)}`}
-                filename={`AL_MOSTAKBAL_QR_${createdInvite.tokenRecord.id}.png`}
+                filename={`TEJARTY_STORE_QR_${createdInvite.tokenRecord.id}.png`}
               />
             </div>
             <div className="md:col-span-8 space-y-2">
@@ -684,7 +684,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
               rowKey={(tok) => tok.id}
               defaultPageSize={12}
               searchPlaceholder={t('بحث بالرمز أو المستخدم أو الوضع...', 'Search by token, user, or mode...')}
-              exportFilename="AL_MOSTAKBAL_Pairing_Tokens"
+              exportFilename="TEJARTY_STORE_Pairing_Tokens"
               columns={[
                 {
                   key: 'tokenPreview',
@@ -851,7 +851,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
           data={devices}
           rowKey={(dev) => dev.deviceId}
           searchPlaceholder={t('بحث باسم الجهاز أو المستخدم أو العنوان...', 'Search by device name, user, or address...')}
-          exportFilename="AL_MOSTAKBAL_Paired_Devices"
+          exportFilename="TEJARTY_STORE_Paired_Devices"
           pdfTitle={t('الأجهزة المرتبطة بالسيرفر', 'Paired Server Devices')}
           emptyTitle={t('لا توجد أجهزة مسجلة في السجل بعد', 'No paired devices registered yet')}
           emptySubtitle={t('ستظهر هنا أي أجهزة يتم ربطها عبر رابط الدعوة أو QR أو عند تسجيل الدخول.', 'Devices paired via invite link, QR code, or login will appear here.')}

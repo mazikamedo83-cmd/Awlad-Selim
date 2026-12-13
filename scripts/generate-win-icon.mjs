@@ -9,9 +9,7 @@ const pngToIcoRequire = createRequire(pngToIcoPkgPath);
 const { PNG } = pngToIcoRequire('pngjs');
 
 const ROOT = process.cwd();
-const SOURCE_LOGO = fs.existsSync(path.join(ROOT, 'public', 'mostakbal-logo.png'))
-  ? path.join(ROOT, 'public', 'mostakbal-logo.png')
-  : path.join(ROOT, 'public', 'awlad-selim-logo.png');
+const SOURCE_LOGO = path.join(ROOT, 'public', 'tejarty-store-logo.png');
 const BUILD_DIR = path.join(ROOT, 'build');
 const OUT_PNG = path.join(BUILD_DIR, 'icon.png');
 const OUT_ICO = path.join(BUILD_DIR, 'icon.ico');

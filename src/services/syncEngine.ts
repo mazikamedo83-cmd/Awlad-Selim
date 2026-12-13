@@ -1837,3 +1837,398 @@ export async function sendDispatchBatchToServer(params: {
   }
 }
 
+// ============================================================================
+// AUTOMATIC TECHNICAL OUTBOX SYNC + DELTA PULL (Strict Separation from Commercial Send/Receive)
+// ============================================================================
+
+export interface TechnicalOutboxSyncOutcome {
+  ok: boolean;
+  serverReachable: boolean;
+  authRevoked?: boolean;
+  revokeReason?: string;
+  pushedCount: number;
+  syncedCount: number;
+  failedCount: number;
+  conflictCount: number;
+  pendingRemainingCount: number;
+  pullData?: any;
+  error?: string;
+}
+
+const TECHNICAL_RETRY_BACKOFF_MS = [3000, 10000, 30000, 60000, 180000, 300000];
+const technicalSyncLocks = new Map<string, Promise<TechnicalOutboxSyncOutcome>>();
+
+const CHAINED_REF_FIELDS = [
+  'customerId',
+  'supplierId',
+  'productId',
+  'groupId',
+  'categoryId',
+  'unitId',
+  'warehouseId',
+  'sourceWarehouseId',
+  'targetWarehouseId',
+  'cashboxId',
+  'sourceCashboxId',
+  'targetCashboxId',
+  'invoiceId',
+  'quoteId',
+  'orderId',
+  'transferId',
+];
+
+function extractOpLocalReferences(op: SyncQueueItem): string[] {
+  const refs = new Set<string>();
+  const addIfLocal = (val: any) => {
+    if (typeof val === 'string' && val.startsWith('LOC-') && val !== op.localId) {
+      refs.add(val);
+    }
+  };
+  addIfLocal(op.entityId);
+  const p = op.payload || {};
+  for (const field of CHAINED_REF_FIELDS) {
+    addIfLocal(p[field]);
+  }
+  if (Array.isArray(p.items)) {
+    for (const item of p.items) {
+      addIfLocal(item?.productId);
+      addIfLocal(item?.warehouseId);
+    }
+  }
+  return Array.from(refs);
+}
+
+function applyLocalIdMapToOp(op: SyncQueueItem, localIdMap: Map<string, string>): SyncQueueItem {
+  if (localIdMap.size === 0) return op;
+  const mapVal = (v: any) => (typeof v === 'string' && localIdMap.has(v) ? localIdMap.get(v)! : v);
+  const nextPayload: Record<string, any> = { ...(op.payload || {}) };
+  for (const field of CHAINED_REF_FIELDS) {
+    if (nextPayload[field] !== undefined) {
+      nextPayload[field] = mapVal(nextPayload[field]);
+    }
+  }
+  if (Array.isArray(nextPayload.items)) {
+    nextPayload.items = nextPayload.items.map((item: any) => ({
+      ...item,
+      ...(item?.productId !== undefined ? { productId: mapVal(item.productId) } : {}),
+      ...(item?.warehouseId !== undefined ? { warehouseId: mapVal(item.warehouseId) } : {}),
+    }));
+  }
+  return {
+    ...op,
+    entityId: op.entityId ? mapVal(op.entityId) : op.entityId,
+    payload: nextPayload,
+  };
+}
+
+function extractCreatedServerId(result: any): string | null {
+  if (!result || typeof result !== 'object') return null;
+  const candidate =
+    result.id ||
+    result.product?.id ||
+    result.customer?.id ||
+    result.supplier?.id ||
+    result.group?.id ||
+    result.category?.id ||
+    result.unit?.id ||
+    result.warehouse?.id ||
+    result.cashbox?.id ||
+    result.invoice?.id ||
+    result.quote?.id ||
+    result.order?.id ||
+    result.transfer?.id ||
+    result.request?.id ||
+    result.operation?.id;
+  return candidate ? String(candidate) : null;
+}
+
+async function executeTechnicalOutboxSync(params: {
+  userId: string;
+  forceRetryFailed?: boolean;
+  pullDelta?: boolean;
+  hasBaselineSnapshot?: boolean;
+  onProgress?: (progress: SyncProgressUpdate) => void;
+}): Promise<TechnicalOutboxSyncOutcome> {
+  const {
+    userId,
+    forceRetryFailed = false,
+    pullDelta = true,
+    hasBaselineSnapshot = true,
+    onProgress,
+  } = params;
+
+  if (!userId) {
+    return {
+      ok: true,
+      serverReachable: true,
+      pushedCount: 0,
+      syncedCount: 0,
+      failedCount: 0,
+      conflictCount: 0,
+      pendingRemainingCount: 0,
+    };
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const queue = await localDb.listSyncQueue(userId);
+    return {
+      ok: false,
+      serverReachable: false,
+      pushedCount: 0,
+      syncedCount: 0,
+      failedCount: queue.filter((q) => q.status === 'failed').length,
+      conflictCount: queue.filter((q) => q.status === 'needs_review').length,
+      pendingRemainingCount: queue.filter((q) => q.status !== 'synced').length,
+      error: tr('لا يوجد اتصال بالإنترنت حالياً', 'Internet connection is currently offline'),
+    };
+  }
+
+  const nowMs = Date.now();
+  const initialQueue = await localDb.listSyncQueue(userId);
+  const technicalDueOps = initialQueue
+    .filter((item) => {
+      // Strictly never touch held manual commercial Send/Receive batches
+      if (item.holdForDispatchBatch === true || Boolean(item.dispatchBatchId)) {
+        return false;
+      }
+      if (item.status === 'synced' || item.status === 'needs_review') {
+        return false;
+      }
+      if (item.status === 'failed') {
+        if (forceRetryFailed) return true;
+        return !item.nextRetryAt || nowMs >= item.nextRetryAt;
+      }
+      return item.status === 'local' || item.status === 'pending' || item.status === 'syncing';
+    })
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+
+  const storedIdMapObj = (await localDb.getMeta<Record<string, string>>(`local_id_map:${userId}`)) || {};
+  const localIdMap = new Map<string, string>(Object.entries(storedIdMapObj));
+  const blockedLocalIds = new Set<string>();
+
+  let pushedCount = 0;
+  let syncedCount = 0;
+  let serverReachable = true;
+  let authRevoked = false;
+  let revokeReason: string | undefined;
+  let lastErrorMsg: string | undefined;
+  const collectedConflicts: SyncConflictRecord[] = [];
+  const queueMutations = new Map<string, Partial<SyncQueueItem>>();
+
+  for (let idx = 0; idx < technicalDueOps.length; idx += 1) {
+    const op = technicalDueOps[idx];
+    const refs = extractOpLocalReferences(op);
+    if (refs.some((refId) => blockedLocalIds.has(refId))) {
+      queueMutations.set(op.operationId, {
+        lastError: tr(
+          'تعتمد هذه العملية على سجل محلي لم تكتمل مزامنته بعد',
+          'Depends on an earlier local record whose sync has not completed yet'
+        ),
+        updatedAt: new Date().toISOString(),
+      });
+      if (op.localId && op.localId.startsWith('LOC-')) {
+        blockedLocalIds.add(op.localId);
+      }
+      continue;
+    }
+
+    onProgress?.({
+      percent: Math.round(((idx + 0.5) / Math.max(1, technicalDueOps.length)) * 80),
+      stage: tr(
+        `جاري مزامنة العمليات المعلقة (${idx + 1} / ${technicalDueOps.length})...`,
+        `Syncing queued operations (${idx + 1} / ${technicalDueOps.length})...`
+      ),
+      completed: idx,
+      total: technicalDueOps.length,
+    });
+
+    const resolvedOp = applyLocalIdMapToOp(op, localIdMap);
+    try {
+      const pushRes = await apiRequest<{
+        ok: boolean;
+        results: Array<{
+          operationId: string;
+          status: 'synced' | 'failed' | 'needs_review';
+          deduplicated?: boolean;
+          code?: string;
+          error?: string;
+          result?: any;
+          conflict?: SyncConflictRecord;
+          conflictId?: string;
+        }>;
+      }>('/api/sync/push', {
+        method: 'POST',
+        body: { operations: [resolvedOp] },
+        idempotencyKey: resolvedOp.operationId,
+      });
+
+      pushedCount += 1;
+      const r = Array.isArray(pushRes?.results) ? pushRes.results[0] : null;
+      const nowIso = new Date().toISOString();
+
+      if (r && r.status === 'synced') {
+        syncedCount += 1;
+        const createdId = extractCreatedServerId(r.result);
+        if (createdId) {
+          if (op.localId && op.localId.startsWith('LOC-')) {
+            localIdMap.set(op.localId, createdId);
+          }
+          if (op.entityId && op.entityId.startsWith('LOC-')) {
+            localIdMap.set(op.entityId, createdId);
+          }
+        }
+        queueMutations.set(op.operationId, {
+          status: 'synced',
+          holdForDispatchBatch: false,
+          lastError: undefined,
+          lastErrorCode: undefined,
+          nextRetryAt: undefined,
+          updatedAt: nowIso,
+        });
+      } else if (r && r.status === 'needs_review') {
+        if (op.localId && op.localId.startsWith('LOC-')) {
+          blockedLocalIds.add(op.localId);
+        }
+        if (r.conflict) collectedConflicts.push(r.conflict);
+        queueMutations.set(op.operationId, {
+          status: 'needs_review',
+          attempts: (op.attempts || 0) + 1,
+          lastError: r.error || r.conflict?.conflictReason || tr('تعارض يحتاج مراجعة', 'Conflict needs review'),
+          conflictId: r.conflictId || r.conflict?.id || op.conflictId,
+          nextRetryAt: undefined,
+          updatedAt: nowIso,
+        });
+      } else {
+        if (op.localId && op.localId.startsWith('LOC-')) {
+          blockedLocalIds.add(op.localId);
+        }
+        const attempts = (op.attempts || 0) + 1;
+        const backoffIdx = Math.min(TECHNICAL_RETRY_BACKOFF_MS.length - 1, Math.max(0, attempts - 1));
+        const errMsg = r?.error || tr('تعذر مزامنة العملية على الخادم', 'Could not sync operation on server');
+        lastErrorMsg = errMsg;
+        queueMutations.set(op.operationId, {
+          status: 'failed',
+          attempts,
+          lastError: errMsg,
+          lastErrorCode: r?.code || undefined,
+          nextRetryAt: Date.now() + TECHNICAL_RETRY_BACKOFF_MS[backoffIdx],
+          updatedAt: nowIso,
+        });
+      }
+    } catch (err: any) {
+      if (isAuthRevokedError(err)) {
+        authRevoked = true;
+        revokeReason = err?.message;
+        break;
+      }
+      if (isUnreachableError(err)) {
+        serverReachable = false;
+        lastErrorMsg = err?.message
+          ? tr(err.message)
+          : tr('انقطع الاتصال بالسيرفر — بقيت العمليات محفوظة محلياً', 'Server unreachable — operations kept locally');
+        break;
+      }
+      if (op.localId && op.localId.startsWith('LOC-')) {
+        blockedLocalIds.add(op.localId);
+      }
+      const attempts = (op.attempts || 0) + 1;
+      const backoffIdx = Math.min(TECHNICAL_RETRY_BACKOFF_MS.length - 1, Math.max(0, attempts - 1));
+      const errMsg = err?.message ? tr(err.message) : tr('تعذر تنفيذ العملية مؤقتاً', 'Temporary sync failure');
+      lastErrorMsg = errMsg;
+      queueMutations.set(op.operationId, {
+        status: 'failed',
+        attempts,
+        lastError: errMsg,
+        lastErrorCode: err?.code ? String(err.code) : undefined,
+        nextRetryAt: Date.now() + TECHNICAL_RETRY_BACKOFF_MS[backoffIdx],
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  if (localIdMap.size > 0) {
+    const compactMap = Object.fromEntries(Array.from(localIdMap.entries()).slice(-500));
+    await localDb.setMeta(`local_id_map:${userId}`, compactMap).catch(() => {});
+  }
+
+  if (queueMutations.size > 0) {
+    const latestQueue = await localDb.listSyncQueue(userId);
+    const updatedQueue = latestQueue.map((item) => {
+      const patch = queueMutations.get(item.operationId);
+      return patch ? { ...item, ...patch } : item;
+    });
+    await localDb.saveSyncQueue(userId, updatedQueue);
+  }
+
+  if (collectedConflicts.length > 0) {
+    const existingConflicts = await localDb.listConflicts(userId);
+    const merged = [...collectedConflicts];
+    for (const oldCf of existingConflicts) {
+      if (!merged.some((c) => c.id === oldCf.id)) merged.push(oldCf);
+    }
+    await localDb.saveConflicts(userId, merged);
+  }
+
+  let pullData: any = undefined;
+  if (!authRevoked && serverReachable && pullDelta) {
+    try {
+      onProgress?.({ percent: 88, stage: tr('جاري سحب التحديثات التزايدية...', 'Pulling incremental updates...') });
+      const since = hasBaselineSnapshot
+        ? await localDb.getMeta<string>(`last_delta_sync_at:${userId}`)
+        : null;
+      const pullUrl = since ? `/api/sync/pull?since=${encodeURIComponent(since)}` : '/api/sync/pull';
+      pullData = await apiRequest<any>(pullUrl);
+    } catch (err: any) {
+      if (isAuthRevokedError(err)) {
+        authRevoked = true;
+        revokeReason = err?.message;
+      } else if (isUnreachableError(err)) {
+        serverReachable = false;
+      }
+    }
+  }
+
+  const finalQueue = await localDb.listSyncQueue(userId);
+  const finalConflicts = await localDb.listConflicts(userId);
+  const failedCount = finalQueue.filter((q) => q.status === 'failed').length;
+  const conflictCount = Math.max(
+    finalQueue.filter((q) => q.status === 'needs_review').length,
+    finalConflicts.filter((c) => c.status === 'needs_review').length
+  );
+  const pendingRemainingCount = finalQueue.filter((q) => q.status !== 'synced').length;
+
+  onProgress?.({ percent: 100, stage: tr('اكتملت المزامنة', 'Sync complete') });
+
+  return {
+    ok: !authRevoked && serverReachable && failedCount === 0 && conflictCount === 0,
+    serverReachable,
+    authRevoked,
+    revokeReason,
+    pushedCount,
+    syncedCount,
+    failedCount,
+    conflictCount,
+    pendingRemainingCount,
+    pullData,
+    error: lastErrorMsg,
+  };
+}
+
+export function runTechnicalOutboxSync(params: {
+  userId: string;
+  forceRetryFailed?: boolean;
+  pullDelta?: boolean;
+  hasBaselineSnapshot?: boolean;
+  onProgress?: (progress: SyncProgressUpdate) => void;
+}): Promise<TechnicalOutboxSyncOutcome> {
+  const existing = technicalSyncLocks.get(params.userId);
+  if (existing) return existing;
+
+  const job = executeTechnicalOutboxSync(params).finally(() => {
+    technicalSyncLocks.delete(params.userId);
+  });
+  technicalSyncLocks.set(params.userId, job);
+  return job;
+}
+
+

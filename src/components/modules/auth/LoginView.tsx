@@ -365,19 +365,29 @@ export const LoginView: React.FC = () => {
 
           <div className="bg-white dark:bg-white no-dark-surface rounded-lg px-3.5 py-2 inline-flex items-center justify-center border-2 border-[#FFB800]/75 shadow-sm mb-2">
             <img
-              src="/mostakbal-logo.png"
-              alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+              src="/tejarty-store-logo.png"
+              alt={t('تجارتي ستور', 'TEJARTY STORE')}
               className="max-h-14 mx-auto object-contain"
             />
           </div>
           <h2 className="text-base font-black tracking-tight text-white">
-            {t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+            {t('تجارتي ستور', 'TEJARTY STORE')}
           </h2>
-          <p className="text-[11px] text-blue-100 mt-0.5 font-medium">
+          <p className="text-[11px] text-blue-100 mt-0.5 font-semibold">
             {needsAdminSetup
               ? t('الإعداد الأولي: إنشاء حساب المالك والمدير العام للنظام', 'Initial Setup: Create System Owner & General Manager Account')
-              : t('نظام المحاسبة وإدارة الأعمال المتكامل لتجارة الجملة', 'Integrated Wholesale Trading Accounting & ERP Portal')}
+              : t('شركة تجارتي ستور لتجارة الجملة والتوزيع', 'TEJARTY STORE — Wholesale & Distribution')}
           </p>
+          {!needsAdminSetup && (
+            <div className="mt-1 space-y-0.5">
+              <p className="text-[11px] font-bold text-[#FFD56B]">
+                {t('كل احتياجات تجارتك في مكان واحد', 'All your trade needs in one place')}
+              </p>
+              <p className="text-[10px] text-blue-100/90 font-medium">
+                {t('أسعار تنافسية · سرعة التوصيل · تجارة الجملة والتوزيع', 'Competitive Prices · Fast Delivery · Wholesale & Distribution')}
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Form Body */}
@@ -903,7 +913,7 @@ export const LoginView: React.FC = () => {
         </div>
 
         <div className="bg-slate-50 dark:bg-[#0A162B] border-t border-slate-100 dark:border-[#21375C] px-3 py-2 text-center text-[11px] text-slate-600 dark:text-[#97AECE] font-medium">
-          {t('شركة المستقبل لتجارة الجملة • جميع الحقوق محفوظة 2026', 'AL MOSTAKBAL WHOLESALE TRADING • All Rights Reserved 2026')}
+          {t('تجارتي ستور • جميع الحقوق محفوظة 2026', 'TEJARTY STORE • All Rights Reserved 2026')}
         </div>
       </div>
 

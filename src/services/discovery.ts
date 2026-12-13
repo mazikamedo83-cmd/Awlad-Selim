@@ -344,7 +344,7 @@ async function probeDiscoveryEndpoint(
 
     return {
       url: resolvedUrl,
-      companyName: data.companyName || 'شركة المستقبل لتجارة الجملة',
+      companyName: data.companyName || 'تجارتي ستور',
       installationId: data.installationId || data.serverId,
       latencyMs,
       mode: detectModeFromUrl(cleanUrl, data.profiles),
@@ -802,7 +802,7 @@ export async function claimPairingInvitation(
 
     return {
       ok: true,
-      companyName: data.companyName || verifiedTarget.companyName || 'شركة المستقبل لتجارة الجملة',
+      companyName: data.companyName || verifiedTarget.companyName || 'تجارتي ستور',
       installationId: finalInstallationId || undefined,
       endpointUrl: effectiveEndpoint,
       connectionMode: data.connectionMode || inferredMode,

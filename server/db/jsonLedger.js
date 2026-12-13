@@ -111,8 +111,8 @@ export function createEmptyDatabaseState() {
     stockAvailabilityRequests: [],
     adminNotifications: [],
     settings: {
-      companyName: 'شركة المستقبل لتجارة الجملة',
-      companySubtitle: 'نظام المحاسبة وإدارة الأعمال المتكامل',
+      companyName: 'تجارتي ستور',
+      companySubtitle: 'شركة تجارتي ستور لتجارة الجملة والتوزيع',
       phone1: '',
       phone2: '',
       address: '',

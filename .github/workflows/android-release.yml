@@ -1,4 +1,4 @@
-name: Build AWLAD SELIM Android Production Release
+name: Build TEJARTY STORE Android Production Release
 
 on:
   workflow_dispatch:
@@ -63,14 +63,14 @@ jobs:
       - name: Build production web bundle
         run: |
           bun run build
-          test -f dist/awlad-selim-logo.png
+          test -f dist/tejarty-store-logo.png
           test ! -e dist/product-images
           test ! -e dist/assets/aistudio
 
       - name: Sync Capacitor Android project
         run: |
           npx cap sync android
-          test -f android/app/src/main/assets/public/awlad-selim-logo.png
+          test -f android/app/src/main/assets/public/tejarty-store-logo.png
           test ! -e android/app/src/main/assets/public/product-images
           test ! -e android/app/src/main/assets/public/assets/aistudio
 
@@ -161,8 +161,8 @@ jobs:
           fi
 
           mkdir -p dist-android
-          OUT_APK="dist-android/AWLAD-SELIM-${VERSION}-Release.apk"
-          OUT_AAB="dist-android/AWLAD-SELIM-${VERSION}-Release.aab"
+          OUT_APK="dist-android/TEJARTY-STORE-${VERSION}-Release.apk"
+          OUT_AAB="dist-android/TEJARTY-STORE-${VERSION}-Release.aab"
           cp "$APK_PATH" "$OUT_APK"
           cp "$AAB_PATH" "$OUT_AAB"
           ls -lh dist-android/
@@ -173,11 +173,11 @@ jobs:
           echo "SHA-256 ($OUT_AAB): $AAB_SHA256"
 
           {
-            echo "## Android Production Release v${VERSION}"
+            echo "## TEJARTY STORE Android Production Release v${VERSION}"
             echo "| File | SHA-256 |"
             echo "|---|---|"
-            echo "| \`AWLAD-SELIM-${VERSION}-Release.apk\` | \`${APK_SHA256}\` |"
-            echo "| \`AWLAD-SELIM-${VERSION}-Release.aab\` | \`${AAB_SHA256}\` |"
+            echo "| \`TEJARTY-STORE-${VERSION}-Release.apk\` | \`${APK_SHA256}\` |"
+            echo "| \`TEJARTY-STORE-${VERSION}-Release.aab\` | \`${AAB_SHA256}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cleanup Temporary Keystore
@@ -187,9 +187,9 @@ jobs:
       - name: Upload Signed Android Production Artifact
         uses: actions/upload-artifact@v6
         with:
-          name: AWLAD-SELIM-Android-${{ steps.meta.outputs.version }}
+          name: TEJARTY-STORE-Android-${{ steps.meta.outputs.version }}
           path: |
-            dist-android/AWLAD-SELIM-${{ steps.meta.outputs.version }}-Release.apk
-            dist-android/AWLAD-SELIM-${{ steps.meta.outputs.version }}-Release.aab
+            dist-android/TEJARTY-STORE-${{ steps.meta.outputs.version }}-Release.apk
+            dist-android/TEJARTY-STORE-${{ steps.meta.outputs.version }}-Release.aab
           if-no-files-found: error
           retention-days: 90

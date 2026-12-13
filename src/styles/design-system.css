@@ -7,7 +7,7 @@
   --awlad-surface-card: #FFFFFF;
   --awlad-border-subtle: #CBD5E1;
 
-  /* Exact HEX palette extracted from public/mostakbal-logo.png (AL MOSTAKBAL) */
+  /* Exact HEX palette extracted from public/tejarty-store-logo.png (TEJARTY STORE) */
   --awlad-navy-950: #001050;
   --awlad-navy-900: #001868;
   --awlad-blue-800: #002070;
@@ -19,7 +19,7 @@
   --awlad-blue-tint-50: #EEF3FA;
   --awlad-blue-tint-100: #D0E0F8;
 
-  /* Brand signature Red & Gold from official Mostakbal logo */
+  /* Brand signature Red & Gold from official TEJARTY STORE logo */
   --mostakbal-navy-950: #001050;
   --mostakbal-navy-900: #001868;
   --mostakbal-royal-700: #002888;
@@ -187,7 +187,7 @@ html[dir='ltr'] .awlad-brand-gradient {
 }
 
 /* ============================================================================
-   AL MOSTAKBAL WHOLESALE TRADING — Harmonized Navy Dark Mode Layer
+   TEJARTY STORE — Harmonized Navy Dark Mode Layer
    Excludes print views (.print-container, .print-only) and explicit dark: classes
    ============================================================================ */
 @media not print {

@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.awladselim.erp',
-  appName: 'شركة المستقبل لتجارة الجملة',
+  appName: 'تجارتي ستور - TEJARTY STORE',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

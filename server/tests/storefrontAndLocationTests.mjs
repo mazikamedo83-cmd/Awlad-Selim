@@ -303,7 +303,7 @@ async function runSuite(modeLabel, pgPool = null) {
           {
             title: 'مهرجان التوفير',
             subtitle: 'خصومات حقيقية على الكرتونة',
-            imageUrl: '/awlad-selim-logo.png',
+            imageUrl: '/tejarty-store-logo.png',
             targetType: 'offers',
             isActive: true,
           },

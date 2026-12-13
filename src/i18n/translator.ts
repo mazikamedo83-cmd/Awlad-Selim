@@ -42,8 +42,8 @@ export function syncDocumentLanguageAndDir(lang: LanguagePreference): void {
     }
     const desiredTitle =
       lang === 'en'
-        ? 'AL MOSTAKBAL WHOLESALE TRADING - Accounting & Business Management'
-        : 'شركة المستقبل لتجارة الجملة - المحاسبة وإدارة الأعمال';
+        ? 'TEJARTY STORE - Accounting & Business Management'
+        : 'تجارتي ستور - شركة تجارتي ستور لتجارة الجملة والتوزيع';
     if (document.title !== desiredTitle) {
       document.title = desiredTitle;
     }
@@ -90,9 +90,12 @@ const SYSTEM_ENTITY_AR_TO_EN: Record<string, string> = {
   'الخزينة الرئيسية': 'Main Cashbox',
   'الفرع الرئيسي': 'Main Branch',
   'الفرع الرئيسي (الخزينة)': 'Main Branch (Cashbox)',
-  'الفرع الرئيسي - أولاد سليم': 'Main Branch - AL MOSTAKBAL WHOLESALE TRADING',
-  'الفرع الرئيسي - شركة المستقبل': 'Main Branch - AL MOSTAKBAL WHOLESALE TRADING',
-  'الفرع الرئيسي - شركة المستقبل لتجارة الجملة': 'Main Branch - AL MOSTAKBAL WHOLESALE TRADING',
+  'الفرع الرئيسي - أولاد سليم': 'Main Branch - TEJARTY STORE',
+  'الفرع الرئيسي - شركة المستقبل': 'Main Branch - TEJARTY STORE',
+  'الفرع الرئيسي - شركة المستقبل لتجارة الجملة': 'Main Branch - TEJARTY STORE',
+  'الفرع الرئيسي - تجارتي': 'Main Branch - TEJARTY STORE',
+  'الفرع الرئيسي - تجارتي ستور': 'Main Branch - TEJARTY STORE',
+  'الفرع الرئيسي - شركة تجارتي ستور لتجارة الجملة والتوزيع': 'Main Branch - TEJARTY STORE',
   'الإدارة العامة': 'General Administration',
   'الإدارة': 'Administration',
   'تحصيل محلي': 'Local Collection',

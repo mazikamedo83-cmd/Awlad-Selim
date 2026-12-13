@@ -272,7 +272,7 @@ export async function ensureInstallationId() {
     if (!row) {
       await pool.query(
         `INSERT INTO system_settings (id, company_name, company_subtitle, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings)
-         VALUES ('default', 'شركة المستقبل لتجارة الجملة', 'نظام المحاسبة وإدارة الأعمال المتكامل', 'ج.م', 'a4', 'شكرًا لتعاملكم معنا', FALSE, $1)
+         VALUES ('default', 'تجارتي ستور', 'شركة تجارتي ستور لتجارة الجملة والتوزيع', 'ج.م', 'a4', 'شكرًا لتعاملكم معنا', FALSE, $1)
          ON CONFLICT (id) DO NOTHING`,
         [JSON.stringify({ installationId: instId })]
       );
@@ -553,9 +553,9 @@ export async function bootstrapAdmin(
           if (!stRes.rows[0]) {
             await client.query(
               `INSERT INTO system_settings (id, company_name, company_subtitle, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings)
-               VALUES ('default', $1, 'نظام المحاسبة وإدارة الأعمال المتكامل', 'ج.م', 'a4', 'شكرًا لتعاملكم معنا', FALSE, $2)
+               VALUES ('default', $1, 'شركة تجارتي ستور لتجارة الجملة والتوزيع', 'ج.م', 'a4', 'شكرًا لتعاملكم معنا', FALSE, $2)
                ON CONFLICT (id) DO NOTHING`,
-              [cleanCompany || 'شركة المستقبل لتجارة الجملة', JSON.stringify({ installationId: ensuredInstallationId })]
+              [cleanCompany || 'تجارتي ستور', JSON.stringify({ installationId: ensuredInstallationId })]
             );
           } else {
             const curRow = stRes.rows[0];

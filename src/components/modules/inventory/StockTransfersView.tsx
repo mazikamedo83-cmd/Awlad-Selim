@@ -1510,7 +1510,7 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
         formatDateTimeDisplay(r.sentAt || r.dispatchedAt, isLtr),
         formatDateTimeDisplay(r.receivedAt, isLtr),
       ]);
-      exportToExcel(`AL_MOSTAKBAL_TransferOrders_${new Date().toISOString().split('T')[0]}`, headers, rows);
+      exportToExcel(`TEJARTY_STORE_TransferOrders_${new Date().toISOString().split('T')[0]}`, headers, rows);
       return;
     }
 
@@ -1534,7 +1534,7 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
       r.createdBy,
       r.reason || r.notes || '-',
     ]);
-    exportToExcel(`AL_MOSTAKBAL_WarehouseTransfers_${new Date().toISOString().split('T')[0]}`, headers, rows);
+    exportToExcel(`TEJARTY_STORE_WarehouseTransfers_${new Date().toISOString().split('T')[0]}`, headers, rows);
   };
 
   const runWorkflowAction = async (
@@ -1686,7 +1686,7 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
           searchValue={repOrderSearch}
           onSearchChange={setRepOrderSearch}
           searchPlaceholder={t('بحث برقم أمر التحويل أو اسم المندوب أو المخزن...', 'Search by order #, rep, or warehouse...')}
-          exportFilename="AL_MOSTAKBAL_RepTransferOrders"
+          exportFilename="TEJARTY_STORE_RepTransferOrders"
           pdfTitle={t('أوامر التحويل للمندوبين', 'Rep Transfer Orders')}
           defaultPageSize={25}
           emptyTitle={t('لا توجد أوامر تحويل للمندوبين مسجلة بعد', 'No rep transfer orders recorded yet')}
@@ -1887,7 +1887,7 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
           searchValue={returnSearch}
           onSearchChange={setReturnSearch}
           searchPlaceholder={t('بحث برقم طلب الإرجاع أو المندوب أو المخزن...', 'Search by return #, rep, or warehouse...')}
-          exportFilename="AL_MOSTAKBAL_CustodyReturns"
+          exportFilename="TEJARTY_STORE_CustodyReturns"
           pdfTitle={t('طلبات إرجاع البضاعة من المندوبين', 'Rep Custody Return Requests')}
           defaultPageSize={25}
           emptyTitle={t('لا توجد طلبات إرجاع بضاعة من المناديب', 'No rep custody return requests yet')}
@@ -2060,7 +2060,7 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
           searchValue={searchTerm}
           onSearchChange={setSearchTerm}
           searchPlaceholder={t('بحث برقم التحويل أو اسم المستودع أو المنشئ...', 'Search by transfer #, warehouse, or creator...')}
-          exportFilename="AL_MOSTAKBAL_StockTransfers"
+          exportFilename="TEJARTY_STORE_StockTransfers"
           pdfTitle={t('أوامر تحويل الأصناف بين المستودعات', 'Warehouse Stock Transfer Orders')}
           defaultPageSize={25}
           emptyTitle={t('لا توجد أوامر تحويل بين المستودعات مسجلة بعد', 'No warehouse stock transfer orders recorded yet')}

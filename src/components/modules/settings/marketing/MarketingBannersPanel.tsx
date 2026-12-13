@@ -456,7 +456,7 @@ export const MarketingBannersPanel: React.FC<MarketingBannersPanelProps> = ({
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder={t('مثال: عروض شركة المستقبل لتجارة الجملة القوية', 'e.g. AL MOSTAKBAL WHOLESALE TRADING Big Weekly Deals')}
+                placeholder={t('مثال: عروض تجارتي ستور القوية', 'e.g. TEJARTY STORE Big Weekly Deals')}
                 className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-xs font-bold"
               />
             </div>

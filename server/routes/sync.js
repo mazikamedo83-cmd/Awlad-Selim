@@ -29,13 +29,17 @@ import {
   getRepresentativeByUserId,
   listProductGroups,
   createProductGroup,
+  updateProductGroup,
   listCategories,
   createCategory,
+  updateCategory,
   listProductUnits,
   createProductUnit,
+  updateProductUnit,
   listProducts,
   createProduct,
   updateProduct,
+  deleteProduct,
   getCustomerStatementData,
   getSystemSettingsSafe,
 } from '../db/stores/catalogStore.js';
@@ -55,6 +59,9 @@ import {
   createPurchaseInvoice,
   sendPurchaseInvoice,
   createSalesQuote,
+  convertQuoteToInvoice,
+  confirmDraftInvoice,
+  cancelInvoice,
   editSalesInvoice,
   editPurchaseInvoice,
   deleteDraftPurchaseInvoice,
@@ -81,6 +88,11 @@ import {
 import {
   getStaffBootstrapData,
   executeCashOperation,
+  createCashbox,
+  updateCashbox,
+  createWarehouse,
+  updateWarehouse,
+  adjustStock,
   createRepTransfer,
   confirmRepTransfer,
   rejectRepTransfer,
@@ -92,6 +104,8 @@ import {
   transferStock,
   createSupplier,
   updateSupplier,
+  recordSupplierPayment,
+  settleSupplierAdvance,
   getSendReceiveActivityLog,
   getSyncSourceDocument,
 } from '../db/stores/inventoryAdminStore.js';
@@ -582,7 +596,59 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
     const supplierId = payload.supplierId || op.entityId;
     if (!supplierId) throw new AppError(400, 'معرّف المورد مطلوب', 'SUPPLIER_ID_REQUIRED');
     const supPatch = payload.updates && typeof payload.updates === 'object' ? payload.updates : payload;
+    if (!ignoreVersionCheck && supPatch.baseVersion !== undefined) {
+      const staffSnap = await getStaffBootstrapData(user);
+      const serverSupp = (staffSnap.suppliers || []).find((s) => s.id === supplierId);
+      if (serverSupp && serverSupp.version !== undefined && Number(serverSupp.version) > Number(supPatch.baseVersion)) {
+        throw new AppError(
+          409,
+          `تم تعديل بيانات المورد (${serverSupp.name}) على السيرفر لإصدار أحدث (${serverSupp.version}) قبل مزامنة هذا الجهاز.`,
+          'VERSION_CONFLICT',
+          { serverSnapshot: serverSupp }
+        );
+      }
+    }
     return updateSupplier(supplierId, supPatch, user);
+  }
+
+  if (opType === 'record_supplier_payment') {
+    if (user.role === 'representative' || user.role === 'customer') {
+      throw new AppError(403, 'العمليات الإدارية للخزائن والموردين غير متاحة للمندوبين', 'FORBIDDEN_REP_CASHBOX_OP');
+    }
+    if (user.role !== 'admin' && !user.permissions?.canManagePurchases && !user.permissions?.canManageAccounts && !user.permissions?.canManageCashboxes) {
+      throw new AppError(403, 'ليس لديك صلاحية تسجيل سداد للموردين', 'FORBIDDEN_PERMISSION');
+    }
+    return recordSupplierPayment(
+      {
+        supplierId: payload.supplierId || op.entityId,
+        amount: payload.amount,
+        cashboxId: payload.cashboxId,
+        notes: payload.notes || '',
+        date: payload.date,
+      },
+      user,
+      opId
+    );
+  }
+
+  if (opType === 'settle_supplier_advance') {
+    if (user.role === 'representative' || user.role === 'customer') {
+      throw new AppError(403, 'العمليات الإدارية للخزائن والموردين غير متاحة للمندوبين', 'FORBIDDEN_REP_CASHBOX_OP');
+    }
+    if (user.role !== 'admin' && !user.permissions?.canManagePurchases && !user.permissions?.canManageAccounts && !user.permissions?.canManageCashboxes) {
+      throw new AppError(403, 'ليس لديك صلاحية تسوية دفعات الموردين المقدمة', 'FORBIDDEN_PERMISSION');
+    }
+    return settleSupplierAdvance(
+      {
+        supplierId: payload.supplierId || op.entityId,
+        invoiceId: payload.invoiceId,
+        amount: payload.amount,
+        notes: payload.notes || '',
+        date: payload.date,
+      },
+      user,
+      opId
+    );
   }
 
   if (opType === 'create_product_group') {
@@ -599,6 +665,14 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
     );
     if (existingByName) return existingByName;
     return createProductGroup({ ...payload, ...(gid ? { id: gid } : {}) }, user);
+  }
+
+  if (opType === 'update_product_group') {
+    assertStaffPermission(user, 'canManageInventory');
+    const groupId = payload.groupId || op.entityId;
+    if (!groupId) throw new AppError(400, 'معرّف المجموعة مطلوب', 'GROUP_ID_REQUIRED');
+    const grpPatch = payload.updates && typeof payload.updates === 'object' ? payload.updates : payload;
+    return updateProductGroup(groupId, grpPatch, user);
   }
 
   if (opType === 'create_category') {
@@ -620,6 +694,14 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
     return createCategory({ ...payload, ...(cid ? { id: cid } : {}) }, user);
   }
 
+  if (opType === 'update_category') {
+    assertStaffPermission(user, 'canManageInventory');
+    const categoryId = payload.categoryId || op.entityId;
+    if (!categoryId) throw new AppError(400, 'معرّف التصنيف مطلوب', 'CATEGORY_ID_REQUIRED');
+    const catPatch = payload.updates && typeof payload.updates === 'object' ? payload.updates : payload;
+    return updateCategory(categoryId, catPatch, user);
+  }
+
   if (opType === 'create_product_unit') {
     assertStaffPermission(user, 'canManageInventory');
     if (user.role !== 'admin' && user.permissions?.canAdd === false) {
@@ -634,6 +716,14 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
     );
     if (existingByName) return existingByName;
     return createProductUnit({ ...payload, ...(uid ? { id: uid } : {}) }, user);
+  }
+
+  if (opType === 'update_product_unit') {
+    assertStaffPermission(user, 'canManageInventory');
+    const unitId = payload.unitId || op.entityId;
+    if (!unitId) throw new AppError(400, 'معرّف الوحدة مطلوب', 'UNIT_ID_REQUIRED');
+    const unitPatch = payload.updates && typeof payload.updates === 'object' ? payload.updates : payload;
+    return updateProductUnit(unitId, unitPatch, user);
   }
 
   if (opType === 'create_product') {
@@ -658,7 +748,75 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
     const productId = payload.productId || op.entityId;
     if (!productId) throw new AppError(400, 'معرّف الصنف مطلوب', 'PRODUCT_ID_REQUIRED');
     const prodPatch = payload.updates && typeof payload.updates === 'object' ? payload.updates : payload;
+    const allProds = await listProducts({ forCustomer: false, forRepresentative: false });
+    const serverProd = allProds.find((p) => p.id === productId);
+    if (!serverProd) {
+      throw new AppError(404, 'الصنف غير موجود على السيرفر', 'PRODUCT_NOT_FOUND');
+    }
+    if (
+      !ignoreVersionCheck &&
+      prodPatch.baseVersion !== undefined &&
+      Number(serverProd.version || 1) > Number(prodPatch.baseVersion)
+    ) {
+      throw new AppError(
+        409,
+        `تم تعديل الصنف (${serverProd.name}) على السيرفر لإصدار أحدث (${serverProd.version}) قبل مزامنة هذا الجهاز.`,
+        'VERSION_CONFLICT',
+        { serverSnapshot: serverProd }
+      );
+    }
     return updateProduct(productId, prodPatch, user);
+  }
+
+  if (opType === 'delete_product') {
+    assertStaffPermission(user, 'canManageInventory');
+    const productId = payload.productId || op.entityId;
+    if (!productId) throw new AppError(400, 'معرّف الصنف مطلوب', 'PRODUCT_ID_REQUIRED');
+    return deleteProduct(productId, user);
+  }
+
+  if (opType === 'create_warehouse') {
+    if (user.role === 'representative' || user.role === 'customer') {
+      throw new AppError(403, 'إدارة المستودعات غير متاحة للمندوبين أو العملاء', 'FORBIDDEN');
+    }
+    assertStaffPermission(user, 'canManageInventory');
+    const wid = op.entityId || op.localId || payload.id;
+    return createWarehouse({ ...payload, ...(wid ? { id: wid } : {}) }, user);
+  }
+
+  if (opType === 'update_warehouse') {
+    if (user.role === 'representative' || user.role === 'customer') {
+      throw new AppError(403, 'إدارة المستودعات غير متاحة للمندوبين أو العملاء', 'FORBIDDEN');
+    }
+    assertStaffPermission(user, 'canManageInventory');
+    const warehouseId = payload.warehouseId || op.entityId;
+    if (!warehouseId) throw new AppError(400, 'معرّف المستودع مطلوب', 'WAREHOUSE_ID_REQUIRED');
+    const whPatch = payload.updates && typeof payload.updates === 'object' ? payload.updates : payload;
+    return updateWarehouse(warehouseId, whPatch, user);
+  }
+
+  if (opType === 'adjust_stock') {
+    assertStaffPermission(user, 'canManageInventory');
+    return adjustStock(payload, user);
+  }
+
+  if (opType === 'create_cashbox') {
+    if (user.role === 'representative' || user.role === 'customer') {
+      throw new AppError(403, 'إدارة الخزائن غير متاحة للمندوبين أو العملاء', 'FORBIDDEN_REP_CASHBOX_OP');
+    }
+    assertStaffPermission(user, 'canManageCashboxes');
+    return createCashbox(payload, user);
+  }
+
+  if (opType === 'update_cashbox') {
+    if (user.role === 'representative' || user.role === 'customer') {
+      throw new AppError(403, 'إدارة الخزائن غير متاحة للمندوبين أو العملاء', 'FORBIDDEN_REP_CASHBOX_OP');
+    }
+    assertStaffPermission(user, 'canManageCashboxes');
+    const cashboxId = payload.cashboxId || op.entityId;
+    if (!cashboxId) throw new AppError(400, 'معرّف الخزينة مطلوب', 'CASHBOX_ID_REQUIRED');
+    const cbPatch = payload.updates && typeof payload.updates === 'object' ? payload.updates : payload;
+    return updateCashbox(cashboxId, cbPatch, user);
   }
 
   if (opType === 'record_damaged_stock') {
@@ -669,6 +827,29 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
   if (opType === 'transfer_stock') {
     assertStaffPermission(user, 'canManageInventory');
     return transferStock(payload, user, opId);
+  }
+
+  if (opType === 'convert_quote_to_invoice') {
+    assertStaffPermission(user, 'canManageSales');
+    const quoteId = payload.quoteId || op.entityId;
+    if (!quoteId) throw new AppError(400, 'معرّف عرض السعر مطلوب', 'QUOTE_ID_REQUIRED');
+    return convertQuoteToInvoice(quoteId, payload, user, opId);
+  }
+
+  if (opType === 'confirm_draft_invoice') {
+    if (user.role === 'customer') {
+      throw new AppError(403, 'غير مصرح للعملاء باعتماد الفواتير', 'FORBIDDEN_STAFF_ONLY');
+    }
+    const invoiceId = payload.invoiceId || op.entityId;
+    if (!invoiceId) throw new AppError(400, 'معرّف الفاتورة مطلوب', 'INVOICE_ID_REQUIRED');
+    return confirmDraftInvoice(invoiceId, user, payload);
+  }
+
+  if (opType === 'cancel_invoice') {
+    assertStaffPermission(user, 'canDelete');
+    const invoiceId = payload.invoiceId || op.entityId;
+    if (!invoiceId) throw new AppError(400, 'معرّف الفاتورة مطلوب', 'INVOICE_ID_REQUIRED');
+    return cancelInvoice(invoiceId, payload.reason || '', user);
   }
 
   if (opType === 'create_sales_quote') {
@@ -876,12 +1057,46 @@ function isConflictError(err) {
   );
 }
 
+function parseDeltaSinceParam(rawSince) {
+  const s = String(rawSince || '').trim();
+  if (!s) return null;
+  const ms = Date.parse(s);
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  return { ms, iso: new Date(ms).toISOString() };
+}
+
+function filterCollectionSince(records, sinceMs) {
+  if (!Array.isArray(records) || !sinceMs) return Array.isArray(records) ? records : [];
+  return records.filter((rec) => {
+    if (!rec || typeof rec !== 'object') return false;
+    const candidates = [
+      rec.updatedAt,
+      rec.reviewedAt,
+      rec.confirmedAt,
+      rec.receivedAt,
+      rec.sentAt,
+      rec.resolvedAt,
+      rec.createdAt,
+      rec.timestamp,
+      rec.date,
+    ];
+    let latestMs = 0;
+    for (const c of candidates) {
+      if (!c) continue;
+      const ms = Date.parse(String(c));
+      if (Number.isFinite(ms) && ms > latestMs) latestMs = ms;
+    }
+    return latestMs >= sinceMs;
+  });
+}
+
 router.get(
   '/pull',
   asyncHandler(async (req, res) => {
     const user = req.auth.user;
     const settings = await getSystemSettingsSafe();
     const serverTime = nowIso();
+    const deltaSince = parseDeltaSinceParam(req.query?.since);
 
     if (user.role === 'customer') {
       if (settings.mobileConfig?.enableCustomerApp === false) {
@@ -919,9 +1134,27 @@ router.get(
         sinceVersion: sinceMarketingVersion,
       });
 
+      const outProducts = deltaSince ? filterCollectionSince(products, deltaSince.ms) : products;
+      const outOrders = deltaSince ? filterCollectionSince(customerItemOrders, deltaSince.ms) : customerItemOrders;
+      const outAvailability = deltaSince
+        ? filterCollectionSince(availabilityData?.requests || [], deltaSince.ms)
+        : (availabilityData?.requests || []);
+      const outAdvances = deltaSince
+        ? filterCollectionSince(statement?.advancePayments || [], deltaSince.ms)
+        : (statement?.advancePayments || []);
+      const outInvoices = deltaSince
+        ? filterCollectionSince(statement?.invoices || [], deltaSince.ms)
+        : (statement?.invoices || []);
+      const outReturns = deltaSince
+        ? filterCollectionSince(statement?.returns || [], deltaSince.ms)
+        : (statement?.returns || []);
+      const outConflicts = deltaSince ? filterCollectionSince(syncConflicts, deltaSince.ms) : syncConflicts;
+
       return res.json({
         ok: true,
         scope: 'customer',
+        delta: Boolean(deltaSince),
+        since: deltaSince ? deltaSince.iso : null,
         serverTime,
         user: sanitizeUser(user),
         customerProfile: sanitizedCustomer,
@@ -929,17 +1162,17 @@ router.get(
         publishedStorefront,
         publishedMarketing,
         customerFavorites,
-        products,
+        products: outProducts,
         productGroups,
         categories,
         productUnits,
-        customerItemOrders,
-        stockAvailabilityRequests: availabilityData?.requests || [],
-        orderAdvancePayments: statement?.advancePayments || [],
-        invoices: statement?.invoices || [],
-        invoiceReturns: statement?.returns || [],
+        customerItemOrders: outOrders,
+        stockAvailabilityRequests: outAvailability,
+        orderAdvancePayments: outAdvances,
+        invoices: outInvoices,
+        invoiceReturns: outReturns,
         statement,
-        syncConflicts,
+        syncConflicts: outConflicts,
         settings: {
           companyName: settings.companyName,
           companySubtitle: settings.companySubtitle,
@@ -973,15 +1206,42 @@ router.get(
         }
       : null;
 
+    const outStaffData = deltaSince
+      ? {
+          ...staffData,
+          products: filterCollectionSince(staffData.products, deltaSince.ms),
+          customers: filterCollectionSince(staffData.customers, deltaSince.ms),
+          suppliers: filterCollectionSince(staffData.suppliers, deltaSince.ms),
+          invoices: filterCollectionSince(staffData.invoices, deltaSince.ms),
+          invoiceReturns: filterCollectionSince(staffData.invoiceReturns, deltaSince.ms),
+          customerItemOrders: filterCollectionSince(staffData.customerItemOrders, deltaSince.ms),
+          orderAdvancePayments: filterCollectionSince(staffData.orderAdvancePayments, deltaSince.ms),
+          financialTransactions: filterCollectionSince(staffData.financialTransactions, deltaSince.ms),
+          expenseIncomes: filterCollectionSince(staffData.expenseIncomes, deltaSince.ms),
+          stockMovements: filterCollectionSince(staffData.stockMovements, deltaSince.ms),
+          stockTransferRequests: filterCollectionSince(staffData.stockTransferRequests, deltaSince.ms),
+          repTransfers: filterCollectionSince(staffData.repTransfers, deltaSince.ms),
+          repItemTransfers: filterCollectionSince(staffData.repItemTransfers, deltaSince.ms),
+          repCustodyOperations: filterCollectionSince(staffData.repCustodyOperations, deltaSince.ms),
+          repCustodyReturnRequests: filterCollectionSince(staffData.repCustodyReturnRequests, deltaSince.ms),
+          purchaseReturnRequests: filterCollectionSince(staffData.purchaseReturnRequests, deltaSince.ms),
+          salesReturnRequests: filterCollectionSince(staffData.salesReturnRequests, deltaSince.ms),
+          syncConflicts: filterCollectionSince(staffData.syncConflicts, deltaSince.ms),
+          stockAvailabilityRequests: filterCollectionSince(staffData.stockAvailabilityRequests, deltaSince.ms),
+        }
+      : staffData;
+
     res.json({
       ok: true,
       scope: user.role === 'representative' ? 'representative' : 'staff',
+      delta: Boolean(deltaSince),
+      since: deltaSince ? deltaSince.iso : null,
       serverTime,
       user: sanitizeUser(user),
       representativeProfile: safeRepProfile,
       mobileConfig: settings.mobileConfig,
       syncState,
-      ...staffData,
+      ...outStaffData,
     });
   })
 );

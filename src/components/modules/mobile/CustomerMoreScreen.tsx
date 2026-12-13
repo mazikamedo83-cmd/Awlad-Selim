@@ -30,7 +30,16 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../common/CustomerLocationPickerModal';
 import { CustomerLocationViewerModal } from '../../common/CustomerLocationViewerModal';
-import { OFFICIAL_LOGO_PATH, resolveDisplayCompanyName } from '../../../utils/branding';
+import {
+  OFFICIAL_LOGO_PATH,
+  COMPANY_FULL_NAME_AR,
+  COMPANY_FULL_NAME_EN,
+  COMPANY_SLOGAN_AR,
+  COMPANY_SLOGAN_EN,
+  MARKETING_HIGHLIGHTS_AR,
+  MARKETING_HIGHLIGHTS_EN,
+  resolveDisplayCompanyName,
+} from '../../../utils/branding';
 
 interface CustomerMoreScreenProps {
   allowPriceView: boolean;
@@ -563,7 +572,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
         >
           <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-[#F3F7FC]">
             <Info className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
-            <span>{t('عن تطبيق شركة المستقبل لتجارة الجملة', 'About AL MOSTAKBAL WHOLESALE TRADING App')}</span>
+            <span>{t('عن تطبيق تجارتي ستور', 'About TEJARTY STORE App')}</span>
           </span>
           <span className="text-[11px] font-mono text-slate-400 dark:text-[#97AECE]">v3.0.0</span>
         </button>
@@ -614,7 +623,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
                   ? t('سياسة الخصوصية وأمان الحساب', 'Privacy Policy & Account Security')
                   : infoModal === 'help'
                   ? t('التواصل والدعم الفني', 'Contact & Support')
-                  : t('عن نظام شركة المستقبل لتجارة الجملة', 'About AL MOSTAKBAL WHOLESALE TRADING')}
+                  : t('عن نظام تجارتي ستور', 'About TEJARTY STORE')}
               </h3>
               <button
                 type="button"
@@ -628,8 +637,8 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
             {infoModal === 'privacy' && (
               <p className="text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
                 {t(
-                  'يتم حفظ بيانات حسابك وفواتيرك وموقع المحل بشكل مشفر ومرتبط مباشرة بسيرفر شركة المستقبل لتجارة الجملة. يتم استخدام إحداثيات الموقع فقط لتحديد عنوان التوصيل بدقة وتوجيه المندوبين، ولا تتم مشاركتها مع أي طرف خارجي.',
-                  'Your account details, invoices, and shop location are encrypted and synced directly with the AL MOSTAKBAL WHOLESALE TRADING server. Location coordinates are used solely to ensure accurate delivery and guide representatives, and are never shared with third parties.'
+                  'يتم حفظ بيانات حسابك وفواتيرك وموقع المحل بشكل مشفر ومرتبط مباشرة بسيرفر شركة تجارتي ستور لتجارة الجملة والتوزيع. يتم استخدام إحداثيات الموقع فقط لتحديد عنوان التوصيل بدقة وتوجيه المندوبين، ولا تتم مشاركتها مع أي طرف خارجي.',
+                  'Your account details, invoices, and shop location are encrypted and synced directly with the TEJARTY STORE server. Location coordinates are used solely to ensure accurate delivery and guide representatives, and are never shared with third parties.'
                 )}
               </p>
             )}
@@ -655,7 +664,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
                   <div className="no-dark-surface h-11 w-11 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0">
                     <img
                       src={OFFICIAL_LOGO_PATH}
-                      alt={t('شركة المستقبل لتجارة الجملة', 'AL MOSTAKBAL WHOLESALE TRADING')}
+                      alt={t('تجارتي ستور', 'TEJARTY STORE')}
                       className="h-full w-full object-contain"
                     />
                   </div>
@@ -664,7 +673,15 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
                     <p className="font-mono text-[11px]">{t('الإصدار:', 'Version:')} v3.0.0</p>
                   </div>
                 </div>
-                <p>{data.settings.companySubtitle}</p>
+                <p className="font-semibold text-slate-700 dark:text-[#DCE6F5]">
+                  {data.settings.companySubtitle || t(COMPANY_FULL_NAME_AR, COMPANY_FULL_NAME_EN)}
+                </p>
+                <p className="text-[11px] font-bold text-[#003589] dark:text-[#85B8FF]">
+                  {t(COMPANY_SLOGAN_AR, COMPANY_SLOGAN_EN)}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
+                  {t(MARKETING_HIGHLIGHTS_AR.join(' · '), MARKETING_HIGHLIGHTS_EN.join(' · '))}
+                </p>
               </div>
             )}
           </div>

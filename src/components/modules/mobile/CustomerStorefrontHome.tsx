@@ -46,6 +46,17 @@ import {
 } from '../../../services/mediaCache';
 import { MarketingOfferDetailModal } from './MarketingOfferDetailModal';
 import { FontSizeControls } from '../../common/FontSizeControls';
+import {
+  OFFICIAL_LOGO_PATH,
+  COMPANY_NAME_AR,
+  COMPANY_NAME_EN,
+  COMPANY_FULL_NAME_AR,
+  COMPANY_FULL_NAME_EN,
+  COMPANY_SLOGAN_AR,
+  COMPANY_SLOGAN_EN,
+  MARKETING_HIGHLIGHTS_AR,
+  MARKETING_HIGHLIGHTS_EN,
+} from '../../../utils/branding';
 
 export interface CustomerCartItem {
   product: Product;
@@ -780,6 +791,30 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
 
   return (
     <div className="space-y-2.5">
+      {/* Compact Storefront Brand Identity Header */}
+      <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] border-b-2 border-b-[#FFB800] shadow-2xs">
+        <div className="no-dark-surface h-10 w-10 rounded-md bg-white border border-slate-200 p-0.5 flex items-center justify-center shrink-0">
+          <img
+            src={OFFICIAL_LOGO_PATH}
+            alt={t(COMPANY_NAME_AR, COMPANY_NAME_EN)}
+            className="h-full w-full object-contain"
+          />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+            <h1 className="text-xs sm:text-sm font-black text-[#011E58] dark:text-[#F3F7FC] truncate">
+              {t(COMPANY_FULL_NAME_AR, COMPANY_FULL_NAME_EN)}
+            </h1>
+            <span className="text-[10.5px] font-bold text-[#003589] dark:text-[#85B8FF] truncate">
+              {t(COMPANY_SLOGAN_AR, COMPANY_SLOGAN_EN)}
+            </span>
+          </div>
+          <p className="text-[10px] text-slate-600 dark:text-[#97AECE] font-semibold truncate mt-0.5">
+            {t(MARKETING_HIGHLIGHTS_AR.join(' · '), MARKETING_HIGHLIGHTS_EN.join(' · '))}
+          </p>
+        </div>
+      </div>
+
       {/* 1. Main Animated Banner */}
       {bannerSection && activeBanners.length > 0 && (
         <section key="banners" aria-label={bannerSection.title} className="space-y-1.5">

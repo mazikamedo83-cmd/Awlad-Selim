@@ -1307,7 +1307,7 @@ async function connectAsPgAdmin({ host = '127.0.0.1', port = 5432, adminPassword
     }
   }
   const err = new Error(
-    'تم اكتشاف PostgreSQL مثبت مسبقًا ومحمي بكلمة مرور للمستخدم postgres. يرجى إدخال كلمة مرور postgres لإنشاء قاعدة بيانات شركة المستقبل لتجارة الجملة ومستخدمها المخصص.'
+    'تم اكتشاف PostgreSQL مثبت مسبقًا ومحمي بكلمة مرور للمستخدم postgres. يرجى إدخال كلمة مرور postgres لإنشاء قاعدة بيانات تجارتي ستور ومستخدمها المخصص.'
   );
   err.code = 'PG_ADMIN_PASSWORD_REQUIRED';
   throw err;

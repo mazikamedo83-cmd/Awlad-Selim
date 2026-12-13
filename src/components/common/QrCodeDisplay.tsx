@@ -16,7 +16,7 @@ export const QrCodeDisplay: React.FC<QrCodeDisplayProps> = ({
   value,
   title,
   subtitle,
-  filename = 'al-mostakbal-pairing-qr.png',
+  filename = 'tejarty-store-pairing-qr.png',
   size = 240,
 }) => {
   const { t } = usePreferences();
@@ -62,7 +62,7 @@ export const QrCodeDisplay: React.FC<QrCodeDisplayProps> = ({
         filename,
         content: base64,
         mimeType: 'image/png',
-        title: title || t('رمز QR لربط الجهاز — شركة المستقبل لتجارة الجملة', 'Device Pairing QR Code — AL MOSTAKBAL WHOLESALE TRADING'),
+        title: title || t('رمز QR لربط الجهاز — تجارتي ستور', 'Device Pairing QR Code — TEJARTY STORE'),
         isBase64: true,
       });
     } finally {
