@@ -87,6 +87,26 @@ export function subscribeServerDbStatus(cb: ServerDbStatusCallback): () => void 
   };
 }
 
+type ServerReachabilityCallback = (reachable: boolean) => void;
+const serverReachabilityListeners = new Set<ServerReachabilityCallback>();
+
+export function subscribeServerReachability(cb: ServerReachabilityCallback): () => void {
+  serverReachabilityListeners.add(cb);
+  return () => {
+    serverReachabilityListeners.delete(cb);
+  };
+}
+
+function notifyServerReachable(reachable: boolean): void {
+  for (const listener of serverReachabilityListeners) {
+    try {
+      listener(reachable);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
 function notifyServerDbStatus(available: boolean, message?: string): void {
   if (onServerDbStatusHandler) {
     onServerDbStatusHandler(available, message);
@@ -1096,6 +1116,7 @@ export async function apiRequest<T = any>(
         options.timeoutMs || 20000
       );
     } catch (err: any) {
+      notifyServerReachable(false);
       if (err?.name === 'AbortError') {
         const timeoutMsg = tr('انتهت مهلة الاتصال بالسيرفر، يرجى المحاولة مرة أخرى', 'Server connection timed out, please try again');
         logDiagnostic({
@@ -1121,6 +1142,7 @@ export async function apiRequest<T = any>(
 
   const tokens = getStoredTokens();
   let res = await executeFetch(tokens?.accessToken);
+  notifyServerReachable(true);
 
   let refreshAuthErrorMessage: string | undefined;
   if (res.status === 401 && !options.skipAuth) {

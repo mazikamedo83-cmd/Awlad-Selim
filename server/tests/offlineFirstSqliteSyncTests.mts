@@ -841,6 +841,107 @@ try {
     assert.ok(mainActSrc.includes('registerPlugin(LocalSqlitePlugin.class);'), 'MainActivity.java must register LocalSqlitePlugin');
     assert.ok(pluginSrc.includes('@CapacitorPlugin(name = "LocalSqlite")'), 'LocalSqlitePlugin.java must declare Capacitor plugin');
     assert.ok(pluginSrc.includes('enableWriteAheadLogging'), 'LocalSqlitePlugin.java must enable SQLite WAL mode');
+    assert.ok(pluginSrc.includes('public void writeMedia(PluginCall call)'), 'LocalSqlitePlugin.java must implement writeMedia');
+    assert.ok(pluginSrc.includes('public void readMedia(PluginCall call)'), 'LocalSqlitePlugin.java must implement readMedia');
+  });
+
+  // 9. Android media SQLite parity + atomic failure propagation + offline fast-paths + skipPersist contract
+  await test('9. SQLite media parity, atomic error propagation & DataContext offline fast-paths', async () => {
+    const nativeSrc = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'native.ts'), 'utf8');
+    const driverSrc = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteDriver.ts'), 'utf8');
+    const dataCtxSrc = fs.readFileSync(path.join(projectRoot, 'src', 'context', 'DataContext.tsx'), 'utf8');
+
+    assert.ok(nativeSrc.includes('writeMedia(') && nativeSrc.includes('readMedia('), 'native.ts LocalSqlitePluginInterface must declare writeMedia/readMedia');
+    assert.ok(
+      driverSrc.includes("engineName: 'android:sqlite'") && driverSrc.includes('androidPlugin.writeMedia') && driverSrc.includes('androidPlugin.readMedia'),
+      'sqliteDriver.ts android:sqlite adapter must wire writeMedia and readMedia'
+    );
+
+    // Real SQLite writeMedia / readMedia roundtrip through localDb
+    await localDb.writeMedia('test_media_logo_key', 'data:image/png;base64,iVBORw0KGgo=');
+    const readBack = await localDb.readMedia('test_media_logo_key');
+    assert.equal(readBack, 'data:image/png;base64,iVBORw0KGgo=');
+
+    // commitOfflineAtomic must throw (NOT swallow) real SQLite errors so UI never shows fake offline save
+    const brokenUser = 'USR-SQLITE-BROKEN';
+    const badDriver = createAdapterForEngine({
+      query: (...a: any[]) => engine.query(...a),
+      queryOne: (...a: any[]) => engine.queryOne(...a),
+      execute: (...a: any[]) => engine.execute(...a),
+      runTransaction: () => {
+        throw new Error('SQLite disk I/O failure');
+      },
+      kvGet: (...a: any[]) => engine.kvGet(...a),
+      kvSet: (...a: any[]) => engine.kvSet(...a),
+      kvRemove: (...a: any[]) => engine.kvRemove(...a),
+      writeMedia: (...a: any[]) => engine.writeMedia(...a),
+      readMedia: (...a: any[]) => engine.readMedia(...a),
+      getDiagnostics: () => engine.getDiagnostics(),
+    });
+    registerCustomSqliteDriver(badDriver);
+    try {
+      await assert.rejects(
+        () =>
+          localDb.commitOfflineAtomic({
+            operation: {
+              operationId: 'OP-ERR-PROP-1',
+              userId: brokenUser,
+              deviceId: 'DEV-1',
+              operationType: 'create_customer',
+              entityType: 'customer',
+              summaryAr: 'اختبار رفض الخطأ',
+              payload: {},
+              status: 'pending',
+              holdForDispatchBatch: false,
+              attempts: 0,
+              createdAt: '2026-12-01T10:00:00Z',
+              updatedAt: '2026-12-01T10:00:00Z',
+            },
+          }),
+        /SQLite disk I\/O failure/
+      );
+    } finally {
+      registerCustomSqliteDriver(createAdapterForEngine(engine));
+    }
+
+    // Verify DataContext uses skipPersist: sqliteReady + offline fast-paths + manual-only send/receive
+    assert.ok(dataCtxSrc.includes('skipPersist: sqliteReady'), 'DataContext.queueOfflineOp must commit outbox + entities in single atomic SQLite transaction');
+    assert.ok(dataCtxSrc.includes('subscribeServerReachability'), 'DataContext must immediately react to network drops via subscribeServerReachability');
+    for (const marker of [
+      'queueLocalOwnProfileUpdate',
+      'queueLocalCreateReturn',
+      'queueLocalPurchaseReturnReq',
+      'queueLocalSalesReturnReq',
+      'queueLocalCustodyReceipt',
+      'queueLocalCustodyDelivery',
+      'queueLocalCustodyReturn',
+      'queueLocalCreateOrder',
+      'queueLocalDeliveryUpdate',
+      'queueLocalAdvanceStage',
+      'queueLocalAdvancePayment',
+      'queueLocalCreateStockTransfer',
+      'queueLocalExecuteStockTransfer',
+      'queueLocalToggleFavorite',
+    ]) {
+      assert.ok(dataCtxSrc.includes(marker), `DataContext.tsx missing offline fast-path helper '${marker}'`);
+    }
+  });
+
+  // 10. Windows NSIS installer.nsh & clean TEJARTY STORE branding audit
+  await test('10. build/installer.nsh markers & TEJARTY STORE official branding across docs and UI', () => {
+    const nsh = fs.readFileSync(path.join(projectRoot, 'build', 'installer.nsh'), 'utf8');
+    for (const marker of ['!macro preInit', '!macro customInit', '!macro customInstall', '!macro customUnInstall', 'TEJARTY STORE.exe']) {
+      assert.ok(nsh.includes(marker), `build/installer.nsh missing '${marker}'`);
+    }
+    const settingsSrc = fs.readFileSync(path.join(projectRoot, 'src', 'components', 'modules', 'settings', 'SettingsView.tsx'), 'utf8');
+    assert.ok(!settingsSrc.includes('السحابي المستقبلي'), 'SettingsView.tsx must not contain legacy label السحابي المستقبلي');
+
+    for (const docFile of ['WINDOWS_SETUP_GUIDE.md', 'MOBILE_CENTRAL_SERVER_GUIDE.md', 'RELEASE_AND_MIGRATION_GUIDE.md']) {
+      const content = fs.readFileSync(path.join(projectRoot, docFile), 'utf8');
+      assert.ok(content.includes('TEJARTY STORE'), `${docFile} must reflect official TEJARTY STORE branding`);
+      assert.ok(!content.includes('AWLAD-SELIM-Setup-3.0.0.exe'), `${docFile} must use TEJARTY-STORE-Setup-3.0.0.exe`);
+      assert.ok(!content.includes('AWLAD-SELIM-3.0.0-Release.apk'), `${docFile} must use TEJARTY-STORE-3.0.0-Release.apk`);
+    }
   });
 } finally {
   registerCustomSqliteDriver(null);

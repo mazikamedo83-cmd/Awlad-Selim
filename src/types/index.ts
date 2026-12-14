@@ -1850,7 +1850,7 @@ export interface ServerConnectionSettings {
   lastSuccessfulConnection?: string;
 }
 
-// استيراد ملفات أصناف أبو سليم
+// استيراد ملفات الأصناف (Excel/CSV)
 export interface ProductImportCandidate {
   id: string;
   code: string;

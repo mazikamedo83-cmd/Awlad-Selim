@@ -340,8 +340,15 @@ export async function deleteSyncOperation(userId: string, operationId: string): 
 }
 
 export async function commitOfflineAtomic(payload: OfflineAtomicCommitPayload): Promise<void> {
-  const committed = await commitOfflineOperationAndEntities(payload).catch(() => false);
-  if (!committed && payload?.operation) {
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    const committed = await commitOfflineOperationAndEntities(payload);
+    if (!committed) {
+      throw new Error('SQLite atomic offline commit did not execute');
+    }
+    return;
+  }
+  if (payload?.operation) {
     await putSyncOperation(payload.operation);
   }
 }

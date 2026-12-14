@@ -18,6 +18,7 @@ import {
   getDefaultConnectionProfiles,
   isLoopbackServerHost,
   subscribeServerDbStatus,
+  subscribeServerReachability,
   fetchIdentitiesOverview,
   runIdentityAuditApi,
   linkEntityToIdentityApi,
@@ -63,6 +64,8 @@ import {
 } from '../services/native';
 import { generateClientUniqueProductCode } from '../utils/productCode';
 import { localDb } from '../services/localDb';
+import { isRealSqliteAvailable } from '../services/sqliteDriver';
+import { logDiagnostic } from '../services/diagnostics';
 import { normalizeServerOrigin, refreshCachedUserAuthorization } from '../services/offlineAuth';
 import {
   EMPTY_USER_SYNC_STATE,
@@ -2519,6 +2522,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const hydratedUserRef = useRef<string | null>(null);
   const stockAvailabilityRequestsRef = useRef<StockAvailabilityRequest[]>([]);
   stockAvailabilityRequestsRef.current = stockAvailabilityRequests;
+  const customerStatementRef = useRef<CustomerStatementResponse | null>(null);
+  customerStatementRef.current = customerStatement;
+  const adminNotificationsRef = useRef<AdminNotificationItem[]>([]);
+  adminNotificationsRef.current = adminNotifications;
+  const customerFavoritesRef = useRef<string[]>([]);
+  customerFavoritesRef.current = customerFavorites;
   const baselineDbStateRef = useRef<DatabaseState | null>(null);
   const snapshotMetaRef = useRef<{
     installationId?: string;
@@ -2592,7 +2601,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [refreshSyncStatsFromLocal]);
 
   useEffect(() => {
-    return subscribeServerDbStatus((available, message) => {
+    const unsubDb = subscribeServerDbStatus((available, message) => {
       if (!available) {
         isDbUnavailableRef.current = true;
         setIsServerReachable(true);
@@ -2611,6 +2620,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setNetworkStatus((prev) => (prev === 'error' ? 'connected' : prev));
       }
     });
+    const unsubReach = subscribeServerReachability((reachable) => {
+      isServerReachableRef.current = reachable;
+      setIsServerReachable((prev) => (prev === reachable ? prev : reachable));
+      if (!reachable && !isDbUnavailableRef.current) {
+        setNetworkStatus('disconnected');
+      }
+    });
+    return () => {
+      unsubDb();
+      unsubReach();
+    };
   }, []);
 
   const refreshQueueAndConflictsFromLocal = useCallback(async (uid?: string) => {
@@ -2719,7 +2739,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               entries: pullData.statement.entries || [],
             }
           : isDelta
-          ? customerStatement
+          ? customerStatementRef.current
           : null;
       } else {
         const localProfiles = getStoredConnectionProfiles();
@@ -2836,7 +2856,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ? pullData.stockAvailabilityRequests
         : [];
       const baseAvailReqs = isDelta
-        ? mergeRecordsById(stockAvailabilityRequests, incomingAvailReqs)
+        ? mergeRecordsById(stockAvailabilityRequestsRef.current, incomingAvailReqs)
         : incomingAvailReqs;
       const mergedAvailReqs = mergeAvailabilityRequestsWithQueue(
         baseAvailReqs,
@@ -2857,7 +2877,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextAdminNotifs: AdminNotificationItem[] = Array.isArray(pullData.adminNotifications)
         ? pullData.adminNotifications
         : isDelta
-        ? adminNotifications
+        ? adminNotificationsRef.current
         : [];
       setAdminNotifications(nextAdminNotifs);
       setAdminNotificationsUnreadCount(
@@ -2876,7 +2896,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         : Array.isArray(pullData.customerProfile?.favoriteProductIds)
         ? pullData.customerProfile.favoriteProductIds.map(String)
         : isDelta
-        ? customerFavorites
+        ? customerFavoritesRef.current
         : [];
       setCustomerFavorites(nextFavorites);
 
@@ -2971,7 +2991,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }).catch(() => {});
       }
     },
-    [handleServerAuthRevoked, customerStatement, stockAvailabilityRequests, adminNotifications, customerFavorites]
+    [handleServerAuthRevoked]
   );
 
   // Read-only initial/CRUD & Pull-to-Refresh screen data loader
@@ -3087,7 +3107,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let cancelled = false;
     const hydrateFromLocalDb = async () => {
       if (!isAuthenticated || !currentUser) {
-        hydratedUserRef.current = null;
+        if (hydratedUserRef.current === '__unauthenticated__') {
+          return;
+        }
+        hydratedUserRef.current = '__unauthenticated__';
         baselineDbStateRef.current = null;
         snapshotMetaRef.current = {};
         setData(getEmptyClientDatabaseState());
@@ -4873,14 +4896,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const existingSnap = await localDb.getSnapshot(currentUser.id).catch(() => null);
       const holdForDispatchBatch =
         currentUser.role === 'representative' && REP_BATCH_HOLD_OPS.has(params.operationType);
+      const sqliteReady = isRealSqliteAvailable();
+      const existingQueue = await localDb.listSyncQueue(currentUser.id).catch(() => [] as SyncQueueItem[]);
       const queued = await enqueueSyncOperation({
         userId: currentUser.id,
         ...params,
         holdForDispatchBatch,
         dispatchStage: holdForDispatchBatch ? 'محفوظة محليًا' : undefined,
+        skipPersist: sqliteReady,
       });
-      const updatedQueue = await localDb.listSyncQueue(currentUser.id);
-      setSyncQueue(updatedQueue);
+      const updatedQueue = [
+        ...existingQueue.filter((q) => q.operationId !== queued.operationId),
+        queued,
+      ].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
 
       const cleanBaseline =
         existingSnap?.data?.dbState || baselineDbStateRef.current || data;
@@ -4888,10 +4916,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         baselineDbStateRef.current = cleanBaseline;
       }
       const nextEffective = overlayPendingQueueOnState(cleanBaseline, updatedQueue);
-      setData((prev) => ({
-        ...nextEffective,
-        migrationLogs: prev.migrationLogs || [],
-      }));
 
       // Collect mutated entities and commit BOTH outbox operation + entity state updates in ONE atomic SQLite transaction
       const diffProducts = (nextEffective.products || []).filter((p) => {
@@ -4940,8 +4964,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (mv) => !(data.stockMovements || []).some((omv) => omv.id === mv.id)
       );
 
-      await localDb
-        .commitOfflineAtomic({
+      try {
+        await localDb.commitOfflineAtomic({
           operation: queued,
           products: diffProducts,
           deletedProductIds,
@@ -4955,8 +4979,31 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           financialTransactions: diffFinTxs,
           expenseIncomes: diffExp,
           stockMovements: diffStockMv,
-        })
-        .catch(() => {});
+        });
+      } catch (atomicErr: any) {
+        logDiagnostic({
+          category: 'sync_issue',
+          severity: 'error',
+          source: 'DataContext.queueOfflineOp',
+          message:
+            atomicErr?.message ||
+            tr('فشل الحفظ المحلي في قاعدة بيانات SQLite', 'Failed to commit offline transaction in SQLite'),
+          details: {
+            operationType: params.operationType,
+            entityType: params.entityType,
+            operationId: queued.operationId,
+          },
+        });
+        if (sqliteReady) {
+          throw atomicErr;
+        }
+      }
+
+      setSyncQueue(updatedQueue);
+      setData((prev) => ({
+        ...nextEffective,
+        migrationLogs: prev.migrationLogs || [],
+      }));
 
       const meta = snapshotMetaRef.current;
       const currentInstallationId =
@@ -5981,6 +6028,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateOwnCustomerProfile = async (updates: Partial<Customer>) => {
+    const queueLocalOwnProfileUpdate = async () => {
+      const myCustomer = data.customers[0];
+      await queueOfflineOp({
+        operationType: 'update_own_profile',
+        entityType: 'customer',
+        entityId: myCustomer?.id,
+        summaryAr: `تحديث الملف الشخصي والموقع محلياً: ${updates.shopName || updates.name || myCustomer?.name || ''}`,
+        payload: {
+          customerId: myCustomer?.id,
+          ...updates,
+        },
+      });
+      const mergedCustomer = myCustomer ? { ...myCustomer, ...updates, syncStatus: 'pending' as const } : undefined;
+      return { success: true, customer: mergedCustomer, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalOwnProfileUpdate();
+    }
     try {
       const res = await apiRequest<{ ok: boolean; customer: Customer }>('/api/customers/me', {
         method: 'PUT',
@@ -5990,19 +6055,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, customer: res.customer };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const myCustomer = data.customers[0];
-        await queueOfflineOp({
-          operationType: 'update_own_profile',
-          entityType: 'customer',
-          entityId: myCustomer?.id,
-          summaryAr: `تحديث الملف الشخصي والموقع محلياً: ${updates.shopName || updates.name || myCustomer?.name || ''}`,
-          payload: {
-            customerId: myCustomer?.id,
-            ...updates,
-          },
-        });
-        const mergedCustomer = myCustomer ? { ...myCustomer, ...updates, syncStatus: 'pending' as const } : undefined;
-        return { success: true, customer: mergedCustomer, queuedOffline: true };
+        return queueLocalOwnProfileUpdate();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تحديث بيانات الملف الشخصي والمحل', 'Could not update profile & shop details') };
     }
@@ -6867,6 +6920,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const createReturn = async (returnData: Omit<InvoiceReturn, 'id' | 'returnNumber' | 'createdAt' | 'createdBy'>) => {
+    const queueLocalCreateReturn = async () => {
+      const localId = generateId('RET-LOC');
+      const opType = returnData.type === 'purchase_return' ? 'create_purchase_return' : 'create_invoice_return';
+      await queueOfflineOp({
+        operationType: opType,
+        entityType: 'invoice_return',
+        localId,
+        summaryAr: `${returnData.type === 'purchase_return' ? 'مرتجع شراء محلي' : 'مرتجع بيع محلي'} (${returnData.originalInvoiceNumber || returnData.partyName || returnData.originalInvoiceId || ''})`,
+        payload: { ...returnData, localId },
+      });
+      return { success: true, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalCreateReturn();
+    }
     try {
       const res = await apiRequest<{ ok?: boolean; invoiceReturn?: InvoiceReturn }>('/api/invoices/returns', {
         method: 'POST',
@@ -6877,22 +6945,37 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, invoiceReturn: res?.invoiceReturn };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const localId = generateId('RET-LOC');
-        const opType = returnData.type === 'purchase_return' ? 'create_purchase_return' : 'create_invoice_return';
-        await queueOfflineOp({
-          operationType: opType,
-          entityType: 'invoice_return',
-          localId,
-          summaryAr: `${returnData.type === 'purchase_return' ? 'مرتجع شراء محلي' : 'مرتجع بيع محلي'} (${returnData.originalInvoiceNumber || returnData.partyName || returnData.originalInvoiceId || ''})`,
-          payload: { ...returnData, localId },
-        });
-        return { success: true, queuedOffline: true };
+        return queueLocalCreateReturn();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إنشاء المرتجع', 'Could not create return') };
     }
   };
 
   const createPurchaseReturnRequest: DataContextType['createPurchaseReturnRequest'] = async (payload) => {
+    const queueLocalPurchaseReturnReq = async () => {
+      const localId = generateId('PRR-LOC');
+      const origInv = (data.invoices || []).find((i) => i.id === payload.originalInvoiceId);
+      await queueOfflineOp({
+        operationType: 'create_purchase_return_request',
+        entityType: 'purchase_return_request',
+        localId,
+        summaryAr: `طلب مرتجع مشتريات (${origInv?.invoiceNumber || payload.originalInvoiceId})`,
+        payload: {
+          ...payload,
+          localId,
+          originalInvoiceNumber: origInv?.invoiceNumber || '',
+          supplierId: origInv?.supplierId || '',
+          supplierName: origInv?.supplierName || '',
+          warehouseId: origInv?.warehouseId || '',
+          warehouseName: origInv?.warehouseName || '',
+          requestedByName: currentUser?.fullName || '',
+        },
+      });
+      return { success: true, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalPurchaseReturnReq();
+    }
     try {
       const res = await apiRequest<{ ok: boolean; request: PurchaseReturnRequest }>(
         '/api/invoices/purchase-return-requests',
@@ -6906,25 +6989,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, request: res.request };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const localId = generateId('PRR-LOC');
-        const origInv = (data.invoices || []).find((i) => i.id === payload.originalInvoiceId);
-        await queueOfflineOp({
-          operationType: 'create_purchase_return_request',
-          entityType: 'purchase_return_request',
-          localId,
-          summaryAr: `طلب مرتجع مشتريات (${origInv?.invoiceNumber || payload.originalInvoiceId})`,
-          payload: {
-            ...payload,
-            localId,
-            originalInvoiceNumber: origInv?.invoiceNumber || '',
-            supplierId: origInv?.supplierId || '',
-            supplierName: origInv?.supplierName || '',
-            warehouseId: origInv?.warehouseId || '',
-            warehouseName: origInv?.warehouseName || '',
-            requestedByName: currentUser.fullName || '',
-          },
-        });
-        return { success: true, queuedOffline: true };
+        return queueLocalPurchaseReturnReq();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تقديم طلب مرتجع المشتريات', 'Could not submit purchase return request') };
     }
@@ -6964,6 +7029,31 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const createSalesReturnRequest: DataContextType['createSalesReturnRequest'] = async (payload) => {
+    const queueLocalSalesReturnReq = async () => {
+      const localId = generateId('SRR-LOC');
+      const origInv = (data.invoices || []).find((i) => i.id === payload.originalInvoiceId);
+      await queueOfflineOp({
+        operationType: 'create_sales_return_request',
+        entityType: 'sales_return_request',
+        localId,
+        summaryAr: `طلب مرتجع مبيعات نقدي (${origInv?.invoiceNumber || payload.originalInvoiceId})`,
+        payload: {
+          ...payload,
+          cashboxId: undefined,
+          localId,
+          originalInvoiceNumber: origInv?.invoiceNumber || '',
+          customerId: origInv?.customerId || '',
+          customerName: origInv?.customerName || '',
+          warehouseId: origInv?.warehouseId || '',
+          warehouseName: origInv?.warehouseName || '',
+          requestedByName: currentUser?.fullName || '',
+        },
+      });
+      return { success: true, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalSalesReturnReq();
+    }
     try {
       const res = await apiRequest<{ ok: boolean; request: SalesReturnRequest }>(
         '/api/invoices/sales-return-requests',
@@ -6977,26 +7067,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, request: res.request };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const localId = generateId('SRR-LOC');
-        const origInv = (data.invoices || []).find((i) => i.id === payload.originalInvoiceId);
-        await queueOfflineOp({
-          operationType: 'create_sales_return_request',
-          entityType: 'sales_return_request',
-          localId,
-          summaryAr: `طلب مرتجع مبيعات نقدي (${origInv?.invoiceNumber || payload.originalInvoiceId})`,
-          payload: {
-            ...payload,
-            cashboxId: undefined,
-            localId,
-            originalInvoiceNumber: origInv?.invoiceNumber || '',
-            customerId: origInv?.customerId || '',
-            customerName: origInv?.customerName || '',
-            warehouseId: origInv?.warehouseId || '',
-            warehouseName: origInv?.warehouseName || '',
-            requestedByName: currentUser.fullName || '',
-          },
-        });
-        return { success: true, queuedOffline: true };
+        return queueLocalSalesReturnReq();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تقديم طلب مرتجع المبيعات النقدي', 'Could not submit cash sales return request') };
     }
@@ -7348,6 +7419,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     receivedItems?: Array<{ productId: string; actualReceivedQty?: number; receivedQty?: number }>
   ) => {
     const idempotencyKey = generateId('RITS');
+    const queueLocalCustodyReceipt = async () => {
+      const req = (data.repItemTransfers || []).find((r) => r.id === requestId);
+      await queueOfflineOp({
+        operationType: 'confirm_custody_receipt',
+        entityType: 'rep_item_transfer',
+        entityId: requestId,
+        localId: idempotencyKey,
+        summaryAr: `تأكيد استلام عهدة محلياً (${req?.requestNumber || requestId})`,
+        payload: { requestId, notes, receivedItems, idempotencyKey },
+      });
+      return { success: true, queuedOffline: true };
+    };
+    if (newStatus === 'received' && isCurrentlyOffline() && currentUser) {
+      return queueLocalCustodyReceipt();
+    }
     try {
       const res = await apiRequest<{ ok: boolean; discrepancies?: any[] }>(`/api/inventory/rep-item-transfers/${requestId}/status`, {
         method: 'POST',
@@ -7358,16 +7444,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, discrepancies: res?.discrepancies };
     } catch (err: any) {
       if (newStatus === 'received' && shouldAllowOfflineFallback(err) && currentUser) {
-        const req = (data.repItemTransfers || []).find((r) => r.id === requestId);
-        await queueOfflineOp({
-          operationType: 'confirm_custody_receipt',
-          entityType: 'rep_item_transfer',
-          entityId: requestId,
-          localId: idempotencyKey,
-          summaryAr: `تأكيد استلام عهدة محلياً (${req?.requestNumber || requestId})`,
-          payload: { requestId, notes, receivedItems, idempotencyKey },
-        });
-        return { success: true, queuedOffline: true };
+        return queueLocalCustodyReceipt();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تحديث طلب التحويل', 'Could not update transfer request') };
     }
@@ -7386,6 +7463,28 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     idempotencyKey?: string;
   }) => {
     const idempotencyKey = payload.idempotencyKey || generateId('CDLV');
+    const queueLocalCustodyDelivery = async () => {
+      const localId = generateId('CDL-LOC');
+      const prod = data.products.find((p) => p.id === payload.productId);
+      const rep = (data.representatives || []).find((r) => r.id === payload.representativeId || r.userId === currentUser?.id);
+      await queueOfflineOp({
+        operationType: 'record_custody_delivery',
+        entityType: 'rep_custody_operation',
+        localId,
+        summaryAr: `تسليم من العهدة (${prod?.name || payload.productId}): ${payload.quantity}`,
+        payload: {
+          ...payload,
+          representativeId: rep?.id || payload.representativeId,
+          representativeName: rep?.name || currentUser?.fullName,
+          warehouseId: rep?.warehouseId,
+          productName: prod?.name,
+        },
+      });
+      return { success: true, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalCustodyDelivery();
+    }
     try {
       const res = await apiRequest<{ ok: boolean; operation?: RepCustodyOperation; operations?: RepCustodyOperation[] }>('/api/inventory/rep-custody/deliver', {
         method: 'POST',
@@ -7396,23 +7495,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, operation: res.operation || res.operations?.[0] };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const localId = generateId('CDL-LOC');
-        const prod = data.products.find((p) => p.id === payload.productId);
-        const rep = (data.representatives || []).find((r) => r.id === payload.representativeId || r.userId === currentUser.id);
-        await queueOfflineOp({
-          operationType: 'record_custody_delivery',
-          entityType: 'rep_custody_operation',
-          localId,
-          summaryAr: `تسليم من العهدة (${prod?.name || payload.productId}): ${payload.quantity}`,
-          payload: {
-            ...payload,
-            representativeId: rep?.id || payload.representativeId,
-            representativeName: rep?.name || currentUser.fullName,
-            warehouseId: rep?.warehouseId,
-            productName: prod?.name,
-          },
-        });
-        return { success: true, queuedOffline: true };
+        return queueLocalCustodyDelivery();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تسجيل التسليم من العهدة', 'Could not record custody delivery') };
     }
@@ -7430,6 +7513,33 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     idempotencyKey?: string;
   }) => {
     const idempotencyKey = payload.idempotencyKey || generateId('CRET');
+    const queueLocalCustodyReturn = async () => {
+      const localId = generateId('CRET-LOC');
+      const prod = data.products.find((p) => p.id === payload.productId);
+      const rep = (data.representatives || []).find(
+        (r) => r.id === payload.representativeId || r.userId === currentUser?.id
+      );
+      const targetWh = (data.warehouses || []).find((w) => w.id === payload.targetWarehouseId) || data.warehouses[0];
+      await queueOfflineOp({
+        operationType: 'record_custody_return',
+        entityType: 'rep_custody_operation',
+        localId,
+        summaryAr: `إرجاع عهدة للمخزن (${prod?.name || payload.productId}): ${payload.quantity}`,
+        payload: {
+          ...payload,
+          representativeId: rep?.id || payload.representativeId,
+          representativeName: rep?.name || currentUser?.fullName,
+          warehouseId: rep?.warehouseId,
+          targetWarehouseId: targetWh?.id || payload.targetWarehouseId,
+          targetWarehouseName: targetWh?.name,
+          productName: prod?.name,
+        },
+      });
+      return { success: true, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalCustodyReturn();
+    }
     try {
       const res = await apiRequest<{ ok: boolean; operation?: RepCustodyOperation; operations?: RepCustodyOperation[] }>('/api/inventory/rep-custody/return', {
         method: 'POST',
@@ -7440,28 +7550,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, operation: res.operation || res.operations?.[0] };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const localId = generateId('CRET-LOC');
-        const prod = data.products.find((p) => p.id === payload.productId);
-        const rep = (data.representatives || []).find(
-          (r) => r.id === payload.representativeId || r.userId === currentUser.id
-        );
-        const targetWh = (data.warehouses || []).find((w) => w.id === payload.targetWarehouseId) || data.warehouses[0];
-        await queueOfflineOp({
-          operationType: 'record_custody_return',
-          entityType: 'rep_custody_operation',
-          localId,
-          summaryAr: `إرجاع عهدة للمخزن (${prod?.name || payload.productId}): ${payload.quantity}`,
-          payload: {
-            ...payload,
-            representativeId: rep?.id || payload.representativeId,
-            representativeName: rep?.name || currentUser.fullName,
-            warehouseId: rep?.warehouseId,
-            targetWarehouseId: targetWh?.id || payload.targetWarehouseId,
-            targetWarehouseName: targetWh?.name,
-            productName: prod?.name,
-          },
-        });
-        return { success: true, queuedOffline: true };
+        return queueLocalCustodyReturn();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إرجاع الصنف للمخزن', 'Could not return item to warehouse') };
     }
@@ -7584,6 +7673,55 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     payload: Omit<CustomerItemOrderRequest, 'id' | 'requestNumber' | 'status' | 'createdAt'> & { idempotencyKey?: string }
   ) => {
     const idempotencyKey = payload.idempotencyKey || generateId('IDEMP');
+    const queueLocalCreateOrder = async () => {
+      const localId = generateId('ORD-LOC');
+      const op = await queueOfflineOp({
+        operationType: 'create_order',
+        entityType: 'order',
+        localId,
+        summaryAr: `طلب أصناف محلي (${payload.customerName || 'عميل'})`,
+        payload: {
+          ...payload,
+          localId,
+          items: payload.items.map((it) => ({
+            productId: it.productId,
+            productName: it.productName,
+            unit: it.unit,
+            unitFactor: it.unitFactor,
+            unitPrice: it.unitPrice,
+            quantity: it.quantity,
+          })),
+        },
+      });
+      const estTotal = payload.items.reduce((s, it) => s + Number(it.quantity || 0) * Number(it.unitPrice || 0), 0);
+      const localOrder: CustomerItemOrderRequest = {
+        id: localId,
+        requestNumber: `LOC-${op.operationId.slice(-5)}`,
+        customerId: payload.customerId,
+        customerName: payload.customerName,
+        requesterType: payload.requesterType,
+        items: payload.items,
+        totalEstimatedAmount: estTotal,
+        notes: payload.notes,
+        deliveryAddress: payload.deliveryAddress,
+        geoCoordinates: payload.geoCoordinates,
+        shopName: payload.shopName,
+        customerPhone: payload.customerPhone,
+        status: 'pending',
+        createdAt: op.createdAt,
+        localId,
+        operationId: op.operationId,
+        syncStatus: op.status,
+      };
+      return {
+        success: true,
+        order: localOrder,
+        queuedOffline: true,
+      };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalCreateOrder();
+    }
     try {
       const res = await apiRequest<{ ok: boolean; order: CustomerItemOrderRequest }>('/api/orders', {
         method: 'POST',
@@ -7594,50 +7732,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, order: res.order };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const localId = generateId('ORD-LOC');
-        const op = await queueOfflineOp({
-          operationType: 'create_order',
-          entityType: 'order',
-          localId,
-          summaryAr: `طلب أصناف محلي (${payload.customerName || 'عميل'})`,
-          payload: {
-            ...payload,
-            localId,
-            items: payload.items.map((it) => ({
-              productId: it.productId,
-              productName: it.productName,
-              unit: it.unit,
-              unitFactor: it.unitFactor,
-              unitPrice: it.unitPrice,
-              quantity: it.quantity,
-            })),
-          },
-        });
-        const estTotal = payload.items.reduce((s, it) => s + Number(it.quantity || 0) * Number(it.unitPrice || 0), 0);
-        const localOrder: CustomerItemOrderRequest = {
-          id: localId,
-          requestNumber: `LOC-${op.operationId.slice(-5)}`,
-          customerId: payload.customerId,
-          customerName: payload.customerName,
-          requesterType: payload.requesterType,
-          items: payload.items,
-          totalEstimatedAmount: estTotal,
-          notes: payload.notes,
-          deliveryAddress: payload.deliveryAddress,
-          geoCoordinates: payload.geoCoordinates,
-          shopName: payload.shopName,
-          customerPhone: payload.customerPhone,
-          status: 'pending',
-          createdAt: op.createdAt,
-          localId,
-          operationId: op.operationId,
-          syncStatus: op.status,
-        };
-        return {
-          success: true,
-          order: localOrder,
-          queuedOffline: true,
-        };
+        return queueLocalCreateOrder();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إرسال الطلب حالياً', 'Could not send order right now') };
     }
@@ -7707,6 +7802,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   ) => {
     const idempotencyKey = generateId('DELIV');
+    const queueLocalDeliveryUpdate = async () => {
+      const ord = data.customerItemOrders?.find((o) => o.id === orderId);
+      await queueOfflineOp({
+        operationType: 'update_order_delivery',
+        entityType: 'order',
+        entityId: orderId,
+        summaryAr: `${payload.status === 'delivered' ? 'تسليم طلب' : 'بدء توصيل طلب'} (${ord?.requestNumber || orderId})`,
+        payload: { orderId, ...payload },
+      });
+      return { success: true, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalDeliveryUpdate();
+    }
     try {
       const res = await apiRequest<{ ok: boolean; order: CustomerItemOrderRequest }>(
         `/api/orders/${orderId}/delivery-status`,
@@ -7720,15 +7829,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, order: res.order };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const ord = data.customerItemOrders?.find((o) => o.id === orderId);
-        await queueOfflineOp({
-          operationType: 'update_order_delivery',
-          entityType: 'order',
-          entityId: orderId,
-          summaryAr: `${payload.status === 'delivered' ? 'تسليم طلب' : 'بدء توصيل طلب'} (${ord?.requestNumber || orderId})`,
-          payload: { orderId, ...payload },
-        });
-        return { success: true, queuedOffline: true };
+        return queueLocalDeliveryUpdate();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تحديث حالة التوصيل', 'Could not update delivery status') };
     }
@@ -7748,6 +7849,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   ) => {
     const idempotencyKey = payload.idempotencyKey || generateId('ORDSTG');
+    const queueLocalAdvanceStage = async () => {
+      const ord = data.customerItemOrders?.find((o) => o.id === orderId);
+      await queueOfflineOp({
+        operationType: 'advance_order_stage',
+        entityType: 'order',
+        entityId: orderId,
+        localId: idempotencyKey,
+        summaryAr: `تحديث مرحلة طلب (${ord?.requestNumber || orderId}) -> ${payload.status}`,
+        payload: { orderId, ...payload, idempotencyKey },
+      });
+      return { success: true, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalAdvanceStage();
+    }
     try {
       const res = await apiRequest<{
         ok: boolean;
@@ -7768,16 +7884,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const ord = data.customerItemOrders?.find((o) => o.id === orderId);
-        await queueOfflineOp({
-          operationType: 'advance_order_stage',
-          entityType: 'order',
-          entityId: orderId,
-          localId: idempotencyKey,
-          summaryAr: `تحديث مرحلة طلب (${ord?.requestNumber || orderId}) -> ${payload.status}`,
-          payload: { orderId, ...payload, idempotencyKey },
-        });
-        return { success: true, queuedOffline: true };
+        return queueLocalAdvanceStage();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تحديث مرحلة الطلب', 'Could not update order stage') };
     }
@@ -7794,6 +7901,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   ) => {
     const idempotencyKey = generateId('ADV');
+    const queueLocalAdvancePayment = async () => {
+      const ord = data.customerItemOrders?.find((o) => o.id === orderId);
+      const localId = generateId('ADV-LOC');
+      await queueOfflineOp({
+        operationType: 'record_order_advance',
+        entityType: 'order_advance',
+        entityId: orderId,
+        localId,
+        summaryAr: `دفعة مقدمة على طلب (${ord?.requestNumber || orderId}): ${payload.amount} ج.م`,
+        payload: { orderId, ...payload },
+      });
+      return { success: true, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalAdvancePayment();
+    }
     try {
       const res = await apiRequest<{
         ok: boolean;
@@ -7808,17 +7931,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, order: res.order, advancePayment: res.advancePayment };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const ord = data.customerItemOrders?.find((o) => o.id === orderId);
-        const localId = generateId('ADV-LOC');
-        await queueOfflineOp({
-          operationType: 'record_order_advance',
-          entityType: 'order_advance',
-          entityId: orderId,
-          localId,
-          summaryAr: `دفعة مقدمة على طلب (${ord?.requestNumber || orderId}): ${payload.amount} ج.م`,
-          payload: { orderId, ...payload },
-        });
-        return { success: true, queuedOffline: true };
+        return queueLocalAdvancePayment();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تسجيل الدفعة المقدمة للطلب', 'Could not record order advance payment') };
     }
@@ -8419,6 +8532,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     items: Array<{ productId: string; unit?: string; unitFactor?: number; requestedQty: number; notes?: string }>;
   }) => {
     const idempotencyKey = generateId('STRC');
+    const queueLocalCreateStockTransfer = async () => {
+      const localId = generateId('STR-LOC');
+      await queueOfflineOp({
+        operationType: 'stock_transfer_create',
+        entityType: 'stock_transfer_request',
+        localId,
+        summaryAr: `طلب تحويل مخزني محلي (${payload.items.length} صنف)`,
+        payload: { ...payload, localId, idempotencyKey },
+      });
+      return { success: true, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalCreateStockTransfer();
+    }
     try {
       const res = await apiRequest<{ ok: boolean; transfer: StockTransferRequest }>('/api/stock-transfers', {
         method: 'POST',
@@ -8428,6 +8555,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true, transfer: res.transfer };
     } catch (err: any) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
+        return queueLocalCreateStockTransfer();
+      }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إنشاء طلب التحويل', 'Could not create transfer request') };
     }
   };
@@ -8475,6 +8605,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const executeStockTransferRequest = async (id: string) => {
     const idempotencyKey = generateId('STRE');
+    const queueLocalExecuteStockTransfer = async () => {
+      const trReq = (data.stockTransferRequests || []).find((r) => r.id === id);
+      await queueOfflineOp({
+        operationType: 'stock_transfer_execute',
+        entityType: 'stock_transfer_request',
+        entityId: id,
+        localId: idempotencyKey,
+        summaryAr: `تنفيذ أمر تحويل مخزني محلي (${trReq?.transferNumber || id})`,
+        payload: { transferId: id, idempotencyKey },
+      });
+      return { success: true, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalExecuteStockTransfer();
+    }
     try {
       const res = await apiRequest<{ ok: boolean; transfer: StockTransferRequest }>(`/api/stock-transfers/${id}/execute`, {
         method: 'POST',
@@ -8484,16 +8629,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, transfer: res.transfer };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const trReq = (data.stockTransferRequests || []).find((r) => r.id === id);
-        await queueOfflineOp({
-          operationType: 'stock_transfer_execute',
-          entityType: 'stock_transfer_request',
-          entityId: id,
-          localId: idempotencyKey,
-          summaryAr: `تنفيذ أمر تحويل مخزني محلي (${trReq?.transferNumber || id})`,
-          payload: { transferId: id, idempotencyKey },
-        });
-        return { success: true, queuedOffline: true };
+        return queueLocalExecuteStockTransfer();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تنفيذ التحويل المخزني', 'Could not execute stock transfer') };
     }
@@ -8569,6 +8705,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const optimisticList = exists ? prevList.filter((id) => id !== cleanId) : [...prevList, cleanId];
     setCustomerFavorites(optimisticList);
 
+    const queueLocalToggleFavorite = async () => {
+      await queueOfflineOp({
+        operationType: 'update_customer_favorites',
+        entityType: 'customer',
+        entityId: data.customers[0]?.id,
+        summaryAr: `${exists ? 'إزالة من' : 'إضافة إلى'} المفضلة محلياً`,
+        payload: { favoriteProductIds: optimisticList },
+      });
+      return {
+        success: true,
+        favoriteProductIds: optimisticList,
+        isFavorite: !exists,
+        queuedOffline: true,
+      };
+    };
+
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalToggleFavorite();
+    }
+
     try {
       const res = await toggleCustomerFavoriteApi(cleanId);
       setCustomerFavorites(res.favoriteProductIds || []);
@@ -8579,19 +8735,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        await queueOfflineOp({
-          operationType: 'update_customer_favorites',
-          entityType: 'customer',
-          entityId: data.customers[0]?.id,
-          summaryAr: `${exists ? 'إزالة من' : 'إضافة إلى'} المفضلة محلياً`,
-          payload: { favoriteProductIds: optimisticList },
-        });
-        return {
-          success: true,
-          favoriteProductIds: optimisticList,
-          isFavorite: !exists,
-          queuedOffline: true,
-        };
+        return queueLocalToggleFavorite();
       }
       setCustomerFavorites(prevList);
       return {

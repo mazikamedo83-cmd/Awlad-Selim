@@ -230,14 +230,25 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
     }
   }, [rows.length, editingRowIndex, focusedRowIndex]);
 
+  const onFocusedRowChangeRef = useRef(onFocusedRowChange);
+  onFocusedRowChangeRef.current = onFocusedRowChange;
+  const lastFocusedEmitRef = useRef<string>('');
+
   useEffect(() => {
-    if (!onFocusedRowChange) return;
+    const cb = onFocusedRowChangeRef.current;
+    if (!cb) return;
     if (focusedRowIndex !== null && focusedRowIndex >= 0 && focusedRowIndex < rows.length) {
-      onFocusedRowChange(rows[focusedRowIndex], focusedRowIndex);
+      const row = rows[focusedRowIndex];
+      const key = `${focusedRowIndex}|${row?.rowKey || ''}|${row?.productId || ''}|${row?.unit || ''}`;
+      if (lastFocusedEmitRef.current === key) return;
+      lastFocusedEmitRef.current = key;
+      cb(row, focusedRowIndex);
     } else {
-      onFocusedRowChange(null, null);
+      if (lastFocusedEmitRef.current === 'null') return;
+      lastFocusedEmitRef.current = 'null';
+      cb(null, null);
     }
-  }, [focusedRowIndex, rows, onFocusedRowChange]);
+  }, [focusedRowIndex, rows]);
 
   useEffect(() => {
     if (!contextMenu) return;

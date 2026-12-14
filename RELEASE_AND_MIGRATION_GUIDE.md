@@ -1,4 +1,4 @@
-# دليل الإصدار الإنتاجي النهائي والترحيل الآمن — AWLAD SELIM v3.0.0
+# دليل الإصدار الإنتاجي النهائي والترحيل الآمن — TEJARTY STORE (تجارتي ستور) v3.0.0
 
 يغطي هذا الدليل مساري الإنتاج المتوازيين (Windows Setup Production + Android Production APK & AAB) مع ضمان حفظ بيانات الشركات الحالية وأمن تسجيل الدخول واستمرار حسابات المستخدمين على السيرفر المركزي.
 
@@ -41,15 +41,15 @@
 
 ### أ. مسار Android Production (`.github/workflows/android-release.yml`)
 - يبني الواجهة ويُزامن أصول Capacitor (`npx cap sync android`) ويصدر:
-  - `AWLAD-SELIM-3.0.0-Release.apk`
-  - `AWLAD-SELIM-3.0.0-Release.aab`
+  - `TEJARTY-STORE-3.0.0-Release.apk`
+  - `TEJARTY-STORE-3.0.0-Release.aab`
 - يتحقق تلقائياً عبر `apksigner` و`jarsigner` و`aapt2` من التوقيع غير التجريبي وهوية الحزمة `com.awladselim.erp` وخلو الملفات من أي أسرار أو قواعد بيانات.
 
 ### ب. مسار Windows Setup Production + ZIP منظم للعملاء (`.github/workflows/windows-build.yml`)
 - ينفذ الفحوصات ويصدر:
-  - `AWLAD-SELIM-Setup-3.0.0.exe` (المثبت الرسمي)
-  - `AWLAD-SELIM-Portable-3.0.0.exe` (نسخة محمولة منفصلة خارج حزمة ZIP الافتراضية للعميل)
-  - `AWLAD-SELIM-Windows-Customer-3.0.0.zip` (الحزمة المنظمة للتسليم للعملاء عبر `npm run windows:customer-zip`، وتحتوي `01-Installer/AWLAD-SELIM-Setup-3.0.0.exe` و`02-Instructions/` و`SHA256SUMS.txt` فقط، بدون نسخة Portable إلا عند الطلب الصريح وبدون أي `.env` أو `database.json` أو `sessions.json`).
+  - `TEJARTY-STORE-Setup-3.0.0.exe` (المثبت الرسمي)
+  - `TEJARTY-STORE-Portable-3.0.0.exe` (نسخة محمولة منفصلة خارج حزمة ZIP الافتراضية للعميل)
+  - `TEJARTY-STORE-Windows-Customer-3.0.0.zip` (الحزمة المنظمة للتسليم للعملاء عبر `npm run windows:customer-zip`، وتحتوي `01-Installer/TEJARTY-STORE-Setup-3.0.0.exe` و`02-Instructions/` و`SHA256SUMS.txt` فقط، بدون نسخة Portable إلا عند الطلب الصريح وبدون أي `.env` أو `database.json` أو `sessions.json`).
 
 ---
 
@@ -62,7 +62,7 @@
    - إذا كانت هناك فواتير أو دفعات غير متزامنة (مثل عمل المندوب أو العميل بدون إنترنت)، اضغط **مزامنة الكل الآن** عند توفر السيرفر، أو اضغط **تصدير المعلق** لحفظ نسخة JSON آمنة تحتوي العمليات غير المتزامنة ومعرف التثبيت (`installationId`).
 2. **حذف النسخة القديمة وتثبيت النسخة الجديدة**:
    - قم بإلغاء تثبيت (Uninstall) التطبيق القديم يدوياً من الهاتف.
-   - ثبّت `AWLAD-SELIM-3.0.0-Release.apk` الموقّع بالمفتاح الجديد.
+   - ثبّت `TEJARTY-STORE-3.0.0-Release.apk` الموقّع بالمفتاح الجديد.
 3. **الربط وتسجيل الدخول بالحساب القديم**:
    - افتح التطبيق واربطه بنفس السيرفر المركزي (الشبكة المحلية أو رابط الدعوة / QR أو الدومين الثابت أو Cloud VPS).
    - ستظهر شاشة تسجيل الدخول **ولن يفتح التطبيق أي حساب Admin تلقائياً**.
@@ -76,7 +76,7 @@
 ## 4. تثبيت وتشغيل Windows للعملاء الجدد والحاليين
 
 - **عميل جديد على جهاز نظيف**:
-  - يفك ضغط `AWLAD-SELIM-Windows-Customer-3.0.0.zip` ويشغّل `01-Installer/AWLAD-SELIM-Setup-3.0.0.exe`.
+  - يفك ضغط `TEJARTY-STORE-Windows-Customer-3.0.0.zip` ويشغّل `01-Installer/TEJARTY-STORE-Setup-3.0.0.exe`.
   - يفتح البرنامج على شاشة تسجيل الدخول فقط بدون أي حساب أو بيانات افتراضية تخص صاحب المشروع.
   - إذا لم يكن هناك مدير أول للشركة بعد، يظهر خيار **إعداد حساب المدير الأول للشركة** ويُسجَّل على السيرفر مع إغلاق التسجيل الأول فور وجود مدير للشركة.
 - **عميل حالي / تحديث على نفس الجهاز**:

@@ -130,6 +130,13 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       async kvRemove(namespace: string, key: string): Promise<void> {
         await androidPlugin.kvRemove({ namespace, key });
       },
+      async writeMedia(mediaKey: string, dataUrl: string): Promise<void> {
+        await androidPlugin.writeMedia({ mediaKey, dataUrl });
+      },
+      async readMedia(mediaKey: string): Promise<string | null> {
+        const res = await androidPlugin.readMedia({ mediaKey });
+        return res?.ok && typeof res.dataUrl === 'string' && res.dataUrl ? res.dataUrl : null;
+      },
       async getDiagnostics(): Promise<SqliteDiagnostics> {
         const res = await androidPlugin.getDiagnostics();
         return {

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { usePreferences } from './PreferencesContext';
 
@@ -74,14 +74,17 @@ export const UnsavedChangesProvider: React.FC<{ children: React.ReactNode }> = (
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [hasAnyUnsavedChanges]);
 
+  const contextValue = useMemo(
+    () => ({
+      hasAnyUnsavedChanges,
+      setScopeDirty,
+      confirmNavigation,
+    }),
+    [hasAnyUnsavedChanges, setScopeDirty, confirmNavigation]
+  );
+
   return (
-    <UnsavedChangesContext.Provider
-      value={{
-        hasAnyUnsavedChanges,
-        setScopeDirty,
-        confirmNavigation,
-      }}
-    >
+    <UnsavedChangesContext.Provider value={contextValue}>
       {children}
       <ConfirmDialog
         isOpen={Boolean(pendingAction)}

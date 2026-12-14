@@ -1,5 +1,5 @@
 # دليل تشغيل السيرفر المركزي على لابتوب المحل وربط تطبيق Android و iOS
-**نظام أولاد سليم المتكامل — AWLAD SELIM Enterprise 3.0**
+**نظام تجارتي ستور لتجارة الجملة والتوزيع — TEJARTY STORE v3.0.0**
 
 ---
 
@@ -89,7 +89,7 @@ npm run server:start
   - **تنبيه مهم للترقية الآمنة**: لا يمكن تحديث نسخة قديمة موقعة بمفتاح Debug أو مفتاح سابق مباشرة فوق نفس التثبيت؛ يجب أولاً مزامنة العمليات المعلقة (أو تصديرها من مركز المزامنة)، ثم إلغاء تثبيت النسخة القديمة مرة واحدة قبل تثبيت APK الإنتاج الجديد، وبعدها تسجيل الدخول بنفس الحساب القديم على السيرفر المركزي.
 - **آلياً عبر GitHub Actions**:
   - `.github/workflows/mobile-android.yml` يبني نسخة Debug تجريبية (`app-debug.apk`).
-  - `.github/workflows/android-release.yml` يبني النسخة الإنتاجية الموقعة (`AWLAD-SELIM-3.0.0-Release.apk` و`AWLAD-SELIM-3.0.0-Release.aab`) ويتحقق من التوقيع بـ `apksigner` و`jarsigner` وهوية الحزمة `com.awladselim.erp`.
+  - `.github/workflows/android-release.yml` يبني النسخة الإنتاجية الموقعة (`TEJARTY-STORE-3.0.0-Release.apk` و`TEJARTY-STORE-3.0.0-Release.aab`) ويتحقق من التوقيع بـ `apksigner` و`jarsigner` وهوية الحزمة `com.awladselim.erp`.
 - **محلياً (باستخدام Android Studio + JDK 21)**:
   ```bash
   npm run build
