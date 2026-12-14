@@ -61,6 +61,7 @@ export type ShortcutActionId =
   | 'nav:products'
   | 'nav:product-categories'
   | 'nav:units-settings'
+  | 'nav:excel-import'
   | 'nav:abu-selim-import'
   | 'nav:warehouses'
   | 'nav:stock-transfers'
@@ -333,6 +334,9 @@ export interface Customer {
   status: 'active' | 'blocked';
   // التاريخ الفعلي لأسعار الشراء السابقة لكل منتج: productId -> prices array [oldest to newest]
   priceHistory: Record<string, Array<number | CustomerPriceHistoryEntry>>;
+  importBatchId?: string;
+  importedFromFile?: boolean;
+  sourceFileName?: string;
   syncStatus?: SyncQueueStatus | 'synced';
   originDeviceId?: string;
   version?: number;
@@ -346,13 +350,20 @@ export interface Supplier {
   name: string;
   companyName?: string;
   phone: string;
+  secondaryPhone?: string;
   address: string;
+  governorate?: string;
+  area?: string;
+  contactInfo?: string;
   identityId?: string;
   userId?: string;
   notes?: string;
   openingBalance: number; // موجب = له مستحقات علينا، سالب = دفع زيادة
   currentBalance: number;
   status?: 'active' | 'suspended'; // حالة المورد: نشط / موقوف
+  importBatchId?: string;
+  importedFromFile?: boolean;
+  sourceFileName?: string;
   syncStatus?: SyncQueueStatus | 'synced';
   version?: number;
   updatedAt?: string;
@@ -2271,7 +2282,8 @@ export type SyncOperationType =
   | 'create_rep_item_transfer'
   | 'confirm_custody_receipt'
   | 'record_custody_delivery'
-  | 'record_custody_return';
+  | 'record_custody_return'
+  | 'bulk_excel_import';
 
 export type SyncDispatchBatchStatus =
   | 'محفوظة محليًا'
@@ -3361,4 +3373,93 @@ export interface SendReceiveActivityLogResponse {
   confirmationLogs: SendReceiveLogConfirmationRow[];
 }
 
+// نظام استيراد البيانات من Excel (XLSX / XLS)
+export type ExcelImportEntityType = 'customers' | 'suppliers' | 'products';
+export type ExcelImportDuplicateMode = 'skip' | 'update' | 'manual';
+export type ExcelImportRowAction = 'create' | 'update' | 'skip';
 
+export interface ExcelImportRowError {
+  field?: string;
+  messageAr: string;
+  messageEn: string;
+}
+
+export interface ExcelImportRowCandidate {
+  rowIndex: number; // 1-based row index inside worksheet
+  raw: Record<string, any>;
+  mapped: Record<string, any>;
+  status: 'valid' | 'invalid' | 'duplicate';
+  errors: ExcelImportRowError[];
+  duplicateReason?: 'code' | 'barcode' | 'phone' | 'name' | 'batch_duplicate';
+  duplicateMatchId?: string;
+  duplicateMatchName?: string;
+  duplicateMatchCode?: string;
+  isDuplicateInBatch?: boolean;
+  action: ExcelImportRowAction;
+  excluded?: boolean;
+}
+
+export interface ExcelImportBatch {
+  id: string;
+  entityType: ExcelImportEntityType;
+  sourceProgram: string;
+  fileName: string;
+  sheetName: string;
+  duplicateMode: ExcelImportDuplicateMode;
+  allowUpdateBalancesAndStock: boolean;
+  defaultWarehouseId?: string | null;
+  totalRows: number;
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  errorCount: number;
+  status: 'committed' | 'rolled_back' | 'partially_rolled_back' | string;
+  mapping?: Record<string, any>;
+  summary?: {
+    rejectedCount?: number;
+    rejectedRows?: Array<{ rowNumber: number; name?: string; errors?: string[] }>;
+    skippedDetails?: Array<{ rowNumber: number; name?: string; reason?: string; existingId?: string }>;
+  };
+  createdByUserId?: string;
+  createdByName?: string;
+  createdAt: string;
+  rolledBackAt?: string | null;
+  rolledBackBy?: string | null;
+}
+
+export interface ExcelImportMappingPreset {
+  id: string;
+  name: string;
+  entityType: ExcelImportEntityType;
+  sourceProgram: string;
+  mapping: Record<string, string>;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ExcelImportExecutePayload {
+  entityType: ExcelImportEntityType;
+  sourceProgram?: string;
+  fileName?: string;
+  sheetName?: string;
+  duplicateMode: ExcelImportDuplicateMode;
+  allowUpdateBalancesAndStock?: boolean;
+  skipInvalidRows?: boolean;
+  defaultWarehouseId?: string;
+  mapping?: Record<string, string>;
+  rows: Array<Record<string, any>>;
+  idempotencyKey?: string;
+}
+
+export interface ExcelImportExecuteResponse {
+  ok: boolean;
+  deduplicated?: boolean;
+  batch: ExcelImportBatch;
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  errorCount: number;
+  rejectedRows?: Array<{ rowNumber: number; name?: string; errors?: string[] }>;
+  skippedDetails?: Array<{ rowNumber: number; name?: string; reason?: string; existingId?: string }>;
+}

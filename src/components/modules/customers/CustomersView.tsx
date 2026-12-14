@@ -4,7 +4,7 @@ import {
   ArrowDownLeft, Printer, Download, Eye, Edit, Trash2, CheckCircle2, 
   Store, Camera, Upload, X, ArrowRight, ArrowLeft, 
   Wifi, WifiOff, RefreshCw, ShoppingCart, RotateCcw, 
-  Receipt, AlertCircle, ShieldAlert, Sparkles, Link2, Wallet, CloudOff
+  Receipt, AlertCircle, ShieldAlert, Sparkles, Link2, Wallet, CloudOff, FileSpreadsheet
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -2519,15 +2519,32 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
           </p>
         </div>
 
-        {canAddCustomer && (
-          <button
-            onClick={handleOpenAdd}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{t('إضافة عميل / محل جديد', 'Add Customer / Shop')}</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canAddCustomer && onNavigate && (
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  sessionStorage.setItem('tejarty_excel_import_entity', 'customers');
+                } catch {}
+                onNavigate('excel-import');
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>{t('استيراد من Excel', 'Import Excel')}</span>
+            </button>
+          )}
+          {canAddCustomer && (
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{t('إضافة عميل / محل جديد', 'Add Customer / Shop')}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Compact Accounting Summary Strip */}

@@ -110,6 +110,8 @@ export function createEmptyDatabaseState() {
     marketingSectionBrands: [],
     stockAvailabilityRequests: [],
     adminNotifications: [],
+    importBatches: [],
+    importMappingPresets: [],
     settings: {
       companyName: 'تجارتي ستور',
       companySubtitle: 'شركة تجارتي ستور لتجارة الجملة والتوزيع',
@@ -222,6 +224,8 @@ export function normalizeDbState(raw) {
     'marketingSectionBrands',
     'stockAvailabilityRequests',
     'adminNotifications',
+    'importBatches',
+    'importMappingPresets',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(db[key])) db[key] = [];

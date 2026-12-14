@@ -64,6 +64,7 @@ export type SettingsTabKey =
 
 interface SettingsViewProps {
   initialTab?: SettingsTabKey;
+  onNavigate?: (page: any) => void;
 }
 
 const PERMISSION_LABELS: Record<string, { ar: string; en: string }> = {
@@ -98,7 +99,7 @@ const PERMISSION_LABELS: Record<string, { ar: string; en: string }> = {
   canViewDeletedInvoices: { ar: 'الفواتير المحذوفة', en: 'View Deleted Invoices' },
 };
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'general' }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'general', onNavigate }) => {
   const {
     settings, updateSettings, exportBackup, importBackup,
     serverSettings, updateServerSettings, testServerConnection,
@@ -2155,6 +2156,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               )}
             </p>
           </div>
+          {onNavigate && (
+            <div className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-emerald-900">
+                {t(
+                  'للاستيراد المتكامل للعملاء والموردين والأصناف بالأسعار والكميات وقوالب Brand Store:',
+                  'For full Excel import of Customers, Suppliers & Products with prices, stock & Brand Store mapping:'
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('excel-import')}
+                className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+              >
+                {t('فتح نظام استيراد البيانات من Excel', 'Open Excel Data Import')}
+              </button>
+            </div>
+          )}
 
           {importSuccessCount !== null && (
             <div className="px-2.5 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-md font-bold flex items-center gap-1.5">

@@ -121,6 +121,8 @@ import {
   resolveChainedLocalIdsInOp,
   registerCreatedLocalIdMapping,
 } from '../db/stores/syncDispatchStore.js';
+import { executeBulkExcelImport } from '../db/stores/excelImportStore.js';
+import { assertEntityImportPermission } from './import.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -1041,6 +1043,15 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
       payload.favoriteProductIds || payload.productIds || []
     );
     return { favoriteProductIds };
+  }
+
+  if (opType === 'bulk_excel_import') {
+    const entityType = String(payload.entityType || '').trim();
+    const duplicateMode = String(payload.duplicateMode || 'skip').trim();
+    const rows = Array.isArray(payload.rows) ? payload.rows : [];
+    const needsUpdate = duplicateMode === 'update' || rows.some((r) => r?._action === 'update');
+    assertEntityImportPermission(user, entityType, needsUpdate);
+    return executeBulkExcelImport(payload, user, opId);
   }
 
   throw new AppError(400, `نوع عملية المزامنة غير مدعوم (${opType})`, 'UNSUPPORTED_SYNC_OPERATION');

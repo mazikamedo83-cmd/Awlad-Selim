@@ -713,6 +713,8 @@ export const CORE_REQUIRED_TABLES = [
   'identity_roles',
   'identity_conflicts',
   'system_bootstrap_lock',
+  'import_batches',
+  'import_mapping_presets',
 ];
 
 export const CORE_REQUIRED_COLUMNS = {
@@ -3215,6 +3217,78 @@ export async function initializeSchema(customPool = null, options = {}) {
           }
         }
       }, currentPool);
+    });
+
+    await runTrackedMigrationStep('09d_v26_excel_import_tables', 'v26', async () => {
+      const v26Statements = [
+        `ALTER TABLE customers ADD COLUMN IF NOT EXISTS import_batch_id VARCHAR(64)`,
+        `ALTER TABLE customers ADD COLUMN IF NOT EXISTS imported_from_file BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE customers ADD COLUMN IF NOT EXISTS source_file_name TEXT`,
+        `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS company_name TEXT DEFAULT ''`,
+        `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS secondary_phone VARCHAR(32)`,
+        `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT ''`,
+        `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS governorate TEXT DEFAULT ''`,
+        `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS area TEXT DEFAULT ''`,
+        `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS contact_info TEXT DEFAULT ''`,
+        `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS import_batch_id VARCHAR(64)`,
+        `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS imported_from_file BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS source_file_name TEXT`,
+        `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1`,
+        `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
+        `CREATE TABLE IF NOT EXISTS import_batches (
+          id VARCHAR(64) PRIMARY KEY,
+          entity_type VARCHAR(24) NOT NULL CHECK (entity_type IN ('customers', 'suppliers', 'products')),
+          source_program VARCHAR(64) NOT NULL DEFAULT 'excel',
+          file_name TEXT NOT NULL DEFAULT '',
+          sheet_name TEXT NOT NULL DEFAULT '',
+          duplicate_mode VARCHAR(24) NOT NULL DEFAULT 'skip',
+          allow_update_balances_and_stock BOOLEAN NOT NULL DEFAULT FALSE,
+          default_warehouse_id VARCHAR(64),
+          total_rows INT NOT NULL DEFAULT 0,
+          created_count INT NOT NULL DEFAULT 0,
+          updated_count INT NOT NULL DEFAULT 0,
+          skipped_count INT NOT NULL DEFAULT 0,
+          error_count INT NOT NULL DEFAULT 0,
+          status VARCHAR(32) NOT NULL DEFAULT 'committed' CHECK (status IN ('committed', 'rolled_back', 'partially_rolled_back')),
+          mapping JSONB NOT NULL DEFAULT '{}'::jsonb,
+          record_ops JSONB NOT NULL DEFAULT '[]'::jsonb,
+          summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+          idempotency_key VARCHAR(128),
+          created_by_user_id VARCHAR(64),
+          created_by_name TEXT NOT NULL DEFAULT '',
+          rolled_back_by_user_id VARCHAR(64),
+          rolled_back_by_name TEXT DEFAULT '',
+          rolled_back_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE TABLE IF NOT EXISTS import_mapping_presets (
+          id VARCHAR(64) PRIMARY KEY,
+          name TEXT NOT NULL,
+          entity_type VARCHAR(24) NOT NULL CHECK (entity_type IN ('customers', 'suppliers', 'products')),
+          source_program VARCHAR(64) NOT NULL DEFAULT 'custom',
+          mapping JSONB NOT NULL DEFAULT '{}'::jsonb,
+          options JSONB NOT NULL DEFAULT '{}'::jsonb,
+          created_by_user_id VARCHAR(64),
+          created_by_name TEXT DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_import_batches_entity ON import_batches(entity_type, created_at DESC)`,
+        `CREATE INDEX IF NOT EXISTS idx_import_batches_idem ON import_batches(idempotency_key)`,
+        `CREATE INDEX IF NOT EXISTS idx_customers_import_batch ON customers(import_batch_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_suppliers_import_batch ON suppliers(import_batch_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_import_presets_entity ON import_mapping_presets(entity_type, updated_at DESC)`,
+      ];
+      for (const stmt of v26Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            console.error('[postgres] v26 DDL statement failed:', stmt, err);
+            throw attachPgErrorDiagnostics(err, stmt, '09d_v26_excel_import_tables');
+          }
+        }
+      }
     });
 
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {

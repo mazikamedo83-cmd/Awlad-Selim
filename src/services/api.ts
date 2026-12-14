@@ -1992,3 +1992,80 @@ export async function markAllAdminNotificationsReadApi(): Promise<{
     body: {},
   });
 }
+
+export async function fetchImportBatchesApi(params?: {
+  entityType?: import('../types').ExcelImportEntityType;
+  limit?: number;
+}): Promise<{
+  ok: boolean;
+  batches: import('../types').ExcelImportBatch[];
+}> {
+  const qs = new URLSearchParams();
+  if (params?.entityType) qs.set('entityType', params.entityType);
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return apiRequest(`/api/import/batches${query ? `?${query}` : ''}`);
+}
+
+export async function fetchImportPresetsApi(
+  entityType?: import('../types').ExcelImportEntityType
+): Promise<{
+  ok: boolean;
+  presets: import('../types').ExcelImportMappingPreset[];
+}> {
+  const qs = new URLSearchParams();
+  if (entityType) qs.set('entityType', entityType);
+  const query = qs.toString();
+  return apiRequest(`/api/import/presets${query ? `?${query}` : ''}`);
+}
+
+export async function saveImportPresetApi(payload: {
+  name: string;
+  entityType: import('../types').ExcelImportEntityType;
+  sourceProgram?: string;
+  mapping: Record<string, string>;
+}): Promise<{
+  ok: boolean;
+  preset: import('../types').ExcelImportMappingPreset;
+}> {
+  return apiRequest('/api/import/presets', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function deleteImportPresetApi(id: string): Promise<{ ok: boolean }> {
+  return apiRequest(`/api/import/presets/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function executeExcelImportApi(
+  payload: import('../types').ExcelImportExecutePayload
+): Promise<import('../types').ExcelImportExecuteResponse> {
+  const idempotencyKey =
+    payload.idempotencyKey ||
+    `imp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return apiRequest('/api/import/execute', {
+    method: 'POST',
+    body: { ...payload, idempotencyKey },
+    idempotencyKey,
+    timeoutMs: 120000,
+  });
+}
+
+export async function rollbackImportBatchApi(batchId: string): Promise<{
+  ok: boolean;
+  batch: import('../types').ExcelImportBatch;
+  revertedCreatedCount: number;
+  restoredUpdatedCount: number;
+  retainedReferencedCount: number;
+  retainedItems?: Array<{ id: string; name?: string; reason?: string }>;
+}> {
+  return apiRequest(`/api/import/batches/${encodeURIComponent(batchId)}/rollback`, {
+    method: 'POST',
+    body: {},
+    timeoutMs: 60000,
+  });
+}
+

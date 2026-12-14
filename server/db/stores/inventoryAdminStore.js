@@ -49,6 +49,7 @@ import {
   normalizeCustomerPhonesList,
   mapPgUserRow,
   mapPgCustomerRow,
+  mapPgSupplierRow,
   mapPgProductRow,
   mapPgOrderRow,
   mapPgInvoiceRow,
@@ -443,22 +444,7 @@ export async function getStaffBootstrapData(actor) {
       productUnits,
       products: prods,
       customers: custs,
-      suppliers: canViewSuppliers
-        ? suppRes.rows.map((s) => ({
-            id: s.id,
-            code: s.code,
-            name: s.name,
-            phone: s.phone || '',
-            address: s.address || '',
-            openingBalance: Number(s.opening_balance || 0),
-            currentBalance: Number(s.current_balance || 0),
-            notes: s.notes || '',
-            status: s.status || 'active',
-            identityId: s.identity_id || undefined,
-            userId: s.user_id || undefined,
-            createdAt: isoTimestamp(s.created_at),
-          }))
-        : [],
+      suppliers: canViewSuppliers ? suppRes.rows.map(mapPgSupplierRow) : [],
       invoices: invs,
       invoiceReturns: retRes.rows
         .filter(
@@ -5326,8 +5312,27 @@ export async function createSupplier(payload, actor) {
         allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
       });
       await client.query(
-        `INSERT INTO suppliers (id, code, name, phone, normalized_phone, address, opening_balance, current_balance, notes, status, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10)`,
-        [id, code, payload.name, phone, normPhone, payload.address || '', opening, payload.notes || '', payload.status || 'active', now]
+        `INSERT INTO suppliers (
+          id, code, name, company_name, phone, secondary_phone, normalized_phone, address, governorate, area, contact_info,
+          opening_balance, current_balance, notes, status, created_at, updated_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13,$14,$15,$15)`,
+        [
+          id,
+          code,
+          payload.name,
+          payload.companyName || '',
+          phone,
+          payload.secondaryPhone || null,
+          normPhone,
+          payload.address || '',
+          payload.governorate || '',
+          payload.area || '',
+          payload.contactInfo || '',
+          opening,
+          payload.notes || '',
+          payload.status || 'active',
+          now,
+        ]
       );
       return attachRecordToIdentityPgTx(client, {
         entityType: 'supplier',
@@ -5335,6 +5340,7 @@ export async function createSupplier(payload, actor) {
         roleKey: 'supplier',
         fullName: payload.name,
         phone,
+        secondaryPhone: payload.secondaryPhone || '',
         address: payload.address || '',
         notes: payload.notes || '',
         identityType: payload.companyName ? 'organization' : 'person',
@@ -5350,7 +5356,20 @@ export async function createSupplier(payload, actor) {
         phone,
         allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
       });
-      const item = { ...payload, id, code, phone, openingBalance: opening, currentBalance: opening, createdAt: now };
+      const item = {
+        ...payload,
+        id,
+        code,
+        phone,
+        secondaryPhone: payload.secondaryPhone || undefined,
+        governorate: payload.governorate || undefined,
+        area: payload.area || undefined,
+        contactInfo: payload.contactInfo || undefined,
+        openingBalance: opening,
+        currentBalance: opening,
+        createdAt: now,
+        updatedAt: now,
+      };
       db.suppliers.unshift(item);
       const idnId = attachRecordToIdentityJsonTx(db, {
         entityType: 'supplier',
@@ -5358,6 +5377,7 @@ export async function createSupplier(payload, actor) {
         roleKey: 'supplier',
         fullName: payload.name,
         phone,
+        secondaryPhone: payload.secondaryPhone || '',
         address: payload.address || '',
         notes: payload.notes || '',
         identityType: payload.companyName ? 'organization' : 'person',
@@ -5390,8 +5410,36 @@ export async function updateSupplier(id, updates, actor) {
       }
       const nextPhone = updates.phone !== undefined ? String(updates.phone || '') : cur.phone;
       await client.query(
-        `UPDATE suppliers SET name = COALESCE($1, name), phone = $2, normalized_phone = $3, address = COALESCE($4, address), notes = COALESCE($5, notes), status = COALESCE($6, status) WHERE id = $7`,
-        [updates.name ?? null, nextPhone, normalizePhoneDigits(nextPhone), updates.address ?? null, updates.notes ?? null, updates.status ?? null, id]
+        `UPDATE suppliers SET
+          name = COALESCE($1, name),
+          company_name = COALESCE($2, company_name),
+          phone = $3,
+          secondary_phone = COALESCE($4, secondary_phone),
+          normalized_phone = $5,
+          address = COALESCE($6, address),
+          governorate = COALESCE($7, governorate),
+          area = COALESCE($8, area),
+          contact_info = COALESCE($9, contact_info),
+          notes = COALESCE($10, notes),
+          status = COALESCE($11, status),
+          version = COALESCE(version, 1) + 1,
+          updated_at = $12
+         WHERE id = $13`,
+        [
+          updates.name ?? null,
+          updates.companyName ?? null,
+          nextPhone,
+          updates.secondaryPhone ?? null,
+          normalizePhoneDigits(nextPhone),
+          updates.address ?? null,
+          updates.governorate ?? null,
+          updates.area ?? null,
+          updates.contactInfo ?? null,
+          updates.notes ?? null,
+          updates.status ?? null,
+          now,
+          id,
+        ]
       );
       await attachRecordToIdentityPgTx(client, {
         entityType: 'supplier',
@@ -5399,6 +5447,7 @@ export async function updateSupplier(id, updates, actor) {
         roleKey: 'supplier',
         fullName: updates.name ?? cur.name,
         phone: nextPhone || '',
+        secondaryPhone: updates.secondaryPhone ?? cur.secondary_phone ?? '',
         address: updates.address ?? cur.address ?? '',
         notes: updates.notes ?? cur.notes ?? '',
         explicitIdentityId: updates.identityId || cur.identity_id || null,

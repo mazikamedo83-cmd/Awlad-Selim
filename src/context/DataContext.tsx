@@ -46,6 +46,12 @@ import {
   buildRealtimeStreamUrl,
   confirmReceiveFromRepsApi,
   fetchReceiveFromRepsPreviewApi,
+  fetchImportBatchesApi,
+  fetchImportPresetsApi,
+  saveImportPresetApi,
+  deleteImportPresetApi,
+  executeExcelImportApi,
+  rollbackImportBatchApi,
 } from '../services/api';
 import {
   DEFAULT_STOREFRONT_CONFIG,
@@ -165,6 +171,11 @@ import {
   RepCustodyReturnRequest,
   SendReceiveActivityLogResponse,
   CloudSyncResult,
+  ExcelImportBatch,
+  ExcelImportEntityType,
+  ExcelImportExecutePayload,
+  ExcelImportExecuteResponse,
+  ExcelImportMappingPreset,
 } from '../types';
 import { useAuth } from './AuthContext';
 
@@ -625,6 +636,26 @@ export interface DataContextType extends DatabaseState {
   refreshAdminNotifications: () => Promise<void>;
   markAdminNotificationRead: (id: string) => Promise<void>;
   markAllAdminNotificationsRead: () => Promise<void>;
+
+  // Excel Data Import
+  listExcelImportBatches: (entityType?: ExcelImportEntityType) => Promise<{ success: boolean; batches: ExcelImportBatch[]; error?: string }>;
+  listExcelImportPresets: (entityType?: ExcelImportEntityType) => Promise<{ success: boolean; presets: ExcelImportMappingPreset[]; error?: string }>;
+  saveExcelImportPreset: (payload: { name: string; entityType: ExcelImportEntityType; sourceProgram?: string; mapping: Record<string, string> }) => Promise<{ success: boolean; preset?: ExcelImportMappingPreset; error?: string }>;
+  deleteExcelImportPreset: (id: string) => Promise<{ success: boolean; error?: string }>;
+  executeExcelImport: (payload: ExcelImportExecutePayload) => Promise<{
+    success: boolean;
+    queuedOffline?: boolean;
+    response?: ExcelImportExecuteResponse;
+    error?: string;
+  }>;
+  rollbackExcelImportBatch: (batchId: string) => Promise<{
+    success: boolean;
+    revertedCreatedCount?: number;
+    restoredUpdatedCount?: number;
+    retainedReferencedCount?: number;
+    batch?: ExcelImportBatch;
+    error?: string;
+  }>;
 }
 
 const DEFAULT_MARKETING_CATALOG: MarketingCatalogSnapshot = {
@@ -9128,6 +9159,123 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const listExcelImportBatches = useCallback(async (entityType?: ExcelImportEntityType) => {
+    try {
+      const res = await fetchImportBatchesApi({ entityType, limit: 60 });
+      return { success: true, batches: res.batches || [] };
+    } catch (err: any) {
+      return {
+        success: false,
+        batches: [] as ExcelImportBatch[],
+        error: err?.message ? tr(err.message) : tr('تعذر تحميل سجل دفعات الاستيراد', 'Could not load import batch history'),
+      };
+    }
+  }, []);
+
+  const listExcelImportPresets = useCallback(async (entityType?: ExcelImportEntityType) => {
+    try {
+      const res = await fetchImportPresetsApi(entityType);
+      return { success: true, presets: res.presets || [] };
+    } catch (err: any) {
+      return {
+        success: false,
+        presets: [] as ExcelImportMappingPreset[],
+        error: err?.message ? tr(err.message) : tr('تعذر تحميل قوالب الربط', 'Could not load mapping presets'),
+      };
+    }
+  }, []);
+
+  const saveExcelImportPreset = useCallback(
+    async (payload: { name: string; entityType: ExcelImportEntityType; sourceProgram?: string; mapping: Record<string, string> }) => {
+      try {
+        const res = await saveImportPresetApi(payload);
+        return { success: true, preset: res.preset };
+      } catch (err: any) {
+        return {
+          success: false,
+          error: err?.message ? tr(err.message) : tr('تعذر حفظ قالب الربط', 'Could not save mapping preset'),
+        };
+      }
+    },
+    []
+  );
+
+  const deleteExcelImportPreset = useCallback(async (id: string) => {
+    try {
+      await deleteImportPresetApi(id);
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message ? tr(err.message) : tr('تعذر حذف قالب الربط', 'Could not delete mapping preset'),
+      };
+    }
+  }, []);
+
+  const executeExcelImport = async (payload: ExcelImportExecutePayload) => {
+    const idempotencyKey = payload.idempotencyKey || generateId('IMP-OP');
+    const entityLabel =
+      payload.entityType === 'customers'
+        ? 'العملاء'
+        : payload.entityType === 'suppliers'
+        ? 'الموردين'
+        : 'الأصناف والمنتجات';
+
+    const queueLocalImport = async () => {
+      const localId = generateId('IMPB-LOC');
+      await queueOfflineOp({
+        operationId: idempotencyKey,
+        operationType: 'bulk_excel_import',
+        entityType: 'excel_import',
+        entityId: localId,
+        localId,
+        summaryAr: `استيراد ${entityLabel} من Excel محليًا (${(payload.rows || []).length} صف — ${payload.fileName || 'Excel'})`,
+        payload: { ...payload, idempotencyKey },
+      });
+      return {
+        success: true,
+        queuedOffline: true,
+      };
+    };
+
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalImport();
+    }
+
+    try {
+      const res = await executeExcelImportApi({ ...payload, idempotencyKey });
+      await loadRoleScopedData();
+      return { success: true, response: res };
+    } catch (err: any) {
+      if (shouldAllowOfflineFallback(err) && currentUser) {
+        return queueLocalImport();
+      }
+      return {
+        success: false,
+        error: err?.message ? tr(err.message) : tr('تعذر تنفيذ عملية الاستيراد من Excel', 'Could not execute Excel import'),
+      };
+    }
+  };
+
+  const rollbackExcelImportBatch = async (batchId: string) => {
+    try {
+      const res = await rollbackImportBatchApi(batchId);
+      await loadRoleScopedData();
+      return {
+        success: true,
+        batch: res.batch,
+        revertedCreatedCount: res.revertedCreatedCount,
+        restoredUpdatedCount: res.restoredUpdatedCount,
+        retainedReferencedCount: res.retainedReferencedCount,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message ? tr(err.message) : tr('تعذر التراجع عن دفعة الاستيراد', 'Could not roll back import batch'),
+      };
+    }
+  };
+
   const pendingSyncCount = syncQueue.filter((q) =>
     q.status === 'local' || q.status === 'pending' || q.status === 'syncing' || q.status === 'failed'
   ).length;
@@ -9523,6 +9671,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         markAdminNotificationRead,
         markAllAdminNotificationsRead,
         retryFailedOutboxOps,
+        listExcelImportBatches,
+        listExcelImportPresets,
+        saveExcelImportPreset,
+        deleteExcelImportPreset,
+        executeExcelImport,
+        rollbackExcelImportBatch,
       }}
     >
       {children}

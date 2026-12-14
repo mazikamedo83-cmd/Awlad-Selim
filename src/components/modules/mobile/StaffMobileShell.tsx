@@ -15,6 +15,7 @@ import {
   Users2,
   Users,
   FileBarChart,
+  FileSpreadsheet,
   Shield,
   Settings,
   ArrowDownCircle,
@@ -240,6 +241,20 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
           { key: 'damaged-stock', label: t('بضاعة تالفة ومنتهية', 'Damaged & Expired Stock') },
           { key: 'stock-movements', label: t('سجل حركة الأصناف', 'Stock Movements Log') },
           { key: 'abu-selim-import', label: t('استيراد الملفات', 'Import Files') },
+        ],
+      },
+      {
+        id: 'excel-import-section',
+        title: t('استيراد البيانات من Excel', 'Excel Data Import'),
+        icon: FileSpreadsheet,
+        colorClass: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+        permission: ['canManageInventory', 'canManageSales', 'canManagePurchases', 'canCreatePurchase', 'canAdd', 'canManageAccounts'],
+        items: [
+          {
+            key: 'excel-import',
+            label: t('استيراد العملاء والموردين والأصناف', 'Import Customers, Suppliers & Products'),
+            permission: ['canManageInventory', 'canManageSales', 'canManagePurchases', 'canCreatePurchase', 'canAdd', 'canManageAccounts'],
+          },
         ],
       },
       {
