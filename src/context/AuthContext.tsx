@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Customer, CustomerPhoneEntry, MobileConfig, Representative, User, UserRole, UserShortcutItem } from '../types';
 import {
   DEFAULT_DB_UNAVAILABLE_MESSAGE,
@@ -726,7 +726,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [refreshSavedAccounts]
   );
 
-  const resumeSavedAccount = async (
+  const resumeSavedAccount = useCallback(async (
     userId: string
   ): Promise<{ success: boolean; needsPassword?: boolean; username?: string; error?: string }> => {
     const entry = await getSavedAccount(userId);
@@ -880,9 +880,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         error: err?.message ? tr(err.message) : tr('تعذر فتح الحساب المحفوظ الآن.', 'Unable to open the saved account right now.'),
       };
     }
-  };
+  }, [persistActiveVaultAccount, refreshSavedAccounts]);
 
-  const removeSavedAccountFromDevice = async (
+  const removeSavedAccountFromDevice = useCallback(async (
     userId: string
   ): Promise<{ serverRevoked: boolean; warning?: string }> => {
     const isRemovingActive = currentUserRef.current?.id === userId;
@@ -924,9 +924,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       resetDashboardBalancesVisibility();
     }
     return { serverRevoked, warning };
-  };
+  }, [refreshSavedAccounts, resetDashboardBalancesVisibility]);
 
-  const login = async (
+  const login = useCallback(async (
     username: string,
     password: string
   ): Promise<{ success: boolean; error?: string; requirePasswordChange?: boolean }> => {
@@ -1052,9 +1052,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: false, error: loginErr };
     }
-  };
+  }, [persistActiveVaultAccount]);
 
-  const registerAccount = async (payload: {
+  const registerAccount = useCallback(async (payload: {
     role: 'customer' | 'representative';
     fullName: string;
     username: string;
@@ -1155,9 +1155,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إنشاء الحساب الجديد', 'Failed to create new account') };
     }
-  };
+  }, [persistActiveVaultAccount]);
 
-  const bootstrapAdmin = async (payload: {
+  const bootstrapAdmin = useCallback(async (payload: {
     fullName: string;
     username: string;
     password: string;
@@ -1206,11 +1206,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         error: err?.message ? tr(err.message) : tr('تعذر إنشاء حساب المدير', 'Failed to create administrator account'),
       };
     }
-  };
+  }, [login]);
 
-  const logout = async (): Promise<{ serverRevoked: boolean; warning?: string }> => {
+  const logout = useCallback(async (): Promise<{ serverRevoked: boolean; warning?: string }> => {
     const tokens = getStoredTokens();
-    const uid = currentUser?.id;
+    const uid = currentUserRef.current?.id;
     let serverRevoked = true;
     let warning: string | undefined;
     try {
@@ -1253,7 +1253,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     resetDashboardBalancesSessionStorage();
     resetDashboardBalancesVisibility();
     return { serverRevoked, warning };
-  };
+  }, [refreshSavedAccounts, resetDashboardBalancesVisibility]);
 
   const handleServerAuthRevoked = useCallback(async (reason?: string) => {
     clearDashboardPrivacyMasks();
@@ -1293,17 +1293,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     resetDashboardBalancesVisibility();
   }, [refreshSavedAccounts, resetDashboardBalancesVisibility]);
 
-  const updatePassword = async (
+  const updatePassword = useCallback(async (
     newPassword: string,
     currentPassword?: string
   ): Promise<{ success: boolean; error?: string }> => {
-    if (!currentUser) return { success: false, error: tr('المستخدم غير مسجل', 'User is not logged in') };
+    const activeUser = currentUserRef.current;
+    if (!activeUser) return { success: false, error: tr('المستخدم غير مسجل', 'User is not logged in') };
     try {
       await apiRequest('/api/auth/password', {
         method: 'PUT',
         body: { currentPassword, newPassword },
       });
-      const updatedUser: User = { ...currentUser, mustChangePassword: false };
+      const updatedUser: User = { ...activeUser, mustChangePassword: false };
       setCurrentUser(updatedUser);
       await saveVerifiedOnlineCredentials({
         serverUrl: getConfiguredApiBaseUrl(),
@@ -1325,12 +1326,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err: any) {
       return { success: false, error: err?.message ? tr(err.message) : tr('فشل تحديث كلمة المرور', 'Failed to update password') };
     }
-  };
+  }, [customerProfile, representativeProfile]);
 
-  const updateUserShortcuts = async (
+  const updateUserShortcuts = useCallback(async (
     shortcuts: UserShortcutItem[]
   ): Promise<{ success: boolean; shortcuts?: UserShortcutItem[]; error?: string }> => {
-    if (!currentUser) return { success: false, error: tr('المستخدم غير مسجل', 'User is not logged in') };
+    if (!currentUserRef.current) return { success: false, error: tr('المستخدم غير مسجل', 'User is not logged in') };
     try {
       const res = await apiRequest<{ ok: boolean; shortcuts: UserShortcutItem[]; user?: User }>('/api/auth/shortcuts', {
         method: 'PUT',
@@ -1342,59 +1343,98 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err: any) {
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر حفظ اختصارات لوحة المفاتيح', 'Failed to save keyboard shortcuts') };
     }
-  };
+  }, []);
 
-  const hasPermission = (permissionKey: keyof User['permissions']): boolean => {
+  const hasPermission = useCallback((permissionKey: keyof User['permissions']): boolean => {
     if (!currentUser) return false;
     if (currentUser.role === 'admin') return true;
     return Boolean(currentUser.permissions?.[permissionKey]);
-  };
+  }, [currentUser]);
 
-  const hasRole = (roles: UserRole[]): boolean => {
+  const hasRole = useCallback((roles: UserRole[]): boolean => {
     if (!currentUser) return false;
     return roles.includes(currentUser.role);
-  };
+  }, [currentUser]);
+
+  const clearPairingBanner = useCallback(() => setPairingBanner(null), []);
+  const clearSessionExpiredMessage = useCallback(() => setSessionExpiredMessage(null), []);
+
+  const authValue = useMemo<AuthContextType>(
+    () => ({
+      currentUser,
+      customerProfile,
+      representativeProfile,
+      mobileConfig,
+      linkWarning,
+      sessionExpiredMessage,
+      isDatabaseUnavailable,
+      databaseUnavailableMessage,
+      pairingBanner,
+      setPairingBanner,
+      clearPairingBanner,
+      needsAdminSetup,
+      requiresBootstrapSecret,
+      isAuthenticated: Boolean(currentUser),
+      isLoading,
+      isOfflineSession,
+      lastVerifiedAt,
+      permissionsMayBeStale,
+      savedAccounts,
+      isAccountSwitcherOpen,
+      setIsAccountSwitcherOpen,
+      refreshSavedAccounts,
+      resumeSavedAccount,
+      removeSavedAccountFromDevice,
+      login,
+      registerAccount,
+      bootstrapAdmin,
+      logout,
+      handleServerAuthRevoked,
+      updatePassword,
+      updateUserShortcuts,
+      refreshAuthContext: checkStatusAndSession,
+      hasPermission,
+      hasRole,
+      clearSessionExpiredMessage,
+    }),
+    [
+      currentUser,
+      customerProfile,
+      representativeProfile,
+      mobileConfig,
+      linkWarning,
+      sessionExpiredMessage,
+      isDatabaseUnavailable,
+      databaseUnavailableMessage,
+      pairingBanner,
+      clearPairingBanner,
+      needsAdminSetup,
+      requiresBootstrapSecret,
+      isLoading,
+      isOfflineSession,
+      lastVerifiedAt,
+      permissionsMayBeStale,
+      savedAccounts,
+      isAccountSwitcherOpen,
+      refreshSavedAccounts,
+      resumeSavedAccount,
+      removeSavedAccountFromDevice,
+      login,
+      registerAccount,
+      bootstrapAdmin,
+      logout,
+      handleServerAuthRevoked,
+      updatePassword,
+      updateUserShortcuts,
+      checkStatusAndSession,
+      hasPermission,
+      hasRole,
+      clearSessionExpiredMessage,
+    ]
+  );
 
   return (
-    <AuthContext.Provider
-      value={{
-        currentUser,
-        customerProfile,
-        representativeProfile,
-        mobileConfig,
-        linkWarning,
-        sessionExpiredMessage,
-        isDatabaseUnavailable,
-        databaseUnavailableMessage,
-        pairingBanner,
-        setPairingBanner,
-        clearPairingBanner: () => setPairingBanner(null),
-        needsAdminSetup,
-        requiresBootstrapSecret,
-        isAuthenticated: Boolean(currentUser),
-        isLoading,
-        isOfflineSession,
-        lastVerifiedAt,
-        permissionsMayBeStale,
-        savedAccounts,
-        isAccountSwitcherOpen,
-        setIsAccountSwitcherOpen,
-        refreshSavedAccounts,
-        resumeSavedAccount,
-        removeSavedAccountFromDevice,
-        login,
-        registerAccount,
-        bootstrapAdmin,
-        logout,
-        handleServerAuthRevoked,
-        updatePassword,
-        updateUserShortcuts,
-        refreshAuthContext: checkStatusAndSession,
-        hasPermission,
-        hasRole,
-        clearSessionExpiredMessage: () => setSessionExpiredMessage(null),
-      }}
-    >
+    <AuthContext.Provider value={authValue}>
       {children}
     </AuthContext.Provider>
   );

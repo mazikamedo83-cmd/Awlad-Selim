@@ -192,6 +192,7 @@ export async function enqueueSyncOperation(params: {
   payload: Record<string, any>;
   holdForDispatchBatch?: boolean;
   dispatchStage?: SyncDispatchBatchStatus;
+  skipPersist?: boolean;
 }): Promise<SyncQueueItem> {
   const nowIso = new Date().toISOString();
   const item: SyncQueueItem = {
@@ -211,7 +212,9 @@ export async function enqueueSyncOperation(params: {
     createdAt: nowIso,
     updatedAt: nowIso,
   };
-  await localDb.putSyncOperation(item);
+  if (!params.skipPersist) {
+    await localDb.putSyncOperation(item);
+  }
   return item;
 }
 

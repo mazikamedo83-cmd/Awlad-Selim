@@ -366,6 +366,71 @@ public class LocalSqlitePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void writeMedia(PluginCall call) {
+        String mediaKey = call.getString("mediaKey", "");
+        String dataUrl = call.getString("dataUrl", "");
+        if (mediaKey == null || mediaKey.isEmpty()) {
+            call.reject("mediaKey is required");
+            return;
+        }
+        synchronized (DB_LOCK) {
+            try {
+                SQLiteDatabase db = getHelper().getWritableDatabase();
+                SQLiteStatement stmt = db.compileStatement(
+                    "INSERT INTO media_files (media_key, data_url, updated_at) VALUES (?, ?, ?) " +
+                    "ON CONFLICT(media_key) DO UPDATE SET data_url = excluded.data_url, updated_at = excluded.updated_at"
+                );
+                try {
+                    stmt.bindString(1, mediaKey);
+                    stmt.bindString(2, dataUrl != null ? dataUrl : "");
+                    stmt.bindString(3, nowIso());
+                    stmt.executeUpdateDelete();
+                } finally {
+                    stmt.close();
+                }
+                JSObject res = new JSObject();
+                res.put("ok", true);
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject("SQLite writeMedia failed: " + e.getMessage(), e);
+            }
+        }
+    }
+
+    @PluginMethod
+    public void readMedia(PluginCall call) {
+        String mediaKey = call.getString("mediaKey", "");
+        if (mediaKey == null || mediaKey.isEmpty()) {
+            JSObject res = new JSObject();
+            res.put("ok", true);
+            res.put("dataUrl", JSONObject.NULL);
+            call.resolve(res);
+            return;
+        }
+        try {
+            SQLiteDatabase db = getHelper().getReadableDatabase();
+            Cursor c = db.rawQuery(
+                "SELECT data_url FROM media_files WHERE media_key = ? LIMIT 1",
+                new String[] { mediaKey }
+            );
+            try {
+                JSObject res = new JSObject();
+                res.put("ok", true);
+                if (c.moveToFirst()) {
+                    res.put("dataUrl", c.getString(0));
+                } else {
+                    res.put("dataUrl", JSONObject.NULL);
+                }
+                call.resolve(res);
+            } finally {
+                c.close();
+            }
+        } catch (Exception e) {
+            call.reject("SQLite readMedia failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
     public void getDiagnostics(PluginCall call) {
         try {
             SQLiteDatabase db = getHelper().getReadableDatabase();

@@ -476,7 +476,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
     }
   }, [settings.extraSettings?.connectionConfig, serverSettings?.profiles]);
 
-  // Abu Selim Products Import & Batch Delete State
+  // Bulk Excel/CSV Products Import & Batch Delete State
   const [importCandidates, setImportCandidates] = useState<ProductImportCandidate[]>([]);
   const [importFileName, setImportFileName] = useState<string>('');
   const [isImportingToDb, setIsImportingToDb] = useState(false);
@@ -737,7 +737,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
     showSavedBanner(t(`تم نسخ ${label}`, `Copied ${label}`));
   };
 
-  // 3. Abu Selim Files Importer Handler
+  // 3. Bulk Products Files Importer Handler
   const handleParseAbuSelimFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2008,7 +2008,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold mb-0.5">{t('عنوان السيرفر السحابي المستقبلي (HTTPS):', 'Cloud VPS Server URL (HTTPS):')}</label>
+                    <label className="block text-[11px] font-bold mb-0.5">{t('عنوان السيرفر السحابي الخارجي (Cloud VPS HTTPS):', 'Cloud VPS Server URL (HTTPS):')}</label>
                     <input
                       type="url"
                       dir="ltr"
@@ -2140,7 +2140,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
         );
       })()}
 
-      {/* TAB 3: Abu Selim Product Import (Section 8) */}
+      {/* TAB 3: Bulk Product Import (Section 8) */}
       {activeTab === 'abu-selim' && (
         <div className="bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200 shadow-xs space-y-2.5 text-xs">
           <div className="border-b pb-2">

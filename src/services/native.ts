@@ -75,6 +75,8 @@ export interface LocalSqlitePluginInterface {
   kvGet(options: { namespace: string; key: string }): Promise<{ ok: boolean; valueJson: string | null }>;
   kvSet(options: { namespace: string; key: string; valueJson: string }): Promise<{ ok: boolean }>;
   kvRemove(options: { namespace: string; key: string }): Promise<{ ok: boolean }>;
+  writeMedia(options: { mediaKey: string; dataUrl: string }): Promise<{ ok: boolean }>;
+  readMedia(options: { mediaKey: string }): Promise<{ ok: boolean; dataUrl: string | null }>;
   getDiagnostics(): Promise<{
     ok: boolean;
     engine: string;

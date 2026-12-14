@@ -545,22 +545,37 @@ export const ShortcutsProvider: React.FC<ShortcutsProviderProps> = ({ children, 
     [mergedShortcuts]
   );
 
+  const contextValue = useMemo(
+    () => ({
+      catalog: allowedCatalog,
+      shortcuts: mergedShortcuts,
+      isSaving,
+      saveError,
+      getShortcutLabelForAction,
+      findConflict,
+      saveShortcuts,
+      resetToDefaults,
+      registerHandler,
+      consumePendingAction,
+      triggerAction,
+    }),
+    [
+      allowedCatalog,
+      mergedShortcuts,
+      isSaving,
+      saveError,
+      getShortcutLabelForAction,
+      findConflict,
+      saveShortcuts,
+      resetToDefaults,
+      registerHandler,
+      consumePendingAction,
+      triggerAction,
+    ]
+  );
+
   return (
-    <ShortcutsContext.Provider
-      value={{
-        catalog: allowedCatalog,
-        shortcuts: mergedShortcuts,
-        isSaving,
-        saveError,
-        getShortcutLabelForAction,
-        findConflict,
-        saveShortcuts,
-        resetToDefaults,
-        registerHandler,
-        consumePendingAction,
-        triggerAction,
-      }}
-    >
+    <ShortcutsContext.Provider value={contextValue}>
       {children}
     </ShortcutsContext.Provider>
   );
