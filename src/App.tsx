@@ -41,6 +41,7 @@ import { StorefrontManagerView } from './components/modules/settings/StorefrontM
 import { MobilePortal } from './components/modules/mobile/MobilePortal';
 import { StaffMobileShell } from './components/modules/mobile/StaffMobileShell';
 import { SendReceiveView } from './components/modules/sync/SendReceiveView';
+import { ExcelImportView } from './components/modules/import/ExcelImportView';
 import {
   getLaunchDeepLinkUrl,
   isMobileAppPlatform,
@@ -85,6 +86,7 @@ const PAGE_PERMISSIONS: Partial<Record<NavItemKey, keyof UserPermissions | Array
   'products': 'canManageInventory',
   'product-categories': 'canManageInventory',
   'units-settings': ['canManageInventory', 'canManageSettings'],
+  'excel-import': ['canManageInventory', 'canManageSales', 'canManagePurchases', 'canCreatePurchase', 'canAdd', 'canManageAccounts'],
   'abu-selim-import': 'canManageInventory',
   'warehouses': 'canManageWarehouses',
   'stock-transfers': 'canManageInventory',
@@ -609,7 +611,7 @@ const MainAppContent: React.FC = () => {
         return <PurchaseInvoicesView initialOpenNew={true} />;
 
       case 'suppliers':
-        return <SuppliersView />;
+        return <SuppliersView onNavigate={(page) => setCurrentPage(page)} />;
 
       case 'sales-returns':
         return <ReturnsView initialTypeFilter="sales_return" />;
@@ -660,8 +662,11 @@ const MainAppContent: React.FC = () => {
       case 'item-movement-report':
         return <ReportsView key="item-movement-report" initialTab="item_movement" initialProductId={reportProductId} />;
 
+      case 'excel-import':
+        return <ExcelImportView onNavigate={(page) => setCurrentPage(page)} />;
+
       case 'abu-selim-import':
-        return <SettingsView initialTab="abu-selim" />;
+        return <SettingsView initialTab="abu-selim" onNavigate={(page) => setCurrentPage(page)} />;
 
       case 'accounts':
       case 'customer-accounts':

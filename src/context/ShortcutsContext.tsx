@@ -38,6 +38,7 @@ export const SHORTCUT_CATALOG: ShortcutDefinition[] = [
   { actionId: 'action:add_product', label: 'إضافة منتج جديد', category: 'المخزون', defaultCombo: 'Alt+P', permission: 'canAdd', allowInInputs: true, navigateTo: 'products' },
   { actionId: 'nav:product-categories', label: 'تصنيفات السلع', category: 'المخزون', defaultCombo: '', permission: 'canManageInventory', navigateTo: 'product-categories' },
   { actionId: 'nav:units-settings', label: 'الوحدات ومعاملات التحويل', category: 'المخزون', defaultCombo: '', permission: 'canManageInventory', navigateTo: 'units-settings' },
+  { actionId: 'nav:excel-import', label: 'استيراد البيانات من Excel', category: 'المخزون', defaultCombo: '', navigateTo: 'excel-import' },
   { actionId: 'nav:abu-selim-import', label: 'استيراد ملفات الأصناف', category: 'المخزون', defaultCombo: '', permission: 'canManageInventory', navigateTo: 'abu-selim-import' },
   { actionId: 'nav:warehouses', label: 'المستودعات والمخازن', category: 'المخزون', defaultCombo: 'Alt+5', permission: 'canManageWarehouses', navigateTo: 'warehouses' },
   { actionId: 'nav:stock-transfers', label: 'أوامر التحويل', category: 'المخزون', defaultCombo: 'Alt+6', permission: 'canCreateStockTransfer', navigateTo: 'stock-transfers-orders' },

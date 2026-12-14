@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Plus, Search, Phone, MapPin, DollarSign, FileText, 
-  ArrowUpRight, Printer, Edit, Trash2, AlertCircle, CheckCircle2, ShieldAlert 
+  ArrowUpRight, Printer, Edit, Trash2, AlertCircle, CheckCircle2, ShieldAlert, FileSpreadsheet 
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -15,8 +15,13 @@ import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { SuppliersTruckIcon } from '../../common/AppIcons';
 import { UnifiedDataTable, UnifiedColumn } from '../../common/UnifiedDataTable';
+import type { NavItemKey } from '../../layout/Sidebar';
 
-export const SuppliersView: React.FC = () => {
+interface SuppliersViewProps {
+  onNavigate?: (page: NavItemKey) => void;
+}
+
+export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
   const {
     suppliers, invoices, invoiceReturns, financialTransactions, cashboxes, settings,
     addSupplier, updateSupplier, deleteSupplier, recordSupplierPayment, settleSupplierAdvance
@@ -560,16 +565,33 @@ export const SuppliersView: React.FC = () => {
           </div>
         </div>
 
-        {canAddSupplier && (
-          <button
-            type="button"
-            onClick={handleOpenAdd}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{t('إضافة مورد جديد', 'Add New Supplier')}</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canAddSupplier && onNavigate && (
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  sessionStorage.setItem('tejarty_excel_import_entity', 'suppliers');
+                } catch {}
+                onNavigate('excel-import');
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>{t('استيراد من Excel', 'Import Excel')}</span>
+            </button>
+          )}
+          {canAddSupplier && (
+            <button
+              type="button"
+              onClick={handleOpenAdd}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{t('إضافة مورد جديد', 'Add New Supplier')}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {statusBanner && (

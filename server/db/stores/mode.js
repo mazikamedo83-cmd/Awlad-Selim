@@ -613,9 +613,40 @@ export function mapPgCustomerRow(r) {
     priceHistory: r.price_history || {},
     notes: r.notes || '',
     status: r.status || 'active',
+    importBatchId: r.import_batch_id || undefined,
+    importedFromFile: Boolean(r.imported_from_file),
+    sourceFileName: r.source_file_name || undefined,
     version: Number(r.version || 1),
     updatedAt: r.updated_at ? isoTimestamp(r.updated_at) : isoTimestamp(r.created_at),
     createdAt: isoTimestamp(r.created_at),
+  };
+}
+
+export function mapPgSupplierRow(s) {
+  if (!s) return null;
+  return {
+    id: s.id,
+    code: s.code,
+    name: s.name,
+    companyName: s.company_name || undefined,
+    phone: s.phone || '',
+    secondaryPhone: s.secondary_phone || undefined,
+    address: s.address || '',
+    governorate: s.governorate || undefined,
+    area: s.area || undefined,
+    contactInfo: s.contact_info || undefined,
+    openingBalance: Number(s.opening_balance || 0),
+    currentBalance: Number(s.current_balance || 0),
+    notes: s.notes || '',
+    status: s.status || 'active',
+    identityId: s.identity_id || undefined,
+    userId: s.user_id || undefined,
+    importBatchId: s.import_batch_id || undefined,
+    importedFromFile: Boolean(s.imported_from_file),
+    sourceFileName: s.source_file_name || undefined,
+    version: Number(s.version || 1),
+    updatedAt: s.updated_at ? isoTimestamp(s.updated_at) : isoTimestamp(s.created_at),
+    createdAt: isoTimestamp(s.created_at),
   };
 }
 

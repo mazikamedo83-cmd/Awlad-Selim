@@ -52,6 +52,7 @@ export type NavItemKey =
   | 'stock-movements'
   | 'availability-requests'
   | 'item-movement-report'
+  | 'excel-import'
   | 'abu-selim-import'
   | 'accounts'
   | 'customer-accounts'
@@ -199,6 +200,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label: t('طلبات توفير الأصناف', 'Availability Requests'),
             permission: ['canManageInventory', 'canManageSales', 'canManagePurchases', 'canManageMarketing', 'canViewReports', 'canApprove'],
             badge: availabilityRequestsOpenCount > 0 ? `${availabilityRequestsOpenCount}` : undefined,
+          },
+        ],
+      },
+      {
+        id: 'excel-import-section',
+        title: t('استيراد البيانات من Excel', 'Excel Data Import'),
+        icon: FileSpreadsheet,
+        permission: ['canManageInventory', 'canManageSales', 'canManagePurchases', 'canCreatePurchase', 'canAdd', 'canManageAccounts'],
+        items: [
+          {
+            key: 'excel-import',
+            label: t('استيراد العملاء والموردين والأصناف', 'Import Customers, Suppliers & Products'),
+            permission: ['canManageInventory', 'canManageSales', 'canManagePurchases', 'canCreatePurchase', 'canAdd', 'canManageAccounts'],
           },
         ],
       },

@@ -3,7 +3,7 @@ import {
   Boxes, Plus, ArrowLeftRight,
   Trash2, Edit, Download, Printer,
   Tag, Ruler, Warehouse as WarehouseIcon, History, Package, Power, Layers,
-  Upload, X, Eye, Crop, CheckCircle2, AlertTriangle, RefreshCw
+  Upload, X, Eye, Crop, CheckCircle2, AlertTriangle, RefreshCw, FileSpreadsheet
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -2693,6 +2693,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             <Download className="w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" />
             <span>{t('تصدير Excel', 'Export Excel')}</span>
           </button>
+
+          {canManageInv && onNavigate && (
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  sessionStorage.setItem('tejarty_excel_import_entity', 'products');
+                } catch {}
+                onNavigate('excel-import');
+              }}
+              className="flex items-center gap-1.5 h-8 px-2.5 border border-emerald-600/30 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 rounded-md text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>{t('استيراد من Excel', 'Import Excel')}</span>
+            </button>
+          )}
 
           <button
             onClick={() => {

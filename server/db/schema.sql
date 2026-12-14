@@ -232,25 +232,53 @@ CREATE TABLE IF NOT EXISTS customers (
   price_history JSONB NOT NULL DEFAULT '{}'::jsonb,
   notes TEXT,
   status VARCHAR(16) NOT NULL DEFAULT 'active',
+  import_batch_id VARCHAR(64),
+  imported_from_file BOOLEAN NOT NULL DEFAULT FALSE,
+  source_file_name TEXT,
   version INT NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_group TEXT DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS import_batch_id VARCHAR(64);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS imported_from_file BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS source_file_name TEXT;
 
 -- 8. الموردون (Suppliers)
 CREATE TABLE IF NOT EXISTS suppliers (
   id VARCHAR(64) PRIMARY KEY,
   code VARCHAR(64) UNIQUE NOT NULL,
   name TEXT NOT NULL,
+  company_name TEXT DEFAULT '',
   phone VARCHAR(32),
+  secondary_phone VARCHAR(32),
+  normalized_phone VARCHAR(32) DEFAULT '',
   address TEXT,
+  governorate TEXT DEFAULT '',
+  area TEXT DEFAULT '',
+  contact_info TEXT DEFAULT '',
   opening_balance NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
   current_balance NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
   notes TEXT,
   status VARCHAR(16) NOT NULL DEFAULT 'active',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  import_batch_id VARCHAR(64),
+  imported_from_file BOOLEAN NOT NULL DEFAULT FALSE,
+  source_file_name TEXT,
+  version INT NOT NULL DEFAULT 1,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS company_name TEXT DEFAULT '';
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS secondary_phone VARCHAR(32);
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT '';
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS governorate TEXT DEFAULT '';
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS area TEXT DEFAULT '';
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS contact_info TEXT DEFAULT '';
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS import_batch_id VARCHAR(64);
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS imported_from_file BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS source_file_name TEXT;
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1;
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 -- 9. الخزائن والبنوك (Cashboxes & Banks)
 CREATE TABLE IF NOT EXISTS cashboxes (
@@ -1821,3 +1849,51 @@ CREATE INDEX IF NOT EXISTS idx_stock_avail_req_prod ON stock_availability_reques
 CREATE INDEX IF NOT EXISTS idx_stock_avail_req_cust ON stock_availability_requests(customer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_admin_notif_read ON admin_notifications(is_read, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_admin_notif_dedup ON admin_notifications(dedup_key);
+
+-- 62. دفعات استيراد البيانات من Excel وسجل التراجع (Excel Import Batches)
+CREATE TABLE IF NOT EXISTS import_batches (
+  id VARCHAR(64) PRIMARY KEY,
+  entity_type VARCHAR(24) NOT NULL CHECK (entity_type IN ('customers', 'suppliers', 'products')),
+  source_program VARCHAR(64) NOT NULL DEFAULT 'excel',
+  file_name TEXT NOT NULL DEFAULT '',
+  sheet_name TEXT NOT NULL DEFAULT '',
+  duplicate_mode VARCHAR(24) NOT NULL DEFAULT 'skip',
+  allow_update_balances_and_stock BOOLEAN NOT NULL DEFAULT FALSE,
+  default_warehouse_id VARCHAR(64),
+  total_rows INT NOT NULL DEFAULT 0,
+  created_count INT NOT NULL DEFAULT 0,
+  updated_count INT NOT NULL DEFAULT 0,
+  skipped_count INT NOT NULL DEFAULT 0,
+  error_count INT NOT NULL DEFAULT 0,
+  status VARCHAR(32) NOT NULL DEFAULT 'committed' CHECK (status IN ('committed', 'rolled_back', 'partially_rolled_back')),
+  mapping JSONB NOT NULL DEFAULT '{}'::jsonb,
+  record_ops JSONB NOT NULL DEFAULT '[]'::jsonb,
+  summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+  idempotency_key VARCHAR(128),
+  created_by_user_id VARCHAR(64),
+  created_by_name TEXT NOT NULL DEFAULT '',
+  rolled_back_by_user_id VARCHAR(64),
+  rolled_back_by_name TEXT DEFAULT '',
+  rolled_back_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_import_batches_entity ON import_batches(entity_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_import_batches_idem ON import_batches(idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_customers_import_batch ON customers(import_batch_id);
+CREATE INDEX IF NOT EXISTS idx_suppliers_import_batch ON suppliers(import_batch_id);
+
+-- 63. قوالب ربط أعمدة Excel المحفوظة (Saved Excel Column Mapping Presets)
+CREATE TABLE IF NOT EXISTS import_mapping_presets (
+  id VARCHAR(64) PRIMARY KEY,
+  name TEXT NOT NULL,
+  entity_type VARCHAR(24) NOT NULL CHECK (entity_type IN ('customers', 'suppliers', 'products')),
+  source_program VARCHAR(64) NOT NULL DEFAULT 'custom',
+  mapping JSONB NOT NULL DEFAULT '{}'::jsonb,
+  options JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_by_user_id VARCHAR(64),
+  created_by_name TEXT DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_import_presets_entity ON import_mapping_presets(entity_type, updated_at DESC);
+
