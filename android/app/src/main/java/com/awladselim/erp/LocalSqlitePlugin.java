@@ -176,10 +176,15 @@ public class LocalSqlitePlugin extends Plugin {
         }
     }
 
+    private static JSArray getArrayArg(PluginCall call, String name) {
+        JSArray arr = call.getArray(name, new JSArray());
+        return arr != null ? arr : new JSArray();
+    }
+
     @PluginMethod
     public void query(PluginCall call) {
         String sql = call.getString("sql", "");
-        JSONArray params = call.getArray("params", new JSONArray());
+        JSArray params = getArrayArg(call, "params");
         try {
             SQLiteDatabase db = getHelper().getReadableDatabase();
             JSArray rows = runQuery(db, sql, params);
@@ -195,7 +200,7 @@ public class LocalSqlitePlugin extends Plugin {
     @PluginMethod
     public void queryOne(PluginCall call) {
         String sql = call.getString("sql", "");
-        JSONArray params = call.getArray("params", new JSONArray());
+        JSArray params = getArrayArg(call, "params");
         try {
             SQLiteDatabase db = getHelper().getReadableDatabase();
             JSObject row = null;
@@ -216,7 +221,7 @@ public class LocalSqlitePlugin extends Plugin {
     @PluginMethod
     public void execute(PluginCall call) {
         String sql = call.getString("sql", "");
-        JSONArray params = call.getArray("params", new JSONArray());
+        JSArray params = getArrayArg(call, "params");
         try {
             SQLiteDatabase db = getHelper().getWritableDatabase();
             int changes = runExecute(db, sql, params);
@@ -231,7 +236,7 @@ public class LocalSqlitePlugin extends Plugin {
 
     @PluginMethod
     public void runTransaction(PluginCall call) {
-        JSONArray steps = call.getArray("steps", new JSONArray());
+        JSArray steps = getArrayArg(call, "steps");
         SQLiteDatabase db = getHelper().getWritableDatabase();
         JSArray results = new JSArray();
         db.beginTransactionNonExclusive();
