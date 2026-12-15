@@ -233,7 +233,7 @@ export const LinkedGroupCategoryFilter: React.FC<LinkedGroupCategoryFilterProps>
   };
 
   return (
-    <div className={`grid grid-cols-2 gap-2 ${className}`}>
+    <div className={`grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2 min-w-0 ${className}`}>
       <SearchableFilterSelect
         label={showLabels ? t('المجموعة:', 'Group:') : undefined}
         inlinePrefix={!showLabels ? t('المجموعة', 'Group') : undefined}

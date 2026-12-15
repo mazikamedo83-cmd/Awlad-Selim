@@ -696,7 +696,7 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         pdfTitle={t('سجل مرتجعات المبيعات والمشتريات', 'Sales & Purchase Returns Log')}
         emptyTitle={t('لا توجد مرتجعات مسجلة حتى الآن', 'No returns recorded yet')}
         toolbarFilters={
-          <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setReturnTypeFilter('all')}

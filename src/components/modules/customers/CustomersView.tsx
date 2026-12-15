@@ -2590,11 +2590,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
         pdfTitle={t('دليل العملاء والأرصدة', 'Customers & Balances Directory')}
         onRowClick={(cust) => setSelectedCustomerId(cust.id)}
         toolbarFilters={
-          <div className="flex flex-wrap md:flex-nowrap items-center gap-1.5 flex-1 min-w-0">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 flex-1 min-w-0">
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="h-7 flex-1 min-w-[95px] bg-slate-50 border border-slate-300 rounded-md px-2 text-[11px] font-bold text-slate-700 outline-hidden focus:border-blue-600"
+              className="h-7 w-full sm:w-auto sm:flex-1 min-w-[130px] bg-slate-50 border border-slate-300 rounded-md px-2 text-[11px] font-bold text-slate-700 outline-hidden focus:border-blue-600"
             >
               <option value="all">{t('جميع الحالات', 'All Statuses')} ({customers.length})</option>
               <option value="active">{t('نشط فقط', 'Active Only')}</option>
@@ -2603,7 +2603,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
             <select
               value={classificationFilter}
               onChange={(e) => setClassificationFilter(e.target.value as any)}
-              className="h-7 flex-1 min-w-[110px] bg-slate-50 border border-slate-300 rounded-md px-2 text-[11px] font-bold text-slate-700 outline-hidden focus:border-blue-600"
+              className="h-7 w-full sm:w-auto sm:flex-1 min-w-[140px] bg-slate-50 border border-slate-300 rounded-md px-2 text-[11px] font-bold text-slate-700 outline-hidden focus:border-blue-600"
             >
               <option value="all">{t('جميع التصنيفات', 'All Classifications')}</option>
               <option value="app_and_direct">{t('عميل تطبيق ومبيعات مباشرة', 'App & Direct Sales Customer')}</option>

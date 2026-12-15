@@ -422,7 +422,7 @@ export const EmployeesView: React.FC = () => {
               aria-label={t('تصفية بالقسم', 'Filter by Department')}
               value={empDeptFilter}
               onChange={(e) => setEmpDeptFilter(e.target.value)}
-              className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
+              className="h-7 flex-1 min-w-[135px] lg:min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
             >
               <option value="all">{t('كل الأقسام', 'All Departments')}</option>
               {employeeDepartments.map((d) => (
@@ -433,7 +433,7 @@ export const EmployeesView: React.FC = () => {
               aria-label={t('تصفية بالحالة', 'Filter by Status')}
               value={empStatusFilter}
               onChange={(e) => setEmpStatusFilter(e.target.value as 'all' | 'active' | 'suspended')}
-              className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
+              className="h-7 flex-1 min-w-[135px] lg:min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
             >
               <option value="all">{t('كل الحالات', 'All Statuses')}</option>
               <option value="active">{t('نشط فقط', 'Active Only')}</option>

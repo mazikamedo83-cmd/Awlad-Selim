@@ -532,7 +532,7 @@ export const StockCountView: React.FC = () => {
             <select
               value={warehouseFilter}
               onChange={(e) => setWarehouseFilter(e.target.value)}
-              className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold"
+              className="h-7 flex-1 min-w-[135px] lg:min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold"
             >
               <option value="all">{t('كل المستودعات', 'All Warehouses')}</option>
               {warehouses.map((w) => (
@@ -542,7 +542,7 @@ export const StockCountView: React.FC = () => {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold"
+              className="h-7 flex-1 min-w-[135px] lg:min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold"
             >
               <option value="all">{t('كل حالات الجرد', 'All Count Statuses')}</option>
               <option value="draft">{t('مسودة', 'Draft')}</option>
@@ -769,7 +769,7 @@ export const StockCountView: React.FC = () => {
           </div>
 
           <div className="awlad-filter-row justify-between gap-1.5" data-testid="stockcount-modal-filter-row">
-            <div className="relative flex-1 min-w-[100px]">
+            <div className="relative w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-[100px]">
               <input
                 type="text"
                 placeholder={t('تصفية الأصناف بالاسم أو الكود أو الباركود...', 'Filter items by name, code, or barcode...')}
@@ -779,7 +779,7 @@ export const StockCountView: React.FC = () => {
               />
               <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2 top-1.5" />
             </div>
-            <div className="flex-1 min-w-0">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[160px] lg:min-w-0">
               <LinkedGroupCategoryFilter
                 productGroups={productGroups}
                 categories={categories}

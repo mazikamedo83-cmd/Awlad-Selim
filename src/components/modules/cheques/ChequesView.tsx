@@ -437,7 +437,7 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
                 aria-label={t('نوع الشيك', 'Cheque Type')}
                 value={chequeTypeFilter}
                 onChange={(e) => setChequeTypeFilter(e.target.value as any)}
-                className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
+                className="h-7 flex-1 min-w-[135px] lg:min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
               >
                 <option value="all">{t('كل الأنواع', 'All Types')}</option>
                 <option value="incoming">{t('شيك وارد (لنا)', 'Incoming Cheque (Receivable)')}</option>
@@ -447,7 +447,7 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
                 aria-label={t('حالة الشيك', 'Cheque Status')}
                 value={chequeStatusFilter}
                 onChange={(e) => setChequeStatusFilter(e.target.value as any)}
-                className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
+                className="h-7 flex-1 min-w-[135px] lg:min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC]"
               >
                 <option value="all">{t('كل الحالات', 'All Statuses')}</option>
                 <option value="pending">{t('قيد التحصيل', 'Pending Collection')}</option>

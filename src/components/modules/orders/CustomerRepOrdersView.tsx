@@ -434,7 +434,7 @@ export const CustomerRepOrdersView: React.FC = () => {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-7 flex-1 min-w-0 px-1.5 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
+              className="h-7 flex-1 min-w-[135px] lg:min-w-0 px-1.5 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
             >
               <option value="all">{t('كل الحالات', 'All Statuses')}</option>
               {Object.entries(STATUS_META).map(([key, meta]) => (
@@ -446,7 +446,7 @@ export const CustomerRepOrdersView: React.FC = () => {
             <select
               value={requesterFilter}
               onChange={(e) => setRequesterFilter(e.target.value as any)}
-              className="h-7 flex-1 min-w-0 px-1.5 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
+              className="h-7 flex-1 min-w-[135px] lg:min-w-0 px-1.5 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
             >
               <option value="all">{t('كل المصادر', 'All Sources')}</option>
               <option value="customer">{t('طلبات العملاء', 'Customer Orders')}</option>

@@ -864,7 +864,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
       {/* Slim Logo-Navy/Royal Top App Header Bar */}
       <header className="shrink-0 z-30 awlad-brand-gradient text-white border-b-2 border-[#FFB800] pt-safe no-print">
         <div className="w-full max-w-full mx-auto px-2 h-11 flex items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1.5 min-w-0 shrink">
+          <div className="flex items-center gap-1.5 min-w-[85px] flex-1">
             <img
               src={OFFICIAL_LOGO_PATH}
               alt={COMPANY_NAME_EN}
@@ -878,7 +878,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex items-center gap-0.5 min-w-0 max-w-[65vw] sm:max-w-none overflow-x-auto no-scrollbar shrink-0">
             <button
               type="button"
               onClick={() => {

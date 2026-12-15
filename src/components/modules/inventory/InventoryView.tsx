@@ -1641,7 +1641,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           emptyTitle={t('لا توجد حركات مخزنية مطابقة للبحث', 'No matching stock movements found')}
           toolbarFilters={
             <div className="awlad-filter-row w-full text-xs">
-              <div className="flex-1 min-w-0">
+              <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
                 <SearchableFilterSelect
                   id="inv-mov-type"
                   inlinePrefix={t('الحركة', 'Type')}
@@ -1657,7 +1657,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                   buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
                 />
               </div>
-              <div className="flex-1 min-w-0">
+              <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
                 <SearchableFilterSelect
                   id="inv-mov-wh"
                   inlinePrefix={t('المستودع', 'Warehouse')}
@@ -2790,7 +2790,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         rowClassName={(prod) => prod.status !== 'active' ? 'opacity-65 bg-slate-50 dark:bg-[#101E38]' : ''}
         toolbarFilters={
           <div className="awlad-filter-row w-full text-xs flex-wrap">
-            <div className="flex-[1.8] min-w-[200px]">
+            <div className="w-full sm:w-auto sm:flex-[1.8] min-w-[180px]">
               <LinkedGroupCategoryFilter
                 productGroups={productGroups}
                 categories={categoryList}
@@ -2801,7 +2801,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 compact
               />
             </div>
-            <div className="flex-1 min-w-[130px]">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[135px]">
               <SearchableFilterSelect
                 id="inv-prod-brand"
                 inlinePrefix={t('العلامة', 'Brand')}
@@ -2814,7 +2814,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
               />
             </div>
-            <div className="flex-1 min-w-[120px]">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[135px]">
               <SearchableFilterSelect
                 id="inv-prod-class1"
                 inlinePrefix={t('تصنيف 1', 'Class 1')}
@@ -2827,7 +2827,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
               />
             </div>
-            <div className="flex-1 min-w-[120px]">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[135px]">
               <SearchableFilterSelect
                 id="inv-prod-class2"
                 inlinePrefix={t('تصنيف 2', 'Class 2')}
@@ -2840,7 +2840,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 buttonClassName="rounded-md h-7 min-h-[28px] text-[11px]"
               />
             </div>
-            <div className="flex-1 min-w-[130px]">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px]">
               <SearchableFilterSelect
                 id="inv-prod-wh"
                 inlinePrefix={t('المستودع', 'Warehouse')}
@@ -2861,7 +2861,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               aria-label={t('تصفية حسب حالة الصنف', 'Filter by item status')}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="h-7 min-w-[110px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
+              className="h-7 w-full sm:w-auto sm:flex-1 min-w-[125px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
             >
               <option value="all">{t('كل الحالات', 'All Statuses')}</option>
               <option value="active">{t('نشط فقط', 'Active Only')}</option>
@@ -2871,7 +2871,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               aria-label={t('تصفية حسب حالة المخزون', 'Filter by stock status')}
               value={stockHealthFilter}
               onChange={(e) => setStockHealthFilter(e.target.value as any)}
-              className="h-7 flex-1 min-w-[120px] max-w-[140px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
+              className="h-7 w-full sm:w-auto sm:flex-1 min-w-[130px] sm:max-w-[170px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
             >
               <option value="all">{t('كل حالات المخزون', 'All Stock Statuses')}</option>
               <option value="low">{t('نقص مخزون (حد أدنى)', 'Low Stock (Min Level)')}</option>
