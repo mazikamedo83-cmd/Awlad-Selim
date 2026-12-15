@@ -872,7 +872,7 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
         <div className="space-y-4">
           {/* Stepper Bar */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2">
               {[
                 { num: 1 as const, label: t('1. القسم والنماذج', '1. Section & Templates') },
                 { num: 2 as const, label: t('2. رفع الملف والورقة', '2. File & Sheet') },
@@ -1220,19 +1220,19 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
                     </button>
                   )}
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 w-full sm:w-auto">
                     <input
                       type="text"
                       value={presetNameInput}
                       onChange={(e) => setPresetNameInput(e.target.value)}
                       placeholder={t('اسم قالب جديد...', 'New preset name...')}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs w-36 text-slate-900 dark:text-white"
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs w-full sm:w-40 flex-1 min-w-[120px] text-slate-900 dark:text-white"
                     />
                     <button
                       type="button"
                       disabled={isSavingPreset}
                       onClick={handleSavePreset}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1"
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1 shrink-0"
                     >
                       <Save className="w-3.5 h-3.5" />
                       <span>{t('حفظ القالب', 'Save')}</span>
@@ -1496,9 +1496,9 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
                     ))}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2.5 start-2.5" />
+                  <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                    <div className="relative w-full sm:w-56">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
                       <input
                         type="text"
                         value={previewSearch}
@@ -1507,7 +1507,7 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
                           setPreviewPage(1);
                         }}
                         placeholder={t('بحث داخل المعاينة...', 'Search preview...')}
-                        className="ps-8 pe-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs w-52 text-slate-900 dark:text-white"
+                        className="ps-8 pe-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs w-full text-slate-900 dark:text-white"
                       />
                     </div>
 

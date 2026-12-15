@@ -304,19 +304,19 @@ export function UnifiedDataTable<T>({
           {(searchable || toolbarFilters) && (
             <div className="awlad-filter-row" data-testid="unified-filter-row">
               {searchable && (
-                <div className="relative flex-[1.2] min-w-[110px]">
-                  <Search className="w-3.5 h-3.5 text-slate-500 dark:text-[#8CA3C7] absolute start-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <div className="relative w-full md:w-auto md:flex-[1.2] md:min-w-[160px]">
+                  <Search className="w-3.5 h-3.5 text-slate-500 dark:text-[#8CA3C7] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={effectiveSearch}
                     onChange={(e) => handleSearch(e.target.value)}
                     placeholder={resolvedSearchPlaceholder}
-                    className="w-full h-7 ps-7 pe-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-[11.5px] text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-500 dark:placeholder:text-[#8CA3C7] focus:outline-none focus:ring-1 focus:ring-[var(--awlad-royal-700)] focus:border-[var(--awlad-royal-700)] dark:focus:border-[#3B82F6] dark:focus:ring-[#3B82F6]/30"
+                    className="w-full h-8 md:h-7 ps-8 pe-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-[11.5px] text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-500 dark:placeholder:text-[#8CA3C7] focus:outline-none focus:ring-1 focus:ring-[var(--awlad-royal-700)] focus:border-[var(--awlad-royal-700)] dark:focus:border-[#3B82F6] dark:focus:ring-[#3B82F6]/30"
                   />
                 </div>
               )}
               {toolbarFilters && (
-                <div className="flex flex-wrap md:flex-nowrap items-center gap-1 flex-[2.5] min-w-0 [&>*]:min-w-0">
+                <div className="w-full md:w-auto flex flex-wrap lg:flex-nowrap items-center gap-1.5 lg:gap-1 md:flex-[2.5] min-w-0 [&>*]:min-w-0">
                   {toolbarFilters}
                 </div>
               )}

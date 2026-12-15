@@ -331,7 +331,7 @@ export const MobilePortal: React.FC = () => {
       <header className="shrink-0 z-30 awlad-brand-gradient text-white shadow-sm border-b-2 border-[#FFB800] pt-safe">
         <div className="w-full max-w-full mx-auto px-2 sm:px-3">
           <div className="h-11 flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-[80px] flex-1">
               <img
                 src={OFFICIAL_LOGO_PATH}
                 alt={COMPANY_NAME_EN}
@@ -345,7 +345,7 @@ export const MobilePortal: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1 min-w-0 max-w-[65vw] sm:max-w-none overflow-x-auto no-scrollbar shrink-0">
               {canSync && (
                 <CloudSyncButton
                   variant="header-dark"
@@ -357,7 +357,7 @@ export const MobilePortal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsSyncCenterOpen(true)}
-                  className={`relative min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-white cursor-pointer ${
+                  className={`relative min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-white cursor-pointer shrink-0 ${
                     data.conflictsCount > 0
                       ? 'bg-red-700 hover:bg-red-800'
                       : data.pendingSyncCount > 0
@@ -369,7 +369,7 @@ export const MobilePortal: React.FC = () => {
                 >
                   <CloudOff className="w-4 h-4" />
                   {syncBadgeCount > 0 && (
-                    <span className="absolute -top-1 -end-1 min-w-[16px] h-[16px] px-1 rounded bg-slate-900 dark:bg-[#1659C8] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                    <span className="absolute top-0 end-0 min-w-[15px] h-[15px] px-1 rounded bg-slate-900 dark:bg-[#1659C8] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
                       {formatLocaleNumber(syncBadgeCount)}
                     </span>
                   )}
@@ -382,13 +382,13 @@ export const MobilePortal: React.FC = () => {
                   setIsNotificationsOpen(true);
                   data.markNotificationsRead();
                 }}
-                className="relative min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                className="relative min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer shrink-0"
                 title={t('الإشعارات', 'Notifications')}
                 aria-label={t('الإشعارات', 'Notifications')}
               >
                 <Bell className="w-4 h-4" />
                 {data.unreadNotificationCount > 0 && (
-                  <span className="absolute -top-1 -end-1 min-w-[16px] h-[16px] px-1 rounded bg-red-600 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                  <span className="absolute top-0 end-0 min-w-[15px] h-[15px] px-1 rounded bg-red-600 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
                     {formatLocaleNumber(data.unreadNotificationCount)}
                   </span>
                 )}

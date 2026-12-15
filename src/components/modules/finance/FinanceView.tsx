@@ -1125,7 +1125,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 <select
                   value={custDirFilter}
                   onChange={(e) => setCustDirFilter(e.target.value as any)}
-                  className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
+                  className="h-7 flex-1 min-w-[140px] lg:min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
                 >
                   <option value="all">{t('جميع الأرصدة', 'All Balances')} ({customers.length})</option>
                   <option value="debt">{t('مدينون لنا فقط', 'Debtors Only')} ({customerKpis.debtorsCount})</option>
@@ -1135,7 +1135,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 <select
                   value={custSort}
                   onChange={(e) => setCustSort(e.target.value as any)}
-                  className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
+                  className="h-7 flex-1 min-w-[140px] lg:min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
                 >
                   <option value="balance_desc">{t('الأعلى مديونية', 'Highest Receivable')}</option>
                   <option value="balance_asc">{t('الأعلى رصيداً مقدماً', 'Highest Advance Credit')}</option>
@@ -1284,7 +1284,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 <select
                   value={suppDirFilter}
                   onChange={(e) => setSuppDirFilter(e.target.value as any)}
-                  className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
+                  className="h-7 flex-1 min-w-[140px] lg:min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
                 >
                   <option value="all">{t('جميع الموردين', 'All Suppliers')} ({suppliers.length})</option>
                   <option value="payable">{t('مستحق للمورد (علينا)', 'Payable to Supplier')} ({supplierKpis.payablesCount})</option>
@@ -1294,7 +1294,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 <select
                   value={suppSort}
                   onChange={(e) => setSuppSort(e.target.value as any)}
-                  className="h-7 flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
+                  className="h-7 flex-1 min-w-[140px] lg:min-w-0 bg-slate-50 border border-slate-300 rounded-md px-1.5 text-[11px] font-bold text-slate-700"
                 >
                   <option value="balance_desc">{t('الأعلى مستحقات علينا', 'Highest Payable')}</option>
                   <option value="balance_asc">{t('الأعلى دفعات مقدمة لنا', 'Highest Advance Credit')}</option>

@@ -1,0 +1,403 @@
+package com.awladselim.erp;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+import android.database.sqlite.SQLiteStatement;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+@CapacitorPlugin(name = "LocalSqlite")
+public class LocalSqlitePlugin extends Plugin {
+    private static final int SCHEMA_VERSION = 2;
+    private static final String DB_NAME = "tejarty_offline_local.sqlite";
+
+    private DbHelper dbHelper;
+
+    private static final String[] SCHEMA_DDL = new String[] {
+        "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value_json TEXT, updated_at TEXT)",
+        "CREATE TABLE IF NOT EXISTS kv_store (namespace TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT, updated_at TEXT, PRIMARY KEY (namespace, key))",
+        "CREATE INDEX IF NOT EXISTS idx_kv_store_ns ON kv_store(namespace)",
+        "CREATE TABLE IF NOT EXISTS media_store (media_key TEXT PRIMARY KEY, data_url TEXT NOT NULL, updated_at TEXT)",
+        "CREATE TABLE IF NOT EXISTS product_groups (id TEXT PRIMARY KEY, name TEXT, description TEXT, status TEXT DEFAULT 'active', version INTEGER DEFAULT 1, updated_at TEXT, deleted_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS categories (id TEXT PRIMARY KEY, name TEXT, group_id TEXT, status TEXT DEFAULT 'active', version INTEGER DEFAULT 1, updated_at TEXT, deleted_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS product_units (id TEXT PRIMARY KEY, name TEXT, short_code TEXT, status TEXT DEFAULT 'active', version INTEGER DEFAULT 1, updated_at TEXT, deleted_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS warehouses (id TEXT PRIMARY KEY, name TEXT, location TEXT, is_default INTEGER DEFAULT 0, status TEXT DEFAULT 'active', version INTEGER DEFAULT 1, updated_at TEXT, deleted_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY, code TEXT, barcode TEXT, name TEXT, category_id TEXT, group_id TEXT, base_unit TEXT, purchase_price REAL DEFAULT 0, selling_price REAL DEFAULT 0, min_stock_level REAL DEFAULT 0, status TEXT DEFAULT 'active', stock_json TEXT, version INTEGER DEFAULT 1, updated_at TEXT, deleted_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE INDEX IF NOT EXISTS idx_products_search ON products(name, code, barcode)",
+        "CREATE TABLE IF NOT EXISTS customers (id TEXT PRIMARY KEY, code TEXT, name TEXT, shop_name TEXT, phone TEXT, current_balance REAL DEFAULT 0, opening_balance REAL DEFAULT 0, status TEXT DEFAULT 'active', version INTEGER DEFAULT 1, updated_at TEXT, deleted_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE INDEX IF NOT EXISTS idx_customers_search ON customers(name, phone, code)",
+        "CREATE TABLE IF NOT EXISTS suppliers (id TEXT PRIMARY KEY, code TEXT, name TEXT, phone TEXT, current_balance REAL DEFAULT 0, opening_balance REAL DEFAULT 0, status TEXT DEFAULT 'active', version INTEGER DEFAULT 1, updated_at TEXT, deleted_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS representatives (id TEXT PRIMARY KEY, user_id TEXT, name TEXT, phone TEXT, warehouse_id TEXT, current_balance REAL DEFAULT 0, status TEXT DEFAULT 'active', version INTEGER DEFAULT 1, updated_at TEXT, deleted_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS cashboxes (id TEXT PRIMARY KEY, name TEXT, type TEXT DEFAULT 'cashbox', current_balance REAL DEFAULT 0, is_default INTEGER DEFAULT 0, version INTEGER DEFAULT 1, updated_at TEXT, deleted_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS invoices (id TEXT PRIMARY KEY, invoice_number TEXT, type TEXT, status TEXT, dispatch_status TEXT, date TEXT, customer_id TEXT, supplier_id TEXT, representative_id TEXT, warehouse_id TEXT, cashbox_id TEXT, grand_total REAL DEFAULT 0, paid_amount REAL DEFAULT 0, remaining_amount REAL DEFAULT 0, payment_type TEXT, local_id TEXT, operation_id TEXT, version INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT, deleted_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE INDEX IF NOT EXISTS idx_invoices_lookup ON invoices(type, status, customer_id, supplier_id, date)",
+        "CREATE TABLE IF NOT EXISTS invoice_items (id TEXT PRIMARY KEY, invoice_id TEXT NOT NULL, product_id TEXT, product_name TEXT, unit TEXT, unit_factor REAL DEFAULT 1, quantity REAL DEFAULT 0, unit_price REAL DEFAULT 0, discount REAL DEFAULT 0, total REAL DEFAULT 0, FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE)",
+        "CREATE INDEX IF NOT EXISTS idx_invoice_items_inv ON invoice_items(invoice_id)",
+        "CREATE TABLE IF NOT EXISTS invoice_returns (id TEXT PRIMARY KEY, return_number TEXT, type TEXT, original_invoice_id TEXT, party_id TEXT, date TEXT, grand_total REAL DEFAULT 0, refund_type TEXT, created_at TEXT, updated_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS financial_transactions (id TEXT PRIMARY KEY, transaction_number TEXT, type TEXT, date TEXT, amount REAL DEFAULT 0, cashbox_id TEXT, target_cashbox_id TEXT, party_id TEXT, related_doc_id TEXT, related_doc_type TEXT, created_at TEXT, updated_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS expense_incomes (id TEXT PRIMARY KEY, record_number TEXT, type TEXT, category TEXT, amount REAL DEFAULT 0, date TEXT, cashbox_id TEXT, created_at TEXT, updated_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS stock_movements (id TEXT PRIMARY KEY, movement_number TEXT, date TEXT, product_id TEXT, warehouse_id TEXT, movement_type TEXT, quantity REAL DEFAULT 0, unit_factor REAL DEFAULT 1, related_doc_id TEXT, created_at TEXT, sync_status TEXT DEFAULT 'synced', raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS sync_outbox (operation_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, device_id TEXT, operation_type TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT, local_id TEXT, summary_ar TEXT, payload_json TEXT, status TEXT NOT NULL DEFAULT 'pending', hold_for_dispatch_batch INTEGER DEFAULT 0, dispatch_batch_id TEXT, dispatch_stage TEXT, attempts INTEGER DEFAULT 0, last_error TEXT, conflict_id TEXT, next_retry_at INTEGER, created_at TEXT, updated_at TEXT)",
+        "CREATE INDEX IF NOT EXISTS idx_sync_outbox_user ON sync_outbox(user_id, status, created_at)",
+        "CREATE TABLE IF NOT EXISTS sync_conflicts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, operation_id TEXT, operation_type TEXT, entity_type TEXT, entity_id TEXT, status TEXT, conflict_reason TEXT, created_at TEXT, raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS sync_dispatch_batches (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, client_batch_uuid TEXT, batch_number TEXT, send_status TEXT, receipt_status TEXT, created_at TEXT, updated_at TEXT, raw_json TEXT)",
+        "CREATE TABLE IF NOT EXISTS send_receive_history (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, entry_type TEXT, finished_at TEXT, raw_json TEXT)"
+    };
+
+    private static class DbHelper extends SQLiteOpenHelper {
+        DbHelper(Context context) {
+            super(context, DB_NAME, null, SCHEMA_VERSION);
+        }
+
+        @Override
+        public void onConfigure(SQLiteDatabase db) {
+            super.onConfigure(db);
+            db.enableWriteAheadLogging();
+            db.setForeignKeyConstraintsEnabled(true);
+        }
+
+        @Override
+        public void onCreate(SQLiteDatabase db) {
+            for (String ddl : SCHEMA_DDL) {
+                db.execSQL(ddl);
+            }
+        }
+
+        @Override
+        public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+            for (String ddl : SCHEMA_DDL) {
+                db.execSQL(ddl);
+            }
+        }
+    }
+
+    private synchronized DbHelper getHelper() {
+        if (dbHelper == null) {
+            dbHelper = new DbHelper(getContext());
+        }
+        return dbHelper;
+    }
+
+    private static String nowIso() {
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+        sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return sdf.format(new Date());
+    }
+
+    private static String[] toStringArgs(JSONArray params) {
+        if (params == null || params.length() == 0) return new String[0];
+        String[] out = new String[params.length()];
+        for (int i = 0; i < params.length(); i++) {
+            Object v = params.opt(i);
+            if (v == null || v == JSONObject.NULL) {
+                out[i] = null;
+            } else if (v instanceof Boolean) {
+                out[i] = ((Boolean) v) ? "1" : "0";
+            } else {
+                out[i] = String.valueOf(v);
+            }
+        }
+        return out;
+    }
+
+    private static void bindObjectArgs(SQLiteStatement stmt, JSONArray params) {
+        stmt.clearBindings();
+        if (params == null) return;
+        for (int i = 0; i < params.length(); i++) {
+            int bindIdx = i + 1;
+            Object v = params.opt(i);
+            if (v == null || v == JSONObject.NULL) {
+                stmt.bindNull(bindIdx);
+            } else if (v instanceof Boolean) {
+                stmt.bindLong(bindIdx, ((Boolean) v) ? 1L : 0L);
+            } else if (v instanceof Integer || v instanceof Long) {
+                stmt.bindLong(bindIdx, ((Number) v).longValue());
+            } else if (v instanceof Number) {
+                stmt.bindDouble(bindIdx, ((Number) v).doubleValue());
+            } else {
+                stmt.bindString(bindIdx, String.valueOf(v));
+            }
+        }
+    }
+
+    private static JSObject cursorRowToJsObject(Cursor cursor) {
+        JSObject obj = new JSObject();
+        int cols = cursor.getColumnCount();
+        for (int i = 0; i < cols; i++) {
+            String name = cursor.getColumnName(i);
+            int type = cursor.getType(i);
+            if (type == Cursor.FIELD_TYPE_NULL) {
+                obj.put(name, JSONObject.NULL);
+            } else if (type == Cursor.FIELD_TYPE_INTEGER) {
+                obj.put(name, cursor.getLong(i));
+            } else if (type == Cursor.FIELD_TYPE_FLOAT) {
+                obj.put(name, cursor.getDouble(i));
+            } else if (type == Cursor.FIELD_TYPE_BLOB) {
+                obj.put(name, new String(cursor.getBlob(i)));
+            } else {
+                obj.put(name, cursor.getString(i));
+            }
+        }
+        return obj;
+    }
+
+    private JSArray runQuery(SQLiteDatabase db, String sql, JSONArray params) {
+        JSArray rows = new JSArray();
+        try (Cursor cursor = db.rawQuery(sql, toStringArgs(params))) {
+            while (cursor.moveToNext()) {
+                rows.put(cursorRowToJsObject(cursor));
+            }
+        }
+        return rows;
+    }
+
+    private int runExecute(SQLiteDatabase db, String sql, JSONArray params) {
+        SQLiteStatement stmt = db.compileStatement(sql);
+        try {
+            bindObjectArgs(stmt, params);
+            return stmt.executeUpdateDelete();
+        } finally {
+            stmt.close();
+        }
+    }
+
+    @PluginMethod
+    public void query(PluginCall call) {
+        String sql = call.getString("sql", "");
+        JSONArray params = call.getArray("params", new JSONArray());
+        try {
+            SQLiteDatabase db = getHelper().getReadableDatabase();
+            JSArray rows = runQuery(db, sql, params);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("rows", rows);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("SQLite query failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void queryOne(PluginCall call) {
+        String sql = call.getString("sql", "");
+        JSONArray params = call.getArray("params", new JSONArray());
+        try {
+            SQLiteDatabase db = getHelper().getReadableDatabase();
+            JSObject row = null;
+            try (Cursor cursor = db.rawQuery(sql, toStringArgs(params))) {
+                if (cursor.moveToFirst()) {
+                    row = cursorRowToJsObject(cursor);
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("row", row == null ? JSONObject.NULL : row);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("SQLite queryOne failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void execute(PluginCall call) {
+        String sql = call.getString("sql", "");
+        JSONArray params = call.getArray("params", new JSONArray());
+        try {
+            SQLiteDatabase db = getHelper().getWritableDatabase();
+            int changes = runExecute(db, sql, params);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("changes", changes);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("SQLite execute failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void runTransaction(PluginCall call) {
+        JSONArray steps = call.getArray("steps", new JSONArray());
+        SQLiteDatabase db = getHelper().getWritableDatabase();
+        JSArray results = new JSArray();
+        db.beginTransactionNonExclusive();
+        try {
+            for (int i = 0; i < steps.length(); i++) {
+                JSONObject step = steps.optJSONObject(i);
+                if (step == null) continue;
+                String kind = step.optString("kind", "execute");
+                String sql = step.optString("sql", "");
+                JSONArray params = step.optJSONArray("params");
+                if ("query".equals(kind)) {
+                    results.put(runQuery(db, sql, params));
+                } else if ("queryOne".equals(kind)) {
+                    JSObject one = null;
+                    try (Cursor cursor = db.rawQuery(sql, toStringArgs(params))) {
+                        if (cursor.moveToFirst()) {
+                            one = cursorRowToJsObject(cursor);
+                        }
+                    }
+                    results.put(one == null ? JSONObject.NULL : one);
+                } else {
+                    int changes = runExecute(db, sql, params);
+                    JSObject r = new JSObject();
+                    r.put("changes", changes);
+                    results.put(r);
+                }
+            }
+            db.setTransactionSuccessful();
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("results", results);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("SQLite transaction failed: " + e.getMessage(), e);
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    @PluginMethod
+    public void kvGet(PluginCall call) {
+        String ns = call.getString("namespace", "");
+        String key = call.getString("key", "");
+        try {
+            SQLiteDatabase db = getHelper().getReadableDatabase();
+            String valueJson = null;
+            try (Cursor cursor = db.rawQuery(
+                "SELECT value_json FROM kv_store WHERE namespace = ? AND key = ?",
+                new String[] { ns, key }
+            )) {
+                if (cursor.moveToFirst()) {
+                    valueJson = cursor.getString(0);
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("valueJson", valueJson == null ? JSONObject.NULL : valueJson);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("SQLite kvGet failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void kvSet(PluginCall call) {
+        String ns = call.getString("namespace", "");
+        String key = call.getString("key", "");
+        String valueJson = call.getString("valueJson", "null");
+        try {
+            SQLiteDatabase db = getHelper().getWritableDatabase();
+            ContentValues cv = new ContentValues();
+            cv.put("namespace", ns);
+            cv.put("key", key);
+            cv.put("value_json", valueJson);
+            cv.put("updated_at", nowIso());
+            db.insertWithOnConflict("kv_store", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("SQLite kvSet failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void kvRemove(PluginCall call) {
+        String ns = call.getString("namespace", "");
+        String key = call.getString("key", "");
+        try {
+            SQLiteDatabase db = getHelper().getWritableDatabase();
+            db.delete("kv_store", "namespace = ? AND key = ?", new String[] { ns, key });
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("SQLite kvRemove failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void writeMedia(PluginCall call) {
+        String mediaKey = call.getString("mediaKey", "");
+        String dataUrl = call.getString("dataUrl", "");
+        try {
+            SQLiteDatabase db = getHelper().getWritableDatabase();
+            ContentValues cv = new ContentValues();
+            cv.put("media_key", mediaKey);
+            cv.put("data_url", dataUrl);
+            cv.put("updated_at", nowIso());
+            db.insertWithOnConflict("media_store", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("SQLite writeMedia failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void readMedia(PluginCall call) {
+        String mediaKey = call.getString("mediaKey", "");
+        try {
+            SQLiteDatabase db = getHelper().getReadableDatabase();
+            String dataUrl = null;
+            try (Cursor cursor = db.rawQuery(
+                "SELECT data_url FROM media_store WHERE media_key = ?",
+                new String[] { mediaKey }
+            )) {
+                if (cursor.moveToFirst()) {
+                    dataUrl = cursor.getString(0);
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("dataUrl", dataUrl == null ? JSONObject.NULL : dataUrl);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("SQLite readMedia failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void getDiagnostics(PluginCall call) {
+        try {
+            SQLiteDatabase db = getHelper().getReadableDatabase();
+            File dbFile = getContext().getDatabasePath(DB_NAME);
+            long sizeBytes = dbFile.exists() ? dbFile.length() : 0L;
+            long pendingOutbox = 0L;
+            try (Cursor cursor = db.rawQuery(
+                "SELECT COUNT(*) FROM sync_outbox WHERE status IN ('pending', 'failed')",
+                null
+            )) {
+                if (cursor.moveToFirst()) {
+                    pendingOutbox = cursor.getLong(0);
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("engine", "android:sqlite");
+            ret.put("dbPath", dbFile.getAbsolutePath());
+            ret.put("schemaVersion", SCHEMA_VERSION);
+            ret.put("sizeBytes", sizeBytes);
+            ret.put("pendingOutbox", pendingOutbox);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("SQLite getDiagnostics failed: " + e.getMessage(), e);
+        }
+    }
+}

@@ -90,13 +90,13 @@ export const DeletedInvoicesView: React.FC = () => {
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as any)}
-              className="h-7 flex-1 min-w-0 bg-white border border-slate-300 rounded-md px-1.5 text-[11px] font-bold"
+              className="h-7 flex-1 min-w-[140px] lg:min-w-0 bg-white border border-slate-300 rounded-md px-1.5 text-[11px] font-bold"
             >
               <option value="all">{t('كل الفواتير الملغاة', 'All Cancelled Invoices')}</option>
               <option value="sales">{t('فواتير البيع الملغاة فقط', 'Cancelled Sales Only')}</option>
               <option value="purchase">{t('فواتير الشراء الملغاة فقط', 'Cancelled Purchases Only')}</option>
             </select>
-            <label className="inline-flex items-center gap-1 h-7 px-1.5 bg-white border border-slate-300 rounded-md flex-1 min-w-0 max-w-[140px]">
+            <label className="inline-flex items-center gap-1 h-7 px-1.5 bg-white border border-slate-300 rounded-md flex-1 min-w-[135px] lg:min-w-0 sm:max-w-[165px]">
               <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('من:', 'From:')}</span>
               <input
                 type="date"
@@ -106,7 +106,7 @@ export const DeletedInvoicesView: React.FC = () => {
                 className="w-full min-w-0 bg-transparent text-[11px] font-mono font-semibold outline-hidden"
               />
             </label>
-            <label className="inline-flex items-center gap-1 h-7 px-1.5 bg-white border border-slate-300 rounded-md flex-1 min-w-0 max-w-[140px]">
+            <label className="inline-flex items-center gap-1 h-7 px-1.5 bg-white border border-slate-300 rounded-md flex-1 min-w-[135px] lg:min-w-0 sm:max-w-[165px]">
               <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('إلى:', 'To:')}</span>
               <input
                 type="date"

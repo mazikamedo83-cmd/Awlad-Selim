@@ -1080,7 +1080,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     <div className="flex-1 flex flex-col min-h-0 text-slate-900 dark:text-[#EEF4FC] select-none sm:select-text" dir={dir}>
       {/* Slim Top Mode + Quick Period Presets + Export Strip (Single Horizontal Row, No Offscreen Clipping) */}
       <div className="bg-[#EEF3FA] dark:bg-[#132544] border border-slate-300 dark:border-[#21375C] border-b-slate-300/80 rounded-t-md px-1.5 py-1 awlad-filter-row justify-between">
-        <div className="flex flex-wrap md:flex-nowrap items-center gap-1 flex-1 min-w-0">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-1 flex-1 min-w-0">
           <button
             type="button"
             onClick={() => setViewMode('unified_grid')}
@@ -1107,10 +1107,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             <span>{t('تاريخ الصنف والأرباح والخسائر', 'Item History & Profit/Loss')}</span>
           </button>
 
-          <div className="hidden md:block h-4 w-px bg-slate-300 dark:bg-[#2A436E] mx-0.5 shrink-0" />
+          <div className="hidden lg:block h-4 w-px bg-slate-300 dark:bg-[#2A436E] mx-0.5 shrink-0" />
 
           {/* Quick Period Presets */}
-          <div className="flex flex-wrap md:flex-nowrap items-center gap-1 text-[10.5px] min-w-0">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-1 text-[10.5px] min-w-0">
             {[
               { id: 'today', label: t('تقرير اليوم', "Today's Report") },
               { id: 'this_month', label: t('الشهر الحالي', 'This Month') },
@@ -1136,12 +1136,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         </div>
 
         {/* Print & Export Strip */}
-        <div className="flex flex-nowrap items-center gap-1 shrink-0">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 w-full sm:w-auto shrink-0">
           <select
             value={exportScope}
             onChange={(e) => setExportScope(e.target.value as 'filtered' | 'all')}
             aria-label={t('نطاق التصدير', 'Export Scope')}
-            className="h-7 px-1.5 text-[10.5px] font-bold bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-sm text-slate-700 dark:text-[#EEF4FC] focus:border-[var(--awlad-royal-700)] focus:outline-none"
+            className="h-7 flex-1 sm:flex-initial min-w-[130px] sm:min-w-0 px-1.5 text-[10.5px] font-bold bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-sm text-slate-700 dark:text-[#EEF4FC] focus:border-[var(--awlad-royal-700)] focus:outline-none"
           >
             <option value="filtered">{t('تصدير المعروض المفلتر', 'Export Filtered View')}</option>
             <option value="all">{t('تصدير كامل التقرير', 'Export Full Report')}</option>
@@ -1189,7 +1189,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       >
         <div className="awlad-filter-row" data-testid="reports-single-filter-row">
           {/* بحث عام */}
-          <div className="relative flex-[1.2] min-w-[95px]">
+          <div className="relative w-full sm:w-auto sm:flex-[1.2] min-w-[140px] lg:min-w-[95px]">
             <Search className="w-3 h-3 text-slate-400 dark:text-[#8CA3C7] absolute start-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="rpt-filter-search"
@@ -1307,7 +1307,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               setPage(1);
               setViewMode('unified_grid');
             }}
-            className="h-7 flex-[1.1] min-w-[92px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-extrabold text-[var(--awlad-navy-950)] dark:text-[#EEF4FC] focus:border-[var(--awlad-royal-700)] focus:outline-none"
+            className="h-7 w-full sm:w-auto sm:flex-[1.1] min-w-[145px] lg:min-w-[92px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-extrabold text-[var(--awlad-navy-950)] dark:text-[#EEF4FC] focus:border-[var(--awlad-royal-700)] focus:outline-none"
           >
             {REPORT_TYPE_OPTIONS.map((opt) => (
               <option key={opt.key} value={opt.key}>
@@ -1317,7 +1317,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           </select>
 
           {/* الفرع */}
-          <div className="flex-1 min-w-0">
+          <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
             <SearchableFilterSelect
               id="rpt-filter-branch"
               inlinePrefix={t('الفرع', 'Branch')}
@@ -1335,7 +1335,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
           {/* العميل / المورد */}
           {filterVisibility.showParty && (
-            <div className="flex-[1.15] min-w-0">
+            <div className="w-full sm:w-auto sm:flex-[1.15] min-w-[150px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-party"
                 inlinePrefix={filterVisibility.showSupplier ? t('الطرف', 'Party') : t('العميل', 'Customer')}
@@ -1356,7 +1356,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
           {/* نوع الحركة */}
           {filterVisibility.showMovementType && (
-            <div className="flex-1 min-w-0">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-movement-type"
                 inlinePrefix={t('الحركة', 'Movement')}
@@ -1374,7 +1374,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showWarehouse && (
-            <div className="flex-1 min-w-0">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-warehouse"
                 inlinePrefix={t('المخزن', 'Warehouse')}
@@ -1392,7 +1392,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showCashbox && (
-            <div className="flex-1 min-w-0">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-cashbox"
                 inlinePrefix={t('الخزنة', 'Cashbox')}
@@ -1410,7 +1410,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showRepresentative && (
-            <div className="flex-1 min-w-0">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-rep"
                 inlinePrefix={t('المندوب', 'Rep')}
@@ -1428,7 +1428,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showEmployee && (
-            <div className="flex-1 min-w-0">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-employee"
                 inlinePrefix={t('الموظف', 'Employee')}
@@ -1447,7 +1447,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showUser && (
-            <div className="flex-1 min-w-0">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-user"
                 inlinePrefix={t('المستخدم', 'User')}
@@ -1467,7 +1467,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
           {filterVisibility.showProductFilters && (
             <>
-              <div className="flex-1 min-w-0">
+              <div className="w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-0">
                 <SearchableFilterSelect
                   id="rpt-filter-product"
                   inlinePrefix={t('الصنف', 'Product')}
@@ -1601,21 +1601,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       ) : (
         <div className="flex-1 flex flex-col min-h-[260px] bg-white dark:bg-[#0E1C36] border border-t-0 border-slate-300 dark:border-[#21375C] rounded-b-lg overflow-hidden">
           {/* Unified Logo Navy Header Strip: عرض + in-table search */}
-          <div className="bg-[var(--awlad-navy-900)] text-white px-2.5 py-1 flex flex-nowrap items-center justify-between gap-2 text-xs font-extrabold">
-            <div className="flex items-center gap-2 min-w-0 whitespace-nowrap">
+          <div className="bg-[var(--awlad-navy-900)] text-white px-2.5 py-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs font-extrabold">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <span className="truncate">{t('عرض', 'View')} — {t(activeReportOption.label, REPORT_TYPE_EN_LABELS[activeReportOption.key] || activeReportOption.label)}</span>
               <span className="bg-white/15 px-1.5 py-0.5 rounded font-mono text-[11px] tabular-nums shrink-0">
                 {formatLocaleNumber(processedSections.reduce((s, sec) => s + sec.rows.length, 0))} {t('حركة', 'entries')}
               </span>
               {isLoading && <span className="text-[11px] opacity-90 shrink-0">{t('جاري التحديث...', 'Updating...')}</span>}
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
               <input
                 type="text"
                 value={inlineTableSearch}
                 onChange={(e) => setInlineTableSearch(e.target.value)}
                 placeholder={t('تصفية سريعة داخل الجدول...', 'Quick filter in table...')}
-                className="h-7 px-2 rounded-md bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] placeholder-slate-400 dark:placeholder-[#849BBF] border border-transparent dark:border-[#2A436E] text-[11px] font-normal w-36 sm:w-44 shrink-0 focus:outline-none"
+                className="h-7 px-2 rounded-md bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] placeholder-slate-400 dark:placeholder-[#849BBF] border border-transparent dark:border-[#2A436E] text-[11px] font-normal w-full sm:w-44 shrink-0 focus:outline-none"
               />
             </div>
           </div>

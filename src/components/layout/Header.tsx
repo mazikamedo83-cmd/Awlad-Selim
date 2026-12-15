@@ -250,9 +250,9 @@ export const Header: React.FC<HeaderProps> = ({
       <header className="sticky top-0 z-30 awlad-brand-gradient text-white shadow-sm border-b-2 border-[#FFB800]/65 dark:border-[#FFB800]/55 pt-safe no-print">
         <div className="max-w-full mx-auto px-2 sm:px-3">
           {/* Top Row: Brand Identity + (Windows Sidebar Toggle) + Utility Controls */}
-          <div className="h-10 flex items-center justify-between gap-2">
+          <div className="min-h-10 py-0.5 flex items-center justify-between gap-1.5 sm:gap-2">
             {/* Brand Logo & Name (+ Independent Sidebar Toggle strictly on Windows Desktop) */}
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               <img
                 src="/tejarty-store-logo.png"
                 alt={t('تجارتي ستور', 'TEJARTY STORE')}
@@ -262,7 +262,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <h1 className="text-xs font-black text-white leading-tight truncate">
                   {t('تجارتي ستور', 'TEJARTY STORE')}
                 </h1>
-                <p className="text-[10px] text-blue-100 font-semibold truncate">
+                <p className="hidden sm:block text-[10px] text-blue-100 font-semibold truncate">
                   {currentUser ? `${currentUser.fullName} · ${getRoleLabel(currentUser.role)}` : t('تجارتي ستور', 'TEJARTY STORE')}
                 </p>
               </div>
@@ -275,16 +275,16 @@ export const Header: React.FC<HeaderProps> = ({
                   aria-expanded={isSidebarOpen}
                   aria-controls="system-sections-drawer"
                   title={t('فتح القائمة الجانبية', 'Open sidebar')}
-                  className="min-h-[30px] px-2.5 py-1 flex items-center justify-center gap-1.5 rounded-md border text-xs font-black whitespace-nowrap shrink-0 cursor-pointer transition-colors bg-white/15 hover:bg-white/25 border-white/30 text-white"
+                  className="min-h-[30px] px-2 sm:px-2.5 py-1 flex items-center justify-center gap-1.5 rounded-md border text-xs font-black whitespace-nowrap shrink-0 cursor-pointer transition-colors bg-white/15 hover:bg-white/25 border-white/30 text-white"
                 >
                   <Menu className="w-4 h-4 shrink-0" />
-                  <span>{t('قائمة الأقسام', 'Modules Menu')}</span>
+                  <span className="hidden sm:inline">{t('قائمة الأقسام', 'Modules Menu')}</span>
                 </button>
               )}
             </div>
 
             {/* Utility Controls: Alerts, Status, Cloud Sync, Notifications, Server, Language, Theme, Fullscreen, Logout */}
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 max-w-[66vw] sm:max-w-none overflow-x-auto no-scrollbar shrink-0">
               <OfflineIndicator variant="dark" onOpenSendReceive={canSync ? () => onNavigate('refresh-sync') : undefined} />
 
               {canSync && (
@@ -342,7 +342,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <Bell className="w-4 h-4" />
                 {combinedUnreadCount > 0 && (
-                  <span className="absolute -top-1 -end-1 min-w-[16px] h-[16px] px-1 rounded bg-red-600 text-white text-[9px] font-mono tabular-nums font-black flex items-center justify-center">
+                  <span className="absolute top-0 end-0 min-w-[15px] h-[15px] px-1 rounded bg-red-600 text-white text-[9px] font-mono tabular-nums font-black flex items-center justify-center">
                     {combinedUnreadCount}
                   </span>
                 )}
@@ -367,7 +367,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <Users className="w-4 h-4" />
                 {savedAccounts.length > 1 && (
-                  <span className="absolute -top-1 -end-1 min-w-[15px] h-[15px] px-1 rounded bg-[var(--awlad-royal-500)] text-white text-[9px] font-mono tabular-nums font-black flex items-center justify-center">
+                  <span className="absolute top-0 end-0 min-w-[15px] h-[15px] px-1 rounded bg-[var(--awlad-royal-500)] text-white text-[9px] font-mono tabular-nums font-black flex items-center justify-center">
                     {savedAccounts.length}
                   </span>
                 )}
@@ -434,7 +434,7 @@ export const Header: React.FC<HeaderProps> = ({
             <div
               data-testid="header-quick-shortcuts"
               aria-label={t('اختصارات العمليات السريعة', 'Quick Operation Shortcuts')}
-              className="flex flex-wrap items-center gap-1.5 border-t border-white/15 py-1.5"
+              className="flex flex-nowrap md:flex-wrap items-center gap-1.5 border-t border-white/15 py-1.5 overflow-x-auto no-scrollbar"
             >
               <span className="text-[11px] font-bold text-blue-100 whitespace-nowrap shrink-0 pe-1">
                 {t('وصول سريع:', 'Quick Access:')}

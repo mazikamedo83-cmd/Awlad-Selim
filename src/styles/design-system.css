@@ -102,7 +102,7 @@ html[dir='ltr'] .awlad-brand-gradient {
   font-variant-numeric: tabular-nums;
 }
 
-/* Unified single-row horizontal filter toolbar (fits all controls visibly on screen without horizontal scrollbar clipping) */
+/* Unified single-row horizontal filter toolbar on desktop (wraps cleanly on phones & tablets without overlapping or clipping) */
 .awlad-filter-row {
   display: flex;
   flex-wrap: nowrap;
@@ -119,10 +119,26 @@ html[dir='ltr'] .awlad-brand-gradient {
   min-width: 0;
 }
 
+@media (max-width: 1023px) {
+  .awlad-filter-row {
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+
+  .awlad-filter-row > * {
+    max-width: 100%;
+  }
+}
+
 @media (max-width: 767px) {
   .awlad-filter-row {
     flex-wrap: wrap;
+    gap: 0.375rem;
     overflow-x: visible;
+  }
+
+  .awlad-filter-row > * {
+    max-width: 100%;
   }
 }
 

@@ -659,7 +659,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
               aria-label={t('تصفية رصيد المورد', 'Filter Supplier Balance')}
               value={balanceFilter}
               onChange={(e) => setBalanceFilter(e.target.value as any)}
-              className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] outline-hidden focus:border-[var(--awlad-royal-700)]"
+              className="h-7 flex-1 min-w-[135px] lg:min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] outline-hidden focus:border-[var(--awlad-royal-700)]"
             >
               <option value="all">{t(`كل الأرصدة (${formatLocaleNumber(suppliers.length)})`, `All Balances (${formatLocaleNumber(suppliers.length)})`)}</option>
               <option value="payable">{t('مستحق للمورد (علينا)', 'Payable (We Owe)')}</option>
@@ -670,7 +670,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
               aria-label={t('ترتيب الموردين', 'Sort Suppliers')}
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
-              className="h-7 flex-1 min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] outline-hidden focus:border-[var(--awlad-royal-700)]"
+              className="h-7 flex-1 min-w-[135px] lg:min-w-0 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] outline-hidden focus:border-[var(--awlad-royal-700)]"
             >
               <option value="default">{t('الترتيب الافتراضي', 'Default Order')}</option>
               <option value="balance_desc">{t('الأعلى مديونية', 'Highest Payable')}</option>

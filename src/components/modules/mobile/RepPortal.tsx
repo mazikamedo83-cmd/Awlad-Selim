@@ -6376,7 +6376,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
             {/* Search, Filter Chips & Sort */}
             <div className="awlad-filter-row" data-testid="rep-customers-filter-row">
-              <div className="relative flex-[1.5] min-w-[110px]">
+              <div className="relative w-full sm:w-auto sm:flex-[1.5] min-w-[140px] lg:min-w-[110px]">
                 <input
                   type="text"
                   value={customerSearch}
@@ -6389,13 +6389,13 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               <select
                 value={customerSortMode}
                 onChange={(e) => setCustomerSortMode(e.target.value as any)}
-                className="h-7 flex-1 min-w-0 max-w-[165px] rounded-md border border-slate-300 px-1.5 text-[11px] font-bold bg-white"
+                className="h-7 w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0 sm:max-w-[180px] rounded-md border border-slate-300 px-1.5 text-[11px] font-bold bg-white"
               >
                 <option value="debt_desc">{t('ترتيب: الأعلى مديونية', 'Sort: Highest Debt')}</option>
                 <option value="credit_desc">{t('ترتيب: الأعلى رصيداً دائناً', 'Sort: Highest Credit')}</option>
                 <option value="name">{t('ترتيب: أبجدياً', 'Sort: Alphabetical')}</option>
               </select>
-              <div className="flex flex-nowrap items-center gap-1 text-[10.5px] font-bold shrink-0">
+              <div className="flex flex-wrap items-center gap-1 w-full sm:w-auto text-[10.5px] font-bold">
                 {[
                   { id: 'all', label: `${t('الكل', 'All')} (${formatLocaleNumber(repCustomersStats.total)})` },
                   { id: 'current', label: t('الحاليين', 'Active') },
@@ -6738,14 +6738,14 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           <div className="bg-blue-50/60 p-2 rounded-lg border border-blue-200 space-y-2">
             <form onSubmit={handleInvBarcodeSubmit} className="flex items-center gap-1.5">
               <div className="relative flex-1">
-                <Barcode className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Barcode className="w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   dir="ltr"
                   value={invBarcodeInput}
                   onChange={(e) => setInvBarcodeInput(e.target.value)}
                   placeholder={t('امسح الباركود أو اكتب كود الصنف ثم Enter...', 'Scan barcode or type item code and press Enter...')}
-                  className="w-full h-8 pr-8 pl-2 rounded-md border border-slate-300 bg-white font-mono text-xs"
+                  className="w-full h-8 ps-8 pe-2 rounded-md border border-slate-300 bg-white font-mono text-xs"
                 />
               </div>
               <button
@@ -7350,14 +7350,14 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             <div className="flex items-center gap-1.5">
               <form onSubmit={handlePurBarcodeSubmit} className="flex-1 flex items-center gap-1.5">
                 <div className="relative flex-1">
-                  <Barcode className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Barcode className="w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     dir="ltr"
                     value={purBarcodeInput}
                     onChange={(e) => setPurBarcodeInput(e.target.value)}
                     placeholder={t('امسح الباركود أو اكتب كود الصنف ثم Enter...', 'Scan barcode or type item code and press Enter...')}
-                    className="w-full h-8 pr-8 pl-2 rounded-md border border-slate-300 bg-white font-mono text-xs"
+                    className="w-full h-8 ps-8 pe-2 rounded-md border border-slate-300 bg-white font-mono text-xs"
                   />
                 </div>
                 <button
@@ -11444,14 +11444,14 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 <div className="bg-blue-50/60 p-2 rounded-lg border border-blue-200 space-y-2">
                   <form onSubmit={handleReqBarcodeSubmit} className="flex items-center gap-1.5">
                     <div className="relative flex-1">
-                      <Barcode className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Barcode className="w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="text"
                         dir="ltr"
                         value={reqBarcodeInput}
                         onChange={(e) => setReqBarcodeInput(e.target.value)}
                         placeholder={t('امسح الباركود أو اكتب كود الصنف ثم Enter...', 'Scan barcode or type item code and press Enter...')}
-                        className="w-full h-8 pr-8 pl-2 rounded-md border border-slate-300 bg-white font-mono text-xs"
+                        className="w-full h-8 ps-8 pe-2 rounded-md border border-slate-300 bg-white font-mono text-xs"
                       />
                     </div>
                     <button
@@ -12498,7 +12498,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               </div>
 
               <div className="awlad-filter-row" data-testid="rep-accounts-filter-row">
-                <div className="relative flex-1 min-w-[120px]">
+                <div className="relative w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-[120px]">
                   <input
                     type="text"
                     value={repDirectorySearch}
@@ -12508,7 +12508,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   />
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2 top-1.5" />
                 </div>
-                <div className="flex flex-nowrap items-center gap-1 text-[10.5px] font-bold shrink-0">
+                <div className="flex flex-wrap items-center gap-1 w-full sm:w-auto text-[10.5px] font-bold">
                   {[
                     { id: 'all', label: t('الكل', 'All') },
                     { id: 'owed_by', label: t('عليه', 'Owed By Rep') },
@@ -12665,7 +12665,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             {/* Single-Row Unified Compact Filters */}
             <div className="pt-1.5 border-t border-slate-200">
               <div className="awlad-filter-row" data-testid="rep-reports-filter-row">
-                <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-white flex-1 min-w-0 max-w-[140px]">
+                <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-white flex-1 min-w-[140px] sm:max-w-[170px]">
                   <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('من:', 'From:')}</span>
                   <input
                     type="date"
@@ -12679,7 +12679,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     className="w-full min-w-0 bg-transparent font-mono text-[11px] outline-hidden"
                   />
                 </label>
-                <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-white flex-1 min-w-0 max-w-[140px]">
+                <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-white flex-1 min-w-[140px] sm:max-w-[170px]">
                   <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('إلى:', 'To:')}</span>
                   <input
                     type="date"
@@ -12703,9 +12703,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     setRptPage(1);
                   }}
                   placeholder={t('رقم الفاتورة...', 'Invoice #...')}
-                  className="flex-1 min-w-[75px] max-w-[115px] h-7 rounded-md border border-slate-300 px-1.5 font-mono text-[11px] bg-white outline-hidden focus:border-blue-600 text-start"
+                  className="w-full sm:w-auto sm:flex-1 min-w-[120px] lg:min-w-[75px] sm:max-w-[140px] h-7 rounded-md border border-slate-300 px-1.5 font-mono text-[11px] bg-white outline-hidden focus:border-blue-600 text-start"
                 />
-                <div className="flex-1 min-w-0">
+                <div className="w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-0">
                   <SearchableFilterSelect
                     id="rep-rpt-optype"
                     inlinePrefix={t('العملية', 'Operation')}
@@ -12730,7 +12730,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     buttonClassName="h-7 min-h-[28px] rounded-md text-[11px]"
                   />
                 </div>
-                <div className="flex-1 min-w-0">
+                <div className="w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-0">
                   <SearchableFilterSelect
                     id="rep-rpt-party"
                     inlinePrefix={canCreatePurchase ? t('العميل/المورد', 'Customer/Supplier') : t('العميل', 'Customer')}
@@ -13887,7 +13887,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                             }
                           }}
                           aria-label={t('تبديل العميل', 'Switch Customer')}
-                          className="flex-1 min-w-0 max-w-[180px] h-7 rounded-md border border-slate-300 px-1.5 text-[11px] font-bold bg-slate-50"
+                          className="flex-1 min-w-[140px] lg:min-w-0 sm:max-w-[200px] h-7 rounded-md border border-slate-300 px-1.5 text-[11px] font-bold bg-slate-50"
                         >
                           {data.customers.map((x) => (
                             <option key={x.id} value={x.id}>
@@ -13908,7 +13908,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCustomerStatement ? 'animate-spin' : ''}`} />
                         </button>
-                        <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-slate-50 flex-1 min-w-0 max-w-[140px]">
+                        <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-slate-50 flex-1 min-w-[135px] sm:max-w-[165px]">
                           <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('من:', 'From:')}</span>
                           <input
                             type="date"
@@ -13919,7 +13919,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                             className="w-full min-w-0 bg-transparent font-mono text-[11px] outline-hidden"
                           />
                         </label>
-                        <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-slate-50 flex-1 min-w-0 max-w-[140px]">
+                        <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-slate-50 flex-1 min-w-[135px] sm:max-w-[165px]">
                           <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('إلى:', 'To:')}</span>
                           <input
                             type="date"
@@ -13935,7 +13935,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                           value={stmtSearch}
                           onChange={(e) => setStmtSearch(e.target.value)}
                           placeholder={t('بحث برقم المستند أو العملية...', 'Search by doc # or operation...')}
-                          className="flex-1 min-w-[90px] h-7 rounded-md border border-slate-300 px-2 text-[11px] bg-slate-50"
+                          className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-[90px] h-7 rounded-md border border-slate-300 px-2 text-[11px] bg-slate-50"
                         />
                       </div>
                     </div>

@@ -945,8 +945,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
           pdfTitle={t('سجل فواتير المبيعات', 'Sales Invoices Log')}
           emptyTitle={t('لا توجد فواتير مبيعات مطابقة لمعايير البحث الحالية', 'No sales invoices match the current search criteria')}
           toolbarFilters={
-            <div className="flex flex-wrap md:flex-nowrap items-center gap-1 text-xs flex-1 min-w-0">
-              <div className="flex-1 min-w-[100px]">
+            <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 lg:gap-1 text-xs flex-1 min-w-0">
+              <div className="w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-[100px]">
                 <SearchableFilterSelect
                   id="sales-filter-customer"
                   inlinePrefix={t('العميل', 'Customer')}
@@ -965,7 +965,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   buttonClassName="rounded-md h-7 text-[11px]"
                 />
               </div>
-              <div className="flex-1 min-w-[90px]">
+              <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-[90px]">
                 <SearchableFilterSelect
                   id="sales-filter-status"
                   inlinePrefix={t('الحالة', 'Status')}
@@ -982,7 +982,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   buttonClassName="rounded-md h-7 text-[11px]"
                 />
               </div>
-              <div className="flex-1 min-w-[95px]">
+              <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-[95px]">
                 <SearchableFilterSelect
                   id="sales-filter-review"
                   inlinePrefix={t('المراجعة', 'Review')}
@@ -1294,8 +1294,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
             ) : undefined
           }
           toolbarFilters={
-            <div className="flex flex-wrap md:flex-nowrap items-center gap-1 text-xs flex-1 min-w-0">
-              <div className="flex-1 min-w-[100px]">
+            <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 lg:gap-1 text-xs flex-1 min-w-0">
+              <div className="w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-[100px]">
                 <SearchableFilterSelect
                   id="quotes-filter-customer"
                   inlinePrefix={t('العميل', 'Customer')}

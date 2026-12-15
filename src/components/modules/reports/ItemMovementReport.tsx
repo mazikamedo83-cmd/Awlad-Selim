@@ -602,7 +602,7 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
       {/* Unified Single-Row Multi-Filter Toolbar */}
       <div className="bg-white dark:bg-[#0E1C36] p-1.5 rounded-lg border border-slate-200 dark:border-[#21375C] text-xs">
         <div className="awlad-filter-row" data-testid="imr-single-filter-row">
-          <div className="relative flex-[1.2] min-w-[95px]">
+          <div className="relative w-full sm:w-auto sm:flex-[1.2] min-w-[140px] lg:min-w-[95px]">
             <Search className="w-3 h-3 text-slate-400 dark:text-[#8CA3C7] absolute start-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -614,7 +614,7 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
             />
           </div>
 
-          <div className="flex-[1.1] min-w-0">
+          <div className="w-full sm:w-auto sm:flex-[1.1] min-w-[145px] lg:min-w-0">
             <SearchableFilterSelect
               id="imr-filter-product"
               inlinePrefix={t('الصنف', 'Item')}
@@ -630,7 +630,7 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
             />
           </div>
 
-          <div className="flex-1 min-w-0">
+          <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
             <SearchableFilterSelect
               id="imr-filter-warehouse"
               inlinePrefix={t('المستودع', 'Warehouse')}
@@ -644,7 +644,7 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
             />
           </div>
 
-          <div className="flex-1 min-w-0">
+          <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
             <SearchableFilterSelect
               id="imr-filter-rep"
               inlinePrefix={t('المندوب', 'Rep')}
@@ -658,7 +658,7 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
             />
           </div>
 
-          <div className="flex-1 min-w-0">
+          <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
             <SearchableFilterSelect
               id="imr-filter-movement-type"
               inlinePrefix={t('الحركة', 'Movement')}
@@ -673,7 +673,7 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
             />
           </div>
 
-          <div className="flex-1 min-w-0">
+          <div className="w-full sm:w-auto sm:flex-1 min-w-[135px] lg:min-w-0">
             <SearchableFilterSelect
               id="imr-filter-class1"
               inlinePrefix={t('تصنيف 1', 'Class 1')}
@@ -687,7 +687,7 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
             />
           </div>
 
-          <div className="flex-1 min-w-0">
+          <div className="w-full sm:w-auto sm:flex-1 min-w-[135px] lg:min-w-0">
             <SearchableFilterSelect
               id="imr-filter-class2"
               inlinePrefix={t('تصنيف 2', 'Class 2')}

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { ChevronDown, Check, Plus, Pencil, Search, X } from 'lucide-react';
+import { usePreferences } from '../../context/PreferencesContext';
 import { normalizeArabicSearchText } from './SearchableFilterSelect';
 
 export interface TaxonomyOptionItem {
@@ -53,6 +54,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
   triggerRef: externalTriggerRef,
   onAfterSelect,
 }) => {
+  const { dir } = usePreferences();
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [highlightedIdx, setHighlightedIdx] = useState(0);
@@ -289,7 +291,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
           <div
             ref={dropdownRef}
             data-escape-layer="true"
-            dir="rtl"
+            dir={dir}
             style={{
               position: 'fixed',
               top: coords.top,
@@ -303,7 +305,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
             {/* Instant Search Bar */}
             <div className="p-2 border-b border-gray-100 bg-gray-50">
               <div className="relative flex items-center">
-                <Search className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-gray-400 absolute start-2.5 pointer-events-none" />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -346,13 +348,13 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                     }
                   }}
                   placeholder={searchPlaceholder}
-                  className="w-full pr-8 pl-7 py-1.5 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#003589]"
+                  className="w-full ps-8 pe-7 py-1.5 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#003589]"
                 />
                 {search && (
                   <button
                     type="button"
                     onClick={() => setSearch('')}
-                    className="absolute left-2 text-gray-400 hover:text-gray-600"
+                    className="absolute end-2 text-gray-400 hover:text-gray-600"
                     title="مسح البحث"
                   >
                     <X className="w-3.5 h-3.5" />
