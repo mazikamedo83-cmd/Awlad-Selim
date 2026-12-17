@@ -21,6 +21,7 @@ import {
   updateMarketingBanner,
   reorderMarketingBanners,
   deleteMarketingBanner,
+  evaluateCartPricingPreview,
 } from '../db/stores/marketingStore.js';
 import { getPublishedStorefront } from '../db/stores/storefrontStore.js';
 import {
@@ -95,6 +96,14 @@ router.get(
       version: marketing.version,
       marketing,
     });
+  })
+);
+
+router.post(
+  '/preview-cart',
+  asyncHandler(async (req, res) => {
+    const preview = await evaluateCartPricingPreview(req.body || {}, req.auth);
+    res.json({ ok: true, preview });
   })
 );
 

@@ -610,6 +610,7 @@ export function mapPgCustomerRow(r) {
     creditLimit: r.credit_limit !== null && r.credit_limit !== undefined ? Number(r.credit_limit) : undefined,
     allowCredit: r.allow_credit !== false,
     customerGroup: r.customer_group || undefined,
+    defaultSaleChannel: r.default_sale_channel === 'retail' ? 'retail' : 'wholesale',
     priceHistory: r.price_history || {},
     notes: r.notes || '',
     status: r.status || 'active',
@@ -670,6 +671,12 @@ export function mapPgProductRow(r, units = []) {
       barcode: u.barcode || '',
       purchasePrice: Number(u.purchase_price ?? 0),
       sellingPrice: Number(u.selling_price ?? 0),
+      ...(u.wholesale_selling_price !== null && u.wholesale_selling_price !== undefined
+        ? { wholesaleSellingPrice: Number(u.wholesale_selling_price) }
+        : {}),
+      ...(u.retail_selling_price !== null && u.retail_selling_price !== undefined
+        ? { retailSellingPrice: Number(u.retail_selling_price) }
+        : {}),
     })),
     size: r.size || undefined,
     color: r.color || undefined,
@@ -689,6 +696,13 @@ export function mapPgProductRow(r, units = []) {
       : [],
     purchasePrice: Number(r.purchase_price || 0),
     sellingPrice: Number(r.selling_price || 0),
+    ...(r.wholesale_selling_price !== null && r.wholesale_selling_price !== undefined
+      ? { wholesaleSellingPrice: Number(r.wholesale_selling_price) }
+      : {}),
+    ...(r.retail_selling_price !== null && r.retail_selling_price !== undefined
+      ? { retailSellingPrice: Number(r.retail_selling_price) }
+      : {}),
+    isFeatured: Boolean(r.is_featured),
     minStockLevel: Number(r.min_stock_level || 0),
     reorderLevel: Number(r.reorder_level || 0),
     image: r.image || undefined,
@@ -720,6 +734,13 @@ export function mapPgOrderRow(r, items = [], history = []) {
       unitFactor: Number(it.unit_factor || 1),
       quantity: qty,
       unitPrice,
+      ...(it.regular_unit_price !== null && it.regular_unit_price !== undefined
+        ? { regularUnitPrice: Number(it.regular_unit_price) }
+        : {}),
+      offerDiscount: Number(it.offer_discount || 0),
+      ...(it.applied_offer_id ? { appliedOfferId: it.applied_offer_id } : {}),
+      isFreeGift: Boolean(it.is_free_gift),
+      ...(it.gift_source_offer_id ? { giftSourceOfferId: it.gift_source_offer_id } : {}),
     };
   });
   const computedTotal = mappedItems.reduce(
@@ -754,6 +775,13 @@ export function mapPgOrderRow(r, items = [], history = []) {
     shopName: r.shop_name || '',
     deliveryAddress: r.delivery_address || '',
     geoCoordinates: r.geo_coordinates || '',
+    saleChannel: r.sale_channel === 'retail' ? 'retail' : 'wholesale',
+    subtotalBeforeDiscount: Number(r.subtotal_before_discount || 0) || totalAmount,
+    offerDiscountTotal: Number(r.offer_discount_total || 0),
+    cartOfferId: r.cart_offer_id || undefined,
+    cartOfferDiscount: Number(r.cart_offer_discount || 0),
+    appliedOfferIds: Array.isArray(r.applied_offer_ids) ? r.applied_offer_ids : [],
+    appliedOffersSnapshot: Array.isArray(r.applied_offers_snapshot) ? r.applied_offers_snapshot : [],
     totalAmount,
     advancePaidAmount,
     remainingAmount,
@@ -811,10 +839,23 @@ export function mapPgInvoiceRow(r, items = [], payments = []) {
       unitFactor: Number(it.unit_factor || 1),
       quantity: Number(it.quantity || 0),
       unitPrice: Number(it.unit_price || 0),
+      ...(it.regular_unit_price !== null && it.regular_unit_price !== undefined
+        ? { regularUnitPrice: Number(it.regular_unit_price) }
+        : {}),
+      offerDiscount: Number(it.offer_discount || 0),
+      ...(it.applied_offer_id ? { appliedOfferId: it.applied_offer_id } : {}),
+      isFreeGift: Boolean(it.is_free_gift),
+      ...(it.gift_source_offer_id ? { giftSourceOfferId: it.gift_source_offer_id } : {}),
       purchasePriceAtTime: Number(it.purchase_price_at_time || 0),
       discount: Number(it.discount || 0),
       total: Number(it.total || 0),
     })),
+    saleChannel: r.sale_channel === 'retail' ? 'retail' : 'wholesale',
+    offerDiscountTotal: Number(r.offer_discount_total || 0),
+    cartOfferId: r.cart_offer_id || undefined,
+    cartOfferDiscount: Number(r.cart_offer_discount || 0),
+    appliedOfferIds: Array.isArray(r.applied_offer_ids) ? r.applied_offer_ids : [],
+    appliedOffersSnapshot: Array.isArray(r.applied_offers_snapshot) ? r.applied_offers_snapshot : [],
     subtotal: Number(r.subtotal || 0),
     discountTotal: Number(r.discount_total || 0),
     taxTotal: Number(r.tax_total || 0),

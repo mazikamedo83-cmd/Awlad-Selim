@@ -4,6 +4,7 @@ import {
   getSourceDocumentForReport,
   getRepDetailedReport,
 } from '../db/stores/reportsStore.js';
+import { getStoreAnalytics } from '../db/stores/storeAnalyticsStore.js';
 import {
   requireAuth,
   requireStaff,
@@ -141,6 +142,39 @@ router.get(
       return res.status(404).json({ ok: false, code: 'NOT_FOUND', error: 'تعذر العثور على المستند الأصلي' });
     }
     res.json({ ok: true, ...result });
+  })
+);
+
+router.get(
+  '/store-analytics',
+  asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    const allowed =
+      u.role === 'admin' ||
+      u.permissions?.canViewReports === true ||
+      u.permissions?.canManageMarketing === true;
+    if (!allowed) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN',
+        error: 'ليس لديك صلاحية عرض تحليلات المتجر والعروض',
+      });
+    }
+    const q = req.query || {};
+    const analytics = await getStoreAnalytics(
+      {
+        dateFrom: typeof q.dateFrom === 'string' ? q.dateFrom : undefined,
+        dateTo: typeof q.dateTo === 'string' ? q.dateTo : undefined,
+        allTime: q.allTime === 'true' || q.period === 'all_time',
+        period: typeof q.period === 'string' ? q.period : undefined,
+        saleChannel: typeof q.saleChannel === 'string' ? q.saleChannel : 'all',
+        collectionId: typeof q.collectionId === 'string' ? q.collectionId : undefined,
+        brandId: typeof q.brandId === 'string' ? q.brandId : undefined,
+        limit: q.limit !== undefined ? Number(q.limit) : undefined,
+      },
+      u
+    );
+    res.json({ ok: true, analytics });
   })
 );
 

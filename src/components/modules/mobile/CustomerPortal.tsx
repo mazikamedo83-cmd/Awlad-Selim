@@ -31,12 +31,18 @@ import {
   X,
   FolderTree,
   Clock,
+  Gift,
+  Sparkles,
+  User as UserIcon,
+  Receipt,
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
+import { previewMarketingCartApi } from '../../../services/api';
 import {
+  CartPricingPreviewResult,
   CustomerPriceHistoryEntry,
   Invoice,
   MarketingBrand,
@@ -90,6 +96,10 @@ interface CustomerPortalProps {
   activeTab: CustomerTabKey;
   onTabChange: (tab: CustomerTabKey) => void;
   focusReferenceId?: string | null;
+  externalSearchQuery?: string;
+  onExternalSearchChange?: (query: string) => void;
+  hideHeaderSearch?: boolean;
+  barcodeScanSignal?: number;
   onCartCountChange?: (count: number) => void;
   onOpenNotifications?: () => void;
   onOpenServerModal?: () => void;
@@ -146,6 +156,10 @@ const createClientIdempotencyKey = () =>
 export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   activeTab,
   focusReferenceId,
+  externalSearchQuery,
+  onExternalSearchChange,
+  hideHeaderSearch = false,
+  barcodeScanSignal = 0,
   onTabChange,
   onCartCountChange,
   onOpenNotifications,
@@ -167,7 +181,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const storefront = data.publishedStorefront;
 
   // Search & group/category filter + marketing hierarchy drill-down (Section -> Brand -> Products)
-  const [searchQuery, setSearchQuery] = useState('');
+  const [internalSearchQuery, setInternalSearchQuery] = useState('');
+  const searchQuery = externalSearchQuery !== undefined ? externalSearchQuery : internalSearchQuery;
+  const setSearchQuery = (next: string) => {
+    if (onExternalSearchChange) onExternalSearchChange(next);
+    else setInternalSearchQuery(next);
+  };
   const [selectedGroupId, setSelectedGroupId] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedDisplayProductIds, setSelectedDisplayProductIds] = useState<string[] | null>(null);
@@ -177,6 +196,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [selectedMarketingOffer, setSelectedMarketingOffer] = useState<MarketingOffer | null>(null);
   const [selectedUnitsByProd, setSelectedUnitsByProd] = useState<Record<string, string>>({});
   const [isBarcodeScannerOpen, setIsBarcodeScannerOpen] = useState(false);
+
+  useEffect(() => {
+    if (barcodeScanSignal > 0) {
+      setIsBarcodeScannerOpen(true);
+    }
+  }, [barcodeScanSignal]);
 
   // Unavailable item ("اطلب نوفرهالك") request modal state
   const [availModalProduct, setAvailModalProduct] = useState<Product | null>(null);
@@ -192,8 +217,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
   }, [focusReferenceId]);
 
-  // Cart state
+  // Cart & live server offer pricing state
   const [cartItems, setCartItems] = useState<CustomerCartItem[]>([]);
+  const [cartPreview, setCartPreview] = useState<CartPricingPreviewResult | null>(null);
+  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [flyDot, setFlyDot] = useState<{ x: number; y: number; key: number } | null>(null);
 
   // Checkout snapshot fields
@@ -211,8 +238,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [feedback, setFeedback] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
-  // Account & invoices sub-tab
-  const [accountSubTab, setAccountSubTab] = useState<'invoices' | 'statement'>('invoices');
+  // Unified Account hub vs Invoices vs Statement view
+  const [accountView, setAccountView] = useState<'hub' | 'invoices' | 'statement'>('hub');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [cachedProductMedia, setCachedProductMedia] = useState<Record<string, string>>({});
   const [cachedMarketingMedia, setCachedMarketingMedia] = useState<Record<string, string>>({});
@@ -295,6 +322,44 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   useEffect(() => {
     onCartCountChange?.(cartItems.length);
   }, [cartItems.length, onCartCountChange]);
+
+  // Live sync cart pricing, bundles, free gifts, and cart-total discounts from server engine
+  useEffect(() => {
+    if (cartItems.length === 0) {
+      setCartPreview(null);
+      setIsPreviewLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setIsPreviewLoading(true);
+    const timer = window.setTimeout(() => {
+      previewMarketingCartApi({
+        items: cartItems.map((it) => ({
+          productId: it.product.id,
+          unit: it.unitName,
+          quantity: it.quantity,
+        })),
+        customerId: customer?.id,
+        saleChannel: customer?.defaultSaleChannel || marketingCatalog?.defaultSaleChannel || 'wholesale',
+      })
+        .then((res) => {
+          if (!cancelled && res?.ok && res.preview) {
+            setCartPreview(res.preview);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setCartPreview(null);
+        })
+        .finally(() => {
+          if (!cancelled) setIsPreviewLoading(false);
+        });
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [cartItems, customer?.id, customer?.defaultSaleChannel, marketingCatalog?.defaultSaleChannel]);
 
   const hiddenSet = useMemo(
     () => new Set((storefront?.hiddenProductIds || []).map(String)),
@@ -1171,12 +1236,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     return (
       <div
         key={`${prod.id}-${activeUnit}`}
-        className={`relative bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-1.5 flex flex-col justify-between gap-1 ${
+        className={`relative bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/80 dark:border-[#21375C] p-2.5 flex flex-col justify-between gap-2 shadow-2xs hover:shadow-md hover:border-[#0B3C91]/40 transition-all ${
           !available ? 'opacity-90' : ''
         }`}
       >
         {promo.hasPromo && (
-          <div className="absolute top-1.5 start-1.5 z-10 bg-[#C81E1E] text-white text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs awlad-tabular">
+          <div className="absolute top-2 start-2 z-10 bg-[#E02424] text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs awlad-tabular">
             {promo.discountPercent && promo.discountPercent > 0
               ? `-${Math.round(promo.discountPercent)}%`
               : promo.badgeText || t('عرض', 'Offer')}
@@ -1187,16 +1252,16 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           type="button"
           onClick={() => data.toggleCustomerFavorite(prod.id)}
           aria-label={isFav ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Add to favorites')}
-          className={`absolute top-1.5 end-1.5 z-10 w-7 h-7 rounded-md flex items-center justify-center border cursor-pointer ${
+          className={`absolute top-2 end-2 z-10 w-7 h-7 rounded-full flex items-center justify-center border cursor-pointer transition-colors ${
             isFav
-              ? 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-800 text-[#C81E1E]'
-              : 'bg-white/90 dark:bg-[#132544]/95 border-slate-200 dark:border-[#2A436E] text-slate-400'
+              ? 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-800 text-[#E02424]'
+              : 'bg-white/95 dark:bg-[#132544]/95 border-slate-200 dark:border-[#2A436E] text-slate-400 hover:text-[#E02424]'
           }`}
         >
           <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`} />
         </button>
 
-        <div className="w-full aspect-square rounded-lg bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-1">
+        <div className="w-full aspect-square rounded-xl bg-[#F8FAFF] dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-2">
           {(() => {
             const imgSrc = !failedImageIds[prod.id] ? resolveProductMediaUrl(prod, cachedProductMedia) : '';
             return imgSrc ? (
@@ -1208,29 +1273,29 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 onError={() => setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))}
               />
             ) : (
-              <Package className={`w-7 h-7 text-slate-300 dark:text-[#6E89B2] ${!available ? 'opacity-60' : ''}`} />
+              <Package className={`w-8 h-8 text-slate-300 dark:text-[#6E89B2] ${!available ? 'opacity-60' : ''}`} />
             );
           })()}
         </div>
 
-        <div className="space-y-1 flex-1 flex flex-col justify-between">
+        <div className="space-y-1.5 flex-1 flex flex-col justify-between">
           <div>
             {(prod.brand || prod.category) && (
               <p className="text-[10px] font-bold text-slate-400 dark:text-[#849BBF] truncate">
                 {[prod.brand, prod.category].filter(Boolean).join(' · ')}
               </p>
             )}
-            <h3 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-snug min-h-[2rem]">
+            <h3 className="text-xs font-black text-[#0B2A6B] dark:text-[#F3F7FC] line-clamp-2 leading-snug min-h-[2.1rem]">
               {prod.name}
             </h3>
-            <div className="flex items-center justify-between gap-1 mt-0.5">
+            <div className="flex items-center justify-between gap-1 mt-1">
               {units.length > 1 ? (
                 <select
                   value={activeUnit}
                   onChange={(e) =>
                     setSelectedUnitsByProd((prev) => ({ ...prev, [prod.id]: e.target.value }))
                   }
-                  className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-slate-700 dark:text-[#DCE6F5] outline-none"
+                  className="text-[10px] font-bold px-2 py-0.5 rounded-full border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-slate-700 dark:text-[#DCE6F5] outline-none"
                 >
                   {units.map((u) => (
                     <option key={u.name} value={u.name}>
@@ -1239,7 +1304,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   ))}
                 </select>
               ) : (
-                <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#132544] text-slate-600 dark:text-[#A9BCD9]">
+                <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#132544] text-slate-600 dark:text-[#A9BCD9]">
                   {activeUnit}
                 </span>
               )}
@@ -1253,8 +1318,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
           {allowPriceView ? (
             <div className="pt-0.5 space-y-0.5 awlad-tabular">
-              <div className="flex items-baseline flex-wrap gap-1">
-                <strong className="text-xs sm:text-sm font-black text-[#011E58] dark:text-[#85B8FF]">
+              <div className="flex items-baseline flex-wrap gap-1.5">
+                <strong
+                  className={`text-sm font-black ${
+                    promo.hasPromo ? 'text-[#D61F26] dark:text-[#FF8A8A]' : 'text-[#0B3C91] dark:text-[#85B8FF]'
+                  }`}
+                >
                   {effectivePrice !== null ? `${formatLocaleNumber(effectivePrice)} ${data.settings.currency}` : t('حسب التسعير', 'Per pricing')}
                 </strong>
                 {promo.hasPromo && (
@@ -1278,7 +1347,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               type="button"
               disabled={Boolean(openAvailReq)}
               onClick={() => openAvailabilityModal(prod)}
-              className="w-full h-8 rounded-md bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-500 dark:disabled:text-[#97AECE] text-white text-[10.5px] font-black flex items-center justify-center gap-1 px-1.5 cursor-pointer transition-colors"
+              className="w-full h-9 rounded-full bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-500 dark:disabled:text-[#97AECE] text-white text-[11px] font-black flex items-center justify-center gap-1 px-2 cursor-pointer transition-colors"
             >
               <span className="truncate">
                 {openAvailReq
@@ -1291,22 +1360,22 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               </span>
             </button>
           ) : cartEntry ? (
-            <div className="flex items-center justify-between gap-1 bg-[#EEF3FA] dark:bg-[#132544] border border-[#003589]/30 dark:border-[#2A436E] rounded-lg p-0.5">
+            <div className="flex items-center justify-between gap-1 bg-[#EEF3FA] dark:bg-[#132544] border border-[#0B3C91]/25 dark:border-[#2A436E] rounded-full p-1">
               <button
                 type="button"
                 onClick={() => handleUpdateCartByKey(prod.id, activeUnit, 1)}
-                className="w-7 h-7 rounded-md bg-[#003589] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] dark:bg-[#1659C8] text-white flex items-center justify-center cursor-pointer"
                 aria-label={t('زيادة الكمية', 'Increase quantity')}
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
-              <span className="text-xs font-black text-[#011E58] dark:text-[#85B8FF] awlad-tabular">
+              <span className="text-xs font-black text-[#0B2A6B] dark:text-[#85B8FF] awlad-tabular">
                 {formatLocaleNumber(cartEntry.quantity)}
               </span>
               <button
                 type="button"
                 onClick={() => handleUpdateCartByKey(prod.id, activeUnit, -1)}
-                className="w-7 h-7 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-slate-700 dark:text-[#DCE6F5] flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-full bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-slate-700 dark:text-[#DCE6F5] flex items-center justify-center cursor-pointer"
                 aria-label={t('تقليل الكمية', 'Decrease quantity')}
               >
                 <Minus className="w-3.5 h-3.5" />
@@ -1319,10 +1388,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                 handleAddToCart(prod, activeUnit, 1, rect);
               }}
-              className="w-full h-8 rounded-md bg-[#003589] hover:bg-[#011E58] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              className="w-full h-9 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
-              <span>{t('إضافة للسلة', 'Add to cart')}</span>
+              <span>{t('أضف للسلة', 'Add to cart')}</span>
             </button>
           )}
         </div>
@@ -1330,10 +1399,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     );
   };
 
-  const showStoreSearchBar = ['categories', 'offers', 'favorites'].includes(activeTab);
+  const showStoreSearchBar = !hideHeaderSearch && ['categories', 'offers', 'favorites'].includes(activeTab);
 
   return (
-    <div dir={dir} className="space-y-2">
+    <div dir={dir} className="space-y-3">
       {/* Reduced-motion-safe fly-to-cart visual dot */}
       {flyDot && (
         <div
@@ -1344,23 +1413,23 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         />
       )}
 
-      {/* Long Search Bar + Barcode Scan */}
+      {/* Long Search Bar + Barcode Scan (when header search is not unified in parent shell) */}
       {showStoreSearchBar && (
-        <div className="flex items-center gap-1.5 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] rounded-lg p-1">
+        <div className="flex items-center gap-1.5 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] rounded-full p-1 shadow-xs">
           <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t('بتدور علي منتج معين؟', 'Looking for a product?')}
-              className="w-full h-8 ps-8 pe-7 rounded-md bg-slate-50 dark:bg-[#10203D] border border-transparent dark:border-[#2A436E] text-xs font-bold text-slate-900 dark:text-[#EEF4FC] outline-none focus:ring-2 focus:ring-[#003589]/30 dark:focus:ring-[#3B82F6]/30"
+              placeholder={t('ابحث عن صنف أو شركة أو منتج...', 'Search for item, brand, or product...')}
+              className="w-full h-8 ps-9 pe-7 rounded-full bg-slate-50 dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#EEF4FC] outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute end-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-[#DCE6F5] cursor-pointer"
+                className="absolute end-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-[#DCE6F5] cursor-pointer"
                 aria-label={t('مسح البحث', 'Clear search')}
               >
                 <X className="w-3.5 h-3.5" />
@@ -1370,7 +1439,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           <button
             type="button"
             onClick={() => setIsBarcodeScannerOpen(true)}
-            className="h-8 min-w-[34px] px-2 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#003589] dark:text-[#85B8FF] flex items-center justify-center cursor-pointer shrink-0"
+            className="h-8 min-w-[36px] px-2.5 rounded-full bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#0B3C91] dark:text-[#85B8FF] flex items-center justify-center cursor-pointer shrink-0"
             title={t('بحث بالباركود', 'Search by barcode')}
             aria-label={t('بحث بالباركود', 'Search by barcode')}
           >
@@ -1381,7 +1450,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
       {feedback && (
         <div
-          className={`p-2 rounded-lg border text-xs font-bold flex items-center gap-2 ${
+          className={`p-2.5 rounded-2xl border text-xs font-bold flex items-center gap-2 ${
             feedback.type === 'success'
               ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
               : feedback.type === 'warning'
@@ -1413,6 +1482,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           cartItems={cartItems}
           selectedUnitsByProd={selectedUnitsByProd}
           searchQuery={searchQuery}
+          hideHeaderBrandIdentity={Boolean(hideHeaderSearch)}
+          hideInlineSearch={Boolean(hideHeaderSearch)}
           onSearchChange={setSearchQuery}
           onOpenBarcodeScanner={() => setIsBarcodeScannerOpen(true)}
           onSelectUnit={(pid, unit) =>
@@ -1843,11 +1914,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 ({formatLocaleNumber(filteredProducts.length)})
               </h3>
               {filteredProducts.length === 0 ? (
-                <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
+                <div className="bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] p-4 text-center text-xs text-slate-500 dark:text-[#97AECE]">
                   {t('لا توجد أصناف مطابقة في هذا القسم.', 'No matching products in this category.')}
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
                   {filteredProducts.map((p) => renderStoreProductCard(p))}
                 </div>
               )}
@@ -1951,7 +2022,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
               {offerItems
                 .filter(({ product }) => {
                   const q = searchQuery.trim().toLowerCase();
@@ -1965,28 +2036,39 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
       {/* TAB 4: FAVORITES */}
       {activeTab === 'favorites' && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-1.5 px-0.5">
-            <Heart className="w-4 h-4 text-[#C81E1E] fill-current" />
-            <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-              {t('المنتجات المفضلة', 'My Favorites')} ({favoriteProducts.length})
-            </h2>
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between px-0.5">
+            <div className="flex items-center gap-2">
+              <span className="w-1.5 h-5 rounded-full bg-[#FACC15]" aria-hidden="true" />
+              <Heart className="w-4 h-4 text-[#E02424] fill-current" />
+              <h2 className="text-sm font-black text-[#0B2A6B] dark:text-[#F3F7FC]">
+                {t('المنتجات المفضلة', 'My Favorites')} ({formatLocaleNumber(favoriteProducts.length)})
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onTabChange('account')}
+              className="text-xs font-black text-[#0B3C91] dark:text-[#85B8FF] flex items-center gap-1 cursor-pointer"
+            >
+              <BackArrow className="w-3.5 h-3.5" />
+              <span>{t('حسابي', 'Account')}</span>
+            </button>
           </div>
 
           {favoriteProducts.length === 0 ? (
-            <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center space-y-2 text-xs text-slate-500 dark:text-[#97AECE]">
-              <Heart className="w-7 h-7 text-slate-300 dark:text-[#6E89B2] mx-auto" />
+            <div className="bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] p-5 text-center space-y-2.5 text-xs text-slate-500 dark:text-[#97AECE]">
+              <Heart className="w-8 h-8 text-slate-300 dark:text-[#6E89B2] mx-auto" />
               <p className="font-bold">{t('لم تضف أي أصناف إلى المفضلة بعد.', 'You have not added any products to favorites yet.')}</p>
               <button
                 type="button"
                 onClick={() => onTabChange('home')}
-                className="h-8 px-3 rounded-md bg-[#003589] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-bold cursor-pointer"
+                className="h-9 px-4 rounded-full bg-[#0B3C91] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer"
               >
                 {t('استكشاف المنتجات', 'Explore Products')}
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
               {favoriteProducts
                 .filter((p) => {
                   const q = searchQuery.trim().toLowerCase();
@@ -1998,7 +2080,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         </div>
       )}
 
-      {/* TAB 5: MORE */}
+      {/* TAB 5: LEGACY MORE ROUTE (forwards smoothly to Account Hub) */}
       {activeTab === 'more' && (
         <CustomerMoreScreen
           allowPriceView={allowPriceView}
@@ -2018,10 +2100,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               onTabChange('orders');
             } else if (section === 'favorites') onTabChange('favorites');
             else if (section === 'invoices') {
-              setAccountSubTab('invoices');
+              setAccountView('invoices');
               onTabChange('account');
             } else if (section === 'statement') {
-              setAccountSubTab('statement');
+              setAccountView('statement');
               data.refreshCustomerStatement();
               onTabChange('account');
             }
@@ -2038,241 +2120,483 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         />
       )}
 
-      {/* CART & CHECKOUT VIEW */}
+      {/* CART & CHECKOUT VIEW (Modern Cards + Live Server Offers & Free Gifts) */}
       {activeTab === 'cart' && (
-        <form onSubmit={handleSubmitOrder} className="space-y-2">
-          <div className="flex items-center justify-between bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] px-2.5 py-1">
+        <form onSubmit={handleSubmitOrder} className="space-y-3">
+          <div className="flex items-center justify-between bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] px-3.5 py-2 shadow-2xs">
             <button
               type="button"
               onClick={() => onTabChange('home')}
-              className="text-xs font-black text-[#003589] dark:text-[#85B8FF] flex items-center gap-1 cursor-pointer"
+              className="text-xs font-black text-[#0B3C91] dark:text-[#85B8FF] flex items-center gap-1.5 cursor-pointer"
             >
-              <BackArrow className="w-3.5 h-3.5" />
+              <BackArrow className="w-4 h-4" />
               <span>{t('متابعة التسوق', 'Continue Shopping')}</span>
             </button>
-            <span className="text-xs font-bold text-slate-600 dark:text-[#A9BCD9] awlad-tabular">
-              {formatLocaleNumber(cartTotalQty)} {t('وحدة', 'unit')} · {formatLocaleNumber(cartItems.length)} {t('صنف', 'item')}
-            </span>
-          </div>
-
-          <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-hidden">
-            <div className="px-2.5 py-1.5 border-b border-slate-100 dark:border-[#1B2F52] flex items-center justify-between">
-              <h3 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                {t('محتويات سلة الطلب', 'Cart Contents')} ({formatLocaleNumber(cartItems.length)} {t('صنف', 'items')})
-              </h3>
-              {allowPriceView && cartEstimatedTotal > 0 && (
-                <span className="text-xs font-mono font-black text-[#011E58] dark:text-[#85B8FF] awlad-tabular">
-                  {formatLocaleNumber(cartEstimatedTotal)} {data.settings.currency}
-                </span>
-              )}
+            <div className="flex items-center gap-2 text-xs font-black text-slate-700 dark:text-[#DCE6F5] awlad-tabular">
+              <span>{formatLocaleNumber(cartItems.length)} {t('صنف', 'item')}</span>
+              <span aria-hidden="true">·</span>
+              <span>{formatLocaleNumber(cartTotalQty)} {t('وحدة', 'unit')}</span>
             </div>
-
-            {cartItems.length === 0 ? (
-              <div className="py-5 text-center space-y-2 text-xs text-slate-500 dark:text-[#97AECE]">
-                <ShoppingCart className="w-7 h-7 text-slate-300 dark:text-[#6E89B2] mx-auto" />
-                <p>{t('السلة فارغة حالياً.', 'Your cart is currently empty.')}</p>
-                <button
-                  type="button"
-                  onClick={() => onTabChange('categories')}
-                  className="h-8 px-3.5 rounded-md bg-[#003589] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-bold cursor-pointer"
-                >
-                  {t('اختر الأصناف من المتجر', 'Browse Store Products')}
-                </button>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-start text-xs border-collapse">
-                  <thead className="bg-slate-50 dark:bg-[#172E56] text-[11px] font-black text-slate-600 dark:text-[#DCE6F5] border-b border-slate-200 dark:border-[#2A436E]">
-                    <tr>
-                      <th className="px-2 py-1.5">{t('الصنف', 'Product')}</th>
-                      <th className="px-2 py-1.5">{t('الوحدة', 'Unit')}</th>
-                      <th className="px-2 py-1.5 text-center">{t('الكمية', 'Qty')}</th>
-                      {allowPriceView && <th className="px-2 py-1.5 text-center">{t('الإجمالي', 'Total')}</th>}
-                      <th className="px-2 py-1.5 text-center">{t('حذف', 'Remove')}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
-                    {cartItems.map((it, idx) => (
-                      <tr key={`${it.product.id}-${it.unitName}-${idx}`}>
-                        <td className="px-2 py-1">
-                          <span className="font-black text-slate-900 dark:text-[#F3F7FC] block">{it.product.name}</span>
-                          {allowPriceView && it.unitPrice ? (
-                            <span className="text-[10px] font-mono text-slate-500 dark:text-[#97AECE] awlad-tabular">
-                              {formatLocaleNumber(it.unitPrice)} {data.settings.currency}
-                            </span>
-                          ) : null}
-                        </td>
-                        <td className="px-2 py-1">
-                          <select
-                            value={it.unitName}
-                            onChange={(e) => updateCartUnit(idx, e.target.value)}
-                            className="h-7 rounded-md border border-slate-300 dark:border-[#2A436E] px-1.5 text-[11px] font-bold bg-slate-50 dark:bg-[#10203D] text-slate-900 dark:text-[#DCE6F5]"
-                          >
-                            {getProductUnits(it.product).map((u) => (
-                              <option key={u.name} value={u.name}>
-                                {u.name}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-2 py-1 text-center">
-                          <QuantityInput
-                            showSteppers
-                            allowDecimals
-                            min={0.001}
-                            value={it.quantity}
-                            onChange={(q) => setCartQuantity(idx, q)}
-                            onRemoveWhenZero={() => updateCartQuantity(idx, -it.quantity)}
-                            ariaLabel={`${t('كمية', 'Quantity')} ${it.product.name}`}
-                          />
-                        </td>
-                        {allowPriceView && (
-                          <td className="px-2 py-1 text-center font-mono font-black text-[#011E58] dark:text-[#85B8FF] awlad-tabular whitespace-nowrap">
-                            {it.unitPrice ? `${formatLocaleNumber(it.unitPrice * it.quantity)}` : '-'}
-                          </td>
-                        )}
-                        <td className="px-2 py-1 text-center">
-                          <button
-                            type="button"
-                            onClick={() => updateCartQuantity(idx, -it.quantity)}
-                            className="p-1 inline-flex items-center justify-center rounded-md text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer"
-                            title={t('إزالة', 'Remove')}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
           </div>
 
-          {cartItems.length > 0 && (
-            <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-1.5 text-xs">
-              <h4 className="font-black text-slate-900 dark:text-[#F3F7FC]">{t('بيانات الاستلام والتوصيل', 'Delivery & Contact Details')}</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('اسم المحل / المستلم', 'Shop / Recipient Name')}</label>
-                  <input
-                    type="text"
-                    value={checkoutShopName}
-                    onChange={(e) => setCheckoutShopName(e.target.value)}
-                    className="w-full h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('رقم الهاتف للتواصل', 'Contact Phone')}</label>
-                  <input
-                    type="tel"
-                    dir="ltr"
-                    value={checkoutPhone}
-                    onChange={(e) => setCheckoutPhone(e.target.value)}
-                    className="w-full h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2 font-mono text-start"
-                  />
-                </div>
+          {cartItems.length === 0 ? (
+            <div className="bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] py-10 px-4 text-center space-y-3 text-xs text-slate-500 dark:text-[#97AECE]">
+              <div className="w-16 h-16 rounded-full bg-[#EEF3FA] dark:bg-[#132544] text-[#0B3C91] dark:text-[#85B8FF] flex items-center justify-center mx-auto">
+                <ShoppingCart className="w-8 h-8" />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('عنوان التوصيل', 'Delivery Address')}</label>
-                  <input
-                    type="text"
-                    value={checkoutAddress}
-                    onChange={(e) => setCheckoutAddress(e.target.value)}
-                    className="w-full h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('ملاحظات للطلب', 'Order Notes')}</label>
-                  <input
-                    type="text"
-                    value={orderNotes}
-                    onChange={(e) => setOrderNotes(e.target.value)}
-                    className="w-full h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2"
-                  />
-                </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-black text-[#0B2A6B] dark:text-[#F3F7FC]">
+                  {t('سلة التسوق فارغة حالياً', 'Your cart is currently empty')}
+                </h3>
+                <p>{t('أضف منتجاتك المفضلة من المتجر للاستفادة من العروض والأسعار الفورية.', 'Add products from the store to enjoy instant offers and pricing.')}</p>
               </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">
-                  {t('إحداثيات الموقع (اختياري)', 'Location Coordinates (Optional)')}
-                </label>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={checkoutGeo}
-                    onChange={(e) => setCheckoutGeo(e.target.value)}
-                    className="flex-1 min-w-[140px] h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2 font-mono text-start"
-                  />
-                <button
-                  type="button"
-                  onClick={() => setIsLocationPickerOpen(true)}
-                  className="h-8 px-2.5 rounded-md bg-[#EEF3FA] dark:bg-[#132544] text-[#003589] dark:text-[#85B8FF] border border-[#DCE6F5] dark:border-[#2A436E] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                >
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>{t('الخريطة', 'Map')}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isLocating}
-                  onClick={handleCaptureLocation}
-                  className="h-8 px-2.5 rounded-md bg-slate-100 dark:bg-[#132544] text-slate-800 dark:text-[#DCE6F5] border border-slate-200 dark:border-[#21375C] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                >
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>{isLocating ? t('تحديد...', 'Locating...') : 'GPS'}</span>
-                </button>
+              <button
+                type="button"
+                onClick={() => onTabChange('home')}
+                className="h-10 px-6 rounded-full bg-[#0B3C91] hover:bg-[#082F7A] dark:bg-[#1659C8] text-white font-black cursor-pointer shadow-sm"
+              >
+                {t('تصفح المتجر والعروض', 'Browse Store & Offers')}
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+              {/* Left Column: Cart Product Cards + Free Gifts + Applied Offers */}
+              <div className="lg:col-span-7 space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center gap-2">
+                    <span className="w-1.5 h-5 rounded-full bg-[#FACC15]" aria-hidden="true" />
+                    <h3 className="text-sm font-black text-[#0B2A6B] dark:text-[#F3F7FC]">
+                      {t('الأصناف في السلة', 'Cart Items')} ({formatLocaleNumber(cartItems.length)})
+                    </h3>
+                  </div>
+                  {isPreviewLoading && (
+                    <span className="text-[11px] font-bold text-[#0B3C91] dark:text-[#85B8FF] inline-flex items-center gap-1">
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      <span>{t('جاري احتساب العروض...', 'Calculating offers...')}</span>
+                    </span>
+                  )}
                 </div>
-                {checkoutGpsResult && !checkoutGpsResult.ok && (
-                  <div className="mt-1.5 p-2 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 space-y-1">
-                    <p className="text-[11px] font-bold text-amber-900 dark:text-amber-200">{checkoutGpsResult.error}</p>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {checkoutGpsResult.canOpenLocationSettings && (
-                        <button
-                          type="button"
-                          onClick={() => { void openDeviceLocationSettings(); }}
-                          className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
-                        >
-                          {t('فتح إعدادات GPS', 'Location Settings')}
-                        </button>
-                      )}
-                      {checkoutGpsResult.canOpenAppSettings && (
-                        <button
-                          type="button"
-                          onClick={() => { void openAppLocationSettings(); }}
-                          className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
-                        >
-                          {t('إعدادات التطبيق', 'App Settings')}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setIsLocationPickerOpen(true)}
-                        className="h-6 px-2 rounded bg-white dark:bg-[#132544] border border-amber-300 dark:border-[#2A436E] text-slate-800 dark:text-[#DCE6F5] text-[10px] font-bold cursor-pointer"
+
+                {/* Product Cards */}
+                <div className="space-y-2">
+                  {cartItems.map((it, idx) => {
+                    const previewLine = cartPreview?.items?.find(
+                      (pi) => pi.productId === it.product.id && pi.unit === it.unitName
+                    );
+                    const imgSrc = !failedImageIds[it.product.id]
+                      ? resolveProductMediaUrl(it.product, cachedProductMedia)
+                      : '';
+                    const lineUnitPrice = previewLine ? previewLine.unitPrice : it.unitPrice || 0;
+                    const regularLineTotal = previewLine
+                      ? computeLineTotal(previewLine.quantity, previewLine.regularUnitPrice)
+                      : it.unitPrice
+                      ? computeLineTotal(it.quantity, it.unitPrice)
+                      : 0;
+                    const netLineTotal = previewLine
+                      ? previewLine.lineTotal
+                      : regularLineTotal;
+                    const hasLineDiscount = Boolean(
+                      previewLine &&
+                        (previewLine.offerDiscount > 0 ||
+                          previewLine.regularUnitPrice > previewLine.unitPrice)
+                    );
+
+                    return (
+                      <div
+                        key={`${it.product.id}-${it.unitName}-${idx}`}
+                        className="bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/90 dark:border-[#21375C] p-2.5 sm:p-3 flex items-start gap-2.5 shadow-2xs"
                       >
-                        {t('التحديد على الخريطة', 'Pick on Map')}
-                      </button>
+                        <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-[#F8FAFF] dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-1.5 shrink-0">
+                          {imgSrc ? (
+                            <img
+                              src={imgSrc}
+                              alt={it.product.name}
+                              className="w-full h-full object-contain"
+                              onError={() =>
+                                setFailedImageIds((prev) => ({ ...prev, [it.product.id]: true }))
+                              }
+                            />
+                          ) : (
+                            <Package className="w-7 h-7 text-slate-300 dark:text-[#6E89B2]" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h4 className="text-xs sm:text-sm font-black text-[#0B2A6B] dark:text-[#F3F7FC] line-clamp-2 leading-snug">
+                                {it.product.name}
+                              </h4>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                <select
+                                  value={it.unitName}
+                                  onChange={(e) => updateCartUnit(idx, e.target.value)}
+                                  className="h-7 rounded-full border border-slate-200 dark:border-[#2A436E] px-2.5 text-[11px] font-bold bg-slate-50 dark:bg-[#10203D] text-slate-800 dark:text-[#DCE6F5] outline-none"
+                                >
+                                  {getProductUnits(it.product).map((u) => (
+                                    <option key={u.name} value={u.name}>
+                                      {u.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                {allowPriceView && lineUnitPrice > 0 && (
+                                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#97AECE] awlad-tabular">
+                                    {formatLocaleNumber(lineUnitPrice)} {data.settings.currency} / {it.unitName}
+                                  </span>
+                                )}
+                                {hasLineDiscount && allowPriceView && (
+                                  <span className="px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-[#E02424] dark:text-red-300 text-[10px] font-black">
+                                    {t('عرض مطبق', 'Promo Applied')}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => updateCartQuantity(idx, -it.quantity)}
+                              className="w-8 h-8 rounded-full text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 flex items-center justify-center shrink-0 cursor-pointer"
+                              title={t('إزالة من السلة', 'Remove from cart')}
+                              aria-label={t('إزالة من السلة', 'Remove from cart')}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-[#1B2F52]">
+                            <QuantityInput
+                              showSteppers
+                              allowDecimals
+                              min={0.001}
+                              value={it.quantity}
+                              onChange={(q) => setCartQuantity(idx, q)}
+                              onRemoveWhenZero={() => updateCartQuantity(idx, -it.quantity)}
+                              ariaLabel={`${t('كمية', 'Quantity')} ${it.product.name}`}
+                            />
+
+                            {allowPriceView && (
+                              <div className="text-end awlad-tabular">
+                                {hasLineDiscount && regularLineTotal > netLineTotal && (
+                                  <span className="block text-[10.5px] font-bold text-slate-400 line-through">
+                                    {formatLocaleNumber(regularLineTotal)} {data.settings.currency}
+                                  </span>
+                                )}
+                                <strong className="text-sm font-black text-[#0B3C91] dark:text-[#85B8FF]">
+                                  {netLineTotal > 0
+                                    ? `${formatLocaleNumber(netLineTotal)} ${data.settings.currency}`
+                                    : '-'}
+                                </strong>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Live Free Gift Items from Bundled / Promo Engine */}
+                {cartPreview && cartPreview.freeGiftItems && cartPreview.freeGiftItems.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center gap-1.5 px-1">
+                      <Gift className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <h4 className="text-xs sm:text-sm font-black text-emerald-800 dark:text-emerald-300">
+                        {t('هدايا مجانية مضافة لطلبك', 'Free Gifts Included in Your Order')}
+                      </h4>
                     </div>
+                    {cartPreview.freeGiftItems.map((gift, gIdx) => {
+                      const giftProd = activeProducts.find((p) => p.id === gift.productId);
+                      const giftImg = giftProd
+                        ? resolveProductMediaUrl(giftProd, cachedProductMedia)
+                        : '';
+                      const giftOffer = activeMarketingOffers.find((o) => o.id === gift.giftSourceOfferId);
+                      return (
+                        <div
+                          key={`gift-${gift.productId}-${gift.unit}-${gIdx}`}
+                          className="rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-300/80 dark:border-emerald-700/60 p-2.5 sm:p-3 flex items-center gap-2.5"
+                        >
+                          <div className="w-12 h-12 rounded-xl bg-white dark:bg-[#0E1C36] border border-emerald-200 dark:border-emerald-700/60 flex items-center justify-center overflow-hidden p-1 shrink-0">
+                            {giftImg ? (
+                              <img src={giftImg} alt={gift.productName} className="w-full h-full object-contain" />
+                            ) : (
+                              <Gift className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+                                {t('هدية مجانية — 0 ج.م', 'Free Gift — 0 EGP')}
+                              </span>
+                              {giftOffer && (
+                                <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 truncate">
+                                  {giftOffer.title}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] truncate mt-1">
+                              {gift.productName}
+                            </p>
+                            <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 awlad-tabular">
+                              {t('الكمية:', 'Qty:')} {formatLocaleNumber(gift.quantity)} {gift.unit}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Applied Bundle & Cart Total Offers Breakdown */}
+                {cartPreview && cartPreview.appliedOffersSnapshot && cartPreview.appliedOffersSnapshot.length > 0 && (
+                  <div className="rounded-2xl bg-[#EEF3FA]/80 dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] p-3 space-y-1.5 text-xs">
+                    <div className="flex items-center gap-1.5 font-black text-[#0B2A6B] dark:text-[#85B8FF]">
+                      <Sparkles className="w-4 h-4 text-[#E02424]" />
+                      <span>{t('العروض والباقات المطبقة على السلة', 'Applied Offers & Bundles')}</span>
+                    </div>
+                    <div className="divide-y divide-[#DCE6F5] dark:divide-[#21375C]">
+                      {cartPreview.appliedOffersSnapshot.map((ao, i) => (
+                        <div key={`${ao.offerId}-${i}`} className="py-1.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-900 dark:text-[#F3F7FC] block truncate">
+                              {ao.title}
+                            </span>
+                            {ao.badgeText && (
+                              <span className="text-[10px] font-bold text-[#0B3C91] dark:text-[#85B8FF]">
+                                {ao.badgeText}
+                              </span>
+                            )}
+                          </div>
+                          {allowPriceView && (
+                            <span className="font-black text-emerald-700 dark:text-emerald-400 shrink-0 awlad-tabular">
+                              {ao.discountAmount > 0
+                                ? `-${formatLocaleNumber(ao.discountAmount)} ${data.settings.currency}`
+                                : ao.freeGiftQty
+                                ? t(`+${formatLocaleNumber(ao.freeGiftQty)} هدية`, `+${formatLocaleNumber(ao.freeGiftQty)} gift`)
+                                : t('مطبق', 'Applied')}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {cartPreview?.skippedOffersDueToLimit && cartPreview.skippedOffersDueToLimit.length > 0 && (
+                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                    {t(
+                      `ملاحظة: بعض العروض لم تُطبق لبلوغ الحد الأقصى للاستخدام: ${cartPreview.skippedOffersDueToLimit
+                        .map((s) => s.title || s.offerId)
+                        .join('، ')}`,
+                      `Note: Some offers reached usage limit: ${cartPreview.skippedOffersDueToLimit
+                        .map((s) => s.title || s.offerId)
+                        .join(', ')}`
+                    )}
                   </div>
                 )}
               </div>
 
-              {allowPriceView && cartEstimatedTotal > 0 && (
-                <div className="px-2.5 py-1.5 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] flex items-center justify-between font-black text-[#011E58] dark:text-[#85B8FF] awlad-tabular">
-                  <span>{t('الإجمالي التقديري:', 'Estimated Total:')}</span>
-                  <span className="font-mono text-sm">
-                    {formatLocaleNumber(cartEstimatedTotal)} {data.settings.currency}
-                  </span>
-                </div>
-              )}
+              {/* Right Column: Live Order Pricing Summary + Delivery Form */}
+              <div className="lg:col-span-5 space-y-2.5">
+                {allowPriceView && (
+                  <div className="bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] p-3.5 space-y-2 text-xs shadow-2xs awlad-tabular">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-black text-sm text-[#0B2A6B] dark:text-[#F3F7FC]">
+                        {t('ملخص الطلب والتسعير', 'Order Summary')}
+                      </h4>
+                      <span className="text-[10.5px] font-bold text-slate-500 dark:text-[#97AECE]">
+                        {(cartPreview?.saleChannel || customer?.defaultSaleChannel || 'wholesale') === 'wholesale'
+                          ? t('أسعار الجملة', 'Wholesale Pricing')
+                          : t('أسعار التجزئة', 'Retail Pricing')}
+                      </span>
+                    </div>
 
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full h-9 rounded-lg bg-[#003589] hover:bg-[#011E58] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-black disabled:opacity-50 cursor-pointer"
-              >
-                {isSubmitting ? t('جاري إرسال الطلب...', 'Submitting order...') : t('تأكيد وإرسال الطلب للإدارة', 'Confirm & Send Order')}
-              </button>
+                    <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-[#1B2F52]">
+                      <div className="flex items-center justify-between text-slate-600 dark:text-[#A9BCD9]">
+                        <span>{t('الإجمالي قبل الخصم:', 'Subtotal before offers:')}</span>
+                        <span className="font-bold">
+                          {formatLocaleNumber(
+                            cartPreview ? cartPreview.subtotalBeforeDiscount : cartEstimatedTotal
+                          )}{' '}
+                          {data.settings.currency}
+                        </span>
+                      </div>
+
+                      {cartPreview && cartPreview.itemAndBundleDiscountTotal > 0 && (
+                        <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400 font-bold">
+                          <span>{t('خصم الأصناف والباقات:', 'Item & bundle discounts:')}</span>
+                          <span>
+                            -{formatLocaleNumber(cartPreview.itemAndBundleDiscountTotal)} {data.settings.currency}
+                          </span>
+                        </div>
+                      )}
+
+                      {cartPreview && cartPreview.cartOfferDiscount > 0 && (
+                        <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400 font-bold">
+                          <span>{t('خصم إجمالي السلة:', 'Cart total discount:')}</span>
+                          <span>
+                            -{formatLocaleNumber(cartPreview.cartOfferDiscount)} {data.settings.currency}
+                          </span>
+                        </div>
+                      )}
+
+                      {cartPreview && cartPreview.offerDiscountTotal > 0 && (
+                        <div className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between font-black text-emerald-800 dark:text-emerald-300">
+                          <span>{t('إجمالي توفيرك من العروض:', 'Total Offer Savings:')}</span>
+                          <span>
+                            {formatLocaleNumber(cartPreview.offerDiscountTotal)} {data.settings.currency}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t border-slate-200 dark:border-[#21375C] flex items-center justify-between">
+                        <span className="text-sm font-black text-[#0B2A6B] dark:text-[#F3F7FC]">
+                          {t('الصافي النهائي المتوقع:', 'Net Grand Total:')}
+                        </span>
+                        <strong className="text-lg font-black text-[#0B3C91] dark:text-[#FACC15]">
+                          {formatLocaleNumber(
+                            cartPreview ? cartPreview.grandTotal : cartEstimatedTotal
+                          )}{' '}
+                          {data.settings.currency}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {!cartPreview && !isPreviewLoading && (
+                      <p className="text-[10.5px] text-amber-700 dark:text-amber-300 font-bold">
+                        {t(
+                          'يتم عرض التقدير المحلي — سيتم تطبيق العروض والهدايا المتاحة نهائياً على السيرفر.',
+                          'Showing local estimate — final active offers and gifts are confirmed on the server.'
+                        )}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] p-3.5 space-y-2 text-xs shadow-2xs">
+                  <h4 className="font-black text-sm text-[#0B2A6B] dark:text-[#F3F7FC]">
+                    {t('بيانات الاستلام والتوصيل', 'Delivery & Contact Details')}
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-1">
+                        {t('اسم المحل / المستلم', 'Shop / Recipient Name')}
+                      </label>
+                      <input
+                        type="text"
+                        value={checkoutShopName}
+                        onChange={(e) => setCheckoutShopName(e.target.value)}
+                        className="w-full h-9 rounded-xl border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-1">
+                        {t('رقم الهاتف للتواصل', 'Contact Phone')}
+                      </label>
+                      <input
+                        type="tel"
+                        dir="ltr"
+                        value={checkoutPhone}
+                        onChange={(e) => setCheckoutPhone(e.target.value)}
+                        className="w-full h-9 rounded-xl border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5 font-mono text-start"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-1">
+                        {t('عنوان التوصيل', 'Delivery Address')}
+                      </label>
+                      <input
+                        type="text"
+                        value={checkoutAddress}
+                        onChange={(e) => setCheckoutAddress(e.target.value)}
+                        className="w-full h-9 rounded-xl border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-1">
+                        {t('ملاحظات للطلب', 'Order Notes')}
+                      </label>
+                      <input
+                        type="text"
+                        value={orderNotes}
+                        onChange={(e) => setOrderNotes(e.target.value)}
+                        className="w-full h-9 rounded-xl border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-1">
+                      {t('إحداثيات الموقع (اختياري)', 'Location Coordinates (Optional)')}
+                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={checkoutGeo}
+                        onChange={(e) => setCheckoutGeo(e.target.value)}
+                        className="flex-1 min-w-[140px] h-9 rounded-xl border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5 font-mono text-start"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setIsLocationPickerOpen(true)}
+                        className="h-9 px-3 rounded-xl bg-[#EEF3FA] dark:bg-[#132544] text-[#0B3C91] dark:text-[#85B8FF] border border-[#DCE6F5] dark:border-[#2A436E] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>{t('الخريطة', 'Map')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isLocating}
+                        onClick={handleCaptureLocation}
+                        className="h-9 px-3 rounded-xl bg-slate-100 dark:bg-[#132544] text-slate-800 dark:text-[#DCE6F5] border border-slate-200 dark:border-[#21375C] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>{isLocating ? t('تحديد...', 'Locating...') : 'GPS'}</span>
+                      </button>
+                    </div>
+                    {checkoutGpsResult && !checkoutGpsResult.ok && (
+                      <div className="mt-1.5 p-2 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 space-y-1">
+                        <p className="text-[11px] font-bold text-amber-900 dark:text-amber-200">{checkoutGpsResult.error}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {checkoutGpsResult.canOpenLocationSettings && (
+                            <button
+                              type="button"
+                              onClick={() => { void openDeviceLocationSettings(); }}
+                              className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              {t('فتح إعدادات GPS', 'Location Settings')}
+                            </button>
+                          )}
+                          {checkoutGpsResult.canOpenAppSettings && (
+                            <button
+                              type="button"
+                              onClick={() => { void openAppLocationSettings(); }}
+                              className="h-6 px-2 rounded bg-[#003589] text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              {t('إعدادات التطبيق', 'App Settings')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setIsLocationPickerOpen(true)}
+                            className="h-6 px-2 rounded bg-white dark:bg-[#132544] border border-amber-300 dark:border-[#2A436E] text-slate-800 dark:text-[#DCE6F5] text-[10px] font-bold cursor-pointer"
+                          >
+                            {t('التحديد على الخريطة', 'Pick on Map')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="w-full h-11 rounded-full bg-[#0B3C91] hover:bg-[#082F7A] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-sm font-black disabled:opacity-50 cursor-pointer shadow-md transition-colors"
+                  >
+                    {isSubmitting ? t('جاري إرسال الطلب...', 'Submitting order...') : t('تأكيد وإرسال الطلب', 'Confirm & Send Order')}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </form>
@@ -2280,15 +2604,18 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
       {/* ORDERS & AVAILABILITY REQUESTS VIEW */}
       {activeTab === 'orders' && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] px-2.5 py-1">
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] px-3.5 py-2">
             <button
               type="button"
-              onClick={() => onTabChange('more')}
-              className="text-xs font-black text-[#003589] dark:text-[#85B8FF] flex items-center gap-1 cursor-pointer"
+              onClick={() => {
+                setAccountView('hub');
+                onTabChange('account');
+              }}
+              className="text-xs font-black text-[#0B3C91] dark:text-[#85B8FF] flex items-center gap-1 cursor-pointer"
             >
               <BackArrow className="w-3.5 h-3.5" />
-              <span>{t('رجوع إلى المزيد', 'Back to More')}</span>
+              <span>{t('رجوع إلى حسابي', 'Back to Account')}</span>
             </button>
             <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
               {ordersSubTab === 'availability'
@@ -2630,47 +2957,94 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         </div>
       )}
 
-      {/* ACCOUNT & INVOICES & STATEMENT VIEW */}
+      {/* UNIFIED ACCOUNT HUB, INVOICES & STATEMENT VIEW */}
       {activeTab === 'account' && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] px-2.5 py-1">
+        <div className="space-y-2.5">
+          {/* Pill Sub-View Navigation */}
+          <div className="grid grid-cols-3 gap-1.5 bg-white dark:bg-[#0E1C36] p-1 rounded-2xl border border-slate-200 dark:border-[#21375C] shadow-2xs">
             <button
               type="button"
-              onClick={() => onTabChange('more')}
-              className="text-xs font-black text-[#003589] dark:text-[#85B8FF] flex items-center gap-1 cursor-pointer"
-            >
-              <BackArrow className="w-3.5 h-3.5" />
-              <span>{t('رجوع إلى المزيد', 'Back to More')}</span>
-            </button>
-            <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">{t('الفواتير وكشف الحساب', 'Invoices & Statement')}</span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5 bg-white dark:bg-[#0E1C36] p-1 rounded-lg border border-slate-200 dark:border-[#21375C]">
-            <button
-              type="button"
-              onClick={() => setAccountSubTab('invoices')}
-              className={`h-8 rounded-md text-xs font-black cursor-pointer ${
-                accountSubTab === 'invoices' ? 'bg-[#003589] dark:bg-[#1659C8] text-white' : 'text-slate-600 dark:text-[#A9BCD9]'
+              onClick={() => setAccountView('hub')}
+              className={`h-9 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                accountView === 'hub'
+                  ? 'bg-[#0B3C91] dark:bg-[#1659C8] text-white shadow-xs'
+                  : 'text-slate-600 dark:text-[#A9BCD9] hover:bg-slate-50 dark:hover:bg-[#132544]'
               }`}
             >
-              {t('فواتيري', 'My Invoices')} ({formatLocaleNumber(myInvoices.length)})
+              <UserIcon className="w-3.5 h-3.5" />
+              <span>{t('حسابي', 'Profile')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAccountView('invoices')}
+              className={`h-9 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                accountView === 'invoices'
+                  ? 'bg-[#0B3C91] dark:bg-[#1659C8] text-white shadow-xs'
+                  : 'text-slate-600 dark:text-[#A9BCD9] hover:bg-slate-50 dark:hover:bg-[#132544]'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>
+                {t('فواتيري', 'Invoices')} ({formatLocaleNumber(myInvoices.length)})
+              </span>
             </button>
             <button
               type="button"
               onClick={() => {
-                setAccountSubTab('statement');
+                setAccountView('statement');
                 data.refreshCustomerStatement();
               }}
-              className={`h-8 rounded-md text-xs font-black cursor-pointer ${
-                accountSubTab === 'statement' ? 'bg-[#003589] dark:bg-[#1659C8] text-white' : 'text-slate-600 dark:text-[#A9BCD9]'
+              className={`h-9 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                accountView === 'statement'
+                  ? 'bg-[#0B3C91] dark:bg-[#1659C8] text-white shadow-xs'
+                  : 'text-slate-600 dark:text-[#A9BCD9] hover:bg-slate-50 dark:hover:bg-[#132544]'
               }`}
             >
-              {t('كشف الحساب التفصيلي', 'Detailed Account Statement')}
+              <Wallet className="w-3.5 h-3.5" />
+              <span>{t('كشف الحساب', 'Statement')}</span>
             </button>
           </div>
 
-          {!allowPriceView && (
-            <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 text-xs font-bold text-amber-900 dark:text-amber-300">
+          {accountView === 'hub' && (
+            <CustomerMoreScreen
+              allowPriceView={allowPriceView}
+              ordersCount={myOrders.length}
+              availabilityCount={(data.stockAvailabilityRequests || []).length}
+              backInStockCount={
+                (data.stockAvailabilityRequests || []).filter((r) => r.status === 'back_in_stock').length
+              }
+              invoicesCount={myInvoices.length}
+              favoritesCount={favoriteProducts.length}
+              onOpenSection={(section) => {
+                if (section === 'orders') {
+                  setOrdersSubTab('orders');
+                  onTabChange('orders');
+                } else if (section === 'availability') {
+                  setOrdersSubTab('availability');
+                  onTabChange('orders');
+                } else if (section === 'favorites') {
+                  onTabChange('favorites');
+                } else if (section === 'invoices') {
+                  setAccountView('invoices');
+                } else if (section === 'statement') {
+                  setAccountView('statement');
+                  data.refreshCustomerStatement();
+                }
+              }}
+              onOpenNotifications={() => {
+                data.markNotificationsRead();
+                onOpenNotifications?.();
+              }}
+              onOpenServerModal={() => onOpenServerModal?.()}
+              onLogout={() => {
+                if (onLogout) onLogout();
+                else logout();
+              }}
+            />
+          )}
+
+          {accountView !== 'hub' && !allowPriceView && (
+            <div className="p-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 text-xs font-bold text-amber-900 dark:text-amber-300">
               {t(
                 'عرض المبالغ والأسعار مخفي وفق إعدادات الإدارة — يتم عرض أرقام المستندات والكميات فقط.',
                 'Amounts and prices are hidden per management settings — only document numbers and quantities are shown.'
@@ -2678,7 +3052,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             </div>
           )}
 
-          {accountSubTab === 'invoices' && (
+          {accountView === 'invoices' && (
             <div>
               {myInvoices.length === 0 ? (
                 <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
@@ -2753,7 +3127,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             </div>
           )}
 
-          {accountSubTab === 'statement' && (
+          {accountView === 'statement' && (
             <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="font-black text-slate-900 dark:text-[#F3F7FC]">{t('حركة الحساب', 'Account Statement')}</h4>
@@ -2852,33 +3226,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             </div>
           )}
         </div>
-      )}
-
-      {/* Floating Brand Cart FAB */}
-      {activeTab !== 'cart' && (
-        <button
-          type="button"
-          onClick={() => onTabChange('cart')}
-          className="fixed bottom-16 end-3 z-30 min-h-[38px] px-3 rounded-lg bg-[#003589] hover:bg-[#011E58] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white shadow-lg border border-white/20 dark:border-[#60A5FA]/40 flex items-center gap-2 cursor-pointer transition-transform active:scale-95"
-          aria-label={t('سلة التسوق', 'Shopping Cart')}
-        >
-          <div className="relative">
-            <ShoppingCart className="w-4 h-4" />
-            {cartItems.length > 0 && (
-              <span className="absolute -top-1.5 -end-2 min-w-[15px] h-[15px] px-1 rounded bg-[#C81E1E] text-white text-[9px] font-black flex items-center justify-center awlad-tabular">
-                {formatLocaleNumber(cartItems.length)}
-              </span>
-            )}
-          </div>
-          <div className="text-start">
-            <span className="block text-[11px] font-black leading-none">{t('السلة', 'Cart')}</span>
-            {allowPriceView && cartEstimatedTotal > 0 && (
-              <span className="block text-[10px] text-[#DCE6F5] awlad-tabular mt-0.5">
-                {formatLocaleNumber(cartEstimatedTotal)} {data.settings.currency}
-              </span>
-            )}
-          </div>
-        </button>
       )}
 
       {/* Invoice Details Sheet */}

@@ -52,6 +52,10 @@ import {
   validateSalesAvailabilityPgTx,
   validateSalesAvailabilityJsonTx,
 } from '../../utils/stockAvailabilityGuard.js';
+import {
+  updateOfferRedemptionsForInvoiceStatusPgTx,
+  updateOfferRedemptionsForInvoiceStatusJsonTx,
+} from './marketingStore.js';
 
 async function nextFinTxNoPg(client) {
   const seqRes = await client.query(`SELECT nextval('seq_fin_tx_no') AS n`);
@@ -119,14 +123,23 @@ function recomputeInvoiceTotals(payload, existingItems = []) {
       unitFactor,
       quantity: qty,
       unitPrice,
+      regularUnitPrice:
+        it.regularUnitPrice !== undefined && it.regularUnitPrice !== null
+          ? round2(it.regularUnitPrice)
+          : unitPrice,
       purchasePriceAtTime: round2(it.purchasePriceAtTime || 0),
       discount,
+      offerDiscount: round2(it.offerDiscount || 0),
+      appliedOfferId: it.appliedOfferId || undefined,
+      isFreeGift: Boolean(it.isFreeGift),
+      giftSourceOfferId: it.giftSourceOfferId || undefined,
       total: lineTotal,
     };
   });
 
   const itemDiscounts = normalizedItems.reduce((s, i) => s + i.discount, 0);
-  const discountTotal = round2(payload.discountTotal ?? itemDiscounts);
+  const cartOfferDiscount = round2(Math.max(0, Number(payload.cartOfferDiscount || 0)));
+  const discountTotal = round2(payload.discountTotal ?? (itemDiscounts + cartOfferDiscount));
   const taxTotal = round2(payload.taxTotal ?? 0);
   const grandTotal = round2(Math.max(0, subtotal - discountTotal + taxTotal));
   const rawAppliedAdvance = round2(Math.max(0, Number(payload.appliedAdvanceAmount || 0)));
@@ -156,6 +169,7 @@ function recomputeInvoiceTotals(payload, existingItems = []) {
     items: normalizedItems,
     subtotal,
     discountTotal,
+    cartOfferDiscount,
     taxTotal,
     grandTotal,
     paidAmount,
@@ -224,7 +238,9 @@ export async function applyConfirmedEffectsPgTx(client, invoice, actor, options 
           nextQty,
           invoice.id,
           invoice.invoiceNumber,
-          `فاتورة مبيعات رقم ${invoice.invoiceNumber}`,
+          item.isFreeGift
+            ? `بند هدية مجانية ضمن فاتورة مبيعات رقم ${invoice.invoiceNumber}`
+            : `فاتورة مبيعات رقم ${invoice.invoiceNumber}`,
           actor.fullName,
           actor.id || null,
           effActorCtx.actorIdentityId || null,
@@ -462,7 +478,9 @@ export function applyConfirmedEffectsJsonTx(db, invoice, actor) {
         relatedDocType: 'sales',
         referenceId: invoice.id,
         referenceNumber: invoice.invoiceNumber,
-        notes: `فاتورة مبيعات رقم ${invoice.invoiceNumber}`,
+        notes: item.isFreeGift
+          ? `بند هدية مجانية ضمن فاتورة مبيعات رقم ${invoice.invoiceNumber}`
+          : `فاتورة مبيعات رقم ${invoice.invoiceNumber}`,
         createdBy: actor.fullName,
         createdByUserId: actor.id,
         actorIdentityId: effActorCtxJson.actorIdentityId || undefined,
@@ -1007,10 +1025,17 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
     }
   }
 
+  const saleChannel = payload.saleChannel === 'retail' ? 'retail' : 'wholesale';
+  const offerDiscountTotal = round2(Math.max(0, Number(payload.offerDiscountTotal || 0)));
+  const cartOfferId = payload.cartOfferId ? String(payload.cartOfferId).trim() : null;
+  const cartOfferDiscount = totals.cartOfferDiscount;
+  const appliedOfferIds = Array.isArray(payload.appliedOfferIds) ? payload.appliedOfferIds : [];
+  const appliedOffersSnapshot = Array.isArray(payload.appliedOffersSnapshot) ? payload.appliedOffersSnapshot : [];
+
   const actorIdCtx = await resolveActorIdentityPgTx(client, actor);
   await client.query(
-    `INSERT INTO invoices (id, invoice_number, type, date, customer_id, customer_name, supplier_id, supplier_name, representative_id, representative_name, warehouse_id, warehouse_name, subtotal, discount_total, tax_total, grand_total, paid_amount, applied_advance_amount, remaining_amount, payment_type, payment_method, cashbox_id, status, notes, linked_rep_transfer_id, linked_rep_transfer_number, linked_customer_order_id, returned_quantity_by_item, idempotency_key, origin_device_id, sync_status, review_status, dispatch_status, sent_by, sent_by_user_id, sent_at, recipient_user_id, recipient_name, dispatch_history, version, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,'{}'::jsonb,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,1,$39,$40,$41,$42,$43,$44)`,
+    `INSERT INTO invoices (id, invoice_number, type, date, customer_id, customer_name, supplier_id, supplier_name, representative_id, representative_name, warehouse_id, warehouse_name, subtotal, discount_total, tax_total, grand_total, paid_amount, applied_advance_amount, remaining_amount, payment_type, payment_method, cashbox_id, status, notes, linked_rep_transfer_id, linked_rep_transfer_number, linked_customer_order_id, returned_quantity_by_item, idempotency_key, origin_device_id, sync_status, review_status, dispatch_status, sent_by, sent_by_user_id, sent_at, recipient_user_id, recipient_name, dispatch_history, version, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at, sale_channel, offer_discount_total, cart_offer_id, cart_offer_discount, applied_offer_ids, applied_offers_snapshot)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,'{}'::jsonb,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,1,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50)`,
     [
       invoiceId,
       invoiceNumber,
@@ -1056,6 +1081,12 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
       actorIdCtx.actorEmployeeId || null,
       actorIdCtx.actingRole || actor.role || null,
       now,
+      saleChannel,
+      offerDiscountTotal,
+      cartOfferId,
+      cartOfferDiscount,
+      JSON.stringify(appliedOfferIds),
+      JSON.stringify(appliedOffersSnapshot),
     ]
   );
 
@@ -1075,8 +1106,8 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
       : (it.purchasePriceAtTime || dbCost);
 
     await client.query(
-      `INSERT INTO invoice_items (id, invoice_id, product_id, product_name, barcode, group_id, group_name, category_id, category_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      `INSERT INTO invoice_items (id, invoice_id, product_id, product_name, barcode, group_id, group_name, category_id, category_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total, regular_unit_price, offer_discount, applied_offer_id, is_free_gift, gift_source_offer_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
       [
         `${invoiceId}-ITM-${i + 1}`,
         invoiceId,
@@ -1094,6 +1125,11 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
         it.purchasePriceAtTime,
         it.discount,
         it.total,
+        it.regularUnitPrice ?? it.unitPrice,
+        it.offerDiscount || 0,
+        it.appliedOfferId || null,
+        Boolean(it.isFreeGift),
+        it.giftSourceOfferId || null,
       ]
     );
   }
@@ -1123,6 +1159,12 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
     paymentType: totals.paymentType,
     paymentMethod: payload.paymentMethod || 'cash',
     cashboxId,
+    saleChannel,
+    offerDiscountTotal,
+    cartOfferId: cartOfferId || undefined,
+    cartOfferDiscount,
+    appliedOfferIds,
+    appliedOffersSnapshot,
     status,
     notes: payload.notes || '',
     payments: [],
@@ -1286,6 +1328,13 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
     }
   }
 
+  const saleChannel = payload.saleChannel === 'retail' ? 'retail' : 'wholesale';
+  const offerDiscountTotal = round2(Math.max(0, Number(payload.offerDiscountTotal || 0)));
+  const cartOfferId = payload.cartOfferId ? String(payload.cartOfferId).trim() : undefined;
+  const cartOfferDiscount = totals.cartOfferDiscount;
+  const appliedOfferIds = Array.isArray(payload.appliedOfferIds) ? payload.appliedOfferIds : [];
+  const appliedOffersSnapshot = Array.isArray(payload.appliedOffersSnapshot) ? payload.appliedOffersSnapshot : [];
+
   const actorIdCtxJson = resolveActorIdentityJsonTx(db, actor);
   const newInvoice = {
     id: invoiceId,
@@ -1312,6 +1361,12 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
     paymentType: totals.paymentType,
     paymentMethod: payload.paymentMethod || 'cash',
     cashboxId: cb.id,
+    saleChannel,
+    offerDiscountTotal,
+    cartOfferId,
+    cartOfferDiscount,
+    appliedOfferIds,
+    appliedOffersSnapshot,
     status,
     notes: payload.notes || '',
     payments: [],
@@ -2450,6 +2505,10 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
           [invoiceId, inv.linkedCustomerOrderId]
         );
       }
+      await updateOfferRedemptionsForInvoiceStatusPgTx(client, invoiceId, 'applied', {
+        linkedOrderId: inv.linkedCustomerOrderId || null,
+        now,
+      });
       const fetched = await fetchFullInvoicePg(client, invoiceId);
       return { ...fetched, _backInStockTransition: backInStockTransition };
     }));
@@ -2558,6 +2617,10 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
           }
         }
       }
+      updateOfferRedemptionsForInvoiceStatusJsonTx(db, invoiceId, 'applied', {
+        linkedOrderId: inv.linkedCustomerOrderId || null,
+        now,
+      });
       return { ...inv, _backInStockTransition: backInStockTransition };
     }));
   }
@@ -2859,9 +2922,31 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
         const snapCatId = it.categoryId || pMeta?.category_id || null;
         const snapCatName = it.categoryName || pMeta?.category || '';
         await client.query(
-          `INSERT INTO invoice_items (id, invoice_id, product_id, product_name, barcode, group_id, group_name, category_id, category_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-          [`${invoiceId}-ITM-${idx + 1}`, invoiceId, it.productId, it.productName, it.barcode, snapGroupId, snapGroupName, snapCatId, snapCatName, it.unit, it.unitFactor, it.quantity, it.unitPrice, it.purchasePriceAtTime, it.discount, it.total]
+          `INSERT INTO invoice_items (id, invoice_id, product_id, product_name, barcode, group_id, group_name, category_id, category_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total, regular_unit_price, offer_discount, applied_offer_id, is_free_gift, gift_source_offer_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+          [
+            `${invoiceId}-ITM-${idx + 1}`,
+            invoiceId,
+            it.productId,
+            it.productName,
+            it.barcode,
+            snapGroupId,
+            snapGroupName,
+            snapCatId,
+            snapCatName,
+            it.unit,
+            it.unitFactor,
+            it.quantity,
+            it.unitPrice,
+            it.purchasePriceAtTime,
+            it.discount,
+            it.total,
+            it.regularUnitPrice ?? it.unitPrice,
+            it.offerDiscount || 0,
+            it.appliedOfferId || null,
+            Boolean(it.isFreeGift),
+            it.giftSourceOfferId || null,
+          ]
         );
       }
 
@@ -4329,6 +4414,12 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
       if (cur.type === 'sales' && cur.customerId) {
         await syncCustomerPriceHistoryCachePgTx(client, cur.customerId, now);
       }
+      if (cur.type === 'sales') {
+        await updateOfferRedemptionsForInvoiceStatusPgTx(client, invoiceId, 'cancelled', {
+          linkedOrderId: cur.linkedCustomerOrderId || null,
+          now,
+        });
+      }
       const updatedInv = await fetchFullInvoicePg(client, invoiceId);
       return {
         updatedInv,
@@ -4523,6 +4614,12 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
     cur.notes = `${cur.notes || ''} [تم الإلغاء: ${cleanReason}]`.trim();
     if (cur.type === 'sales' && cur.customerId) {
       syncCustomerPriceHistoryCacheJsonTx(db, cur.customerId);
+    }
+    if (cur.type === 'sales') {
+      updateOfferRedemptionsForInvoiceStatusJsonTx(db, invoiceId, 'cancelled', {
+        linkedOrderId: cur.linkedCustomerOrderId || null,
+        now,
+      });
     }
     return {
       updatedInv: cur,

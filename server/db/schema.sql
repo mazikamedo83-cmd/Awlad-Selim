@@ -1897,3 +1897,74 @@ CREATE TABLE IF NOT EXISTS import_mapping_presets (
 );
 CREATE INDEX IF NOT EXISTS idx_import_presets_entity ON import_mapping_presets(entity_type, updated_at DESC);
 
+-- 64. قنوات البيع (الجملة والتجزئة) والباقات والهدايا المجانية وتتبع استهلاك العروض (v27)
+ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_selling_price NUMERIC(14, 2);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS retail_selling_price NUMERIC(14, 2);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS is_featured BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE product_units ADD COLUMN IF NOT EXISTS wholesale_selling_price NUMERIC(14, 2);
+ALTER TABLE product_units ADD COLUMN IF NOT EXISTS retail_selling_price NUMERIC(14, 2);
+
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS default_sale_channel VARCHAR(16) NOT NULL DEFAULT 'wholesale';
+
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS sale_channel VARCHAR(16) NOT NULL DEFAULT 'both';
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS conflict_policy VARCHAR(24) NOT NULL DEFAULT 'highest_discount';
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS min_cart_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS bundle_items JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS max_total_uses INT;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS max_uses_per_customer INT;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS usage_count INT NOT NULL DEFAULT 0;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS priority INT NOT NULL DEFAULT 0;
+
+ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS placement VARCHAR(24) NOT NULL DEFAULT 'hero';
+ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS badge_text TEXT DEFAULT '';
+ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS cta_text TEXT DEFAULT '';
+ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS accent_theme VARCHAR(32) DEFAULT '';
+
+ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS sale_channel VARCHAR(16) NOT NULL DEFAULT 'wholesale';
+ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS subtotal_before_discount NUMERIC(14, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS offer_discount_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS cart_offer_id VARCHAR(64);
+ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS cart_offer_discount NUMERIC(14, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS applied_offer_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS applied_offers_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE customer_item_order_items ADD COLUMN IF NOT EXISTS regular_unit_price NUMERIC(14, 2);
+ALTER TABLE customer_item_order_items ADD COLUMN IF NOT EXISTS offer_discount NUMERIC(14, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE customer_item_order_items ADD COLUMN IF NOT EXISTS applied_offer_id VARCHAR(64);
+ALTER TABLE customer_item_order_items ADD COLUMN IF NOT EXISTS is_free_gift BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE customer_item_order_items ADD COLUMN IF NOT EXISTS gift_source_offer_id VARCHAR(64);
+
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS sale_channel VARCHAR(16) NOT NULL DEFAULT 'wholesale';
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS offer_discount_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS cart_offer_id VARCHAR(64);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS cart_offer_discount NUMERIC(14, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS applied_offer_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS applied_offers_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS regular_unit_price NUMERIC(14, 2);
+ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS offer_discount NUMERIC(14, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS applied_offer_id VARCHAR(64);
+ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS is_free_gift BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS gift_source_offer_id VARCHAR(64);
+
+CREATE TABLE IF NOT EXISTS offer_redemptions (
+  id VARCHAR(64) PRIMARY KEY,
+  offer_id VARCHAR(64) NOT NULL,
+  customer_id VARCHAR(64) NOT NULL,
+  order_id VARCHAR(64),
+  invoice_id VARCHAR(64),
+  discount_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+  free_gift_cost NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+  sale_channel VARCHAR(16) NOT NULL DEFAULT 'wholesale',
+  status VARCHAR(24) NOT NULL DEFAULT 'reserved',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_offer_redemptions_offer ON offer_redemptions(offer_id, status);
+CREATE INDEX IF NOT EXISTS idx_offer_redemptions_customer ON offer_redemptions(offer_id, customer_id, status);
+CREATE INDEX IF NOT EXISTS idx_offer_redemptions_order ON offer_redemptions(order_id);
+CREATE INDEX IF NOT EXISTS idx_offer_redemptions_invoice ON offer_redemptions(invoice_id);
+
+

@@ -715,12 +715,13 @@ export const CORE_REQUIRED_TABLES = [
   'system_bootstrap_lock',
   'import_batches',
   'import_mapping_presets',
+  'offer_redemptions',
 ];
 
 export const CORE_REQUIRED_COLUMNS = {
   users: ['id', 'username', 'role', 'normalized_phone', 'employee_id'],
   user_sessions: ['id', 'user_id', 'device_id'],
-  customers: ['id', 'code', 'name', 'normalized_phone', 'user_id'],
+  customers: ['id', 'code', 'name', 'normalized_phone', 'user_id', 'default_sale_channel'],
   representatives: ['id', 'name', 'normalized_phone', 'user_id'],
   products: [
     'id',
@@ -735,8 +736,58 @@ export const CORE_REQUIRED_COLUMNS = {
     'brand',
     'short_description',
     'wholesale_tiers',
+    'wholesale_selling_price',
+    'retail_selling_price',
+    'is_featured',
   ],
-  invoices: ['id', 'invoice_number', 'type', 'status', 'created_by_user_id', 'linked_customer_order_id'],
+  product_units: ['id', 'product_id', 'name', 'wholesale_selling_price', 'retail_selling_price'],
+  invoices: [
+    'id',
+    'invoice_number',
+    'type',
+    'status',
+    'created_by_user_id',
+    'linked_customer_order_id',
+    'sale_channel',
+    'offer_discount_total',
+    'cart_offer_id',
+    'cart_offer_discount',
+    'applied_offer_ids',
+    'applied_offers_snapshot',
+  ],
+  invoice_items: [
+    'id',
+    'invoice_id',
+    'product_id',
+    'regular_unit_price',
+    'offer_discount',
+    'applied_offer_id',
+    'is_free_gift',
+    'gift_source_offer_id',
+  ],
+  customer_item_orders: [
+    'id',
+    'request_number',
+    'customer_id',
+    'status',
+    'sale_channel',
+    'subtotal_before_discount',
+    'offer_discount_total',
+    'cart_offer_id',
+    'cart_offer_discount',
+    'applied_offer_ids',
+    'applied_offers_snapshot',
+  ],
+  customer_item_order_items: [
+    'id',
+    'order_id',
+    'product_id',
+    'regular_unit_price',
+    'offer_discount',
+    'applied_offer_id',
+    'is_free_gift',
+    'gift_source_offer_id',
+  ],
   stock_movements: ['id', 'movement_number', 'unit', 'unit_factor', 'balance_before', 'balance_after', 'related_doc_type', 'created_by_user_id'],
   stock_transfer_requests: ['id', 'transfer_number', 'source_warehouse_id', 'target_warehouse_id', 'transfer_type', 'status', 'idempotency_key'],
   stock_transfer_request_items: ['id', 'transfer_id', 'product_id', 'requested_qty', 'executed_qty'],
@@ -749,7 +800,20 @@ export const CORE_REQUIRED_COLUMNS = {
   marketing_collections: ['id', 'parent_id', 'name', 'is_active'],
   marketing_brands: ['id', 'name', 'normalized_name', 'logo_url', 'is_active'],
   marketing_section_brands: ['id', 'collection_id', 'brand_id', 'sort_order', 'is_active'],
-  marketing_offers: ['id', 'title', 'target_brand_ids', 'target_customer_groups'],
+  marketing_offers: [
+    'id',
+    'title',
+    'target_brand_ids',
+    'target_customer_groups',
+    'sale_channel',
+    'conflict_policy',
+    'min_cart_total',
+    'bundle_items',
+    'usage_count',
+    'priority',
+  ],
+  marketing_banners: ['id', 'placement', 'badge_text', 'cta_text', 'accent_theme'],
+  offer_redemptions: ['id', 'offer_id', 'customer_id', 'status', 'discount_amount', 'free_gift_cost'],
   stock_availability_requests: ['id', 'request_number', 'customer_id', 'product_id', 'requested_qty', 'status'],
   admin_notifications: ['id', 'type', 'title', 'entity_id', 'dedup_key', 'is_read'],
 };
@@ -3286,6 +3350,79 @@ export async function initializeSchema(customPool = null, options = {}) {
           if (!isIdempotentDdlError(err, stmt)) {
             console.error('[postgres] v26 DDL statement failed:', stmt, err);
             throw attachPgErrorDiagnostics(err, stmt, '09d_v26_excel_import_tables');
+          }
+        }
+      }
+    });
+
+    await runTrackedMigrationStep('09e_v27_ecommerce_channels_bundles_gifts', 'v27', async () => {
+      const v27Statements = [
+        `ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_selling_price NUMERIC(14, 2)`,
+        `ALTER TABLE products ADD COLUMN IF NOT EXISTS retail_selling_price NUMERIC(14, 2)`,
+        `ALTER TABLE products ADD COLUMN IF NOT EXISTS is_featured BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE product_units ADD COLUMN IF NOT EXISTS wholesale_selling_price NUMERIC(14, 2)`,
+        `ALTER TABLE product_units ADD COLUMN IF NOT EXISTS retail_selling_price NUMERIC(14, 2)`,
+        `ALTER TABLE customers ADD COLUMN IF NOT EXISTS default_sale_channel VARCHAR(16) NOT NULL DEFAULT 'wholesale'`,
+        `ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS sale_channel VARCHAR(16) NOT NULL DEFAULT 'both'`,
+        `ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS conflict_policy VARCHAR(24) NOT NULL DEFAULT 'highest_discount'`,
+        `ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS min_cart_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00`,
+        `ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS bundle_items JSONB NOT NULL DEFAULT '[]'::jsonb`,
+        `ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS max_total_uses INT`,
+        `ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS max_uses_per_customer INT`,
+        `ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS usage_count INT NOT NULL DEFAULT 0`,
+        `ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS priority INT NOT NULL DEFAULT 0`,
+        `ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS placement VARCHAR(24) NOT NULL DEFAULT 'hero'`,
+        `ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS badge_text TEXT DEFAULT ''`,
+        `ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS cta_text TEXT DEFAULT ''`,
+        `ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS accent_theme VARCHAR(32) DEFAULT ''`,
+        `ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS sale_channel VARCHAR(16) NOT NULL DEFAULT 'wholesale'`,
+        `ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS subtotal_before_discount NUMERIC(14, 2) NOT NULL DEFAULT 0.00`,
+        `ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS offer_discount_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00`,
+        `ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS cart_offer_id VARCHAR(64)`,
+        `ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS cart_offer_discount NUMERIC(14, 2) NOT NULL DEFAULT 0.00`,
+        `ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS applied_offer_ids JSONB NOT NULL DEFAULT '[]'::jsonb`,
+        `ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS applied_offers_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb`,
+        `ALTER TABLE customer_item_order_items ADD COLUMN IF NOT EXISTS regular_unit_price NUMERIC(14, 2)`,
+        `ALTER TABLE customer_item_order_items ADD COLUMN IF NOT EXISTS offer_discount NUMERIC(14, 2) NOT NULL DEFAULT 0.00`,
+        `ALTER TABLE customer_item_order_items ADD COLUMN IF NOT EXISTS applied_offer_id VARCHAR(64)`,
+        `ALTER TABLE customer_item_order_items ADD COLUMN IF NOT EXISTS is_free_gift BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE customer_item_order_items ADD COLUMN IF NOT EXISTS gift_source_offer_id VARCHAR(64)`,
+        `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS sale_channel VARCHAR(16) NOT NULL DEFAULT 'wholesale'`,
+        `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS offer_discount_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00`,
+        `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS cart_offer_id VARCHAR(64)`,
+        `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS cart_offer_discount NUMERIC(14, 2) NOT NULL DEFAULT 0.00`,
+        `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS applied_offer_ids JSONB NOT NULL DEFAULT '[]'::jsonb`,
+        `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS applied_offers_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb`,
+        `ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS regular_unit_price NUMERIC(14, 2)`,
+        `ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS offer_discount NUMERIC(14, 2) NOT NULL DEFAULT 0.00`,
+        `ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS applied_offer_id VARCHAR(64)`,
+        `ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS is_free_gift BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS gift_source_offer_id VARCHAR(64)`,
+        `CREATE TABLE IF NOT EXISTS offer_redemptions (
+          id VARCHAR(64) PRIMARY KEY,
+          offer_id VARCHAR(64) NOT NULL,
+          customer_id VARCHAR(64) NOT NULL,
+          order_id VARCHAR(64),
+          invoice_id VARCHAR(64),
+          discount_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          free_gift_cost NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          sale_channel VARCHAR(16) NOT NULL DEFAULT 'wholesale',
+          status VARCHAR(24) NOT NULL DEFAULT 'reserved',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_offer_redemptions_offer ON offer_redemptions(offer_id, status)`,
+        `CREATE INDEX IF NOT EXISTS idx_offer_redemptions_customer ON offer_redemptions(offer_id, customer_id, status)`,
+        `CREATE INDEX IF NOT EXISTS idx_offer_redemptions_order ON offer_redemptions(order_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_offer_redemptions_invoice ON offer_redemptions(invoice_id)`,
+      ];
+      for (const stmt of v27Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            console.error('[postgres] v27 DDL statement failed:', stmt, err);
+            throw attachPgErrorDiagnostics(err, stmt, '09e_v27_ecommerce_channels_bundles_gifts');
           }
         }
       }

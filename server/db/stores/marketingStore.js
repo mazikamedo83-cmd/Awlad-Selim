@@ -1,7 +1,21 @@
 import { getPool, withTransaction } from '../postgres.js';
 import { readJsonDatabase, withJsonTransaction } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
-import { AppError, nowIso, round2, getUnitSellingPrice } from '../../utils/errors.js';
+import {
+  AppError,
+  nowIso,
+  round2,
+  round3,
+  getUnitSellingPrice,
+  getUnitFactor,
+  buildPgInPredicate,
+  computeProductSellableQty,
+} from '../../utils/errors.js';
+import {
+  aggregateRequestedBaseQtyByProduct,
+  computeReservedQtyByProductPgTx,
+  computeReservedQtyByProductJsonTx,
+} from '../../utils/stockAvailabilityGuard.js';
 import {
   resolveMarketingImageInput,
   deleteStoredMarketingMediaUrlIfUnused,
@@ -9,6 +23,7 @@ import {
 import { isPgMode, isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
 import { resolveActiveStorefrontPromo } from './storefrontStore.js';
+import { getPublicStorefrontRankingsSnapshot } from './storeAnalyticsStore.js';
 
 export const VALID_OFFER_TYPES = new Set([
   'single_product',
@@ -23,6 +38,8 @@ export const VALID_OFFER_TYPES = new Set([
   'multi_product',
   'quantity_deal',
   'buy_x_get_y',
+  'bundle',
+  'cart_total',
 ]);
 
 export const VALID_DISCOUNT_TYPES = new Set([
@@ -39,6 +56,25 @@ export const VALID_OFFER_STATUSES = new Set([
   'published',
   'paused',
   'ended',
+]);
+
+export const VALID_SALE_CHANNELS = new Set(['wholesale', 'retail', 'both']);
+
+export const VALID_CONFLICT_POLICIES = new Set([
+  'highest_discount',
+  'highest_priority',
+  'allow_stacking',
+]);
+
+export const VALID_BANNER_PLACEMENTS = new Set([
+  'hero',
+  'mid',
+  'secondary',
+  'home_hero',
+  'home_mid',
+  'deals_top',
+  'category_top',
+  'featured_sidebar',
 ]);
 
 export const VALID_BANNER_TARGET_TYPES = new Set([
@@ -201,6 +237,24 @@ function mapPgCollectionRow(row) {
   };
 }
 
+function normalizeBundleItems(raw) {
+  if (!Array.isArray(raw)) return [];
+  const items = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const productId = String(entry.productId || '').trim();
+    if (!productId) continue;
+    const unit = String(entry.unit || '').trim();
+    const quantity = round3(Math.max(0.001, Number(entry.quantity || 1)));
+    items.push({
+      productId,
+      ...(unit ? { unit } : {}),
+      quantity,
+    });
+  }
+  return items;
+}
+
 function mapPgOfferRow(row, images = []) {
   const startsAt = row.starts_at ? isoTimestamp(row.starts_at) : null;
   const endsAt = row.ends_at ? isoTimestamp(row.ends_at) : null;
@@ -213,6 +267,14 @@ function mapPgOfferRow(row, images = []) {
     startsAt,
     endsAt,
   });
+  const saleChannel = VALID_SALE_CHANNELS.has(row.sale_channel) ? row.sale_channel : 'both';
+  const rawConflict = row.conflict_policy;
+  const allowStacking = Boolean(row.allow_stacking) || rawConflict === 'allow_stacking';
+  const conflictPolicy = VALID_CONFLICT_POLICIES.has(rawConflict)
+    ? rawConflict
+    : allowStacking
+    ? 'allow_stacking'
+    : 'highest_discount';
   return {
     id: row.id,
     internalName: row.internal_name || '',
@@ -233,7 +295,21 @@ function mapPgOfferRow(row, images = []) {
     buyQty: Math.max(0, Number(row.buy_qty || 0)),
     getQty: Math.max(0, Number(row.get_qty || 0)),
     terms: row.terms || '',
-    allowStacking: Boolean(row.allow_stacking),
+    allowStacking,
+    saleChannel,
+    conflictPolicy,
+    minCartTotal: round2(Math.max(0, Number(row.min_cart_total || 0))),
+    bundleItems: normalizeBundleItems(row.bundle_items),
+    maxTotalUses:
+      row.max_total_uses !== null && row.max_total_uses !== undefined
+        ? Math.max(1, Math.floor(Number(row.max_total_uses)))
+        : null,
+    maxUsesPerCustomer:
+      row.max_uses_per_customer !== null && row.max_uses_per_customer !== undefined
+        ? Math.max(1, Math.floor(Number(row.max_uses_per_customer)))
+        : null,
+    usageCount: Math.max(0, Math.floor(Number(row.usage_count || 0))),
+    priority: Number.isFinite(Number(row.priority)) ? Math.floor(Number(row.priority)) : 0,
     status,
     targetProductIds: normalizeIdArray(row.target_product_ids),
     targetCollectionIds: normalizeIdArray(row.target_collection_ids),
@@ -275,6 +351,10 @@ function mapPgBannerRow(row) {
     targetType: row.target_type || 'none',
     targetId: row.target_id || '',
     targetLabel: row.target_label || '',
+    placement: VALID_BANNER_PLACEMENTS.has(row.placement) ? row.placement : 'hero',
+    badgeText: row.badge_text || '',
+    ctaText: row.cta_text || '',
+    accentTheme: row.accent_theme || '',
     isActive: row.is_active !== false,
     isStatic: Boolean(row.is_static),
     durationMs: Math.max(1000, Number(row.duration_ms || 4500)),
@@ -369,24 +449,52 @@ async function readRawMarketingState() {
     ),
     offers: [...(db.marketingOffers || [])]
       .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
-      .map((off) => ({
-        ...off,
-        internalName: off.internalName || '',
-        minQuantity: Math.max(1, Number(off.minQuantity || 1)),
-        buyQty: Math.max(0, Number(off.buyQty || 0)),
-        getQty: Math.max(0, Number(off.getQty || 0)),
-        terms: off.terms || '',
-        allowStacking: Boolean(off.allowStacking),
-        targetBrandIds: normalizeIdArray(off.targetBrandIds),
-        targetCustomerGroups: normalizeIdArray(off.targetCustomerGroups),
-        status: deriveOfferStatusFromFlags(off),
-        images: [...(imgsByOffer.get(off.id) || off.images || [])].sort(
-          (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
-        ),
+      .map((off) => {
+        const allowStacking = Boolean(off.allowStacking) || off.conflictPolicy === 'allow_stacking';
+        const conflictPolicy = VALID_CONFLICT_POLICIES.has(off.conflictPolicy)
+          ? off.conflictPolicy
+          : allowStacking
+          ? 'allow_stacking'
+          : 'highest_discount';
+        return {
+          ...off,
+          internalName: off.internalName || '',
+          minQuantity: Math.max(1, Number(off.minQuantity || 1)),
+          buyQty: Math.max(0, Number(off.buyQty || 0)),
+          getQty: Math.max(0, Number(off.getQty || 0)),
+          terms: off.terms || '',
+          allowStacking,
+          saleChannel: VALID_SALE_CHANNELS.has(off.saleChannel) ? off.saleChannel : 'both',
+          conflictPolicy,
+          minCartTotal: round2(Math.max(0, Number(off.minCartTotal || 0))),
+          bundleItems: normalizeBundleItems(off.bundleItems),
+          maxTotalUses:
+            off.maxTotalUses !== null && off.maxTotalUses !== undefined
+              ? Math.max(1, Math.floor(Number(off.maxTotalUses)))
+              : null,
+          maxUsesPerCustomer:
+            off.maxUsesPerCustomer !== null && off.maxUsesPerCustomer !== undefined
+              ? Math.max(1, Math.floor(Number(off.maxUsesPerCustomer)))
+              : null,
+          usageCount: Math.max(0, Math.floor(Number(off.usageCount || 0))),
+          priority: Number.isFinite(Number(off.priority)) ? Math.floor(Number(off.priority)) : 0,
+          targetBrandIds: normalizeIdArray(off.targetBrandIds),
+          targetCustomerGroups: normalizeIdArray(off.targetCustomerGroups),
+          status: deriveOfferStatusFromFlags(off),
+          images: [...(imgsByOffer.get(off.id) || off.images || [])].sort(
+            (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
+          ),
+        };
+      }),
+    banners: [...(db.marketingBanners || [])]
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+      .map((b) => ({
+        ...b,
+        placement: VALID_BANNER_PLACEMENTS.has(b.placement) ? b.placement : 'hero',
+        badgeText: b.badgeText || '',
+        ctaText: b.ctaText || '',
+        accentTheme: b.accentTheme || '',
       })),
-    banners: [...(db.marketingBanners || [])].sort(
-      (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
-    ),
     brands: [...(db.marketingBrands || [])].sort(
       (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
     ),
@@ -1198,6 +1306,71 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
     throw new AppError(400, 'يجب تحديد كمية الشراء والكمية المجانية لعرض (اشترِ واحصل على)', 'INVALID_BUY_X_GET_Y');
   }
 
+  const saleChannelRaw =
+    payload.saleChannel !== undefined ? String(payload.saleChannel || 'both').trim() : existing?.saleChannel || 'both';
+  if (!VALID_SALE_CHANNELS.has(saleChannelRaw)) {
+    throw new AppError(400, `قناة البيع غير صالحة للعرض: ${saleChannelRaw}`, 'INVALID_SALE_CHANNEL');
+  }
+
+  const rawAllowStacking =
+    payload.allowStacking !== undefined ? Boolean(payload.allowStacking) : undefined;
+  let conflictPolicy =
+    payload.conflictPolicy !== undefined
+      ? String(payload.conflictPolicy || 'highest_discount').trim()
+      : existing?.conflictPolicy || 'highest_discount';
+  if (!VALID_CONFLICT_POLICIES.has(conflictPolicy)) {
+    throw new AppError(400, `سياسة تعارض العروض غير صالحة: ${conflictPolicy}`, 'INVALID_CONFLICT_POLICY');
+  }
+  if (payload.conflictPolicy === undefined && rawAllowStacking !== undefined) {
+    conflictPolicy = rawAllowStacking ? 'allow_stacking' : (existing?.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount');
+  }
+  const allowStacking = conflictPolicy === 'allow_stacking' || Boolean(rawAllowStacking ?? (payload.conflictPolicy ? false : existing?.allowStacking));
+
+  const minCartTotal =
+    payload.minCartTotal !== undefined
+      ? round2(Math.max(0, Number(payload.minCartTotal || 0)))
+      : round2(Math.max(0, Number(existing?.minCartTotal || 0)));
+
+  const bundleItems =
+    payload.bundleItems !== undefined
+      ? normalizeBundleItems(payload.bundleItems)
+      : normalizeBundleItems(existing?.bundleItems);
+  if (offerType === 'bundle' && bundleItems.length === 0) {
+    throw new AppError(400, 'يجب تحديد أصناف الباقة وكمياتها لعرض الباقة', 'INVALID_BUNDLE_ITEMS');
+  }
+  if (offerType === 'cart_total') {
+    if (!['percent', 'fixed_amount'].includes(discountType)) {
+      throw new AppError(400, 'عرض إجمالي السلة يتطلب تحديد خصم بنسبة مئوية أو مبلغ ثابت', 'INVALID_CART_OFFER_DISCOUNT');
+    }
+  }
+
+  const maxTotalUses =
+    payload.maxTotalUses !== undefined
+      ? payload.maxTotalUses === null || payload.maxTotalUses === ''
+        ? null
+        : Math.floor(Number(payload.maxTotalUses))
+      : existing?.maxTotalUses ?? null;
+  if (maxTotalUses !== null && (!Number.isFinite(maxTotalUses) || maxTotalUses < 1)) {
+    throw new AppError(400, 'الحد الأقصى لاستخدام العرض يجب أن يكون رقمًا صحيحًا أكبر من صفر', 'INVALID_MAX_TOTAL_USES');
+  }
+
+  const maxUsesPerCustomer =
+    payload.maxUsesPerCustomer !== undefined
+      ? payload.maxUsesPerCustomer === null || payload.maxUsesPerCustomer === ''
+        ? null
+        : Math.floor(Number(payload.maxUsesPerCustomer))
+      : existing?.maxUsesPerCustomer ?? null;
+  if (maxUsesPerCustomer !== null && (!Number.isFinite(maxUsesPerCustomer) || maxUsesPerCustomer < 1)) {
+    throw new AppError(400, 'الحد الأقصى لاستخدام العرض لكل عميل يجب أن يكون رقمًا صحيحًا أكبر من صفر', 'INVALID_MAX_USES_PER_CUSTOMER');
+  }
+
+  const priority =
+    payload.priority !== undefined && Number.isFinite(Number(payload.priority))
+      ? Math.floor(Number(payload.priority))
+      : Number.isFinite(Number(existing?.priority))
+      ? Math.floor(Number(existing.priority))
+      : 0;
+
   let isActive =
     payload.isActive !== undefined ? Boolean(payload.isActive) : existing ? existing.isActive !== false : true;
   let isPublished =
@@ -1235,7 +1408,7 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
       ? Boolean(payload.applyToPricing)
       : existing
       ? Boolean(existing.applyToPricing)
-      : discountType !== 'none';
+      : discountType !== 'none' || offerType === 'bundle' || offerType === 'cart_total';
 
   let normalizedImages;
   if (payload.images !== undefined) {
@@ -1288,8 +1461,15 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
     buyQty,
     getQty,
     terms: payload.terms !== undefined ? String(payload.terms || '').trim() : existing?.terms || '',
-    allowStacking:
-      payload.allowStacking !== undefined ? Boolean(payload.allowStacking) : Boolean(existing?.allowStacking),
+    allowStacking,
+    saleChannel: saleChannelRaw,
+    conflictPolicy,
+    minCartTotal,
+    bundleItems,
+    maxTotalUses,
+    maxUsesPerCustomer,
+    usageCount: Math.max(0, Math.floor(Number(existing?.usageCount || 0))),
+    priority,
     status,
     targetProductIds,
     targetCollectionIds,
@@ -1324,11 +1504,13 @@ export async function createMarketingOffer(payload = {}, actor = null) {
         `INSERT INTO marketing_offers (
           id, internal_name, title, description, offer_type, badge_text, collection_id,
           discount_type, discount_value, offer_price, apply_to_pricing, unit,
-          min_quantity, buy_qty, get_qty, terms, allow_stacking, status,
-          target_product_ids, target_collection_ids, target_brand_ids, target_customer_ids, target_customer_groups,
+          min_quantity, buy_qty, get_qty, terms, allow_stacking,
+          sale_channel, conflict_policy, min_cart_total, bundle_items,
+          max_total_uses, max_uses_per_customer, usage_count, priority,
+          status, target_product_ids, target_collection_ids, target_brand_ids, target_customer_ids, target_customer_groups,
           starts_at, ends_at, is_active, is_published, sort_order,
           created_by, updated_by, created_at, updated_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$29,$30,$30)`,
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$37,$38,$38)`,
         [
           id,
           normalized.internalName,
@@ -1347,6 +1529,14 @@ export async function createMarketingOffer(payload = {}, actor = null) {
           normalized.getQty,
           normalized.terms,
           normalized.allowStacking,
+          normalized.saleChannel,
+          normalized.conflictPolicy,
+          normalized.minCartTotal,
+          JSON.stringify(normalized.bundleItems || []),
+          normalized.maxTotalUses,
+          normalized.maxUsesPerCustomer,
+          0,
+          normalized.priority,
           normalized.status,
           JSON.stringify(normalized.targetProductIds),
           JSON.stringify(normalized.targetCollectionIds),
@@ -1430,11 +1620,13 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
         `UPDATE marketing_offers SET
           internal_name = $1, title = $2, description = $3, offer_type = $4, badge_text = $5, collection_id = $6,
           discount_type = $7, discount_value = $8, offer_price = $9, apply_to_pricing = $10, unit = $11,
-          min_quantity = $12, buy_qty = $13, get_qty = $14, terms = $15, allow_stacking = $16, status = $17,
-          target_product_ids = $18, target_collection_ids = $19, target_brand_ids = $20, target_customer_ids = $21, target_customer_groups = $22,
-          starts_at = $23, ends_at = $24, is_active = $25, is_published = $26, sort_order = $27,
-          updated_by = $28, updated_at = $29
-         WHERE id = $30`,
+          min_quantity = $12, buy_qty = $13, get_qty = $14, terms = $15, allow_stacking = $16,
+          sale_channel = $17, conflict_policy = $18, min_cart_total = $19, bundle_items = $20,
+          max_total_uses = $21, max_uses_per_customer = $22, priority = $23, status = $24,
+          target_product_ids = $25, target_collection_ids = $26, target_brand_ids = $27, target_customer_ids = $28, target_customer_groups = $29,
+          starts_at = $30, ends_at = $31, is_active = $32, is_published = $33, sort_order = $34,
+          updated_by = $35, updated_at = $36
+         WHERE id = $37`,
         [
           normalized.internalName,
           normalized.title,
@@ -1452,6 +1644,13 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
           normalized.getQty,
           normalized.terms,
           normalized.allowStacking,
+          normalized.saleChannel,
+          normalized.conflictPolicy,
+          normalized.minCartTotal,
+          JSON.stringify(normalized.bundleItems || []),
+          normalized.maxTotalUses,
+          normalized.maxUsesPerCustomer,
+          normalized.priority,
           normalized.status,
           JSON.stringify(normalized.targetProductIds),
           JSON.stringify(normalized.targetCollectionIds),
@@ -1664,6 +1863,14 @@ function normalizeBannerPayload(payload = {}, existing = null, bannerId) {
       ? targetId
       : existing?.offerId || null;
 
+  const placement =
+    payload.placement !== undefined
+      ? String(payload.placement || 'hero').trim()
+      : existing?.placement || 'hero';
+  if (!VALID_BANNER_PLACEMENTS.has(placement)) {
+    throw new AppError(400, `موضع البانر غير مدعوم: ${placement}`, 'INVALID_BANNER_PLACEMENT');
+  }
+
   return {
     id: bannerId,
     offerId,
@@ -1674,6 +1881,13 @@ function normalizeBannerPayload(payload = {}, existing = null, bannerId) {
     targetId,
     targetLabel:
       payload.targetLabel !== undefined ? String(payload.targetLabel || '').trim() : existing?.targetLabel || '',
+    placement,
+    badgeText:
+      payload.badgeText !== undefined ? String(payload.badgeText || '').trim() : existing?.badgeText || '',
+    ctaText:
+      payload.ctaText !== undefined ? String(payload.ctaText || '').trim() : existing?.ctaText || '',
+    accentTheme:
+      payload.accentTheme !== undefined ? String(payload.accentTheme || '').trim() : existing?.accentTheme || '',
     isActive: payload.isActive !== undefined ? Boolean(payload.isActive) : existing ? existing.isActive !== false : true,
     isStatic: payload.isStatic !== undefined ? Boolean(payload.isStatic) : Boolean(existing?.isStatic),
     durationMs,
@@ -1701,9 +1915,10 @@ export async function createMarketingBanner(payload = {}, actor = null) {
       await client.query(
         `INSERT INTO marketing_banners (
           id, offer_id, title, subtitle, image_url, target_type, target_id, target_label,
+          placement, badge_text, cta_text, accent_theme,
           is_active, is_static, duration_ms, sort_order, starts_at, ends_at,
           created_by, updated_by, created_at, updated_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16,$16)`,
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$19,$20,$20)`,
         [
           id,
           normalized.offerId,
@@ -1713,6 +1928,10 @@ export async function createMarketingBanner(payload = {}, actor = null) {
           normalized.targetType,
           normalized.targetId,
           normalized.targetLabel,
+          normalized.placement,
+          normalized.badgeText,
+          normalized.ctaText,
+          normalized.accentTheme,
           normalized.isActive,
           normalized.isStatic,
           normalized.durationMs,
@@ -1776,9 +1995,10 @@ export async function updateMarketingBanner(id, payload = {}, actor = null) {
         `UPDATE marketing_banners SET
           offer_id = $1, title = $2, subtitle = $3, image_url = $4,
           target_type = $5, target_id = $6, target_label = $7,
-          is_active = $8, is_static = $9, duration_ms = $10, sort_order = $11,
-          starts_at = $12, ends_at = $13, updated_by = $14, updated_at = $15
-         WHERE id = $16`,
+          placement = $8, badge_text = $9, cta_text = $10, accent_theme = $11,
+          is_active = $12, is_static = $13, duration_ms = $14, sort_order = $15,
+          starts_at = $16, ends_at = $17, updated_by = $18, updated_at = $19
+         WHERE id = $20`,
         [
           normalized.offerId,
           normalized.title,
@@ -1787,6 +2007,10 @@ export async function updateMarketingBanner(id, payload = {}, actor = null) {
           normalized.targetType,
           normalized.targetId,
           normalized.targetLabel,
+          normalized.placement,
+          normalized.badgeText,
+          normalized.ctaText,
+          normalized.accentTheme,
           normalized.isActive,
           normalized.isStatic,
           normalized.durationMs,
@@ -2304,8 +2528,322 @@ export async function setMarketingCollectionBrands(collectionId, brandIds = [], 
 }
 
 // ============================================================================
-// PROMO PRICING & CUSTOMER-SCOPED PUBLISHED CATALOG
+// PROMO PRICING, BUNDLES, FREE GIFTS, USAGE CAPS & CUSTOMER-SCOPED CATALOG
 // ============================================================================
+
+export function isOfferChannelMatch(offer, saleChannel = 'wholesale') {
+  const offerChannel = VALID_SALE_CHANNELS.has(offer?.saleChannel) ? offer.saleChannel : 'both';
+  if (offerChannel === 'both') return true;
+  const targetChannel = saleChannel === 'retail' ? 'retail' : 'wholesale';
+  return offerChannel === targetChannel;
+}
+
+export function isOfferUsageLimitReached(offer, usageStats = null, customerId = null) {
+  if (!offer || !usageStats) return false;
+  const totalUses = Number(usageStats.totalByOfferId?.get(offer.id) || 0);
+  if (offer.maxTotalUses !== null && offer.maxTotalUses !== undefined && totalUses >= Number(offer.maxTotalUses)) {
+    return { reason: 'MAX_TOTAL_USES_REACHED', totalUses, maxTotalUses: Number(offer.maxTotalUses) };
+  }
+  if (customerId && offer.maxUsesPerCustomer !== null && offer.maxUsesPerCustomer !== undefined) {
+    const custUses = Number(usageStats.customerByOfferId?.get(`${offer.id}::${customerId}`) || 0);
+    if (custUses >= Number(offer.maxUsesPerCustomer)) {
+      return { reason: 'MAX_CUSTOMER_USES_REACHED', customerUses: custUses, maxUsesPerCustomer: Number(offer.maxUsesPerCustomer) };
+    }
+  }
+  return false;
+}
+
+export async function loadOfferUsageStatsPgTx(
+  clientOrPool,
+  offerIds = [],
+  customerId = null,
+  { excludeOrderId = null, excludeInvoiceId = null } = {}
+) {
+  const totalByOfferId = new Map();
+  const customerByOfferId = new Map();
+  const cleanOfferIds = normalizeIdArray(offerIds);
+  if (cleanOfferIds.length === 0) return { totalByOfferId, customerByOfferId };
+
+  const params = [];
+  const offPred = buildPgInPredicate('offer_id', cleanOfferIds, params);
+  let sql = `SELECT offer_id, customer_id, order_id, invoice_id, status FROM offer_redemptions WHERE ${offPred} AND status IN ('reserved', 'applied')`;
+  if (excludeOrderId) {
+    params.push(String(excludeOrderId));
+    sql += ` AND (order_id IS NULL OR order_id <> $${params.length})`;
+  }
+  if (excludeInvoiceId) {
+    params.push(String(excludeInvoiceId));
+    sql += ` AND (invoice_id IS NULL OR invoice_id <> $${params.length})`;
+  }
+
+  let rows = [];
+  try {
+    rows = (await clientOrPool.query(sql, params)).rows || [];
+  } catch {
+    rows = [];
+  }
+
+  for (const r of rows) {
+    const oid = r.offer_id;
+    if (!oid) continue;
+    totalByOfferId.set(oid, (totalByOfferId.get(oid) || 0) + 1);
+    if (r.customer_id && (!customerId || r.customer_id === customerId)) {
+      const k = `${oid}::${r.customer_id}`;
+      customerByOfferId.set(k, (customerByOfferId.get(k) || 0) + 1);
+    }
+  }
+  return { totalByOfferId, customerByOfferId };
+}
+
+export function loadOfferUsageStatsJson(
+  db,
+  offerIds = [],
+  customerId = null,
+  { excludeOrderId = null, excludeInvoiceId = null } = {}
+) {
+  const totalByOfferId = new Map();
+  const customerByOfferId = new Map();
+  const idSet = new Set(normalizeIdArray(offerIds));
+  if (idSet.size === 0) return { totalByOfferId, customerByOfferId };
+
+  for (const r of db.offerRedemptions || []) {
+    if (!r || !idSet.has(r.offerId)) continue;
+    if (r.status !== 'reserved' && r.status !== 'applied') continue;
+    if (excludeOrderId && r.orderId === excludeOrderId) continue;
+    if (excludeInvoiceId && r.invoiceId === excludeInvoiceId) continue;
+    totalByOfferId.set(r.offerId, (totalByOfferId.get(r.offerId) || 0) + 1);
+    if (r.customerId && (!customerId || r.customerId === customerId)) {
+      const k = `${r.offerId}::${r.customerId}`;
+      customerByOfferId.set(k, (customerByOfferId.get(k) || 0) + 1);
+    }
+  }
+  return { totalByOfferId, customerByOfferId };
+}
+
+async function refreshOfferUsageCountsPgTx(client, offerIds = []) {
+  const cleanIds = normalizeIdArray(offerIds);
+  if (cleanIds.length === 0) return;
+  for (const oid of cleanIds) {
+    const cRes = await client.query(
+      `SELECT COUNT(*) AS cnt FROM offer_redemptions WHERE offer_id = $1 AND status IN ('reserved', 'applied')`,
+      [oid]
+    );
+    const cnt = Math.max(0, Math.floor(Number(cRes.rows[0]?.cnt || 0)));
+    await client.query(`UPDATE marketing_offers SET usage_count = $1 WHERE id = $2`, [cnt, oid]);
+  }
+}
+
+function refreshOfferUsageCountsJsonTx(db, offerIds = []) {
+  const cleanSet = new Set(normalizeIdArray(offerIds));
+  if (cleanSet.size === 0) return;
+  const counts = new Map();
+  for (const r of db.offerRedemptions || []) {
+    if (!r || !cleanSet.has(r.offerId)) continue;
+    if (r.status !== 'reserved' && r.status !== 'applied') continue;
+    counts.set(r.offerId, (counts.get(r.offerId) || 0) + 1);
+  }
+  for (const o of db.marketingOffers || []) {
+    if (cleanSet.has(o.id)) {
+      o.usageCount = counts.get(o.id) || 0;
+    }
+  }
+}
+
+export async function syncOrderOfferRedemptionsPgTx(
+  client,
+  { orderId, customerId, appliedOffersSnapshot = [], invoiceId = null, status = 'reserved', now = nowIso() }
+) {
+  const prevRes = await client.query(`SELECT offer_id FROM offer_redemptions WHERE order_id = $1`, [orderId]);
+  const touchedOfferIds = new Set(prevRes.rows.map((r) => r.offer_id).filter(Boolean));
+  await client.query(`DELETE FROM offer_redemptions WHERE order_id = $1 AND status = 'reserved'`, [orderId]);
+
+  const uniqueOffers = new Map();
+  for (const entry of Array.isArray(appliedOffersSnapshot) ? appliedOffersSnapshot : []) {
+    const oid = String(entry?.offerId || '').trim();
+    if (!oid) continue;
+    const prev = uniqueOffers.get(oid);
+    const discountAmt = round2((prev?.discountAmount || 0) + Number(entry.discountAmount || 0));
+    uniqueOffers.set(oid, { offerId: oid, discountAmount: discountAmt });
+  }
+
+  for (const { offerId, discountAmount } of uniqueOffers.values()) {
+    const existsOffer = (await client.query(`SELECT id FROM marketing_offers WHERE id = $1 LIMIT 1`, [offerId])).rows[0];
+    if (!existsOffer) continue;
+    touchedOfferIds.add(offerId);
+    await client.query(
+      `INSERT INTO offer_redemptions (id, offer_id, customer_id, order_id, invoice_id, status, discount_amount, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)`,
+      [generateServerId('OFR'), offerId, customerId || null, orderId, invoiceId || null, status, discountAmount, now]
+    );
+  }
+
+  await refreshOfferUsageCountsPgTx(client, Array.from(touchedOfferIds));
+}
+
+export function syncOrderOfferRedemptionsJsonTx(
+  db,
+  { orderId, customerId, appliedOffersSnapshot = [], invoiceId = null, status = 'reserved', now = nowIso() }
+) {
+  if (!Array.isArray(db.offerRedemptions)) db.offerRedemptions = [];
+  const touchedOfferIds = new Set();
+  db.offerRedemptions = db.offerRedemptions.filter((r) => {
+    if (r.orderId === orderId && r.status === 'reserved') {
+      touchedOfferIds.add(r.offerId);
+      return false;
+    }
+    return true;
+  });
+
+  const uniqueOffers = new Map();
+  for (const entry of Array.isArray(appliedOffersSnapshot) ? appliedOffersSnapshot : []) {
+    const oid = String(entry?.offerId || '').trim();
+    if (!oid) continue;
+    const prev = uniqueOffers.get(oid);
+    uniqueOffers.set(oid, {
+      offerId: oid,
+      discountAmount: round2((prev?.discountAmount || 0) + Number(entry.discountAmount || 0)),
+    });
+  }
+
+  const validOfferIds = new Set((db.marketingOffers || []).map((o) => o.id));
+  for (const { offerId, discountAmount } of uniqueOffers.values()) {
+    if (!validOfferIds.has(offerId)) continue;
+    touchedOfferIds.add(offerId);
+    db.offerRedemptions.push({
+      id: generateServerId('OFR'),
+      offerId,
+      customerId: customerId || undefined,
+      orderId,
+      invoiceId: invoiceId || undefined,
+      status,
+      discountAmount,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  refreshOfferUsageCountsJsonTx(db, Array.from(touchedOfferIds));
+}
+
+export async function updateOfferRedemptionsForOrderStatusPgTx(
+  client,
+  orderId,
+  nextStatus,
+  { invoiceId = undefined, now = nowIso() } = {}
+) {
+  if (!orderId) return;
+  const rows = (await client.query(`SELECT id, offer_id, status FROM offer_redemptions WHERE order_id = $1`, [orderId])).rows;
+  if (rows.length === 0) return;
+  const offerIds = rows.map((r) => r.offer_id).filter(Boolean);
+  if (nextStatus === 'cancelled') {
+    await client.query(
+      `UPDATE offer_redemptions SET status = 'cancelled', updated_at = $1 WHERE order_id = $2 AND status IN ('reserved', 'applied')`,
+      [now, orderId]
+    );
+  } else if (nextStatus === 'applied') {
+    await client.query(
+      `UPDATE offer_redemptions SET status = 'applied', invoice_id = COALESCE($1, invoice_id), updated_at = $2 WHERE order_id = $3 AND status = 'reserved'`,
+      [invoiceId || null, now, orderId]
+    );
+  } else if (invoiceId !== undefined) {
+    await client.query(
+      `UPDATE offer_redemptions SET invoice_id = $1, updated_at = $2 WHERE order_id = $3 AND status IN ('reserved', 'applied')`,
+      [invoiceId || null, now, orderId]
+    );
+  }
+  await refreshOfferUsageCountsPgTx(client, offerIds);
+}
+
+export function updateOfferRedemptionsForOrderStatusJsonTx(
+  db,
+  orderId,
+  nextStatus,
+  { invoiceId = undefined, now = nowIso() } = {}
+) {
+  if (!orderId || !Array.isArray(db.offerRedemptions)) return;
+  const touched = [];
+  for (const r of db.offerRedemptions) {
+    if (r.orderId !== orderId) continue;
+    if (nextStatus === 'cancelled' && (r.status === 'reserved' || r.status === 'applied')) {
+      r.status = 'cancelled';
+      r.updatedAt = now;
+      touched.push(r.offerId);
+    } else if (nextStatus === 'applied' && r.status === 'reserved') {
+      r.status = 'applied';
+      if (invoiceId) r.invoiceId = invoiceId;
+      r.updatedAt = now;
+      touched.push(r.offerId);
+    } else if (invoiceId !== undefined && (r.status === 'reserved' || r.status === 'applied')) {
+      r.invoiceId = invoiceId || undefined;
+      r.updatedAt = now;
+      touched.push(r.offerId);
+    }
+  }
+  refreshOfferUsageCountsJsonTx(db, touched);
+}
+
+export async function updateOfferRedemptionsForInvoiceStatusPgTx(
+  client,
+  invoiceId,
+  nextStatus,
+  { linkedOrderId = null, now = nowIso() } = {}
+) {
+  if (!invoiceId && !linkedOrderId) return;
+  const clauses = [];
+  const params = [];
+  if (invoiceId) {
+    params.push(String(invoiceId));
+    clauses.push(`invoice_id = $${params.length}`);
+  }
+  if (linkedOrderId) {
+    params.push(String(linkedOrderId));
+    clauses.push(`order_id = $${params.length}`);
+  }
+  const rows = (
+    await client.query(`SELECT id, offer_id FROM offer_redemptions WHERE ${clauses.join(' OR ')}`, params)
+  ).rows;
+  if (rows.length === 0) return;
+  const offerIds = rows.map((r) => r.offer_id).filter(Boolean);
+
+  if (nextStatus === 'cancelled') {
+    await client.query(
+      `UPDATE offer_redemptions SET status = 'cancelled', updated_at = $${params.length + 1}
+       WHERE (${clauses.join(' OR ')}) AND status IN ('reserved', 'applied')`,
+      [...params, now]
+    );
+  } else if (nextStatus === 'applied') {
+    await client.query(
+      `UPDATE offer_redemptions SET status = 'applied', updated_at = $${params.length + 1}
+       WHERE (${clauses.join(' OR ')}) AND status = 'reserved'`,
+      [...params, now]
+    );
+  }
+  await refreshOfferUsageCountsPgTx(client, offerIds);
+}
+
+export function updateOfferRedemptionsForInvoiceStatusJsonTx(
+  db,
+  invoiceId,
+  nextStatus,
+  { linkedOrderId = null, now = nowIso() } = {}
+) {
+  if ((!invoiceId && !linkedOrderId) || !Array.isArray(db.offerRedemptions)) return;
+  const touched = [];
+  for (const r of db.offerRedemptions) {
+    const match = (invoiceId && r.invoiceId === invoiceId) || (linkedOrderId && r.orderId === linkedOrderId);
+    if (!match) continue;
+    if (nextStatus === 'cancelled' && (r.status === 'reserved' || r.status === 'applied')) {
+      r.status = 'cancelled';
+      r.updatedAt = now;
+      touched.push(r.offerId);
+    } else if (nextStatus === 'applied' && r.status === 'reserved') {
+      r.status = 'applied';
+      r.updatedAt = now;
+      touched.push(r.offerId);
+    }
+  }
+  refreshOfferUsageCountsJsonTx(db, touched);
+}
 
 function computeDiscountedPrice(regularPrice, offer, quantity = 1) {
   const base = round2(Number(regularPrice || 0));
@@ -2346,6 +2884,70 @@ function computeDiscountedPrice(regularPrice, offer, quantity = 1) {
   return { hasDiscount: false, effectivePrice: base };
 }
 
+function selectWinningItemOffers(regularPrice, candidates = []) {
+  const base = round2(Number(regularPrice || 0));
+  if (candidates.length === 0 || base <= 0) {
+    return { effectivePrice: base, winners: [], discountAmount: 0 };
+  }
+
+  const hasPriorityPolicy = candidates.some((c) => c.conflictPolicy === 'highest_priority');
+  if (hasPriorityPolicy) {
+    const sorted = [...candidates].sort((a, b) => {
+      if ((b.priority || 0) !== (a.priority || 0)) return (b.priority || 0) - (a.priority || 0);
+      if (a.effectivePrice !== b.effectivePrice) return a.effectivePrice - b.effectivePrice;
+      return (a.sortOrder || 0) - (b.sortOrder || 0);
+    });
+    const best = sorted[0];
+    return {
+      effectivePrice: best.effectivePrice,
+      winners: [best],
+      discountAmount: round2(base - best.effectivePrice),
+    };
+  }
+
+  const stackable = candidates
+    .filter((c) => c.conflictPolicy === 'allow_stacking' || c.allowStacking === true)
+    .sort((a, b) => {
+      if ((b.priority || 0) !== (a.priority || 0)) return (b.priority || 0) - (a.priority || 0);
+      return (a.sortOrder || 0) - (b.sortOrder || 0);
+    });
+
+  let stackedPrice = base;
+  const stackedWinners = [];
+  if (stackable.length >= 2) {
+    for (const c of stackable) {
+      if (c.offer) {
+        const res = computeDiscountedPrice(stackedPrice, c.offer, c.quantity || 1);
+        if (res.hasDiscount && res.effectivePrice < stackedPrice) {
+          stackedPrice = res.effectivePrice;
+          stackedWinners.push(c);
+        }
+      }
+    }
+  }
+
+  const sortedByDiscount = [...candidates].sort((a, b) => {
+    if (a.effectivePrice !== b.effectivePrice) return a.effectivePrice - b.effectivePrice;
+    if ((b.priority || 0) !== (a.priority || 0)) return (b.priority || 0) - (a.priority || 0);
+    return (a.sortOrder || 0) - (b.sortOrder || 0);
+  });
+  const bestSingle = sortedByDiscount[0];
+
+  if (stackedWinners.length >= 2 && stackedPrice <= bestSingle.effectivePrice) {
+    return {
+      effectivePrice: round2(Math.max(0, stackedPrice)),
+      winners: stackedWinners,
+      discountAmount: round2(base - stackedPrice),
+    };
+  }
+
+  return {
+    effectivePrice: bestSingle.effectivePrice,
+    winners: [bestSingle],
+    discountAmount: round2(base - bestSingle.effectivePrice),
+  };
+}
+
 export function buildMarketingLookup(rawState = {}) {
   const collections = rawState.collections || [];
   const collectionProducts = rawState.collectionProducts || [];
@@ -2384,31 +2986,74 @@ export function buildMarketingLookup(rawState = {}) {
   };
 }
 
-export function resolveCustomerAllowedBasePrice(product, unitName, customer = null) {
+export function resolveCustomerAllowedBasePrice(product, unitName, customer = null, options = {}) {
+  const saleChannel = options?.saleChannel === 'retail' ? 'retail' : 'wholesale';
+  const quantity = Math.max(1, Number(options?.quantity || 1));
   const cleanUnit = String(unitName || product?.baseUnit || '').trim();
-  const catalogPrice = round2(getUnitSellingPrice(product, cleanUnit));
+  const catalogPrice = round2(getUnitSellingPrice(product, cleanUnit, saleChannel));
+
+  if (saleChannel === 'retail') {
+    return catalogPrice;
+  }
+
+  let effectiveBase = catalogPrice;
+  if (Array.isArray(product?.wholesaleTiers) && product.wholesaleTiers.length > 0) {
+    for (const tier of product.wholesaleTiers) {
+      if (!tier) continue;
+      if (tier.unitName && String(tier.unitName).trim() !== cleanUnit) continue;
+      const minQty = Math.max(1, Number(tier.minQty || 1));
+      const tierPrice = round2(Number(tier.price || 0));
+      if (quantity >= minQty && tierPrice > 0 && (effectiveBase <= 0 || tierPrice < effectiveBase)) {
+        effectiveBase = tierPrice;
+      }
+    }
+  }
+
   const hist = customer?.priceHistory?.[product?.id];
   if (Array.isArray(hist) && hist.length > 0) {
     const latest = hist[hist.length - 1];
     const val = typeof latest === 'number' ? latest : latest?.price;
     const entryUnit = typeof latest === 'number' ? undefined : latest?.unit;
-    if (typeof val === 'number' && val > 0 && val < catalogPrice && (!entryUnit || entryUnit === cleanUnit)) {
+    if (typeof val === 'number' && val > 0 && val < effectiveBase && (!entryUnit || entryUnit === cleanUnit)) {
       return round2(val);
     }
   }
-  return catalogPrice;
+  return effectiveBase;
+}
+
+function doesOfferTargetProduct(offer, product, lookup) {
+  if (!offer || !product) return false;
+  const directlyTargeted = normalizeIdArray(offer.targetProductIds).includes(product.id);
+  const colIds = normalizeIdArray([offer.collectionId, ...(offer.targetCollectionIds || [])]);
+  const targetedViaCollection = colIds.some((cid) => lookup.recursiveProductsByColId.get(cid)?.has(product.id));
+  const targetedViaBrand =
+    product.brandId && normalizeIdArray(offer.targetBrandIds).includes(product.brandId);
+  return Boolean(directlyTargeted || targetedViaCollection || targetedViaBrand);
 }
 
 export function resolveActiveMarketingPromoForProduct(
   product,
   unitName,
   marketingLookupOrRaw,
-  { customerId = null, customer = null, nowMs = Date.now(), publishedStorefront = null, quantity = 1 } = {}
+  {
+    customerId = null,
+    customer = null,
+    saleChannel = 'wholesale',
+    nowMs = Date.now(),
+    publishedStorefront = null,
+    quantity = 1,
+    usageStats = null,
+  } = {}
 ) {
-  const regularPrice = resolveCustomerAllowedBasePrice(product, unitName, customer);
-  const legacyPromo = publishedStorefront
-    ? resolveActiveStorefrontPromo(product, unitName, publishedStorefront, nowMs)
-    : { hasPromo: false, regularPrice, effectivePrice: regularPrice };
+  const channel = saleChannel === 'retail' ? 'retail' : 'wholesale';
+  const regularPrice = resolveCustomerAllowedBasePrice(product, unitName, customer, {
+    saleChannel: channel,
+    quantity,
+  });
+  const legacyPromo =
+    publishedStorefront && channel === 'wholesale'
+      ? resolveActiveStorefrontPromo(product, unitName, publishedStorefront, nowMs)
+      : { hasPromo: false, regularPrice, effectivePrice: regularPrice };
 
   const lookup =
     marketingLookupOrRaw && marketingLookupOrRaw.recursiveProductsByColId instanceof Map
@@ -2428,22 +3073,23 @@ export function resolveActiveMarketingPromoForProduct(
       effectivePrice: round2(legacyPromo.effectivePrice),
       discountAmount: round2(regularPrice - legacyPromo.effectivePrice),
       allowStacking: false,
+      conflictPolicy: 'highest_discount',
+      priority: 0,
       sortOrder: 9999,
+      offer: null,
+      quantity,
     });
   }
 
   for (const offer of lookup.offers || []) {
     if (!offer || offer.isActive === false || offer.isPublished === false) continue;
+    if (offer.offerType === 'bundle' || offer.offerType === 'cart_total') continue;
     if (!isWindowActive(offer, nowMs)) continue;
+    if (!isOfferChannelMatch(offer, channel)) continue;
     if (offer.unit && offer.unit !== cleanUnit) continue;
     if (!doesOfferMatchCustomer(offer, customerId, customer)) continue;
-
-    const directlyTargeted = normalizeIdArray(offer.targetProductIds).includes(product.id);
-    const colIds = normalizeIdArray([offer.collectionId, ...(offer.targetCollectionIds || [])]);
-    const targetedViaCollection = colIds.some((cid) => lookup.recursiveProductsByColId.get(cid)?.has(product.id));
-    const targetedViaBrand =
-      product.brandId && normalizeIdArray(offer.targetBrandIds).includes(product.brandId);
-    if (!directlyTargeted && !targetedViaCollection && !targetedViaBrand) continue;
+    if (usageStats && isOfferUsageLimitReached(offer, usageStats, customerId)) continue;
+    if (!doesOfferTargetProduct(offer, product, lookup)) continue;
 
     const discounted = computeDiscountedPrice(regularPrice, offer, quantity);
     if (!discounted.hasDiscount) continue;
@@ -2457,31 +3103,754 @@ export function resolveActiveMarketingPromoForProduct(
       effectivePrice: discounted.effectivePrice,
       discountAmount: round2(regularPrice - discounted.effectivePrice),
       allowStacking: Boolean(offer.allowStacking),
+      conflictPolicy: offer.conflictPolicy || (offer.allowStacking ? 'allow_stacking' : 'highest_discount'),
+      priority: Number(offer.priority || 0),
       sortOrder: Number(offer.sortOrder || 0),
+      offer,
+      quantity,
     });
   }
 
   if (candidates.length === 0) {
-    return { hasPromo: false, regularPrice, effectivePrice: regularPrice };
+    return { hasPromo: false, regularPrice, effectivePrice: regularPrice, saleChannel: channel };
   }
 
-  // Enforce strict no double-discounting rule: choose single best offer (lowest effectivePrice, tie-break sortOrder)
-  candidates.sort((a, b) => {
-    if (a.effectivePrice !== b.effectivePrice) return a.effectivePrice - b.effectivePrice;
-    return (a.sortOrder || 0) - (b.sortOrder || 0);
-  });
-
-  const best = candidates[0];
+  const selection = selectWinningItemOffers(regularPrice, candidates);
+  const best = selection.winners[0];
   return {
     hasPromo: true,
     source: best.source,
     offerId: best.offerId,
     badgeText: best.badgeText,
-    regularPrice: best.regularPrice,
-    effectivePrice: best.effectivePrice,
-    discountAmount: best.discountAmount,
-    appliedOfferIds: [best.offerId],
+    regularPrice,
+    effectivePrice: selection.effectivePrice,
+    discountAmount: selection.discountAmount,
+    appliedOfferIds: selection.winners.map((w) => w.offerId),
     competingOffersCount: candidates.length,
+    saleChannel: channel,
+  };
+}
+
+export function evaluateCartPricingAndOffers({
+  items = [],
+  customerId = null,
+  customer = null,
+  saleChannel = null,
+  productsById = new Map(),
+  marketingLookup = null,
+  publishedStorefront = null,
+  usageStats = null,
+  nowMs = Date.now(),
+} = {}) {
+  const effectiveChannel =
+    saleChannel === 'retail' || saleChannel === 'wholesale'
+      ? saleChannel
+      : customer?.defaultSaleChannel === 'retail'
+      ? 'retail'
+      : 'wholesale';
+
+  const lookup =
+    marketingLookup && marketingLookup.recursiveProductsByColId instanceof Map
+      ? marketingLookup
+      : buildMarketingLookup(marketingLookup || {});
+
+  const lines = [];
+  for (let idx = 0; idx < (Array.isArray(items) ? items : []).length; idx++) {
+    const raw = items[idx];
+    const prod = productsById.get(raw?.productId);
+    if (!prod || prod.status !== 'active') {
+      throw new AppError(
+        404,
+        `الصنف غير متاح أو غير نشط (${raw?.productName || raw?.productId || ''})`,
+        'PRODUCT_UNAVAILABLE'
+      );
+    }
+    const qty = round3(raw?.quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      throw new AppError(
+        400,
+        'بيانات الأصناف أو الكميات غير صالحة (الكمية يجب أن تكون أكبر من صفر)',
+        'INVALID_ORDER_ITEM'
+      );
+    }
+    const unitName = String(raw.unit || prod.baseUnit);
+    const unitFactor = getUnitFactor(prod, unitName);
+    const unitObj = Array.isArray(prod.units) ? prod.units.find((u) => u.name === unitName) : null;
+    const baseRegular = resolveCustomerAllowedBasePrice(prod, unitName, customer, {
+      saleChannel: effectiveChannel,
+      quantity: qty,
+    });
+    const unitCost =
+      unitObj && Number(unitObj.purchasePrice || 0) > 0
+        ? round2(Number(unitObj.purchasePrice))
+        : round2(Number(prod.purchasePrice || 0) * unitFactor);
+
+    lines.push({
+      lineIndex: idx,
+      product: prod,
+      productId: prod.id,
+      productCode: prod.code || '',
+      productName: prod.name || '',
+      unit: unitName,
+      unitFactor,
+      quantity: qty,
+      regularUnitPrice: round2(baseRegular),
+      unitPrice: round2(baseRegular),
+      purchasePriceAtTime: unitCost,
+      remainingUnbundledQty: qty,
+      bundledDiscountTotal: 0,
+      bundledOfferIds: [],
+      itemDiscountTotal: 0,
+      appliedOfferId: undefined,
+      appliedOfferIds: [],
+      offerDiscount: 0,
+      hasFreeGiftApplied: false,
+      allowStackingGiftAndDiscount: false,
+    });
+  }
+
+  const skippedOffersDueToLimit = [];
+  const eligibleOffers = [];
+  for (const offer of lookup.offers || []) {
+    if (!offer || offer.isActive === false || offer.isPublished === false) continue;
+    if (!isWindowActive(offer, nowMs)) continue;
+    if (!isOfferChannelMatch(offer, effectiveChannel)) continue;
+    if (!doesOfferMatchCustomer(offer, customerId, customer)) continue;
+    const limitHit = isOfferUsageLimitReached(offer, usageStats, customerId);
+    if (limitHit) {
+      skippedOffersDueToLimit.push({
+        offerId: offer.id,
+        title: offer.title,
+        reason: limitHit.reason,
+      });
+      continue;
+    }
+    eligibleOffers.push(offer);
+  }
+
+  const appliedOfferDetails = new Map();
+  const recordAppliedOffer = (offer, { discountDelta = 0, giftValueDelta = 0, freeGiftQtyDelta = 0 } = {}) => {
+    const prev = appliedOfferDetails.get(offer.id) || {
+      offerId: offer.id,
+      title: offer.title || '',
+      offerType: offer.offerType || '',
+      badgeText: offer.badgeText || '',
+      discountType: offer.discountType || 'none',
+      saleChannel: offer.saleChannel || 'both',
+      conflictPolicy: offer.conflictPolicy || 'highest_discount',
+      discountAmount: 0,
+      giftValue: 0,
+      freeGiftQty: 0,
+    };
+    prev.discountAmount = round2(prev.discountAmount + discountDelta);
+    prev.giftValue = round2(prev.giftValue + giftValueDelta);
+    prev.freeGiftQty = round3(prev.freeGiftQty + freeGiftQtyDelta);
+    appliedOfferDetails.set(offer.id, prev);
+  };
+
+  // --- Phase 1: Bundle offers (sorted by priority desc, sortOrder asc) ---
+  const bundleOffers = eligibleOffers
+    .filter((o) => o.offerType === 'bundle' && Array.isArray(o.bundleItems) && o.bundleItems.length > 0)
+    .sort((a, b) => {
+      if ((b.priority || 0) !== (a.priority || 0)) return (b.priority || 0) - (a.priority || 0);
+      return (a.sortOrder || 0) - (b.sortOrder || 0);
+    });
+
+  for (const bundle of bundleOffers) {
+    // Check maximum complete sets available across unbundled line quantities
+    let maxSets = Infinity;
+    for (const spec of bundle.bundleItems) {
+      const matchingLines = lines.filter(
+        (l) => l.productId === spec.productId && (!spec.unit || l.unit === spec.unit) && l.remainingUnbundledQty > 0
+      );
+      const totalAvail = matchingLines.reduce((s, l) => s + l.remainingUnbundledQty, 0);
+      const setsForSpec = Math.floor((totalAvail + 1e-9) / Number(spec.quantity || 1));
+      if (setsForSpec < maxSets) maxSets = setsForSpec;
+    }
+    if (!Number.isFinite(maxSets) || maxSets <= 0) continue;
+
+    // Collect slices for maxSets
+    const allocations = [];
+    for (const spec of bundle.bundleItems) {
+      let need = round3(maxSets * Number(spec.quantity || 1));
+      const matchingLines = lines.filter(
+        (l) => l.productId === spec.productId && (!spec.unit || l.unit === spec.unit) && l.remainingUnbundledQty > 0
+      );
+      for (const line of matchingLines) {
+        if (need <= 0) break;
+        const take = round3(Math.min(need, line.remainingUnbundledQty));
+        if (take > 0) {
+          allocations.push({ line, take, regularValue: round2(take * line.regularUnitPrice) });
+          need = round3(need - take);
+        }
+      }
+    }
+
+    const bundleRegularTotal = round2(allocations.reduce((s, a) => s + a.regularValue, 0));
+    if (bundleRegularTotal <= 0) continue;
+
+    let bundleTargetTotal = bundleRegularTotal;
+    if (bundle.discountType === 'fixed_price' && Number(bundle.offerPrice || 0) > 0) {
+      bundleTargetTotal = round2(Number(bundle.offerPrice) * maxSets);
+    } else if (bundle.discountType === 'percent' && Number(bundle.discountValue || 0) > 0) {
+      bundleTargetTotal = round2(bundleRegularTotal * (1 - Number(bundle.discountValue) / 100));
+    } else if (bundle.discountType === 'fixed_amount' && Number(bundle.discountValue || 0) > 0) {
+      bundleTargetTotal = round2(Math.max(0, bundleRegularTotal - Number(bundle.discountValue) * maxSets));
+    }
+
+    const bundleDiscountTotal = round2(bundleRegularTotal - bundleTargetTotal);
+    if (bundleDiscountTotal <= 0) continue;
+
+    // Commit allocations and distribute discount proportionally without rounding drift
+    let distributed = 0;
+    for (let i = 0; i < allocations.length; i++) {
+      const alloc = allocations[i];
+      alloc.line.remainingUnbundledQty = round3(Math.max(0, alloc.line.remainingUnbundledQty - alloc.take));
+      const share =
+        i === allocations.length - 1
+          ? round2(Math.max(0, bundleDiscountTotal - distributed))
+          : round2((bundleDiscountTotal * alloc.regularValue) / bundleRegularTotal);
+      distributed = round2(distributed + share);
+      alloc.line.bundledDiscountTotal = round2(alloc.line.bundledDiscountTotal + share);
+      if (!alloc.line.bundledOfferIds.includes(bundle.id)) {
+        alloc.line.bundledOfferIds.push(bundle.id);
+      }
+    }
+    recordAppliedOffer(bundle, { discountDelta: bundleDiscountTotal });
+  }
+
+  // --- Phase 2: Buy X Get Y (Free Gifts as separate rows) + Item Discounts ---
+  const freeGiftItems = [];
+  for (const line of lines) {
+    const qtyForPromo = round3(line.remainingUnbundledQty);
+
+    // 2A. Buy X Get Y free gifts (checked before monetary line discount to prevent hidden double discount)
+    if (qtyForPromo > 0) {
+      const giftCandidates = eligibleOffers
+        .filter((offer) => {
+          if (offer.discountType !== 'buy_x_get_y' && offer.offerType !== 'buy_x_get_y') return false;
+          if (offer.unit && offer.unit !== line.unit) return false;
+          if (!doesOfferTargetProduct(offer, line.product, lookup)) return false;
+          const buyQty = Math.max(0, Number(offer.buyQty || 0));
+          const getQty = Math.max(0, Number(offer.getQty || 0));
+          return buyQty > 0 && getQty > 0 && qtyForPromo >= buyQty;
+        })
+        .map((offer) => {
+          const buyQty = Number(offer.buyQty);
+          const getQty = Number(offer.getQty);
+          const freeQty = Math.floor((qtyForPromo + 1e-9) / buyQty) * getQty;
+          return {
+            offer,
+            freeQty,
+            giftValue: round2(freeQty * line.regularUnitPrice),
+            priority: Number(offer.priority || 0),
+            sortOrder: Number(offer.sortOrder || 0),
+            conflictPolicy: offer.conflictPolicy || 'highest_discount',
+          };
+        })
+        .filter((g) => g.freeQty > 0);
+
+      if (giftCandidates.length > 0) {
+        const hasPriority = giftCandidates.some((c) => c.conflictPolicy === 'highest_priority');
+        giftCandidates.sort((a, b) => {
+          if (hasPriority && b.priority !== a.priority) return b.priority - a.priority;
+          if (b.freeQty !== a.freeQty) return b.freeQty - a.freeQty;
+          if (b.priority !== a.priority) return b.priority - a.priority;
+          return a.sortOrder - b.sortOrder;
+        });
+        const bestGift = giftCandidates[0];
+        line.hasFreeGiftApplied = true;
+        line.allowStackingGiftAndDiscount = Boolean(bestGift.offer.allowStacking || bestGift.offer.conflictPolicy === 'allow_stacking');
+        freeGiftItems.push({
+          productId: line.productId,
+          productCode: line.productCode,
+          productName: line.productName,
+          unit: line.unit,
+          unitFactor: line.unitFactor,
+          quantity: bestGift.freeQty,
+          regularUnitPrice: line.regularUnitPrice,
+          unitPrice: 0,
+          offerDiscount: bestGift.giftValue,
+          appliedOfferId: bestGift.offer.id,
+          isFreeGift: true,
+          giftSourceOfferId: bestGift.offer.id,
+          purchasePriceAtTime: line.purchasePriceAtTime,
+        });
+        recordAppliedOffer(bestGift.offer, {
+          giftValueDelta: bestGift.giftValue,
+          freeGiftQtyDelta: bestGift.freeQty,
+        });
+      }
+    }
+
+    // 2B. Monetary item promos on remainingUnbundledQty (only if not blocked by free gift non-stacking)
+    let remainingPromoDiscount = 0;
+    const lineOfferIds = [...line.bundledOfferIds];
+    if (qtyForPromo > 0 && (!line.hasFreeGiftApplied || line.allowStackingGiftAndDiscount)) {
+      const itemCandidates = [];
+
+      if (publishedStorefront && effectiveChannel === 'wholesale') {
+        const legacyPromo = resolveActiveStorefrontPromo(line.product, line.unit, publishedStorefront, nowMs);
+        if (legacyPromo.hasPromo && legacyPromo.effectivePrice > 0 && legacyPromo.effectivePrice < line.regularUnitPrice) {
+          itemCandidates.push({
+            hasPromo: true,
+            source: 'storefront',
+            offerId: legacyPromo.offerId,
+            title: legacyPromo.badgeText || 'عرض خاص',
+            badgeText: legacyPromo.badgeText || 'عرض خاص',
+            regularPrice: line.regularUnitPrice,
+            effectivePrice: round2(legacyPromo.effectivePrice),
+            allowStacking: false,
+            conflictPolicy: 'highest_discount',
+            priority: 0,
+            sortOrder: 9999,
+            offer: null,
+            quantity: qtyForPromo,
+          });
+        }
+      }
+
+      for (const offer of eligibleOffers) {
+        if (offer.offerType === 'bundle' || offer.offerType === 'cart_total') continue;
+        if (offer.discountType === 'buy_x_get_y' || offer.offerType === 'buy_x_get_y') continue;
+        if (offer.unit && offer.unit !== line.unit) continue;
+        if (!doesOfferTargetProduct(offer, line.product, lookup)) continue;
+
+        const discounted = computeDiscountedPrice(line.regularUnitPrice, offer, qtyForPromo);
+        if (!discounted.hasDiscount) continue;
+
+        itemCandidates.push({
+          hasPromo: true,
+          source: 'marketing',
+          offerId: offer.id,
+          title: offer.title || offer.badgeText || 'عرض خاص',
+          badgeText: offer.badgeText || offer.title || 'عرض خاص',
+          regularPrice: line.regularUnitPrice,
+          effectivePrice: discounted.effectivePrice,
+          allowStacking: Boolean(offer.allowStacking),
+          conflictPolicy: offer.conflictPolicy || (offer.allowStacking ? 'allow_stacking' : 'highest_discount'),
+          priority: Number(offer.priority || 0),
+          sortOrder: Number(offer.sortOrder || 0),
+          offer,
+          quantity: qtyForPromo,
+        });
+      }
+
+      if (itemCandidates.length > 0) {
+        const sel = selectWinningItemOffers(line.regularUnitPrice, itemCandidates);
+        remainingPromoDiscount = round2(Math.max(0, (line.regularUnitPrice - sel.effectivePrice) * qtyForPromo));
+        for (const w of sel.winners) {
+          if (!lineOfferIds.includes(w.offerId)) lineOfferIds.push(w.offerId);
+          if (w.offer) {
+            recordAppliedOffer(w.offer, {
+              discountDelta:
+                sel.winners.length === 1
+                  ? remainingPromoDiscount
+                  : round2(remainingPromoDiscount / sel.winners.length),
+            });
+          } else {
+            recordAppliedOffer(
+              { id: w.offerId, title: w.title, offerType: 'storefront', badgeText: w.badgeText, discountType: 'fixed_price', saleChannel: 'wholesale' },
+              { discountDelta: remainingPromoDiscount }
+            );
+          }
+        }
+      }
+    }
+
+    const totalLineDiscount = round2(line.bundledDiscountTotal + remainingPromoDiscount);
+    const regularLineTotal = round2(line.regularUnitPrice * line.quantity);
+    const netLineTotal = round2(Math.max(0, regularLineTotal - totalLineDiscount));
+    let effectiveUnitPrice = line.regularUnitPrice;
+    if (line.quantity > 0) {
+      const roundedUnit = round2(netLineTotal / line.quantity);
+      if (Math.abs(round2(roundedUnit * line.quantity) - netLineTotal) <= 0.001) {
+        effectiveUnitPrice = roundedUnit;
+      } else {
+        effectiveUnitPrice = round2(Math.ceil((netLineTotal / line.quantity) * 100 - 1e-6) / 100);
+      }
+    }
+    const lineRoundingDiscount = round2(Math.max(0, round2(effectiveUnitPrice * line.quantity) - netLineTotal));
+
+    line.offerDiscount = totalLineDiscount;
+    line.unitPrice = effectiveUnitPrice;
+    line.discount = lineRoundingDiscount;
+    line.netTotal = netLineTotal;
+    line.appliedOfferId = lineOfferIds[0] || undefined;
+    line.appliedOfferIds = lineOfferIds;
+  }
+
+  const paidItems = lines.map((l) => ({
+    productId: l.productId,
+    productCode: l.productCode,
+    productName: l.productName,
+    unit: l.unit,
+    unitFactor: l.unitFactor,
+    quantity: l.quantity,
+    regularUnitPrice: l.regularUnitPrice,
+    unitPrice: l.unitPrice,
+    discount: l.discount || 0,
+    netTotal: l.netTotal,
+    offerDiscount: l.offerDiscount,
+    appliedOfferId: l.appliedOfferId,
+    isFreeGift: false,
+    giftSourceOfferId: undefined,
+    purchasePriceAtTime: l.purchasePriceAtTime,
+  }));
+
+  const subtotalBeforeDiscount = round2(
+    paidItems.reduce((s, it) => s + round2(it.regularUnitPrice * it.quantity), 0)
+  );
+  const subtotalAfterLineOffers = round2(
+    paidItems.reduce((s, it) => s + Number(it.netTotal ?? round2(it.unitPrice * it.quantity - (it.discount || 0))), 0)
+  );
+  const lineOfferDiscountTotal = round2(Math.max(0, subtotalBeforeDiscount - subtotalAfterLineOffers));
+  const freeGiftValue = round2(
+    freeGiftItems.reduce((s, it) => s + round2(it.regularUnitPrice * it.quantity), 0)
+  );
+
+  // --- Phase 3: Cart-total threshold offers ---
+  let cartOfferId = undefined;
+  let cartOfferTitle = undefined;
+  let cartOfferDiscount = 0;
+
+  if (subtotalAfterLineOffers > 0) {
+    const cartCandidates = [];
+    for (const offer of eligibleOffers) {
+      if (offer.offerType !== 'cart_total') continue;
+      if (subtotalAfterLineOffers < Number(offer.minCartTotal || 0)) continue;
+      let disc = 0;
+      if (offer.discountType === 'percent' && Number(offer.discountValue || 0) > 0) {
+        disc = round2(subtotalAfterLineOffers * (Number(offer.discountValue) / 100));
+      } else if (offer.discountType === 'fixed_amount' && Number(offer.discountValue || 0) > 0) {
+        disc = round2(Number(offer.discountValue));
+      }
+      disc = round2(Math.min(subtotalAfterLineOffers, Math.max(0, disc)));
+      if (disc <= 0) continue;
+      cartCandidates.push({
+        offer,
+        discountAmount: disc,
+        effectivePrice: round2(subtotalAfterLineOffers - disc),
+        allowStacking: Boolean(offer.allowStacking),
+        conflictPolicy: offer.conflictPolicy || (offer.allowStacking ? 'allow_stacking' : 'highest_discount'),
+        priority: Number(offer.priority || 0),
+        sortOrder: Number(offer.sortOrder || 0),
+      });
+    }
+
+    if (cartCandidates.length > 0) {
+      const hasPriority = cartCandidates.some((c) => c.conflictPolicy === 'highest_priority');
+      if (hasPriority) {
+        cartCandidates.sort((a, b) => {
+          if (b.priority !== a.priority) return b.priority - a.priority;
+          if (b.discountAmount !== a.discountAmount) return b.discountAmount - a.discountAmount;
+          return a.sortOrder - b.sortOrder;
+        });
+        const best = cartCandidates[0];
+        cartOfferId = best.offer.id;
+        cartOfferTitle = best.offer.title;
+        cartOfferDiscount = best.discountAmount;
+        recordAppliedOffer(best.offer, { discountDelta: cartOfferDiscount });
+      } else {
+        const stackable = cartCandidates
+          .filter((c) => c.conflictPolicy === 'allow_stacking' || c.allowStacking)
+          .sort((a, b) => b.priority - a.priority || a.sortOrder - b.sortOrder);
+
+        let stackedTotal = subtotalAfterLineOffers;
+        const stackedUsed = [];
+        if (stackable.length >= 2) {
+          for (const c of stackable) {
+            let d = 0;
+            if (c.offer.discountType === 'percent') {
+              d = round2(stackedTotal * (Number(c.offer.discountValue || 0) / 100));
+            } else {
+              d = round2(Number(c.offer.discountValue || 0));
+            }
+            d = round2(Math.min(stackedTotal, Math.max(0, d)));
+            if (d > 0) {
+              stackedTotal = round2(stackedTotal - d);
+              stackedUsed.push({ offer: c.offer, disc: d });
+            }
+          }
+        }
+        const stackedDisc = round2(subtotalAfterLineOffers - stackedTotal);
+        cartCandidates.sort((a, b) => {
+          if (b.discountAmount !== a.discountAmount) return b.discountAmount - a.discountAmount;
+          if (b.priority !== a.priority) return b.priority - a.priority;
+          return a.sortOrder - b.sortOrder;
+        });
+        const bestSingle = cartCandidates[0];
+
+        if (stackedUsed.length >= 2 && stackedDisc >= bestSingle.discountAmount) {
+          cartOfferId = stackedUsed[0].offer.id;
+          cartOfferTitle = stackedUsed.map((x) => x.offer.title).join(' + ');
+          cartOfferDiscount = stackedDisc;
+          for (const x of stackedUsed) {
+            recordAppliedOffer(x.offer, { discountDelta: x.disc });
+          }
+        } else {
+          cartOfferId = bestSingle.offer.id;
+          cartOfferTitle = bestSingle.offer.title;
+          cartOfferDiscount = bestSingle.discountAmount;
+          recordAppliedOffer(bestSingle.offer, { discountDelta: cartOfferDiscount });
+        }
+      }
+    }
+  }
+
+  const offerDiscountTotal = round2(lineOfferDiscountTotal + cartOfferDiscount);
+  const grandTotal = round2(Math.max(0, subtotalAfterLineOffers - cartOfferDiscount));
+  const appliedOffersSnapshot = Array.from(appliedOfferDetails.values());
+  const appliedOfferIds = appliedOffersSnapshot.map((o) => o.offerId);
+
+  return {
+    saleChannel: effectiveChannel,
+    paidItems,
+    freeGiftItems,
+    allItems: [...paidItems, ...freeGiftItems],
+    subtotalBeforeDiscount,
+    subtotalAfterLineOffers,
+    lineOfferDiscountTotal,
+    cartOfferId,
+    cartOfferTitle,
+    cartOfferDiscount,
+    freeGiftValue,
+    offerDiscountTotal,
+    grandTotal,
+    appliedOfferIds,
+    appliedOffersSnapshot,
+    skippedOffersDueToLimit,
+  };
+}
+
+export async function evaluateCartPricingPreview(payload = {}, authContext = null) {
+  const actor = authContext?.user || null;
+  const isCustomer = actor?.role === 'customer';
+  const isRep = actor?.role === 'representative';
+  const targetCustomerId = isCustomer
+    ? authContext.customerProfile?.id || null
+    : payload.customerId
+    ? String(payload.customerId).trim()
+    : null;
+
+  const rawItems = Array.isArray(payload.items) ? payload.items : [];
+  if (rawItems.length === 0) {
+    throw new AppError(400, 'يجب إضافة صنف واحد على الأقل لمعاينة السلة', 'EMPTY_ORDER_ITEMS');
+  }
+
+  const rawState = await readRawMarketingState();
+  const lookup = buildMarketingLookup(rawState);
+  const requestedIds = Array.from(new Set(rawItems.map((it) => String(it?.productId || '').trim()).filter(Boolean)));
+  const candidateOfferProductIds = [];
+  for (const off of rawState.offers || []) {
+    for (const bi of off.bundleItems || []) {
+      if (bi.productId) candidateOfferProductIds.push(bi.productId);
+    }
+    for (const pid of off.targetProductIds || []) {
+      if (pid) candidateOfferProductIds.push(pid);
+    }
+  }
+  const allNeededProdIds = Array.from(new Set([...requestedIds, ...candidateOfferProductIds]));
+
+  let customer = authContext?.customerProfile || null;
+  const productsById = new Map();
+  let warehouses = [];
+  let allowPriceView = !isCustomer;
+  let usageStats = null;
+  let reservedByProd = new Map();
+
+  if (await isPgMode()) {
+    const pool = getPool();
+    const sRes = await pool.query("SELECT extra_settings FROM system_settings WHERE id = 'default' LIMIT 1");
+    const mobileCfg = sRes.rows[0]?.extra_settings?.mobileConfig || {};
+    allowPriceView = !isCustomer || Boolean(mobileCfg.allowCustomerPriceView);
+
+    if (targetCustomerId && (!customer || customer.id !== targetCustomerId)) {
+      const cRes = await pool.query(`SELECT * FROM customers WHERE id = $1 LIMIT 1`, [targetCustomerId]);
+      if (cRes.rows[0]) {
+        const cRow = cRes.rows[0];
+        customer = {
+          id: cRow.id,
+          customerGroup: cRow.customer_group || '',
+          governorate: cRow.governorate || '',
+          area: cRow.area || '',
+          defaultSaleChannel: cRow.default_sale_channel === 'retail' ? 'retail' : 'wholesale',
+          priceHistory: cRow.price_history && typeof cRow.price_history === 'object' ? cRow.price_history : {},
+        };
+      }
+    }
+
+    if (allNeededProdIds.length > 0) {
+      const pParams = [];
+      const pPred = buildPgInPredicate('id', allNeededProdIds, pParams);
+      const uParams = [];
+      const uPred = buildPgInPredicate('product_id', allNeededProdIds, uParams);
+      const [pRes, uRes, whRes] = await Promise.all([
+        pool.query(`SELECT * FROM products WHERE ${pPred}`, pParams),
+        pool.query(`SELECT * FROM product_units WHERE ${uPred}`, uParams),
+        pool.query(`SELECT id, code, name, location, status FROM warehouses`),
+      ]);
+      warehouses = whRes.rows.map((w) => ({
+        id: w.id,
+        code: w.code || '',
+        name: w.name || '',
+        location: w.location || '',
+        status: w.status || 'active',
+      }));
+      const unitsByProd = new Map();
+      for (const u of uRes.rows) {
+        const list = unitsByProd.get(u.product_id) || [];
+        list.push({
+          id: u.id,
+          name: u.name,
+          conversionFactor: Number(u.conversion_factor || 1),
+          purchasePrice: Number(u.purchase_price || 0),
+          sellingPrice: Number(u.selling_price || 0),
+          ...(u.wholesale_selling_price !== null && u.wholesale_selling_price !== undefined
+            ? { wholesaleSellingPrice: Number(u.wholesale_selling_price) }
+            : {}),
+          ...(u.retail_selling_price !== null && u.retail_selling_price !== undefined
+            ? { retailSellingPrice: Number(u.retail_selling_price) }
+            : {}),
+        });
+        unitsByProd.set(u.product_id, list);
+      }
+      for (const p of pRes.rows) {
+        productsById.set(p.id, {
+          id: p.id,
+          code: p.code,
+          name: p.name,
+          brandId: p.brand_id || undefined,
+          baseUnit: p.base_unit,
+          purchasePrice: Number(p.purchase_price || 0),
+          sellingPrice: Number(p.selling_price || 0),
+          ...(p.wholesale_selling_price !== null && p.wholesale_selling_price !== undefined
+            ? { wholesaleSellingPrice: Number(p.wholesale_selling_price) }
+            : {}),
+          ...(p.retail_selling_price !== null && p.retail_selling_price !== undefined
+            ? { retailSellingPrice: Number(p.retail_selling_price) }
+            : {}),
+          wholesaleTiers: Array.isArray(p.wholesale_tiers) ? p.wholesale_tiers : [],
+          minStockLevel: Number(p.min_stock_level || 0),
+          stockPerWarehouse: p.stock_per_warehouse && typeof p.stock_per_warehouse === 'object' ? p.stock_per_warehouse : {},
+          status: p.status || 'active',
+          units: unitsByProd.get(p.id) || [],
+        });
+      }
+    }
+
+    usageStats = await loadOfferUsageStatsPgTx(
+      pool,
+      (rawState.offers || []).map((o) => o.id),
+      targetCustomerId
+    );
+  } else {
+    const db = readJsonDatabase();
+    const mobileCfg = db.settings?.extraSettings?.mobileConfig || {};
+    allowPriceView = !isCustomer || Boolean(mobileCfg.allowCustomerPriceView);
+    if (targetCustomerId && !customer) {
+      customer = (db.customers || []).find((c) => c.id === targetCustomerId) || null;
+    }
+    for (const p of db.products || []) {
+      if (allNeededProdIds.includes(p.id)) {
+        productsById.set(p.id, p);
+      }
+    }
+    warehouses = db.warehouses || [];
+    usageStats = loadOfferUsageStatsJson(
+      db,
+      (rawState.offers || []).map((o) => o.id),
+      targetCustomerId
+    );
+  }
+
+  const evalResult = evaluateCartPricingAndOffers({
+    items: rawItems,
+    customerId: targetCustomerId,
+    customer,
+    saleChannel: payload.saleChannel || null,
+    productsById,
+    marketingLookup: lookup,
+    publishedStorefront: null,
+    usageStats,
+  });
+
+  // Non-mutating stock availability check across both paid and free gift lines
+  const reqBaseByProd = aggregateRequestedBaseQtyByProduct(evalResult.allItems);
+  const checkProdIds = Array.from(reqBaseByProd.keys());
+  if (checkProdIds.length > 0) {
+    if (await isPgMode()) {
+      reservedByProd = await computeReservedQtyByProductPgTx(getPool(), checkProdIds);
+    } else {
+      reservedByProd = computeReservedQtyByProductJsonTx(readJsonDatabase(), checkProdIds);
+    }
+  }
+
+  const stockWarnings = [];
+  for (const [pid, reqBase] of reqBaseByProd.entries()) {
+    const prod = productsById.get(pid);
+    if (!prod) continue;
+    const sellableQty = computeProductSellableQty(prod, warehouses);
+    const minStockLevel = Number(prod.minStockLevel || 0);
+    const reservedOther = round3(reservedByProd.get(pid) || 0);
+    const availableQty = round3(Math.max(0, sellableQty - reservedOther));
+    if (sellableQty <= 0 || sellableQty <= minStockLevel) {
+      stockWarnings.push({
+        productId: pid,
+        productName: prod.name,
+        code: 'PRODUCT_UNAVAILABLE',
+        requestedQty: reqBase,
+        availableQty: 0,
+        message: `الصنف (${prod.name}) غير متوفر حاليًا`,
+      });
+    } else if (reqBase > availableQty) {
+      stockWarnings.push({
+        productId: pid,
+        productName: prod.name,
+        code: 'INSUFFICIENT_AVAILABLE_STOCK',
+        requestedQty: reqBase,
+        availableQty,
+        message: `الكمية المطلوبة من (${prod.name}) (${reqBase}) تتجاوز الكمية المتاحة (${availableQty})`,
+      });
+    }
+  }
+
+  const stripItemForActor = (it) => {
+    const base = { ...it };
+    if (isCustomer || isRep) {
+      delete base.purchasePriceAtTime;
+    }
+    if (!allowPriceView) {
+      base.regularUnitPrice = 0;
+      base.unitPrice = 0;
+      base.offerDiscount = 0;
+    }
+    return base;
+  };
+
+  return {
+    saleChannel: evalResult.saleChannel,
+    allowPriceView,
+    hidePrices: !allowPriceView,
+    inStock: stockWarnings.length === 0,
+    stockWarnings,
+    paidItems: evalResult.paidItems.map(stripItemForActor),
+    freeGiftItems: evalResult.freeGiftItems.map(stripItemForActor),
+    items: evalResult.allItems.map(stripItemForActor),
+    subtotalBeforeDiscount: allowPriceView ? evalResult.subtotalBeforeDiscount : 0,
+    subtotalAfterLineOffers: allowPriceView ? evalResult.subtotalAfterLineOffers : 0,
+    lineOfferDiscountTotal: allowPriceView ? evalResult.lineOfferDiscountTotal : 0,
+    cartOfferId: evalResult.cartOfferId,
+    cartOfferTitle: evalResult.cartOfferTitle,
+    cartOfferDiscount: allowPriceView ? evalResult.cartOfferDiscount : 0,
+    freeGiftValue: allowPriceView ? evalResult.freeGiftValue : 0,
+    offerDiscountTotal: allowPriceView ? evalResult.offerDiscountTotal : 0,
+    grandTotal: allowPriceView ? evalResult.grandTotal : 0,
+    appliedOfferIds: evalResult.appliedOfferIds,
+    appliedOffersSnapshot: evalResult.appliedOffersSnapshot.map((s) =>
+      allowPriceView ? s : { ...s, discountAmount: 0, giftValue: 0 }
+    ),
+    skippedOffersDueToLimit: evalResult.skippedOffersDueToLimit,
   };
 }
 
@@ -2490,7 +3859,13 @@ export async function getRawPublishedMarketingData() {
   return buildMarketingLookup(raw);
 }
 
-function computeDynamicCatalogVersion({ rawState, mostRequestedProductIds = [], activeProductsCount = 0 }) {
+function computeDynamicCatalogVersion({
+  rawState,
+  mostRequestedProductIds = [],
+  bestSellerProductIds = [],
+  fastestGrowingProductIds = [],
+  activeProductsCount = 0,
+}) {
   const timestamps = [];
   for (const c of rawState.collections || []) {
     if (c.updatedAt) timestamps.push(Date.parse(c.updatedAt) || 0);
@@ -2512,9 +3887,13 @@ function computeDynamicCatalogVersion({ rawState, mostRequestedProductIds = [], 
   }
   const maxTsMs = timestamps.length > 0 ? Math.max(...timestamps) : 1;
   const activeSignature = (rawState.offers || [])
-    .map((o) => `${o.id}:${o.status || ''}:${o.isActive !== false ? 1 : 0}:${o.isPublished !== false ? 1 : 0}`)
+    .map(
+      (o) =>
+        `${o.id}:${o.status || ''}:${o.isActive !== false ? 1 : 0}:${o.isPublished !== false ? 1 : 0}:${o.usageCount || 0}:${o.saleChannel || 'both'}`
+    )
     .join(',');
-  const sig = `${maxTsMs}:${(rawState.collections || []).length}:${(rawState.collectionProducts || []).length}:${(rawState.brands || []).length}:${(rawState.sectionBrands || []).length}:${(rawState.offers || []).length}:${(rawState.banners || []).length}:${activeProductsCount}:${mostRequestedProductIds.length}:${activeSignature}`;
+  const rankingSig = `${bestSellerProductIds.join(',')}|${mostRequestedProductIds.join(',')}|${fastestGrowingProductIds.join(',')}`;
+  const sig = `${maxTsMs}:${(rawState.collections || []).length}:${(rawState.collectionProducts || []).length}:${(rawState.brands || []).length}:${(rawState.sectionBrands || []).length}:${(rawState.offers || []).length}:${(rawState.banners || []).length}:${activeProductsCount}:${rankingSig}:${activeSignature}`;
   let hash = 0;
   for (let i = 0; i < sig.length; i += 1) {
     hash = (hash * 31 + sig.charCodeAt(i)) | 0;
@@ -2530,113 +3909,165 @@ export async function getPublishedMarketingCatalogForActor(
   const isCustomer = user?.role === 'customer';
   const customer = authContext?.customerProfile || null;
   const customerId = customer?.id || null;
+  const preferredChannel = customer?.defaultSaleChannel === 'retail' ? 'retail' : 'wholesale';
 
-  const [rawState, prodAndSettings] = await Promise.all([
-    readRawMarketingState(),
-    (async () => {
-      if (await isPgMode()) {
-        const pool = getPool();
-        const [pRes, uRes, sRes] = await Promise.all([
-          pool.query("SELECT id, name, code, brand_id, brand, base_unit, selling_price, status, created_at FROM products WHERE status = 'active'"),
-          pool.query('SELECT * FROM product_units'),
-          pool.query("SELECT extra_settings FROM system_settings WHERE id = 'default' LIMIT 1"),
-        ]);
-        const unitsByProd = new Map();
-        for (const u of uRes.rows) {
-          const list = unitsByProd.get(u.product_id) || [];
-          list.push({
-            name: u.name,
-            conversionFactor: Number(u.conversion_factor || 1),
-            sellingPrice: Number(u.selling_price || 0),
-          });
-          unitsByProd.set(u.product_id, list);
-        }
-        const prods = pRes.rows.map((p) => ({
-          id: p.id,
-          name: p.name,
-          code: p.code,
-          brandId: p.brand_id || undefined,
-          brand: p.brand || undefined,
-          baseUnit: p.base_unit,
-          sellingPrice: Number(p.selling_price || 0),
-          status: p.status,
-          createdAt: isoTimestamp(p.created_at),
-          units: unitsByProd.get(p.id) || [],
-        }));
-        const mobileCfg = sRes.rows[0]?.extra_settings?.mobileConfig || {};
+  const rawState = await readRawMarketingState();
+  const offerIds = (rawState.offers || []).map((o) => o.id);
 
-        const demandByProductId = new Map();
-        try {
-          const invItemsRes = await pool.query(
-            "SELECT ii.product_id, ii.quantity FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id WHERE i.type = 'sales' AND i.status = 'confirmed'"
-          );
-          for (const row of invItemsRes.rows || []) {
-            if (!row.product_id) continue;
-            demandByProductId.set(
-              row.product_id,
-              (demandByProductId.get(row.product_id) || 0) + Number(row.quantity || 0)
-            );
-          }
-        } catch {
-          // ignore if table absent in minimal test schemas
-        }
-        try {
-          const ordItemsRes = await pool.query(
-            "SELECT oi.product_id, oi.quantity FROM customer_item_order_items oi JOIN customer_item_orders o ON o.id = oi.order_id WHERE o.status NOT IN ('rejected', 'cancelled')"
-          );
-          for (const row of ordItemsRes.rows || []) {
-            if (!row.product_id) continue;
-            demandByProductId.set(
-              row.product_id,
-              (demandByProductId.get(row.product_id) || 0) + Number(row.quantity || 0)
-            );
-          }
-        } catch {
-          // ignore if table absent
-        }
-
-        return {
-          products: prods,
-          allowCustomerPriceView: Boolean(mobileCfg.allowCustomerPriceView),
-          demandByProductId,
-        };
+  const prodAndSettings = await (async () => {
+    if (await isPgMode()) {
+      const pool = getPool();
+      const [pRes, uRes, sRes] = await Promise.all([
+        pool.query(
+          "SELECT id, name, code, brand_id, brand, base_unit, selling_price, wholesale_selling_price, retail_selling_price, is_featured, wholesale_tiers, status, created_at FROM products WHERE status = 'active'"
+        ),
+        pool.query('SELECT * FROM product_units'),
+        pool.query("SELECT extra_settings FROM system_settings WHERE id = 'default' LIMIT 1"),
+      ]);
+      const unitsByProd = new Map();
+      for (const u of uRes.rows) {
+        const list = unitsByProd.get(u.product_id) || [];
+        list.push({
+          name: u.name,
+          conversionFactor: Number(u.conversion_factor || 1),
+          sellingPrice: Number(u.selling_price || 0),
+          ...(u.wholesale_selling_price !== null && u.wholesale_selling_price !== undefined
+            ? { wholesaleSellingPrice: Number(u.wholesale_selling_price) }
+            : {}),
+          ...(u.retail_selling_price !== null && u.retail_selling_price !== undefined
+            ? { retailSellingPrice: Number(u.retail_selling_price) }
+            : {}),
+        });
+        unitsByProd.set(u.product_id, list);
       }
-      const db = readJsonDatabase();
-      const prods = (db.products || []).filter((p) => p.status === 'active');
-      const mobileCfg = db.settings?.extraSettings?.mobileConfig || {};
+      const prods = pRes.rows.map((p) => ({
+        id: p.id,
+        name: p.name,
+        code: p.code,
+        brandId: p.brand_id || undefined,
+        brand: p.brand || undefined,
+        baseUnit: p.base_unit,
+        sellingPrice: Number(p.selling_price || 0),
+        ...(p.wholesale_selling_price !== null && p.wholesale_selling_price !== undefined
+          ? { wholesaleSellingPrice: Number(p.wholesale_selling_price) }
+          : {}),
+        ...(p.retail_selling_price !== null && p.retail_selling_price !== undefined
+          ? { retailSellingPrice: Number(p.retail_selling_price) }
+          : {}),
+        isFeatured: Boolean(p.is_featured),
+        wholesaleTiers: Array.isArray(p.wholesale_tiers) ? p.wholesale_tiers : [],
+        status: p.status,
+        createdAt: isoTimestamp(p.created_at),
+        units: unitsByProd.get(p.id) || [],
+      }));
+      const mobileCfg = sRes.rows[0]?.extra_settings?.mobileConfig || {};
+
       const demandByProductId = new Map();
-      for (const inv of db.invoices || []) {
-        if (inv.type !== 'sales' || inv.status !== 'confirmed') continue;
-        for (const it of inv.items || []) {
-          if (!it.productId) continue;
-          demandByProductId.set(it.productId, (demandByProductId.get(it.productId) || 0) + Number(it.quantity || 0));
+      try {
+        const invItemsRes = await pool.query(
+          "SELECT ii.product_id, ii.quantity FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id WHERE i.type = 'sales' AND i.status = 'confirmed'"
+        );
+        for (const row of invItemsRes.rows || []) {
+          if (!row.product_id) continue;
+          demandByProductId.set(
+            row.product_id,
+            (demandByProductId.get(row.product_id) || 0) + Number(row.quantity || 0)
+          );
         }
+      } catch {
+        // ignore if table absent in minimal test schemas
       }
-      for (const ord of db.customerItemOrders || []) {
-        if (ord.status === 'rejected' || ord.status === 'cancelled') continue;
-        for (const it of ord.items || []) {
-          if (!it.productId) continue;
-          demandByProductId.set(it.productId, (demandByProductId.get(it.productId) || 0) + Number(it.quantity || 0));
+      try {
+        const ordItemsRes = await pool.query(
+          "SELECT oi.product_id, oi.quantity FROM customer_item_order_items oi JOIN customer_item_orders o ON o.id = oi.order_id WHERE o.status NOT IN ('rejected', 'cancelled')"
+        );
+        for (const row of ordItemsRes.rows || []) {
+          if (!row.product_id) continue;
+          demandByProductId.set(
+            row.product_id,
+            (demandByProductId.get(row.product_id) || 0) + Number(row.quantity || 0)
+          );
         }
+      } catch {
+        // ignore if table absent
       }
-      return { products: prods, allowCustomerPriceView: Boolean(mobileCfg.allowCustomerPriceView), demandByProductId };
-    })(),
-  ]);
+
+      const usageStats = await loadOfferUsageStatsPgTx(pool, offerIds, customerId);
+
+      return {
+        products: prods,
+        allowCustomerPriceView: Boolean(mobileCfg.allowCustomerPriceView),
+        demandByProductId,
+        usageStats,
+      };
+    }
+    const db = readJsonDatabase();
+    const prods = (db.products || []).filter((p) => p.status === 'active');
+    const mobileCfg = db.settings?.extraSettings?.mobileConfig || {};
+    const demandByProductId = new Map();
+    for (const inv of db.invoices || []) {
+      if (inv.type !== 'sales' || inv.status !== 'confirmed') continue;
+      for (const it of inv.items || []) {
+        if (!it.productId) continue;
+        demandByProductId.set(it.productId, (demandByProductId.get(it.productId) || 0) + Number(it.quantity || 0));
+      }
+    }
+    for (const ord of db.customerItemOrders || []) {
+      if (ord.status === 'rejected' || ord.status === 'cancelled') continue;
+      for (const it of ord.items || []) {
+        if (!it.productId) continue;
+        demandByProductId.set(it.productId, (demandByProductId.get(it.productId) || 0) + Number(it.quantity || 0));
+      }
+    }
+    const usageStats = loadOfferUsageStatsJson(db, offerIds, customerId);
+    return {
+      products: prods,
+      allowCustomerPriceView: Boolean(mobileCfg.allowCustomerPriceView),
+      demandByProductId,
+      usageStats,
+    };
+  })();
 
   const hiddenSet = new Set(normalizeIdArray(publishedStorefront?.hiddenProductIds));
   const activeProducts = prodAndSettings.products.filter((p) => p.status === 'active' && !hiddenSet.has(p.id));
   const activeProductMap = new Map(activeProducts.map((p) => [p.id, p]));
   const allowPriceView = !isCustomer || prodAndSettings.allowCustomerPriceView;
 
-  const mostRequestedProductIds = Array.from((prodAndSettings.demandByProductId || new Map()).entries())
-    .filter(([pid, qty]) => activeProductMap.has(pid) && Number(qty) > 0)
-    .sort((a, b) => Number(b[1]) - Number(a[1]))
-    .slice(0, 12)
+  let realRankings = {
+    bestSellerProductIds: [],
+    mostRequestedProductIds: [],
+    fastestGrowingProductIds: [],
+  };
+  try {
+    realRankings = await getPublicStorefrontRankingsSnapshot({
+      hiddenProductIds: Array.from(hiddenSet),
+    });
+  } catch {
+    realRankings = {
+      bestSellerProductIds: [],
+      mostRequestedProductIds: [],
+      fastestGrowingProductIds: [],
+    };
+  }
+
+  const bestSellerProductIds = (realRankings.bestSellerProductIds || []).filter((pid) => activeProductMap.has(pid));
+  const demandFallbackIds = Array.from(prodAndSettings.demandByProductId?.entries?.() || [])
+    .filter(([pid, qty]) => qty > 0 && activeProductMap.has(pid))
+    .sort((a, b) => b[1] - a[1])
     .map(([pid]) => pid);
+  const mostRequestedProductIds = Array.from(
+    new Set([
+      ...(realRankings.mostRequestedProductIds || []).filter((pid) => activeProductMap.has(pid)),
+      ...demandFallbackIds,
+    ])
+  ).slice(0, 12);
+  const fastestGrowingProductIds = (realRankings.fastestGrowingProductIds || []).filter((pid) => activeProductMap.has(pid));
 
   const computedVersion = computeDynamicCatalogVersion({
     rawState,
     mostRequestedProductIds,
+    bestSellerProductIds,
+    fastestGrowingProductIds,
     activeProductsCount: activeProducts.length,
   });
 
@@ -2722,11 +4153,15 @@ export async function getPublishedMarketingCatalogForActor(
     };
   });
 
+  const usageStats = prodAndSettings.usageStats;
   const offers = rawState.offers
     .filter((off) => {
       if (!off.isActive || !off.isPublished) return false;
       if (!isWindowActive(off, nowMs)) return false;
       if (isCustomer && !doesOfferMatchCustomer(off, customerId, customer)) {
+        return false;
+      }
+      if (usageStats && isOfferUsageLimitReached(off, usageStats, customerId)) {
         return false;
       }
       return true;
@@ -2736,7 +4171,10 @@ export async function getPublishedMarketingCatalogForActor(
       const validPrimaryColId = off.collectionId && activeCollectionIds.has(off.collectionId) ? off.collectionId : null;
       const validBrandIds = normalizeIdArray(off.targetBrandIds).filter((bid) => activeBrandIdSet.has(bid));
       const directProdIds = normalizeIdArray(off.targetProductIds).filter((pid) => activeProductMap.has(pid));
-      const combinedProdIds = new Set(directProdIds);
+      const bundleProductIds = normalizeBundleItems(off.bundleItems)
+        .map((b) => b.productId)
+        .filter((pid) => activeProductMap.has(pid));
+      const combinedProdIds = new Set([...directProdIds, ...bundleProductIds]);
       for (const cid of [validPrimaryColId, ...validColIds].filter(Boolean)) {
         for (const pid of lookup.recursiveProductsByColId.get(cid) || []) {
           if (activeProductMap.has(pid)) combinedProdIds.add(pid);
@@ -2758,6 +4196,7 @@ export async function getPublishedMarketingCatalogForActor(
           combinedProdIds.add(p.id);
         }
       }
+      const totalUsed = Number(usageStats?.totalByOfferId?.get(off.id) ?? off.usageCount ?? 0);
       return {
         id: off.id,
         internalName: off.internalName || '',
@@ -2776,6 +4215,14 @@ export async function getPublishedMarketingCatalogForActor(
         getQty: Math.max(0, Number(off.getQty || 0)),
         terms: off.terms || '',
         allowStacking: Boolean(off.allowStacking),
+        saleChannel: off.saleChannel || 'both',
+        conflictPolicy: off.conflictPolicy || (off.allowStacking ? 'allow_stacking' : 'highest_discount'),
+        minCartTotal: round2(Number(off.minCartTotal || 0)),
+        bundleItems: normalizeBundleItems(off.bundleItems),
+        maxTotalUses: off.maxTotalUses ?? null,
+        maxUsesPerCustomer: off.maxUsesPerCustomer ?? null,
+        usageCount: totalUsed,
+        priority: Number(off.priority || 0),
         status: deriveOfferStatusFromFlags(off, nowMs),
         targetProductIds: directProdIds,
         targetCollectionIds: validColIds,
@@ -2825,6 +4272,10 @@ export async function getPublishedMarketingCatalogForActor(
       targetType: b.targetType,
       targetId: b.targetId,
       targetLabel: b.targetLabel,
+      placement: VALID_BANNER_PLACEMENTS.has(b.placement) ? b.placement : 'hero',
+      badgeText: b.badgeText || '',
+      ctaText: b.ctaText || '',
+      accentTheme: b.accentTheme || '',
       isStatic: Boolean(b.isStatic),
       durationMs: Math.max(1000, Number(b.durationMs || 4500)),
       sortOrder: b.sortOrder,
@@ -2832,7 +4283,7 @@ export async function getPublishedMarketingCatalogForActor(
       endsAt: b.endsAt,
     }));
 
-  // Compute server-verified customer pricing per product/unit (zero price leak if allowPriceView === false)
+  // Compute server-verified customer pricing per product/unit & channel (zero price leak if allowPriceView === false)
   const productPricingById = {};
   if (allowPriceView) {
     for (const prod of activeProducts) {
@@ -2840,24 +4291,72 @@ export async function getPublishedMarketingCatalogForActor(
         new Set([prod.baseUnit, ...(prod.units || []).map((u) => u.name)].filter(Boolean))
       );
       const unitPrices = {};
+      const wholesaleUnits = {};
+      const retailUnits = {};
       for (const uName of unitNames) {
-        const promo = resolveActiveMarketingPromoForProduct(prod, uName, lookup, {
+        const defaultPromo = resolveActiveMarketingPromoForProduct(prod, uName, lookup, {
           customerId,
           customer,
+          saleChannel: preferredChannel,
           nowMs,
           publishedStorefront,
+          usageStats,
         });
-        unitPrices[uName] = promo;
+        const wsPromo =
+          preferredChannel === 'wholesale'
+            ? defaultPromo
+            : resolveActiveMarketingPromoForProduct(prod, uName, lookup, {
+                customerId,
+                customer,
+                saleChannel: 'wholesale',
+                nowMs,
+                publishedStorefront,
+                usageStats,
+              });
+        const rtPromo =
+          preferredChannel === 'retail'
+            ? defaultPromo
+            : resolveActiveMarketingPromoForProduct(prod, uName, lookup, {
+                customerId,
+                customer,
+                saleChannel: 'retail',
+                nowMs,
+                publishedStorefront,
+                usageStats,
+              });
+        unitPrices[uName] = defaultPromo;
+        wholesaleUnits[uName] = wsPromo;
+        retailUnits[uName] = rtPromo;
       }
       const basePromo = unitPrices[prod.baseUnit] || resolveActiveMarketingPromoForProduct(prod, prod.baseUnit, lookup, {
         customerId,
         customer,
+        saleChannel: preferredChannel,
         nowMs,
         publishedStorefront,
+        usageStats,
+      });
+      const wsBase = wholesaleUnits[prod.baseUnit] || resolveActiveMarketingPromoForProduct(prod, prod.baseUnit, lookup, {
+        customerId,
+        customer,
+        saleChannel: 'wholesale',
+        nowMs,
+        publishedStorefront,
+        usageStats,
+      });
+      const rtBase = retailUnits[prod.baseUnit] || resolveActiveMarketingPromoForProduct(prod, prod.baseUnit, lookup, {
+        customerId,
+        customer,
+        saleChannel: 'retail',
+        nowMs,
+        publishedStorefront,
+        usageStats,
       });
       productPricingById[prod.id] = {
         ...basePromo,
         units: unitPrices,
+        wholesale: { ...wsBase, units: wholesaleUnits },
+        retail: { ...rtBase, units: retailUnits },
       };
     }
   }
@@ -2866,12 +4365,15 @@ export async function getPublishedMarketingCatalogForActor(
     version: computedVersion,
     generatedAt: nowIso(),
     allowPriceView,
+    defaultSaleChannel: preferredChannel,
     collections,
     brands,
     sectionBrands: activeSectionBrands,
     offers,
     banners,
+    bestSellerProductIds,
     mostRequestedProductIds,
+    fastestGrowingProductIds,
     productPricingById,
   };
 }
