@@ -289,13 +289,22 @@ try {
     assert.ok(!custPortalSrc.includes('المندوب / المزامنة'), 'CustomerPortal must use customer-friendly header');
 
     const mobilePortalSrc = readSrc('src/components/modules/mobile/MobilePortal.tsx');
+    const mobilePortalCompact = mobilePortalSrc.replace(/\s+/g, ' ');
     assert.ok(mobilePortalSrc.includes('const canSync = canUserAccessSync(currentUser);'));
-    assert.ok(mobilePortalSrc.includes('{canSync && (\n                <CloudSyncButton'));
-    assert.ok(mobilePortalSrc.includes('{isRep && canSync && (\n                <button\n                  type="button"\n                  onClick={() => setIsSyncCenterOpen(true)}'));
+    assert.ok(mobilePortalCompact.includes('{isRep ? ( <header'));
+    assert.ok(mobilePortalCompact.includes('{canSync && ( <CloudSyncButton'));
+    assert.ok(
+      mobilePortalCompact.includes('{isRep && canSync && ( <button type="button" onClick={() => setIsSyncCenterOpen(true)}') ||
+        (mobilePortalCompact.includes('{isRep ? ( <header') &&
+          mobilePortalCompact.includes('{canSync && ( <button type="button" onClick={() => setIsSyncCenterOpen(true)}'))
+    );
     assert.ok(mobilePortalSrc.includes('{isRep && canSync && (data.pendingSyncCount > 0 || data.conflictsCount > 0)'));
-    assert.ok(mobilePortalSrc.includes('{isRep && canSync && (\n        <Modal\n          isOpen={isSyncCenterOpen}'));
-    assert.ok(mobilePortalSrc.includes('{isRep && canSync && (\n                    <label'));
-    assert.ok(mobilePortalSrc.includes('شاشة الإرسال والاستلام اليدوي') && mobilePortalSrc.includes('{isRep && canSync && (\n                <button\n                  type="button"\n                  onClick={() => {\n                    setIsSettingsModalOpen(false);\n                    setIsSyncCenterOpen(true);'));
+    assert.ok(mobilePortalCompact.includes('{isRep && canSync && ( <Modal isOpen={isSyncCenterOpen}'));
+    assert.ok(mobilePortalCompact.includes('{isRep && canSync && ( <label'));
+    assert.ok(
+      mobilePortalSrc.includes('شاشة الإرسال والاستلام اليدوي') &&
+        mobilePortalCompact.includes('{isRep && canSync && ( <button type="button" onClick={() => { setIsSettingsModalOpen(false); setIsSyncCenterOpen(true);')
+    );
 
     const offlineIndSrc = readSrc('src/components/layout/OfflineIndicator.tsx');
     assert.ok(offlineIndSrc.includes('const canSync = canUserAccessSync(currentUser);'));

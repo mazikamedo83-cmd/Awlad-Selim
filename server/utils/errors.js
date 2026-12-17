@@ -109,6 +109,12 @@ export function sanitizeProductForCustomer(product, allowPriceView = true, wareh
           name: u.name,
           conversionFactor: Number(u.conversionFactor || 1),
           sellingPrice: allowPriceView ? Number(u.sellingPrice || 0) : 0,
+          ...(allowPriceView && u.wholesaleSellingPrice !== undefined && u.wholesaleSellingPrice !== null
+            ? { wholesaleSellingPrice: Number(u.wholesaleSellingPrice) }
+            : {}),
+          ...(allowPriceView && u.retailSellingPrice !== undefined && u.retailSellingPrice !== null
+            ? { retailSellingPrice: Number(u.retailSellingPrice) }
+            : {}),
           barcode: u.barcode || '',
         }))
       : [],
@@ -127,6 +133,13 @@ export function sanitizeProductForCustomer(product, allowPriceView = true, wareh
     class2: product.class2 || undefined,
     image: product.image || undefined,
     sellingPrice: allowPriceView ? Number(product.sellingPrice || 0) : 0,
+    ...(allowPriceView && product.wholesaleSellingPrice !== undefined && product.wholesaleSellingPrice !== null
+      ? { wholesaleSellingPrice: Number(product.wholesaleSellingPrice) }
+      : {}),
+    ...(allowPriceView && product.retailSellingPrice !== undefined && product.retailSellingPrice !== null
+      ? { retailSellingPrice: Number(product.retailSellingPrice) }
+      : {}),
+    isFeatured: Boolean(product.isFeatured),
     hidePrices: !allowPriceView,
     inStock: isAvailable,
     isAvailableForOrder: isAvailable,
@@ -204,16 +217,36 @@ export function buildPgInPredicate(columnSql, values, params) {
   return `${columnSql} IN (${placeholders.join(', ')})`;
 }
 
-export function getUnitSellingPrice(product, unitName) {
+export function getUnitSellingPrice(product, unitName, saleChannel = 'wholesale') {
   if (!product) return 0;
+  const channel = saleChannel === 'retail' ? 'retail' : 'wholesale';
+  const baseWholesale = Number(product.wholesaleSellingPrice ?? product.sellingPrice ?? 0);
+  const baseRetail = Number(product.retailSellingPrice ?? product.sellingPrice ?? 0);
+
   if (!unitName || unitName === product.baseUnit) {
-    return Number(product.sellingPrice || 0);
+    return channel === 'retail' ? baseRetail : baseWholesale;
   }
   const unitObj = Array.isArray(product.units) ? product.units.find((u) => u.name === unitName) : null;
   if (unitObj) {
-    return Number(unitObj.sellingPrice ?? Number(product.sellingPrice || 0) * Number(unitObj.conversionFactor || 1));
+    const factor = Math.max(0.001, Number(unitObj.conversionFactor || 1));
+    if (channel === 'retail') {
+      if (unitObj.retailSellingPrice !== undefined && unitObj.retailSellingPrice !== null) {
+        return Number(unitObj.retailSellingPrice);
+      }
+      if (product.retailSellingPrice !== undefined && product.retailSellingPrice !== null) {
+        return round2(Number(product.retailSellingPrice) * factor);
+      }
+      return Number(unitObj.sellingPrice ?? Number(product.sellingPrice || 0) * factor);
+    }
+    if (unitObj.wholesaleSellingPrice !== undefined && unitObj.wholesaleSellingPrice !== null) {
+      return Number(unitObj.wholesaleSellingPrice);
+    }
+    if (unitObj.sellingPrice !== undefined && unitObj.sellingPrice !== null) {
+      return Number(unitObj.sellingPrice);
+    }
+    return round2(baseWholesale * factor);
   }
-  return Number(product.sellingPrice || 0);
+  return channel === 'retail' ? baseRetail : baseWholesale;
 }
 
 export function getUnitFactor(product, unitName) {

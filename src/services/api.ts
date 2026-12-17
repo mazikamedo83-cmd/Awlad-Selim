@@ -1264,6 +1264,34 @@ export async function fetchRepSummaryReport(
   return res.report;
 }
 
+export async function fetchStoreAnalyticsApi(
+  params: {
+    dateFrom?: string;
+    dateTo?: string;
+    allTime?: boolean;
+    period?: string;
+    saleChannel?: 'all' | 'wholesale' | 'retail';
+    collectionId?: string;
+    brandId?: string;
+    limit?: number;
+  } = {}
+): Promise<import('../types').StoreAnalyticsResponse> {
+  const qs = new URLSearchParams();
+  if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params.dateTo) qs.set('dateTo', params.dateTo);
+  if (params.allTime) qs.set('allTime', 'true');
+  if (params.period) qs.set('period', params.period);
+  if (params.saleChannel && params.saleChannel !== 'all') qs.set('saleChannel', params.saleChannel);
+  if (params.collectionId && params.collectionId !== 'all') qs.set('collectionId', params.collectionId);
+  if (params.brandId && params.brandId !== 'all') qs.set('brandId', params.brandId);
+  if (params.limit !== undefined) qs.set('limit', String(params.limit));
+  const queryStr = qs.toString();
+  const res = await apiRequest<{ ok: boolean; analytics: import('../types').StoreAnalyticsResponse }>(
+    `/api/reports/store-analytics${queryStr ? `?${queryStr}` : ''}`
+  );
+  return res.analytics;
+}
+
 export async function fetchIdentitiesOverview(): Promise<{
   ok: boolean;
   identities: import('../types').UnifiedIdentity[];
@@ -1383,6 +1411,20 @@ export async function fetchPublishedMarketingApi(sinceVersion?: number): Promise
     ? `?sinceVersion=${encodeURIComponent(String(sinceVersion))}`
     : '';
   return apiRequest(`/api/marketing/published${qs}`);
+}
+
+export async function previewMarketingCartApi(payload: {
+  items: Array<{ productId: string; unit?: string; quantity: number }>;
+  customerId?: string;
+  saleChannel?: import('../types').SaleChannel;
+}): Promise<{
+  ok: boolean;
+  preview: import('../types').CartPricingPreviewResult;
+}> {
+  return apiRequest('/api/marketing/preview-cart', {
+    method: 'POST',
+    body: payload,
+  });
 }
 
 export async function fetchAdminMarketingApi(): Promise<{

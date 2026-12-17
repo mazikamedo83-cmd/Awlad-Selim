@@ -13,6 +13,7 @@ import {
   Table2,
   Receipt,
   Calendar,
+  BarChart3,
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -25,6 +26,7 @@ import { exportTableToPdf } from '../../common/PdfExporter';
 import { PrintDocumentModal, type PrintData } from '../../common/PrintDocument';
 import { SourceDocumentModal } from './SourceDocumentModal';
 import { ItemLifecycleAndPnlPanel } from './ItemLifecycleAndPnlPanel';
+import { StoreAnalyticsPanel } from './StoreAnalyticsPanel';
 import { resolveDisplayCompanyName } from '../../../utils/branding';
 import type {
   ComprehensiveReportOption,
@@ -188,8 +190,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   const visibleColSpan = visibleColumns.length;
   const currency = t(settings.currency || 'ج.م');
 
-  const [viewMode, setViewMode] = useState<'unified_grid' | 'item_lifecycle'>(
-    initialTab === 'item_movement' ? 'item_lifecycle' : 'unified_grid'
+  const [viewMode, setViewMode] = useState<'unified_grid' | 'item_lifecycle' | 'store_analytics'>(
+    initialTab === 'item_movement' ? 'item_lifecycle' : initialTab === 'store_analytics' ? 'store_analytics' : 'unified_grid'
   );
   const [reportType, setReportType] = useState<ComprehensiveReportTypeKey>('sales_invoices');
   const [periodPreset, setPeriodPreset] = useState<'today' | 'this_month' | 'prev_month' | 'this_year' | 'prev_year' | 'all_time' | 'custom'>(
@@ -1107,6 +1109,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             <span>{t('تاريخ الصنف والأرباح والخسائر', 'Item History & Profit/Loss')}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setViewMode('store_analytics')}
+            className={`flex items-center gap-1 h-7 px-2 rounded-sm text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              viewMode === 'store_analytics'
+                ? 'bg-emerald-700 dark:bg-emerald-600 text-white'
+                : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border border-slate-300 dark:border-[#2A436E] hover:bg-slate-100 dark:hover:bg-[#1A3461]'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            <span>{t('تحليلات المتجر والعروض', 'Store & Offer Analytics')}</span>
+          </button>
+
           <div className="hidden lg:block h-4 w-px bg-slate-300 dark:bg-[#2A436E] mx-0.5 shrink-0" />
 
           {/* Quick Period Presets */}
@@ -1586,7 +1601,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       )}
 
       {/* MAIN CONTENT: Stretches via flex-1 to eliminate bottom viewport whitespace */}
-      {viewMode === 'item_lifecycle' && reportData ? (
+      {viewMode === 'store_analytics' ? (
+        <div className="mt-1.5 flex-1 flex flex-col min-h-0">
+          <StoreAnalyticsPanel
+            dateFrom={dateFrom || undefined}
+            dateTo={useDateTo ? dateTo || undefined : undefined}
+            allTime={periodPreset === 'all_time'}
+            currency={currency}
+          />
+        </div>
+      ) : viewMode === 'item_lifecycle' && reportData ? (
         <div className="mt-1.5 flex-1 flex flex-col min-h-0">
           <ItemLifecycleAndPnlPanel
             lifecycle={reportData.itemLifecycle}

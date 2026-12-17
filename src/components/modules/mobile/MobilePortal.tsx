@@ -11,7 +11,6 @@ import {
   Globe,
   BellRing,
   Volume2,
-  Package,
   ClipboardList,
   Receipt,
   Users,
@@ -24,12 +23,17 @@ import {
   Settings,
   Lock,
   ShieldCheck,
-  Heart,
   Tag,
   Menu,
   Sun,
   Moon,
   Monitor,
+  ShoppingCart,
+  Search,
+  Barcode,
+  LayoutGrid,
+  Store,
+  User,
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
@@ -38,6 +42,8 @@ import {
   COMPANY_NAME_EN,
   COMPANY_SHORT_AR,
   COMPANY_SHORT_EN,
+  COMPANY_SLOGAN_AR,
+  COMPANY_SLOGAN_EN,
 } from '../../../utils/branding';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber, formatLocaleTime } from '../../../i18n/translator';
@@ -89,6 +95,8 @@ export const MobilePortal: React.FC = () => {
   const [pendingRepTab, setPendingRepTab] = useState<RepTabKey | null>(null);
   const [customerCartCount, setCustomerCartCount] = useState(0);
   const [customerFocusRef, setCustomerFocusRef] = useState<string | null>(null);
+  const [customerSearchQuery, setCustomerSearchQuery] = useState('');
+  const [barcodeScanSignal, setBarcodeScanSignal] = useState(0);
 
   const notifStorageKey = `awlad_selim_notif_prefs_${currentUser?.id || 'guest'}`;
   const [notifPrefs, setNotifPrefs] = useState<{
@@ -295,7 +303,7 @@ export const MobilePortal: React.FC = () => {
     'rep-reports',
   ];
 
-  // Fixed 5-tab bottom navigation bar items
+  // Fixed 5-tab bottom navigation bar items (Customer matches reference: Home, Categories, Offers, Cart, Account)
   const bottomNavItems = isRep
     ? [
         { key: 'home', label: t('الرئيسية', 'Home'), icon: Home, active: repTab === 'home', badge: 0, onSelect: () => requestRepTabChange('home') },
@@ -319,119 +327,279 @@ export const MobilePortal: React.FC = () => {
       ]
     : [
         { key: 'home', label: t('الرئيسية', 'Home'), icon: Home, active: customerTab === 'home', badge: 0, onSelect: () => setCustomerTab('home') },
-        { key: 'categories', label: t('الأقسام', 'Categories'), icon: Package, active: customerTab === 'categories', badge: 0, onSelect: () => setCustomerTab('categories') },
+        { key: 'categories', label: t('الأقسام', 'Categories'), icon: LayoutGrid, active: customerTab === 'categories', badge: 0, onSelect: () => setCustomerTab('categories') },
         { key: 'offers', label: t('العروض', 'Offers'), icon: Tag, active: customerTab === 'offers', badge: 0, onSelect: () => setCustomerTab('offers') },
-        { key: 'favorites', label: t('المفضلة', 'Favorites'), icon: Heart, active: customerTab === 'favorites', badge: data.customerFavorites?.length || 0, onSelect: () => setCustomerTab('favorites') },
-        { key: 'more', label: t('المزيد', 'More'), icon: Menu, active: ['more', 'orders', 'account'].includes(customerTab), badge: 0, onSelect: () => setCustomerTab('more') },
+        { key: 'cart', label: t('السلة', 'Cart'), icon: ShoppingCart, active: customerTab === 'cart', badge: customerCartCount, onSelect: () => setCustomerTab('cart') },
+        { key: 'account', label: t('حسابي', 'Account'), icon: User, active: ['account', 'orders', 'more', 'favorites'].includes(customerTab), badge: 0, onSelect: () => setCustomerTab('account') },
       ];
+
+  const handleCustomerHeaderSearch = (nextQuery: string) => {
+    setCustomerSearchQuery(nextQuery);
+    if (nextQuery.trim().length > 0 && !['home', 'categories', 'offers', 'favorites'].includes(customerTab)) {
+      setCustomerTab('home');
+    }
+  };
 
   return (
     <div className="h-[100dvh] overflow-hidden bg-[#F4F6FA] dark:bg-[#081326] text-slate-800 dark:text-[#DCE6F5] font-sans antialiased flex flex-col pb-safe">
-      {/* Slim Brand Mobile App Header */}
-      <header className="shrink-0 z-30 awlad-brand-gradient text-white shadow-sm border-b-2 border-[#FFB800] pt-safe">
-        <div className="w-full max-w-full mx-auto px-2 sm:px-3">
-          <div className="h-11 flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1.5 min-w-[80px] flex-1">
-              <img
-                src={OFFICIAL_LOGO_PATH}
-                alt={COMPANY_NAME_EN}
-                className="no-dark-surface h-7 w-7 object-contain bg-white dark:bg-white rounded-md p-0.5 shrink-0 border border-[#FFB800]/60"
-              />
-              <div className="min-w-0">
-                <h1 className="text-xs sm:text-sm font-black truncate leading-tight">{t(COMPANY_SHORT_AR, COMPANY_SHORT_EN)}</h1>
-                <p className="text-[10px] text-blue-100 truncate">
-                  {isRep ? t('بوابة المندوب', 'Rep Portal') : t('متجر العملاء', 'Customer Store')} · {currentUser?.fullName}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1 min-w-0 max-w-[65vw] sm:max-w-none overflow-x-auto no-scrollbar shrink-0">
-              {canSync && (
-                <CloudSyncButton
-                  variant="header-dark"
-                  onOpenSendReceive={isRep ? () => setIsSyncCenterOpen(true) : undefined}
+      {/* Header: Preserved slim header for Rep, Royal Blue Curved Storefront Header for Customer */}
+      {isRep ? (
+        <header className="shrink-0 z-30 awlad-brand-gradient text-white shadow-sm border-b-2 border-[#FFB800] pt-safe">
+          <div className="w-full max-w-full mx-auto px-2 sm:px-3">
+            <div className="h-11 flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-[80px] flex-1">
+                <img
+                  src={OFFICIAL_LOGO_PATH}
+                  alt={COMPANY_NAME_EN}
+                  className="no-dark-surface h-7 w-7 object-contain bg-white dark:bg-white rounded-md p-0.5 shrink-0 border border-[#FFB800]/60"
                 />
-              )}
+                <div className="min-w-0">
+                  <h1 className="text-xs sm:text-sm font-black truncate leading-tight">{t(COMPANY_SHORT_AR, COMPANY_SHORT_EN)}</h1>
+                  <p className="text-[10px] text-blue-100 truncate">
+                    {t('بوابة المندوب', 'Rep Portal')} · {currentUser?.fullName}
+                  </p>
+                </div>
+              </div>
 
-              {isRep && canSync && (
+              <div className="flex items-center gap-1 min-w-0 max-w-[65vw] sm:max-w-none overflow-x-auto no-scrollbar shrink-0">
+                {canSync && (
+                  <CloudSyncButton
+                    variant="header-dark"
+                    onOpenSendReceive={() => setIsSyncCenterOpen(true)}
+                  />
+                )}
+
+                {canSync && (
+                  <button
+                    type="button"
+                    onClick={() => setIsSyncCenterOpen(true)}
+                    className={`relative min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-white cursor-pointer shrink-0 ${
+                      data.conflictsCount > 0
+                        ? 'bg-red-700 hover:bg-red-800'
+                        : data.pendingSyncCount > 0
+                        ? 'bg-amber-600 hover:bg-amber-700'
+                        : 'bg-white/10 hover:bg-white/20'
+                    }`}
+                    title={t('الإرسال والاستلام', 'Send & Receive')}
+                    aria-label={t('الإرسال والاستلام', 'Send & Receive')}
+                  >
+                    <CloudOff className="w-4 h-4" />
+                    {syncBadgeCount > 0 && (
+                      <span className="absolute top-0 end-0 min-w-[15px] h-[15px] px-1 rounded bg-slate-900 dark:bg-[#1659C8] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                        {formatLocaleNumber(syncBadgeCount)}
+                      </span>
+                    )}
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => setIsSyncCenterOpen(true)}
-                  className={`relative min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-white cursor-pointer shrink-0 ${
-                    data.conflictsCount > 0
-                      ? 'bg-red-700 hover:bg-red-800'
-                      : data.pendingSyncCount > 0
-                      ? 'bg-amber-600 hover:bg-amber-700'
-                      : 'bg-white/10 hover:bg-white/20'
-                  }`}
-                  title={t('الإرسال والاستلام', 'Send & Receive')}
-                  aria-label={t('الإرسال والاستلام', 'Send & Receive')}
+                  onClick={() => {
+                    setIsNotificationsOpen(true);
+                    data.markNotificationsRead();
+                  }}
+                  className="relative min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer shrink-0"
+                  title={t('الإشعارات', 'Notifications')}
+                  aria-label={t('الإشعارات', 'Notifications')}
                 >
-                  <CloudOff className="w-4 h-4" />
-                  {syncBadgeCount > 0 && (
-                    <span className="absolute top-0 end-0 min-w-[15px] h-[15px] px-1 rounded bg-slate-900 dark:bg-[#1659C8] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
-                      {formatLocaleNumber(syncBadgeCount)}
+                  <Bell className="w-4 h-4" />
+                  {data.unreadNotificationCount > 0 && (
+                    <span className="absolute top-0 end-0 min-w-[15px] h-[15px] px-1 rounded bg-red-600 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                      {formatLocaleNumber(data.unreadNotificationCount)}
                     </span>
                   )}
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setIsNotificationsOpen(true);
-                  data.markNotificationsRead();
-                }}
-                className="relative min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer shrink-0"
-                title={t('الإشعارات', 'Notifications')}
-                aria-label={t('الإشعارات', 'Notifications')}
-              >
-                <Bell className="w-4 h-4" />
-                {data.unreadNotificationCount > 0 && (
-                  <span className="absolute top-0 end-0 min-w-[15px] h-[15px] px-1 rounded bg-red-600 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
-                    {formatLocaleNumber(data.unreadNotificationCount)}
-                  </span>
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => void data.refreshScreenData()}
+                  className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                  title={t('تحديث الشاشة الحالية', 'Refresh Current Screen')}
+                  aria-label={t('تحديث الشاشة الحالية', 'Refresh Current Screen')}
+                >
+                  <RefreshCw className={`w-4 h-4 ${data.isRefreshing ? 'animate-spin' : ''}`} />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => void data.refreshScreenData()}
-                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-                title={t('تحديث الشاشة الحالية', 'Refresh Current Screen')}
-                aria-label={t('تحديث الشاشة الحالية', 'Refresh Current Screen')}
-              >
-                <RefreshCw className={`w-4 h-4 ${data.isRefreshing ? 'animate-spin' : ''}`} />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSettingsModalOpen(true)}
+                  className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                  title={t('الإعدادات', 'Settings')}
+                  aria-label={t('الإعدادات', 'Settings')}
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setIsSettingsModalOpen(true)}
-                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-                title={t('الإعدادات', 'Settings')}
-                aria-label={t('الإعدادات', 'Settings')}
-              >
-                <Settings className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={logout}
-                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-red-600/90 hover:bg-red-700 text-white cursor-pointer"
-                title={t('تسجيل الخروج', 'Logout')}
-                aria-label={t('تسجيل الخروج', 'Logout')}
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-red-600/90 hover:bg-red-700 text-white cursor-pointer"
+                  title={t('تسجيل الخروج', 'Logout')}
+                  aria-label={t('تسجيل الخروج', 'Logout')}
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      </header>
+        </header>
+      ) : (
+        <header className="shrink-0 z-30 bg-gradient-to-b from-[#082F7A] via-[#0B3C91] to-[#1453B8] text-white rounded-b-[26px] md:rounded-b-2xl shadow-[0_6px_22px_rgba(8,47,122,0.28)] pt-safe">
+          <div className="max-w-7xl mx-auto px-3 sm:px-5 pt-2 pb-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              {/* Start Slot: Circular Store / Account Badge */}
+              <button
+                type="button"
+                onClick={() => setCustomerTab('account')}
+                aria-label={t('حسابي وبيانات المحل', 'My Account')}
+                title={currentUser?.fullName || t('حسابي', 'My Account')}
+                className="relative w-10 h-10 rounded-full bg-gradient-to-b from-[#38BDF8] to-[#0284C7] border-2 border-white/80 shadow-sm flex items-center justify-center cursor-pointer shrink-0 hover:brightness-105 transition"
+              >
+                <Store className="w-5 h-5 text-white drop-shadow-xs" />
+              </button>
+
+              {/* Center Brand Logo & Wordmark */}
+              <button
+                type="button"
+                onClick={() => setCustomerTab('home')}
+                className="flex items-center justify-center gap-2 min-w-0 cursor-pointer group"
+              >
+                <svg
+                  viewBox="0 0 36 32"
+                  className="w-8 h-7 shrink-0 text-[#FACC15] drop-shadow-xs"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M2 3h5l3.6 15.2a2 2 0 0 0 1.95 1.55h14.7a2 2 0 0 0 1.95-1.56L32 7.5H9.2"
+                    stroke="currentColor"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M13 11.5h15.5M12 15.5h15" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                  <circle cx="14.5" cy="25.5" r="2.3" fill="currentColor" />
+                  <circle cx="26.5" cy="25.5" r="2.3" fill="currentColor" />
+                </svg>
+                <div className="text-center min-w-0">
+                  <h1 className="text-base sm:text-xl font-black tracking-tight text-white leading-none truncate">
+                    {t(COMPANY_SHORT_AR, COMPANY_SHORT_EN)}
+                  </h1>
+                  <p className="text-[10px] sm:text-[11px] font-bold text-[#FDE047] truncate mt-0.5">
+                    {t(COMPANY_SLOGAN_AR, COMPANY_SLOGAN_EN)}
+                  </p>
+                  <span className="block mx-auto mt-0.5 h-[2px] w-20 rounded-full bg-[#FACC15]/90" aria-hidden="true" />
+                </div>
+              </button>
+
+              {/* End Slot: Refresh + Notification Bell with Red Unread Badge */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void data.refreshScreenData()}
+                  className="hidden sm:flex w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white items-center justify-center cursor-pointer transition-colors"
+                  title={t('تحديث المتجر', 'Refresh Store')}
+                  aria-label={t('تحديث المتجر', 'Refresh Store')}
+                >
+                  <RefreshCw className={`w-4 h-4 ${data.isRefreshing ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsNotificationsOpen(true);
+                    data.markNotificationsRead();
+                  }}
+                  className="relative w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+                  title={t('الإشعارات', 'Notifications')}
+                  aria-label={t('الإشعارات', 'Notifications')}
+                >
+                  <Bell className="w-5 h-5 fill-white/90" />
+                  {data.unreadNotificationCount > 0 && (
+                    <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF1D1D] border-2 border-[#082F7A] text-white text-[10px] font-black flex items-center justify-center awlad-tabular">
+                      {formatLocaleNumber(data.unreadNotificationCount)}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Desktop Customer Navigation Links + Pill Search Row */}
+            <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+              {/* Desktop Horizontal 5-Tab Bar */}
+              <nav
+                aria-label={t('قائمة المتجر الرئيسية', 'Storefront Navigation')}
+                className="hidden md:flex items-center gap-1 bg-white/10 rounded-full p-1 shrink-0"
+              >
+                {bottomNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const isOffersTab = item.key === 'offers';
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={item.onSelect}
+                      aria-current={item.active ? 'page' : undefined}
+                      className={`relative h-9 px-3.5 rounded-full text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        item.active
+                          ? isOffersTab
+                            ? 'bg-[#EF1D1D] text-white shadow-sm'
+                            : 'bg-[#FACC15] text-[#082F7A] shadow-sm'
+                          : 'text-white/90 hover:bg-white/15'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
+                      {item.badge > 0 && (
+                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF1D1D] text-white text-[10px] font-black flex items-center justify-center awlad-tabular">
+                          {formatLocaleNumber(item.badge)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {/* Pill Search Bar Built Inside Royal Blue Curve */}
+              <div className="flex-1 flex items-center gap-1.5 bg-white dark:bg-[#10203D] rounded-full p-1 ps-2.5 pe-1.5 shadow-md border border-white/60 dark:border-[#2A436E]">
+                <Search className="w-4 h-4 text-[#0B3C91]/60 dark:text-[#85B8FF] shrink-0" />
+                <input
+                  type="text"
+                  value={customerSearchQuery}
+                  onChange={(e) => handleCustomerHeaderSearch(e.target.value)}
+                  placeholder={t('ابحث عن صنف أو شركة أو منتج...', 'Search for item, brand, or product...')}
+                  className="flex-1 min-w-0 h-8 bg-transparent text-xs sm:text-sm font-bold text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 dark:placeholder:text-[#849BBF] outline-none px-1.5"
+                />
+                {customerSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => handleCustomerHeaderSearch('')}
+                    className="w-7 h-7 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-[#DCE6F5] flex items-center justify-center cursor-pointer shrink-0"
+                    aria-label={t('مسح البحث', 'Clear search')}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setBarcodeScanSignal((n) => n + 1)}
+                  className="h-8 min-w-[36px] px-2.5 rounded-full bg-[#EEF3FA] hover:bg-[#DCE7FA] dark:bg-[#172E56] text-[#0B3C91] dark:text-[#85B8FF] border border-[#DCE6F5] dark:border-[#2A436E] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                  title={t('بحث بالباركود', 'Search by barcode')}
+                  aria-label={t('بحث بالباركود', 'Search by barcode')}
+                >
+                  <Barcode className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </header>
+      )}
 
       <PullToRefreshContainer
         onRefresh={data.refreshScreenData}
         isRefreshing={data.isRefreshing}
-        className="flex-1 min-w-0 min-h-0 overflow-y-auto p-1.5 sm:p-2 space-y-2"
+        className={`flex-1 min-w-0 min-h-0 overflow-y-auto ${
+          isRep ? 'p-1.5 sm:p-2 space-y-2' : 'px-2.5 sm:px-5 py-3 space-y-3'
+        }`}
       >
         {linkWarning && (
           <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900">
@@ -537,61 +705,121 @@ export const MobilePortal: React.FC = () => {
             onUnsavedInvoiceChange={setHasUnsavedRepInvoice}
           />
         ) : (
-          <CustomerPortal
-            activeTab={customerTab}
-            focusReferenceId={customerFocusRef}
-            onTabChange={(nextTab) => {
-              if (nextTab !== 'orders') setCustomerFocusRef(null);
-              setCustomerTab(nextTab);
-            }}
-            onCartCountChange={setCustomerCartCount}
-            onOpenNotifications={() => {
-              setIsNotificationsOpen(true);
-              data.markNotificationsRead();
-            }}
-            onOpenServerModal={() => setIsServerModalOpen(true)}
-            onLogout={logout}
-          />
+          <div className="max-w-7xl mx-auto w-full">
+            <CustomerPortal
+              activeTab={customerTab}
+              focusReferenceId={customerFocusRef}
+              externalSearchQuery={customerSearchQuery}
+              onExternalSearchChange={handleCustomerHeaderSearch}
+              hideHeaderSearch
+              barcodeScanSignal={barcodeScanSignal}
+              onTabChange={(nextTab) => {
+                if (nextTab !== 'orders') setCustomerFocusRef(null);
+                setCustomerTab(nextTab);
+              }}
+              onCartCountChange={setCustomerCartCount}
+              onOpenNotifications={() => {
+                setIsNotificationsOpen(true);
+                data.markNotificationsRead();
+              }}
+              onOpenServerModal={() => setIsServerModalOpen(true)}
+              onLogout={logout}
+            />
+          </div>
         )}
       </PullToRefreshContainer>
 
-      {/* Compact 5-Tab Mobile Bottom Navigation Bar */}
-      <nav
-        aria-label={t('شريط التنقل السفلي', 'Bottom Navigation Bar')}
-        className="shrink-0 z-30 bg-white dark:bg-[#0E1C36] border-t border-slate-200 dark:border-[#21375C] pb-safe shadow-sm dark:shadow-[0_-4px_16px_rgba(0,0,0,0.35)]"
-      >
-        <div className="max-w-5xl mx-auto grid grid-cols-5 gap-0.5 px-1">
-          {bottomNavItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={item.onSelect}
-                aria-current={item.active ? 'page' : undefined}
-                className={`relative min-h-[48px] py-1 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-                  item.active
-                    ? 'text-[var(--awlad-royal-700)] dark:text-[#60A5FA] font-black'
-                    : 'text-slate-500 dark:text-[#95ACCE] hover:text-slate-800 dark:hover:text-[#DCE6F5] font-bold'
-                }`}
-              >
-                {item.active && (
-                  <span className="absolute top-0 inset-x-3 h-[2.5px] rounded-b bg-[var(--awlad-royal-700)] dark:bg-[#60A5FA]" />
-                )}
-                <div className="relative">
-                  <Icon className="w-4 h-4 shrink-0" />
-                  {item.badge > 0 && (
-                    <span className="absolute -top-1.5 -start-2 min-w-[15px] h-[15px] px-1 rounded bg-[var(--awlad-royal-700)] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
-                      {formatLocaleNumber(item.badge)}
-                    </span>
+      {/* Bottom Navigation: Rep keeps original bar, Customer gets Royal Blue 5-tab bar matching reference (mobile & tablet) */}
+      {isRep ? (
+        <nav
+          aria-label={t('شريط التنقل السفلي', 'Bottom Navigation Bar')}
+          className="shrink-0 z-30 bg-white dark:bg-[#0E1C36] border-t border-slate-200 dark:border-[#21375C] pb-safe shadow-sm dark:shadow-[0_-4px_16px_rgba(0,0,0,0.35)]"
+        >
+          <div className="max-w-5xl mx-auto grid grid-cols-5 gap-0.5 px-1">
+            {bottomNavItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={item.onSelect}
+                  aria-current={item.active ? 'page' : undefined}
+                  className={`relative min-h-[48px] py-1 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                    item.active
+                      ? 'text-[var(--awlad-royal-700)] dark:text-[#60A5FA] font-black'
+                      : 'text-slate-500 dark:text-[#95ACCE] hover:text-slate-800 dark:hover:text-[#DCE6F5] font-bold'
+                  }`}
+                >
+                  {item.active && (
+                    <span className="absolute top-0 inset-x-3 h-[2.5px] rounded-b bg-[var(--awlad-royal-700)] dark:bg-[#60A5FA]" />
                   )}
-                </div>
-                <span className="text-[10px] leading-none truncate max-w-full">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+                  <div className="relative">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {item.badge > 0 && (
+                      <span className="absolute -top-1.5 -start-2 min-w-[15px] h-[15px] px-1 rounded bg-[var(--awlad-royal-700)] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                        {formatLocaleNumber(item.badge)}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] leading-none truncate max-w-full">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      ) : (
+        <nav
+          aria-label={t('شريط التنقل السفلي للمتجر', 'Storefront Bottom Navigation')}
+          className="md:hidden shrink-0 z-30 bg-[#0B3C91] text-white border-t border-white/15 pb-safe shadow-[0_-4px_20px_rgba(8,47,122,0.38)]"
+        >
+          <div className="max-w-lg mx-auto grid grid-cols-5 items-end gap-0.5 px-1.5 pt-1 pb-1">
+            {bottomNavItems.map((item) => {
+              const Icon = item.icon;
+              const isOffersTab = item.key === 'offers';
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={item.onSelect}
+                  aria-current={item.active ? 'page' : undefined}
+                  className={`relative min-h-[50px] py-1 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                    item.active
+                      ? isOffersTab
+                        ? 'text-white font-black'
+                        : 'text-[#FACC15] font-black'
+                      : 'text-white/90 hover:text-white font-bold'
+                  }`}
+                >
+                  {isOffersTab ? (
+                    <div className="relative -mt-1 flex flex-col items-center">
+                      <div className="w-8 h-8 rounded-full bg-[#EF1D1D] border-2 border-white/80 shadow-md flex items-center justify-center">
+                        <Icon className="w-4 h-4 text-white fill-white/25" />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="relative">
+                      <Icon className={`w-5 h-5 shrink-0 ${item.active && item.key === 'home' ? 'fill-[#FACC15]/25' : ''}`} />
+                      {item.badge > 0 && (
+                        <span className="absolute -top-1.5 -start-2.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF1D1D] border border-[#0B3C91] text-white text-[9.5px] font-black flex items-center justify-center tabular-nums shadow-xs">
+                          {formatLocaleNumber(item.badge)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <span className="text-[10.5px] leading-tight truncate max-w-full">{item.label}</span>
+                  {item.active && (
+                    <span
+                      className={`h-[3px] w-10 rounded-full mt-0.5 ${
+                        isOffersTab ? 'bg-[#EF1D1D]' : 'bg-[#FACC15]'
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       {pendingRepTab && (
         <div

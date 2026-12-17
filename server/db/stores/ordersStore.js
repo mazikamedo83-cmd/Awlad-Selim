@@ -31,7 +31,14 @@ import {
 } from './storefrontStore.js';
 import {
   getRawPublishedMarketingData,
-  resolveActiveMarketingPromoForProduct,
+  buildMarketingLookup,
+  evaluateCartPricingAndOffers,
+  loadOfferUsageStatsPgTx,
+  loadOfferUsageStatsJson,
+  syncOrderOfferRedemptionsPgTx,
+  syncOrderOfferRedemptionsJsonTx,
+  updateOfferRedemptionsForOrderStatusPgTx,
+  updateOfferRedemptionsForOrderStatusJsonTx,
 } from './marketingStore.js';
 import {
   resolveActorIdentityPgTx,
@@ -43,6 +50,76 @@ import {
   validateSalesAvailabilityPgTx,
   validateSalesAvailabilityJsonTx,
 } from '../../utils/stockAvailabilityGuard.js';
+
+function collectOrderLockProductIds(baseProductIds = [], marketingLookup = null) {
+  const set = new Set((Array.isArray(baseProductIds) ? baseProductIds : []).filter(Boolean));
+  for (const off of marketingLookup?.offers || []) {
+    if (!off || off.isActive === false || off.isPublished === false) continue;
+    for (const bi of off.bundleItems || []) {
+      if (bi?.productId) set.add(bi.productId);
+    }
+    for (const pid of off.targetProductIds || []) {
+      if (pid) set.add(pid);
+    }
+  }
+  return Array.from(set);
+}
+
+async function loadOrderCandidateProductsPgTx(client, candidateProductIds = []) {
+  const cleanIds = Array.from(new Set((candidateProductIds || []).filter(Boolean)));
+  const productsById = new Map();
+  if (cleanIds.length === 0) return productsById;
+  const pParams = [];
+  const pPred = buildPgInPredicate('id', cleanIds, pParams);
+  const uParams = [];
+  const uPred = buildPgInPredicate('product_id', cleanIds, uParams);
+  const [pRes, uRes] = await Promise.all([
+    client.query(`SELECT * FROM products WHERE ${pPred}`, pParams),
+    client.query(`SELECT * FROM product_units WHERE ${uPred}`, uParams),
+  ]);
+  const unitsByProd = new Map();
+  for (const u of uRes.rows) {
+    const list = unitsByProd.get(u.product_id) || [];
+    list.push({
+      name: u.name,
+      conversionFactor: Number(u.conversion_factor || 1),
+      purchasePrice: Number(u.purchase_price || 0),
+      sellingPrice: Number(u.selling_price || 0),
+      wholesaleSellingPrice:
+        u.wholesale_selling_price !== null && u.wholesale_selling_price !== undefined
+          ? Number(u.wholesale_selling_price)
+          : undefined,
+      retailSellingPrice:
+        u.retail_selling_price !== null && u.retail_selling_price !== undefined
+          ? Number(u.retail_selling_price)
+          : undefined,
+    });
+    unitsByProd.set(u.product_id, list);
+  }
+  for (const prod of pRes.rows) {
+    productsById.set(prod.id, {
+      id: prod.id,
+      code: prod.code,
+      name: prod.name,
+      status: prod.status,
+      brandId: prod.brand_id || undefined,
+      baseUnit: prod.base_unit,
+      purchasePrice: Number(prod.purchase_price || 0),
+      sellingPrice: Number(prod.selling_price || 0),
+      wholesaleSellingPrice:
+        prod.wholesale_selling_price !== null && prod.wholesale_selling_price !== undefined
+          ? Number(prod.wholesale_selling_price)
+          : undefined,
+      retailSellingPrice:
+        prod.retail_selling_price !== null && prod.retail_selling_price !== undefined
+          ? Number(prod.retail_selling_price)
+          : undefined,
+      wholesaleTiers: Array.isArray(prod.wholesale_tiers) ? prod.wholesale_tiers : [],
+      units: unitsByProd.get(prod.id) || [],
+    });
+  }
+  return productsById;
+}
 
 function normalizeStatusFilter(rawStatus) {
   const s = String(rawStatus || '').trim().toLowerCase();
@@ -68,8 +145,12 @@ function enrichOrderCollection(orders, invoiceMap = new Map(), advPaymentsMap = 
       (sum, it) => sum + Number(it.unitPrice || 0) * Number(it.quantity || 0),
       0
     );
+    const hasOfferMetadata =
+      Number(ord.cartOfferDiscount || 0) > 0 || Number(ord.offerDiscountTotal || 0) > 0;
     const totalAmount =
-      Number(ord.totalAmount || 0) > 0 ? round2(ord.totalAmount) : round2(computedTotal);
+      Number(ord.totalAmount || 0) > 0 || hasOfferMetadata
+        ? round2(ord.totalAmount || 0)
+        : round2(computedTotal);
     const advancePaidAmount = round2(ord.advancePaidAmount || 0);
     const linkedInv = ord.invoiceId ? invoiceMap.get(ord.invoiceId) : null;
     const advList = advPaymentsMap.get(ord.id) || [];
@@ -474,13 +555,15 @@ export async function createCustomerOrder(payload, authContext) {
   const now = nowIso();
   const orderId = generateServerId('ORD');
   const lockProductIds = rawItems.map((i) => i?.productId).filter(Boolean);
-  const [publishedStorefront, publishedMarketingLookup] = await Promise.all([
+  const [publishedStorefront, rawMarketing] = await Promise.all([
     getPublishedStorefront(),
     getRawPublishedMarketingData(),
   ]);
+  const publishedMarketingLookup = buildMarketingLookup(rawMarketing);
+  const allLockProductIds = collectOrderLockProductIds(lockProductIds, publishedMarketingLookup);
 
   if (await isPgMode()) {
-    const result = await withInventoryLock(lockProductIds, () => withTransaction(async (client) => {
+    const result = await withInventoryLock(allLockProductIds, () => withTransaction(async (client) => {
       if (idempotencyKey) {
         const dup = await client.query(`SELECT * FROM customer_item_orders WHERE idempotency_key = $1 LIMIT 1`, [idempotencyKey]);
         if (dup.rows[0]) {
@@ -508,62 +591,56 @@ export async function createCustomerOrder(payload, authContext) {
         customerGroup: cust.customer_group || '',
         governorate: cust.governorate || '',
         area: cust.area || '',
+        defaultSaleChannel: cust.default_sale_channel || 'wholesale',
         priceHistory: cust.price_history && typeof cust.price_history === 'object' ? cust.price_history : {},
       };
-      const resolvedItems = [];
-      for (const item of rawItems) {
-        const qty = round3(item.quantity);
-        if (!item.productId || qty <= 0) {
-          throw new AppError(400, 'بيانات الأصناف أو الكميات غير صالحة (الكمية يجب أن تكون أكبر من صفر)', 'INVALID_ORDER_ITEM');
-        }
-        const pRes = await client.query(`SELECT * FROM products WHERE id = $1 LIMIT 1`, [item.productId]);
-        const prod = pRes.rows[0];
-        if (!prod || prod.status !== 'active') {
-          throw new AppError(404, `الصنف غير متاح أو غير نشط (${item.productName || item.productId})`, 'PRODUCT_UNAVAILABLE');
-        }
-        const uRes = await client.query(`SELECT * FROM product_units WHERE product_id = $1`, [prod.id]);
-        const prodObj = {
-          id: prod.id,
-          baseUnit: prod.base_unit,
-          sellingPrice: Number(prod.selling_price || 0),
-          units: uRes.rows.map((u) => ({
-            name: u.name,
-            conversionFactor: Number(u.conversion_factor || 1),
-            sellingPrice: Number(u.selling_price || 0),
-          })),
-        };
-        const unitName = String(item.unit || prod.base_unit);
-        const unitFactor = getUnitFactor(prodObj, unitName);
-        const promoInfo = resolveActiveMarketingPromoForProduct(
-          prodObj,
-          unitName,
-          publishedMarketingLookup,
-          { customerId: cust.id, customer: customerPriceCtx, publishedStorefront, quantity: qty }
-        );
-        const referenceUnitPrice = promoInfo.hasPromo
-          ? round2(promoInfo.effectivePrice)
-          : round2(getUnitSellingPrice(prodObj, unitName));
 
-        resolvedItems.push({
-          id: generateServerId('OITM'),
-          productId: prod.id,
-          productCode: prod.code,
-          productName: prod.name,
-          unit: unitName,
-          unitFactor,
-          quantity: qty,
-          unitPrice: referenceUnitPrice,
-        });
+      const productsById = await loadOrderCandidateProductsPgTx(client, allLockProductIds);
+      const candidateOfferIds = (publishedMarketingLookup.offers || []).map((o) => o.id).filter(Boolean);
+      const cappedOfferIds = (publishedMarketingLookup.offers || [])
+        .filter((o) => o && (o.maxTotalUses !== null && o.maxTotalUses !== undefined || o.maxUsesPerCustomer !== null && o.maxUsesPerCustomer !== undefined))
+        .map((o) => o.id)
+        .filter(Boolean);
+      if (cappedOfferIds.length > 0) {
+        const lockOffParams = [];
+        const lockOffPred = buildPgInPredicate('id', cappedOfferIds, lockOffParams);
+        await client.query(`SELECT id FROM marketing_offers WHERE ${lockOffPred} FOR UPDATE`, lockOffParams);
       }
+      const usageStats = await loadOfferUsageStatsPgTx(client, candidateOfferIds, cust.id);
+
+      const pricingEval = evaluateCartPricingAndOffers({
+        items: rawItems,
+        customerId: cust.id,
+        customer: customerPriceCtx,
+        saleChannel: payload.saleChannel || null,
+        productsById,
+        marketingLookup: publishedMarketingLookup,
+        publishedStorefront,
+        usageStats,
+      });
+
+      const resolvedItems = pricingEval.allItems.map((it) => ({
+        id: generateServerId('OITM'),
+        productId: it.productId,
+        productCode: it.productCode || '',
+        productName: it.productName || '',
+        unit: it.unit,
+        unitFactor: Number(it.unitFactor || 1),
+        quantity: Number(it.quantity),
+        unitPrice: round2(it.unitPrice || 0),
+        regularUnitPrice: round2(it.regularUnitPrice ?? it.unitPrice ?? 0),
+        offerDiscount: round2(it.offerDiscount || 0),
+        appliedOfferId: it.appliedOfferId || undefined,
+        isFreeGift: Boolean(it.isFreeGift),
+        giftSourceOfferId: it.giftSourceOfferId || undefined,
+      }));
 
       await validateSalesAvailabilityPgTx(client, {
         requestedBaseByProd: aggregateRequestedBaseQtyByProduct(resolvedItems),
         mode: 'order',
       });
 
-      const totalAmount = round2(
-        resolvedItems.reduce((sum, it) => sum + Number(it.unitPrice || 0) * Number(it.quantity || 0), 0)
-      );
+      const totalAmount = pricingEval.grandTotal;
 
       const seqRes = await client.query(`SELECT nextval('seq_customer_order_no') AS n`);
       const seqNum = Number(seqRes.rows[0]?.n || 1);
@@ -578,8 +655,15 @@ export async function createCustomerOrder(payload, authContext) {
 
       const ordActorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO customer_item_orders (id, request_number, customer_id, user_id, requester_type, submitted_by_name, representative_id, representative_name, customer_name, customer_phone, shop_name, delivery_address, geo_coordinates, total_amount, advance_paid_amount, remaining_amount, status, source_platform, origin_device_id, sync_status, notes, idempotency_key, actor_identity_id, actor_employee_id, acting_role, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,0,$14,'pending',$15,$16,'synced',$17,$18,$19,$20,$21,$22,$22)`,
+        `INSERT INTO customer_item_orders (
+          id, request_number, customer_id, user_id, requester_type, submitted_by_name,
+          representative_id, representative_name, customer_name, customer_phone, shop_name,
+          delivery_address, geo_coordinates, total_amount, advance_paid_amount, remaining_amount,
+          sale_channel, subtotal_before_discount, offer_discount_total, cart_offer_id, cart_offer_discount, applied_offer_ids, applied_offers_snapshot,
+          status, source_platform, origin_device_id, sync_status, notes, idempotency_key,
+          actor_identity_id, actor_employee_id, acting_role, created_at, updated_at
+        )
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,0,$14,$15,$16,$17,$18,$19,$20,$21,'pending',$22,$23,'synced',$24,$25,$26,$27,$28,$29,$29)`,
         [
           orderId,
           requestNumber,
@@ -595,6 +679,13 @@ export async function createCustomerOrder(payload, authContext) {
           deliveryAddress,
           geoCoordinates,
           totalAmount,
+          pricingEval.saleChannel,
+          pricingEval.subtotalBeforeDiscount,
+          pricingEval.offerDiscountTotal,
+          pricingEval.cartOfferId || null,
+          pricingEval.cartOfferDiscount,
+          JSON.stringify(pricingEval.appliedOfferIds || []),
+          JSON.stringify(pricingEval.appliedOffersSnapshot || []),
           sourcePlatform,
           originDeviceId,
           String(payload.notes || '').trim(),
@@ -608,8 +699,12 @@ export async function createCustomerOrder(payload, authContext) {
 
       for (const it of resolvedItems) {
         await client.query(
-          `INSERT INTO customer_item_order_items (id, order_id, product_id, product_code, product_name, product_image, unit, unit_factor, quantity, reference_unit_price)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          `INSERT INTO customer_item_order_items (
+            id, order_id, product_id, product_code, product_name, product_image,
+            unit, unit_factor, quantity, reference_unit_price,
+            regular_unit_price, offer_discount, applied_offer_id, is_free_gift, gift_source_offer_id
+          )
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
           [
             it.id,
             orderId,
@@ -621,8 +716,23 @@ export async function createCustomerOrder(payload, authContext) {
             it.unitFactor,
             it.quantity,
             it.unitPrice,
+            it.regularUnitPrice,
+            it.offerDiscount,
+            it.appliedOfferId || null,
+            Boolean(it.isFreeGift),
+            it.giftSourceOfferId || null,
           ]
         );
+      }
+
+      if (pricingEval.appliedOffersSnapshot.length > 0) {
+        await syncOrderOfferRedemptionsPgTx(client, {
+          orderId,
+          customerId: cust.id,
+          appliedOffersSnapshot: pricingEval.appliedOffersSnapshot,
+          status: 'reserved',
+          now,
+        });
       }
 
       const histId = generateServerId('OSH');
@@ -658,7 +768,7 @@ export async function createCustomerOrder(payload, authContext) {
   }
 
   // JSON Ledger fallback
-  const result = await withInventoryLock(lockProductIds, () => withJsonTransaction(async (db) => {
+  const result = await withInventoryLock(allLockProductIds, () => withJsonTransaction(async (db) => {
     if (idempotencyKey) {
       const existing = db.customerItemOrders.find((o) => o.idempotencyKey === idempotencyKey);
       if (existing) {
@@ -678,45 +788,42 @@ export async function createCustomerOrder(payload, authContext) {
       }
     }
 
-    const resolvedItems = [];
-    for (const item of rawItems) {
-      const qty = round3(item.quantity);
-      if (!item.productId || qty <= 0) {
-        throw new AppError(400, 'بيانات الأصناف أو الكميات غير صالحة', 'INVALID_ORDER_ITEM');
-      }
-      const prod = db.products.find((p) => p.id === item.productId && p.status === 'active');
-      if (!prod) {
-        throw new AppError(404, `الصنف غير متاح أو غير نشط (${item.productName || item.productId})`, 'PRODUCT_UNAVAILABLE');
-      }
-      const unitName = String(item.unit || prod.baseUnit);
-      const promoInfo = resolveActiveMarketingPromoForProduct(
-        prod,
-        unitName,
-        publishedMarketingLookup,
-        { customerId: cust.id, customer: cust, publishedStorefront, quantity: qty }
-      );
-      const referenceUnitPrice = promoInfo.hasPromo
-        ? round2(promoInfo.effectivePrice)
-        : round2(getUnitSellingPrice(prod, unitName));
-      resolvedItems.push({
-        productId: prod.id,
-        productCode: prod.code,
-        productName: prod.name,
-        unit: unitName,
-        unitFactor: getUnitFactor(prod, unitName),
-        quantity: qty,
-        unitPrice: referenceUnitPrice,
-      });
-    }
+    const productsById = new Map((db.products || []).map((p) => [p.id, p]));
+    const candidateOfferIds = (publishedMarketingLookup.offers || []).map((o) => o.id).filter(Boolean);
+    const usageStats = loadOfferUsageStatsJson(db, candidateOfferIds, cust.id);
+
+    const pricingEval = evaluateCartPricingAndOffers({
+      items: rawItems,
+      customerId: cust.id,
+      customer: cust,
+      saleChannel: payload.saleChannel || null,
+      productsById,
+      marketingLookup: publishedMarketingLookup,
+      publishedStorefront,
+      usageStats,
+    });
+
+    const resolvedItems = pricingEval.allItems.map((it) => ({
+      productId: it.productId,
+      productCode: it.productCode || '',
+      productName: it.productName || '',
+      unit: it.unit,
+      unitFactor: Number(it.unitFactor || 1),
+      quantity: Number(it.quantity),
+      unitPrice: round2(it.unitPrice || 0),
+      regularUnitPrice: round2(it.regularUnitPrice ?? it.unitPrice ?? 0),
+      offerDiscount: round2(it.offerDiscount || 0),
+      appliedOfferId: it.appliedOfferId || undefined,
+      isFreeGift: Boolean(it.isFreeGift),
+      giftSourceOfferId: it.giftSourceOfferId || undefined,
+    }));
 
     validateSalesAvailabilityJsonTx(db, {
       requestedBaseByProd: aggregateRequestedBaseQtyByProduct(resolvedItems),
       mode: 'order',
     });
 
-    const totalAmount = round2(
-      resolvedItems.reduce((sum, it) => sum + Number(it.unitPrice || 0) * Number(it.quantity || 0), 0)
-    );
+    const totalAmount = pricingEval.grandTotal;
 
     const seqNum = nextJsonSequence(db, 'customerOrderNo', db.customerItemOrders, 'requestNumber', /(\d+)$/);
     const requestNumber = `COR-${String(seqNum).padStart(5, '0')}`;
@@ -736,6 +843,13 @@ export async function createCustomerOrder(payload, authContext) {
       shopName: String(payload.shopName || cust.shopName || '').trim(),
       deliveryAddress: String(payload.deliveryAddress || cust.address || '').trim(),
       geoCoordinates: String(payload.geoCoordinates || cust.geoCoordinates || '').trim(),
+      saleChannel: pricingEval.saleChannel,
+      subtotalBeforeDiscount: pricingEval.subtotalBeforeDiscount,
+      offerDiscountTotal: pricingEval.offerDiscountTotal,
+      cartOfferId: pricingEval.cartOfferId || undefined,
+      cartOfferDiscount: pricingEval.cartOfferDiscount,
+      appliedOfferIds: pricingEval.appliedOfferIds || [],
+      appliedOffersSnapshot: pricingEval.appliedOffersSnapshot || [],
       totalAmount,
       advancePaidAmount: 0,
       remainingAmount: totalAmount,
@@ -766,6 +880,15 @@ export async function createCustomerOrder(payload, authContext) {
     };
 
     db.customerItemOrders.unshift(newOrder);
+    if (pricingEval.appliedOffersSnapshot.length > 0) {
+      syncOrderOfferRedemptionsJsonTx(db, {
+        orderId,
+        customerId: cust.id,
+        appliedOffersSnapshot: pricingEval.appliedOffersSnapshot,
+        status: 'reserved',
+        now,
+      });
+    }
     return { order: newOrder, deduplicated: false };
   }));
 
@@ -816,21 +939,33 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
   }
 
   const lockUpdatePids = hasItems ? rawItems.map((i) => i?.productId).filter(Boolean) : [];
-  const [updPublishedStorefront, updPublishedMarketingLookup] = hasItems
+  const [updPublishedStorefront, rawUpdMarketing] = hasItems
     ? await Promise.all([getPublishedStorefront(), getRawPublishedMarketingData()])
     : [null, null];
+  const updPublishedMarketingLookup = rawUpdMarketing ? buildMarketingLookup(rawUpdMarketing) : null;
+  const allLockUpdatePids = hasItems ? collectOrderLockProductIds(lockUpdatePids, updPublishedMarketingLookup) : [];
 
   if (await isPgMode()) {
-    const order = await withInventoryLock(lockUpdatePids, () => withTransaction(async (client) => {
+    const order = await withInventoryLock(allLockUpdatePids, () => withTransaction(async (client) => {
       const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [orderId]);
       const row = ordRes.rows[0];
       if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
       assertPendingOrderOwnership(mapPgOrderRow(row, [], []), authContext);
 
       let nextTotalAmount = Number(row.total_amount || 0);
-      let resolvedItems = null;
+      let nextSaleChannel = payload.saleChannel || row.sale_channel || 'wholesale';
+      let nextSubtotalBeforeDiscount = Number(row.subtotal_before_discount || nextTotalAmount);
+      let nextOfferDiscountTotal = Number(row.offer_discount_total || 0);
+      let nextCartOfferId = row.cart_offer_id || null;
+      let nextCartOfferDiscount = Number(row.cart_offer_discount || 0);
+      let nextAppliedOfferIds = Array.isArray(row.applied_offer_ids) ? row.applied_offer_ids : [];
+      let nextAppliedOffersSnapshot = Array.isArray(row.applied_offers_snapshot) ? row.applied_offers_snapshot : [];
+
       if (hasItems) {
-        const custRowRes = await client.query(`SELECT id, price_history, customer_group, governorate, area FROM customers WHERE id = $1 LIMIT 1`, [row.customer_id]);
+        const custRowRes = await client.query(
+          `SELECT id, price_history, customer_group, governorate, area, default_sale_channel FROM customers WHERE id = $1 LIMIT 1`,
+          [row.customer_id]
+        );
         const custRow = custRowRes.rows[0];
         const customerPriceCtx = custRow
           ? {
@@ -838,69 +973,101 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
               customerGroup: custRow.customer_group || '',
               governorate: custRow.governorate || '',
               area: custRow.area || '',
+              defaultSaleChannel: custRow.default_sale_channel || 'wholesale',
               priceHistory: custRow.price_history && typeof custRow.price_history === 'object' ? custRow.price_history : {},
             }
           : null;
-        resolvedItems = [];
-        for (const item of rawItems) {
-          const qty = round3(item.quantity);
-          if (!item.productId || qty <= 0) {
-            throw new AppError(400, 'بيانات الأصناف أو الكميات غير صالحة (الكمية يجب أن تكون أكبر من صفر)', 'INVALID_ORDER_ITEM');
-          }
-          const pRes = await client.query(`SELECT * FROM products WHERE id = $1 LIMIT 1`, [item.productId]);
-          const prod = pRes.rows[0];
-          if (!prod || prod.status !== 'active') {
-            throw new AppError(404, `الصنف غير متاح أو غير نشط (${item.productName || item.productId})`, 'PRODUCT_UNAVAILABLE');
-          }
-          const uRes = await client.query(`SELECT * FROM product_units WHERE product_id = $1`, [prod.id]);
-          const prodObj = {
-            id: prod.id,
-            baseUnit: prod.base_unit,
-            sellingPrice: Number(prod.selling_price || 0),
-            units: uRes.rows.map((u) => ({
-              name: u.name,
-              conversionFactor: Number(u.conversion_factor || 1),
-              sellingPrice: Number(u.selling_price || 0),
-            })),
-          };
-          const unitName = String(item.unit || prod.base_unit);
-          const unitFactor = getUnitFactor(prodObj, unitName);
-          const promoInfo = resolveActiveMarketingPromoForProduct(
-            prodObj,
-            unitName,
-            updPublishedMarketingLookup,
-            { customerId: row.customer_id, customer: customerPriceCtx, publishedStorefront: updPublishedStorefront, quantity: qty }
-          );
-          const referenceUnitPrice = promoInfo.hasPromo
-            ? round2(promoInfo.effectivePrice)
-            : round2(getUnitSellingPrice(prodObj, unitName));
-          resolvedItems.push({
-            id: generateServerId('OITM'),
-            productId: prod.id,
-            productCode: prod.code,
-            productName: prod.name,
-            unit: unitName,
-            unitFactor,
-            quantity: qty,
-            unitPrice: referenceUnitPrice,
-          });
+
+        const productsById = await loadOrderCandidateProductsPgTx(client, allLockUpdatePids);
+        const candidateOfferIds = (updPublishedMarketingLookup?.offers || []).map((o) => o.id).filter(Boolean);
+        const cappedOfferIds = (updPublishedMarketingLookup?.offers || [])
+          .filter((o) => o && (o.maxTotalUses !== null && o.maxTotalUses !== undefined || o.maxUsesPerCustomer !== null && o.maxUsesPerCustomer !== undefined))
+          .map((o) => o.id)
+          .filter(Boolean);
+        if (cappedOfferIds.length > 0) {
+          const lockOffParams = [];
+          const lockOffPred = buildPgInPredicate('id', cappedOfferIds, lockOffParams);
+          await client.query(`SELECT id FROM marketing_offers WHERE ${lockOffPred} FOR UPDATE`, lockOffParams);
         }
+        const usageStats = await loadOfferUsageStatsPgTx(client, candidateOfferIds, row.customer_id, { excludeOrderId: orderId });
+
+        const pricingEval = evaluateCartPricingAndOffers({
+          items: rawItems,
+          customerId: row.customer_id,
+          customer: customerPriceCtx,
+          saleChannel: payload.saleChannel || row.sale_channel || null,
+          productsById,
+          marketingLookup: updPublishedMarketingLookup,
+          publishedStorefront: updPublishedStorefront,
+          usageStats,
+        });
+
+        const resolvedItems = pricingEval.allItems.map((it) => ({
+          id: generateServerId('OITM'),
+          productId: it.productId,
+          productCode: it.productCode || '',
+          productName: it.productName || '',
+          unit: it.unit,
+          unitFactor: Number(it.unitFactor || 1),
+          quantity: Number(it.quantity),
+          unitPrice: round2(it.unitPrice || 0),
+          regularUnitPrice: round2(it.regularUnitPrice ?? it.unitPrice ?? 0),
+          offerDiscount: round2(it.offerDiscount || 0),
+          appliedOfferId: it.appliedOfferId || undefined,
+          isFreeGift: Boolean(it.isFreeGift),
+          giftSourceOfferId: it.giftSourceOfferId || undefined,
+        }));
+
         await validateSalesAvailabilityPgTx(client, {
           requestedBaseByProd: aggregateRequestedBaseQtyByProduct(resolvedItems),
           mode: 'order',
           excludeOrderId: orderId,
         });
-        nextTotalAmount = round2(
-          resolvedItems.reduce((sum, it) => sum + Number(it.unitPrice || 0) * Number(it.quantity || 0), 0)
-        );
+
+        nextTotalAmount = pricingEval.grandTotal;
+        nextSaleChannel = pricingEval.saleChannel;
+        nextSubtotalBeforeDiscount = pricingEval.subtotalBeforeDiscount;
+        nextOfferDiscountTotal = pricingEval.offerDiscountTotal;
+        nextCartOfferId = pricingEval.cartOfferId || null;
+        nextCartOfferDiscount = pricingEval.cartOfferDiscount;
+        nextAppliedOfferIds = pricingEval.appliedOfferIds || [];
+        nextAppliedOffersSnapshot = pricingEval.appliedOffersSnapshot || [];
+
         await client.query(`DELETE FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
         for (const it of resolvedItems) {
           await client.query(
-            `INSERT INTO customer_item_order_items (id, order_id, product_id, product_code, product_name, product_image, unit, unit_factor, quantity, reference_unit_price)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-            [it.id, orderId, it.productId, it.productCode, it.productName, null, it.unit, it.unitFactor, it.quantity, it.unitPrice]
+            `INSERT INTO customer_item_order_items (
+              id, order_id, product_id, product_code, product_name, product_image,
+              unit, unit_factor, quantity, reference_unit_price,
+              regular_unit_price, offer_discount, applied_offer_id, is_free_gift, gift_source_offer_id
+            )
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+            [
+              it.id,
+              orderId,
+              it.productId,
+              it.productCode,
+              it.productName,
+              null,
+              it.unit,
+              it.unitFactor,
+              it.quantity,
+              it.unitPrice,
+              it.regularUnitPrice,
+              it.offerDiscount,
+              it.appliedOfferId || null,
+              Boolean(it.isFreeGift),
+              it.giftSourceOfferId || null,
+            ]
           );
         }
+        await syncOrderOfferRedemptionsPgTx(client, {
+          orderId,
+          customerId: row.customer_id,
+          appliedOffersSnapshot: nextAppliedOffersSnapshot,
+          status: 'reserved',
+          now,
+        });
       }
 
       const advancePaid = round2(row.advance_paid_amount || 0);
@@ -909,8 +1076,10 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
         `UPDATE customer_item_orders SET
           customer_phone = $1, shop_name = $2, delivery_address = $3, geo_coordinates = $4,
           notes = $5, total_amount = $6, remaining_amount = $7,
-          version = COALESCE(version, 1) + 1, updated_at = $8
-         WHERE id = $9`,
+          sale_channel = $8, subtotal_before_discount = $9, offer_discount_total = $10,
+          cart_offer_id = $11, cart_offer_discount = $12, applied_offer_ids = $13, applied_offers_snapshot = $14,
+          version = COALESCE(version, 1) + 1, updated_at = $15
+         WHERE id = $16`,
         [
           payload.customerPhone !== undefined ? String(payload.customerPhone || '').trim() : (row.customer_phone || ''),
           payload.shopName !== undefined ? String(payload.shopName || '').trim() : (row.shop_name || ''),
@@ -919,6 +1088,13 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
           payload.notes !== undefined ? String(payload.notes || '').trim() : (row.notes || ''),
           nextTotalAmount,
           nextRemaining,
+          nextSaleChannel,
+          nextSubtotalBeforeDiscount,
+          nextOfferDiscountTotal,
+          nextCartOfferId,
+          nextCartOfferDiscount,
+          JSON.stringify(nextAppliedOfferIds),
+          JSON.stringify(nextAppliedOffersSnapshot),
           now,
           orderId,
         ]
@@ -945,53 +1121,66 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
     return getOrderById(orderId, authContext);
   }
 
-  const order = await withInventoryLock(lockUpdatePids, () => withJsonTransaction(async (db) => {
+  const order = await withInventoryLock(allLockUpdatePids, () => withJsonTransaction(async (db) => {
     const ord = db.customerItemOrders.find((o) => o.id === orderId);
     if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
     assertPendingOrderOwnership(ord, authContext);
 
     if (hasItems) {
       const cust = db.customers.find((c) => c.id === ord.customerId) || null;
-      const resolvedItems = [];
-      for (const item of rawItems) {
-        const qty = round3(item.quantity);
-        if (!item.productId || qty <= 0) {
-          throw new AppError(400, 'بيانات الأصناف أو الكميات غير صالحة', 'INVALID_ORDER_ITEM');
-        }
-        const prod = db.products.find((p) => p.id === item.productId && p.status === 'active');
-        if (!prod) {
-          throw new AppError(404, `الصنف غير متاح أو غير نشط (${item.productName || item.productId})`, 'PRODUCT_UNAVAILABLE');
-        }
-        const unitName = String(item.unit || prod.baseUnit);
-        const promoInfo = resolveActiveMarketingPromoForProduct(
-          prod,
-          unitName,
-          updPublishedMarketingLookup,
-          { customerId: ord.customerId, customer: cust, publishedStorefront: updPublishedStorefront, quantity: qty }
-        );
-        const referenceUnitPrice = promoInfo.hasPromo
-          ? round2(promoInfo.effectivePrice)
-          : round2(getUnitSellingPrice(prod, unitName));
-        resolvedItems.push({
-          productId: prod.id,
-          productCode: prod.code,
-          productName: prod.name,
-          unit: unitName,
-          unitFactor: getUnitFactor(prod, unitName),
-          quantity: qty,
-          unitPrice: referenceUnitPrice,
-        });
-      }
+      const productsById = new Map((db.products || []).map((p) => [p.id, p]));
+      const candidateOfferIds = (updPublishedMarketingLookup?.offers || []).map((o) => o.id).filter(Boolean);
+      const usageStats = loadOfferUsageStatsJson(db, candidateOfferIds, ord.customerId, { excludeOrderId: orderId });
+
+      const pricingEval = evaluateCartPricingAndOffers({
+        items: rawItems,
+        customerId: ord.customerId,
+        customer: cust,
+        saleChannel: payload.saleChannel || ord.saleChannel || null,
+        productsById,
+        marketingLookup: updPublishedMarketingLookup,
+        publishedStorefront: updPublishedStorefront,
+        usageStats,
+      });
+
+      const resolvedItems = pricingEval.allItems.map((it) => ({
+        productId: it.productId,
+        productCode: it.productCode || '',
+        productName: it.productName || '',
+        unit: it.unit,
+        unitFactor: Number(it.unitFactor || 1),
+        quantity: Number(it.quantity),
+        unitPrice: round2(it.unitPrice || 0),
+        regularUnitPrice: round2(it.regularUnitPrice ?? it.unitPrice ?? 0),
+        offerDiscount: round2(it.offerDiscount || 0),
+        appliedOfferId: it.appliedOfferId || undefined,
+        isFreeGift: Boolean(it.isFreeGift),
+        giftSourceOfferId: it.giftSourceOfferId || undefined,
+      }));
+
       validateSalesAvailabilityJsonTx(db, {
         requestedBaseByProd: aggregateRequestedBaseQtyByProduct(resolvedItems),
         mode: 'order',
         excludeOrderId: orderId,
       });
       ord.items = resolvedItems;
-      ord.totalAmount = round2(
-        resolvedItems.reduce((sum, it) => sum + Number(it.unitPrice || 0) * Number(it.quantity || 0), 0)
-      );
+      ord.saleChannel = pricingEval.saleChannel;
+      ord.subtotalBeforeDiscount = pricingEval.subtotalBeforeDiscount;
+      ord.offerDiscountTotal = pricingEval.offerDiscountTotal;
+      ord.cartOfferId = pricingEval.cartOfferId || undefined;
+      ord.cartOfferDiscount = pricingEval.cartOfferDiscount;
+      ord.appliedOfferIds = pricingEval.appliedOfferIds || [];
+      ord.appliedOffersSnapshot = pricingEval.appliedOffersSnapshot || [];
+      ord.totalAmount = pricingEval.grandTotal;
       ord.remainingAmount = Math.max(0, round2(ord.totalAmount - Number(ord.advancePaidAmount || 0)));
+
+      syncOrderOfferRedemptionsJsonTx(db, {
+        orderId,
+        customerId: ord.customerId,
+        appliedOffersSnapshot: ord.appliedOffersSnapshot,
+        status: 'reserved',
+        now,
+      });
     }
 
     if (payload.customerPhone !== undefined) ord.customerPhone = String(payload.customerPhone || '').trim();
@@ -1066,6 +1255,7 @@ export async function cancelOwnPendingOrder(orderId, { reason = '' } = {}, authC
          VALUES ($1,$2,$3,'cancelled',$4,$5,$6,$7)`,
         [generateServerId('OSH'), orderId, prevStatus, actor.id, actor.fullName, cleanReason, now]
       );
+      await updateOfferRedemptionsForOrderStatusPgTx(client, orderId, 'cancelled', { now });
       const updated = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]);
       return mapPgOrderRow(updated.rows[0], [], []);
     });
@@ -1117,6 +1307,7 @@ export async function cancelOwnPendingOrder(orderId, { reason = '' } = {}, authC
       reason: cleanReason,
       changedAt: now,
     });
+    updateOfferRedemptionsForOrderStatusJsonTx(db, orderId, 'cancelled', { now });
     return ord;
   });
 
@@ -1205,8 +1396,11 @@ export async function reviewCustomerOrder(orderId, { notes = '' } = {}, actor) {
 
 export async function approveCustomerOrder(orderId, { notes = '' } = {}, actor) {
   const now = nowIso();
+  let lockPids = [];
   if (await isPgMode()) {
-    const order = await withTransaction(async (client) => {
+    const preItems = (await getPool().query(`SELECT product_id FROM customer_item_order_items WHERE order_id = $1`, [orderId])).rows;
+    lockPids = preItems.map((r) => r.product_id).filter(Boolean);
+    const order = await withInventoryLock(lockPids, () => withTransaction(async (client) => {
       const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [orderId]);
       const row = ordRes.rows[0];
       if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
@@ -1216,6 +1410,20 @@ export async function approveCustomerOrder(orderId, { notes = '' } = {}, actor) 
       if (row.status !== 'pending' && row.status !== 'under_review') {
         throw new AppError(409, `لا يمكن قبول طلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
       }
+
+      const preItemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
+      await validateSalesAvailabilityPgTx(client, {
+        requestedBaseByProd: aggregateRequestedBaseQtyByProduct(
+          preItemsRes.rows.map((it) => ({
+            productId: it.product_id,
+            productName: it.product_name,
+            quantity: Number(it.quantity),
+            unitFactor: Number(it.unit_factor || 1),
+          }))
+        ),
+        mode: 'order',
+        excludeOrderId: orderId,
+      });
 
       const prevStatus = row.status;
       await client.query(
@@ -1232,7 +1440,7 @@ export async function approveCustomerOrder(orderId, { notes = '' } = {}, actor) 
       const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
       const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]);
       return mapPgOrderRow(updated.rows[0], itemsRes.rows, histRes.rows);
-    });
+    }));
 
     await recordAuditLog({
       userId: actor.id,
@@ -1244,13 +1452,23 @@ export async function approveCustomerOrder(orderId, { notes = '' } = {}, actor) 
     return order;
   }
 
-  const order = await withJsonTransaction(async (db) => {
+  const snap = readJsonDatabase();
+  const preOrd = (snap.customerItemOrders || []).find((o) => o.id === orderId);
+  lockPids = (preOrd?.items || []).map((it) => it?.productId).filter(Boolean);
+
+  const order = await withInventoryLock(lockPids, () => withJsonTransaction(async (db) => {
     const ord = db.customerItemOrders.find((o) => o.id === orderId);
     if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
     if (ord.status === 'approved') throw new AppError(409, 'تمت الموافقة على هذا الطلب مسبقًا (منع الاعتماد المكرر)', 'ORDER_ALREADY_APPROVED');
     if (ord.status !== 'pending' && ord.status !== 'under_review') {
       throw new AppError(409, `لا يمكن قبول طلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
     }
+
+    validateSalesAvailabilityJsonTx(db, {
+      requestedBaseByProd: aggregateRequestedBaseQtyByProduct(ord.items || []),
+      mode: 'order',
+      excludeOrderId: orderId,
+    });
 
     const prevStatus = ord.status;
     ord.status = 'approved';
@@ -1267,7 +1485,7 @@ export async function approveCustomerOrder(orderId, { notes = '' } = {}, actor) 
       changedAt: now,
     });
     return ord;
-  });
+  }));
 
   await recordAuditLog({
     userId: actor.id,
@@ -1304,6 +1522,7 @@ export async function rejectCustomerOrder(orderId, { reason }, actor) {
          VALUES ($1,$2,$3,'rejected',$4,$5,$6,$7)`,
         [generateServerId('OSH'), orderId, prevStatus, actor.id, actor.fullName, cleanReason, now]
       );
+      await updateOfferRedemptionsForOrderStatusPgTx(client, orderId, 'cancelled', { now });
 
       const updated = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]);
       const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
@@ -1343,6 +1562,7 @@ export async function rejectCustomerOrder(orderId, { reason }, actor) {
       reason: cleanReason,
       changedAt: now,
     });
+    updateOfferRedemptionsForOrderStatusJsonTx(db, orderId, 'cancelled', { now });
     return ord;
   });
 
@@ -2338,19 +2558,42 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
       const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
       const orderItems = itemsRes.rows;
 
-      const mappedOrderItems = orderItems.map((it) => ({
-        productId: it.product_id,
-        productName: it.product_name,
-        unit: it.unit,
-        unitFactor: Number(it.unit_factor || 1),
-        quantity: Number(it.quantity),
-        unitPrice: Number(it.reference_unit_price || 0),
-        discount: 0,
-      }));
-      const itemsForInvoice =
-        !repActor && Array.isArray(safePayload.items) && safePayload.items.length > 0
-          ? safePayload.items
-          : mappedOrderItems;
+      const mappedOrderItems = orderItems.map((it) => {
+        const qty = Number(it.quantity);
+        const unitPrice = Number(it.reference_unit_price || 0);
+        const regularUnitPrice =
+          it.regular_unit_price !== null && it.regular_unit_price !== undefined
+            ? Number(it.regular_unit_price)
+            : unitPrice;
+        const offerDiscount = Number(it.offer_discount || 0);
+        const isFreeGift = Boolean(it.is_free_gift);
+        const targetNet =
+          !isFreeGift && offerDiscount > 0
+            ? round2(Math.max(0, regularUnitPrice * qty - offerDiscount))
+            : round2(unitPrice * qty);
+        const nominalNet = round2(unitPrice * qty);
+        const roundingDiscount = !isFreeGift && nominalNet > targetNet ? round2(nominalNet - targetNet) : 0;
+        return {
+          productId: it.product_id,
+          productName: it.product_name,
+          unit: it.unit,
+          unitFactor: Number(it.unit_factor || 1),
+          quantity: qty,
+          unitPrice,
+          regularUnitPrice,
+          offerDiscount,
+          appliedOfferId: it.applied_offer_id || undefined,
+          isFreeGift,
+          giftSourceOfferId: it.gift_source_offer_id || undefined,
+          discount: roundingDiscount,
+        };
+      });
+      const usingCustomItems = !repActor && Array.isArray(safePayload.items) && safePayload.items.length > 0;
+      const itemsForInvoice = usingCustomItems ? safePayload.items : mappedOrderItems;
+      const orderCartDiscount = usingCustomItems ? 0 : round2(Number(ord.cart_offer_discount || 0));
+      const orderItemDiscounts = usingCustomItems
+        ? 0
+        : round2(mappedOrderItems.reduce((s, it) => s + Number(it.discount || 0), 0));
 
       const paidAtInvoice =
         activeAdvanceSum > 0
@@ -2407,7 +2650,13 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
           representativeId: targetRepId,
           representativeName: targetRepName,
           cashboxId: repActor || !hasTreasuryPriv ? undefined : safePayload.cashboxId,
-          discountTotal: repActor ? 0 : safePayload.discountTotal,
+          saleChannel: ord.sale_channel || safePayload.saleChannel || 'wholesale',
+          offerDiscountTotal: usingCustomItems ? 0 : round2(Number(ord.offer_discount_total || 0)),
+          cartOfferId: usingCustomItems ? undefined : (ord.cart_offer_id || undefined),
+          cartOfferDiscount: orderCartDiscount,
+          appliedOfferIds: usingCustomItems ? [] : (Array.isArray(ord.applied_offer_ids) ? ord.applied_offer_ids : []),
+          appliedOffersSnapshot: usingCustomItems ? [] : (Array.isArray(ord.applied_offers_snapshot) ? ord.applied_offers_snapshot : []),
+          discountTotal: repActor ? round2(orderCartDiscount + orderItemDiscounts) : safePayload.discountTotal,
           taxTotal: repActor ? 0 : safePayload.taxTotal,
           items: itemsForInvoice,
           appliedAdvanceAmount: activeAdvanceSum,
@@ -2424,6 +2673,13 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
           [invoice.id, orderId]
         );
       }
+
+      await updateOfferRedemptionsForOrderStatusPgTx(
+        client,
+        orderId,
+        invoice.status === 'confirmed' ? 'applied' : 'reserved',
+        { invoiceId: invoice.id, now }
+      );
 
       const prevStatus = ord.status;
       await client.query(
@@ -2503,19 +2759,42 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
     const activeAdvances = (db.orderAdvancePayments || []).filter((a) => a.orderId === orderId && a.status === 'active');
     const activeAdvanceSum = round2(activeAdvances.reduce((s, a) => s + Number(a.amount || 0), 0));
 
-    const mappedOrderItems = (ord.items || []).map((it) => ({
-      productId: it.productId,
-      productName: it.productName,
-      unit: it.unit,
-      unitFactor: Number(it.unitFactor || 1),
-      quantity: Number(it.quantity),
-      unitPrice: Number(it.unitPrice || 0),
-      discount: 0,
-    }));
-    const itemsForInvoice =
-      !repActor && Array.isArray(safePayload.items) && safePayload.items.length > 0
-        ? safePayload.items
-        : mappedOrderItems;
+    const mappedOrderItems = (ord.items || []).map((it) => {
+      const qty = Number(it.quantity);
+      const unitPrice = Number(it.unitPrice || 0);
+      const regularUnitPrice =
+        it.regularUnitPrice !== null && it.regularUnitPrice !== undefined
+          ? Number(it.regularUnitPrice)
+          : unitPrice;
+      const offerDiscount = Number(it.offerDiscount || 0);
+      const isFreeGift = Boolean(it.isFreeGift);
+      const targetNet =
+        !isFreeGift && offerDiscount > 0
+          ? round2(Math.max(0, regularUnitPrice * qty - offerDiscount))
+          : round2(unitPrice * qty);
+      const nominalNet = round2(unitPrice * qty);
+      const roundingDiscount = !isFreeGift && nominalNet > targetNet ? round2(nominalNet - targetNet) : 0;
+      return {
+        productId: it.productId,
+        productName: it.productName,
+        unit: it.unit,
+        unitFactor: Number(it.unitFactor || 1),
+        quantity: qty,
+        unitPrice,
+        regularUnitPrice,
+        offerDiscount,
+        appliedOfferId: it.appliedOfferId || undefined,
+        isFreeGift,
+        giftSourceOfferId: it.giftSourceOfferId || undefined,
+        discount: roundingDiscount,
+      };
+    });
+    const usingCustomItems = !repActor && Array.isArray(safePayload.items) && safePayload.items.length > 0;
+    const itemsForInvoice = usingCustomItems ? safePayload.items : mappedOrderItems;
+    const orderCartDiscount = usingCustomItems ? 0 : round2(Number(ord.cartOfferDiscount || 0));
+    const orderItemDiscounts = usingCustomItems
+      ? 0
+      : round2(mappedOrderItems.reduce((s, it) => s + Number(it.discount || 0), 0));
 
     const paidAtInvoice =
       activeAdvanceSum > 0
@@ -2572,7 +2851,13 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
         representativeId: targetRepId,
         representativeName: targetRepName,
         cashboxId: repActor || !hasTreasuryPriv ? undefined : safePayload.cashboxId,
-        discountTotal: repActor ? 0 : safePayload.discountTotal,
+        saleChannel: ord.saleChannel || safePayload.saleChannel || 'wholesale',
+        offerDiscountTotal: usingCustomItems ? 0 : round2(Number(ord.offerDiscountTotal || 0)),
+        cartOfferId: usingCustomItems ? undefined : (ord.cartOfferId || undefined),
+        cartOfferDiscount: orderCartDiscount,
+        appliedOfferIds: usingCustomItems ? [] : (Array.isArray(ord.appliedOfferIds) ? ord.appliedOfferIds : []),
+        appliedOffersSnapshot: usingCustomItems ? [] : (Array.isArray(ord.appliedOffersSnapshot) ? ord.appliedOffersSnapshot : []),
+        discountTotal: repActor ? round2(orderCartDiscount + orderItemDiscounts) : safePayload.discountTotal,
         taxTotal: repActor ? 0 : safePayload.taxTotal,
         items: itemsForInvoice,
         appliedAdvanceAmount: activeAdvanceSum,
@@ -2589,6 +2874,13 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
         adv.appliedInvoiceId = invoice.id;
       }
     }
+
+    updateOfferRedemptionsForOrderStatusJsonTx(
+      db,
+      orderId,
+      invoice.status === 'confirmed' ? 'applied' : 'reserved',
+      { invoiceId: invoice.id, now }
+    );
 
     const prevStatus = ord.status;
     ord.status = 'invoiced';
@@ -2962,11 +3254,28 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           explicitDeliveryRepRequested = true;
         }
 
+        if (targetStage === 'approved') {
+          const preItemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [cleanOrderId]);
+          await validateSalesAvailabilityPgTx(client, {
+            requestedBaseByProd: aggregateRequestedBaseQtyByProduct(
+              preItemsRes.rows.map((it) => ({
+                productId: it.product_id,
+                productName: it.product_name,
+                quantity: Number(it.quantity),
+                unitFactor: Number(it.unit_factor || 1),
+              }))
+            ),
+            mode: 'order',
+            excludeOrderId: cleanOrderId,
+          });
+        }
+
         if (targetStage === 'cancelled') {
           await client.query(
             `UPDATE order_advance_payments SET status = 'credited' WHERE order_id = $1 AND status = 'active'`,
             [cleanOrderId]
           );
+          await updateOfferRedemptionsForOrderStatusPgTx(client, cleanOrderId, 'cancelled', { now });
         }
 
         let updatedInvoice = null;
@@ -3254,6 +3563,14 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         explicitDeliveryRepRequested = true;
       }
 
+      if (targetStage === 'approved') {
+        validateSalesAvailabilityJsonTx(db, {
+          requestedBaseByProd: aggregateRequestedBaseQtyByProduct(ord.items || []),
+          mode: 'order',
+          excludeOrderId: cleanOrderId,
+        });
+      }
+
       if (targetStage === 'cancelled') {
         for (const adv of db.orderAdvancePayments || []) {
           if (adv.orderId === cleanOrderId && adv.status === 'active') {
@@ -3261,6 +3578,7 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           }
         }
         ord.rejectionReason = reasonText;
+        updateOfferRedemptionsForOrderStatusJsonTx(db, cleanOrderId, 'cancelled', { now });
       }
 
       const oldSnapshot = {

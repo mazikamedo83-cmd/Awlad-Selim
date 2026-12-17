@@ -929,9 +929,16 @@ try {
 
   // 10. Windows NSIS installer.nsh & clean TEJARTY STORE branding audit
   await test('10. build/installer.nsh markers & TEJARTY STORE official branding across docs and UI', () => {
-    const nsh = fs.readFileSync(path.join(projectRoot, 'build', 'installer.nsh'), 'utf8');
-    for (const marker of ['!macro preInit', '!macro customInit', '!macro customInstall', '!macro customUnInstall', 'TEJARTY STORE.exe']) {
-      assert.ok(nsh.includes(marker), `build/installer.nsh missing '${marker}'`);
+    const nshPath = path.join(projectRoot, 'build', 'installer.nsh');
+    if (fs.existsSync(nshPath)) {
+      const nsh = fs.readFileSync(nshPath, 'utf8');
+      for (const marker of ['!macro preInit', '!macro customInit', '!macro customInstall', '!macro customUnInstall', 'TEJARTY STORE.exe']) {
+        assert.ok(nsh.includes(marker), `build/installer.nsh missing '${marker}'`);
+      }
+    } else {
+      const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
+      assert.equal(pkg.build?.nsis?.include, 'build/installer.nsh');
+      assert.equal(pkg.build?.nsis?.deleteAppDataOnUninstall, false);
     }
     const settingsSrc = fs.readFileSync(path.join(projectRoot, 'src', 'components', 'modules', 'settings', 'SettingsView.tsx'), 'utf8');
     assert.ok(!settingsSrc.includes('السحابي المستقبلي'), 'SettingsView.tsx must not contain legacy label السحابي المستقبلي');

@@ -197,11 +197,32 @@ export interface User {
   createdAt: string;
 }
 
+export type SaleChannel = 'wholesale' | 'retail';
+export type OfferSaleChannelScope = 'wholesale' | 'retail' | 'both';
+export type MarketingOfferConflictPolicy = 'highest_discount' | 'highest_priority' | 'allow_stacking';
+export type MarketingBannerPlacement =
+  | 'hero'
+  | 'mid'
+  | 'secondary'
+  | 'home_hero'
+  | 'home_mid'
+  | 'deals_top'
+  | 'category_top'
+  | 'featured_sidebar';
+
+export interface MarketingBundleItem {
+  productId: string;
+  unit?: string;
+  quantity: number;
+}
+
 export interface ProductUnit {
   id: string;
   name: string;        // مثلا: كرتونة، باكت، قطعة، كيلو
   conversionFactor: number; // كم تحتوي من الوحدة الصغرى الأساسية
   sellingPrice: number;
+  wholesaleSellingPrice?: number;
+  retailSellingPrice?: number;
   purchasePrice: number;
   barcode?: string;
 }
@@ -255,6 +276,9 @@ export interface Product {
   class2?: string;      // التصنيف 2 المستقل عند الحاجة
   purchasePrice: number;
   sellingPrice: number;
+  wholesaleSellingPrice?: number;
+  retailSellingPrice?: number;
+  isFeatured?: boolean;
   minStockLevel: number;
   reorderLevel?: number;
   stockPerWarehouse: Record<string, number>; // warehouseId -> quantity in base unit
@@ -331,6 +355,7 @@ export interface Customer {
   creditLimit?: number;
   allowCredit?: boolean;
   customerGroup?: string;
+  defaultSaleChannel?: SaleChannel;
   status: 'active' | 'blocked';
   // التاريخ الفعلي لأسعار الشراء السابقة لكل منتج: productId -> prices array [oldest to newest]
   priceHistory: Record<string, Array<number | CustomerPriceHistoryEntry>>;
@@ -401,9 +426,14 @@ export interface InvoiceItem {
   unitFactor: number;
   quantity: number;
   unitPrice: number;
+  regularUnitPrice?: number;
   sellingPrice?: number;
   purchasePriceAtTime: number;
   discount: number; // خصم بالجنيه لكل بند
+  offerDiscount?: number;
+  appliedOfferId?: string;
+  isFreeGift?: boolean;
+  giftSourceOfferId?: string;
   total: number;
   newProduct?: InlinePurchaseNewProduct;
 }
@@ -489,6 +519,12 @@ export interface Invoice {
   paymentType: 'cash' | 'credit' | 'partial';
   paymentMethod: 'cash' | 'bank' | 'cheque';
   cashboxId: string;
+  saleChannel?: SaleChannel;
+  offerDiscountTotal?: number;
+  cartOfferId?: string;
+  cartOfferDiscount?: number;
+  appliedOfferIds?: string[];
+  appliedOffersSnapshot?: Array<Record<string, unknown>>;
   status: 'draft' | 'confirmed' | 'cancelled';
   isRepPurchase?: boolean;
   dispatchStatus?: InvoiceDispatchStatus;
@@ -1092,7 +1128,9 @@ export type MarketingOfferType =
   | 'image_banner'
   | 'multi_product'
   | 'quantity_deal'
-  | 'buy_x_get_y';
+  | 'buy_x_get_y'
+  | 'bundle'
+  | 'cart_total';
 
 export type MarketingDiscountType = 'none' | 'percent' | 'fixed_amount' | 'fixed_price' | 'buy_x_get_y';
 
@@ -1181,6 +1219,14 @@ export interface MarketingOffer {
   getQty?: number;
   terms?: string;
   allowStacking?: boolean;
+  saleChannel?: OfferSaleChannelScope;
+  conflictPolicy?: MarketingOfferConflictPolicy;
+  minCartTotal?: number;
+  bundleItems?: MarketingBundleItem[];
+  maxTotalUses?: number | null;
+  maxUsesPerCustomer?: number | null;
+  usageCount?: number;
+  priority?: number;
   status?: MarketingOfferStatus;
   targetProductIds: string[];
   targetCollectionIds: string[];
@@ -1207,6 +1253,10 @@ export interface MarketingBanner {
   targetType: MarketingBannerTargetType;
   targetId?: string;
   targetLabel?: string;
+  placement?: MarketingBannerPlacement;
+  badgeText?: string;
+  ctaText?: string;
+  accentTheme?: string;
   isActive?: boolean;
   isStatic: boolean;
   durationMs: number;
@@ -1226,6 +1276,57 @@ export interface MarketingProductUnitPricing {
   effectivePrice: number;
   discountAmount?: number;
   appliedOfferIds?: string[];
+  competingOffersCount?: number;
+  saleChannel?: SaleChannel;
+}
+
+export interface CartPricingPreviewItem {
+  productId: string;
+  productCode?: string;
+  productName: string;
+  unit: string;
+  unitFactor: number;
+  quantity: number;
+  regularUnitPrice: number;
+  unitPrice: number;
+  lineTotal: number;
+  offerDiscount: number;
+  appliedOfferId?: string;
+  isFreeGift: boolean;
+  giftSourceOfferId?: string;
+}
+
+export interface CartPricingPreviewResult {
+  saleChannel: SaleChannel;
+  allowPriceView: boolean;
+  items: CartPricingPreviewItem[];
+  freeGiftItems: CartPricingPreviewItem[];
+  allItems: CartPricingPreviewItem[];
+  subtotalBeforeDiscount: number;
+  subtotalAfterLineOffers: number;
+  itemAndBundleDiscountTotal: number;
+  cartOfferId?: string | null;
+  cartOfferDiscount: number;
+  offerDiscountTotal: number;
+  grandTotal: number;
+  appliedOfferIds: string[];
+  appliedOffersSnapshot: Array<{
+    offerId: string;
+    title: string;
+    offerType: string;
+    badgeText?: string;
+    discountType?: string;
+    saleChannel?: OfferSaleChannelScope;
+    conflictPolicy?: MarketingOfferConflictPolicy;
+    discountAmount: number;
+    giftValue?: number;
+    freeGiftQty?: number;
+  }>;
+  skippedOffersDueToLimit?: Array<{
+    offerId: string;
+    title?: string;
+    reason: string;
+  }>;
 }
 
 export interface MarketingCatalogSnapshot {
@@ -1233,16 +1334,168 @@ export interface MarketingCatalogSnapshot {
   notModified?: boolean;
   generatedAt?: string;
   allowPriceView: boolean;
+  defaultSaleChannel?: SaleChannel;
   collections: MarketingCollection[];
   brands?: MarketingBrand[];
   sectionBrands?: MarketingSectionBrand[];
   offers: MarketingOffer[];
   banners: MarketingBanner[];
   mostRequestedProductIds?: string[];
+  bestSellerProductIds?: string[];
+  fastestGrowingProductIds?: string[];
   productPricingById?: Record<
     string,
-    MarketingProductUnitPricing & { units?: Record<string, MarketingProductUnitPricing> }
+    MarketingProductUnitPricing & {
+      units?: Record<string, MarketingProductUnitPricing>;
+      wholesale?: MarketingProductUnitPricing & { units?: Record<string, MarketingProductUnitPricing> };
+      retail?: MarketingProductUnitPricing & { units?: Record<string, MarketingProductUnitPricing> };
+    }
   >;
+}
+
+export interface StoreAnalyticsChannelMetrics {
+  confirmedInvoicesCount: number;
+  returnsCount: number;
+  paidUnits: number;
+  paidBaseQty: number;
+  freeGiftUnits: number;
+  freeGiftBaseQty: number;
+  returnedBaseQty: number;
+  netPaidBaseQty: number;
+  netTotalBaseQty: number;
+  grossSalesBeforeDiscounts: number;
+  itemOfferDiscounts: number;
+  cartOfferDiscounts: number;
+  manualDiscounts: number;
+  totalDiscounts: number;
+  taxTotal: number;
+  returnsTotal: number;
+  netRevenue: number;
+  paidCogs?: number;
+  freeGiftCost?: number;
+  returnedCogs?: number;
+  netCogs?: number;
+  grossProfit?: number;
+  netProfit?: number;
+  profitMarginPct?: number;
+  averageOrderValue: number;
+}
+
+export interface StoreAnalyticsProductRow {
+  productId: string;
+  productCode: string;
+  productName: string;
+  category: string;
+  brandId?: string;
+  brandName: string;
+  baseUnit: string;
+  paidBaseQty: number;
+  freeGiftBaseQty: number;
+  returnedBaseQty: number;
+  netSoldBaseQty: number;
+  netTotalBaseQty: number;
+  confirmedInvoiceCount: number;
+  netInvoiceCount: number;
+  grossRevenue: number;
+  itemOfferDiscount: number;
+  netRevenue: number;
+  netCogs?: number;
+  freeGiftCost?: number;
+  netProfit?: number;
+  profitMarginPct?: number;
+  wholesaleNetBaseQty: number;
+  retailNetBaseQty: number;
+  wholesaleNetRevenue: number;
+  retailNetRevenue: number;
+  previousNetSoldBaseQty?: number;
+  previousNetRevenue?: number;
+  growthDeltaQty?: number;
+  growthDeltaRevenue?: number;
+  growthPercent?: number | null;
+  isNewGrowthInPeriod?: boolean;
+  createdAt?: string;
+  totalStock?: number;
+  wholesalePrice?: number;
+  retailPrice?: number;
+}
+
+export interface StoreAnalyticsGroupBucket {
+  collectionId?: string;
+  collectionName?: string;
+  imageUrl?: string;
+  brandId?: string;
+  brandName?: string;
+  logoUrl?: string;
+  totalNetBaseQty: number;
+  totalNetRevenue: number;
+  productsWithSalesCount: number;
+  topProducts: StoreAnalyticsProductRow[];
+}
+
+export interface StoreAnalyticsOfferPerformanceRow {
+  offerId: string;
+  title: string;
+  internalName?: string;
+  offerType: string;
+  discountType: string;
+  saleChannel: string;
+  status: string;
+  maxTotalUses: number | null;
+  storedUsageCount: number;
+  reservedRedemptionsCount: number;
+  appliedRedemptionsCount: number;
+  cancelledRedemptionsCount: number;
+  uniqueCustomersCount: number;
+  invoicedCount: number;
+  wholesaleInvoicedCount: number;
+  retailInvoicedCount: number;
+  revenueDriven: number;
+  invoiceTotalRevenue: number;
+  discountGiven: number;
+  freeGiftUnits: number;
+  freeGiftBaseUnits: number;
+  freeGiftCost?: number;
+  cogsOnOfferLines?: number;
+  totalPromoCost?: number;
+  returnsCountOnOfferInvoices: number;
+  returnsTotalOnOfferInvoices: number;
+}
+
+export interface StoreAnalyticsResponse {
+  generatedAt: string;
+  hasData: boolean;
+  canViewFinancialProfit: boolean;
+  filters: {
+    allTime: boolean;
+    dateFrom: string | null;
+    dateTo: string | null;
+    prevFrom: string | null;
+    prevTo: string | null;
+    hasComparisonPeriod: boolean;
+    spanDays: number | null;
+    saleChannel: 'all' | 'wholesale' | 'retail';
+    collectionId: string;
+    brandId: string;
+    limit: number;
+  };
+  summary: StoreAnalyticsChannelMetrics;
+  channelBreakdown: {
+    wholesale: StoreAnalyticsChannelMetrics;
+    retail: StoreAnalyticsChannelMetrics;
+    combined: StoreAnalyticsChannelMetrics;
+  };
+  bestSellers: StoreAnalyticsProductRow[];
+  mostRequested: StoreAnalyticsProductRow[];
+  fastestGrowing: StoreAnalyticsProductRow[];
+  bestSellersByCollection: StoreAnalyticsGroupBucket[];
+  bestSellersByBrand: StoreAnalyticsGroupBucket[];
+  newArrivals: StoreAnalyticsProductRow[];
+  offerPerformance: StoreAnalyticsOfferPerformanceRow[];
+  publicCatalogIds: {
+    bestSellerProductIds: string[];
+    mostRequestedProductIds: string[];
+    fastestGrowingProductIds: string[];
+  };
 }
 
 export interface MarketingAdminSnapshot {
@@ -1678,7 +1931,19 @@ export interface CustomerItemOrderRequest {
     unitFactor?: number;
     quantity: number;
     unitPrice?: number;
+    regularUnitPrice?: number;
+    offerDiscount?: number;
+    appliedOfferId?: string;
+    isFreeGift?: boolean;
+    giftSourceOfferId?: string;
   }>;
+  saleChannel?: SaleChannel;
+  subtotalBeforeDiscount?: number;
+  offerDiscountTotal?: number;
+  cartOfferId?: string;
+  cartOfferDiscount?: number;
+  appliedOfferIds?: string[];
+  appliedOffersSnapshot?: Array<Record<string, unknown>>;
   totalAmount?: number;
   totalEstimatedAmount?: number;
   advancePaidAmount?: number;

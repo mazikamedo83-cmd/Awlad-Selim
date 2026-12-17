@@ -17,6 +17,10 @@ import {
   Search,
   Barcode,
   Flame,
+  Megaphone,
+  Gift,
+  TrendingUp,
+  Store,
 } from 'lucide-react';
 import {
   Product,
@@ -54,8 +58,6 @@ import {
   COMPANY_FULL_NAME_EN,
   COMPANY_SLOGAN_AR,
   COMPANY_SLOGAN_EN,
-  MARKETING_HIGHLIGHTS_AR,
-  MARKETING_HIGHLIGHTS_EN,
 } from '../../../utils/branding';
 
 export interface CustomerCartItem {
@@ -79,6 +81,8 @@ interface CustomerStorefrontHomeProps {
   cartItems: CustomerCartItem[];
   selectedUnitsByProd: Record<string, string>;
   searchQuery?: string;
+  hideHeaderBrandIdentity?: boolean;
+  hideInlineSearch?: boolean;
   onSearchChange?: (query: string) => void;
   onOpenBarcodeScanner?: () => void;
   onSelectUnit: (productId: string, unitName: string) => void;
@@ -126,6 +130,8 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   cartItems,
   selectedUnitsByProd,
   searchQuery,
+  hideHeaderBrandIdentity = false,
+  hideInlineSearch = false,
   onSearchChange,
   onOpenBarcodeScanner,
   onSelectUnit,
@@ -226,8 +232,8 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     [products, hiddenSet]
   );
 
-  const activeBanners = useMemo(() => {
-    const mktBanners = (marketingCatalog?.banners || [])
+  const { heroBanners, midBanner } = useMemo(() => {
+    const allMkt = (marketingCatalog?.banners || [])
       .filter((b) => isStorefrontWindowActive(b) && (b.imageUrl || b.title))
       .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
       .map((b) => ({
@@ -238,13 +244,24 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
         targetType: b.targetType,
         targetId: b.targetId || b.offerId || '',
         offerId: b.offerId || undefined,
+        placement: b.placement || 'hero',
+        badgeText: b.badgeText || '',
+        ctaText: b.ctaText || '',
         isStatic: Boolean(b.isStatic),
         durationMs: Math.max(1500, Number(b.durationMs || 4500)),
       }));
 
-    if (mktBanners.length > 0) return mktBanners;
+    const mktHeroes = allMkt.filter(
+      (b) => b.placement !== 'home_mid' && b.placement !== 'mid' && b.placement !== 'secondary' && b.placement !== 'deals_top'
+    );
+    const mktMid =
+      allMkt.find((b) => b.placement === 'home_mid' || b.placement === 'mid' || b.placement === 'secondary') || null;
 
-    return (storefront.banners || [])
+    if (mktHeroes.length > 0 || mktMid) {
+      return { heroBanners: mktHeroes, midBanner: mktMid };
+    }
+
+    const fallbackHeroes = (storefront.banners || [])
       .filter((b) => isStorefrontWindowActive(b) && (b.imageUrl || b.title))
       .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
       .map((b) => ({
@@ -255,20 +272,24 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
         targetType: b.targetType,
         targetId: b.targetId || '',
         offerId: undefined,
+        placement: 'hero',
+        badgeText: '',
+        ctaText: '',
         isStatic: false,
         durationMs: 4500,
       }));
+    return { heroBanners: fallbackHeroes, midBanner: null };
   }, [marketingCatalog?.banners, storefront.banners]);
 
   useEffect(() => {
-    if (activeBannerIdx >= activeBanners.length && activeBanners.length > 0) {
+    if (activeBannerIdx >= heroBanners.length && heroBanners.length > 0) {
       setActiveBannerIdx(0);
     }
-  }, [activeBanners.length, activeBannerIdx]);
+  }, [heroBanners.length, activeBannerIdx]);
 
   useEffect(() => {
-    if (activeBanners.length <= 1) return;
-    const currentBanner = activeBanners[activeBannerIdx];
+    if (heroBanners.length <= 1) return;
+    const currentBanner = heroBanners[activeBannerIdx];
     if (!currentBanner || currentBanner.isStatic) return;
     const prefersReduced =
       typeof window !== 'undefined' &&
@@ -277,10 +298,10 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     if (prefersReduced) return;
 
     const timer = window.setTimeout(() => {
-      setActiveBannerIdx((prev) => (prev + 1) % activeBanners.length);
+      setActiveBannerIdx((prev) => (prev + 1) % heroBanners.length);
     }, currentBanner.durationMs || 4500);
     return () => window.clearTimeout(timer);
-  }, [activeBanners, activeBannerIdx, bannerTick]);
+  }, [heroBanners, activeBannerIdx, bannerTick]);
 
   const activeShortcuts = useMemo(
     () =>
@@ -309,6 +330,14 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
           (o.targetCustomerIds && o.targetCustomerIds.length > 0) ||
           (o.targetCustomerGroups && o.targetCustomerGroups.length > 0)
       ),
+    [activeMarketingOffers]
+  );
+
+  const featuredBundleOrCartOffer = useMemo(
+    () =>
+      activeMarketingOffers.find((o) => o.offerType === 'bundle' || o.offerType === 'cart_total') ||
+      activeMarketingOffers[0] ||
+      null,
     [activeMarketingOffers]
   );
 
@@ -347,8 +376,18 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     const withDate = [...visibleProducts].sort((a, b) =>
       String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
     );
-    return withDate.slice(0, 8);
+    return withDate.slice(0, 10);
   }, [visibleProducts]);
+
+  // Real Stage 4 Best Sellers strictly from confirmed sales invoices minus returns
+  const bestSellerProducts = useMemo(() => {
+    const rankedIds = marketingCatalog?.bestSellerProductIds || [];
+    if (rankedIds.length > 0) {
+      const prodMap = new Map(visibleProducts.map((p) => [p.id, p]));
+      return rankedIds.map((id) => prodMap.get(id)).filter(Boolean).slice(0, 10) as Product[];
+    }
+    return [];
+  }, [marketingCatalog?.bestSellerProductIds, visibleProducts]);
 
   const mostRequestedProducts = useMemo(() => {
     const rankedIds = marketingCatalog?.mostRequestedProductIds || [];
@@ -359,6 +398,15 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     }
     return [];
   }, [marketingCatalog?.mostRequestedProductIds, visibleProducts]);
+
+  const fastestGrowingProducts = useMemo(() => {
+    const rankedIds = marketingCatalog?.fastestGrowingProductIds || [];
+    if (rankedIds.length > 0) {
+      const prodMap = new Map(visibleProducts.map((p) => [p.id, p]));
+      return rankedIds.map((id) => prodMap.get(id)).filter(Boolean).slice(0, 8) as Product[];
+    }
+    return [];
+  }, [marketingCatalog?.fastestGrowingProductIds, visibleProducts]);
 
   const featuredProducts = useMemo(() => {
     const idOrder = storefront.featuredProductIds || [];
@@ -418,7 +466,6 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
       productIds?: string[];
     }>;
 
-    // Also include active app-only Display Categories
     const displayTiles = (storefront.displayCategories || [])
       .filter((dc) => dc.isActive !== false && dc.name)
       .map((dc, idx) => ({
@@ -512,12 +559,48 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
       else if (targetId === 'categories') onNavigateTab('categories');
       else if (targetId === 'offers') onNavigateTab('offers');
       else if (targetId === 'cart') onNavigateTab('cart');
-      else if (targetId === 'orders' || targetId === 'account' || targetId === 'statement') onNavigateTab('more');
-      else onNavigateTab('more');
+      else if (targetId === 'orders' || targetId === 'account' || targetId === 'statement') onNavigateTab('account');
+      else onNavigateTab('account');
     }
   };
 
-  const renderProductCard = (prod: Product, forcedUnit?: string) => {
+  const renderSectionHeader = ({
+    title,
+    icon,
+    ctaLabel,
+    onCta,
+  }: {
+    title: string;
+    icon?: React.ReactNode;
+    ctaLabel?: string;
+    onCta?: () => void;
+  }) => (
+    <div className="flex items-center justify-between gap-2 px-0.5">
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="w-1.5 h-5 rounded-full bg-[#FACC15] shrink-0" aria-hidden="true" />
+        <h2 className="text-sm sm:text-base font-black text-[#0B2A6B] dark:text-[#F3F7FC] flex items-center gap-1.5 truncate">
+          {icon}
+          <span className="truncate">{title}</span>
+        </h2>
+      </div>
+      {ctaLabel && onCta && (
+        <button
+          type="button"
+          onClick={onCta}
+          className="h-7 px-3 rounded-full bg-[#EEF3FB] hover:bg-[#DCE7FA] dark:bg-[#132544] dark:hover:bg-[#1A3461] text-[#0B3C91] dark:text-[#85B8FF] text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+        >
+          <span>{ctaLabel}</span>
+          <NavChevron className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+
+  const renderProductCard = (
+    prod: Product,
+    options?: { forcedUnit?: string; topTagText?: string; compact?: boolean }
+  ) => {
+    const forcedUnit = options?.forcedUnit;
     const units = getProductUnits(prod);
     const activeUnit = forcedUnit || selectedUnitsByProd[prod.id] || prod.baseUnit;
     const promo = resolvePromo(prod, activeUnit);
@@ -532,46 +615,50 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
         )
       : undefined;
 
+    const topBadgeLabel = promo.hasPromo
+      ? promo.discountPercent && promo.discountPercent > 0
+        ? `-${Math.round(promo.discountPercent)}%`
+        : promo.badgeText
+        ? t(promo.badgeText)
+        : t('عرض', 'Offer')
+      : options?.topTagText || '';
+
     return (
       <div
-        key={`${prod.id}-${activeUnit}`}
-        className={`relative bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-1.5 flex flex-col justify-between gap-1 transition-colors ${
+        key={`${prod.id}-${activeUnit}-${options?.topTagText || 'std'}`}
+        className={`relative bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/80 dark:border-[#21375C] p-2.5 flex flex-col justify-between gap-2 shadow-2xs hover:shadow-md hover:border-[#0B3C91]/40 transition-all ${
           !available ? 'opacity-90' : ''
         }`}
       >
-        {/* Promo rectangular corner ribbon + discount percentage */}
-        {promo.hasPromo && (
-          <div className="absolute top-1.5 start-1.5 z-10 bg-[#C81E1E] text-white text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs awlad-tabular">
-            {promo.discountPercent && promo.discountPercent > 0
-              ? `-${Math.round(promo.discountPercent)}%`
-              : promo.badgeText
-              ? t(promo.badgeText)
-              : t('عرض', 'Offer')}
+        {/* Top Tag Pill (Best Seller / Discount Ribbon) */}
+        {topBadgeLabel && (
+          <div className="absolute top-2 start-2 z-10 bg-[#E02424] text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs awlad-tabular">
+            {topBadgeLabel}
           </div>
         )}
 
-        {/* Favorite toggle */}
+        {/* Favorite Heart Toggle */}
         <button
           type="button"
           onClick={() => onToggleFavorite(prod.id)}
           aria-label={isFav ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة للمفضلة', 'Add to favorites')}
-          className={`absolute top-1.5 end-1.5 z-10 w-7 h-7 rounded-md flex items-center justify-center border cursor-pointer transition-colors ${
+          className={`absolute top-2 end-2 z-10 w-7 h-7 rounded-full flex items-center justify-center border cursor-pointer transition-colors ${
             isFav
-              ? 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-800 text-[#C81E1E]'
-              : 'bg-white/90 dark:bg-[#132544]/95 border-slate-200 dark:border-[#2A436E] text-slate-400 hover:text-red-500'
+              ? 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-800 text-[#E02424]'
+              : 'bg-white/95 dark:bg-[#132544]/95 border-slate-200 dark:border-[#2A436E] text-slate-400 hover:text-[#E02424]'
           }`}
         >
           <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`} />
         </button>
 
-        {/* Product Image (fixed aspect, uncropped object-contain, grayscale when unavailable) */}
+        {/* Clean Uncropped Product Image */}
         <button
           type="button"
           onClick={() => {
             setQuickQty(1);
             setQuickProduct(prod);
           }}
-          className="relative w-full aspect-square rounded-lg bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-1 cursor-pointer"
+          className="relative w-full aspect-square rounded-xl bg-[#F8FAFF] dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-2 cursor-pointer"
         >
           {(() => {
             const imgSrc = !failedImageIds[prod.id] ? resolveProductMediaUrl(prod, cachedProductMedia) : '';
@@ -584,13 +671,13 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                 onError={() => setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))}
               />
             ) : (
-              <Package className={`w-7 h-7 text-slate-300 dark:text-[#6E89B2] ${!available ? 'opacity-60' : ''}`} />
+              <Package className={`w-8 h-8 text-slate-300 dark:text-[#6E89B2] ${!available ? 'opacity-60' : ''}`} />
             );
           })()}
         </button>
 
-        {/* Product Meta */}
-        <div className="space-y-1 flex-1 flex flex-col justify-between">
+        {/* Product Details & Price */}
+        <div className="space-y-1.5 flex-1 flex flex-col justify-between">
           <div>
             {(prod.brand || prod.category) && (
               <p className="text-[10px] font-bold text-slate-400 dark:text-[#849BBF] truncate">
@@ -605,17 +692,17 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
               }}
               className="text-start w-full cursor-pointer"
             >
-              <h3 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-snug min-h-[2rem]">
+              <h3 className="text-xs font-black text-[#0B2A6B] dark:text-[#F3F7FC] line-clamp-2 leading-snug min-h-[2.1rem]">
                 {prod.name}
               </h3>
             </button>
 
-            <div className="flex items-center justify-between gap-1 mt-0.5">
+            <div className="flex items-center justify-between gap-1 mt-1">
               {units.length > 1 ? (
                 <select
                   value={activeUnit}
                   onChange={(e) => onSelectUnit(prod.id, e.target.value)}
-                  className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-slate-700 dark:text-[#DCE6F5] outline-none"
+                  className="text-[10px] font-bold px-2 py-0.5 rounded-full border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-slate-700 dark:text-[#DCE6F5] outline-none"
                 >
                   {units.map((u) => (
                     <option key={u.name} value={u.name}>
@@ -624,7 +711,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                   ))}
                 </select>
               ) : (
-                <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#132544] text-slate-600 dark:text-[#A9BCD9]">
+                <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border border-slate-200 dark:border-[#2A436E] bg-slate-50 dark:bg-[#132544] text-slate-600 dark:text-[#A9BCD9]">
                   {t(activeUnit)}
                 </span>
               )}
@@ -638,13 +725,19 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
 
           {allowPriceView ? (
             <div className="pt-0.5 space-y-0.5 awlad-tabular">
-              <div className="flex items-baseline flex-wrap gap-1">
-                <strong className="text-xs sm:text-sm font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF]">
-                  {formatLocaleNumber(promo.effectivePrice)} {t(currency)}
+              <div className="flex items-baseline flex-wrap gap-1.5">
+                <strong
+                  className={`text-sm font-black ${
+                    promo.hasPromo || options?.topTagText
+                      ? 'text-[#D61F26] dark:text-[#FF8A8A]'
+                      : 'text-[#0B3C91] dark:text-[#85B8FF]'
+                  }`}
+                >
+                  {promo.effectivePrice.toFixed(2)} {t(currency)}
                 </strong>
                 {promo.hasPromo && (
                   <span className="text-[10px] font-bold text-slate-400 line-through">
-                    {formatLocaleNumber(promo.regularPrice)}
+                    {promo.regularPrice.toFixed(2)}
                   </span>
                 )}
               </div>
@@ -658,13 +751,14 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
             <p className="text-[10px] text-slate-400 pt-0.5">{t('السعر عند الاعتماد', 'Price upon approval')}</p>
           )}
 
+          {/* Action Pill CTA */}
           {!available ? (
             onRequestAvailability ? (
               <button
                 type="button"
                 disabled={Boolean(openAvailReq)}
                 onClick={() => onRequestAvailability(prod)}
-                className="w-full h-8 rounded-md bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-500 dark:disabled:text-[#97AECE] text-white text-[10.5px] font-black flex items-center justify-center gap-1 px-1.5 cursor-pointer transition-colors"
+                className="w-full h-9 rounded-full bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-500 dark:disabled:text-[#97AECE] text-white text-[11px] font-black flex items-center justify-center gap-1 px-2 cursor-pointer transition-colors"
               >
                 <span className="truncate">
                   {openAvailReq
@@ -676,28 +770,28 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
               <button
                 type="button"
                 disabled
-                className="w-full h-8 rounded-md bg-slate-200 dark:bg-[#132544] text-slate-500 dark:text-[#849BBF] text-[11px] font-black flex items-center justify-center"
+                className="w-full h-9 rounded-full bg-slate-200 dark:bg-[#132544] text-slate-500 dark:text-[#849BBF] text-[11px] font-black flex items-center justify-center"
               >
                 {t('غير متوفر حالياً', 'Unavailable')}
               </button>
             )
           ) : cartEntry ? (
-            <div className="flex items-center justify-between gap-1 bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] rounded-lg p-0.5">
+            <div className="flex items-center justify-between gap-1 bg-[#EEF3FA] dark:bg-[#132544] border border-[#0B3C91]/25 dark:border-[#2A436E] rounded-full p-1">
               <button
                 type="button"
                 onClick={() => onUpdateCartItemQty(prod.id, activeUnit, 1)}
-                className="w-7 h-7 rounded-md bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] dark:bg-[#1659C8] text-white flex items-center justify-center cursor-pointer"
                 aria-label={t('زيادة الكمية', 'Increase quantity')}
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
-              <span className="text-xs font-black text-[var(--awlad-navy-950)] dark:text-[#85B8FF] awlad-tabular">
+              <span className="text-xs font-black text-[#0B2A6B] dark:text-[#85B8FF] awlad-tabular">
                 {formatLocaleNumber(cartEntry.quantity)}
               </span>
               <button
                 type="button"
                 onClick={() => onUpdateCartItemQty(prod.id, activeUnit, -1)}
-                className="w-7 h-7 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-slate-700 dark:text-[#DCE6F5] flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-full bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-slate-700 dark:text-[#DCE6F5] flex items-center justify-center cursor-pointer"
                 aria-label={t('تقليل الكمية', 'Decrease quantity')}
               >
                 <Minus className="w-3.5 h-3.5" />
@@ -710,10 +804,10 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                 const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                 onAddToCart(prod, activeUnit, 1, rect);
               }}
-              className="w-full h-8 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              className="w-full h-9 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
-              <span>{t('إضافة للسلة', 'Add to cart')}</span>
+              <span>{t('أضف للسلة', 'Add to cart')}</span>
             </button>
           )}
         </div>
@@ -725,12 +819,12 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     const defaults = [
       { key: 'banners', title: t('البانرات الإعلانية', 'Promotional Banners'), isVisible: true, sortOrder: 1 },
       { key: 'shortcuts', title: t('اختصاراتك', 'Your Shortcuts'), isVisible: true, sortOrder: 2 },
-      { key: 'customer_offers', title: t('عروض مخصصة للعميل', 'Offers For You'), isVisible: true, sortOrder: 3 },
-      { key: 'categories', title: t('الأقسام الرئيسية', 'Main Categories'), isVisible: true, sortOrder: 4 },
-      { key: 'new_arrivals', title: t('المنتجات الجديدة', 'New Arrivals'), isVisible: true, sortOrder: 5 },
-      { key: 'most_requested', title: t('المنتجات الأكثر طلبًا', 'Most Requested'), isVisible: true, sortOrder: 6 },
-      { key: 'offers', title: t('العروض والخصومات', 'Offers & Discounts'), isVisible: true, sortOrder: 7 },
-      { key: 'featured', title: t('أقسام المنتجات الأخرى', 'Other Products'), isVisible: true, sortOrder: 8 },
+      { key: 'categories', title: t('تسوق حسب القسم', 'Shop by Category'), isVisible: true, sortOrder: 3 },
+      { key: 'most_requested', title: t('الأكثر مبيعاً', 'Best Sellers'), isVisible: true, sortOrder: 4 },
+      { key: 'new_arrivals', title: t('وصل حديثاً', 'New Arrivals'), isVisible: true, sortOrder: 5 },
+      { key: 'customer_offers', title: t('عروض مخصصة لك', 'Offers For You'), isVisible: true, sortOrder: 6 },
+      { key: 'offers', title: t('العروض المميزة', 'Featured Offers'), isVisible: true, sortOrder: 7 },
+      { key: 'featured', title: t('تصفح المزيد من الأصناف', 'Browse More Products'), isVisible: true, sortOrder: 8 },
     ];
     const base =
       Array.isArray(storefront.sections) && storefront.sections.length > 0
@@ -742,33 +836,35 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
         base.push({ key, title, isVisible: true, sortOrder: fallbackOrder });
       }
     };
-    ensureSection('customer_offers', t('عروض مخصصة للعميل', 'Offers For You'), 2.5);
-    ensureSection('new_arrivals', storefront.newArrivalsSectionTitle || t('المنتجات الجديدة', 'New Arrivals'), 4.4);
-    ensureSection('most_requested', t('المنتجات الأكثر طلبًا', 'Most Requested'), 4.6);
+    ensureSection('categories', t('تسوق حسب القسم', 'Shop by Category'), 3);
+    ensureSection('most_requested', t('الأكثر مبيعاً', 'Best Sellers'), 4);
+    ensureSection('new_arrivals', storefront.newArrivalsSectionTitle || t('وصل حديثاً', 'New Arrivals'), 5);
+    ensureSection('customer_offers', t('عروض مخصصة لك', 'Offers For You'), 6);
+    ensureSection('offers', t('العروض المميزة', 'Featured Offers'), 7);
 
     return base.filter((s) => s.isVisible !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
   }, [storefront.sections, storefront.newArrivalsSectionTitle, t]);
 
   const bannerSection = orderedSections.find((s) => s.key === 'banners');
   const postSearchSections = orderedSections.filter((s) => s.key !== 'banners');
-  const showSearchBar = Boolean(onSearchChange || searchQuery !== undefined);
+  const showInlineSearchBar = !hideInlineSearch && Boolean(onSearchChange || searchQuery !== undefined);
 
   const renderSearchBar = () => (
-    <div className="flex items-center gap-1.5 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] rounded-lg p-1 shadow-2xs">
+    <div className="flex items-center gap-1.5 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] rounded-full p-1.5 shadow-sm">
       <div className="relative flex-1">
-        <Search className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className="w-4 h-4 text-slate-400 dark:text-[#849BBF] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
           value={effectiveSearchQuery}
           onChange={(e) => setEffectiveSearchQuery(e.target.value)}
-          placeholder={t('ابحث عن صنف، علامة تجارية أو باركود...', 'Search product, brand, or barcode...')}
-          className="w-full h-8 ps-8 pe-7 rounded-md bg-slate-50 dark:bg-[#10203D] border border-transparent dark:border-[#2A436E] text-xs font-bold text-slate-900 dark:text-[#EEF4FC] outline-none focus:ring-2 focus:ring-[#003589]/30 dark:focus:ring-[#3B82F6]/30"
+          placeholder={t('ابحث عن صنف أو شركة أو منتج...', 'Search for item, brand, or product...')}
+          className="w-full h-9 ps-9 pe-8 rounded-full bg-slate-50/70 dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#EEF4FC] outline-none"
         />
         {effectiveSearchQuery && (
           <button
             type="button"
             onClick={() => setEffectiveSearchQuery('')}
-            className="absolute end-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-[#DCE6F5] cursor-pointer"
+            className="absolute end-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-[#DCE6F5] cursor-pointer"
             aria-label={t('مسح البحث', 'Clear search')}
           >
             <X className="w-3.5 h-3.5" />
@@ -779,7 +875,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
         <button
           type="button"
           onClick={onOpenBarcodeScanner}
-          className="h-8 min-w-[34px] px-2 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#003589] dark:text-[#85B8FF] flex items-center justify-center cursor-pointer shrink-0"
+          className="h-9 min-w-[38px] px-2.5 rounded-full bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#0B3C91] dark:text-[#85B8FF] flex items-center justify-center cursor-pointer shrink-0"
           title={t('بحث بالباركود', 'Search by barcode')}
           aria-label={t('بحث بالباركود', 'Search by barcode')}
         >
@@ -789,465 +885,599 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     </div>
   );
 
-  return (
-    <div className="space-y-2.5">
-      {/* Compact Storefront Brand Identity Header */}
-      <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] border-b-2 border-b-[#FFB800] shadow-2xs">
-        <div className="no-dark-surface h-10 w-10 rounded-md bg-white border border-slate-200 p-0.5 flex items-center justify-center shrink-0">
-          <img
-            src={OFFICIAL_LOGO_PATH}
-            alt={t(COMPANY_NAME_AR, COMPANY_NAME_EN)}
-            className="h-full w-full object-contain"
-          />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-            <h1 className="text-xs sm:text-sm font-black text-[#011E58] dark:text-[#F3F7FC] truncate">
-              {t(COMPANY_FULL_NAME_AR, COMPANY_FULL_NAME_EN)}
-            </h1>
-            <span className="text-[10.5px] font-bold text-[#003589] dark:text-[#85B8FF] truncate">
-              {t(COMPANY_SLOGAN_AR, COMPANY_SLOGAN_EN)}
-            </span>
-          </div>
-          <p className="text-[10px] text-slate-600 dark:text-[#97AECE] font-semibold truncate mt-0.5">
-            {t(MARKETING_HIGHLIGHTS_AR.join(' · '), MARKETING_HIGHLIGHTS_EN.join(' · '))}
-          </p>
-        </div>
-      </div>
-
-      {/* 1. Main Animated Banner */}
-      {bannerSection && activeBanners.length > 0 && (
-        <section key="banners" aria-label={bannerSection.title} className="space-y-1.5">
-          <div
-            dir="ltr"
-            onTouchStart={(e) => {
-              touchStartXRef.current = e.touches[0]?.clientX ?? null;
-            }}
-            onTouchEnd={(e) => {
-              if (touchStartXRef.current === null || activeBanners.length <= 1) return;
-              const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
-              const diff = endX - touchStartXRef.current;
-              touchStartXRef.current = null;
-              if (Math.abs(diff) > 35) {
-                setBannerTick((n) => n + 1);
-                setActiveBannerIdx((prev) =>
-                  diff < 0
-                    ? (prev + 1) % activeBanners.length
-                    : (prev - 1 + activeBanners.length) % activeBanners.length
-                );
-              }
-            }}
-            className="relative w-full aspect-[16/9] sm:aspect-[16/6] rounded-lg overflow-hidden border border-slate-200 dark:border-[#21375C] bg-[#06183A]"
-          >
-            <div
-              className="flex w-full h-full transition-transform duration-500 ease-out"
-              style={{ transform: `translateX(-${activeBannerIdx * 100}%)` }}
-            >
-              {activeBanners.map((bnr) => {
-                const bnrImg =
-                  bnr.imageUrl && !failedBannerIds[bnr.id]
-                    ? resolveMarketingAssetUrl(bnr.imageUrl, cachedMarketingMedia)
-                    : '';
-                return (
-                  <div
-                    key={bnr.id}
-                    dir={isRtl ? 'rtl' : 'ltr'}
-                    onClick={() =>
-                      handleNavigationTarget(bnr.targetType, bnr.targetId, bnr.offerId)
-                    }
-                    className="relative w-full h-full shrink-0 cursor-pointer flex items-center justify-center bg-[#06183A]"
-                  >
-                    {bnrImg ? (
-                      <img
-                        src={bnrImg}
-                        alt={bnr.title}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedBannerIds((prev) => ({ ...prev, [bnr.id]: true }))
-                        }
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col justify-center px-4 awlad-brand-gradient text-white">
-                        <h2 className="text-base sm:text-lg font-black">{bnr.title}</h2>
-                        {bnr.subtitle && (
-                          <p className="text-[11px] text-blue-100 mt-0.5">{bnr.subtitle}</p>
-                        )}
-                      </div>
+  // Mid-banner resolver (strictly real home_mid banner OR real featured active offer)
+  const renderMidBannerSlot = () => {
+    if (midBanner) {
+      const mImg =
+        midBanner.imageUrl && !failedBannerIds[midBanner.id]
+          ? resolveMarketingAssetUrl(midBanner.imageUrl, cachedMarketingMedia)
+          : '';
+      return (
+        <div
+          key="mid-banner-slot"
+          onClick={() => handleNavigationTarget(midBanner.targetType, midBanner.targetId, midBanner.offerId)}
+          className="relative w-full rounded-2xl overflow-hidden shadow-md cursor-pointer bg-gradient-to-l from-[#FFD600] via-[#FFEA59] to-[#F59E0B] border border-amber-300 dark:border-amber-600/40"
+        >
+          {mImg ? (
+            <div className="relative aspect-[21/7] sm:aspect-[24/6] bg-[#06183A]">
+              <img
+                src={mImg}
+                alt={midBanner.title}
+                referrerPolicy="no-referrer"
+                onError={() => setFailedBannerIds((prev) => ({ ...prev, [midBanner.id]: true }))}
+                className="w-full h-full object-cover"
+              />
+              {(midBanner.title || midBanner.ctaText) && (
+                <div className="absolute inset-0 bg-gradient-to-l from-black/70 via-black/30 to-transparent flex items-center justify-between p-4 text-white">
+                  <div className="space-y-1 max-w-[70%]">
+                    {midBanner.badgeText && (
+                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#E02424] text-white text-[10px] font-black">
+                        {midBanner.badgeText}
+                      </span>
                     )}
-
-                    {bnrImg && (bnr.title || bnr.subtitle) && (
-                      <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white">
-                        {bnr.title && <p className="text-xs sm:text-sm font-black line-clamp-1">{bnr.title}</p>}
-                        {bnr.subtitle && (
-                          <p className="text-[10px] text-white/90 line-clamp-1">{bnr.subtitle}</p>
-                        )}
-                      </div>
-                    )}
+                    <h3 className="text-sm sm:text-lg font-black">{midBanner.title}</h3>
+                    {midBanner.subtitle && <p className="text-[11px] sm:text-xs text-white/90 line-clamp-1">{midBanner.subtitle}</p>}
                   </div>
-                );
-              })}
+                  <span className="h-8 px-3.5 rounded-full bg-[#0B2A6B] text-white text-xs font-black inline-flex items-center gap-1 shrink-0">
+                    <span>{midBanner.ctaText || t('اطلب الآن', 'Order Now')}</span>
+                    <NavChevron className="w-3.5 h-3.5" />
+                  </span>
+                </div>
+              )}
             </div>
-
-            {activeBanners.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setBannerTick((n) => n + 1);
-                    setActiveBannerIdx((prev) => (prev - 1 + activeBanners.length) % activeBanners.length);
-                  }}
-                  aria-label={t('البانر السابق', 'Previous banner')}
-                  className="absolute left-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setBannerTick((n) => n + 1);
-                    setActiveBannerIdx((prev) => (prev + 1) % activeBanners.length);
-                  }}
-                  aria-label={t('البانر التالي', 'Next banner')}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </>
-            )}
-          </div>
-
-          {activeBanners.length > 1 && (
-            <div className="flex items-center justify-center gap-1.5">
-              {activeBanners.map((b, idx) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => {
-                    setBannerTick((n) => n + 1);
-                    setActiveBannerIdx(idx);
-                  }}
-                  aria-label={`${t('بانر', 'Banner')} ${idx + 1}`}
-                  className={`h-1.5 rounded transition-all cursor-pointer ${
-                    idx === activeBannerIdx
-                      ? 'w-5 bg-[var(--awlad-royal-700)] dark:bg-[#60A5FA]'
-                      : 'w-2 bg-slate-300 dark:bg-[#2A436E]'
-                  }`}
-                />
-              ))}
+          ) : (
+            <div className="p-4 sm:px-6 flex flex-wrap items-center justify-between gap-3 text-[#0B2A6B]">
+              <div className="space-y-1">
+                {midBanner.badgeText && (
+                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#E02424] text-white text-[10px] font-black">
+                    {midBanner.badgeText}
+                  </span>
+                )}
+                <h3 className="text-base sm:text-lg font-black">{midBanner.title}</h3>
+                {midBanner.subtitle && <p className="text-xs font-bold text-[#0B2A6B]/80">{midBanner.subtitle}</p>}
+              </div>
+              <span className="h-9 px-4 rounded-full bg-[#0B2A6B] text-white text-xs font-black inline-flex items-center gap-1 shadow-sm">
+                <span>{midBanner.ctaText || t('اطلب الآن', 'Order Now')}</span>
+                <NavChevron className="w-3.5 h-3.5" />
+              </span>
             </div>
           )}
-        </section>
+        </div>
+      );
+    }
+
+    if (featuredBundleOrCartOffer) {
+      const off = featuredBundleOrCartOffer;
+      const offerCover = off.images?.find((i) => i.isPrimary) || off.images?.[0];
+      const offerCoverUrl = offerCover?.imageUrl
+        ? resolveMarketingAssetUrl(offerCover.imageUrl, cachedMarketingMedia)
+        : '';
+      return (
+        <button
+          key={`mid-offer-${off.id}`}
+          type="button"
+          onClick={() => handleOpenOffer(off)}
+          className="w-full rounded-2xl overflow-hidden shadow-sm border border-amber-300/80 dark:border-amber-500/35 bg-gradient-to-l from-[#FFE34D] via-[#FFD228] to-[#FBBF24] dark:from-[#0E2859] dark:via-[#143778] dark:to-[#1B4696] text-start p-3.5 sm:px-6 flex items-center justify-between gap-3 cursor-pointer hover:brightness-[0.99] transition-all"
+        >
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#E02424] text-white text-[10px] font-black shadow-2xs">
+                <Gift className="w-3 h-3" />
+                <span>
+                  {off.badgeText ||
+                    (off.discountType === 'percent' && off.discountValue > 0
+                      ? t(`خصم ${formatLocaleNumber(off.discountValue)}%`, `${formatLocaleNumber(off.discountValue)}% OFF`)
+                      : t('عرض مميز', 'Special Offer'))}
+                </span>
+              </span>
+              {off.saleChannel && off.saleChannel !== 'both' && (
+                <span className="px-2 py-0.5 rounded-full bg-[#0B2A6B]/10 dark:bg-white/15 text-[#0B2A6B] dark:text-white text-[10px] font-black">
+                  {off.saleChannel === 'wholesale' ? t('جملة', 'Wholesale') : t('تجزئة', 'Retail')}
+                </span>
+              )}
+            </div>
+            <h3 className="text-sm sm:text-base font-black text-[#0B2A6B] dark:text-white line-clamp-1">
+              {off.title}
+            </h3>
+            {off.description && (
+              <p className="text-[11px] font-bold text-[#0B2A6B]/85 dark:text-blue-100 line-clamp-1">
+                {off.description}
+              </p>
+            )}
+            <span className="mt-1 inline-flex items-center gap-1 h-7 px-3 rounded-full bg-[#0B2A6B] dark:bg-[#FACC15] text-white dark:text-[#0B2A6B] text-[11px] font-black">
+              <span>{t('اطلب الآن', 'Order Now')}</span>
+              <NavChevron className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          {offerCoverUrl && (
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-white/95 p-1.5 shadow-sm shrink-0 overflow-hidden flex items-center justify-center">
+              <img
+                src={offerCoverUrl}
+                alt={off.title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain"
+              />
+            </div>
+          )}
+        </button>
+      );
+    }
+
+    return null;
+  };
+
+  return (
+    <div className="space-y-4 pb-3">
+      {/* Compact Brand Identity Strip (kept visible for Admin StorefrontManagerView phone preview when header isn't hidden) */}
+      {!hideHeaderBrandIdentity && (
+        <div className="flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-gradient-to-l from-[#0B3C91] to-[#1453B8] text-white shadow-sm border-b-2 border-[#FACC15]">
+          <div className="no-dark-surface h-10 w-10 rounded-xl bg-white border border-white/40 p-1 flex items-center justify-center shrink-0">
+            <img
+              src={OFFICIAL_LOGO_PATH}
+              alt={t(COMPANY_NAME_AR, COMPANY_NAME_EN)}
+              className="h-full w-full object-contain"
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <h1 className="text-xs sm:text-sm font-black truncate">
+                {t(COMPANY_FULL_NAME_AR, COMPANY_FULL_NAME_EN)}
+              </h1>
+              <span className="text-[10.5px] font-bold text-[#FACC15] truncate">
+                {t(COMPANY_SLOGAN_AR, COMPANY_SLOGAN_EN)}
+              </span>
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* 2. Search Bar (directly beneath Main Banner) */}
-      {showSearchBar && renderSearchBar()}
+      {showInlineSearchBar && renderSearchBar()}
 
       {/* Search Results when query active */}
       {effectiveSearchQuery.trim().length > 0 ? (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="flex items-center justify-between px-0.5 text-xs">
-            <h2 className="font-black text-slate-900 dark:text-[#F3F7FC]">
+            <h2 className="font-black text-[#0B2A6B] dark:text-[#F3F7FC]">
               {t('نتائج البحث', 'Search Results')} ({formatLocaleNumber(homeSearchResults.length)})
             </h2>
             <button
               type="button"
               onClick={() => setEffectiveSearchQuery('')}
-              className="font-bold text-[#003589] dark:text-[#85B8FF] cursor-pointer"
+              className="font-bold text-[#0B3C91] dark:text-[#85B8FF] cursor-pointer"
             >
               {t('إلغاء البحث', 'Clear Search')}
             </button>
           </div>
           {homeSearchResults.length === 0 ? (
-            <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-3 text-center text-xs text-slate-500 dark:text-[#97AECE]">
+            <div className="bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] p-5 text-center text-xs text-slate-500 dark:text-[#97AECE]">
               {t(`لا توجد أصناف مطابقة لبحثك "${effectiveSearchQuery}".`, `No products match "${effectiveSearchQuery}".`)}
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
               {homeSearchResults.map((p) => renderProductCard(p))}
             </div>
           )}
         </div>
       ) : (
-        postSearchSections.map((sec) => {
-          if (sec.key === 'shortcuts') {
-            if (activeShortcuts.length === 0) {
-              return <FontSizeControls key="shortcuts-font-ctl" />;
-            }
-            return (
-              <section key="shortcuts" aria-label={t('اختصاراتك', 'Your Shortcuts')} className="space-y-1.5">
-                <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] px-0.5">
-                  {sec.title ? t(sec.title) : t('اختصاراتك', 'Your Shortcuts')}
-                </h2>
-                <div className="flex items-stretch gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                  {activeShortcuts.map((sc: StorefrontShortcut) => {
-                    const Icon = getShortcutIcon(sc.iconKey);
-                    return (
-                      <button
-                        key={sc.id}
-                        type="button"
-                        onClick={() => handleNavigationTarget(sc.targetType, sc.targetId)}
-                        className="min-w-[72px] flex-1 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] hover:border-[var(--awlad-royal-700)] dark:hover:border-[#3B82F6] rounded-lg p-1.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer transition-colors"
-                      >
-                        <div className="w-7 h-7 rounded-md bg-[#EEF3FA] dark:bg-[#172E56] text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center justify-center">
-                          <Icon className="w-4 h-4" />
-                        </div>
-                        <span className="text-[10px] font-black text-slate-800 dark:text-[#DCE6F5] whitespace-nowrap">
-                          {t(sc.label)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <FontSizeControls />
-              </section>
-            );
-          }
-
-          if (sec.key === 'customer_offers') {
-            if (customerTargetedOffers.length === 0) return null;
-            return (
-              <section key="customer_offers" aria-label={t('عروض مخصصة للعميل', 'Customer Offers')} className="space-y-1.5">
-                <div className="flex items-center justify-between px-0.5">
-                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                    <span>{t('عروض مخصصة لك', 'Offers Tailored For You')}</span>
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('offers')}
-                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
+        <>
+          {/* 1. Main Hero Banner Carousel (or Honest Storefront Welcome Banner if 0 hero banners uploaded) */}
+          {bannerSection && (
+            <section aria-label={bannerSection.title} className="space-y-1.5">
+              {heroBanners.length > 0 ? (
+                <>
+                  <div
+                    dir="ltr"
+                    onTouchStart={(e) => {
+                      touchStartXRef.current = e.touches[0]?.clientX ?? null;
+                    }}
+                    onTouchEnd={(e) => {
+                      if (touchStartXRef.current === null || heroBanners.length <= 1) return;
+                      const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+                      const diff = endX - touchStartXRef.current;
+                      touchStartXRef.current = null;
+                      if (Math.abs(diff) > 35) {
+                        setBannerTick((n) => n + 1);
+                        setActiveBannerIdx((prev) =>
+                          diff < 0
+                            ? (prev + 1) % heroBanners.length
+                            : (prev - 1 + heroBanners.length) % heroBanners.length
+                        );
+                      }
+                    }}
+                    className="relative w-full aspect-[16/8.2] sm:aspect-[16/6.2] lg:aspect-[21/6.5] rounded-2xl overflow-hidden border border-slate-200/80 dark:border-[#21375C] bg-[#0B3C91] shadow-md"
                   >
-                    <span>{t('عرض الكل', 'View all')}</span>
-                    <NavChevron className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-1">
-                  {customerTargetedOffers.map((offer) => {
-                    const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
-                    const coverSrc = cover?.imageUrl
-                      ? resolveMarketingAssetUrl(cover.imageUrl, cachedMarketingMedia)
-                      : '';
-                    return (
-                      <button
-                        key={`cust-offer-${offer.id}`}
-                        type="button"
-                        onClick={() => handleOpenOffer(offer)}
-                        className="min-w-[215px] max-w-[240px] shrink-0 bg-gradient-to-br from-[#EEF3FA] to-white dark:from-[#132544] dark:to-[#0E1C36] rounded-lg border border-[#003589]/30 dark:border-[#3B82F6]/40 overflow-hidden text-start flex flex-col cursor-pointer"
-                      >
-                        <div className="relative w-full aspect-[16/9] bg-[#06183A] overflow-hidden flex items-center justify-center">
-                          {coverSrc ? (
-                            <img
-                              src={coverSrc}
-                              alt={offer.title}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-contain"
+                    <div
+                      className="flex w-full h-full transition-transform duration-500 ease-out"
+                      style={{ transform: `translateX(-${activeBannerIdx * 100}%)` }}
+                    >
+                      {heroBanners.map((bnr) => {
+                        const bnrImg =
+                          bnr.imageUrl && !failedBannerIds[bnr.id]
+                            ? resolveMarketingAssetUrl(bnr.imageUrl, cachedMarketingMedia)
+                            : '';
+                        return (
+                          <div
+                            key={bnr.id}
+                            dir={isRtl ? 'rtl' : 'ltr'}
+                            onClick={() =>
+                              handleNavigationTarget(bnr.targetType, bnr.targetId, bnr.offerId)
+                            }
+                            className="relative w-full h-full shrink-0 cursor-pointer flex items-center justify-center bg-gradient-to-l from-[#0B3C91] via-[#124EB8] to-[#082B6B]"
+                          >
+                            {bnrImg ? (
+                              <img
+                                src={bnrImg}
+                                alt={bnr.title}
+                                referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setFailedBannerIds((prev) => ({ ...prev, [bnr.id]: true }))
+                                }
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex flex-col justify-center px-6 sm:px-10 text-white space-y-2">
+                                {bnr.badgeText && (
+                                  <span className="self-start px-3 py-0.5 rounded-full bg-[#E02424] text-white text-[11px] font-black shadow-sm">
+                                    {bnr.badgeText}
+                                  </span>
+                                )}
+                                <h2 className="text-lg sm:text-2xl font-black leading-tight">{bnr.title}</h2>
+                                {bnr.subtitle && (
+                                  <p className="text-xs sm:text-sm text-blue-100 max-w-xl line-clamp-2">{bnr.subtitle}</p>
+                                )}
+                                {bnr.ctaText && (
+                                  <span className="self-start h-8 px-4 rounded-full bg-[#FACC15] text-[#0B2A6B] text-xs font-black inline-flex items-center gap-1 shadow-sm">
+                                    <span>{bnr.ctaText}</span>
+                                    <NavChevron className="w-3.5 h-3.5" />
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {bnrImg && (bnr.title || bnr.subtitle || bnr.badgeText) && (
+                              <div className="absolute inset-x-0 bottom-0 p-3 sm:p-5 bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white flex items-end justify-between gap-2">
+                                <div className="min-w-0">
+                                  {bnr.badgeText && (
+                                    <span className="inline-block mb-1 px-2 py-0.5 rounded-full bg-[#E02424] text-white text-[10px] font-black">
+                                      {bnr.badgeText}
+                                    </span>
+                                  )}
+                                  {bnr.title && <p className="text-xs sm:text-base font-black line-clamp-1">{bnr.title}</p>}
+                                  {bnr.subtitle && (
+                                    <p className="text-[10.5px] sm:text-xs text-white/90 line-clamp-1">{bnr.subtitle}</p>
+                                  )}
+                                </div>
+                                {bnr.ctaText && (
+                                  <span className="h-7 px-3 rounded-full bg-[#FACC15] text-[#0B2A6B] text-[11px] font-black inline-flex items-center gap-1 shrink-0">
+                                    <span>{bnr.ctaText}</span>
+                                    <NavChevron className="w-3 h-3" />
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {heroBanners.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setBannerTick((n) => n + 1);
+                            setActiveBannerIdx((prev) => (prev - 1 + heroBanners.length) % heroBanners.length);
+                          }}
+                          aria-label={t('البانر السابق', 'Previous banner')}
+                          className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setBannerTick((n) => n + 1);
+                            setActiveBannerIdx((prev) => (prev + 1) % heroBanners.length);
+                          }}
+                          aria-label={t('البانر التالي', 'Next banner')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                        <div className="absolute bottom-2 inset-x-0 flex items-center justify-center gap-1.5 pointer-events-auto">
+                          {heroBanners.map((b, idx) => (
+                            <button
+                              key={b.id}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setBannerTick((n) => n + 1);
+                                setActiveBannerIdx(idx);
+                              }}
+                              aria-label={`${t('بانر', 'Banner')} ${idx + 1}`}
+                              className={`h-2 rounded-full transition-all cursor-pointer ${
+                                idx === activeBannerIdx
+                                  ? 'w-5 bg-[#FACC15] shadow-xs'
+                                  : 'w-2 bg-white/60 hover:bg-white'
+                              }`}
                             />
-                          ) : (
-                            <Tag className="w-6 h-6 text-amber-300" />
-                          )}
-                          <span className="absolute top-1.5 start-1.5 bg-amber-500 text-slate-950 text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs">
-                            {offer.badgeText || t('حصري لك', 'Exclusive')}
-                          </span>
+                          ))}
                         </div>
-                        <div className="p-2 space-y-0.5 flex-1">
-                          <h3 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-1">
-                            {offer.title}
-                          </h3>
-                          {offer.description && (
-                            <p className="text-[10px] text-slate-600 dark:text-[#A9BCD9] line-clamp-1">
-                              {offer.description}
-                            </p>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          }
-
-          if (sec.key === 'categories') {
-            if (rootMarketingCollections.length === 0 && imageCategoryTiles.length === 0) return null;
-            return (
-              <section key="categories" aria-label={t('الأقسام الرئيسية', 'Main Categories')} className="space-y-2">
-                <div className="flex items-center justify-between px-0.5">
-                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                    {t('الأقسام الرئيسية', 'Main Categories')}
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('categories')}
-                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <span>{t('عرض الكل', 'View all')}</span>
-                    <NavChevron className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {/* 3-Column Circular Categories Grid */}
-                <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-6">
-                  {rootMarketingCollections.map((col) => {
-                    const colImg = col.imageUrl
-                      ? resolveMarketingAssetUrl(col.imageUrl, cachedMarketingMedia)
-                      : '';
-                    return (
-                      <button
-                        key={`col-${col.id}`}
-                        type="button"
-                        onClick={() => {
-                          if (onOpenMarketingCollection) {
-                            onOpenMarketingCollection(col.id);
-                          } else {
-                            onNavigateTab('categories');
-                          }
-                        }}
-                        className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
-                      >
-                        <div className="relative w-full aspect-square rounded-full bg-white dark:bg-[#132544] border-2 border-slate-100 dark:border-[#21375C] group-hover:border-[#003589] shadow-xs overflow-hidden flex items-center justify-center transition-colors">
-                          {colImg ? (
-                            <img
-                              src={colImg}
-                              alt={col.name}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <LayoutGrid className="w-7 h-7 text-[var(--awlad-royal-700)]/65 dark:text-[#85B8FF]" />
-                          )}
-                        </div>
-                        <span className="text-[11px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight min-h-[1.75rem]">
-                          {col.name}
-                        </span>
-                      </button>
-                    );
-                  })}
-
-                  {imageCategoryTiles
-                    .slice(0, Math.max(0, 9 - rootMarketingCollections.length))
-                    .map((tile) => (
-                      <button
-                        key={tile.id}
-                        type="button"
-                        onClick={() => onOpenCategory(tile.rawCategoryName, tile.productIds)}
-                        className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
-                      >
-                        <div className="w-full aspect-square rounded-full bg-white dark:bg-[#132544] border-2 border-slate-100 dark:border-[#21375C] group-hover:border-[#003589] shadow-xs overflow-hidden flex items-center justify-center transition-colors">
-                          {tile.imageUrl ? (
-                            <img
-                              src={tile.imageUrl}
-                              alt={tile.name}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <LayoutGrid className="w-7 h-7 text-[var(--awlad-royal-700)]/65 dark:text-[#85B8FF]" />
-                          )}
-                        </div>
-                        <span className="text-[11px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight min-h-[1.75rem]">
-                          {tile.name}
-                        </span>
-                      </button>
-                    ))}
-                </div>
-              </section>
-            );
-          }
-
-          if (sec.key === 'new_arrivals') {
-            if (newArrivalsProducts.length === 0) return null;
-            return (
-              <section key="new_arrivals" aria-label={t('المنتجات الجديدة', 'New Arrivals')} className="space-y-1.5">
-                <div className="flex items-center justify-between px-0.5">
-                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" />
-                    <span>
-                      {storefront.newArrivalsSectionTitle
-                        ? t(storefront.newArrivalsSectionTitle)
-                        : sec.title
-                        ? t(sec.title)
-                        : t('المنتجات الجديدة', 'New Arrivals')}
+                      </>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-2xl overflow-hidden bg-gradient-to-l from-[#0B3C91] via-[#124EB8] to-[#082B6B] text-white p-4 sm:p-6 shadow-md border border-blue-400/20 flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1 max-w-xl">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#FACC15]">
+                      <Store className="w-3.5 h-3.5" />
+                      <span>{t(COMPANY_NAME_AR, COMPANY_NAME_EN)}</span>
                     </span>
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('categories')}
-                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <span>{t('عرض الكل', 'View all')}</span>
-                    <NavChevron className="w-3.5 h-3.5" />
-                  </button>
+                    <h2 className="text-base sm:text-xl font-black leading-snug">
+                      {t('كل احتياجات تجارتك من مكان واحد وبأسعار السيرفر المحدثة', 'Everything your business needs in one place')}
+                    </h2>
+                    <p className="text-xs text-blue-100">
+                      {t(
+                        'تصفح الأقسام والشركات والمنتجات المتوفرة حالياً وأضف طلبك للسلة مباشرة.',
+                        'Browse available categories, brands, and products and add directly to your cart.'
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('categories')}
+                      className="h-9 px-4 rounded-full bg-[#FACC15] hover:bg-[#eab308] text-[#0B2A6B] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+                    >
+                      <span>{t('تصفح الأقسام', 'Browse Categories')}</span>
+                      <NavChevron className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
-                  {newArrivalsProducts.map((p) => renderProductCard(p))}
-                </div>
-              </section>
-            );
-          }
+              )}
+            </section>
+          )}
 
-          if (sec.key === 'most_requested') {
-            if (mostRequestedProducts.length === 0) return null;
-            return (
-              <section key="most_requested" aria-label={t('المنتجات الأكثر طلبًا', 'Most Requested')} className="space-y-1.5">
-                <div className="flex items-center justify-between px-0.5">
-                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1">
-                    <Flame className="w-3.5 h-3.5 text-orange-500" />
-                    <span>{sec.title ? t(sec.title) : t('المنتجات الأكثر طلبًا', 'Most Requested')}</span>
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('categories')}
-                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <span>{t('عرض الكل', 'View all')}</span>
-                    <NavChevron className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
-                  {mostRequestedProducts.map((p) => renderProductCard(p))}
-                </div>
-              </section>
-            );
-          }
+          {postSearchSections.map((sec, sIdx) => {
+            if (sec.key === 'shortcuts') {
+              if (activeShortcuts.length === 0) {
+                return <FontSizeControls key="shortcuts-font-ctl" />;
+              }
+              return (
+                <section key="shortcuts" aria-label={t('اختصاراتك', 'Your Shortcuts')} className="space-y-1.5">
+                  <div className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                    {activeShortcuts.map((sc: StorefrontShortcut) => {
+                      const Icon = getShortcutIcon(sc.iconKey);
+                      return (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          onClick={() => handleNavigationTarget(sc.targetType, sc.targetId)}
+                          className="min-w-[78px] flex-1 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] hover:border-[#0B3C91] rounded-2xl p-2 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-colors shadow-2xs"
+                        >
+                          <div className="w-8 h-8 rounded-xl bg-[#EEF4FF] dark:bg-[#172E56] text-[#0B3C91] dark:text-[#85B8FF] flex items-center justify-center">
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <span className="text-[10.5px] font-black text-[#0B2A6B] dark:text-[#DCE6F5] whitespace-nowrap">
+                            {t(sc.label)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <FontSizeControls />
+                </section>
+              );
+            }
 
-          if (sec.key === 'offers') {
-            if (activeMarketingOffers.length === 0 && offerProductPairs.length === 0) return null;
-            return (
-              <section key="offers" aria-label={t('العروض والخصومات', 'Offers & Discounts')} className="space-y-1.5">
-                <div className="flex items-center justify-between px-0.5">
-                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                    {storefront.offersSectionTitle ? t(storefront.offersSectionTitle) : sec.title ? t(sec.title) : t('العروض والخصومات', 'Offers & Discounts')}
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('offers')}
-                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <span>{t('عرض الكل', 'View all')}</span>
-                    <NavChevron className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+            if (sec.key === 'categories') {
+              if (rootMarketingCollections.length === 0 && imageCategoryTiles.length === 0) return null;
+              return (
+                <section key="categories" aria-label={t('تسوق حسب القسم', 'Shop by Category')} className="space-y-2.5">
+                  {renderSectionHeader({
+                    title: sec.title && sec.title !== 'الأقسام الرئيسية' ? t(sec.title) : t('تسوق حسب القسم', 'Shop by Category'),
+                    ctaLabel: t('عرض الكل', 'View all'),
+                    onCta: () => onNavigateTab('categories'),
+                  })}
 
-                {activeMarketingOffers.length > 0 && (
-                  <div className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-1">
-                    {activeMarketingOffers.slice(0, 8).map((offer) => {
+                  <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-6 lg:grid-cols-8">
+                    {rootMarketingCollections.map((col) => {
+                      const colImg = col.imageUrl
+                        ? resolveMarketingAssetUrl(col.imageUrl, cachedMarketingMedia)
+                        : '';
+                      return (
+                        <button
+                          key={`col-${col.id}`}
+                          type="button"
+                          onClick={() => {
+                            if (onOpenMarketingCollection) {
+                              onOpenMarketingCollection(col.id);
+                            } else {
+                              onNavigateTab('categories');
+                            }
+                          }}
+                          className="group min-w-[82px] w-[82px] md:w-auto shrink-0 flex flex-col items-center gap-1.5 text-center cursor-pointer"
+                        >
+                          <div className="w-full aspect-square rounded-2xl bg-[#EEF4FF] dark:bg-[#132544] border border-[#DCE6FA] dark:border-[#21375C] group-hover:border-[#0B3C91] shadow-2xs overflow-hidden flex items-center justify-center p-1.5 transition-all">
+                            {colImg ? (
+                              <img
+                                src={colImg}
+                                alt={col.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-contain rounded-xl"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <LayoutGrid className="w-7 h-7 text-[#0B3C91]/70 dark:text-[#85B8FF]" />
+                            )}
+                          </div>
+                          <span className="text-[11px] font-black text-[#0B2A6B] dark:text-[#DCE6F5] line-clamp-2 leading-tight">
+                            {col.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+
+                    {imageCategoryTiles
+                      .slice(0, Math.max(0, 12 - rootMarketingCollections.length))
+                      .map((tile) => (
+                        <button
+                          key={tile.id}
+                          type="button"
+                          onClick={() => onOpenCategory(tile.rawCategoryName, tile.productIds)}
+                          className="group min-w-[82px] w-[82px] md:w-auto shrink-0 flex flex-col items-center gap-1.5 text-center cursor-pointer"
+                        >
+                          <div className="w-full aspect-square rounded-2xl bg-[#EEF4FF] dark:bg-[#132544] border border-[#DCE6FA] dark:border-[#21375C] group-hover:border-[#0B3C91] shadow-2xs overflow-hidden flex items-center justify-center p-1.5 transition-all">
+                            {tile.imageUrl ? (
+                              <img
+                                src={tile.imageUrl}
+                                alt={tile.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-contain rounded-xl"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <LayoutGrid className="w-7 h-7 text-[#0B3C91]/70 dark:text-[#85B8FF]" />
+                            )}
+                          </div>
+                          <span className="text-[11px] font-black text-[#0B2A6B] dark:text-[#DCE6F5] line-clamp-2 leading-tight">
+                            {tile.name}
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+                </section>
+              );
+            }
+
+            if (sec.key === 'most_requested') {
+              const displayBestSellers = bestSellerProducts.length > 0 ? bestSellerProducts : mostRequestedProducts;
+              const isTrueBestSellers = bestSellerProducts.length > 0;
+              const midBannerAfterBestSellers = renderMidBannerSlot();
+
+              return (
+                <React.Fragment key="best-sellers-and-mid">
+                  <section aria-label={t('الأكثر مبيعاً', 'Best Sellers')} className="space-y-2.5">
+                    {renderSectionHeader({
+                      title: isTrueBestSellers ? t('الأكثر مبيعاً', 'Best Sellers') : t('الأكثر مبيعاً وطلباً', 'Best Sellers & Most Requested'),
+                      icon: <Flame className="w-4 h-4 text-[#F97316] shrink-0" />,
+                      ctaLabel: t('عرض الكل', 'View all'),
+                      onCta: () => onNavigateTab('categories'),
+                    })}
+
+                    {displayBestSellers.length === 0 ? (
+                      <div className="bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/80 dark:border-[#21375C] p-4 flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-black text-[#0B2A6B] dark:text-[#F3F7FC]">
+                            {t('لا توجد مبيعات مؤكدة مسجلة بعد', 'No confirmed sales data recorded yet')}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
+                            {t(
+                              'سيتم ترتيب الأصناف الأكثر مبيعاً هنا تلقائياً بناءً على صافي المبيعات الفعلية فور اعتماد الفواتير.',
+                              'Best-selling items will appear here automatically based on net confirmed invoices.'
+                            )}
+                          </p>
+                        </div>
+                        {activeMarketingOffers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateTab('offers')}
+                            className="h-8 px-4 rounded-full bg-[#E02424] hover:bg-[#b91c1c] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Tag className="w-3.5 h-3.5" />
+                            <span>{t('عروض مميزة', 'Special Offers')} ({formatLocaleNumber(activeMarketingOffers.length)})</span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
+                        {/* Signature Red Offers Card matching reference layout */}
+                        <button
+                          type="button"
+                          onClick={() => onNavigateTab('offers')}
+                          className="relative rounded-2xl overflow-hidden bg-gradient-to-b from-[#F51D1D] via-[#DC1212] to-[#990909] text-white p-3.5 flex flex-col items-center justify-between text-center shadow-md cursor-pointer group min-h-[215px]"
+                        >
+                          <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shadow-inner group-hover:scale-105 transition-transform">
+                            <Megaphone className="w-7 h-7 text-[#FACC15]" />
+                          </div>
+                          <div className="space-y-1">
+                            <h3 className="text-base sm:text-lg font-black leading-tight">
+                              {t('عروض مميزة', 'Special Offers')}
+                            </h3>
+                            <p className="text-[11px] font-bold text-red-100 leading-snug">
+                              {activeMarketingOffers.length > 0
+                                ? t(
+                                    `${formatLocaleNumber(activeMarketingOffers.length)} عرض نشط متاح الآن`,
+                                    `${formatLocaleNumber(activeMarketingOffers.length)} active offer(s) now`
+                                  )
+                                : t('تصفح أحدث عروض المتجر الحصرية', 'Browse latest store offers')}
+                            </p>
+                          </div>
+                          <span className="h-8 px-4 rounded-full bg-[#FACC15] group-hover:bg-[#fde047] text-[#0B2A6B] text-xs font-black inline-flex items-center justify-center shadow-sm">
+                            {t('تسوق الآن', 'Shop Now')}
+                          </span>
+                        </button>
+
+                        {displayBestSellers.slice(0, 7).map((p) =>
+                          renderProductCard(p, {
+                            topTagText: isTrueBestSellers ? t('الأكثر مبيعاً', 'Best Seller') : t('الأكثر طلباً', 'Most Requested'),
+                          })
+                        )}
+                      </div>
+                    )}
+                  </section>
+
+                  {midBannerAfterBestSellers}
+                </React.Fragment>
+              );
+            }
+
+            if (sec.key === 'new_arrivals') {
+              if (newArrivalsProducts.length === 0) return null;
+              return (
+                <section key="new_arrivals" aria-label={t('وصل حديثاً', 'New Arrivals')} className="space-y-2.5">
+                  {renderSectionHeader({
+                    title: storefront.newArrivalsSectionTitle
+                      ? t(storefront.newArrivalsSectionTitle)
+                      : t('وصل حديثاً', 'New Arrivals'),
+                    icon: <Sparkles className="w-4 h-4 text-[#FACC15] shrink-0" />,
+                    ctaLabel: t('عرض الكل', 'View all'),
+                    onCta: () => onNavigateTab('categories'),
+                  })}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
+                    {newArrivalsProducts.slice(0, 5).map((p) => renderProductCard(p))}
+                  </div>
+                </section>
+              );
+            }
+
+            if (sec.key === 'customer_offers') {
+              if (customerTargetedOffers.length === 0) return null;
+              return (
+                <section key="customer_offers" aria-label={t('عروض مخصصة لك', 'Offers Tailored For You')} className="space-y-2.5">
+                  {renderSectionHeader({
+                    title: t('عروض مخصصة لك', 'Offers Tailored For You'),
+                    icon: <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />,
+                    ctaLabel: t('عرض الكل', 'View all'),
+                    onCta: () => onNavigateTab('offers'),
+                  })}
+                  <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                    {customerTargetedOffers.map((offer) => {
                       const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
                       const coverSrc = cover?.imageUrl
                         ? resolveMarketingAssetUrl(cover.imageUrl, cachedMarketingMedia)
                         : '';
                       return (
                         <button
-                          key={offer.id}
+                          key={`cust-offer-${offer.id}`}
                           type="button"
                           onClick={() => handleOpenOffer(offer)}
-                          className="min-w-[205px] max-w-[225px] shrink-0 bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-hidden text-start flex flex-col cursor-pointer hover:border-[#003589] transition-colors"
+                          className="min-w-[225px] max-w-[260px] shrink-0 bg-gradient-to-br from-[#EEF3FA] to-white dark:from-[#132544] dark:to-[#0E1C36] rounded-2xl border border-[#0B3C91]/25 dark:border-[#3B82F6]/40 overflow-hidden text-start flex flex-col cursor-pointer shadow-xs"
                         >
-                          <div className="relative w-full aspect-[16/9] bg-[#06183A] overflow-hidden flex items-center justify-center">
+                          <div className="relative w-full aspect-[16/9] bg-[#0B3C91] overflow-hidden flex items-center justify-center">
                             {coverSrc ? (
                               <img
                                 src={coverSrc}
@@ -1256,25 +1486,18 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                                 className="w-full h-full object-contain"
                               />
                             ) : (
-                              <Tag className="w-6 h-6 text-[#85B8FF]" />
+                              <Tag className="w-7 h-7 text-[#FACC15]" />
                             )}
-                            {offer.badgeText && (
-                              <span className="absolute top-1.5 start-1.5 bg-[#C81E1E] text-white text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs">
-                                {offer.badgeText}
-                              </span>
-                            )}
-                            {offer.images && offer.images.length > 1 && (
-                              <span className="absolute bottom-1.5 end-1.5 bg-black/65 text-white text-[10px] font-black px-1.5 py-0.5 rounded awlad-tabular">
-                                {formatLocaleNumber(offer.images.length)} {t('صور', 'imgs')}
-                              </span>
-                            )}
+                            <span className="absolute top-2 start-2 bg-[#FACC15] text-[#0B2A6B] text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs">
+                              {offer.badgeText || t('حصري لك', 'Exclusive')}
+                            </span>
                           </div>
-                          <div className="p-2 space-y-0.5 flex-1">
-                            <h3 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-1">
+                          <div className="p-2.5 space-y-0.5 flex-1">
+                            <h3 className="text-xs font-black text-[#0B2A6B] dark:text-[#F3F7FC] line-clamp-1">
                               {offer.title}
                             </h3>
                             {offer.description && (
-                              <p className="text-[10px] text-slate-500 dark:text-[#97AECE] line-clamp-1">
+                              <p className="text-[10.5px] text-slate-600 dark:text-[#A9BCD9] line-clamp-1">
                                 {offer.description}
                               </p>
                             )}
@@ -1283,52 +1506,125 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                       );
                     })}
                   </div>
-                )}
+                </section>
+              );
+            }
 
-                {offerProductPairs.length > 0 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
-                    {offerProductPairs.slice(0, 6).map(({ product, unitName }) => renderProductCard(product, unitName))}
-                  </div>
-                )}
-              </section>
-            );
-          }
+            if (sec.key === 'offers') {
+              if (activeMarketingOffers.length === 0 && offerProductPairs.length === 0) return null;
+              return (
+                <section key="offers" aria-label={t('العروض المميزة', 'Featured Offers')} className="space-y-2.5">
+                  {renderSectionHeader({
+                    title: storefront.offersSectionTitle ? t(storefront.offersSectionTitle) : t('العروض المميزة', 'Featured Offers'),
+                    icon: <Tag className="w-4 h-4 text-[#E02424] shrink-0" />,
+                    ctaLabel: t('عرض الكل', 'View all'),
+                    onCta: () => onNavigateTab('offers'),
+                  })}
 
-          if (sec.key === 'featured') {
-            if (featuredProducts.length === 0) return null;
-            return (
-              <section key="featured" aria-label={t('أقسام المنتجات الأخرى', 'Other Product Sections')} className="space-y-1.5">
-                <div className="flex items-center justify-between px-0.5">
-                  <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                    {storefront.featuredSectionTitle ? t(storefront.featuredSectionTitle) : sec.title ? t(sec.title) : t('أقسام المنتجات الأخرى', 'Other Products')}
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('categories')}
-                    className="text-[11px] font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <span>{t('تصفح الكل', 'Browse all')}</span>
-                    <NavChevron className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
-                  {featuredProducts.map((p) => renderProductCard(p))}
-                </div>
-              </section>
-            );
-          }
+                  {activeMarketingOffers.length > 0 && (
+                    <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                      {activeMarketingOffers.slice(0, 8).map((offer) => {
+                        const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
+                        const coverSrc = cover?.imageUrl
+                          ? resolveMarketingAssetUrl(cover.imageUrl, cachedMarketingMedia)
+                          : '';
+                        return (
+                          <button
+                            key={offer.id}
+                            type="button"
+                            onClick={() => handleOpenOffer(offer)}
+                            className="min-w-[215px] max-w-[245px] shrink-0 bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] overflow-hidden text-start flex flex-col cursor-pointer hover:border-[#0B3C91] shadow-2xs transition-colors"
+                          >
+                            <div className="relative w-full aspect-[16/9] bg-[#0B3C91] overflow-hidden flex items-center justify-center">
+                              {coverSrc ? (
+                                <img
+                                  src={coverSrc}
+                                  alt={offer.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-contain"
+                                />
+                              ) : (
+                                <Tag className="w-7 h-7 text-[#FACC15]" />
+                              )}
+                              {offer.badgeText && (
+                                <span className="absolute top-2 start-2 bg-[#E02424] text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs">
+                                  {offer.badgeText}
+                                </span>
+                              )}
+                            </div>
+                            <div className="p-2.5 space-y-0.5 flex-1">
+                              <h3 className="text-xs font-black text-[#0B2A6B] dark:text-[#F3F7FC] line-clamp-1">
+                                {offer.title}
+                              </h3>
+                              {offer.description && (
+                                <p className="text-[10.5px] text-slate-500 dark:text-[#97AECE] line-clamp-1">
+                                  {offer.description}
+                                </p>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
-          return null;
-        })
+                  {offerProductPairs.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
+                      {offerProductPairs.slice(0, 5).map(({ product, unitName }) =>
+                        renderProductCard(product, { forcedUnit: unitName })
+                      )}
+                    </div>
+                  )}
+                </section>
+              );
+            }
+
+            if (sec.key === 'featured') {
+              if (featuredProducts.length === 0) return null;
+              return (
+                <React.Fragment key={`featured-block-${sIdx}`}>
+                  {fastestGrowingProducts.length > 0 && (
+                    <section aria-label={t('الأسرع نمواً الآن', 'Fastest Growing')} className="space-y-2.5 mb-4">
+                      {renderSectionHeader({
+                        title: t('الأسرع نمواً', 'Fastest Growing'),
+                        icon: <TrendingUp className="w-4 h-4 text-emerald-600 shrink-0" />,
+                        ctaLabel: t('عرض الكل', 'View all'),
+                        onCta: () => onNavigateTab('categories'),
+                      })}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
+                        {fastestGrowingProducts.slice(0, 5).map((p) => renderProductCard(p))}
+                      </div>
+                    </section>
+                  )}
+
+                  <section aria-label={t('تصفح الأصناف', 'Browse Products')} className="space-y-2.5">
+                    {renderSectionHeader({
+                      title: storefront.featuredSectionTitle
+                        ? t(storefront.featuredSectionTitle)
+                        : t('أصناف المتجر', 'Store Catalog'),
+                      ctaLabel: t('تصفح الكل', 'Browse all'),
+                      onCta: () => onNavigateTab('categories'),
+                    })}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
+                      {featuredProducts.map((p) => renderProductCard(p))}
+                    </div>
+                  </section>
+                </React.Fragment>
+              );
+            }
+
+            return null;
+          })}
+        </>
       )}
 
       {/* Quick Product Detail Sheet */}
       {quickProduct && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-3">
-          <div className="bg-white dark:bg-[#0E1C36] w-full sm:max-w-md rounded-t-xl sm:rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-2 shadow-xl pb-safe">
+          <div className="bg-white dark:bg-[#0E1C36] w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-[#21375C] p-3.5 space-y-2.5 shadow-xl pb-safe">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC]">{quickProduct.name}</h3>
+                <h3 className="text-sm font-black text-[#0B2A6B] dark:text-[#F3F7FC]">{quickProduct.name}</h3>
                 <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
                   {[quickProduct.brand, quickProduct.groupName, quickProduct.category, quickProduct.code].filter(Boolean).join(' · ')}
                 </p>
@@ -1336,7 +1632,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
               <button
                 type="button"
                 onClick={() => setQuickProduct(null)}
-                className="p-1 rounded-md bg-slate-100 dark:bg-[#132544] text-slate-600 dark:text-[#DCE6F5] cursor-pointer"
+                className="p-1.5 rounded-full bg-slate-100 dark:bg-[#132544] text-slate-600 dark:text-[#DCE6F5] cursor-pointer"
                 aria-label={t('إغلاق', 'Close')}
               >
                 <X className="w-4 h-4" />
@@ -1344,7 +1640,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
             </div>
 
             {quickProduct.shortDescription && (
-              <p className="text-[11px] text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
+              <p className="text-xs text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
                 {quickProduct.shortDescription}
               </p>
             )}
@@ -1352,7 +1648,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
             {(() => {
               const quickAvail = isProductInStock(quickProduct);
               return (
-                <div className="w-full h-44 rounded-lg bg-white dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-1">
+                <div className="w-full h-44 rounded-xl bg-[#F8FAFF] dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-2">
                   {(() => {
                     const imgSrc = !failedImageIds[quickProduct.id] ? resolveProductMediaUrl(quickProduct, cachedProductMedia) : '';
                     return imgSrc ? (
@@ -1383,9 +1679,9 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                   )
                 : undefined;
               return (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {!available && (
-                    <div className="px-2.5 py-1 rounded bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs font-black text-center">
+                    <div className="px-3 py-1.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs font-black text-center">
                       {t('غير متوفر حالياً بالمخزون', 'Currently unavailable in stock')}
                     </div>
                   )}
@@ -1394,7 +1690,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                     <select
                       value={unitName}
                       onChange={(e) => onSelectUnit(quickProduct.id, e.target.value)}
-                      className="h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#DCE6F5]"
+                      className="h-9 px-3 rounded-full border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] text-xs font-bold text-slate-900 dark:text-[#DCE6F5]"
                     >
                       {units.map((u) => (
                         <option key={u.name} value={u.name}>
@@ -1404,12 +1700,12 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                     </select>
                     {allowPriceView && (
                       <div className="text-end awlad-tabular">
-                        <strong className="text-sm font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF]">
-                          {formatLocaleNumber(promo.effectivePrice)} {t(currency)}
+                        <strong className="text-base font-black text-[#0B3C91] dark:text-[#85B8FF]">
+                          {promo.effectivePrice.toFixed(2)} {t(currency)}
                         </strong>
                         {promo.hasPromo && (
                           <span className="block text-[11px] text-slate-400 line-through">
-                            {formatLocaleNumber(promo.regularPrice)} {t(currency)}
+                            {promo.regularPrice.toFixed(2)} {t(currency)}
                           </span>
                         )}
                       </div>
@@ -1421,7 +1717,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                       {quickProduct.wholesaleTiers.map((tier, idx) => (
                         <span
                           key={`${tier.name}-${idx}`}
-                          className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] awlad-tabular"
+                          className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[#011E58] dark:text-[#85B8FF] awlad-tabular"
                         >
                           {tier.name}: {formatLocaleNumber(tier.price)} {t(currency)}
                         </span>
@@ -1437,7 +1733,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                           <button
                             type="button"
                             onClick={() => setQuickQty((q) => q + 1)}
-                            className="w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-transparent dark:border-[#21375C] text-slate-800 dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer"
+                            className="w-8 h-8 rounded-full bg-[#EEF3FA] dark:bg-[#132544] text-[#0B3C91] dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer"
                           >
                             <Plus className="w-4 h-4" />
                           </button>
@@ -1445,7 +1741,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                           <button
                             type="button"
                             onClick={() => setQuickQty((q) => Math.max(1, q - 1))}
-                            className="w-8 h-8 rounded-md bg-slate-100 dark:bg-[#132544] border border-transparent dark:border-[#21375C] text-slate-800 dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer"
+                            className="w-8 h-8 rounded-full bg-slate-100 dark:bg-[#132544] text-slate-800 dark:text-[#DCE6F5] font-black flex items-center justify-center cursor-pointer"
                           >
                             <Minus className="w-4 h-4" />
                           </button>
@@ -1459,7 +1755,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                           onAddToCart(quickProduct, unitName, quickQty, rect);
                           setQuickProduct(null);
                         }}
-                        className="w-full h-9 rounded-lg bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="w-full h-10 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Check className="w-4 h-4" />
                         <span>{t('إضافة الكمية للسلة', 'Add quantity to cart')}</span>
@@ -1474,7 +1770,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                         setQuickProduct(null);
                         onRequestAvailability(targetProd);
                       }}
-                      className="w-full h-9 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-500 dark:disabled:text-[#97AECE] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full h-10 rounded-full bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-[#132544] disabled:text-slate-500 dark:disabled:text-[#97AECE] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <span>
                         {openQuickReq
@@ -1486,7 +1782,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                     <button
                       type="button"
                       disabled
-                      className="w-full h-9 rounded-lg bg-slate-300 dark:bg-[#132544] dark:text-[#849BBF] text-slate-600 text-xs font-black flex items-center justify-center"
+                      className="w-full h-10 rounded-full bg-slate-300 dark:bg-[#132544] dark:text-[#849BBF] text-slate-600 text-xs font-black flex items-center justify-center"
                     >
                       <span>{t('غير متوفر حالياً', 'Currently unavailable')}</span>
                     </button>

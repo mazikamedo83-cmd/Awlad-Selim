@@ -112,6 +112,7 @@ export function createEmptyDatabaseState() {
     adminNotifications: [],
     importBatches: [],
     importMappingPresets: [],
+    offerRedemptions: [],
     settings: {
       companyName: 'تجارتي ستور',
       companySubtitle: 'شركة تجارتي ستور لتجارة الجملة والتوزيع',
@@ -226,6 +227,7 @@ export function normalizeDbState(raw) {
     'adminNotifications',
     'importBatches',
     'importMappingPresets',
+    'offerRedemptions',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(db[key])) db[key] = [];
