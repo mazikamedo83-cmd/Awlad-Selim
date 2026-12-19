@@ -286,7 +286,7 @@ await (async () => {
       const allowedCsrf = await req(baseUrl, 'POST', '/api/customers', {
         headers: {
           Cookie: adminCookieHeader,
-          'X-Requested-With': 'awlad-selim-spa',
+          'X-Requested-With': 'tejarty-store-spa',
         },
         body: { name: 'عميل مع CSRF سليم', phone: '01012345671' },
       });
@@ -296,7 +296,7 @@ await (async () => {
       const refCookieRes = await req(baseUrl, 'POST', '/api/auth/refresh', {
         headers: {
           Cookie: adminCookieHeader,
-          'X-Requested-With': 'awlad-selim-spa',
+          'X-Requested-With': 'tejarty-store-spa',
         },
         body: {},
       });
@@ -308,7 +308,7 @@ await (async () => {
       const outRes = await req(baseUrl, 'POST', '/api/auth/logout', {
         headers: {
           Cookie: freshCookies,
-          'X-Requested-With': 'awlad-selim-spa',
+          'X-Requested-With': 'tejarty-store-spa',
         },
         body: {},
       });

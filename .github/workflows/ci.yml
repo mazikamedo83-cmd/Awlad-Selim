@@ -21,7 +21,7 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_DB: awlad_selim_ci
+          POSTGRES_DB: tejarty_store_ci
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci_postgres_password
         ports:
@@ -70,7 +70,8 @@ jobs:
 
       - name: Verify full schema, transactions, dispatches & strict disconnect against real PostgreSQL 16
         env:
-          DATABASE_URL: postgres://postgres:ci_postgres_password@localhost:5432/awlad_selim_ci
+          DATABASE_URL: postgres://postgres:ci_postgres_password@localhost:5432/tejarty_store_ci
+          TEJARTY_REQUIRE_POSTGRES: 'true'
           AWLAD_REQUIRE_POSTGRES: 'true'
           JWT_SECRET: ci_test_jwt_secret_key_for_postgres_verification_2026
           BOOTSTRAP_ADMIN_SECRET: ci_bootstrap_secret_2026

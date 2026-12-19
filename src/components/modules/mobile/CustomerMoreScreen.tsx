@@ -163,7 +163,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
       <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] p-2.5 space-y-2">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-md bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-md bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white flex items-center justify-center shrink-0">
               <UserIcon className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -217,7 +217,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
             type="button"
             disabled={savingProfile}
             onClick={() => setIsLocationPickerOpen(true)}
-            className="h-8 px-2 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[var(--awlad-royal-700)] dark:text-[#85B8FF] text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+            className="h-8 px-2 rounded-md bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
           >
             <MapPin className="w-3.5 h-3.5 shrink-0" />
             <span>{hasSavedLocation ? t('تحديث الموقع', 'Update Location') : t('تحديد الموقع', 'Pick Location')}</span>
@@ -266,7 +266,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
             <button
               type="submit"
               disabled={savingProfile}
-              className="w-full h-8 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer disabled:opacity-50"
+              className="w-full h-8 rounded-md bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer disabled:opacity-50"
             >
               {savingProfile ? t('جاري الحفظ...', 'Saving...') : t('حفظ البيانات', 'Save Changes')}
             </button>
@@ -282,7 +282,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
         >
           <span className="flex items-center gap-2 font-black text-slate-800 dark:text-[#F3F7FC]">
-            <ClipboardList className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+            <ClipboardList className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
             <span>{t('طلباتي وتتبع الشحنات', 'My Orders & Tracking')}</span>
           </span>
           <span className="flex items-center gap-1.5 text-slate-500 dark:text-[#97AECE] font-bold awlad-tabular">
@@ -317,7 +317,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
         >
           <span className="flex items-center gap-2 font-black text-slate-800 dark:text-[#F3F7FC]">
-            <Receipt className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+            <Receipt className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
             <span>{t('فواتيري المعتمدة', 'My Invoices')}</span>
           </span>
           <span className="flex items-center gap-1.5 text-slate-500 dark:text-[#97AECE] font-bold awlad-tabular">
@@ -332,7 +332,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
         >
           <span className="flex items-center gap-2 font-black text-slate-800 dark:text-[#F3F7FC]">
-            <Wallet className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+            <Wallet className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
             <span>{t('كشف الحساب التفصيلي', 'Account Statement')}</span>
           </span>
           <NavChevron className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF]" />
@@ -375,7 +375,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
                   onClick={() => setThemePreference(opt.key)}
                   className={`h-8 rounded-md border font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                     active
-                      ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40'
+                      ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white border-[var(--tejarty-royal-700)] dark:border-[#60A5FA]/40'
                       : 'bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C] hover:bg-slate-100 dark:hover:bg-[#1A3461]'
                   }`}
                 >
@@ -389,7 +389,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
 
         <div className="space-y-1 pt-1.5 border-t border-slate-100 dark:border-[#1B2F52]">
           <p className="font-black text-[11px] text-slate-700 dark:text-[#DCE6F5] flex items-center gap-1.5">
-            <Globe className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+            <Globe className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
             <span>{t('لغة الواجهة', 'Interface Language')}</span>
           </p>
           <div className="grid grid-cols-2 gap-1.5">
@@ -398,7 +398,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
               onClick={() => setLanguage('ar')}
               className={`h-8 rounded-md border font-bold cursor-pointer ${
                 language === 'ar'
-                  ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40'
+                  ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white border-[var(--tejarty-royal-700)] dark:border-[#60A5FA]/40'
                   : 'bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C]'
               }`}
             >
@@ -409,7 +409,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
               onClick={() => setLanguage('en')}
               className={`h-8 rounded-md border font-bold cursor-pointer ${
                 language === 'en'
-                  ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40'
+                  ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white border-[var(--tejarty-royal-700)] dark:border-[#60A5FA]/40'
                   : 'bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C]'
               }`}
             >
@@ -427,7 +427,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
         >
           <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-[#F3F7FC]">
-            <Bell className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+            <Bell className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
             <span>{t('التنبيهات والإشعارات', 'Notifications')}</span>
           </span>
           <span className="text-slate-500 dark:text-[#97AECE] font-bold awlad-tabular">{formatLocaleNumber(data.unreadNotificationCount)}</span>
@@ -439,7 +439,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
         >
           <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-[#F3F7FC]">
-            <Server className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+            <Server className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
             <span>{t('السيرفر وإعدادات الاتصال', 'Server & Connection')}</span>
           </span>
           <NavChevron className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF]" />
@@ -454,7 +454,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
         >
           <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-[#F3F7FC]">
-            <Lock className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+            <Lock className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
             <span>{t('تغيير كلمة المرور', 'Change Password')}</span>
           </span>
           <NavChevron className={`w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF] transition-transform ${showPwdBox ? (isRtl ? '-rotate-90' : 'rotate-90') : ''}`} />
@@ -534,7 +534,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
             <button
               type="submit"
               disabled={savingPwd}
-              className="w-full h-8 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer disabled:opacity-50"
+              className="w-full h-8 rounded-md bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer disabled:opacity-50"
             >
               {savingPwd ? t('جاري التحديث...', 'Updating...') : t('حفظ كلمة المرور', 'Save Password')}
             </button>
@@ -547,7 +547,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
         >
           <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-[#F3F7FC]">
-            <ShieldCheck className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+            <ShieldCheck className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
             <span>{t('الخصوصية والأمان', 'Privacy Policy')}</span>
           </span>
           <NavChevron className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF]" />
@@ -559,7 +559,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
         >
           <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-[#F3F7FC]">
-            <HelpCircle className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+            <HelpCircle className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
             <span>{t('المساعدة والتواصل مع الشركة', 'Help & Contact')}</span>
           </span>
           <NavChevron className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF]" />
@@ -571,7 +571,7 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
         >
           <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-[#F3F7FC]">
-            <Info className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+            <Info className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
             <span>{t('عن تطبيق تجارتي ستور', 'About TEJARTY STORE App')}</span>
           </span>
           <span className="text-[11px] font-mono text-slate-400 dark:text-[#97AECE]">v3.0.0</span>
@@ -648,12 +648,12 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
                 {data.settings.address && <p>{t('العنوان:', 'Address:')} {data.settings.address}</p>}
                 {data.settings.phone1 && (
                   <p className="flex items-center gap-1.5 font-mono" dir="ltr">
-                    <Phone className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" /> {data.settings.phone1}
+                    <Phone className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" /> {data.settings.phone1}
                   </p>
                 )}
                 {data.settings.phone2 && (
                   <p className="flex items-center gap-1.5 font-mono" dir="ltr">
-                    <Phone className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" /> {data.settings.phone2}
+                    <Phone className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" /> {data.settings.phone2}
                   </p>
                 )}
               </div>

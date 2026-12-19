@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import os from 'node:os';
-import { getPool, withTransaction } from '../postgres.js';
+import { getPool, readPositivePortEnv, withTransaction } from '../postgres.js';
 import { readJsonDatabase, readJsonSessions, writeJsonSessions, withJsonTransaction } from '../jsonLedger.js';
 import { getJwtSecret, generateServerId, sha256Hex } from '../../utils/crypto.js';
 import { AppError, nowIso } from '../../utils/errors.js';
@@ -48,7 +48,7 @@ let tunnelRuntimeState = {
   status: 'offline',
   provider: 'cloudflare',
   tunnelUrl: '',
-  localPort: Number(process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000),
+  localPort: readPositivePortEnv(['TEJARTY_ACTIVE_PORT', 'AWLAD_ACTIVE_PORT', 'PORT', 'API_PORT'], 3000),
   startedAt: null,
   updatedAt: null,
   lastError: null,
@@ -63,7 +63,7 @@ export function resetTunnelRuntimeStatusForTests() {
     status: 'offline',
     provider: 'cloudflare',
     tunnelUrl: '',
-    localPort: Number(process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000),
+    localPort: readPositivePortEnv(['TEJARTY_ACTIVE_PORT', 'AWLAD_ACTIVE_PORT', 'PORT', 'API_PORT'], 3000),
     startedAt: null,
     updatedAt: null,
     lastError: null,
@@ -115,7 +115,15 @@ function normalizeServerUrl(rawUrl) {
 function isLocalOrIpHostname(hostname) {
   const h = String(hostname || '').trim().toLowerCase();
   if (!h) return true;
-  if (h === 'localhost' || h === '127.0.0.1' || h === '10.0.2.2' || h === 'awlad-selim-server') return true;
+  if (
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    h === '10.0.2.2' ||
+    h === 'awlad-selim-server' ||
+    h === 'tejarty-store-server'
+  ) {
+    return true;
+  }
   if (h.endsWith('.local')) return true;
   const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (!m) return false;
@@ -133,7 +141,32 @@ function isLoopbackUrl(rawUrl) {
   }
 }
 
-function canonicalPairingSignatureMessage({ token, serverUrl, port, serverId, ts }) {
+const PAIRING_PROFILES = Object.freeze({
+  awlad_selim: Object.freeze({
+    app: 'awlad_selim',
+    scheme: 'awladselim',
+    prefix: 'AWLAD_SELIM_QR_V2',
+    keySuffix: ':awlad-selim-pairing-v2',
+  }),
+  tejarty_store: Object.freeze({
+    app: 'tejarty_store',
+    scheme: 'tejarty',
+    prefix: 'TEJARTY_QR_V2',
+    keySuffix: ':tejarty-pairing-v2',
+  }),
+});
+
+function resolvePairingProfileSpec(profile = 'awlad_selim') {
+  const key = String(profile || '').trim().toLowerCase();
+  const spec = PAIRING_PROFILES[key];
+  if (!spec) {
+    throw new AppError(400, 'صيغة رمز QR غير مدعومة.', 'INVALID_QR_FORMAT');
+  }
+  return spec;
+}
+
+function canonicalPairingSignatureMessage({ token, serverUrl, port, serverId, ts }, profile = 'awlad_selim') {
+  const spec = resolvePairingProfileSpec(profile);
   const cleanUrl = normalizeServerUrl(serverUrl);
   let resolvedPort = Number(port || 0);
   if (!resolvedPort && cleanUrl) {
@@ -145,7 +178,7 @@ function canonicalPairingSignatureMessage({ token, serverUrl, port, serverId, ts
     }
   }
   return [
-    'AWLAD_SELIM_QR_V2',
+    spec.prefix,
     String(token || '').trim(),
     cleanUrl,
     String(resolvedPort || 0),
@@ -154,18 +187,20 @@ function canonicalPairingSignatureMessage({ token, serverUrl, port, serverId, ts
   ].join('|');
 }
 
-export function signPairingPayload({ token, serverUrl, port, serverId, ts }) {
-  const message = canonicalPairingSignatureMessage({ token, serverUrl, port, serverId, ts });
+export function signPairingPayload({ token, serverUrl, port, serverId, ts }, profile = 'awlad_selim') {
+  const spec = resolvePairingProfileSpec(profile);
+  const message = canonicalPairingSignatureMessage({ token, serverUrl, port, serverId, ts }, spec.app);
   return crypto
-    .createHmac('sha256', `${getJwtSecret()}:awlad-selim-pairing-v2`)
+    .createHmac('sha256', `${getJwtSecret()}${spec.keySuffix}`)
     .update(message)
     .digest('base64url');
 }
 
-export function verifyPairingSignature({ token, serverUrl, port, serverId, ts }, suppliedSig) {
+export function verifyPairingSignature({ token, serverUrl, port, serverId, ts }, suppliedSig, profile = 'awlad_selim') {
   const sig = String(suppliedSig || '').trim();
   if (!sig) return false;
-  const expected = signPairingPayload({ token, serverUrl, port, serverId, ts });
+  const spec = resolvePairingProfileSpec(profile);
+  const expected = signPairingPayload({ token, serverUrl, port, serverId, ts }, spec.app);
   const a = Buffer.from(sig, 'utf8');
   const b = Buffer.from(expected, 'utf8');
   if (a.length !== b.length) return false;
@@ -177,7 +212,9 @@ export function verifyPairingSignature({ token, serverUrl, port, serverId, ts },
 }
 
 export function resolveSafeConnectionProfiles(sysSettings = {}, lanUrlsInput = null, portInput = null, options = {}) {
-  const port = Number(portInput || process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000) || 3000;
+  const port = portInput
+    ? readPositivePortEnv(['PORT'], 3000, { PORT: portInput })
+    : readPositivePortEnv(['TEJARTY_ACTIVE_PORT', 'AWLAD_ACTIVE_PORT', 'PORT', 'API_PORT'], 3000);
   const lanUrls = Array.isArray(lanUrlsInput) && lanUrlsInput.length > 0
     ? lanUrlsInput.map((u) => (typeof u === 'string' ? u : u?.url)).filter(Boolean)
     : getLanUrlsList(port);
@@ -222,7 +259,7 @@ export function resolveSafeConnectionProfiles(sysSettings = {}, lanUrlsInput = n
     localNetwork: {
       ip: cleanLocalIp,
       port: localPort,
-      hostname: String(stored.localNetwork?.hostname || os.hostname() || 'awlad-selim-server').slice(0, 120),
+      hostname: String(stored.localNetwork?.hostname || os.hostname() || 'tejarty-store-server').slice(0, 120),
     },
     freeRemote: {
       tunnelUrl: tunnelRuntimeUrl || normalizeServerUrl(stored.freeRemote?.tunnelUrl || '') || '',
@@ -400,7 +437,7 @@ function mapPairedDeviceRecord(r) {
 
 export async function getConnectionDiscoveryPayload(req = null) {
   await ensureStrictPgReady();
-  const port = Number(process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000) || 3000;
+  const port = readPositivePortEnv(['TEJARTY_ACTIVE_PORT', 'AWLAD_ACTIVE_PORT', 'PORT', 'API_PORT'], 3000);
   const lanInterfaces = listValidLanInterfaces(port);
   const lanUrls = lanInterfaces.map((c) => c.url);
   const sys = await getSystemSettingsSafe();
@@ -465,7 +502,7 @@ export async function listPairingTokens() {
 export async function createPairingToken(input = {}, actor = null, req = null) {
   const sys = await getSystemSettingsSafe();
   const authStatus = await getAuthStatus();
-  const port = Number(process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000) || 3000;
+  const port = Number(process.env.TEJARTY_ACTIVE_PORT || process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000) || 3000;
   const lanUrls = getLanUrlsList(port);
   const profiles = resolveSafeConnectionProfiles(sys, lanUrls, port, { autoDetectIp: true });
 
@@ -558,13 +595,26 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
   const now = nowIso();
   const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000).toISOString();
   const serverId = authStatus.installationId;
-  const sig = signPairingPayload({
-    token: rawToken,
-    serverUrl: candidateBaseUrl,
-    port: parsedPort,
-    serverId,
-    ts: now,
-  });
+  const sig = signPairingPayload(
+    {
+      token: rawToken,
+      serverUrl: candidateBaseUrl,
+      port: parsedPort,
+      serverId,
+      ts: now,
+    },
+    'awlad_selim'
+  );
+  const tejartySig = signPairingPayload(
+    {
+      token: rawToken,
+      serverUrl: candidateBaseUrl,
+      port: parsedPort,
+      serverId,
+      ts: now,
+    },
+    'tejarty_store'
+  );
 
   const qrPayloadObj = {
     app: 'awlad_selim',
@@ -578,9 +628,23 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
     ts: now,
     sig,
   };
+  const tejartyQrPayloadObj = {
+    app: 'tejarty_store',
+    v: 2,
+    token: rawToken,
+    serverUrl: candidateBaseUrl,
+    port: parsedPort,
+    serverId,
+    mode: effectiveMode,
+    lanUrls,
+    ts: now,
+    sig: tejartySig,
+  };
   const qrPayload = JSON.stringify(qrPayloadObj);
+  const tejartyQrPayload = JSON.stringify(tejartyQrPayloadObj);
   const directInviteUrl = `${candidateBaseUrl}/pair/${rawToken}`;
-  const deepLinkUrl = `awladselim://pair?token=${encodeURIComponent(rawToken)}&server=${encodeURIComponent(candidateBaseUrl)}&port=${parsedPort}&serverId=${encodeURIComponent(serverId)}&mode=${encodeURIComponent(effectiveMode)}&v=2&ts=${encodeURIComponent(now)}&sig=${encodeURIComponent(sig)}`;
+  const deepLinkUrl = `tejarty://pair?app=tejarty_store&token=${encodeURIComponent(rawToken)}&server=${encodeURIComponent(candidateBaseUrl)}&port=${parsedPort}&serverId=${encodeURIComponent(serverId)}&mode=${encodeURIComponent(effectiveMode)}&v=2&ts=${encodeURIComponent(now)}&sig=${encodeURIComponent(tejartySig)}`;
+  const legacyDeepLinkUrl = `awladselim://pair?token=${encodeURIComponent(rawToken)}&server=${encodeURIComponent(candidateBaseUrl)}&port=${parsedPort}&serverId=${encodeURIComponent(serverId)}&mode=${encodeURIComponent(effectiveMode)}&v=2&ts=${encodeURIComponent(now)}&sig=${encodeURIComponent(sig)}`;
 
   let targetUser = null;
   const cleanTargetUserId = String(input.targetUserId || '').trim();
@@ -652,7 +716,10 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
       signature: sig,
       directInviteUrl,
       deepLinkUrl,
+      legacyDeepLinkUrl,
+      tejartySignature: tejartySig,
       qrPayload,
+      tejartyQrPayload,
     };
   }
 
@@ -708,7 +775,10 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
     signature: sig,
     directInviteUrl,
     deepLinkUrl,
+    legacyDeepLinkUrl,
+    tejartySignature: tejartySig,
     qrPayload,
+    tejartyQrPayload,
   };
 }
 
@@ -816,6 +886,56 @@ export async function claimPairingToken(input = {}, req = null) {
   const qrSignedUrl = normalizeServerUrl(input.qrServerUrl || input.signedServerUrl || input.serverUrlUsed || '');
   const qrSignedPort = Number(input.qrPort || input.port || 0) || undefined;
 
+  const hasRawApp = input.app !== undefined && input.app !== null && !(typeof input.app === 'string' && input.app.trim() === '');
+  if (hasRawApp && typeof input.app !== 'string') {
+    throw new AppError(400, 'صيغة حقل تطبيق QR غير صالحة.', 'INVALID_QR_FORMAT');
+  }
+  const normalizedApp = hasRawApp ? input.app.trim().toLowerCase() : '';
+  if (normalizedApp && normalizedApp !== 'awlad_selim' && normalizedApp !== 'tejarty_store') {
+    throw new AppError(400, 'تطبيق رمز QR غير معروف أو غير مدعوم.', 'INVALID_QR_FORMAT');
+  }
+
+  const hasRawScheme = input.scheme !== undefined && input.scheme !== null && !(typeof input.scheme === 'string' && input.scheme.trim() === '');
+  if (hasRawScheme && typeof input.scheme !== 'string') {
+    throw new AppError(400, 'صيغة بروتوكول رمز QR غير صالحة.', 'INVALID_QR_FORMAT');
+  }
+  const normalizedScheme = hasRawScheme ? input.scheme.trim().toLowerCase().replace(/:$/, '') : '';
+  if (normalizedScheme && normalizedScheme !== 'awladselim' && normalizedScheme !== 'tejarty') {
+    throw new AppError(400, 'بروتوكول رابط الربط غير معروف أو غير مدعوم.', 'INVALID_QR_FORMAT');
+  }
+
+  if (
+    (normalizedApp === 'awlad_selim' && normalizedScheme === 'tejarty') ||
+    (normalizedApp === 'tejarty_store' && normalizedScheme === 'awladselim')
+  ) {
+    throw new AppError(400, 'تناقض بين هوية التطبيق وبروتوكول رابط الربط في رمز QR.', 'INVALID_QR_FORMAT');
+  }
+
+  // Strictly select a SINGLE pairing profile. When app & scheme are absent, ALWAYS use legacy awlad_selim only (no guessing).
+  const pairingProfile =
+    normalizedApp === 'tejarty_store' || normalizedScheme === 'tejarty'
+      ? 'tejarty_store'
+      : 'awlad_selim';
+
+  const hasRawVersion = input.v !== undefined && input.v !== null && String(input.v).trim() !== '';
+  const rawVersion = hasRawVersion ? Number(input.v) : null;
+
+  if (pairingProfile === 'tejarty_store') {
+    if (!hasRawVersion || !Number.isInteger(rawVersion) || rawVersion !== 2) {
+      throw new AppError(400, 'إصدار رمز QR الجديد غير صالح (مطلوب الإصدار 2).', 'INVALID_QR_VERSION');
+    }
+    if (!suppliedSig) {
+      throw new AppError(403, 'رمز QR الجديد يفتقد التوقيع الرقمي الإلزامي.', 'INVALID_QR_SIGNATURE');
+    }
+  } else {
+    if (hasRawVersion && (!Number.isInteger(rawVersion) || rawVersion < 1)) {
+      throw new AppError(400, 'إصدار رمز QR غير صالح.', 'INVALID_QR_VERSION');
+    }
+    if (hasRawVersion && rawVersion >= 2 && !suppliedSig) {
+      throw new AppError(403, 'رمز QR الإصدار 2 يفتقد التوقيع الرقمي الإلزامي.', 'INVALID_QR_SIGNATURE');
+    }
+  }
+
   const verifySignatureAgainstToken = (tokServerUrl, tokCreatedAt) => {
     if (!suppliedSig) return;
     const okPrimary = verifyPairingSignature(
@@ -826,7 +946,8 @@ export async function claimPairingToken(input = {}, req = null) {
         serverId: discovery.installationId,
         ts: qrSignedTs || isoTimestamp(tokCreatedAt),
       },
-      suppliedSig
+      suppliedSig,
+      pairingProfile
     );
     const okFallback =
       okPrimary ||
@@ -838,7 +959,8 @@ export async function claimPairingToken(input = {}, req = null) {
           serverId: discovery.installationId,
           ts: isoTimestamp(tokCreatedAt),
         },
-        suppliedSig
+        suppliedSig,
+        pairingProfile
       );
     if (!okFallback) {
       throw new AppError(

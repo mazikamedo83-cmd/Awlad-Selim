@@ -55,8 +55,11 @@ jobs:
           test ! -e dist/assets/aistudio
 
       - name: Sync Capacitor iOS project
+        env:
+          CAPACITOR_PLATFORM: ios
         run: |
           npx cap sync ios
+          node -e "const c=require('./ios/App/App/capacitor.config.json'); if(c.appId!=='com.tejartystore.app'){console.error('Unexpected iOS appId:',c.appId); process.exit(1);}"
           test -f ios/App/App/public/tejarty-store-logo.png
           test ! -e ios/App/App/public/product-images
           test ! -e ios/App/App/public/assets/aistudio
@@ -80,8 +83,8 @@ jobs:
           IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
           IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
         run: |
-          KEYCHAIN_PATH="${{ runner.temp }}/awlad-selim-signing.keychain-db"
-          KEYCHAIN_PASS="awlad_ephemeral_${GITHUB_RUN_ID}_${RANDOM}"
+          KEYCHAIN_PATH="${{ runner.temp }}/tejarty-store-signing.keychain-db"
+          KEYCHAIN_PASS="tejarty_ephemeral_${GITHUB_RUN_ID}_${RANDOM}"
           CERT_P12="${{ runner.temp }}/dist_cert.p12"
           PROFILE_FILE="${{ runner.temp }}/profile.mobileprovision"
 
@@ -117,7 +120,7 @@ jobs:
           EXPORT_METHOD: ${{ vars.IOS_EXPORT_METHOD || 'app-store-connect' }}
         run: |
           VERSION="${{ steps.meta.outputs.version }}"
-          ARCHIVE_PATH="${{ runner.temp }}/AWLAD-SELIM.xcarchive"
+          ARCHIVE_PATH="${{ runner.temp }}/TEJARTY-STORE.xcarchive"
           EXPORT_DIR="dist-ios"
           EXPORT_PLIST="${{ runner.temp }}/ExportOptions.plist"
           mkdir -p "$EXPORT_DIR"
@@ -135,7 +138,7 @@ jobs:
             <string>manual</string>
             <key>provisioningProfiles</key>
             <dict>
-              <key>com.awladselim.erp</key>
+              <key>com.tejartystore.app</key>
               <string>${{ steps.ios_sign.outputs.profile_name }}</string>
             </dict>
             <key>stripSwiftSymbols</key>

@@ -68,8 +68,11 @@ jobs:
           test ! -e dist/assets/aistudio
 
       - name: Sync Capacitor Android project
+        env:
+          CAPACITOR_PLATFORM: android
         run: |
           npx cap sync android
+          node -e "const c=require('./android/app/src/main/assets/capacitor.config.json'); if(c.appId!=='com.awladselim.erp'){console.error('Unexpected Android appId:',c.appId); process.exit(1);}"
           test -f android/app/src/main/assets/public/tejarty-store-logo.png
           test ! -e android/app/src/main/assets/public/product-images
           test ! -e android/app/src/main/assets/public/assets/aistudio
@@ -83,7 +86,7 @@ jobs:
         run: |
           if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
             echo "ERROR: Production Android signing secrets are missing."
-            echo "Configure GitHub Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS (AWLAD-SELIM), ANDROID_KEY_PASSWORD."
+            echo "Configure GitHub Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS (TEJARTY-STORE), ANDROID_KEY_PASSWORD."
             echo "Refusing to fall back to debug signing for a Production Release."
             exit 1
           fi
@@ -91,10 +94,10 @@ jobs:
             echo "ERROR: Refusing to sign Android Release with androiddebugkey."
             exit 1
           fi
-          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "${{ runner.temp }}/AWLAD-SELIM-Release.jks"
-          chmod 600 "${{ runner.temp }}/AWLAD-SELIM-Release.jks"
-          test -s "${{ runner.temp }}/AWLAD-SELIM-Release.jks"
-          if ! keytool -list -v -keystore "${{ runner.temp }}/AWLAD-SELIM-Release.jks" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > "${{ runner.temp }}/keytool-check.txt" 2>&1; then
+          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "${{ runner.temp }}/TEJARTY-STORE-Release.jks"
+          chmod 600 "${{ runner.temp }}/TEJARTY-STORE-Release.jks"
+          test -s "${{ runner.temp }}/TEJARTY-STORE-Release.jks"
+          if ! keytool -list -v -keystore "${{ runner.temp }}/TEJARTY-STORE-Release.jks" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > "${{ runner.temp }}/keytool-check.txt" 2>&1; then
             echo "ERROR: Decoded Android keystore could not be unlocked with ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS."
             exit 1
           fi
@@ -107,11 +110,11 @@ jobs:
       - name: Build Signed Release APK & AAB
         working-directory: android
         env:
-          AWLAD_ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/AWLAD-SELIM-Release.jks
-          AWLAD_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          AWLAD_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          AWLAD_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          AWLAD_APP_LINK_HOST: ${{ vars.AWLAD_APP_LINK_HOST || '' }}
+          TEJARTY_ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/TEJARTY-STORE-Release.jks
+          TEJARTY_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TEJARTY_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TEJARTY_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          AWLAD_APP_LINK_HOST: ${{ vars.TEJARTY_APP_LINK_HOST || vars.AWLAD_APP_LINK_HOST || '' }}
         run: ./gradlew assembleRelease bundleRelease --no-daemon
 
       - name: Verify Signed Release APK, AAB, Non-Debug & SHA-256
@@ -182,7 +185,7 @@ jobs:
 
       - name: Cleanup Temporary Keystore
         if: always()
-        run: rm -f "${{ runner.temp }}/AWLAD-SELIM-Release.jks" "${{ runner.temp }}/keytool-check.txt"
+        run: rm -f "${{ runner.temp }}/TEJARTY-STORE-Release.jks" "${{ runner.temp }}/keytool-check.txt"
 
       - name: Upload Signed Android Production Artifact
         uses: actions/upload-artifact@v6

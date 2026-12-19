@@ -120,6 +120,7 @@ import {
   canUserConfirmDispatchBatch,
   resolveChainedLocalIdsInOp,
   registerCreatedLocalIdMapping,
+  classifyAndLogSyncError,
 } from '../db/stores/syncDispatchStore.js';
 import { executeBulkExcelImport } from '../db/stores/excelImportStore.js';
 import { assertEntityImportPermission } from './import.js';
@@ -1257,6 +1258,110 @@ router.get(
   })
 );
 
+// Operations belonging exclusively to the manual Branch <-> Representative transfer/custody cycle.
+// Blocked on automatic POST /api/sync/push regardless of client-supplied holdForDispatchBatch flags.
+const MANUAL_DISPATCH_HANDOFF_OPS = new Set([
+  'create_rep_transfer',
+  'confirm_rep_transfer',
+  'reject_rep_transfer',
+  'create_rep_item_transfer',
+  'confirm_custody_receipt',
+  'record_custody_delivery',
+  'record_custody_return',
+]);
+
+async function loadBoundDispatchOperationIds() {
+  const bound = new Set();
+  try {
+    if (await isPgMode()) {
+      const pool = getPool();
+      const res = await pool.query(
+        'SELECT operation_ids FROM sync_dispatch_batches WHERE operation_ids IS NOT NULL LIMIT 1000'
+      );
+      for (const row of res.rows || []) {
+        const ids = Array.isArray(row.operation_ids) ? row.operation_ids : [];
+        for (const id of ids) {
+          if (id) bound.add(String(id));
+        }
+      }
+    } else {
+      const db = readJsonDatabase();
+      for (const batch of db.syncDispatchBatches || []) {
+        const ids = Array.isArray(batch?.operationIds) ? batch.operationIds : [];
+        for (const id of ids) {
+          if (id) bound.add(String(id));
+        }
+      }
+    }
+  } catch {
+    // Non-fatal fallback: explicit hold/batch/role/context checks still enforce protection
+  }
+  return bound;
+}
+
+function checkAutoPushGuard(op, authContext, boundBatchOpIds) {
+  const user = authContext?.user;
+  const opType = String(op?.operationType || '');
+  const opId = String(op?.operationId || '');
+  const payload = op?.payload && typeof op.payload === 'object' ? op.payload : {};
+
+  // 1. Explicit local hold / dispatch batch metadata
+  if (
+    op?.holdForDispatchBatch === true ||
+    Boolean(op?.dispatchBatchId) ||
+    Boolean(payload.dispatchBatchId) ||
+    Boolean(payload.clientBatchUuid) ||
+    op?.dispatchStage === 'محفوظة محليًا' ||
+    op?.dispatchStage === 'جاهزة للإرسال'
+  ) {
+    return {
+      code: 'MANUAL_DISPATCH_REQUIRED',
+      message: 'هذه العملية محجوزة لدورة الإرسال والاستلام اليدوية ولا يجوز إرسالها تلقائياً',
+    };
+  }
+
+  // 2. Server-side dispatch batch binding (cannot be bypassed by spoofing holdForDispatchBatch: false)
+  if (opId && boundBatchOpIds && boundBatchOpIds.has(opId)) {
+    return {
+      code: 'MANUAL_DISPATCH_BATCH_BOUND',
+      message: 'هذه العملية مرتبطة بدفعة إرسال يدوية على الخادم ولا يجوز إرسالها عبر المزامنة التلقائية',
+    };
+  }
+
+  // 3. Role + operation + context check (cannot be bypassed by client flag tampering)
+  if (MANUAL_DISPATCH_HANDOFF_OPS.has(opType)) {
+    return {
+      code: 'MANUAL_DISPATCH_REQUIRED',
+      message: 'عمليات التحويل والعُهد بين الفرع والمندوب يدوية حصرياً ويجب إرسالها من شاشة الإرسال والاستلام',
+    };
+  }
+
+  if (
+    (opType === 'stock_transfer_create' ||
+      opType === 'stock_transfer_submit' ||
+      opType === 'stock_transfer_approve' ||
+      opType === 'stock_transfer_execute') &&
+    (Boolean(payload.sourceRepId) || Boolean(payload.targetRepId))
+  ) {
+    return {
+      code: 'MANUAL_DISPATCH_REQUIRED',
+      message: 'تحويلات المخزون المرتبطة بالمندوبين تُنفّذ يدوياً فقط من شاشة الإرسال والاستلام',
+    };
+  }
+
+  if (
+    opType === 'send_purchase_invoice' &&
+    (user?.role === 'representative' || payload.dispatchStatus === 'sent')
+  ) {
+    return {
+      code: 'MANUAL_DISPATCH_REQUIRED',
+      message: 'إرسال فواتير المشتريات إلى الفرع يتم يدوياً فقط من شاشة الإرسال والاستلام',
+    };
+  }
+
+  return null;
+}
+
 router.post(
   '/push',
   asyncHandler(async (req, res) => {
@@ -1267,6 +1372,7 @@ router.post(
     const user = req.auth.user;
     const results = [];
     const localIdMap = new Map();
+    const boundBatchOpIds = operations.length > 0 ? await loadBoundDispatchOperationIds() : new Set();
 
     for (const rawOp of operations) {
       if (!rawOp || typeof rawOp !== 'object' || Array.isArray(rawOp) || !rawOp.operationId || !rawOp.operationType) {
@@ -1288,6 +1394,17 @@ router.post(
       }
 
       const op = resolveChainedLocalIdsInOp(rawOp, localIdMap);
+
+      const guardFailure = checkAutoPushGuard(op, req.auth, boundBatchOpIds);
+      if (guardFailure) {
+        results.push({
+          operationId: String(op.operationId),
+          status: 'failed',
+          code: guardFailure.code,
+          error: guardFailure.message,
+        });
+        continue;
+      }
 
       const existing = await findSyncOpDeduplication(user.id, op.operationId);
       if (existing && (existing.status === 'synced' || existing.status === 'deduplicated')) {
@@ -1347,11 +1464,23 @@ router.post(
             error: err.message,
           });
         } else {
+          const classified = classifyAndLogSyncError({
+            err,
+            route: 'POST /api/sync/push',
+            stage: 'apply_sync_operation',
+            user,
+            recordId: op.entityId || op.localId || null,
+            operationId: op.operationId || null,
+            operationType: op.operationType || null,
+            fallbackMessage: 'تعذر تنفيذ العملية على السيرفر',
+            fallbackCode: 'SYNC_OP_FAILED',
+          });
           results.push({
             operationId: op.operationId,
             status: 'failed',
-            code: err?.code || 'SYNC_OP_FAILED',
-            error: err?.message || 'تعذر تنفيذ العملية على السيرفر',
+            code: classified.code,
+            error: classified.error,
+            ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
           });
         }
       }
@@ -1813,11 +1942,23 @@ router.post(
             error: err.message,
           });
         } else {
+          const classified = classifyAndLogSyncError({
+            err,
+            route: 'POST /api/sync/send',
+            stage: 'apply_sync_send_operation',
+            user,
+            recordId: op.entityId || op.localId || null,
+            operationId: op.operationId || null,
+            operationType: op.operationType || null,
+            fallbackMessage: 'تعذر تنفيذ العملية على السيرفر',
+            fallbackCode: 'SYNC_OP_FAILED',
+          });
           results.push({
             operationId: op.operationId,
             status: 'failed',
-            code: err?.code || 'SYNC_OP_FAILED',
-            error: err?.message || 'تعذر تنفيذ العملية على السيرفر',
+            code: classified.code,
+            error: classified.error,
+            ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
           });
         }
       }
@@ -2338,12 +2479,35 @@ async function executeUnifiedManualReceive(req, options = {}) {
       confirmedCustodyCount++;
       succeededItems.push({ type: 'custody', id: custodyId, label: meta.requestNumber || custodyId });
     } catch (err) {
-      if (err?.code === 'ALREADY_RECEIVED' || err?.status === 409) {
+      if (err?.code === 'ALREADY_RECEIVED') {
         succeededItems.push({ type: 'custody', id: custodyId, label: meta.requestNumber || custodyId, deduplicated: true });
       } else {
-        const msg = err?.message || 'فشل تأكيد استلام العهدة';
-        errors.push({ type: 'custody', id: custodyId, error: msg });
-        failedItems.push({ type: 'custody', id: custodyId, label: meta.requestNumber || custodyId, error: msg });
+        const classified = classifyAndLogSyncError({
+          err,
+          route: branchRepsOnly ? 'POST /api/sync/receive-from-reps/confirm' : 'POST /api/sync/receive-confirm',
+          stage: 'confirm_custody_receipt',
+          user,
+          recordId: custodyId,
+          operationId: `${baseIdemKey}:custody:${custodyId}`,
+          operationType: 'rep_item_transfer.receive',
+          fallbackMessage: 'فشل تأكيد استلام العهدة',
+          fallbackCode: 'CUSTODY_RECEIVE_FAILED',
+        });
+        errors.push({
+          type: 'custody',
+          id: custodyId,
+          code: classified.code,
+          error: classified.error,
+          ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
+        });
+        failedItems.push({
+          type: 'custody',
+          id: custodyId,
+          label: meta.requestNumber || custodyId,
+          code: classified.code,
+          error: classified.error,
+          ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
+        });
       }
     }
   }
@@ -2364,9 +2528,32 @@ async function executeUnifiedManualReceive(req, options = {}) {
       if (err?.code === 'ALREADY_RECEIVED') {
         succeededItems.push({ type: 'cash_transfer', id: transferId, label: meta.transferNumber || transferId, deduplicated: true });
       } else {
-        const msg = err?.message || 'فشل تأكيد استلام التحويل';
-        errors.push({ type: 'cash_transfer', id: transferId, error: msg });
-        failedItems.push({ type: 'cash_transfer', id: transferId, label: meta.transferNumber || transferId, error: msg });
+        const classified = classifyAndLogSyncError({
+          err,
+          route: branchRepsOnly ? 'POST /api/sync/receive-from-reps/confirm' : 'POST /api/sync/receive-confirm',
+          stage: 'confirm_cash_transfer_receipt',
+          user,
+          recordId: transferId,
+          operationId: `${baseIdemKey}:cash:${transferId}`,
+          operationType: 'rep_transfer.confirm',
+          fallbackMessage: 'فشل تأكيد استلام التحويل',
+          fallbackCode: 'CASH_TRANSFER_CONFIRM_FAILED',
+        });
+        errors.push({
+          type: 'cash_transfer',
+          id: transferId,
+          code: classified.code,
+          error: classified.error,
+          ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
+        });
+        failedItems.push({
+          type: 'cash_transfer',
+          id: transferId,
+          label: meta.transferNumber || transferId,
+          code: classified.code,
+          error: classified.error,
+          ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
+        });
       }
     }
   }
@@ -2383,7 +2570,9 @@ async function executeUnifiedManualReceive(req, options = {}) {
         },
         req.auth
       );
-      confirmedBatchesCount++;
+      if (!resBatch?.deduplicated) {
+        confirmedBatchesCount++;
+      }
       if (resBatch?.batch) succeededBatches.push(resBatch.batch);
       succeededItems.push({
         type: 'dispatch_batch',
@@ -2392,9 +2581,32 @@ async function executeUnifiedManualReceive(req, options = {}) {
         deduplicated: Boolean(resBatch?.deduplicated),
       });
     } catch (err) {
-      const msg = err?.message || 'فشل تأكيد استلام الدفعة';
-      errors.push({ type: 'dispatch_batch', id: batchId, error: msg });
-      failedItems.push({ type: 'dispatch_batch', id: batchId, label: meta.batchNumber || batchId, error: msg });
+      const classified = classifyAndLogSyncError({
+        err,
+        route: branchRepsOnly ? 'POST /api/sync/receive-from-reps/confirm' : 'POST /api/sync/receive-confirm',
+        stage: 'confirm_dispatch_batch_receipt',
+        user,
+        recordId: batchId,
+        operationId: `${baseIdemKey}:batch:${batchId}`,
+        operationType: 'dispatch_batch.confirm',
+        fallbackMessage: 'فشل تأكيد استلام الدفعة',
+        fallbackCode: 'DISPATCH_BATCH_CONFIRM_FAILED',
+      });
+      errors.push({
+        type: 'dispatch_batch',
+        id: batchId,
+        code: classified.code,
+        error: classified.error,
+        ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
+      });
+      failedItems.push({
+        type: 'dispatch_batch',
+        id: batchId,
+        label: meta.batchNumber || batchId,
+        code: classified.code,
+        error: classified.error,
+        ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
+      });
     }
   }
 
@@ -2419,9 +2631,32 @@ async function executeUnifiedManualReceive(req, options = {}) {
         succeededPurchases.push(meta);
         succeededItems.push({ type: 'purchase_invoice', id: invoiceId, label: meta.invoiceNumber || invoiceId, deduplicated: true });
       } else {
-        const msg = err?.message || 'فشل استلام فاتورة الشراء';
-        errors.push({ type: 'purchase_invoice', id: invoiceId, error: msg });
-        failedItems.push({ type: 'purchase_invoice', id: invoiceId, label: meta.invoiceNumber || invoiceId, error: msg });
+        const classified = classifyAndLogSyncError({
+          err,
+          route: branchRepsOnly ? 'POST /api/sync/receive-from-reps/confirm' : 'POST /api/sync/receive-confirm',
+          stage: 'confirm_purchase_invoice_receipt',
+          user,
+          recordId: invoiceId,
+          operationId: `${baseIdemKey}:purchase:${invoiceId}`,
+          operationType: 'purchase_invoice.receive',
+          fallbackMessage: 'فشل استلام فاتورة الشراء',
+          fallbackCode: 'PURCHASE_RECEIVE_FAILED',
+        });
+        errors.push({
+          type: 'purchase_invoice',
+          id: invoiceId,
+          code: classified.code,
+          error: classified.error,
+          ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
+        });
+        failedItems.push({
+          type: 'purchase_invoice',
+          id: invoiceId,
+          label: meta.invoiceNumber || invoiceId,
+          code: classified.code,
+          error: classified.error,
+          ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
+        });
       }
     }
   }
@@ -2484,23 +2719,47 @@ async function executeUnifiedManualReceive(req, options = {}) {
     });
   }
 
-  const freshBootstrap = await getStaffBootstrapData(user);
-  const rawRepProfile =
-    user.role === 'representative'
-      ? (req.auth.representativeProfile || (await getRepresentativeByUserId(user.id)))
+  let bootstrapPayload = null;
+  let bootstrapWarning = undefined;
+  try {
+    const freshBootstrap = await getStaffBootstrapData(user);
+    const rawRepProfile =
+      user.role === 'representative'
+        ? (req.auth.representativeProfile || (await getRepresentativeByUserId(user.id)))
+        : null;
+    const safeRepProfile = rawRepProfile
+      ? {
+          id: rawRepProfile.id,
+          userId: rawRepProfile.userId || undefined,
+          name: rawRepProfile.name,
+          phone: rawRepProfile.phone || '',
+          vehicleNumber: rawRepProfile.vehicleNumber || '',
+          warehouseId: rawRepProfile.warehouseId || undefined,
+          currentBalance: Number(rawRepProfile.currentBalance || 0),
+          status: rawRepProfile.status || 'active',
+        }
       : null;
-  const safeRepProfile = rawRepProfile
-    ? {
-        id: rawRepProfile.id,
-        userId: rawRepProfile.userId || undefined,
-        name: rawRepProfile.name,
-        phone: rawRepProfile.phone || '',
-        vehicleNumber: rawRepProfile.vehicleNumber || '',
-        warehouseId: rawRepProfile.warehouseId || undefined,
-        currentBalance: Number(rawRepProfile.currentBalance || 0),
-        status: rawRepProfile.status || 'active',
-      }
-    : null;
+    bootstrapPayload = {
+      scope: user.role === 'representative' ? 'representative' : 'staff',
+      serverTime: nowIso(),
+      user: sanitizeUser(user),
+      representativeProfile: safeRepProfile,
+      syncState,
+      ...freshBootstrap,
+    };
+  } catch (bootstrapErr) {
+    const classified = classifyAndLogSyncError({
+      err: bootstrapErr,
+      route: branchRepsOnly ? 'POST /api/sync/receive-from-reps/confirm' : 'POST /api/sync/receive-confirm',
+      stage: 'post_confirm_bootstrap_refresh',
+      user,
+      operationId: baseIdemKey,
+      operationType: 'sync.receive_bootstrap_refresh',
+      fallbackMessage: 'تم حفظ نتائج الاستلام ولكن تعذر تحديث البيانات المعروضة تلقائيًا — يرجى التحديث يدويًا',
+      fallbackCode: 'BOOTSTRAP_REFRESH_FAILED',
+    });
+    bootstrapWarning = classified.error;
+  }
 
   let statusMessageAr = '';
   if (nothingAvailable) {
@@ -2525,14 +2784,8 @@ async function executeUnifiedManualReceive(req, options = {}) {
     failedItems,
     errors,
     syncState,
-    bootstrap: {
-      scope: user.role === 'representative' ? 'representative' : 'staff',
-      serverTime: nowIso(),
-      user: sanitizeUser(user),
-      representativeProfile: safeRepProfile,
-      syncState,
-      ...freshBootstrap,
-    },
+    bootstrap: bootstrapPayload,
+    ...(bootstrapWarning ? { bootstrapWarning } : {}),
   };
 }
 

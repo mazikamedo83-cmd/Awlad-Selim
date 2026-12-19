@@ -860,9 +860,9 @@ try {
   // ---------------------------------------------------------------------------
   await test('Item 17: Android XML + MainActivity + GuardedCapacitorHttpPlugin + LanTransportGuard enforce LAN-only cleartext and HTTPS for remote', async () => {
     const xmlPath = path.join(process.cwd(), 'android/app/src/main/res/xml/network_security_config.xml');
-    const mainActPath = path.join(process.cwd(), 'android/app/src/main/java/com/awladselim/erp/MainActivity.java');
-    const guardPath = path.join(process.cwd(), 'android/app/src/main/java/com/awladselim/erp/LanTransportGuard.java');
-    const httpPluginPath = path.join(process.cwd(), 'android/app/src/main/java/com/awladselim/erp/GuardedCapacitorHttpPlugin.java');
+    const mainActPath = path.join(process.cwd(), 'android/app/src/main/java/com/tejartystore/app/MainActivity.java');
+    const guardPath = path.join(process.cwd(), 'android/app/src/main/java/com/tejartystore/app/LanTransportGuard.java');
+    const httpPluginPath = path.join(process.cwd(), 'android/app/src/main/java/com/tejartystore/app/GuardedCapacitorHttpPlugin.java');
 
     const xml = fs.readFileSync(xmlPath, 'utf8');
     const mainAct = fs.readFileSync(mainActPath, 'utf8');

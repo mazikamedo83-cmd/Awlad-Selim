@@ -177,7 +177,7 @@ try {
 
     const healthJson = await fetch(`${baseUrl}/api/health`).then((r) => r.json());
     assert.equal(healthJson.ok, true);
-    assert.equal(healthJson.service, 'AWLAD SELIM Enterprise Server');
+    assert.equal(healthJson.service, 'TEJARTY STORE Enterprise Server');
     assert.equal(healthJson.protocolVersion, '2');
     assert.equal(healthJson.serverId, announce1.serverId);
     assert.ok(healthJson.lanDiscovery);

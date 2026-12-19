@@ -24,9 +24,9 @@ for arg in "$@"; do
   esac
 done
 
-OUTPUT_DIR="${OUTPUT_DIR:-$HOME/.awlad-selim-keys}"
+OUTPUT_DIR="${OUTPUT_DIR:-$HOME/.tejarty-store-keys}"
 BACKUP_DIR="$OUTPUT_DIR/backups"
-KEY_ALIAS="${ANDROID_KEY_ALIAS:-AWLAD-SELIM}"
+KEY_ALIAS="${ANDROID_KEY_ALIAS:-TEJARTY-STORE}"
 VALIDITY_DAYS=10000
 DNAME="/CN=TEJARTY STORE/OU=Mobile Engineering/O=TEJARTY STORE/L=Cairo/ST=Cairo/C=EG"
 KEYTOOL_DNAME="CN=TEJARTY STORE, OU=Mobile Engineering, O=TEJARTY STORE, L=Cairo, ST=Cairo, C=EG"
@@ -46,11 +46,11 @@ esac
 mkdir -p "$OUTPUT_DIR" "$BACKUP_DIR"
 chmod 700 "$OUTPUT_DIR" "$BACKUP_DIR"
 
-KEYSTORE_PATH="$OUTPUT_DIR/AWLAD-SELIM-Release.jks"
+KEYSTORE_PATH="$OUTPUT_DIR/TEJARTY-STORE-Release.jks"
 STAMP=$(date +%Y%m%d_%H%M%S)
 if [ -e "$KEYSTORE_PATH" ]; then
   if [ "$ROTATE_NEW" = "true" ]; then
-    ARCHIVED_OLD="$BACKUP_DIR/AWLAD-SELIM-OLD-ARCHIVED-$STAMP.jks"
+    ARCHIVED_OLD="$BACKUP_DIR/TEJARTY-STORE-OLD-ARCHIVED-$STAMP.jks"
     mv "$KEYSTORE_PATH" "$ARCHIVED_OLD"
     chmod 600 "$ARCHIVED_OLD"
     echo "[OK] Archived previous keystore to: $ARCHIVED_OLD"
@@ -104,7 +104,7 @@ else
 fi
 
 chmod 600 "$KEYSTORE_PATH"
-BACKUP_PATH="$BACKUP_DIR/AWLAD-SELIM-Release-$STAMP.jks"
+BACKUP_PATH="$BACKUP_DIR/TEJARTY-STORE-Release-$STAMP.jks"
 cp "$KEYSTORE_PATH" "$BACKUP_PATH"
 chmod 600 "$BACKUP_PATH"
 
@@ -139,7 +139,7 @@ Configure these 4 GitHub Actions Secrets (Settings -> Secrets -> Actions):
 
 Local Release Build (APK + AAB) without committing secrets:
   cp "$LOCAL_PROPS_PATH" android/keystore.properties
-  (or export AWLAD_ANDROID_KEYSTORE_PATH, AWLAD_ANDROID_KEYSTORE_PASSWORD, AWLAD_ANDROID_KEY_ALIAS, AWLAD_ANDROID_KEY_PASSWORD)
+  (or export TEJARTY_ANDROID_KEYSTORE_PATH, TEJARTY_ANDROID_KEYSTORE_PASSWORD, TEJARTY_ANDROID_KEY_ALIAS, TEJARTY_ANDROID_KEY_PASSWORD)
 
 IMPORTANT:
 - Keep $KEYSTORE_PATH and $BACKUP_PATH safe for ALL future releases and updates.

@@ -1692,7 +1692,7 @@ async function runDatabaseMigrations({
         const meta = envMetaRes.rows[0] || {};
         activeSchema = String(meta.schema_name || 'public').trim() || 'public';
         logger?.info?.(
-          `اتصال الترحيل مؤكد: قاعدة ${meta.db_name || process.env.PGDATABASE || 'awlad_selim'} | schema=${activeSchema} | ${String(meta.pg_version || '').split(',')[0]}`
+          `اتصال الترحيل مؤكد: قاعدة ${meta.db_name || process.env.PGDATABASE || 'tejarty_store'} | schema=${activeSchema} | ${String(meta.pg_version || '').split(',')[0]}`
         );
         sqlReady = true;
         break;

@@ -80,7 +80,7 @@ export const Modal: React.FC<ModalProps> = ({
           onClick={(e) => e.stopPropagation()}
         >
           {/* Sticky Header */}
-          <div className="shrink-0 flex items-center justify-between border-b border-[var(--awlad-royal-700)]/20 dark:border-[#2A4D86] bg-[var(--awlad-navy-900)] dark:bg-[#132952] text-white px-2.5 sm:px-3 py-2 gap-2">
+          <div className="shrink-0 flex items-center justify-between border-b border-[var(--tejarty-royal-700)]/20 dark:border-[#2A4D86] bg-[var(--tejarty-navy-900)] dark:bg-[#132952] text-white px-2.5 sm:px-3 py-2 gap-2">
             <div className="min-w-0">
               <h3 className="text-xs sm:text-sm font-black text-white truncate">{title}</h3>
               {subtitle && <p className="text-[11px] text-blue-100 mt-0.5 line-clamp-1">{subtitle}</p>}
@@ -102,7 +102,7 @@ export const Modal: React.FC<ModalProps> = ({
 
           {/* Optional Sticky Footer */}
           {footer && (
-            <div className="shrink-0 border-t border-slate-200 dark:border-[#21375C] bg-slate-50/95 dark:bg-[#10203D] px-2.5 sm:px-3 py-2 pb-[calc(0.5rem+var(--awlad-safe-bottom))]">
+            <div className="shrink-0 border-t border-slate-200 dark:border-[#21375C] bg-slate-50/95 dark:bg-[#10203D] px-2.5 sm:px-3 py-2 pb-[calc(0.5rem+var(--tejarty-safe-bottom))]">
               {footer}
             </div>
           )}

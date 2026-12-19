@@ -26,6 +26,8 @@ const {
   inspectRuntimeCredentialState,
   readDesktopBootstrapTokenFile,
   clearDesktopBootstrapTokenFile,
+  readPriorityBoolEnv,
+  readPriorityStringEnv,
 } = require('./smartSetup/dpapiVault.cjs');
 const { probeLocalHealth, detectPrimaryLanIps } = require('./smartSetup/networkService.cjs');
 const { ensureLocalPostgresRunning } = require('./smartSetup/postgresProvisioner.cjs');
@@ -266,10 +268,22 @@ function readEncryptedOfflineFile(filePath) {
 
 function getOrInitLocalSqlite() {
   if (localSqliteEngine) return localSqliteEngine;
+  const defaultAppData = path.join(
+    process.env.TEJARTY_APP_DATA_ROOT || process.env.AWLAD_APP_DATA_ROOT || app.getPath('appData'),
+    'TEJARTY STORE'
+  );
+  const legacyAppData = path.join(
+    process.env.TEJARTY_APP_DATA_ROOT || process.env.AWLAD_APP_DATA_ROOT || app.getPath('appData'),
+    'AWLAD SELIM'
+  );
   const baseRoot = desktopState.dataDir
     ? path.dirname(desktopState.dataDir)
-    : path.join(process.env.AWLAD_APP_DATA_ROOT || app.getPath('appData'), 'AWLAD SELIM');
-  const dbPath = path.join(baseRoot, 'local_db', 'awlad_selim.sqlite');
+    : !fs.existsSync(defaultAppData) && fs.existsSync(legacyAppData)
+    ? legacyAppData
+    : defaultAppData;
+  const newDbPath = path.join(baseRoot, 'local_db', 'tejarty_store.sqlite');
+  const legacyDbPath = path.join(baseRoot, 'local_db', 'awlad_selim.sqlite');
+  const dbPath = !fs.existsSync(newDbPath) && fs.existsSync(legacyDbPath) ? legacyDbPath : newDbPath;
   localSqliteEngine = openLocalSqlite({
     dbPath,
     backupsDir: desktopState.backupsDir || path.join(baseRoot, 'backups'),
@@ -800,12 +814,15 @@ function tryWakeCentralServiceTaskWindows() {
   if (process.platform !== 'win32') return false;
   try {
     const { spawnSync } = require('node:child_process');
-    const res = spawnSync('schtasks.exe', ['/Run', '/TN', 'AWLAD_SELIM_Central_Server'], {
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: 4000,
-    });
-    return res.status === 0;
+    for (const taskName of ['TEJARTY_STORE_Central_Server', 'AWLAD_SELIM_Central_Server']) {
+      const res = spawnSync('schtasks.exe', ['/Run', '/TN', taskName], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 4000,
+      });
+      if (res.status === 0) return true;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -825,8 +842,12 @@ function readRuntimePortOnly(runtimeEnvPath) {
 }
 
 async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false } = {}) {
-  const appDataBase = process.env.AWLAD_APP_DATA_ROOT || app.getPath('appData');
-  const allowLegacyImport = !app.isPackaged || process.env.AWLAD_ALLOW_LEGACY_IMPORT === 'true';
+  const appDataBase =
+    process.env.TEJARTY_APP_DATA_ROOT || process.env.AWLAD_APP_DATA_ROOT || app.getPath('appData');
+  const allowLegacyImport =
+    !app.isPackaged ||
+    process.env.TEJARTY_ALLOW_LEGACY_IMPORT === 'true' ||
+    process.env.AWLAD_ALLOW_LEGACY_IMPORT === 'true';
   const programDataPaths = getWindowsProgramDataPaths();
 
   // Capture external OS PG credentials (must include BOTH host/URL AND valid password) BEFORE reading runtime.env
@@ -902,12 +923,14 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
     // 1. Probe whether the Windows Background Central Service is already running on localhost:<port>
     //    STRICTLY BEFORE checking ProgramData credentialsVaultPath (which is ACL-restricted from Standard Users).
     const existingHealth = await probeLocalHealth(targetPort, 2200);
+    const isKnownService = (svc) =>
+      svc === 'TEJARTY STORE Enterprise Server' || svc === 'AWLAD SELIM Enterprise Server';
     const isRunningHealthyService =
       Boolean(existingHealth?.ok) &&
-      existingHealth?.payload?.service === 'AWLAD SELIM Enterprise Server' &&
+      isKnownService(existingHealth?.payload?.service) &&
       (!app.isPackaged || existingHealth?.payload?.databaseAvailable !== false);
     const isServiceDbDown =
-      existingHealth?.payload?.service === 'AWLAD SELIM Enterprise Server' &&
+      isKnownService(existingHealth?.payload?.service) &&
       (existingHealth?.payload?.databaseAvailable === false ||
         existingHealth?.ok === false ||
         existingHealth?.status === 503);
@@ -948,7 +971,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
           const wakeHealth = await probeLocalHealth(targetPort, 1200);
           if (
             wakeHealth?.ok &&
-            wakeHealth?.payload?.service === 'AWLAD SELIM Enterprise Server' &&
+            isKnownService(wakeHealth?.payload?.service) &&
             (!app.isPackaged || wakeHealth?.payload?.databaseAvailable !== false)
           ) {
             wokeHealthyService = true;
@@ -1017,8 +1040,14 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
       if (!electronInternalBootstrapToken) {
         electronInternalBootstrapToken = readDesktopBootstrapTokenFile({ paths: programDataPaths }) || '';
       }
-      if (!electronInternalBootstrapToken && process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN) {
-        electronInternalBootstrapToken = String(process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN).trim();
+      if (!electronInternalBootstrapToken) {
+        const envBootTok = readPriorityStringEnv([
+          'TEJARTY_INTERNAL_BOOTSTRAP_TOKEN',
+          'AWLAD_INTERNAL_BOOTSTRAP_TOKEN',
+        ]);
+        if (envBootTok) {
+          electronInternalBootstrapToken = envBootTok;
+        }
       }
     } else {
       let vaultLoadError = null;
@@ -1056,10 +1085,19 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
           port: Number(process.env.PGPORT || 5432),
         }).catch(() => {});
       }
-      if (!process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN || process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim().length < 32) {
+      const existingBootTok = readPriorityStringEnv([
+        'TEJARTY_INTERNAL_BOOTSTRAP_TOKEN',
+        'AWLAD_INTERNAL_BOOTSTRAP_TOKEN',
+      ]);
+      if (existingBootTok.length >= 32) {
+        if (!process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN || process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim().length < 32) {
+          process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN = existingBootTok;
+        }
+        electronInternalBootstrapToken = existingBootTok;
+      } else {
         process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN = crypto.randomBytes(32).toString('base64url');
+        electronInternalBootstrapToken = process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim();
       }
-      electronInternalBootstrapToken = process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN.trim();
       const serverEntryUrl = pathToFileURL(path.join(appRoot, 'server', 'index.js')).href;
       const { startStandaloneServer } = await import(serverEntryUrl);
 
@@ -1079,7 +1117,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
           port: targetPort,
           distDir,
           envFiles,
-          allowPortFallback: process.env.AWLAD_ALLOW_PORT_FALLBACK === 'true',
+          allowPortFallback: readPriorityBoolEnv(['TEJARTY_ALLOW_PORT_FALLBACK', 'AWLAD_ALLOW_PORT_FALLBACK']) === true,
         });
       } catch (err) {
         const isStrictPgError =

@@ -1,5 +1,13 @@
 import crypto from 'node:crypto';
-import { getPool, withTransaction, isPgConnectionError, sanitizePgErrorMessage, isUsingInjectedPool } from '../postgres.js';
+import {
+  getPool,
+  withTransaction,
+  isPgConnectionError,
+  sanitizePgErrorMessage,
+  isUsingInjectedPool,
+  readMonotonicStrictBoolEnv,
+  readPriorityStringEnv,
+} from '../postgres.js';
 import {
   withJsonTransaction,
   readJsonDatabase,
@@ -389,10 +397,13 @@ export async function bootstrapAdmin(
   const cleanNormalizedPhone = normalizePhoneDigits(cleanPhone).slice(0, 32);
   const cleanCompany = String(companyName || '').trim().slice(0, 200);
   const isProd = process.env.NODE_ENV === 'production';
-  const isElectronRuntime = process.env.AWLAD_ELECTRON === 'true';
+  const isElectronRuntime = readMonotonicStrictBoolEnv(['TEJARTY_ELECTRON', 'AWLAD_ELECTRON']) === true;
   const allowLanHttp = process.env.ALLOW_MOBILE_LAN_HTTP === 'true';
   const expectedSecret = String(process.env.BOOTSTRAP_ADMIN_SECRET || '').trim();
-  const internalExpectedToken = String(process.env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN || '').trim();
+  const internalExpectedToken = readPriorityStringEnv([
+    'TEJARTY_INTERNAL_BOOTSTRAP_TOKEN',
+    'AWLAD_INTERNAL_BOOTSTRAP_TOKEN',
+  ]);
   const internalProvidedToken = String(meta.internalBootstrapToken || '').trim();
   const rawSocketIp = String(meta.socketRemoteAddress || '').trim();
   const rawIp = rawSocketIp || String(meta.ipAddress || '').trim();

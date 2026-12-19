@@ -269,7 +269,7 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-[#f5f7fb] flex flex-col overflow-hidden" dir={dir}>
       {/* Brand Top Bar */}
-      <header className="awlad-brand-gradient text-white px-3 py-2 flex items-center justify-between gap-2 pt-safe shrink-0 shadow-sm">
+      <header className="tejarty-brand-gradient text-white px-3 py-2 flex items-center justify-between gap-2 pt-safe shrink-0 shadow-sm">
         <button
           type="button"
           onClick={() => {

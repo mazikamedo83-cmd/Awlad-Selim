@@ -92,8 +92,8 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
       {/* Controls bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#EEF3FA] dark:bg-[#132544] border border-slate-300 dark:border-[#21375C] rounded p-2">
         <div className="flex items-center gap-2">
-          <BarChart3 className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
-          <span className="text-xs font-black text-[var(--awlad-navy-950)] dark:text-[#EEF4FC]">
+          <BarChart3 className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
+          <span className="text-xs font-black text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC]">
             {t('تحليلات المتجر والأكثر مبيعاً والعروض (بيانات فواتير ومرتجعات حقيقية)', 'Real Store, Best-Sellers & Offer Analytics')}
           </span>
           {data?.filters && !data.filters.allTime && (
@@ -150,7 +150,7 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
             type="button"
             onClick={() => void loadAnalytics()}
             disabled={isLoading}
-            className="h-7 px-2.5 rounded bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            className="h-7 px-2.5 rounded bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             <span>{t('تحديث', 'Refresh')}</span>
@@ -181,7 +181,7 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
             <span className="block text-[10.5px] font-bold text-slate-600 dark:text-[#97AECE]">
               {t('صافي الكمية المباعة', 'Net Sold Base Qty')}
             </span>
-            <strong className="text-sm font-black font-mono text-[var(--awlad-royal-700)] dark:text-[#85B8FF]">
+            <strong className="text-sm font-black font-mono text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]">
               {fmtNum(summary.netPaidBaseQty)}
             </strong>
             {summary.returnedBaseQty > 0 && (
@@ -258,7 +258,7 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
           ].map(({ label, m, accent }) => (
             <div key={label} className={`p-2.5 rounded border ${accent} dark:border-[#21375C] flex flex-wrap items-center justify-between gap-2 text-xs`}>
               <div>
-                <div className="font-black text-[var(--awlad-navy-950)] dark:text-[#EEF4FC]">{label}</div>
+                <div className="font-black text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC]">{label}</div>
                 <div className="text-[11px] text-slate-600 dark:text-[#97AECE]">
                   {t('فواتير:', 'Invoices:')} {fmtNum(m.confirmedInvoicesCount)} | {t('صافي كمية:', 'Net Qty:')} {fmtNum(m.netTotalBaseQty)} | {t('خصومات:', 'Disc:')} {fmtMoney(m.totalDiscounts)}
                 </div>
@@ -308,7 +308,7 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
                     </div>
                   </div>
                   <div className="text-end font-mono shrink-0">
-                    <div className="font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF]">
+                    <div className="font-black text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]">
                       {fmtNum(row.netSoldBaseQty)} {row.baseUnit}
                     </div>
                     <div className="text-[10.5px] text-emerald-700 dark:text-emerald-300">

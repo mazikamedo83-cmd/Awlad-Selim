@@ -120,10 +120,15 @@ function prepareElectronDataDirectory({
   envFileCandidates = [],
 } = {}) {
   if (!appDataDir) {
-    throw new Error('appDataDir is required to initialize AWLAD SELIM data directory.');
+    throw new Error('appDataDir is required to initialize TEJARTY STORE data directory.');
   }
 
-  const appRootDataContainer = path.join(path.resolve(appDataDir), 'AWLAD SELIM');
+  const newRootDataContainer = path.join(path.resolve(appDataDir), 'TEJARTY STORE');
+  const legacyRootDataContainer = path.join(path.resolve(appDataDir), 'AWLAD SELIM');
+  const appRootDataContainer =
+    !fs.existsSync(newRootDataContainer) && fs.existsSync(legacyRootDataContainer)
+      ? legacyRootDataContainer
+      : newRootDataContainer;
   const targetDataDir = path.join(appRootDataContainer, 'data');
   const resolvedBackupsDir = backupsDir
     ? path.resolve(backupsDir)
@@ -270,12 +275,15 @@ function applyElectronRuntimeEnvironment({
   env = process.env,
 } = {}) {
   const packaged = Boolean(isPackaged);
+  env.TEJARTY_ELECTRON = 'true';
   env.AWLAD_ELECTRON = 'true';
+  env.TEJARTY_IS_PACKAGED = packaged ? 'true' : 'false';
   env.AWLAD_IS_PACKAGED = packaged ? 'true' : 'false';
   if (packaged) {
     // Enforce Production Strict Mode (PostgreSQL-only, zero JSON fallback)
     // automatically for packaged Windows builds before importing server/index.js.
     env.NODE_ENV = 'production';
+    env.TEJARTY_REQUIRE_POSTGRES = 'true';
     env.AWLAD_REQUIRE_POSTGRES = 'true';
 
     if (env.ALLOW_MOBILE_LAN_HTTP === undefined) {
@@ -294,9 +302,11 @@ function applyElectronRuntimeEnvironment({
     }
   }
   if (targetDataDir) {
+    env.TEJARTY_DATA_DIR = targetDataDir;
     env.AWLAD_DATA_DIR = targetDataDir;
   }
   if (envFilePath) {
+    env.TEJARTY_ENV_FILE = envFilePath;
     env.AWLAD_ENV_FILE = envFilePath;
   }
   return env;
@@ -314,9 +324,10 @@ function determineFreshDatabaseState({
   databaseState = null,
   authStatus = null,
 } = {}) {
+  const { readMonotonicStrictBoolEnv } = require('./smartSetup/dpapiVault.cjs');
   const pgRequired =
     Boolean(appIsPackaged) ||
-    String(env?.AWLAD_REQUIRE_POSTGRES || '').toLowerCase() === 'true' ||
+    readMonotonicStrictBoolEnv(['TEJARTY_REQUIRE_POSTGRES', 'AWLAD_REQUIRE_POSTGRES'], env) === true ||
     Boolean(String(env?.PGHOST || '').trim()) ||
     Boolean(String(env?.DATABASE_URL || '').trim());
 
@@ -352,11 +363,13 @@ function resolveWindowsPackagedStartupPlan({
   hasExplicitPgConfig = false,
 } = {}) {
   const payload = existingHealth?.payload || null;
-  const isAwladService = payload?.service === 'AWLAD SELIM Enterprise Server';
+  const isKnownService =
+    payload?.service === 'TEJARTY STORE Enterprise Server' ||
+    payload?.service === 'AWLAD SELIM Enterprise Server';
   const dbUnavailableOnService =
-    isAwladService && (payload?.databaseAvailable === false || existingHealth?.ok === false || existingHealth?.status === 503);
+    isKnownService && (payload?.databaseAvailable === false || existingHealth?.ok === false || existingHealth?.status === 503);
 
-  if (existingHealth?.ok && isAwladService && (!isPackaged || payload?.databaseAvailable !== false)) {
+  if (existingHealth?.ok && isKnownService && (!isPackaged || payload?.databaseAvailable !== false)) {
     return {
       action: 'attach_to_service',
       reason: 'live_healthy_service',

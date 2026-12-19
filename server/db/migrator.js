@@ -8,8 +8,8 @@ import { runSafeIdentityAuditAndBackfill } from './identityManager.js';
 import { resolveProductImageInput } from '../utils/productMedia.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = process.env.AWLAD_DATA_DIR
-  ? path.resolve(process.env.AWLAD_DATA_DIR)
+const dataDir = (process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
+  ? path.resolve(process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
   : path.join(__dirname, '..', 'data');
 const migrationLogsFile = path.join(dataDir, 'migration_logs.json');
 const databaseFile = path.join(dataDir, 'database.json');

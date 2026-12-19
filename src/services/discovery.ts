@@ -54,7 +54,15 @@ export interface ParsedPairingInput {
   sig?: string;
   ts?: string;
   v?: number;
+  app?: 'awlad_selim' | 'tejarty_store';
+  scheme?: 'awladselim' | 'tejarty';
   rawFormat?: 'json' | 'deeplink' | 'http_url' | 'raw_token';
+}
+
+export function isSupportedPairingDeepLink(rawUrl: string): boolean {
+  return /^(?:awladselim:\/\/|tejarty:\/\/|https?:\/\/[^/]+\/(?:pair|invite)\/)/i.test(
+    String(rawUrl || '').trim()
+  );
 }
 
 export type PairingProgressStep =
@@ -135,6 +143,43 @@ export function parsePairingInput(rawInput: string): ParsedPairingInput | null {
       const ts = String(obj?.ts || '').trim() || undefined;
       const v = Number(obj?.v || 0) || undefined;
 
+      const rawApp = obj?.app;
+      const hasRawApp = rawApp !== undefined && rawApp !== null && !(typeof rawApp === 'string' && rawApp.trim() === '');
+      if (hasRawApp && typeof rawApp !== 'string') return null;
+      const normalizedApp = hasRawApp ? rawApp.trim().toLowerCase() : '';
+      if (normalizedApp && normalizedApp !== 'awlad_selim' && normalizedApp !== 'tejarty_store') {
+        return null;
+      }
+
+      const rawScheme = obj?.scheme;
+      const hasRawScheme =
+        rawScheme !== undefined && rawScheme !== null && !(typeof rawScheme === 'string' && rawScheme.trim() === '');
+      if (hasRawScheme && typeof rawScheme !== 'string') return null;
+      const normalizedScheme = hasRawScheme ? rawScheme.trim().toLowerCase().replace(/:$/, '') : '';
+      if (normalizedScheme && normalizedScheme !== 'awladselim' && normalizedScheme !== 'tejarty') {
+        return null;
+      }
+      if (
+        (normalizedApp === 'awlad_selim' && normalizedScheme === 'tejarty') ||
+        (normalizedApp === 'tejarty_store' && normalizedScheme === 'awladselim')
+      ) {
+        return null;
+      }
+
+      const hasRawV = obj?.v !== undefined && obj?.v !== null && String(obj.v).trim() !== '';
+      const parsedV = hasRawV ? Number(obj.v) : undefined;
+      if (hasRawV && (parsedV === undefined || !Number.isInteger(parsedV) || parsedV < 1)) {
+        return null;
+      }
+
+      const isTejarty = normalizedApp === 'tejarty_store' || normalizedScheme === 'tejarty';
+      if (isTejarty && (parsedV !== 2 || !sig)) {
+        return null;
+      }
+      if (parsedV !== undefined && parsedV >= 2 && !sig) {
+        return null;
+      }
+
       if (token && token.length >= 10) {
         let resolvedServerUrl = serverRaw ? normalizeServerUrl(serverRaw) : undefined;
         if (resolvedServerUrl && portNum > 0 && portNum <= 65535) {
@@ -156,7 +201,9 @@ export function parsePairingInput(rawInput: string): ParsedPairingInput | null {
           lanUrls: lanUrls.length > 0 ? lanUrls : undefined,
           sig,
           ts,
-          v,
+          v: parsedV,
+          app: normalizedApp ? (normalizedApp as 'awlad_selim' | 'tejarty_store') : undefined,
+          scheme: normalizedScheme ? (normalizedScheme as 'awladselim' | 'tejarty') : undefined,
           rawFormat: 'json',
         };
       }
@@ -177,7 +224,20 @@ export function parsePairingInput(rawInput: string): ParsedPairingInput | null {
   try {
     const parsed = new URL(trimmed);
     const protocolLower = parsed.protocol.toLowerCase();
-    if (protocolLower === 'awladselim:') {
+    if (protocolLower === 'awladselim:' || protocolLower === 'tejarty:') {
+      const scheme: 'awladselim' | 'tejarty' = protocolLower === 'tejarty:' ? 'tejarty' : 'awladselim';
+      const rawQueryApp = parsed.searchParams.get('app');
+      const normalizedQueryApp = rawQueryApp ? rawQueryApp.trim().toLowerCase() : '';
+      if (normalizedQueryApp && normalizedQueryApp !== 'awlad_selim' && normalizedQueryApp !== 'tejarty_store') {
+        return null;
+      }
+      if (
+        (scheme === 'tejarty' && normalizedQueryApp === 'awlad_selim') ||
+        (scheme === 'awladselim' && normalizedQueryApp === 'tejarty_store')
+      ) {
+        return null;
+      }
+
       const qToken =
         parsed.searchParams.get('token') ||
         parsed.searchParams.get('pair_token') ||
@@ -194,9 +254,20 @@ export function parsePairingInput(rawInput: string): ParsedPairingInput | null {
         parsed.searchParams.get('serverId') ||
         parsed.searchParams.get('installationId') ||
         undefined;
-      const qSig = parsed.searchParams.get('sig') || undefined;
+      const qSig = parsed.searchParams.get('sig')?.trim() || undefined;
       const qTs = parsed.searchParams.get('ts') || undefined;
-      const qV = Number(parsed.searchParams.get('v') || 0) || undefined;
+      const rawQV = parsed.searchParams.get('v');
+      const hasQV = rawQV !== null && rawQV.trim() !== '';
+      const qV = hasQV ? Number(rawQV.trim()) : undefined;
+      if (hasQV && (qV === undefined || !Number.isInteger(qV) || qV < 1)) {
+        return null;
+      }
+      if (scheme === 'tejarty' && (qV !== 2 || !qSig)) {
+        return null;
+      }
+      if (qV !== undefined && qV >= 2 && !qSig) {
+        return null;
+      }
       const qLanUrls = (parsed.searchParams.get('lanUrls') || '')
         .split(',')
         .map((s) => normalizeServerUrl(s))
@@ -210,9 +281,15 @@ export function parsePairingInput(rawInput: string): ParsedPairingInput | null {
           port: qPort,
           serverId: qServerId?.trim() || undefined,
           lanUrls: qLanUrls.length > 0 ? qLanUrls : undefined,
-          sig: qSig?.trim() || undefined,
+          sig: qSig,
           ts: qTs?.trim() || undefined,
           v: qV,
+          app: normalizedQueryApp
+            ? (normalizedQueryApp as 'awlad_selim' | 'tejarty_store')
+            : scheme === 'tejarty'
+            ? 'tejarty_store'
+            : undefined,
+          scheme,
           rawFormat: 'deeplink',
         };
       }
@@ -736,10 +813,13 @@ export async function claimPairingInvitation(
         headers: {
           'Content-Type': 'application/json',
           'X-Device-Id': deviceId,
-          'X-Requested-With': 'awlad-selim-spa',
+          'X-Requested-With': 'tejarty-store-spa',
         },
         body: JSON.stringify({
           token: parsed.token,
+          ...(parsed.app ? { app: parsed.app } : {}),
+          ...(parsed.scheme ? { scheme: parsed.scheme } : {}),
+          ...(parsed.v !== undefined ? { v: parsed.v } : {}),
           sig: parsed.sig,
           ts: parsed.ts,
           qrServerUrl: parsed.serverUrl,
@@ -878,7 +958,7 @@ export async function syncConnectionConfigFromServer(options: {
               headers: {
                 'Content-Type': 'application/json',
                 'X-Device-Id': getOrCreatePersistentDeviceId(),
-                'X-Requested-With': 'awlad-selim-spa',
+                'X-Requested-With': 'tejarty-store-spa',
               },
               body: JSON.stringify({
                 deviceId: getOrCreatePersistentDeviceId(),

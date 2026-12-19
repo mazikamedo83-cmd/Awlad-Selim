@@ -20,7 +20,7 @@ if (-not (Test-Path $ScriptFile)) {
   throw "لم يتم العثور على ملف التشغيل: $ScriptFile"
 }
 
-$TaskName = if ($Mode -eq "named") { "AWLAD_SELIM_Pro_Tunnel" } else { "AWLAD_SELIM_Free_Tunnel" }
+$TaskName = if ($Mode -eq "named") { "TEJARTY_STORE_Pro_Tunnel" } else { "TEJARTY_STORE_Free_Tunnel" }
 
 $Action = New-ScheduledTaskAction `
   -Execute "cmd.exe" `

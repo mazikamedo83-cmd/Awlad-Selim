@@ -148,7 +148,7 @@ async function runTests() {
         assert.ok(fs.existsSync(nshPath), 'build/installer.nsh must exist');
         const nsh = fs.readFileSync(nshPath, 'utf8');
         assert.ok(nsh.includes('--smart-setup --installer'));
-        assert.ok(nsh.includes('AWLAD_SELIM_Central_Server'));
+        assert.ok(nsh.includes('TEJARTY_STORE_Central_Server'));
         assert.ok(!/RMDir\s+\/r\s+["']?\$APPDATA/i.test(nsh));
         assert.ok(!/RMDir\s+\/r\s+["']?\$ProgramData/i.test(nsh));
       }
@@ -269,7 +269,7 @@ async function runTests() {
 
       // Check Android native plugin, MainActivity & Manifest hardening
       const pluginJava = fs.readFileSync(
-        path.join(projectRoot, 'android/app/src/main/java/com/awladselim/erp/DeviceSettingsPlugin.java'),
+        path.join(projectRoot, 'android/app/src/main/java/com/tejartystore/app/DeviceSettingsPlugin.java'),
         'utf8'
       );
       assert.ok(pluginJava.includes('ACTION_APPLICATION_DETAILS_SETTINGS'));

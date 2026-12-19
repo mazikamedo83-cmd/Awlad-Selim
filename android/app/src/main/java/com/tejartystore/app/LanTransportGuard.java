@@ -1,4 +1,4 @@
-package com.awladselim.erp;
+package com.tejartystore.app;
 
 import android.net.Uri;
 import android.webkit.WebResourceRequest;
@@ -75,6 +75,7 @@ public final class LanTransportGuard {
             "127.0.0.1".equals(cleanHost) ||
             "::1".equals(cleanHost) ||
             "10.0.2.2".equals(cleanHost) ||
+            "tejarty-store-server".equals(cleanHost) ||
             "awlad-selim-server".equals(cleanHost) ||
             cleanHost.endsWith(".local")
         ) {

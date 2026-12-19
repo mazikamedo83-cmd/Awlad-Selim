@@ -16,7 +16,7 @@ Write-Host "Node Binary  : $NodeExe"
 Write-Host "ListeningPort: $Port"
 
 # 1. فتح منفذ جدار الحماية (Windows Defender Firewall) لشبكة المحل LAN
-$RuleName = "AWLAD SELIM Central Server (TCP $Port)"
+$RuleName = "TEJARTY STORE Central Server (TCP $Port)"
 $ExistingRule = Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue
 if (-not $ExistingRule) {
   New-NetFirewallRule `
@@ -34,9 +34,12 @@ if (-not $ExistingRule) {
 
 # 2. تحديد مجلد البيانات المركزي وبيئة PostgreSQL الإنتاجية
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
-  $AppDataDir = Join-Path $env:APPDATA "AWLAD SELIM\data"
-  if (Test-Path $AppDataDir) {
-    $DataDir = $AppDataDir
+  $TejartyAppDataDir = Join-Path $env:APPDATA "TEJARTY STORE\data"
+  $LegacyAppDataDir = Join-Path $env:APPDATA "AWLAD SELIM\data"
+  if (Test-Path $TejartyAppDataDir) {
+    $DataDir = $TejartyAppDataDir
+  } elseif (Test-Path $LegacyAppDataDir) {
+    $DataDir = $LegacyAppDataDir
   } else {
     $DataDir = Join-Path $ProjectRoot "server\data"
   }
@@ -54,12 +57,12 @@ if ($PgService) {
 }
 
 # 3. إنشاء مهمة تشغيل تلقائي عند إقلاع الويندوز (Windows Task Scheduler)
-$TaskName = "AWLAD_SELIM_Central_Server"
+$TaskName = "TEJARTY_STORE_Central_Server"
 $BatPath = Join-Path $ProjectRoot "scripts\start-central-server.bat"
 
 $Action = New-ScheduledTaskAction `
   -Execute "cmd.exe" `
-  -Argument "/c `"set NODE_ENV=production&& set AWLAD_REQUIRE_POSTGRES=true&& set PORT=$Port&& set AWLAD_DATA_DIR=$DataDir&& `"$BatPath`"`"" `
+  -Argument "/c `"set NODE_ENV=production&& set TEJARTY_REQUIRE_POSTGRES=true&& set AWLAD_REQUIRE_POSTGRES=true&& set PORT=$Port&& set TEJARTY_DATA_DIR=$DataDir&& set AWLAD_DATA_DIR=$DataDir&& `"$BatPath`"`"" `
   -WorkingDirectory $ProjectRoot
 
 $Trigger = New-ScheduledTaskTrigger -AtLogOn

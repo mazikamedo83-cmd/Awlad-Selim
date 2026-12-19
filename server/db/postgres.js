@@ -6,6 +6,13 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { normalizePhoneDigits } from '../utils/errors.js';
 import { autoBackupBeforeMigration } from './pgBackup.js';
+import {
+  BASE_SCHEMA_TABLES,
+  CORE_REQUIRED_TABLES,
+  CORE_REQUIRED_COLUMNS,
+} from './postgresSchemaSpec.js';
+
+export { BASE_SCHEMA_TABLES, CORE_REQUIRED_TABLES, CORE_REQUIRED_COLUMNS };
 
 const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -37,9 +44,78 @@ function notifyPgConnectionFailure(reason) {
   }
 }
 
+export function parseStrictBoolFlag(raw) {
+  if (raw === undefined || raw === null) return null;
+  const normalized = String(raw).trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  return null;
+}
+
+export function readPriorityBoolEnv(names, env = process.env) {
+  for (const name of names) {
+    const parsed = parseStrictBoolFlag(env?.[name]);
+    if (parsed !== null) return parsed;
+  }
+  return null;
+}
+
+export function readMonotonicStrictBoolEnv(names, env = process.env) {
+  let sawFalse = false;
+  for (const name of names) {
+    const parsed = parseStrictBoolFlag(env?.[name]);
+    if (parsed === true) return true;
+    if (parsed === false) sawFalse = true;
+  }
+  return sawFalse ? false : null;
+}
+
+export function readPositivePortEnv(names, fallback = 3000, env = process.env) {
+  for (const name of names) {
+    const raw = env?.[name];
+    if (raw === undefined || raw === null) continue;
+    const cleaned = String(raw).trim();
+    if (!/^\d+$/.test(cleaned)) continue;
+    const parsed = Number.parseInt(cleaned, 10);
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 65535) {
+      return parsed;
+    }
+  }
+  return fallback;
+}
+
+export function readNonNegNumberEnv(names, fallback = 1000, env = process.env) {
+  for (const name of names) {
+    const raw = env?.[name];
+    if (raw === undefined || raw === null) continue;
+    const cleaned = String(raw).trim();
+    if (!/^\d+(?:\.\d+)?$/.test(cleaned)) continue;
+    const parsed = Number(cleaned);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return fallback;
+}
+
+export function readPriorityStringEnv(names, env = process.env) {
+  for (const name of names) {
+    const raw = env?.[name];
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw.trim();
+    if (cleaned.length > 0) return cleaned;
+  }
+  return '';
+}
+
 export function isStrictPostgresMode() {
-  if (process.env.AWLAD_REQUIRE_POSTGRES === 'true') return true;
-  if (process.env.AWLAD_ELECTRON === 'true' && process.env.AWLAD_IS_PACKAGED === 'true') {
+  if (readMonotonicStrictBoolEnv(['TEJARTY_REQUIRE_POSTGRES', 'AWLAD_REQUIRE_POSTGRES']) === true) {
+    return true;
+  }
+  if (
+    readMonotonicStrictBoolEnv(['TEJARTY_ELECTRON', 'AWLAD_ELECTRON']) === true &&
+    readMonotonicStrictBoolEnv(['TEJARTY_IS_PACKAGED', 'AWLAD_IS_PACKAGED']) === true
+  ) {
     return true;
   }
   return process.env.NODE_ENV === 'production';
@@ -235,11 +311,11 @@ export function isUsingInjectedPool() {
 }
 
 export function resolveDefaultPgBackupsDir() {
-  if (process.env.AWLAD_PG_BACKUPS_DIR) {
-    return path.resolve(process.env.AWLAD_PG_BACKUPS_DIR);
+  if (process.env.TEJARTY_PG_BACKUPS_DIR || process.env.AWLAD_PG_BACKUPS_DIR) {
+    return path.resolve(process.env.TEJARTY_PG_BACKUPS_DIR || process.env.AWLAD_PG_BACKUPS_DIR);
   }
-  if (process.env.AWLAD_DATA_DIR) {
-    return path.join(path.resolve(process.env.AWLAD_DATA_DIR), 'pg-backups');
+  if (process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR) {
+    return path.join(path.resolve(process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR), 'pg-backups');
   }
   return path.join(__dirname, '..', 'data', 'pg-backups');
 }
@@ -279,8 +355,9 @@ export function getPostgresConfig() {
           host: parsedUrl.hostname || '127.0.0.1',
           port: parsedUrl.port ? Number(parsedUrl.port) : 5432,
           user: parsedUrl.username ? decodeURIComponent(parsedUrl.username) : 'postgres',
-          database: parsedUrl.pathname ? parsedUrl.pathname.replace(/^\/+/, '') : 'awlad_selim',
+          database: parsedUrl.pathname ? parsedUrl.pathname.replace(/^\/+/, '') : 'tejarty_store',
           ssl,
+          application_name: process.env.PGAPPNAME || 'TEJARTY STORE',
           max: 20,
           idleTimeoutMillis: 30000,
           connectionTimeoutMillis: 5000,
@@ -302,6 +379,7 @@ export function getPostgresConfig() {
         user: parsedUrl.username ? decodeURIComponent(parsedUrl.username) : undefined,
         database: parsedUrl.pathname ? parsedUrl.pathname.replace(/^\/+/, '') : undefined,
         ssl,
+        application_name: process.env.PGAPPNAME || 'TEJARTY STORE',
         max: 20,
         idleTimeoutMillis: 30000,
         connectionTimeoutMillis: 5000,
@@ -327,8 +405,8 @@ export function getPostgresConfig() {
   if (host) {
     const rawPort = Number(unquoteSimpleEnv(String(process.env.PGPORT ?? process.env.DB_PORT ?? '5432')));
     const port = Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 5432;
-    const user = normalizeIdent(process.env.PGUSER ?? process.env.DB_USER, 'postgres');
-    const database = normalizeIdent(process.env.PGDATABASE ?? process.env.DB_NAME, 'awlad_selim');
+    const user = normalizeIdent(process.env.PGUSER ?? process.env.DB_USER, 'tejarty_store_app');
+    const database = normalizeIdent(process.env.PGDATABASE ?? process.env.DB_NAME, 'tejarty_store');
     const passCheck = resolveEnvPgPassword(allowPasswordless);
 
     const cfg = {
@@ -337,6 +415,7 @@ export function getPostgresConfig() {
       user,
       database,
       ssl,
+      application_name: process.env.PGAPPNAME || 'TEJARTY STORE',
       max: 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000,
@@ -441,9 +520,10 @@ function resolveCredentialFailureDiagnostics(config) {
     config?.passwordErrorMessage ||
     'تعذر مصادقة الاتصال بـ PostgreSQL: كلمة مرور الاتصال مفقودة أو ليست نصًا صالحًا.';
 
-  if (process.env.AWLAD_PG_CREDENTIAL_DIAGNOSTIC) {
+  const pgCredDiagRaw = process.env.TEJARTY_PG_CREDENTIAL_DIAGNOSTIC || process.env.AWLAD_PG_CREDENTIAL_DIAGNOSTIC;
+  if (pgCredDiagRaw) {
     try {
-      const parsed = JSON.parse(process.env.AWLAD_PG_CREDENTIAL_DIAGNOSTIC);
+      const parsed = JSON.parse(pgCredDiagRaw);
       if (parsed?.code && parsed?.message) {
         diagCode = parsed.code;
         diagMessage = parsed.message;
@@ -512,7 +592,7 @@ export async function checkPostgresHealth() {
     const client = await currentPool.connect();
     try {
       const res = await client.query('SELECT NOW() AS server_time');
-      let dbName = 'awlad_selim';
+      let dbName = 'tejarty_store';
       let pgVersion = 'PostgreSQL';
       try {
         const metaRes = await client.query('SELECT current_database() AS db_name, version() AS pg_version');
@@ -642,181 +722,7 @@ export async function withTransaction(callback, customPool = null) {
   }
 }
 
-export const BASE_SCHEMA_TABLES = [
-  'users',
-  'user_sessions',
-  'employees',
-  'customers',
-  'suppliers',
-  'products',
-  'warehouses',
-  'cashboxes',
-  'invoices',
-  'invoice_items',
-  'invoice_payments',
-  'invoice_returns',
-  'financial_transactions',
-  'stock_movements',
-  'representatives',
-  'customer_item_orders',
-  'order_advance_payments',
-  'rep_custody_operations',
-  'owner_accounts',
-  'pairing_tokens',
-  'idempotency_keys',
-  'sync_conflicts',
-  'sync_operation_logs',
-  'user_sync_states',
-  'audit_logs',
-  'migration_logs',
-  'system_settings',
-];
-
-export const CORE_REQUIRED_TABLES = [
-  ...BASE_SCHEMA_TABLES,
-  'product_groups',
-  'product_categories',
-  'product_units_catalog',
-  'product_units',
-  'invoice_return_items',
-  'expenses_incomes',
-  'cheques',
-  'installments',
-  'rep_transfers',
-  'rep_item_transfers',
-  'rep_item_transfer_items',
-  'customer_item_order_items',
-  'order_status_history',
-  'sales_return_requests',
-  'sales_return_request_items',
-  'purchase_return_requests',
-  'purchase_return_request_items',
-  'rep_custody_return_requests',
-  'rep_custody_return_request_items',
-  'owner_transactions',
-  'stock_counts',
-  'stock_transfer_requests',
-  'stock_transfer_request_items',
-  'paired_devices',
-  'sync_dispatch_batches',
-  'marketing_collections',
-  'marketing_collection_products',
-  'marketing_offers',
-  'marketing_offer_images',
-  'marketing_banners',
-  'marketing_brands',
-  'marketing_section_brands',
-  'stock_availability_requests',
-  'admin_notifications',
-  'schema_migrations',
-  'identities',
-  'identity_roles',
-  'identity_conflicts',
-  'system_bootstrap_lock',
-  'import_batches',
-  'import_mapping_presets',
-  'offer_redemptions',
-];
-
-export const CORE_REQUIRED_COLUMNS = {
-  users: ['id', 'username', 'role', 'normalized_phone', 'employee_id'],
-  user_sessions: ['id', 'user_id', 'device_id'],
-  customers: ['id', 'code', 'name', 'normalized_phone', 'user_id', 'default_sale_channel'],
-  representatives: ['id', 'name', 'normalized_phone', 'user_id'],
-  products: [
-    'id',
-    'code',
-    'name',
-    'category',
-    'category_id',
-    'group_id',
-    'unit_id',
-    'reorder_level',
-    'brand_id',
-    'brand',
-    'short_description',
-    'wholesale_tiers',
-    'wholesale_selling_price',
-    'retail_selling_price',
-    'is_featured',
-  ],
-  product_units: ['id', 'product_id', 'name', 'wholesale_selling_price', 'retail_selling_price'],
-  invoices: [
-    'id',
-    'invoice_number',
-    'type',
-    'status',
-    'created_by_user_id',
-    'linked_customer_order_id',
-    'sale_channel',
-    'offer_discount_total',
-    'cart_offer_id',
-    'cart_offer_discount',
-    'applied_offer_ids',
-    'applied_offers_snapshot',
-  ],
-  invoice_items: [
-    'id',
-    'invoice_id',
-    'product_id',
-    'regular_unit_price',
-    'offer_discount',
-    'applied_offer_id',
-    'is_free_gift',
-    'gift_source_offer_id',
-  ],
-  customer_item_orders: [
-    'id',
-    'request_number',
-    'customer_id',
-    'status',
-    'sale_channel',
-    'subtotal_before_discount',
-    'offer_discount_total',
-    'cart_offer_id',
-    'cart_offer_discount',
-    'applied_offer_ids',
-    'applied_offers_snapshot',
-  ],
-  customer_item_order_items: [
-    'id',
-    'order_id',
-    'product_id',
-    'regular_unit_price',
-    'offer_discount',
-    'applied_offer_id',
-    'is_free_gift',
-    'gift_source_offer_id',
-  ],
-  stock_movements: ['id', 'movement_number', 'unit', 'unit_factor', 'balance_before', 'balance_after', 'related_doc_type', 'created_by_user_id'],
-  stock_transfer_requests: ['id', 'transfer_number', 'source_warehouse_id', 'target_warehouse_id', 'transfer_type', 'status', 'idempotency_key'],
-  stock_transfer_request_items: ['id', 'transfer_id', 'product_id', 'requested_qty', 'executed_qty'],
-  rep_transfers: ['id', 'transfer_number', 'direction', 'amount', 'status', 'created_by'],
-  rep_item_transfers: ['id', 'request_number', 'representative_id', 'source_warehouse_id', 'target_warehouse_id', 'transfer_mode', 'status', 'created_by'],
-  rep_item_transfer_items: ['id', 'transfer_id', 'product_id', 'requested_qty', 'approved_qty', 'executed_qty', 'received_qty', 'discrepancy_qty'],
-  rep_custody_operations: ['id', 'operation_number', 'representative_id', 'operation_type', 'product_id', 'quantity', 'warehouse_id'],
-  rep_custody_return_requests: ['id', 'request_number', 'representative_id', 'van_warehouse_id', 'target_warehouse_id', 'status'],
-  rep_custody_return_request_items: ['id', 'request_id', 'product_id', 'requested_qty', 'approved_qty'],
-  marketing_collections: ['id', 'parent_id', 'name', 'is_active'],
-  marketing_brands: ['id', 'name', 'normalized_name', 'logo_url', 'is_active'],
-  marketing_section_brands: ['id', 'collection_id', 'brand_id', 'sort_order', 'is_active'],
-  marketing_offers: [
-    'id',
-    'title',
-    'target_brand_ids',
-    'target_customer_groups',
-    'sale_channel',
-    'conflict_policy',
-    'min_cart_total',
-    'bundle_items',
-    'usage_count',
-    'priority',
-  ],
-  marketing_banners: ['id', 'placement', 'badge_text', 'cta_text', 'accent_theme'],
-  offer_redemptions: ['id', 'offer_id', 'customer_id', 'status', 'discount_amount', 'free_gift_cost'],
-  stock_availability_requests: ['id', 'request_number', 'customer_id', 'product_id', 'requested_qty', 'status'],
-  admin_notifications: ['id', 'type', 'title', 'entity_id', 'dedup_key', 'is_read'],
-};
+// Schema table/column specifications live in ./postgresSchemaSpec.js and are re-exported above.
 
 function splitTopLevelSqlStatementsWithSpans(sqlText) {
   const statements = [];
@@ -1128,7 +1034,7 @@ export async function initializeSchema(customPool = null, options = {}) {
       (Boolean(options?.backupsDir) ||
         typeof options?.backupRunner === 'function' ||
         options?.requireBackupOnExistingData === true ||
-        Boolean(process.env.AWLAD_PG_BACKUPS_DIR) ||
+        Boolean(process.env.TEJARTY_PG_BACKUPS_DIR || process.env.AWLAD_PG_BACKUPS_DIR) ||
         (!customPool && !injectedPool && isStrictPostgresMode()));
 
     if (shouldRunPreMigrationBackup) {
@@ -1978,9 +1884,15 @@ export async function initializeSchema(customPool = null, options = {}) {
           received_by_user_id VARCHAR(64),
           received_by_name TEXT DEFAULT '',
           received_at TIMESTAMPTZ,
+          received_device_id VARCHAR(64),
+          discrepancy_details JSONB NOT NULL DEFAULT '{}'::jsonb,
+          rejection_reason TEXT DEFAULT '',
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )`,
+        "ALTER TABLE sync_dispatch_batches ADD COLUMN IF NOT EXISTS received_device_id VARCHAR(64)",
+        "ALTER TABLE sync_dispatch_batches ADD COLUMN IF NOT EXISTS discrepancy_details JSONB NOT NULL DEFAULT '{}'::jsonb",
+        "ALTER TABLE sync_dispatch_batches ADD COLUMN IF NOT EXISTS rejection_reason TEXT DEFAULT ''",
         'CREATE INDEX IF NOT EXISTS idx_sync_dispatch_sender ON sync_dispatch_batches(sender_user_id, created_at DESC)',
         'CREATE INDEX IF NOT EXISTS idx_sync_dispatch_rep ON sync_dispatch_batches(representative_id, created_at DESC)',
         'CREATE INDEX IF NOT EXISTS idx_sync_dispatch_recipient ON sync_dispatch_batches(recipient_user_id, receipt_status)',
@@ -3250,6 +3162,7 @@ export async function initializeSchema(customPool = null, options = {}) {
           ['seq_rep_item_transfer_no', 'rep_item_transfers', 'request_number'],
           ['seq_rep_custody_op_no', 'rep_custody_operations', 'operation_number'],
           ['seq_rep_custody_return_req_no', 'rep_custody_return_requests', 'request_number'],
+          ['seq_sync_dispatch_no', 'sync_dispatch_batches', 'batch_number'],
         ];
         for (const [seqName, tblName, colName] of seqSources) {
           try {

@@ -1,10 +1,11 @@
 apply plugin: 'com.android.application'
 
-def rawAppLinkHost = (project.findProperty('AWLAD_APP_LINK_HOST') ?: System.getenv('AWLAD_APP_LINK_HOST') ?: '').toString().trim().toLowerCase()
+def rawAppLinkHost = (project.findProperty('TEJARTY_APP_LINK_HOST') ?: project.findProperty('AWLAD_APP_LINK_HOST') ?: System.getenv('TEJARTY_APP_LINK_HOST') ?: System.getenv('AWLAD_APP_LINK_HOST') ?: '').toString().trim().toLowerCase()
 def configuredAppLinkHost = rawAppLinkHost.replaceFirst('^https?://', '').split('/')[0].split(':')[0].trim()
 def enableVerifiedAppLinks = (
     !configuredAppLinkHost.isEmpty() &&
     configuredAppLinkHost != 'awladselim.app' &&
+    configuredAppLinkHost != 'tejartystore.app' &&
     configuredAppLinkHost != 'localhost' &&
     configuredAppLinkHost.contains('.') &&
     !configuredAppLinkHost.matches('^\\d+(\\.\\d+){3}$') &&
@@ -20,24 +21,28 @@ if (keystorePropertiesFile.exists()) {
 }
 
 def releaseKeystorePath = (
+    System.getenv('TEJARTY_ANDROID_KEYSTORE_PATH') ?:
     System.getenv('AWLAD_ANDROID_KEYSTORE_PATH') ?:
     System.getenv('ANDROID_KEYSTORE_PATH') ?:
     keystoreProperties.getProperty('storeFile') ?:
     ''
 ).toString().trim()
 def releaseKeystorePassword = (
+    System.getenv('TEJARTY_ANDROID_KEYSTORE_PASSWORD') ?:
     System.getenv('AWLAD_ANDROID_KEYSTORE_PASSWORD') ?:
     System.getenv('ANDROID_KEYSTORE_PASSWORD') ?:
     keystoreProperties.getProperty('storePassword') ?:
     ''
 ).toString()
 def releaseKeyAlias = (
+    System.getenv('TEJARTY_ANDROID_KEY_ALIAS') ?:
     System.getenv('AWLAD_ANDROID_KEY_ALIAS') ?:
     System.getenv('ANDROID_KEY_ALIAS') ?:
     keystoreProperties.getProperty('keyAlias') ?:
     ''
 ).toString().trim()
 def releaseKeyPassword = (
+    System.getenv('TEJARTY_ANDROID_KEY_PASSWORD') ?:
     System.getenv('AWLAD_ANDROID_KEY_PASSWORD') ?:
     System.getenv('ANDROID_KEY_PASSWORD') ?:
     keystoreProperties.getProperty('keyPassword') ?:
@@ -69,7 +74,7 @@ def hasValidReleaseSigning = (
 )
 
 android {
-    namespace = "com.awladselim.erp"
+    namespace = "com.tejartystore.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.awladselim.erp"
@@ -134,7 +139,7 @@ gradle.taskGraph.whenReady { taskGraph ->
     }
     if (buildingRelease && !hasValidReleaseSigning) {
         throw new GradleException(
-            'Production Release signing keystore is not configured. Provide android/keystore.properties or AWLAD_ANDROID_KEYSTORE_* environment variables (never use debug signing for Release).'
+            'Production Release signing keystore is not configured. Provide android/keystore.properties or TEJARTY_ANDROID_KEYSTORE_* environment variables (never use debug signing for Release).'
         )
     }
 }

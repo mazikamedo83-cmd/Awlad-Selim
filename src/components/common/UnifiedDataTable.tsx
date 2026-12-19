@@ -268,11 +268,11 @@ export function UnifiedDataTable<T>({
   return (
     <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-hidden flex flex-col">
       {(title || searchable || toolbarFilters || headerActions || exportFilename || pdfTitle) && (
-        <div className={`${compact ? 'p-1.5 sm:p-2' : 'p-2'} border-b border-slate-200 dark:border-[#21375C] bg-[var(--awlad-blue-tint-50)]/45 dark:bg-[#132544] space-y-1.5`}>
+        <div className={`${compact ? 'p-1.5 sm:p-2' : 'p-2'} border-b border-slate-200 dark:border-[#21375C] bg-[var(--tejarty-blue-tint-50)]/45 dark:bg-[#132544] space-y-1.5`}>
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             {(title || subtitle) && (
               <div className="min-w-0">
-                {title && <h3 className="text-xs sm:text-sm font-black text-[var(--awlad-navy-900)] dark:text-[#F3F7FC]">{title}</h3>}
+                {title && <h3 className="text-xs sm:text-sm font-black text-[var(--tejarty-navy-900)] dark:text-[#F3F7FC]">{title}</h3>}
                 {subtitle && <p className="text-[11px] text-slate-500 dark:text-[#A9BCD9]">{subtitle}</p>}
               </div>
             )}
@@ -281,9 +281,9 @@ export function UnifiedDataTable<T>({
                 <button
                   type="button"
                   onClick={handleExcelExport}
-                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] hover:bg-slate-100 dark:hover:bg-[#1A3461] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] text-[11px] font-bold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] hover:bg-slate-100 dark:hover:bg-[#1A3461] text-[var(--tejarty-navy-900)] dark:text-[#DCE6F5] text-[11px] font-bold transition-colors cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+                  <Download className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
                   <span>Excel</span>
                 </button>
               )}
@@ -291,7 +291,7 @@ export function UnifiedDataTable<T>({
                 <button
                   type="button"
                   onClick={handlePdfExport}
-                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-[var(--awlad-navy-900)] dark:border-[#2E5CA8] bg-[var(--awlad-navy-900)] hover:bg-[var(--awlad-royal-700)] dark:bg-[#173C7E] dark:hover:bg-[#1659C8] text-white text-[11px] font-bold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-[var(--tejarty-navy-900)] dark:border-[#2E5CA8] bg-[var(--tejarty-navy-900)] hover:bg-[var(--tejarty-royal-700)] dark:bg-[#173C7E] dark:hover:bg-[#1659C8] text-white text-[11px] font-bold transition-colors cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>PDF</span>
@@ -311,7 +311,7 @@ export function UnifiedDataTable<T>({
                     value={effectiveSearch}
                     onChange={(e) => handleSearch(e.target.value)}
                     placeholder={resolvedSearchPlaceholder}
-                    className="w-full h-8 md:h-7 ps-8 pe-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-[11.5px] text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-500 dark:placeholder:text-[#8CA3C7] focus:outline-none focus:ring-1 focus:ring-[var(--awlad-royal-700)] focus:border-[var(--awlad-royal-700)] dark:focus:border-[#3B82F6] dark:focus:ring-[#3B82F6]/30"
+                    className="w-full h-8 md:h-7 ps-8 pe-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-[11.5px] text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-500 dark:placeholder:text-[#8CA3C7] focus:outline-none focus:ring-1 focus:ring-[var(--tejarty-royal-700)] focus:border-[var(--tejarty-royal-700)] dark:focus:border-[#3B82F6] dark:focus:ring-[#3B82F6]/30"
                   />
                 </div>
               )}
@@ -329,16 +329,16 @@ export function UnifiedDataTable<T>({
 
       <div className={`overflow-y-auto overflow-x-auto ${maxHeightClassName}`}>
         <table className="w-full text-[11.5px] text-start border-collapse awlad-tabular awlad-single-row-table">
-          <thead className="bg-[var(--awlad-navy-900)] dark:bg-[#172E56] text-white dark:text-[#F3F7FC] sticky top-0 z-10">
+          <thead className="bg-[var(--tejarty-navy-900)] dark:bg-[#172E56] text-white dark:text-[#F3F7FC] sticky top-0 z-10">
             <tr>
               {selectable && (
-                <th className="w-9 px-2 py-1.5 text-center border-b border-[var(--awlad-royal-700)] dark:border-[#2A436E]">
+                <th className="w-9 px-2 py-1.5 text-center border-b border-[var(--tejarty-royal-700)] dark:border-[#2A436E]">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleAllPage}
                     aria-label={t('تحديد الكل', 'Select All')}
-                    className="w-4 h-4 rounded accent-[var(--awlad-royal-700)] dark:accent-[#1659C8] cursor-pointer"
+                    className="w-4 h-4 rounded accent-[var(--tejarty-royal-700)] dark:accent-[#1659C8] cursor-pointer"
                   />
                 </th>
               )}
@@ -351,8 +351,8 @@ export function UnifiedDataTable<T>({
                     key={col.key}
                     style={{ width: col.width, minWidth: col.minWidth }}
                     onClick={() => canSort && toggleSort(col)}
-                    className={`${padCell} font-bold whitespace-nowrap border-b border-[var(--awlad-royal-700)] dark:border-[#2A436E] select-none ${alignCls} ${
-                      canSort ? 'cursor-pointer hover:bg-[var(--awlad-royal-700)]/80 dark:hover:bg-[#1F3D70]' : ''
+                    className={`${padCell} font-bold whitespace-nowrap border-b border-[var(--tejarty-royal-700)] dark:border-[#2A436E] select-none ${alignCls} ${
+                      canSort ? 'cursor-pointer hover:bg-[var(--tejarty-royal-700)]/80 dark:hover:bg-[#1F3D70]' : ''
                     } ${col.headerClassName || ''}`}
                   >
                     <span className="inline-flex items-center gap-1">
@@ -402,10 +402,10 @@ export function UnifiedDataTable<T>({
                       onRowClick ? 'cursor-pointer' : ''
                     } ${
                       isSelected
-                        ? 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#16366B] hover:bg-[var(--awlad-blue-tint-100)]/70 dark:hover:bg-[#1B4282]'
+                        ? 'bg-[var(--tejarty-blue-tint-50)] dark:bg-[#16366B] hover:bg-[var(--tejarty-blue-tint-100)]/70 dark:hover:bg-[#1B4282]'
                         : idx % 2 === 1
-                        ? 'bg-slate-50/60 dark:bg-[#12223E] hover:bg-[var(--awlad-blue-tint-50)]/60 dark:hover:bg-[#1A3461]'
-                        : 'bg-white dark:bg-[#0E1C36] hover:bg-[var(--awlad-blue-tint-50)]/60 dark:hover:bg-[#1A3461]'
+                        ? 'bg-slate-50/60 dark:bg-[#12223E] hover:bg-[var(--tejarty-blue-tint-50)]/60 dark:hover:bg-[#1A3461]'
+                        : 'bg-white dark:bg-[#0E1C36] hover:bg-[var(--tejarty-blue-tint-50)]/60 dark:hover:bg-[#1A3461]'
                     } ${customRowCls}`}
                   >
                     {selectable && (
@@ -418,7 +418,7 @@ export function UnifiedDataTable<T>({
                           disabled={!canSelect}
                           checked={isSelected}
                           onChange={() => toggleOne(key)}
-                          className="w-4 h-4 rounded accent-[var(--awlad-royal-700)] dark:accent-[#1659C8] cursor-pointer disabled:opacity-40"
+                          className="w-4 h-4 rounded accent-[var(--tejarty-royal-700)] dark:accent-[#1659C8] cursor-pointer disabled:opacity-40"
                         />
                       </td>
                     )}
@@ -468,7 +468,7 @@ export function UnifiedDataTable<T>({
               <strong className="font-mono tabular-nums text-slate-900 dark:text-[#F3F7FC]">{totalRows}</strong>
             </span>
             {selectable && selectedKeys.length > 0 && (
-              <span className="px-2 py-0.5 rounded bg-[var(--awlad-blue-tint-100)] dark:bg-[#16366B] text-[var(--awlad-navy-900)] dark:text-[#85B8FF] font-bold">
+              <span className="px-2 py-0.5 rounded bg-[var(--tejarty-blue-tint-100)] dark:bg-[#16366B] text-[var(--tejarty-navy-900)] dark:text-[#85B8FF] font-bold">
                 {t('المحدد:', 'Selected:')}{' '}
                 <span className="font-mono tabular-nums">{selectedKeys.length}</span>
               </span>

@@ -1,4 +1,4 @@
-package com.awladselim.erp;
+package com.tejartystore.app;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
@@ -44,8 +44,14 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "LanDiscovery")
 public class LanDiscoveryPlugin extends Plugin {
     private static final int DEFAULT_UDP_DISCOVERY_PORT = 41234;
-    private static final String DEFAULT_SERVICE_TYPE = "_awladselim._tcp.";
-    private static final String PROBE_MAGIC = "AWLAD_SELIM_DISCOVER_V1";
+    private static final String DEFAULT_SERVICE_TYPE = "_tejarty._tcp.";
+    private static final String LEGACY_SERVICE_TYPE = "_awladselim._tcp.";
+    private static final String PROBE_MAGIC = "TEJARTY_DISCOVER_V1";
+    private static final String LEGACY_PROBE_MAGIC = "AWLAD_SELIM_DISCOVER_V1";
+    private static final String ANNOUNCE_TYPE = "TEJARTY_ANNOUNCE_V1";
+    private static final String LEGACY_ANNOUNCE_TYPE = "AWLAD_SELIM_ANNOUNCE_V1";
+    private static final String SERVICE_NAME = "TEJARTY STORE Enterprise Server";
+    private static final String LEGACY_SERVICE_NAME = "AWLAD SELIM Enterprise Server";
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
@@ -243,7 +249,7 @@ public class LanDiscoveryPlugin extends Plugin {
             try {
                 WifiManager wm = (WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
                 if (wm != null) {
-                    multicastLock = wm.createMulticastLock("AwladSelimLanDiscovery");
+                    multicastLock = wm.createMulticastLock("TejartyLanDiscovery");
                     multicastLock.setReferenceCounted(true);
                     multicastLock.acquire();
                 }
@@ -252,7 +258,7 @@ public class LanDiscoveryPlugin extends Plugin {
             }
 
             NsdManager nsdManager = null;
-            NsdManager.DiscoveryListener nsdDiscoveryListener = null;
+            List<NsdManager.DiscoveryListener> nsdDiscoveryListeners = Collections.synchronizedList(new ArrayList<>());
             final AtomicBoolean nsdRegistered = new AtomicBoolean(false);
             CountDownLatch finishLatch = new CountDownLatch(2);
 
@@ -271,10 +277,16 @@ public class LanDiscoveryPlugin extends Plugin {
                         probeObj.put("requestId", requestId);
                         byte[] probeBytes = probeObj.toString().getBytes(StandardCharsets.UTF_8);
 
+                        JSONObject legacyProbeObj = new JSONObject();
+                        legacyProbeObj.put("type", LEGACY_PROBE_MAGIC);
+                        legacyProbeObj.put("requestId", requestId);
+                        byte[] legacyProbeBytes = legacyProbeObj.toString().getBytes(StandardCharsets.UTF_8);
+
                         List<InetAddress> targets = collectBroadcastTargets(diag);
                         for (InetAddress target : targets) {
                             try {
                                 socket.send(new DatagramPacket(probeBytes, probeBytes.length, target, udpPort));
+                                socket.send(new DatagramPacket(legacyProbeBytes, legacyProbeBytes.length, target, udpPort));
                             } catch (Exception ignored) {
                                 // Continue sending to other broadcast targets
                             }
@@ -290,6 +302,7 @@ public class LanDiscoveryPlugin extends Plugin {
                                 for (InetAddress target : targets) {
                                     try {
                                         socket.send(new DatagramPacket(probeBytes, probeBytes.length, target, udpPort));
+                                        socket.send(new DatagramPacket(legacyProbeBytes, legacyProbeBytes.length, target, udpPort));
                                     } catch (Exception ignored) {
                                         // ignore
                                     }
@@ -301,8 +314,15 @@ public class LanDiscoveryPlugin extends Plugin {
                                 String text = new String(packet.getData(), packet.getOffset(), packet.getLength(), StandardCharsets.UTF_8).trim();
                                 if (!text.startsWith("{")) continue;
                                 JSONObject json = new JSONObject(text);
-                                if (!"AWLAD_SELIM_ANNOUNCE_V1".equals(json.optString("type")) &&
-                                    !"AWLAD SELIM Enterprise Server".equals(json.optString("service"))) {
+                                String respType = json.optString("type");
+                                String respService = json.optString("service");
+                                String respLegacyService = json.optString("legacyService");
+                                boolean matchedType = ANNOUNCE_TYPE.equals(respType) || LEGACY_ANNOUNCE_TYPE.equals(respType);
+                                boolean matchedService =
+                                    SERVICE_NAME.equals(respService) ||
+                                    LEGACY_SERVICE_NAME.equals(respService) ||
+                                    LEGACY_SERVICE_NAME.equals(respLegacyService);
+                                if (!matchedType && !matchedService) {
                                     continue;
                                 }
 
@@ -375,44 +395,58 @@ public class LanDiscoveryPlugin extends Plugin {
 
                 if (nsdManager != null) {
                     final NsdManager activeNsd = nsdManager;
-                    nsdDiscoveryListener = new NsdManager.DiscoveryListener() {
-                        @Override
-                        public void onDiscoveryStarted(String regType) {
-                            nsdRegistered.set(true);
-                        }
+                    List<String> serviceTypesToDiscover = new ArrayList<>();
+                    serviceTypesToDiscover.add(serviceType);
+                    if (!LEGACY_SERVICE_TYPE.equals(serviceType)) {
+                        serviceTypesToDiscover.add(LEGACY_SERVICE_TYPE);
+                    }
+                    if (!DEFAULT_SERVICE_TYPE.equals(serviceType) && !serviceTypesToDiscover.contains(DEFAULT_SERVICE_TYPE)) {
+                        serviceTypesToDiscover.add(DEFAULT_SERVICE_TYPE);
+                    }
 
-                        @Override
-                        public void onServiceFound(NsdServiceInfo serviceInfo) {
-                            if (serviceInfo == null) return;
-                            try {
-                                resolveNsdServiceCompat(activeNsd, serviceInfo, discoveredMap, startedAt);
-                            } catch (Exception ignored) {
-                                // ignore individual resolve failure
+                    for (final String targetServiceType : serviceTypesToDiscover) {
+                        final AtomicBoolean listenerActive = new AtomicBoolean(false);
+                        final NsdManager.DiscoveryListener listener = new NsdManager.DiscoveryListener() {
+                            @Override
+                            public void onDiscoveryStarted(String regType) {
+                                listenerActive.set(true);
+                                nsdRegistered.set(true);
                             }
-                        }
 
-                        @Override
-                        public void onServiceLost(NsdServiceInfo serviceInfo) {}
+                            @Override
+                            public void onServiceFound(NsdServiceInfo serviceInfo) {
+                                if (serviceInfo == null) return;
+                                try {
+                                    resolveNsdServiceCompat(activeNsd, serviceInfo, discoveredMap, startedAt);
+                                } catch (Exception ignored) {
+                                    // ignore individual resolve failure
+                                }
+                            }
 
-                        @Override
-                        public void onDiscoveryStopped(String serviceType) {
-                            nsdRegistered.set(false);
-                        }
+                            @Override
+                            public void onServiceLost(NsdServiceInfo serviceInfo) {}
 
-                        @Override
-                        public void onStartDiscoveryFailed(String serviceType, int errorCode) {
-                            nsdRegistered.set(false);
-                        }
+                            @Override
+                            public void onDiscoveryStopped(String stoppedType) {
+                                listenerActive.set(false);
+                            }
 
-                        @Override
-                        public void onStopDiscoveryFailed(String serviceType, int errorCode) {
-                            nsdRegistered.set(false);
+                            @Override
+                            public void onStartDiscoveryFailed(String failedType, int errorCode) {
+                                listenerActive.set(false);
+                            }
+
+                            @Override
+                            public void onStopDiscoveryFailed(String failedType, int errorCode) {
+                                listenerActive.set(false);
+                            }
+                        };
+                        try {
+                            activeNsd.discoverServices(targetServiceType, NsdManager.PROTOCOL_DNS_SD, listener);
+                            nsdDiscoveryListeners.add(listener);
+                        } catch (Exception ignored) {
+                            listenerActive.set(false);
                         }
-                    };
-                    try {
-                        activeNsd.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, nsdDiscoveryListener);
-                    } catch (Exception ignored) {
-                        nsdRegistered.set(false);
                     }
                 }
 
@@ -432,11 +466,13 @@ public class LanDiscoveryPlugin extends Plugin {
                     Thread.currentThread().interrupt();
                 }
             } finally {
-                if (nsdManager != null && nsdDiscoveryListener != null && nsdRegistered.get()) {
-                    try {
-                        nsdManager.stopServiceDiscovery(nsdDiscoveryListener);
-                    } catch (Exception ignored) {
-                        // ignore cleanup error
+                if (nsdManager != null && nsdRegistered.get()) {
+                    for (NsdManager.DiscoveryListener listener : nsdDiscoveryListeners) {
+                        try {
+                            nsdManager.stopServiceDiscovery(listener);
+                        } catch (Exception ignored) {
+                            // ignore cleanup error
+                        }
                     }
                 }
                 if (multicastLock != null && multicastLock.isHeld()) {

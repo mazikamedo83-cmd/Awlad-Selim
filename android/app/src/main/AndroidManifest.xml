@@ -28,6 +28,8 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tejarty" android:host="pair" />
+                <data android:scheme="tejarty" android:host="invite" />
                 <data android:scheme="awladselim" android:host="pair" />
                 <data android:scheme="awladselim" android:host="invite" />
             </intent-filter>

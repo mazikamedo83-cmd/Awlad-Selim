@@ -192,7 +192,7 @@ export const AccountSwitcherModal: React.FC = () => {
                           className="w-8 h-8 rounded-md object-cover border border-slate-200 shrink-0"
                         />
                       ) : (
-                        <div className="w-8 h-8 rounded-md awlad-brand-gradient text-white font-black text-xs flex items-center justify-center shrink-0">
+                        <div className="w-8 h-8 rounded-md tejarty-brand-gradient text-white font-black text-xs flex items-center justify-center shrink-0">
                           {(acc.fullName || acc.username || '?').trim().charAt(0)}
                         </div>
                       )}

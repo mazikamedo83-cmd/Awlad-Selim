@@ -6042,7 +6042,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       onClick={() => setThemePreference(opt.key)}
                       className={`h-8 rounded-md border text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                         active
-                          ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40'
+                          ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white border-[var(--tejarty-royal-700)] dark:border-[#60A5FA]/40'
                           : 'bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C] hover:bg-slate-100 dark:hover:bg-[#1A3461]'
                       }`}
                     >
@@ -6056,7 +6056,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
             <div className="space-y-1 pt-1 border-t border-slate-100 dark:border-[#1B2F52]">
               <p className="font-black text-[11px] text-slate-700 dark:text-[#A9BCD9] flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+                <Globe className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
                 <span>{t('لغة الواجهة', 'Interface Language')}</span>
               </p>
               <div className="grid grid-cols-2 gap-1.5">
@@ -6065,7 +6065,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   onClick={() => setLanguage('ar')}
                   className={`h-8 rounded-md border font-bold cursor-pointer transition-colors ${
                     language === 'ar'
-                      ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40'
+                      ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white border-[var(--tejarty-royal-700)] dark:border-[#60A5FA]/40'
                       : 'bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C]'
                   }`}
                 >
@@ -6076,7 +6076,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   onClick={() => setLanguage('en')}
                   className={`h-8 rounded-md border font-bold cursor-pointer transition-colors ${
                     language === 'en'
-                      ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40'
+                      ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white border-[var(--tejarty-royal-700)] dark:border-[#60A5FA]/40'
                       : 'bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C]'
                   }`}
                 >
@@ -6087,7 +6087,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
             <div className="space-y-1 pt-1 border-t border-slate-100 dark:border-[#1B2F52]">
               <p className="font-black text-[11px] text-slate-700 dark:text-[#A9BCD9] flex items-center gap-1.5">
-                <BellRing className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+                <BellRing className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
                 <span>{t('تفضيلات التنبيهات', 'Notification Preferences')}</span>
               </p>
               <label className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] cursor-pointer">
@@ -6149,7 +6149,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               className="w-full min-h-[36px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-start font-bold text-slate-800 dark:text-[#EEF4FC] hover:bg-slate-50 dark:hover:bg-[#132544] cursor-pointer"
             >
               <div className="flex items-center gap-2">
-                <Lock className="w-4 h-4 text-[var(--awlad-royal-700)] dark:text-[#85B8FF] shrink-0" />
+                <Lock className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] shrink-0" />
                 <span>{t('تغيير كلمة المرور', 'Change Password')}</span>
               </div>
               {isRtl ? (
@@ -6235,7 +6235,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 <button
                   type="submit"
                   disabled={repSavingPwd}
-                  className="w-full h-8 rounded-md bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] hover:bg-[var(--awlad-royal-600)] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer disabled:opacity-50"
+                  className="w-full h-8 rounded-md bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] hover:bg-[var(--tejarty-royal-600)] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer disabled:opacity-50"
                 >
                   {repSavingPwd ? t('جاري التحديث...', 'Updating...') : t('حفظ كلمة المرور', 'Save Password')}
                 </button>
@@ -8960,7 +8960,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         return (
           <form onSubmit={handleSubmitCashDeposit} className="bg-white rounded-lg border border-slate-200 overflow-hidden text-xs">
             {/* Brand Navy Collection Header */}
-            <div className="awlad-brand-gradient text-white px-2.5 py-1.5 flex items-center justify-between gap-2">
+            <div className="tejarty-brand-gradient text-white px-2.5 py-1.5 flex items-center justify-between gap-2">
               <div className="min-w-0 flex items-center gap-2">
                 <h3 className="text-xs sm:text-sm font-black shrink-0">
                   {depMode === 'cashbox_deposit' && !isRepRoleAccount ? t('إيداع مباشر بالخزينة', 'Direct Cashbox Deposit') : t('تحصيل من العميل', 'Customer Collection')}
@@ -13626,7 +13626,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-xs">
             <div className="w-full max-w-2xl bg-[#f5f7fb] rounded-t-xl sm:rounded-xl overflow-hidden border border-slate-200 max-h-[92dvh] flex flex-col text-xs pb-[env(safe-area-inset-bottom)]">
               {/* Brand Navy Header Bar */}
-              <div className="awlad-brand-gradient text-white px-2.5 py-1.5 flex items-center justify-between gap-2 shrink-0">
+              <div className="tejarty-brand-gradient text-white px-2.5 py-1.5 flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <button
                     type="button"

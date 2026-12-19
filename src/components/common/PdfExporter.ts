@@ -376,11 +376,11 @@ export function exportHtmlToPdf(options: PdfExportOptions): void {
     return;
   }
 
-  const existing = document.getElementById('awlad-selim-pdf-iframe');
+  const existing = document.getElementById('tejarty-store-pdf-iframe');
   if (existing) existing.remove();
 
   const iframe = document.createElement('iframe');
-  iframe.id = 'awlad-selim-pdf-iframe';
+  iframe.id = 'tejarty-store-pdf-iframe';
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
   iframe.style.bottom = '0';

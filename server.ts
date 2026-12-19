@@ -87,7 +87,7 @@ async function startUnifiedServer() {
   await new Promise<void>((resolve, reject) => {
     httpServer.once('error', reject);
     httpServer.listen(port, host, () => {
-      console.log(`AWLAD SELIM Server (${isProduction ? 'production' : 'development'}) listening on http://${host}:${port}`);
+      console.log(`TEJARTY STORE Server (${isProduction ? 'production' : 'development'}) listening on http://${host}:${port}`);
       resolve();
     });
   });

@@ -48,7 +48,7 @@ const res1 = prepareElectronDataDirectory({
   legacySourceDirs: [mockLegacyData],
 });
 assert.equal(res1.ok, true);
-assert.equal(res1.targetDataDir, path.join(mockAppData, 'AWLAD SELIM', 'data'));
+assert.equal(res1.targetDataDir, path.join(mockAppData, 'TEJARTY STORE', 'data'));
 assert.ok(fs.existsSync(res1.backupPath), 'Backup folder must be created before transfer');
 assert.ok(fs.existsSync(path.join(res1.backupPath, 'MANIFEST.json')), 'Backup MANIFEST.json must exist');
 assert.equal(res1.databaseState.counts.users, 1);

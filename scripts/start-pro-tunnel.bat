@@ -31,12 +31,12 @@ if errorlevel 1 (
 
 REM تحميل CLOUDFLARE_TUNNEL_TOKEN من .env عند عدم تمريره في البيئة دون حفظه في الكود
 if "%CLOUDFLARE_TUNNEL_TOKEN%"=="" (
-  for /f "usebackq delims=" %%T in (`node -e "const fs=require('fs'),path=require('path');const c=[path.join(process.env.APPDATA||'','AWLAD SELIM','.env'),path.join(process.cwd(),'.env')];for(const f of c){if(fs.existsSync(f)){for(const l of fs.readFileSync(f,'utf8').split(/\r?\n/)){const m=l.match(/^\s*CLOUDFLARE_TUNNEL_TOKEN\s*=\s*(.+)\s*$/);if(m){console.log(m[1].replace(/^['\"]|['\"]$/g,'').trim());process.exit(0);}}}}"`) do set "CLOUDFLARE_TUNNEL_TOKEN=%%T"
+  for /f "usebackq delims=" %%T in (`node -e "const fs=require('fs'),path=require('path');const c=[path.join(process.env.APPDATA||'','TEJARTY STORE','.env'),path.join(process.env.APPDATA||'','AWLAD SELIM','.env'),path.join(process.cwd(),'.env')];for(const f of c){if(fs.existsSync(f)){for(const l of fs.readFileSync(f,'utf8').split(/\r?\n/)){const m=l.match(/^\s*CLOUDFLARE_TUNNEL_TOKEN\s*=\s*(.+)\s*$/);if(m){console.log(m[1].replace(/^['\"]|['\"]$/g,'').trim());process.exit(0);}}}}"`) do set "CLOUDFLARE_TUNNEL_TOKEN=%%T"
 )
 
 if "%CLOUDFLARE_TUNNEL_TOKEN%"=="" (
   echo [!] متغير CLOUDFLARE_TUNNEL_TOKEN غير مضبوط في البيئة أو ملف .env.
-  echo ضع التوكن في "%APPDATA%\AWLAD SELIM\.env" أو ".env" ثم أعد التشغيل.
+  echo ضع التوكن في "%APPDATA%\TEJARTY STORE\.env" أو ".env" ثم أعد التشغيل.
   pause
   exit /b 1
 )

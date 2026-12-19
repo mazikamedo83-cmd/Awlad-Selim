@@ -4,6 +4,7 @@ import {
   checkPostgresHealth,
   initializeSchema,
   isStrictPostgresMode,
+  readNonNegNumberEnv,
   setPgConnectionFailureListener,
 } from '../postgres.js';
 import { AppError } from '../../utils/errors.js';
@@ -60,10 +61,7 @@ export function getLastPgFailureReason() {
 }
 
 function getStrictHealthCacheTtlMs() {
-  const raw = process.env.AWLAD_STRICT_HEALTH_TTL_MS;
-  if (raw === undefined || raw === '') return 1000;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 1000;
+  return readNonNegNumberEnv(['TEJARTY_STRICT_HEALTH_TTL_MS', 'AWLAD_STRICT_HEALTH_TTL_MS'], 1000);
 }
 
 export async function ensureStrictPgReady({ forceHealthCheck = false } = {}) {

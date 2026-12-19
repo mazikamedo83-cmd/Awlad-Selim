@@ -247,7 +247,7 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       {/* Top Logo-Navy/Royal Header */}
-      <header className="sticky top-0 z-30 awlad-brand-gradient text-white shadow-sm border-b-2 border-[#FFB800]/65 dark:border-[#FFB800]/55 pt-safe no-print">
+      <header className="sticky top-0 z-30 tejarty-brand-gradient text-white shadow-sm border-b-2 border-[#FFB800]/65 dark:border-[#FFB800]/55 pt-safe no-print">
         <div className="max-w-full mx-auto px-2 sm:px-3">
           {/* Top Row: Brand Identity + (Windows Sidebar Toggle) + Utility Controls */}
           <div className="min-h-10 py-0.5 flex items-center justify-between gap-1.5 sm:gap-2">
@@ -367,7 +367,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <Users className="w-4 h-4" />
                 {savedAccounts.length > 1 && (
-                  <span className="absolute top-0 end-0 min-w-[15px] h-[15px] px-1 rounded bg-[var(--awlad-royal-500)] text-white text-[9px] font-mono tabular-nums font-black flex items-center justify-center">
+                  <span className="absolute top-0 end-0 min-w-[15px] h-[15px] px-1 rounded bg-[var(--tejarty-royal-500)] text-white text-[9px] font-mono tabular-nums font-black flex items-center justify-center">
                     {savedAccounts.length}
                   </span>
                 )}
@@ -450,7 +450,7 @@ export const Header: React.FC<HeaderProps> = ({
                     aria-current={sc.isActive ? 'page' : undefined}
                     className={`h-7 px-2.5 rounded-md border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       sc.isActive
-                        ? 'bg-white text-[var(--awlad-navy-900)] border-white dark:bg-[#1659C8] dark:text-white dark:border-[#60A5FA]/50 shadow-xs font-black'
+                        ? 'bg-white text-[var(--tejarty-navy-900)] border-white dark:bg-[#1659C8] dark:text-white dark:border-[#60A5FA]/50 shadow-xs font-black'
                         : 'bg-white/12 hover:bg-white/25 border-white/20 text-white'
                     }`}
                   >

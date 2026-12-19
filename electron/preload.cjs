@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('awladDesktop', {
+const desktopBridge = {
   isElectron: true,
   platform: process.platform,
   getDesktopInfo: () => ipcRenderer.invoke('awlad:get-desktop-info'),
@@ -34,4 +34,8 @@ contextBridge.exposeInMainWorld('awladDesktop', {
     setItem: (key, value) => ipcRenderer.invoke('awlad:secure-vault-set', key, value),
     removeItem: (key) => ipcRenderer.invoke('awlad:secure-vault-delete', key),
   },
-});
+};
+
+// Expose unified TEJARTY STORE desktop bridge alongside legacy alias for transitional compatibility
+contextBridge.exposeInMainWorld('tejartyDesktop', desktopBridge);
+contextBridge.exposeInMainWorld('awladDesktop', desktopBridge);

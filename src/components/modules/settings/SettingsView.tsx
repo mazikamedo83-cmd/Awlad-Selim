@@ -333,7 +333,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
 
   const [serverForm, setServerForm] = useState<ServerConnectionSettings>({
     serverIp: initialProfiles.localNetwork?.ip || serverSettings?.serverIp || '192.168.1.100',
-    hostname: initialProfiles.localNetwork?.hostname || serverSettings?.hostname || 'awlad-selim-server',
+    hostname: initialProfiles.localNetwork?.hostname || serverSettings?.hostname || 'tejarty-store-server',
     port: initialProfiles.localNetwork?.port || serverSettings?.port || 3000,
     apiBaseUrl: serverSettings?.apiBaseUrl || 'http://192.168.1.100:3000',
     connectionType: initialProfiles.activeMode || serverSettings?.connectionType || 'local_network',
@@ -649,7 +649,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       localNetwork: {
         ip: (connProfiles.localNetwork.ip || '').trim().replace(/^https?:\/\//i, '').split('/')[0].split(':')[0] || '192.168.1.100',
         port: Number(connProfiles.localNetwork.port || 3000) || 3000,
-        hostname: (connProfiles.localNetwork.hostname || 'awlad-selim-server').trim(),
+        hostname: (connProfiles.localNetwork.hostname || 'tejarty-store-server').trim(),
       },
       freeRemote: {
         tunnelUrl: (connProfiles.freeRemote.tunnelUrl || '').trim(),
@@ -696,7 +696,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
         ...serverForm,
         serverIp: cleanedProfiles.localNetwork.ip,
         port: cleanedProfiles.localNetwork.port,
-        hostname: cleanedProfiles.localNetwork.hostname || 'awlad-selim-server',
+        hostname: cleanedProfiles.localNetwork.hostname || 'tejarty-store-server',
         connectionType: cleanedProfiles.activeMode,
         activeMode: cleanedProfiles.activeMode,
         profiles: cleanedProfiles,
@@ -1131,7 +1131,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                       onClick={() => setThemePreference(opt.key)}
                       className={`h-7 px-2.5 rounded text-[11px] flex items-center gap-1 cursor-pointer transition-colors ${
                         active
-                          ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white font-black shadow-xs'
+                          ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white font-black shadow-xs'
                           : 'text-slate-600 dark:text-[#A9BCD9] hover:text-slate-900 dark:hover:text-[#F3F7FC] font-bold'
                       }`}
                     >
@@ -1662,7 +1662,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                     <p className="text-emerald-800 text-[11px] mt-0.5 font-semibold">
                       {t('الخدمة الخلفية النشطة:', 'Active Central Service:')}{' '}
                       <span className="font-mono" dir="ltr">{serverInfo.installInfo.serviceTaskName}</span>
-                      {' · '}PostgreSQL: <span className="font-mono" dir="ltr">{serverInfo.installInfo.postgresDatabase || 'awlad_selim'}</span>
+                      {' · '}PostgreSQL: <span className="font-mono" dir="ltr">{serverInfo.installInfo.postgresDatabase || 'tejarty_store'}</span>
                     </p>
                   )}
                 </div>
@@ -2517,7 +2517,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 </span>
                 <h3 className="text-sm font-black flex items-center gap-2">
                   <span className="inline-flex rounded-full h-2.5 w-2.5 bg-[#0053BE] shrink-0"></span>
-                  <span>{t('PostgreSQL 16 Enterprise · awlad_selim · 20 مستخدم متزامن', 'PostgreSQL 16 Enterprise · awlad_selim · 20 Concurrent Users')}</span>
+                  <span>{t('PostgreSQL 16 Enterprise · tejarty_store · 20 مستخدم متزامن', 'PostgreSQL 16 Enterprise · tejarty_store · 20 Concurrent Users')}</span>
                 </h3>
                 <p className="text-[11px] text-slate-300 mt-0.5">
                   {t(
@@ -2581,7 +2581,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               <div className="px-2.5 py-1.5 bg-slate-900/90">
                 <span className="text-slate-400 block text-[10px]">{t('قاعدة البيانات:', 'Database:')}</span>
                 <strong className="text-slate-200 font-mono font-bold">
-                  {pgHealthInfo?.databaseName || 'awlad_selim (v3.0)'}
+                  {pgHealthInfo?.databaseName || 'tejarty_store (v3.0)'}
                 </strong>
               </div>
               <div className="px-2.5 py-1.5 bg-slate-900/90">

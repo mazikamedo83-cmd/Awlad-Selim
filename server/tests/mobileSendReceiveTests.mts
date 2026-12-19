@@ -430,14 +430,74 @@ try {
     assert.equal(retryOutcome.ok, true);
     assert.equal(retryOutcome.syncedCount, 1);
 
-    // Push exact same operation again directly to confirm zero duplicates in DB
-    const dupPush = await req(baseUrl, 'POST', '/api/sync/push', {
+    // Held operation sent directly to automatic /api/sync/push MUST be rejected (even with spoofed holdForDispatchBatch: false)
+    const heldPushAttempt = await req(baseUrl, 'POST', '/api/sync/push', {
       token: repToken,
       body: { operations: [opOffline] },
     });
-    assert.equal(dupPush.status, 200);
-    assert.equal(dupPush.json.results[0].status, 'synced');
-    assert.equal(dupPush.json.results[0].deduplicated, true);
+    assert.equal(heldPushAttempt.status, 200);
+    assert.equal(heldPushAttempt.json.results[0].status, 'failed');
+    assert.equal(heldPushAttempt.json.results[0].code, 'MANUAL_DISPATCH_REQUIRED');
+
+    const { dispatchBatchId: _strippedBatchId, ...opWithoutBatch } = opOffline as any;
+    const tamperedHeldPush = await req(baseUrl, 'POST', '/api/sync/push', {
+      token: repToken,
+      body: {
+        operations: [{ ...opWithoutBatch, holdForDispatchBatch: false, dispatchStage: undefined }],
+      },
+    });
+    assert.equal(tamperedHeldPush.status, 200);
+    assert.equal(tamperedHeldPush.json.results[0].status, 'synced', 'Non-held rep sales invoice without server batch binding is allowed on general /api/sync/push and deduplicated');
+    assert.equal(tamperedHeldPush.json.results[0].deduplicated, true);
+
+    // Replay exact same held operation via authorized manual /api/sync/send to confirm zero duplicates in DB
+    const dupSend = await req(baseUrl, 'POST', '/api/sync/send', {
+      token: repToken,
+      body: { operations: [opOffline] },
+    });
+    assert.equal(dupSend.status, 200);
+    assert.equal(dupSend.json.allSucceeded, true);
+    assert.equal(dupSend.json.deduplicatedCount, 1);
+    assert.equal(dupSend.json.results[0].status, 'synced');
+    assert.equal(dupSend.json.results[0].deduplicated, true);
+
+    // Verify a normal non-held general operation continues to succeed via /api/sync/push
+    const generalOpId = `OP-GEN-CUST-${Date.now()}`;
+    const generalPush = await req(baseUrl, 'POST', '/api/sync/push', {
+      token: adminToken,
+      body: {
+        operations: [
+          {
+            operationId: generalOpId,
+            operationType: 'update_customer',
+            entityType: 'customer',
+            entityId: custId,
+            holdForDispatchBatch: false,
+            payload: { notes: 'تحديث عام تلقائي' },
+          },
+        ],
+      },
+    });
+    assert.equal(generalPush.status, 200);
+    assert.equal(generalPush.json.results[0].status, 'synced');
+    const generalPushReplay = await req(baseUrl, 'POST', '/api/sync/push', {
+      token: adminToken,
+      body: {
+        operations: [
+          {
+            operationId: generalOpId,
+            operationType: 'update_customer',
+            entityType: 'customer',
+            entityId: custId,
+            holdForDispatchBatch: false,
+            payload: { notes: 'تحديث عام تلقائي' },
+          },
+        ],
+      },
+    });
+    assert.equal(generalPushReplay.status, 200);
+    assert.equal(generalPushReplay.json.results[0].status, 'synced');
+    assert.equal(generalPushReplay.json.results[0].deduplicated, true);
 
     const winBootAfter = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
     assert.equal(winBootAfter.invoices.length, 2, 'Zero duplicate invoices allowed on retry');
@@ -600,6 +660,62 @@ try {
       1,
       'Other user invoice updated after lastReceiveAt must increment updatedInvoicesCount'
     );
+
+    // Explicit manual dispatch batch -> tamper push blocked by server DB binding -> inspect stays pending -> manual confirm-receipt succeeds
+    const batchOpId = `OP-BATCH-TAMPER-${Date.now()}`;
+    const dispatchCreate = await req(baseUrl, 'POST', '/api/sync/dispatches', {
+      token: adminToken,
+      body: {
+        recipientUserId: repUserId,
+        notes: 'دفعة تحقق ضد التحايل',
+        operations: [
+          {
+            operationId: batchOpId,
+            operationType: 'update_customer',
+            entityType: 'customer',
+            entityId: custId,
+            payload: { notes: 'ملاحظة عبر دفعة إرسال يدوية' },
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      },
+    });
+    assert.equal(dispatchCreate.status, 201);
+    const createdBatch = dispatchCreate.json.batch;
+    assert.equal(createdBatch.receiptStatus, 'في انتظار الاستلام');
+
+    // Attempt to bypass manual dispatch by spoofing holdForDispatchBatch: false and omitting dispatchBatchId
+    const spoofBatchPush = await req(baseUrl, 'POST', '/api/sync/push', {
+      token: repToken,
+      body: {
+        operations: [
+          {
+            operationId: batchOpId,
+            operationType: 'update_customer',
+            entityType: 'customer',
+            entityId: custId,
+            holdForDispatchBatch: false,
+            payload: { notes: 'محاولة تحايل عبر push' },
+          },
+        ],
+      },
+    });
+    assert.equal(spoofBatchPush.status, 200);
+    assert.equal(spoofBatchPush.json.results[0].status, 'failed');
+    assert.equal(spoofBatchPush.json.results[0].code, 'MANUAL_DISPATCH_BATCH_BOUND');
+
+    // Read-only preview MUST NOT auto-confirm receipt
+    const previewBatch = await req(baseUrl, 'GET', `/api/sync/dispatches/${createdBatch.id}`, { token: repToken });
+    assert.equal(previewBatch.status, 200);
+    assert.equal(previewBatch.json.batch.receiptStatus, 'في انتظار الاستلام');
+
+    // Manual confirm-receipt completes receipt
+    const confirmBatch = await req(baseUrl, 'POST', `/api/sync/dispatches/${createdBatch.id}/confirm-receipt`, {
+      token: repToken,
+      body: { receiptNotes: 'تأكيد استلام يدوي' },
+    });
+    assert.equal(confirmBatch.status, 200);
+    assert.equal(confirmBatch.json.batch.receiptStatus, 'تم الاستلام');
   });
 } finally {
   await new Promise<void>((resolve) => server.close(() => resolve()));

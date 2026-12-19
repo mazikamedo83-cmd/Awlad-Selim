@@ -313,7 +313,7 @@ function nowIso() {
 }
 
 function openLocalSqlite(options = {}) {
-  const dbPath = path.resolve(String(options.dbPath || path.join(process.cwd(), 'awlad_selim.sqlite')));
+  const dbPath = path.resolve(String(options.dbPath || path.join(process.cwd(), 'tejarty_store.sqlite')));
   const backupsDir = path.resolve(String(options.backupsDir || path.join(path.dirname(dbPath), 'backups')));
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   fs.mkdirSync(backupsDir, { recursive: true });

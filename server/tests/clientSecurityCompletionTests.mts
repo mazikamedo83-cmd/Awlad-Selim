@@ -237,7 +237,7 @@ await test('3. Plain Web never persists tokens in localStorage or IndexedDB vaul
     await apiRequest('/api/customers', { method: 'POST', body: { name: 'اختبار' } });
     assert.equal(capturedInit.credentials, 'include');
     const hdrs = new Headers(capturedInit.headers);
-    assert.equal(hdrs.get('X-Requested-With'), 'awlad-selim-spa');
+    assert.equal(hdrs.get('X-Requested-With'), 'tejarty-store-spa');
   } finally {
     globalThis.fetch = prevFetch;
     await saveStoredTokensAsync(null);

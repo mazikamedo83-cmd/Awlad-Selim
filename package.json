@@ -1,5 +1,5 @@
 {
-  "name": "awlad-selim",
+  "name": "tejarty-store",
   "private": true,
   "version": "3.0.0",
   "description": "شركة تجارتي ستور لتجارة الجملة والتوزيع - TEJARTY STORE Accounting & Wholesale Distribution ERP",
@@ -19,7 +19,7 @@
     "electron:dist": "npm run clean && npm run build && npm run electron:icons && electron-builder --win nsis portable --x64 --publish never",
     "electron:portable": "npm run build && npm run electron:icons && electron-builder --win portable --x64 --publish never",
     "windows:customer-zip": "node scripts/package-windows-customer-zip.mjs",
-    "cap:sync": "npm run build && npx cap sync",
+    "cap:sync": "npm run build && npm run cap:android && npm run cap:ios",
     "cap:android": "npx cap sync android",
     "cap:ios": "npx cap sync ios"
   },
@@ -90,7 +90,7 @@
   ],
   "author": "شركة تجارتي ستور لتجارة الجملة والتوزيع - TEJARTY STORE",
   "build": {
-    "appId": "com.awladselim.erp",
+    "appId": "com.tejartystore.app",
     "productName": "TEJARTY STORE",
     "copyright": "Copyright © 2026 TEJARTY STORE",
     "npmRebuild": false,
