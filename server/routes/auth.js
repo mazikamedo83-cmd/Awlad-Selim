@@ -18,6 +18,7 @@ import {
   checkBootstrapRateLimit,
   checkRefreshRateLimit,
   parseCookieHeader,
+  pickFirstNonEmptyCookie,
   verifyCookieCsrfRequest,
   recordLoginFailure,
   clearLoginFailure,
@@ -60,6 +61,8 @@ function clearAuthCookies(req, res) {
   const secure = isSecureTransport(req);
   res.clearCookie('awlad_access_token', { httpOnly: true, secure, sameSite: 'lax', path: '/api' });
   res.clearCookie('awlad_refresh_token', { httpOnly: true, secure, sameSite: 'lax', path: '/api/auth' });
+  res.clearCookie('tejarty_access_token', { httpOnly: true, secure, sameSite: 'lax', path: '/api' });
+  res.clearCookie('tejarty_refresh_token', { httpOnly: true, secure, sameSite: 'lax', path: '/api/auth' });
 }
 
 router.get(
@@ -156,7 +159,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const cookies = parseCookieHeader(req.get('cookie'));
     const bodyRefresh = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken.trim() : '';
-    const usingCookieRefresh = !bodyRefresh && Boolean(cookies.awlad_refresh_token);
+    const cookieRefresh = pickFirstNonEmptyCookie(cookies, ['awlad_refresh_token', 'tejarty_refresh_token']);
+    const usingCookieRefresh = !bodyRefresh && Boolean(cookieRefresh);
     if (usingCookieRefresh && !verifyCookieCsrfRequest(req)) {
       return res.status(403).json({
         ok: false,
@@ -165,7 +169,7 @@ router.post(
       });
     }
     const result = await refreshUserSession({
-      refreshToken: bodyRefresh || cookies.awlad_refresh_token || '',
+      refreshToken: bodyRefresh || cookieRefresh || '',
       deviceId: req.get('x-device-id') || req.body?.deviceId || '',
       ipAddress: getClientIp(req),
       deviceInfo: req.get('user-agent') || '',
@@ -182,7 +186,9 @@ router.post(
     const authHeader = req.get('authorization') || '';
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const bodyRefresh = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken.trim() : '';
-    const usingCookieOnly = !bearerToken && !bodyRefresh && Boolean(cookies.awlad_access_token || cookies.awlad_refresh_token);
+    const cookieAccess = pickFirstNonEmptyCookie(cookies, ['awlad_access_token', 'tejarty_access_token']);
+    const cookieRefresh = pickFirstNonEmptyCookie(cookies, ['awlad_refresh_token', 'tejarty_refresh_token']);
+    const usingCookieOnly = !bearerToken && !bodyRefresh && Boolean(cookieAccess || cookieRefresh);
     if (usingCookieOnly && !verifyCookieCsrfRequest(req)) {
       return res.status(403).json({
         ok: false,
@@ -191,14 +197,14 @@ router.post(
       });
     }
     let sessionId = req.auth?.sessionId || null;
-    const accessToken = bearerToken || cookies.awlad_access_token || '';
+    const accessToken = bearerToken || cookieAccess || '';
     if (!sessionId && accessToken) {
       const payload = verifyJwt(accessToken);
       if (payload?.sid) sessionId = payload.sid;
     }
     await logoutSession({
       sessionId,
-      refreshToken: bodyRefresh || cookies.awlad_refresh_token || null,
+      refreshToken: bodyRefresh || cookieRefresh || null,
     });
     clearAuthCookies(req, res);
     res.json({ ok: true });

@@ -1805,7 +1805,7 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
       payDate,
       payload.notes || `دفعة مقدمة على الطلب رقم ${ord.request_number}`,
       cleanIdem,
-      payload.originDeviceId || null,
+      payload.originDeviceId ? String(payload.originDeviceId).trim().slice(0, 64) : null,
       actor?.id || null,
       actorCreatedBy,
       advActorCtx.actorIdentityId || null,

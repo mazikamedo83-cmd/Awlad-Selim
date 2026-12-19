@@ -433,6 +433,7 @@ async function executeSyncCycle(params: {
             offset,
             orderedOps.length
           );
+          const pushEndpoint = includeHeldBatches ? '/api/sync/send' : '/api/sync/push';
           const pushRes = await apiRequest<{
             ok: boolean;
             results: Array<{
@@ -442,7 +443,7 @@ async function executeSyncCycle(params: {
               conflict?: SyncConflictRecord;
               conflictId?: string;
             }>;
-          }>('/api/sync/push', {
+          }>(pushEndpoint, {
             method: 'POST',
             body: { operations: chunk },
           });
@@ -2101,6 +2102,23 @@ async function executeTechnicalOutboxSync(params: {
           nextRetryAt: undefined,
           updatedAt: nowIso,
         });
+      } else if (
+        r &&
+        (r.code === 'MANUAL_DISPATCH_REQUIRED' || r.code === 'MANUAL_DISPATCH_BATCH_BOUND')
+      ) {
+        // Server defensive guard: keep locally and mark held for explicit manual Send/Receive (do not spin auto-retry)
+        if (op.localId && op.localId.startsWith('LOC-')) {
+          blockedLocalIds.add(op.localId);
+        }
+        queueMutations.set(op.operationId, {
+          status: 'pending',
+          holdForDispatchBatch: true,
+          dispatchStage: op.dispatchStage || 'محفوظة محليًا',
+          lastError: r.error || tr('تتطلب هذه العملية إرسالاً يدوياً من شاشة الإرسال والاستلام', 'Requires manual Send & Receive'),
+          lastErrorCode: r.code,
+          nextRetryAt: undefined,
+          updatedAt: nowIso,
+        });
       } else {
         if (op.localId && op.localId.startsWith('LOC-')) {
           blockedLocalIds.add(op.localId);
@@ -2187,6 +2205,15 @@ async function executeTechnicalOutboxSync(params: {
         revokeReason = err?.message;
       } else if (isUnreachableError(err)) {
         serverReachable = false;
+        if (!lastErrorMsg) {
+          lastErrorMsg = err?.message
+            ? tr(err.message)
+            : tr('انقطع الاتصال بالسيرفر — بقيت العمليات محفوظة محلياً', 'Server unreachable — operations kept locally');
+        }
+      } else if (!lastErrorMsg) {
+        lastErrorMsg = err?.message
+          ? tr(err.message)
+          : tr('تعذر سحب التحديثات — بقيت العمليات المحلية محفوظة', 'Could not pull updates — local operations preserved');
       }
     }
   }

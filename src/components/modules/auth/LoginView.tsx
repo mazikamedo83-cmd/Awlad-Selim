@@ -340,7 +340,7 @@ export const LoginView: React.FC = () => {
 
       <div className="w-full max-w-lg bg-white dark:bg-[#0B1942] rounded-xl shadow-2xl border border-slate-200 dark:border-[#1D3570] overflow-hidden relative z-10 text-start animate-in fade-in duration-300">
         {/* Header / Logo banner */}
-        <div className="awlad-brand-gradient p-3.5 text-center text-white relative border-b-2 border-[#FFB800]/80">
+        <div className="tejarty-brand-gradient p-3.5 text-center text-white relative border-b-2 border-[#FFB800]/80">
           <button
             type="button"
             onClick={() => setShowServerModal(true)}
@@ -428,7 +428,7 @@ export const LoginView: React.FC = () => {
                   type="button"
                   disabled={isClaimingQr}
                   onClick={() => setShowQrScanner(true)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <QrCode className="w-3.5 h-3.5" />
                   <span>{isClaimingQr ? t('جاري الربط...', 'Pairing...') : t('مسح QR أو لصق رابط دعوة', 'Scan QR or Paste Invite Link')}</span>
@@ -437,7 +437,7 @@ export const LoginView: React.FC = () => {
                   type="button"
                   disabled={isDiscovering}
                   onClick={handleQuickDiscover}
-                  className="px-2.5 py-1.5 rounded-lg bg-[var(--awlad-navy-900)] hover:bg-[var(--awlad-navy-950)] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--tejarty-navy-900)] hover:bg-[var(--tejarty-navy-950)] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   {isDiscovering ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
                   <span>{isDiscovering ? t('جاري الاكتشاف...', 'Discovering...') : t('اكتشاف السيرفر تلقائياً', 'Auto-Discover Server')}</span>
@@ -453,8 +453,8 @@ export const LoginView: React.FC = () => {
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#21375C] text-[11px]">
-              <div className="flex items-center gap-1.5 text-[var(--awlad-navy-950)] dark:text-[#DCE6F5] font-bold truncate">
-                <Server className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF] shrink-0" />
+              <div className="flex items-center gap-1.5 text-[var(--tejarty-navy-950)] dark:text-[#DCE6F5] font-bold truncate">
+                <Server className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] shrink-0" />
                 <span className="truncate">{activeModeLabel}</span>
               </div>
               <div className="flex items-center gap-1">
@@ -462,9 +462,9 @@ export const LoginView: React.FC = () => {
                   type="button"
                   disabled={isClaimingQr}
                   onClick={() => setShowQrScanner(true)}
-                  className="px-2 py-1 rounded bg-white dark:bg-[#0E1C36] hover:bg-[#DCE6F5] dark:hover:bg-[#1A3461] text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] border border-slate-300 dark:border-[#2A436E] font-bold flex items-center gap-1 cursor-pointer"
+                  className="px-2 py-1 rounded bg-white dark:bg-[#0E1C36] hover:bg-[#DCE6F5] dark:hover:bg-[#1A3461] text-[var(--tejarty-navy-900)] dark:text-[#DCE6F5] border border-slate-300 dark:border-[#2A436E] font-bold flex items-center gap-1 cursor-pointer"
                 >
-                  <QrCode className="w-3 h-3 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+                  <QrCode className="w-3 h-3 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
                   <span>{t('ربط بـ QR / رابط', 'Pair via QR / Link')}</span>
                 </button>
                 <button
@@ -623,7 +623,7 @@ export const LoginView: React.FC = () => {
                 }}
                 className={`h-8 px-2 rounded-md text-xs font-bold transition-all cursor-pointer ${
                   authMode === 'login'
-                    ? 'bg-[var(--awlad-navy-900)] dark:bg-[#1659C8] text-white font-black'
+                    ? 'bg-[var(--tejarty-navy-900)] dark:bg-[#1659C8] text-white font-black'
                     : 'text-slate-700 dark:text-[#A9BCD9] hover:bg-white dark:hover:bg-[#1A3461]'
                 }`}
               >
@@ -640,7 +640,7 @@ export const LoginView: React.FC = () => {
                 }}
                 className={`h-8 px-2 rounded-md text-xs font-bold transition-all cursor-pointer ${
                   authMode === 'register_customer'
-                    ? 'bg-[var(--awlad-navy-900)] dark:bg-[#1659C8] text-white font-black'
+                    ? 'bg-[var(--tejarty-navy-900)] dark:bg-[#1659C8] text-white font-black'
                     : 'text-slate-700 dark:text-[#A9BCD9] hover:bg-white dark:hover:bg-[#1A3461]'
                 }`}
               >
@@ -657,7 +657,7 @@ export const LoginView: React.FC = () => {
                 }}
                 className={`h-8 px-2 rounded-md text-xs font-bold transition-all cursor-pointer ${
                   authMode === 'register_rep'
-                    ? 'bg-[var(--awlad-navy-900)] dark:bg-[#1659C8] text-white font-black'
+                    ? 'bg-[var(--tejarty-navy-900)] dark:bg-[#1659C8] text-white font-black'
                     : 'text-slate-700 dark:text-[#A9BCD9] hover:bg-white dark:hover:bg-[#1A3461]'
                 }`}
               >
@@ -796,13 +796,13 @@ export const LoginView: React.FC = () => {
                         type="text"
                         value={address}
                         onChange={(e) => setAddress(e.target.value)}
-                        className="flex-1 min-w-[160px] h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-[var(--awlad-royal-700)] outline-hidden text-start"
+                        className="flex-1 min-w-[160px] h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-[var(--tejarty-royal-700)] outline-hidden text-start"
                       />
                       {authMode === 'register_customer' && (
                         <button
                           type="button"
                           onClick={() => setShowLocationPicker(true)}
-                          className="h-8 px-2.5 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] text-white text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
+                          className="h-8 px-2.5 rounded-md bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] text-white text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
                         >
                           <MapPin className="w-3.5 h-3.5" />
                           <span>{latitude !== undefined ? t('تعديل الموقع على الخريطة', 'Edit Map Location') : t('تحديد الموقع على الخريطة', 'Pin Location on Map')}</span>
@@ -890,7 +890,7 @@ export const LoginView: React.FC = () => {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full min-h-[36px] py-2 px-3 bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-bold text-xs rounded-lg shadow-sm transition-all active:scale-98 disabled:opacity-60 flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full min-h-[36px] py-2 px-3 bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-bold text-xs rounded-lg shadow-sm transition-all active:scale-98 disabled:opacity-60 flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {needsAdminSetup || authMode !== 'login' ? (
                 <UserPlus className="w-4 h-4" />
@@ -930,7 +930,7 @@ export const LoginView: React.FC = () => {
             </p>
             <button
               onClick={() => setShowForgotModal(false)}
-              className="w-full h-8 bg-[var(--awlad-navy-900)] dark:bg-[#1659C8] text-white text-xs font-bold rounded-md hover:bg-[var(--awlad-navy-950)] dark:hover:bg-[#1F6BE6] cursor-pointer"
+              className="w-full h-8 bg-[var(--tejarty-navy-900)] dark:bg-[#1659C8] text-white text-xs font-bold rounded-md hover:bg-[var(--tejarty-navy-950)] dark:hover:bg-[#1F6BE6] cursor-pointer"
             >
               {t('حسناً، فهمت', 'Got it')}
             </button>

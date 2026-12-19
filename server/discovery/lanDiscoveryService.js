@@ -3,11 +3,34 @@ import os from 'node:os';
 
 export const DISCOVERY_UDP_PORT = 41234;
 export const DISCOVERY_PROBE_MAGIC = 'AWLAD_SELIM_DISCOVER_V1';
+export const TEJARTY_DISCOVERY_PROBE_MAGIC = 'TEJARTY_DISCOVER_V1';
 export const DISCOVERY_ANNOUNCE_TYPE = 'AWLAD_SELIM_ANNOUNCE_V1';
+export const TEJARTY_DISCOVERY_ANNOUNCE_TYPE = 'TEJARTY_ANNOUNCE_V1';
 export const MDNS_MULTICAST_ADDR = '224.0.0.251';
 export const MDNS_PORT = 5353;
 export const MDNS_SERVICE_TYPE = '_awladselim._tcp.local';
+export const TEJARTY_MDNS_SERVICE_TYPE = '_tejarty._tcp.local';
 export const MDNS_SERVICES_ENUM = '_services._dns-sd._udp.local';
+
+function resolveDiscoveryHttpPort(portInput) {
+  const candidates = [
+    portInput,
+    process.env.TEJARTY_ACTIVE_PORT,
+    process.env.AWLAD_ACTIVE_PORT,
+    process.env.PORT,
+    process.env.API_PORT,
+  ];
+  for (const raw of candidates) {
+    if (raw === undefined || raw === null) continue;
+    const cleaned = String(raw).trim();
+    if (!/^\d+$/.test(cleaned)) continue;
+    const parsed = Number.parseInt(cleaned, 10);
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 65535) {
+      return parsed;
+    }
+  }
+  return 3000;
+}
 
 export function isPrivateLanIpv4(ip) {
   const m = String(ip || '').trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
@@ -43,7 +66,7 @@ function calcBroadcastIpv4(ip, netmask) {
  * @param {Record<string, any[]> | null} [interfacesInput=null]
  */
 export function listValidLanInterfaces(port = 3000, interfacesInput = null) {
-  const activePort = Number(port || process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000) || 3000;
+  const activePort = resolveDiscoveryHttpPort(port);
   const nets = interfacesInput || os.networkInterfaces();
   const candidates = [];
   const seenIps = new Set();
@@ -166,13 +189,16 @@ function buildMdnsAnnouncementPacket({ httpPort, serverId, companyName, lanIface
     .replace(/[^a-zA-Z0-9-]/g, '')
     .toLowerCase()
     .slice(0, 16) || 'server';
+  const tejartyInstanceName = `tejarty-${safeId}.${TEJARTY_MDNS_SERVICE_TYPE}`;
+  const tejartyHostTarget = `tejarty-${safeId}.local`;
   const instanceName = `awlad-selim-${safeId}.${MDNS_SERVICE_TYPE}`;
   const hostTarget = `awlad-selim-${safeId}.local`;
   const primaryLanUrl = lanIfaces[0]?.url || '';
 
   const txtEntries = [
     'v=2',
-    'service=AWLAD SELIM Enterprise Server',
+    'service=TEJARTY STORE Enterprise Server',
+    'legacyService=AWLAD SELIM Enterprise Server',
     `port=${Number(httpPort || 3000)}`,
     `serverId=${String(serverId || '')}`,
     primaryLanUrl ? `primaryUrl=${primaryLanUrl}` : '',
@@ -180,16 +206,21 @@ function buildMdnsAnnouncementPacket({ httpPort, serverId, companyName, lanIface
   ].filter(Boolean);
 
   const answers = [
-    encodeDnsRecord(MDNS_SERVICE_TYPE, 12, 1, ttl, encodeDnsName(instanceName)), // PTR
-    encodeDnsRecord(MDNS_SERVICES_ENUM, 12, 1, ttl, encodeDnsName(MDNS_SERVICE_TYPE)), // PTR enum
-    encodeDnsRecord(instanceName, 33, 0x8001, ttl, encodeSrvRdata(0, 0, Number(httpPort || 3000), hostTarget)), // SRV
-    encodeDnsRecord(instanceName, 16, 0x8001, ttl, encodeTxtRdata(txtEntries)), // TXT
+    encodeDnsRecord(TEJARTY_MDNS_SERVICE_TYPE, 12, 1, ttl, encodeDnsName(tejartyInstanceName)), // PTR (TEJARTY)
+    encodeDnsRecord(MDNS_SERVICES_ENUM, 12, 1, ttl, encodeDnsName(TEJARTY_MDNS_SERVICE_TYPE)), // PTR enum (TEJARTY)
+    encodeDnsRecord(tejartyInstanceName, 33, 0x8001, ttl, encodeSrvRdata(0, 0, Number(httpPort || 3000), tejartyHostTarget)), // SRV (TEJARTY)
+    encodeDnsRecord(tejartyInstanceName, 16, 0x8001, ttl, encodeTxtRdata(txtEntries)), // TXT (TEJARTY)
+    encodeDnsRecord(MDNS_SERVICE_TYPE, 12, 1, ttl, encodeDnsName(instanceName)), // PTR (legacy)
+    encodeDnsRecord(MDNS_SERVICES_ENUM, 12, 1, ttl, encodeDnsName(MDNS_SERVICE_TYPE)), // PTR enum (legacy)
+    encodeDnsRecord(instanceName, 33, 0x8001, ttl, encodeSrvRdata(0, 0, Number(httpPort || 3000), hostTarget)), // SRV (legacy)
+    encodeDnsRecord(instanceName, 16, 0x8001, ttl, encodeTxtRdata(txtEntries)), // TXT (legacy)
   ];
 
   for (const iface of lanIfaces.slice(0, 4)) {
     const ipBuf = encodeIpv4Rdata(iface.ip);
     if (ipBuf) {
-      answers.push(encodeDnsRecord(hostTarget, 1, 0x8001, ttl, ipBuf)); // A
+      answers.push(encodeDnsRecord(tejartyHostTarget, 1, 0x8001, ttl, ipBuf)); // A (TEJARTY)
+      answers.push(encodeDnsRecord(hostTarget, 1, 0x8001, ttl, ipBuf)); // A (legacy)
     }
   }
 
@@ -250,7 +281,7 @@ export async function startLanDiscoveryService({
     lastBeaconAt: null,
   };
 
-  async function buildAnnouncementPayload(requestId = '') {
+  async function buildAnnouncementPayload(requestId = '', announceType = DISCOVERY_ANNOUNCE_TYPE) {
     let meta = {};
     if (typeof getServerMeta === 'function') {
       try {
@@ -264,8 +295,10 @@ export async function startLanDiscoveryService({
     return {
       lanIfaces,
       payload: {
-        type: DISCOVERY_ANNOUNCE_TYPE,
-        service: 'AWLAD SELIM Enterprise Server',
+        type: announceType,
+        announceTypes: [TEJARTY_DISCOVERY_ANNOUNCE_TYPE, DISCOVERY_ANNOUNCE_TYPE],
+        service: 'TEJARTY STORE Enterprise Server',
+        legacyService: 'AWLAD SELIM Enterprise Server',
         version: '3.0.0',
         protocolVersion: '2',
         serverId: meta.serverId || meta.installationId || '',
@@ -295,13 +328,25 @@ export async function startLanDiscoveryService({
       const text = msg.toString('utf8').trim();
       if (!text) return;
 
-      let isProbe = text === DISCOVERY_PROBE_MAGIC;
+      let isProbe = text === DISCOVERY_PROBE_MAGIC || text === TEJARTY_DISCOVERY_PROBE_MAGIC;
+      let isTejartyProbe = text === TEJARTY_DISCOVERY_PROBE_MAGIC;
       let requestId = '';
       if (!isProbe && text.startsWith('{')) {
         try {
           const parsed = JSON.parse(text);
-          if (parsed?.type === DISCOVERY_PROBE_MAGIC || parsed?.magic === DISCOVERY_PROBE_MAGIC) {
+          if (
+            parsed?.type === TEJARTY_DISCOVERY_PROBE_MAGIC ||
+            parsed?.magic === TEJARTY_DISCOVERY_PROBE_MAGIC
+          ) {
             isProbe = true;
+            isTejartyProbe = true;
+            requestId = String(parsed.requestId || '').slice(0, 64);
+          } else if (
+            parsed?.type === DISCOVERY_PROBE_MAGIC ||
+            parsed?.magic === DISCOVERY_PROBE_MAGIC
+          ) {
+            isProbe = true;
+            isTejartyProbe = false;
             requestId = String(parsed.requestId || '').slice(0, 64);
           }
         } catch {
@@ -312,7 +357,8 @@ export async function startLanDiscoveryService({
 
       runtimeStatus.lastProbeAt = new Date().toISOString();
       try {
-        const { payload } = await buildAnnouncementPayload(requestId);
+        const announceType = isTejartyProbe ? TEJARTY_DISCOVERY_ANNOUNCE_TYPE : DISCOVERY_ANNOUNCE_TYPE;
+        const { payload } = await buildAnnouncementPayload(requestId, announceType);
         const buf = Buffer.from(JSON.stringify(payload), 'utf8');
         udpSocket.send(buf, 0, buf.length, rinfo.port, rinfo.address, () => {});
       } catch {
@@ -387,9 +433,12 @@ export async function startLanDiscoveryService({
         const matchesService = questions.some(
           (q) =>
             q.name === MDNS_SERVICE_TYPE ||
+            q.name === TEJARTY_MDNS_SERVICE_TYPE ||
             q.name === MDNS_SERVICES_ENUM ||
             q.name.endsWith(`.${MDNS_SERVICE_TYPE}`) ||
-            (q.name.startsWith('awlad-selim-') && q.name.endsWith('.local'))
+            q.name.endsWith(`.${TEJARTY_MDNS_SERVICE_TYPE}`) ||
+            (q.name.startsWith('awlad-selim-') && q.name.endsWith('.local')) ||
+            (q.name.startsWith('tejarty-') && q.name.endsWith('.local'))
         );
         if (!matchesService) return;
 

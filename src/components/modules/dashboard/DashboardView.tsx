@@ -601,7 +601,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const kindBadgeClassMap: Record<UnifiedRecentMovementKind, string> = {
     sales:
-      'bg-[#EEF3FA] dark:bg-[#16366B] text-[var(--awlad-royal-700)] dark:text-[#85B8FF] border border-[#DCE6F5] dark:border-[#2A436E]',
+      'bg-[#EEF3FA] dark:bg-[#16366B] text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] border border-[#DCE6F5] dark:border-[#2A436E]',
     sales_return:
       'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-400/30',
     purchase:
@@ -760,10 +760,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Compact Header, Balance Visibility Master Control & Period Filter */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 bg-white dark:bg-[#0E1C36] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#21375C]">
         <div>
-          <h2 className="text-sm font-black text-[var(--awlad-navy-950)] dark:text-[#F3F7FC] flex flex-wrap items-center gap-2">
+          <h2 className="text-sm font-black text-[var(--tejarty-navy-950)] dark:text-[#F3F7FC] flex flex-wrap items-center gap-2">
             <span>{t('ملخص الحسابات', 'Accounts Summary')} — {currentUser?.fullName}</span>
             {currentUser?.jobTitle && (
-              <span className="text-[11px] font-bold text-[var(--awlad-royal-700)] dark:text-[#85B8FF] bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] px-1.5 py-0.5 rounded">
+              <span className="text-[11px] font-bold text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E] px-1.5 py-0.5 rounded">
                 {t(currentUser.jobTitle)}
               </span>
             )}
@@ -813,12 +813,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
 
           <div className="inline-flex items-center gap-1.5 bg-[#EEF3FA] dark:bg-[#132544] px-2 rounded-md border border-[#DCE6F5] dark:border-[#2A436E] text-xs h-8 shrink-0">
-            <Calendar className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
-            <span className="text-[var(--awlad-navy-950)] dark:text-[#DCE6F5] font-bold">{t('الفترة:', 'Period:')}</span>
+            <Calendar className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
+            <span className="text-[var(--tejarty-navy-950)] dark:text-[#DCE6F5] font-bold">{t('الفترة:', 'Period:')}</span>
             <select
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value as any)}
-              className="h-6 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded px-1.5 text-xs font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)] dark:focus:border-[#3B82F6]"
+              className="h-6 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded px-1.5 text-xs font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--tejarty-royal-700)] dark:focus:border-[#3B82F6]"
             >
               <option value="today">{t('اليوم', 'Today')}</option>
               <option value="yesterday">{t('أمس', 'Yesterday')}</option>
@@ -895,7 +895,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9]">{t('إجمالي المبيعات', 'Total Sales')}</span>
             {renderCardEyeButton('sales', t('إجمالي المبيعات', 'Total Sales'))}
           </div>
-          <div className="text-sm font-black text-[var(--awlad-navy-950)] dark:text-[#F3F7FC] tabular-nums mt-0.5" data-testid="balance-value-sales">
+          <div className="text-sm font-black text-[var(--tejarty-navy-950)] dark:text-[#F3F7FC] tabular-nums mt-0.5" data-testid="balance-value-sales">
             {salesHidden ? (
               <span className="tracking-widest font-mono text-[#003589] dark:text-[#85B8FF]">{MASKED_BALANCE_TEXT}</span>
             ) : (
@@ -904,7 +904,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </>
             )}
           </div>
-          <div className="text-[11px] text-[var(--awlad-royal-700)] dark:text-[#85B8FF] font-bold tabular-nums mt-1">
+          <div className="text-[11px] text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] font-bold tabular-nums mt-1">
             {t('اليوم:', 'Today:')} {salesHidden ? MASKED_BALANCE_TEXT : `${formatLocaleNumber(todaySales)} ${currencyLabel}`} · ({periodSales.length} {t('فاتورة', 'inv.')})
           </div>
         </div>
@@ -918,7 +918,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9]">{t('إجمالي المشتريات', 'Total Purchases')}</span>
             {renderCardEyeButton('purchases', t('إجمالي المشتريات', 'Total Purchases'))}
           </div>
-          <div className="text-sm font-black text-[var(--awlad-navy-950)] dark:text-[#F3F7FC] tabular-nums mt-0.5" data-testid="balance-value-purchases">
+          <div className="text-sm font-black text-[var(--tejarty-navy-950)] dark:text-[#F3F7FC] tabular-nums mt-0.5" data-testid="balance-value-purchases">
             {purchasesHidden ? (
               <span className="tracking-widest font-mono text-[#003589] dark:text-[#85B8FF]">{MASKED_BALANCE_TEXT}</span>
             ) : (
@@ -927,7 +927,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </>
             )}
           </div>
-          <div className="text-[11px] text-[var(--awlad-silver-600)] dark:text-[#97AECE] font-bold tabular-nums mt-1">
+          <div className="text-[11px] text-[var(--tejarty-silver-600)] dark:text-[#97AECE] font-bold tabular-nums mt-1">
             {t('اليوم:', 'Today:')} {purchasesHidden ? MASKED_BALANCE_TEXT : `${formatLocaleNumber(todayPurchases)} ${currencyLabel}`} · ({periodPurchases.length} {t('فاتورة', 'inv.')})
           </div>
         </div>
@@ -941,7 +941,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9]">{t('رصيد النقدية والخزائن', 'Cash & Treasury Balance')}</span>
             {renderCardEyeButton('cashboxes', t('رصيد النقدية والخزائن', 'Cash & Treasury Balance'))}
           </div>
-          <div className="text-sm font-black text-[var(--awlad-royal-700)] dark:text-[#85B8FF] tabular-nums mt-0.5" data-testid="balance-value-cashboxes">
+          <div className="text-sm font-black text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] tabular-nums mt-0.5" data-testid="balance-value-cashboxes">
             {cashboxesHidden ? (
               <span className="tracking-widest font-mono">{MASKED_BALANCE_TEXT}</span>
             ) : (
@@ -964,7 +964,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9]">{t('قيمة المخزون (تكلفة)', 'Inventory Value (Cost)')}</span>
             {renderCardEyeButton('inventory', t('قيمة المخزون', 'Inventory Value'))}
           </div>
-          <div className="text-sm font-black text-[var(--awlad-navy-950)] dark:text-[#F3F7FC] tabular-nums mt-0.5" data-testid="balance-value-inventory">
+          <div className="text-sm font-black text-[var(--tejarty-navy-950)] dark:text-[#F3F7FC] tabular-nums mt-0.5" data-testid="balance-value-inventory">
             {inventoryHidden ? (
               <span className="tracking-widest font-mono text-[#003589] dark:text-[#85B8FF]">{MASKED_BALANCE_TEXT}</span>
             ) : (
@@ -1010,7 +1010,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9]">{t('مستحقات الموردين', 'Supplier Payables')}</span>
             {renderCardEyeButton('supplierDebts', t('مستحقات الموردين', 'Supplier Payables'))}
           </div>
-          <div className="text-sm font-black text-[var(--awlad-navy-900)] dark:text-[#DCE6F5] tabular-nums mt-0.5" data-testid="balance-value-supplierDebts">
+          <div className="text-sm font-black text-[var(--tejarty-navy-900)] dark:text-[#DCE6F5] tabular-nums mt-0.5" data-testid="balance-value-supplierDebts">
             {supplierDebtsHidden ? (
               <span className="tracking-widest font-mono text-[#003589] dark:text-[#85B8FF]">{MASKED_BALANCE_TEXT}</span>
             ) : (
@@ -1033,7 +1033,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9]">{t('المصروفات', 'Expenses')}</span>
             {renderCardEyeButton('expenses', t('المصروفات', 'Expenses'))}
           </div>
-          <div className="text-sm font-black text-[var(--awlad-silver-600)] dark:text-[#DCE6F5] tabular-nums mt-0.5" data-testid="balance-value-expenses">
+          <div className="text-sm font-black text-[var(--tejarty-silver-600)] dark:text-[#DCE6F5] tabular-nums mt-0.5" data-testid="balance-value-expenses">
             {expensesHidden ? (
               <span className="tracking-widest font-mono text-[#003589] dark:text-[#85B8FF]">{MASKED_BALANCE_TEXT}</span>
             ) : (
@@ -1056,7 +1056,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9]">{t('الإيرادات المتنوعة', 'Misc Income')}</span>
             {renderCardEyeButton('income', t('الإيرادات المتنوعة', 'Misc Income'))}
           </div>
-          <div className="text-sm font-black text-[var(--awlad-royal-500)] dark:text-[#85B8FF] tabular-nums mt-0.5" data-testid="balance-value-income">
+          <div className="text-sm font-black text-[var(--tejarty-royal-500)] dark:text-[#85B8FF] tabular-nums mt-0.5" data-testid="balance-value-income">
             {incomeHidden ? (
               <span className="tracking-widest font-mono">{MASKED_BALANCE_TEXT}</span>
             ) : (
@@ -1109,14 +1109,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="lg:col-span-2 bg-white dark:bg-[#0E1C36] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C] space-y-2">
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-[#1B2F52] pb-1.5">
             <div className="flex items-center gap-2">
-              <h3 className="text-xs font-black text-[var(--awlad-navy-950)] dark:text-[#F3F7FC]">
+              <h3 className="text-xs font-black text-[var(--tejarty-navy-950)] dark:text-[#F3F7FC]">
                 {t('حركة المبيعات والمشتريات (آخر 7 أيام)', 'Sales & Purchases Activity (Last 7 Days)')}
               </h3>
               {renderCardEyeButton('chart', t('قيم الرسم البياني للمبيعات والمشتريات', 'Sales & purchases chart values'))}
             </div>
             <div className="flex items-center gap-3 text-[11px] font-bold dark:text-[#DCE6F5]">
-              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[var(--awlad-royal-700)] dark:bg-[#1D63D8]"></span> {t('المبيعات', 'Sales')}</span>
-              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[var(--awlad-silver-500)]/50 dark:bg-[#5E7BA8]"></span> {t('المشتريات', 'Purchases')}</span>
+              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[var(--tejarty-royal-700)] dark:bg-[#1D63D8]"></span> {t('المبيعات', 'Sales')}</span>
+              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[var(--tejarty-silver-500)]/50 dark:bg-[#5E7BA8]"></span> {t('المشتريات', 'Purchases')}</span>
             </div>
           </div>
 
@@ -1147,12 +1147,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div className="flex items-end gap-1 w-full justify-center h-full">
                       <div
                         style={{ height: `${salesH}%` }}
-                        className="w-4 sm:w-5 bg-[var(--awlad-royal-700)] dark:bg-[#1D63D8] rounded-t-xs hover:bg-[var(--awlad-royal-500)] dark:hover:bg-[#3B82F6] transition-colors"
+                        className="w-4 sm:w-5 bg-[var(--tejarty-royal-700)] dark:bg-[#1D63D8] rounded-t-xs hover:bg-[var(--tejarty-royal-500)] dark:hover:bg-[#3B82F6] transition-colors"
                         title={`${d.dateStr} — ${t('مبيعات:', 'Sales:')} ${formatLocaleNumber(d.sales)} ${currencyLabel}`}
                       />
                       <div
                         style={{ height: `${purH}%` }}
-                        className="w-4 sm:w-5 bg-[var(--awlad-silver-500)]/45 dark:bg-[#5E7BA8] rounded-t-xs hover:bg-[var(--awlad-silver-600)]/60 dark:hover:bg-[#7A98C6] transition-colors"
+                        className="w-4 sm:w-5 bg-[var(--tejarty-silver-500)]/45 dark:bg-[#5E7BA8] rounded-t-xs hover:bg-[var(--tejarty-silver-600)]/60 dark:hover:bg-[#7A98C6] transition-colors"
                         title={`${d.dateStr} — ${t('مشتريات:', 'Purchases:')} ${formatLocaleNumber(d.purchases)} ${currencyLabel}`}
                       />
                     </div>
@@ -1167,7 +1167,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('reports')}
-              className="text-[var(--awlad-royal-700)] dark:text-[#85B8FF] font-bold hover:underline flex items-center gap-1 cursor-pointer"
+              className="text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] font-bold hover:underline flex items-center gap-1 cursor-pointer"
             >
               {t('تقرير المبيعات والأرباح المفصل', 'Detailed Sales & Profit Report')} <NavArrow className="w-3.5 h-3.5" />
             </button>

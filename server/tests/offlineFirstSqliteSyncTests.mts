@@ -824,11 +824,11 @@ try {
     const preloadSrc = fs.readFileSync(path.join(projectRoot, 'electron', 'preload.cjs'), 'utf8');
     const mainSrc = fs.readFileSync(path.join(projectRoot, 'electron', 'main.cjs'), 'utf8');
     const mainActSrc = fs.readFileSync(
-      path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'awladselim', 'erp', 'MainActivity.java'),
+      path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'MainActivity.java'),
       'utf8'
     );
     const pluginSrc = fs.readFileSync(
-      path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'awladselim', 'erp', 'LocalSqlitePlugin.java'),
+      path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'),
       'utf8'
     );
 

@@ -66,6 +66,7 @@ import {
   attemptAutoReconnect,
   claimPairingInvitation,
   discoverServerCandidates,
+  isSupportedPairingDeepLink,
   parsePairingInput,
 } from './services/discovery';
 import { logDiagnostic } from './services/diagnostics';
@@ -235,7 +236,7 @@ const MainAppContent: React.FC = () => {
       if (!cleanUrl) return;
       const parsed = parsePairingInput(cleanUrl);
       if (!parsed?.token) {
-        if (/^(?:awladselim:\/\/|https?:\/\/[^/]+\/(?:pair|invite)\/)/i.test(cleanUrl)) {
+        if (isSupportedPairingDeepLink(cleanUrl)) {
           setPairingBanner({
             type: 'error',
             message: t('رابط الدعوة غير مكتمل أو لا يحتوي على رمز ربط صالح.'),
@@ -316,7 +317,7 @@ const MainAppContent: React.FC = () => {
 
       if (nativeLaunchUrl) {
         const parsedLaunch = parsePairingInput(nativeLaunchUrl);
-        if (parsedLaunch?.token || /^(?:awladselim:\/\/|https?:\/\/[^/]+\/(?:pair|invite)\/)/i.test(nativeLaunchUrl)) {
+        if (parsedLaunch?.token || isSupportedPairingDeepLink(nativeLaunchUrl)) {
           await handlePairingUrl(nativeLaunchUrl);
           return;
         }
@@ -460,7 +461,7 @@ const MainAppContent: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div dir={dir} className="flex items-center justify-center min-h-screen awlad-brand-gradient text-white font-sans">
+      <div dir={dir} className="flex items-center justify-center min-h-screen tejarty-brand-gradient text-white font-sans">
         <div className="text-center space-y-3 px-4">
           <div className="inline-flex items-center justify-center bg-white rounded-xl p-2.5 shadow-lg border-2 border-[#FFB800]/70 mx-auto">
             <img
@@ -568,7 +569,7 @@ const MainAppContent: React.FC = () => {
           </p>
           <button
             onClick={() => setCurrentPage('dashboard')}
-            className="h-8 px-4 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-navy-900)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-bold cursor-pointer"
+            className="h-8 px-4 rounded-md bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-navy-900)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-bold cursor-pointer"
           >
             {t('العودة إلى الرئيسية', 'Back to Dashboard')}
           </button>
@@ -823,7 +824,7 @@ const MainAppContent: React.FC = () => {
           dir={dir}
           className={`${
             isWindowsDesktop ? 'h-screen overflow-hidden' : 'min-h-screen md:h-screen md:overflow-hidden'
-          } print:h-auto print:overflow-visible bg-[var(--awlad-surface-page)] text-slate-800 dark:text-[#DCE6F5] flex flex-col font-sans antialiased pb-safe`}
+          } print:h-auto print:overflow-visible bg-[var(--tejarty-surface-page)] text-slate-800 dark:text-[#DCE6F5] flex flex-col font-sans antialiased pb-safe`}
         >
           <Header
             currentPage={currentPage}

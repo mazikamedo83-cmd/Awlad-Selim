@@ -30,7 +30,7 @@ function applyFontScaleToDocument(scale: number): void {
   if (typeof document === 'undefined') return;
   const safe = clampFontScale(scale);
   const root = document.documentElement;
-  root.style.setProperty('--awlad-font-scale', String(safe));
+  root.style.setProperty('--tejarty-font-scale', String(safe));
   root.setAttribute('data-font-scale', String(Math.round(safe * 100)));
 }
 

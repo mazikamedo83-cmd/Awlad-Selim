@@ -344,7 +344,7 @@ export const MobilePortal: React.FC = () => {
     <div className="h-[100dvh] overflow-hidden bg-[#F4F6FA] dark:bg-[#081326] text-slate-800 dark:text-[#DCE6F5] font-sans antialiased flex flex-col pb-safe">
       {/* Header: Preserved slim header for Rep, Royal Blue Curved Storefront Header for Customer */}
       {isRep ? (
-        <header className="shrink-0 z-30 awlad-brand-gradient text-white shadow-sm border-b-2 border-[#FFB800] pt-safe">
+        <header className="shrink-0 z-30 tejarty-brand-gradient text-white shadow-sm border-b-2 border-[#FFB800] pt-safe">
           <div className="w-full max-w-full mx-auto px-2 sm:px-3">
             <div className="h-11 flex items-center justify-between gap-1.5">
               <div className="flex items-center gap-1.5 min-w-[80px] flex-1">
@@ -746,17 +746,17 @@ export const MobilePortal: React.FC = () => {
                   aria-current={item.active ? 'page' : undefined}
                   className={`relative min-h-[48px] py-1 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                     item.active
-                      ? 'text-[var(--awlad-royal-700)] dark:text-[#60A5FA] font-black'
+                      ? 'text-[var(--tejarty-royal-700)] dark:text-[#60A5FA] font-black'
                       : 'text-slate-500 dark:text-[#95ACCE] hover:text-slate-800 dark:hover:text-[#DCE6F5] font-bold'
                   }`}
                 >
                   {item.active && (
-                    <span className="absolute top-0 inset-x-3 h-[2.5px] rounded-b bg-[var(--awlad-royal-700)] dark:bg-[#60A5FA]" />
+                    <span className="absolute top-0 inset-x-3 h-[2.5px] rounded-b bg-[var(--tejarty-royal-700)] dark:bg-[#60A5FA]" />
                   )}
                   <div className="relative">
                     <Icon className="w-4 h-4 shrink-0" />
                     {item.badge > 0 && (
-                      <span className="absolute -top-1.5 -start-2 min-w-[15px] h-[15px] px-1 rounded bg-[var(--awlad-royal-700)] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                      <span className="absolute -top-1.5 -start-2 min-w-[15px] h-[15px] px-1 rounded bg-[var(--tejarty-royal-700)] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
                         {formatLocaleNumber(item.badge)}
                       </span>
                     )}
@@ -951,7 +951,7 @@ export const MobilePortal: React.FC = () => {
                         onClick={() => setThemePreference(opt.key)}
                         className={`h-8 rounded-md border text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                           active
-                            ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40'
+                            ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white border-[var(--tejarty-royal-700)] dark:border-[#60A5FA]/40'
                             : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C] hover:bg-slate-100 dark:hover:bg-[#1A3461]'
                         }`}
                       >
@@ -966,7 +966,7 @@ export const MobilePortal: React.FC = () => {
               {/* Language Switcher (preserving RTL/LTR engine without exposing technical strings) */}
               <div className="p-2 rounded-md bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] space-y-1">
                 <p className="font-black text-[11px] text-slate-800 dark:text-[#F3F7FC] flex items-center gap-1.5">
-                  <Globe className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+                  <Globe className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
                   <span>{t('لغة الواجهة', 'Interface Language')}</span>
                 </p>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -975,7 +975,7 @@ export const MobilePortal: React.FC = () => {
                     onClick={() => setLanguage('ar')}
                     className={`h-8 rounded-md border font-bold cursor-pointer transition-colors ${
                       language === 'ar'
-                        ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40'
+                        ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white border-[var(--tejarty-royal-700)] dark:border-[#60A5FA]/40'
                         : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C] hover:bg-slate-100 dark:hover:bg-[#1A3461]'
                     }`}
                   >
@@ -986,7 +986,7 @@ export const MobilePortal: React.FC = () => {
                     onClick={() => setLanguage('en')}
                     className={`h-8 rounded-md border font-bold cursor-pointer transition-colors ${
                       language === 'en'
-                        ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white border-[var(--awlad-royal-700)] dark:border-[#60A5FA]/40'
+                        ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white border-[var(--tejarty-royal-700)] dark:border-[#60A5FA]/40'
                         : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C] hover:bg-slate-100 dark:hover:bg-[#1A3461]'
                     }`}
                   >
@@ -998,7 +998,7 @@ export const MobilePortal: React.FC = () => {
               {/* Notifications & Alert Toggles */}
               <div className="p-2 rounded-md bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] space-y-1.5">
                 <p className="font-black text-[11px] text-slate-800 dark:text-[#F3F7FC] flex items-center gap-1.5">
-                  <BellRing className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+                  <BellRing className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
                   <span>{t('تفضيلات التنبيهات', 'Notification Preferences')}</span>
                 </p>
                 <div className="space-y-1">
@@ -1091,7 +1091,7 @@ export const MobilePortal: React.FC = () => {
                 className="w-full min-h-[34px] px-2.5 rounded-md bg-slate-50 dark:bg-[#132544] hover:bg-[#EEF3FA] dark:hover:bg-[#1A3461] border border-slate-200 dark:border-[#21375C] flex items-center justify-between font-bold text-slate-800 dark:text-[#F3F7FC] cursor-pointer"
               >
                 <span className="flex items-center gap-2">
-                  <Lock className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+                  <Lock className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
                   <span>{t('تغيير كلمة المرور', 'Change Password')}</span>
                 </span>
                 <NavChevron className={`w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF] transition-transform ${showPasswordBox ? (isRtl ? '-rotate-90' : 'rotate-90') : ''}`} />
@@ -1174,7 +1174,7 @@ export const MobilePortal: React.FC = () => {
                   <button
                     type="submit"
                     disabled={isSavingPwd}
-                    className="w-full h-8 rounded-md bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] hover:bg-[var(--awlad-royal-600)] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer disabled:opacity-50"
+                    className="w-full h-8 rounded-md bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] hover:bg-[var(--tejarty-royal-600)] dark:hover:bg-[#1F6BE6] text-white font-black cursor-pointer disabled:opacity-50"
                   >
                     {isSavingPwd ? t('جاري التحديث...', 'Updating...') : t('حفظ كلمة المرور', 'Save Password')}
                   </button>
@@ -1190,7 +1190,7 @@ export const MobilePortal: React.FC = () => {
                 className="w-full min-h-[34px] px-2.5 rounded-md bg-slate-50 dark:bg-[#132544] hover:bg-[#EEF3FA] dark:hover:bg-[#1A3461] border border-slate-200 dark:border-[#21375C] flex items-center justify-between font-bold text-slate-800 dark:text-[#F3F7FC] cursor-pointer"
               >
                 <span className="flex items-center gap-2">
-                  <Server className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]" />
+                  <Server className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
                   <span>{t('عنوان السيرفر والاتصال المركزي', 'Server Address & Central Connection')}</span>
                 </span>
                 <NavChevron className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF]" />

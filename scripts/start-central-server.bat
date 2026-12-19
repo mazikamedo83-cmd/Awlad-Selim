@@ -12,17 +12,30 @@ if "%API_PORT%"=="" set API_PORT=%PORT%
 if "%NODE_ENV%"=="" set NODE_ENV=production
 if "%TRUST_PROXY%"=="" set TRUST_PROXY=1
 if "%ALLOW_MOBILE_LAN_HTTP%"=="" set ALLOW_MOBILE_LAN_HTTP=true
-if "%AWLAD_REQUIRE_POSTGRES%"=="" set AWLAD_REQUIRE_POSTGRES=true
-if "%AWLAD_ENV_FILE%"=="" (
-  if exist "%APPDATA%\AWLAD SELIM\.env" (
-    set "AWLAD_ENV_FILE=%APPDATA%\AWLAD SELIM\.env"
+if "%TEJARTY_REQUIRE_POSTGRES%"=="" (
+  if "%AWLAD_REQUIRE_POSTGRES%"=="" (
+    set TEJARTY_REQUIRE_POSTGRES=true
+  ) else (
+    set TEJARTY_REQUIRE_POSTGRES=%AWLAD_REQUIRE_POSTGRES%
   )
 )
-if "%AWLAD_DATA_DIR%"=="" (
-  if exist "%APPDATA%\AWLAD SELIM\data" (
-    set "AWLAD_DATA_DIR=%APPDATA%\AWLAD SELIM\data"
+if "%AWLAD_REQUIRE_POSTGRES%"=="" set AWLAD_REQUIRE_POSTGRES=%TEJARTY_REQUIRE_POSTGRES%
+if "%TEJARTY_ENV_FILE%"=="" (
+  if exist "%APPDATA%\TEJARTY STORE\.env" (
+    set "TEJARTY_ENV_FILE=%APPDATA%\TEJARTY STORE\.env"
+  ) else if exist "%APPDATA%\AWLAD SELIM\.env" (
+    set "TEJARTY_ENV_FILE=%APPDATA%\AWLAD SELIM\.env"
   )
 )
+if "%AWLAD_ENV_FILE%"=="" if defined TEJARTY_ENV_FILE set "AWLAD_ENV_FILE=%TEJARTY_ENV_FILE%"
+if "%TEJARTY_DATA_DIR%"=="" (
+  if exist "%APPDATA%\TEJARTY STORE\data" (
+    set "TEJARTY_DATA_DIR=%APPDATA%\TEJARTY STORE\data"
+  ) else if exist "%APPDATA%\AWLAD SELIM\data" (
+    set "TEJARTY_DATA_DIR=%APPDATA%\AWLAD SELIM\data"
+  )
+)
+if "%AWLAD_DATA_DIR%"=="" if defined TEJARTY_DATA_DIR set "AWLAD_DATA_DIR=%TEJARTY_DATA_DIR%"
 
 where node >nul 2>nul
 if errorlevel 1 (
@@ -51,11 +64,15 @@ if "%PORT_CHECK%"=="11" (
   exit /b 1
 )
 
-echo [Info] Port: %PORT% (Strict PostgreSQL Mode: %AWLAD_REQUIRE_POSTGRES%)
-if defined AWLAD_ENV_FILE echo [Info] Env File: "%AWLAD_ENV_FILE%"
-if exist "%ProgramData%\AWLAD SELIM\config\runtime.env" echo [Info] ProgramData Config: "%ProgramData%\AWLAD SELIM\config\runtime.env"
-if defined AWLAD_DATA_DIR (
-  echo [Info] Data Directory: "%AWLAD_DATA_DIR%"
+echo [Info] Port: %PORT% (Strict PostgreSQL Mode: %TEJARTY_REQUIRE_POSTGRES%)
+if defined TEJARTY_ENV_FILE echo [Info] Env File: "%TEJARTY_ENV_FILE%"
+if exist "%ProgramData%\TEJARTY STORE\config\runtime.env" (
+  echo [Info] ProgramData Config: "%ProgramData%\TEJARTY STORE\config\runtime.env"
+) else if exist "%ProgramData%\AWLAD SELIM\config\runtime.env" (
+  echo [Info] ProgramData Config: "%ProgramData%\AWLAD SELIM\config\runtime.env"
+)
+if defined TEJARTY_DATA_DIR (
+  echo [Info] Data Directory: "%TEJARTY_DATA_DIR%"
 ) else (
   echo [Info] Data Directory: "%cd%\server\data"
 )

@@ -1,10 +1,115 @@
-import { getPool, withTransaction, isPgConnectionError } from '../postgres.js';
+import crypto from 'node:crypto';
+import { getPool, withTransaction, isPgConnectionError, sanitizePgErrorMessage } from '../postgres.js';
 import { readJsonDatabase, readJsonAuditLogs, withJsonTransaction, nextJsonSequence } from '../jsonLedger.js';
 import { isPgMode, isStrictPostgresMode, markPgUnavailable, createDatabaseUnavailableError, isoTimestamp, mapPgUserRow } from './mode.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, round2, sanitizeSyncPayload } from '../../utils/errors.js';
 import { recordAuditLog } from './authStore.js';
 import { getRepresentativeByUserId } from './catalogStore.js';
+
+const dispatchKeyLocks = new Map();
+
+async function withDispatchKeyLock(keys, fn) {
+  const uniqueKeys = [...new Set((keys || []).map((k) => String(k || '').trim()).filter(Boolean))].sort();
+  if (uniqueKeys.length === 0) return fn();
+  const prevPromises = uniqueKeys.map((k) => dispatchKeyLocks.get(k) || Promise.resolve());
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chained = Promise.all(prevPromises).then(() => gate);
+  for (const k of uniqueKeys) dispatchKeyLocks.set(k, chained);
+  await Promise.all(prevPromises);
+  try {
+    return await fn();
+  } finally {
+    release();
+    for (const k of uniqueKeys) {
+      if (dispatchKeyLocks.get(k) === chained) {
+        dispatchKeyLocks.delete(k);
+      }
+    }
+  }
+}
+
+export function classifyAndLogSyncError({
+  err,
+  route = '',
+  stage = '',
+  user = null,
+  recordId = null,
+  operationId = null,
+  operationType = null,
+  fallbackMessage = 'تعذر تنفيذ العملية على السيرفر — يرجى المحاولة لاحقًا',
+  fallbackCode = 'SYNC_OP_FAILED',
+}) {
+  if (err instanceof AppError) {
+    return {
+      code: err.code || fallbackCode,
+      error: err.message || fallbackMessage,
+      errorRef: err.details?.errorRef || undefined,
+    };
+  }
+  const pgCode = err?.code && /^[0-9A-Z]{5}$/.test(String(err.code)) ? String(err.code) : '';
+  const errorRef = `ERR-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const safeMsg = sanitizePgErrorMessage(err?.message) || 'Unknown error';
+  console.error('[Sync Operation Error]:', {
+    errorRef,
+    route,
+    stage,
+    userId: user?.id || null,
+    role: user?.role || null,
+    recordId: recordId || null,
+    operationId: operationId || null,
+    operationType: operationType || null,
+    code: pgCode || err?.code || err?.name || fallbackCode,
+    constraint: err?.constraint || undefined,
+    column: err?.column || undefined,
+    message: safeMsg,
+    stack: err?.stack,
+  });
+
+  if (pgCode === '23505') {
+    return {
+      code: 'CONFLICT_DUPLICATE',
+      error: 'العملية أو القيمة مسجلة مسبقًا ولا يمكن تكرارها',
+      errorRef,
+    };
+  }
+  if (pgCode === '23503') {
+    return {
+      code: 'REFERENCE_CONFLICT',
+      error: 'السجل المرجعي المرتبط بهذه العملية غير موجود أو غير صالح',
+      errorRef,
+    };
+  }
+  if (pgCode === '23502' || pgCode === '23514') {
+    return {
+      code: 'CONSTRAINT_VALIDATION_ERROR',
+      error: 'بيانات العملية غير مكتملة أو تخالف قيود التحقق المعتمدة',
+      errorRef,
+    };
+  }
+  if (pgCode === '22P02' || pgCode === '22001' || pgCode === '22003' || pgCode === '22007' || pgCode === '22008') {
+    return {
+      code: 'INVALID_INPUT',
+      error: 'بعض بيانات العملية غير صالحة أو تتجاوز الطول أو النطاق المسموح',
+      errorRef,
+    };
+  }
+  if (pgCode === '40001' || pgCode === '40P01' || pgCode === '55P03') {
+    return {
+      code: 'CONCURRENT_CONFLICT',
+      error: 'يوجد تعارض تزامن على نفس السجل — يرجى إعادة المحاولة',
+      errorRef,
+    };
+  }
+  return {
+    code: fallbackCode,
+    error: `${fallbackMessage} (المرجع: ${errorRef})`,
+    errorRef,
+  };
+}
 
 export const DISPATCH_BATCH_STATUSES = [
   'محفوظة محليًا',
@@ -473,9 +578,15 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
   const idempotencyKey = String(body?.idempotencyKey || clientBatchUuid).trim();
   const recipientUserId = String(body?.recipientUserId || '').trim();
   const notes = String(body?.notes || '').trim();
-  const deviceId = String(body?.deviceId || authContext.deviceId || '').trim();
+  const deviceId = String(body?.deviceId || authContext.deviceId || '').trim().slice(0, 64);
   const rawOps = Array.isArray(body?.operations) ? body.operations.slice(0, 300) : [];
 
+  if (clientBatchUuid.length > 128) {
+    throw new AppError(400, 'معرف دفعة الإرسال يتجاوز الطول المسموح', 'INVALID_BATCH_UUID');
+  }
+  if (idempotencyKey.length > 128) {
+    throw new AppError(400, 'مفتاح منع التكرار يتجاوز الطول المسموح', 'INVALID_IDEMPOTENCY_KEY');
+  }
   if (!recipientUserId) {
     throw new AppError(400, 'يجب تحديد الموظف المستلم في الإدارة قبل إرسال الدفعة', 'DISPATCH_RECIPIENT_REQUIRED');
   }
@@ -483,18 +594,21 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
     throw new AppError(400, 'لا توجد عمليات محددة داخل دفعة الإرسال', 'EMPTY_DISPATCH_BATCH');
   }
 
-  const existing = await findBatchByIdempotency(clientBatchUuid, idempotencyKey, user);
-  if (existing) {
-    return {
-      deduplicated: true,
-      batch: existing,
-      opResults: existing.operationIds.map((opId) => ({
-        operationId: opId,
-        status: 'synced',
-        deduplicated: true,
-      })),
-    };
-  }
+  return withDispatchKeyLock(
+    [`cbu:${clientBatchUuid}`, `idem:${idempotencyKey}`],
+    async () => {
+      const existing = await findBatchByIdempotency(clientBatchUuid, idempotencyKey, user);
+      if (existing) {
+        return {
+          deduplicated: true,
+          batch: existing,
+          opResults: existing.operationIds.map((opId) => ({
+            operationId: opId,
+            status: 'synced',
+            deduplicated: true,
+          })),
+        };
+      }
 
   const recipientUser = await resolveDispatchRecipientUser(recipientUserId);
   if (!recipientUser || recipientUser.isActive === false) {
@@ -581,11 +695,23 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
           error: err.message,
         });
       } else {
+        const classified = classifyAndLogSyncError({
+          err,
+          route: 'POST /api/sync/dispatches',
+          stage: 'apply_dispatch_operation',
+          user,
+          recordId: clientBatchUuid,
+          operationId: op.operationId,
+          operationType: op.operationType,
+          fallbackMessage: 'تعذر تنفيذ العملية على السيرفر — بقيت محفوظة ويمكن إعادة المحاولة',
+          fallbackCode: 'DISPATCH_OP_FAILED',
+        });
         opResults.push({
           operationId: op.operationId,
           status: 'failed',
-          code: err?.code || 'DISPATCH_OP_FAILED',
-          error: err?.message || 'تعذر تنفيذ العملية على السيرفر',
+          code: classified.code,
+          error: classified.error,
+          ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
         });
       }
     }
@@ -695,56 +821,122 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
   };
 
   if (await isPgMode()) {
-    await withTransaction(async (client) => {
-      await client.query(
-        `INSERT INTO sync_dispatch_batches (
-          id, batch_number, client_batch_uuid, idempotency_key, device_id,
-          sender_user_id, sender_name, representative_id, representative_name,
-          recipient_user_id, recipient_name, recipient_role,
-          send_status, receipt_status,
-          sales_count, purchases_count, returns_count, collections_count, orders_count, customers_count, custody_ops_count,
-          total_sales_amount, total_cash_amount,
-          operation_ids, operations_snapshot, doc_summary,
-          notes, receipt_notes, error_message, sent_at, created_at, updated_at
-        ) VALUES (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32
-        )`,
-        [
-          batchRecord.id,
-          batchRecord.batchNumber,
-          batchRecord.clientBatchUuid,
-          batchRecord.idempotencyKey,
-          batchRecord.deviceId || null,
-          batchRecord.senderUserId,
-          batchRecord.senderName,
-          batchRecord.representativeId || null,
-          batchRecord.representativeName,
-          batchRecord.recipientUserId,
-          batchRecord.recipientName,
-          batchRecord.recipientRole,
-          batchRecord.sendStatus,
-          batchRecord.receiptStatus,
-          salesCount,
-          purchasesCount,
-          returnsCount,
-          collectionsCount,
-          ordersCount,
-          customersCount,
-          custodyOpsCount,
-          totalSalesAmount,
-          totalCashAmount,
-          JSON.stringify(operationIds),
-          JSON.stringify(storedSnapshot),
-          JSON.stringify(docSummary),
-          notes,
-          '',
-          '',
-          now,
-          now,
-          now,
-        ]
-      );
-    });
+    let inserted = false;
+    let attempt = 0;
+    while (!inserted && attempt < 3) {
+      attempt += 1;
+      try {
+        await withTransaction(async (client) => {
+          await client.query(
+            `INSERT INTO sync_dispatch_batches (
+              id, batch_number, client_batch_uuid, idempotency_key, device_id,
+              sender_user_id, sender_name, representative_id, representative_name,
+              recipient_user_id, recipient_name, recipient_role,
+              send_status, receipt_status,
+              sales_count, purchases_count, returns_count, collections_count, orders_count, customers_count, custody_ops_count,
+              total_sales_amount, total_cash_amount,
+              operation_ids, operations_snapshot, doc_summary,
+              notes, receipt_notes, error_message, sent_at, created_at, updated_at
+            ) VALUES (
+              $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32
+            )`,
+            [
+              batchRecord.id,
+              batchRecord.batchNumber,
+              batchRecord.clientBatchUuid,
+              batchRecord.idempotencyKey,
+              batchRecord.deviceId || null,
+              batchRecord.senderUserId,
+              batchRecord.senderName,
+              batchRecord.representativeId || null,
+              batchRecord.representativeName,
+              batchRecord.recipientUserId,
+              batchRecord.recipientName,
+              batchRecord.recipientRole,
+              batchRecord.sendStatus,
+              batchRecord.receiptStatus,
+              salesCount,
+              purchasesCount,
+              returnsCount,
+              collectionsCount,
+              ordersCount,
+              customersCount,
+              custodyOpsCount,
+              totalSalesAmount,
+              totalCashAmount,
+              JSON.stringify(operationIds),
+              JSON.stringify(storedSnapshot),
+              JSON.stringify(docSummary),
+              notes,
+              '',
+              '',
+              now,
+              now,
+              now,
+            ]
+          );
+        });
+        inserted = true;
+      } catch (insertErr) {
+        const pgCode = String(insertErr?.code || '');
+        const constraint = String(insertErr?.constraint || '');
+        const msg = String(insertErr?.message || '');
+        if (pgCode === '23505') {
+          if (
+            constraint.includes('client_batch_uuid') ||
+            constraint.includes('idempotency_key') ||
+            msg.includes('client_batch_uuid') ||
+            msg.includes('idempotency_key')
+          ) {
+            const raceExisting = await findBatchByIdempotency(clientBatchUuid, idempotencyKey, user);
+            if (raceExisting) {
+              return {
+                deduplicated: true,
+                batch: raceExisting,
+                opResults: raceExisting.operationIds.map((opId) => ({
+                  operationId: opId,
+                  status: 'synced',
+                  deduplicated: true,
+                })),
+              };
+            }
+          }
+          if (attempt < 3 && (constraint.includes('batch_number') || msg.includes('batch_number'))) {
+            batchRecord.batchNumber = await allocateDispatchBatchNumber();
+            continue;
+          }
+        }
+        const errorRef = `ERR-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+        console.error('[DispatchBatch Error]:', {
+          errorRef,
+          stage: 'persist_dispatch_batch',
+          route: 'POST /api/sync/dispatches',
+          userId: user.id,
+          recipientUserId: recipientUser.id,
+          batchId,
+          clientBatchUuid,
+          committedCount: succeededOps.length,
+          operationIds,
+          code: pgCode || insertErr?.name || 'DISPATCH_BATCH_SAVE_FAILED',
+          constraint: insertErr?.constraint || undefined,
+          message: sanitizePgErrorMessage(insertErr?.message) || 'Dispatch batch insert failed',
+          stack: insertErr?.stack,
+        });
+        if (pgCode === '23502' || pgCode === '23514' || pgCode === '22P02' || pgCode === '22001') {
+          throw insertErr;
+        }
+        if (isStrictPostgresMode() && isPgConnectionError(insertErr)) {
+          markPgUnavailable('dispatch_batch_insert_connection_error');
+          throw createDatabaseUnavailableError('dispatch_batch_insert_connection_error');
+        }
+        throw new AppError(
+          500,
+          `تعذر حفظ سجل دفعة الإرسال بعد تنفيذ العمليات — أعد إرسال نفس الدفعة لإكمال التوثيق دون تكرار (المرجع: ${errorRef})`,
+          'DISPATCH_BATCH_SAVE_FAILED',
+          { errorRef, committedCount: succeededOps.length }
+        );
+      }
+    }
   } else {
     await withJsonTransaction((db) => {
       if (!Array.isArray(db.syncDispatchBatches)) db.syncDispatchBatches = [];
@@ -755,7 +947,7 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
   await recordAuditLog({
     userId: user.id,
     userName: user.fullName || user.username,
-    action: `إرسال دفعة مزامنة المندوب رقم ${batchNumber} إلى ${recipientUser.fullName} (${succeededOps.length} عملية)`,
+    action: `إرسال دفعة مزامنة المندوب رقم ${batchRecord.batchNumber} إلى ${recipientUser.fullName} (${succeededOps.length} عملية)`,
     module: 'إرسال واستلام المندوبين',
     recordId: batchId,
     notes: notes || `فواتير: ${salesCount} · تحصيلات: ${collectionsCount} · مرتجعات: ${returnsCount}`,
@@ -767,6 +959,8 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
     batch: safeBatch,
     opResults,
   };
+    }
+  );
 }
 
 export async function markDispatchBatchReceiving(batchId, actor) {
@@ -805,19 +999,8 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth) {
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'تأكيد استلام الدفعات متاح لموظفي الإدارة والمستلم المخول فقط', 'FORBIDDEN_DISPATCH_CONFIRM');
   }
-  const batch = await getRawDispatchBatchById(batchId, actor);
-  if (!batch) {
-    throw new AppError(404, 'دفعة الإرسال غير موجودة', 'DISPATCH_BATCH_NOT_FOUND');
-  }
-  if (!canUserConfirmDispatchBatch(batch, actor)) {
-    throw new AppError(403, 'ليس لديك صلاحية تأكيد استلام هذه الدفعة', 'FORBIDDEN_DISPATCH_CONFIRM');
-  }
-  if (batch.receiptStatus === 'تم الاستلام') {
-    // Idempotent confirmation: zero duplicate execution or state mutation
-    return { deduplicated: true, batch };
-  }
 
-  const receivedDeviceId = String(body?.deviceId || body?.receivedDeviceId || actorOrAuth?.deviceId || '').trim() || undefined;
+  const receivedDeviceId = String(body?.deviceId || body?.receivedDeviceId || actorOrAuth?.deviceId || '').trim().slice(0, 64) || undefined;
   const rawDiscrepancy = body?.discrepancyDetails && typeof body.discrepancyDetails === 'object' ? body.discrepancyDetails : {};
   const hasDiscrepancy = Boolean(body?.hasDiscrepancy || rawDiscrepancy?.hasDiscrepancy);
   const discrepancyNote = String(body?.discrepancyNote || rawDiscrepancy?.note || '').trim();
@@ -840,37 +1023,69 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth) {
   // IMPORTANT: Confirmation updates ONLY the dispatch batch receipt status & audit log.
   // Accounting, customer balances, cashbox balances, custody, and stock were already
   // committed idempotently when the operations were accepted by the server!
-  if (await isPgMode()) {
-    await withTransaction(async (client) => {
-      await client.query(
-        `UPDATE sync_dispatch_batches
-         SET receipt_status = 'تم الاستلام',
-             received_by_user_id = $1,
-             received_by_name = $2,
-             received_at = $3,
-             received_device_id = COALESCE($4, received_device_id),
-             discrepancy_details = COALESCE($5::jsonb, discrepancy_details),
-             receipt_notes = CASE WHEN $6 <> '' THEN $6 ELSE receipt_notes END,
-             error_message = '',
-             rejection_reason = '',
-             updated_at = $7
-         WHERE id = $8`,
-        [
-          actor.id,
-          actor.fullName || actor.username,
-          now,
-          receivedDeviceId || null,
-          discrepancyDetails ? JSON.stringify(discrepancyDetails) : null,
-          receiptNotes,
-          now,
-          batchId,
-        ]
-      );
-    });
-  } else {
-    await withJsonTransaction((db) => {
-      const target = (db.syncDispatchBatches || []).find((b) => b.id === batchId);
-      if (target) {
+  return withDispatchKeyLock([`batch:${batchId}`], async () => {
+    let result;
+    if (await isPgMode()) {
+      result = await withTransaction(async (client) => {
+        const selRes = await client.query(`SELECT * FROM sync_dispatch_batches WHERE id = $1 FOR UPDATE`, [batchId]);
+        const lockedBatch = selRes.rows[0] ? mapPgBatchRow(selRes.rows[0], actor) : null;
+        if (!lockedBatch) {
+          throw new AppError(404, 'دفعة الإرسال غير موجودة', 'DISPATCH_BATCH_NOT_FOUND');
+        }
+        if (!canUserConfirmDispatchBatch(lockedBatch, actor)) {
+          throw new AppError(403, 'ليس لديك صلاحية تأكيد استلام هذه الدفعة', 'FORBIDDEN_DISPATCH_CONFIRM');
+        }
+        if (lockedBatch.receiptStatus === 'تم الاستلام') {
+          return { deduplicated: true, batch: lockedBatch };
+        }
+        const updRes = await client.query(
+          `UPDATE sync_dispatch_batches
+           SET receipt_status = 'تم الاستلام',
+               received_by_user_id = $1,
+               received_by_name = $2,
+               received_at = $3::timestamptz,
+               received_device_id = COALESCE($4::varchar(64), received_device_id),
+               discrepancy_details = COALESCE($5::jsonb, discrepancy_details),
+               receipt_notes = CASE WHEN $6 <> '' THEN $6 ELSE receipt_notes END,
+               error_message = '',
+               rejection_reason = '',
+               updated_at = $7::timestamptz
+           WHERE id = $8 AND receipt_status <> 'تم الاستلام'`,
+          [
+            actor.id,
+            actor.fullName || actor.username,
+            now,
+            receivedDeviceId || null,
+            discrepancyDetails ? JSON.stringify(discrepancyDetails) : null,
+            receiptNotes,
+            now,
+            batchId,
+          ]
+        );
+        const refreshed = await client.query(`SELECT * FROM sync_dispatch_batches WHERE id = $1 LIMIT 1`, [batchId]);
+        if (updRes.rowCount === 0) {
+          return {
+            deduplicated: true,
+            batch: refreshed.rows[0] ? mapPgBatchRow(refreshed.rows[0], actor) : lockedBatch,
+          };
+        }
+        return {
+          deduplicated: false,
+          batch: refreshed.rows[0] ? mapPgBatchRow(refreshed.rows[0], actor) : lockedBatch,
+        };
+      });
+    } else {
+      result = await withJsonTransaction((db) => {
+        const target = (db.syncDispatchBatches || []).find((b) => b.id === batchId);
+        if (!target) {
+          throw new AppError(404, 'دفعة الإرسال غير موجودة', 'DISPATCH_BATCH_NOT_FOUND');
+        }
+        if (!canUserConfirmDispatchBatch(target, actor)) {
+          throw new AppError(403, 'ليس لديك صلاحية تأكيد استلام هذه الدفعة', 'FORBIDDEN_DISPATCH_CONFIRM');
+        }
+        if (target.receiptStatus === 'تم الاستلام') {
+          return { deduplicated: true, batch: sanitizeJsonBatchForViewer(target, actor) };
+        }
         target.receiptStatus = 'تم الاستلام';
         target.receivedByUserId = actor.id;
         target.receivedByName = actor.fullName || actor.username;
@@ -881,25 +1096,27 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth) {
         target.errorMessage = '';
         target.rejectionReason = '';
         target.updatedAt = now;
-      }
+        return { deduplicated: false, batch: sanitizeJsonBatchForViewer(target, actor) };
+      });
+    }
+
+    if (result.deduplicated) {
+      return result;
+    }
+
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName || actor.username,
+      action: discrepancyDetails
+        ? `استلام دفعة المندوب رقم ${result.batch.batchNumber} (${result.batch.senderName}) مع تسجيل ملاحظة/اعتراض دون إعادة ترحيل`
+        : `استلام وتأكيد دفعة المندوب رقم ${result.batch.batchNumber} (${result.batch.senderName}) دون إعادة ترحيل`,
+      module: 'إرسال واستلام المندوبين',
+      recordId: batchId,
+      notes: receiptNotes || `المستلم الفعلي: ${actor.fullName}`,
     });
-  }
 
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName || actor.username,
-    action: discrepancyDetails
-      ? `استلام دفعة المندوب رقم ${batch.batchNumber} (${batch.senderName}) مع تسجيل ملاحظة/اعتراض دون إعادة ترحيل`
-      : `استلام وتأكيد دفعة المندوب رقم ${batch.batchNumber} (${batch.senderName}) دون إعادة ترحيل`,
-    module: 'إرسال واستلام المندوبين',
-    recordId: batchId,
-    notes: receiptNotes || `المستلم الفعلي: ${actor.fullName}`,
+    return result;
   });
-
-  return {
-    deduplicated: false,
-    batch: await getRawDispatchBatchById(batchId, actor),
-  };
 }
 
 export async function failDispatchBatchReceipt(batchId, body, actorOrAuth) {
@@ -907,57 +1124,72 @@ export async function failDispatchBatchReceipt(batchId, body, actorOrAuth) {
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'هذا الإجراء متاح للمستلم المخول فقط', 'FORBIDDEN_DISPATCH_FAIL');
   }
-  const batch = await getRawDispatchBatchById(batchId, actor);
-  if (!batch) {
-    throw new AppError(404, 'دفعة الإرسال غير موجودة', 'DISPATCH_BATCH_NOT_FOUND');
-  }
-  if (!canUserConfirmDispatchBatch(batch, actor)) {
-    throw new AppError(403, 'ليس لديك صلاحية تحديث حالة هذه الدفعة', 'FORBIDDEN_DISPATCH_FAIL');
-  }
-  if (batch.receiptStatus === 'تم الاستلام') {
-    throw new AppError(409, 'تم تأكيد استلام الدفعة بالفعل ولا يمكن تحويلها إلى تعذر الاستلام', 'ALREADY_CONFIRMED');
-  }
 
-  const receivedDeviceId = String(body?.deviceId || body?.receivedDeviceId || actorOrAuth?.deviceId || '').trim() || undefined;
+  const receivedDeviceId = String(body?.deviceId || body?.receivedDeviceId || actorOrAuth?.deviceId || '').trim().slice(0, 64) || undefined;
   const reason = String(body?.reason || body?.errorMessage || 'تعذر التحقق من الاستلام — يرجى المراجعة').trim();
   const now = nowIso();
 
-  if (await isPgMode()) {
-    await withTransaction(async (client) => {
-      await client.query(
-        `UPDATE sync_dispatch_batches
-         SET receipt_status = 'تعذر الاستلام',
-             error_message = $1,
-             rejection_reason = $1,
-             received_device_id = COALESCE($2, received_device_id),
-             updated_at = $3
-         WHERE id = $4`,
-        [reason, receivedDeviceId || null, now, batchId]
-      );
-    });
+  return withDispatchKeyLock([`batch:${batchId}`], async () => {
+    let updatedBatch;
+    if (await isPgMode()) {
+      updatedBatch = await withTransaction(async (client) => {
+        const selRes = await client.query(`SELECT * FROM sync_dispatch_batches WHERE id = $1 FOR UPDATE`, [batchId]);
+        const lockedBatch = selRes.rows[0] ? mapPgBatchRow(selRes.rows[0], actor) : null;
+        if (!lockedBatch) {
+          throw new AppError(404, 'دفعة الإرسال غير موجودة', 'DISPATCH_BATCH_NOT_FOUND');
+        }
+        if (!canUserConfirmDispatchBatch(lockedBatch, actor)) {
+          throw new AppError(403, 'ليس لديك صلاحية تحديث حالة هذه الدفعة', 'FORBIDDEN_DISPATCH_FAIL');
+        }
+        if (lockedBatch.receiptStatus === 'تم الاستلام') {
+          throw new AppError(409, 'تم تأكيد استلام الدفعة بالفعل ولا يمكن تحويلها إلى تعذر الاستلام', 'ALREADY_CONFIRMED');
+        }
+        const updRes = await client.query(
+          `UPDATE sync_dispatch_batches
+           SET receipt_status = 'تعذر الاستلام',
+               error_message = $1,
+               rejection_reason = $1,
+               received_device_id = COALESCE($2::varchar(64), received_device_id),
+               updated_at = $3::timestamptz
+           WHERE id = $4 AND receipt_status <> 'تم الاستلام'`,
+          [reason, receivedDeviceId || null, now, batchId]
+        );
+        if (updRes.rowCount === 0) {
+          throw new AppError(409, 'تم تأكيد استلام الدفعة بالفعل ولا يمكن تحويلها إلى تعذر الاستلام', 'ALREADY_CONFIRMED');
+        }
+        const refreshed = await client.query(`SELECT * FROM sync_dispatch_batches WHERE id = $1 LIMIT 1`, [batchId]);
+        return refreshed.rows[0] ? mapPgBatchRow(refreshed.rows[0], actor) : lockedBatch;
+      });
   } else {
-    await withJsonTransaction((db) => {
+    updatedBatch = await withJsonTransaction((db) => {
       const target = (db.syncDispatchBatches || []).find((b) => b.id === batchId);
-      if (target) {
-        target.receiptStatus = 'تعذر الاستلام';
-        target.errorMessage = reason;
-        target.rejectionReason = reason;
-        if (receivedDeviceId) target.receivedDeviceId = receivedDeviceId;
-        target.updatedAt = now;
+      if (!target) {
+        throw new AppError(404, 'دفعة الإرسال غير موجودة', 'DISPATCH_BATCH_NOT_FOUND');
       }
+      if (!canUserConfirmDispatchBatch(target, actor)) {
+        throw new AppError(403, 'ليس لديك صلاحية تحديث حالة هذه الدفعة', 'FORBIDDEN_DISPATCH_FAIL');
+      }
+      if (target.receiptStatus === 'تم الاستلام') {
+        throw new AppError(409, 'تم تأكيد استلام الدفعة بالفعل ولا يمكن تحويلها إلى تعذر الاستلام', 'ALREADY_CONFIRMED');
+      }
+      target.receiptStatus = 'تعذر الاستلام';
+      target.errorMessage = reason;
+      target.rejectionReason = reason;
+      if (receivedDeviceId) target.receivedDeviceId = receivedDeviceId;
+      target.updatedAt = now;
+      return sanitizeJsonBatchForViewer(target, actor);
     });
   }
 
   await recordAuditLog({
     userId: actor.id,
     userName: actor.fullName || actor.username,
-    action: `تسجيل تعذر الاستلام للدفعة رقم ${batch.batchNumber}`,
+    action: `تسجيل تعذر الاستلام للدفعة رقم ${updatedBatch.batchNumber}`,
     module: 'إرسال واستلام المندوبين',
     recordId: batchId,
     notes: reason,
   });
 
-  return {
-    batch: await getRawDispatchBatchById(batchId, actor),
-  };
+    return { batch: updatedBatch };
+  });
 }

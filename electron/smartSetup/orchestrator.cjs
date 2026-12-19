@@ -209,8 +209,8 @@ function createStageRunner({
           });
           return {
             detail: dbResult.preservedExisting
-              ? `تم الحفاظ على قاعدة ${dbResult.pgDatabase || 'awlad_selim'} والبيانات الحالية دون تغيير`
-              : `تم إنشاء قاعدة ${dbResult.pgDatabase || 'awlad_selim'} (UTF-8) وتأمينها عبر DPAPI`,
+              ? `تم الحفاظ على قاعدة ${dbResult.pgDatabase || 'tejarty_store'} والبيانات الحالية دون تغيير`
+              : `تم إنشاء قاعدة ${dbResult.pgDatabase || 'tejarty_store'} (UTF-8) وتأمينها عبر DPAPI`,
           };
         },
       },

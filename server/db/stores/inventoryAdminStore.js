@@ -1523,7 +1523,7 @@ export async function createRepTransfer(payload, actor, idempotencyKey = '') {
           String(payload.notes || ''),
           now,
           JSON.stringify([auditEntry]),
-          cleanIdem || null,
+          cleanIdem ? (cleanIdem.length <= 128 ? cleanIdem : scopedIdem) : null,
           actorName,
           actorCtx.actorIdentityId || null,
           actorCtx.actorEmployeeId || null,
@@ -2478,13 +2478,13 @@ async function applyRepItemTransferStatusPgTx(
        SET status = $1,
            notes = CASE WHEN $2 <> '' THEN $2 ELSE notes END,
            reviewed_by = $3,
-           reviewed_at = $4,
-           executed_at = CASE WHEN $1 = 'executed' THEN $4 ELSE executed_at END,
+           reviewed_at = $4::timestamptz,
+           executed_at = CASE WHEN $1 = 'executed' THEN $4::timestamptz ELSE executed_at END,
            dispatched_by = CASE WHEN $1 = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $3 ELSE dispatched_by END,
-           dispatched_at = CASE WHEN $1 = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $4 ELSE dispatched_at END,
+           dispatched_at = CASE WHEN $1 = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $4::timestamptz ELSE dispatched_at END,
            sent_by = CASE WHEN $1 = 'executed' THEN $3 ELSE sent_by END,
-           sent_at = CASE WHEN $1 = 'executed' THEN $4 ELSE sent_at END,
-           duration_ms = CASE WHEN $1 = 'executed' THEN $5 ELSE duration_ms END
+           sent_at = CASE WHEN $1 = 'executed' THEN $4::timestamptz ELSE sent_at END,
+           duration_ms = CASE WHEN $1 = 'executed' THEN $5::int ELSE duration_ms END
        WHERE id = $6`,
       [status, String(notes || ''), actorName, now, calcDuration, requestId]
     );
@@ -3084,7 +3084,7 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
           repTargetWhName || '',
           transferMode,
           String(payload.notes || ''),
-          cleanIdem || null,
+          cleanIdem ? (cleanIdem.length <= 128 ? cleanIdem : scopedIdem) : null,
           actorName,
           actorCtx.actorIdentityId || null,
           actorCtx.actorEmployeeId || null,
@@ -7750,7 +7750,7 @@ export function sanitizeConnectionConfig(raw, prev = {}) {
     .replace(/^https?:\/\//i, '')
     .split('/')[0]
     .split(':')[0];
-  const cleanHostname = String(localRaw.hostname || 'awlad-selim-server').trim().slice(0, 120);
+  const cleanHostname = String(localRaw.hostname || 'tejarty-store-server').trim().slice(0, 120);
 
   const enforceHttps =
     raw.enforceHttpsForRemote !== undefined
@@ -7802,7 +7802,7 @@ export function sanitizeConnectionConfig(raw, prev = {}) {
     localNetwork: {
       ip: cleanIp || '192.168.1.100',
       port: portNum,
-      hostname: cleanHostname || 'awlad-selim-server',
+      hostname: cleanHostname || 'tejarty-store-server',
     },
     freeRemote: {
       tunnelUrl: freeTunnelUrl,

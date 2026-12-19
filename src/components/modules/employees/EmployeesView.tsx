@@ -383,7 +383,7 @@ export const EmployeesView: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-px bg-slate-200 dark:bg-[#21375C] border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden text-xs">
         <div className="bg-white dark:bg-[#0E1C36] px-2.5 py-1.5">
           <div className="text-[11px] font-bold text-slate-500 dark:text-[#A9BCD9]">{t('الموظفون النشطون', 'Active Employees')}</div>
-          <div className="text-sm font-black font-mono tabular-nums text-[var(--awlad-navy-950)] dark:text-[#F3F7FC]">
+          <div className="text-sm font-black font-mono tabular-nums text-[var(--tejarty-navy-950)] dark:text-[#F3F7FC]">
             {formatLocaleNumber(activeEmployees.length)}{' '}
             <span className="text-[10px] font-sans text-slate-500 dark:text-[#97AECE]">
               {t(`من أصل ${formatLocaleNumber(employees.length)}`, `of ${formatLocaleNumber(employees.length)}`)}
@@ -398,7 +398,7 @@ export const EmployeesView: React.FC = () => {
         </div>
         <div className="bg-white dark:bg-[#0E1C36] px-2.5 py-1.5">
           <div className="text-[11px] font-bold text-slate-500 dark:text-[#A9BCD9]">{t('مربوطون بحساب مستخدم', 'Linked to User Account')}</div>
-          <div className="text-sm font-black font-mono tabular-nums text-[var(--awlad-royal-700)] dark:text-[#85B8FF]">
+          <div className="text-sm font-black font-mono tabular-nums text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]">
             {formatLocaleNumber(linkedAccountsCount)}
           </div>
         </div>

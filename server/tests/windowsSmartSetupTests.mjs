@@ -393,8 +393,8 @@ try {
   assert.ok(nshSrc.includes('!macro customInstall'), 'build/installer.nsh must define !macro customInstall');
   assert.ok(nshSrc.includes('!macro customUnInstall'), 'build/installer.nsh must define !macro customUnInstall');
   assert.ok(nshSrc.includes('--smart-setup'));
-  assert.ok(nshSrc.includes('AWLAD_SELIM_Central_Server'));
-  assert.ok(nshSrc.includes('AWLAD SELIM Central Server (TCP 3000)'));
+  assert.ok(nshSrc.includes('TEJARTY_STORE_Central_Server'));
+  assert.ok(nshSrc.includes('TEJARTY STORE Central Server (TCP 3000)'));
   assert.equal(/\$COMMONAPPDATA\b/i.test(nshSrc), false, 'NSIS MUST NOT use undefined constant $COMMONAPPDATA (warning 6000)');
   assert.equal(/\$PROGRAMDATA\b/i.test(nshSrc), false, 'NSIS MUST NOT use undefined constant $PROGRAMDATA (warning 6000)');
   assert.equal(/\$COMMONPROGRAMDATA\b/i.test(nshSrc), false, 'NSIS 3.04 bundled by electron-builder MUST NOT use unsupported constant $COMMONPROGRAMDATA (warning 6000)');
@@ -402,14 +402,14 @@ try {
   assert.ok(customInstallMatch, 'build/installer.nsh must contain !macro customInstall ... !macroend');
   const customInstallBody = customInstallMatch[1];
   const shellAllIdx = customInstallBody.indexOf('SetShellVarContext all');
-  const appDataContainerIdx = customInstallBody.indexOf('$APPDATA\\AWLAD SELIM');
+  const appDataContainerIdx = customInstallBody.indexOf('$APPDATA\\TEJARTY STORE');
   assert.ok(shellAllIdx !== -1, 'customInstall must set SetShellVarContext all so $APPDATA resolves to C:\\ProgramData');
   assert.ok(
     appDataContainerIdx !== -1 && shellAllIdx < appDataContainerIdx,
-    'SetShellVarContext all must appear BEFORE $APPDATA\\AWLAD SELIM in customInstall'
+    'SetShellVarContext all must appear BEFORE $APPDATA\\TEJARTY STORE in customInstall'
   );
   for (const sub of ['config', 'secrets', 'logs', 'cache', 'backups', 'bin']) {
-    assert.ok(customInstallBody.includes(`$APPDATA\\AWLAD SELIM\\${sub}`), `customInstall must ensure $APPDATA\\AWLAD SELIM\\${sub}`);
+    assert.ok(customInstallBody.includes(`$APPDATA\\TEJARTY STORE\\${sub}`), `customInstall must ensure $APPDATA\\TEJARTY STORE\\${sub}`);
   }
   assert.notEqual(pkgJson.build.nsis.warningsAsErrors, false, 'Treat warnings as errors (-WX) must remain enabled');
   // Validate every $ token in non-comment NSIS lines belongs to built-in NSIS 3.04 variables/registers
@@ -632,7 +632,7 @@ try {
   // 9. Unified PGHOST/PGPORT/PGUSER/PGDATABASE preservation (uppercase/lowercase exact match)
   assert.equal(normalizePgIdentifier('Awlad_Selim'), 'Awlad_Selim');
   assert.equal(normalizePgIdentifier('AWLAD_SELIM_APP'), 'AWLAD_SELIM_APP');
-  assert.equal(normalizePgIdentifier('bad-name; DROP TABLE users;'), 'awlad_selim');
+  assert.equal(normalizePgIdentifier('bad-name; DROP TABLE users;'), 'tejarty_store');
   const unifiedCustom = resolveUnifiedPgConfig({
     env: { PGHOST: '127.0.0.1', PGPORT: '5433', DB_NAME: 'Awlad_Branch_1', DB_USER: 'AWLAD_Worker_1' },
   });

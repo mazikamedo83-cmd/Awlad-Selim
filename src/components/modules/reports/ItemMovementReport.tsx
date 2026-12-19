@@ -755,7 +755,7 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
       {report && (
         <>
           {report.product && (
-            <div className="awlad-brand-gradient text-white px-2.5 py-2 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="tejarty-brand-gradient text-white px-2.5 py-2 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-md bg-white/15 flex items-center justify-center shrink-0">
                   <Package className="w-3.5 h-3.5 text-white" />

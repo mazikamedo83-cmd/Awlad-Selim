@@ -58,7 +58,14 @@ import {
   parseValidAndroidSha256Fingerprints,
 } from '../db/stores/connectionPairingStore.js';
 import { listValidLanInterfaces } from '../discovery/lanDiscoveryService.js';
-import { checkPostgresHealth, initializeSchema, isStrictPostgresMode, resolveDefaultPgBackupsDir } from '../db/postgres.js';
+import {
+  checkPostgresHealth,
+  initializeSchema,
+  isStrictPostgresMode,
+  readPositivePortEnv,
+  readPriorityBoolEnv,
+  resolveDefaultPgBackupsDir,
+} from '../db/postgres.js';
 import { runDataMigration, rollbackMigration, readMigrationLogs } from '../db/migrator.js';
 import {
   listIdentitiesOverview,
@@ -135,7 +142,7 @@ router.get(
   blockRepAndCustomer,
   requirePermission('canManageSettings'),
   asyncHandler(async (req, res) => {
-    const port = Number(process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000);
+    const port = readPositivePortEnv(['TEJARTY_ACTIVE_PORT', 'AWLAD_ACTIVE_PORT', 'PORT', 'API_PORT'], 3000);
     const lanCandidates = listValidLanInterfaces(port);
     const lanIps = lanCandidates.map((c) => c.ip);
     const lanUrls = lanCandidates.map((c) => ({ ip: c.ip, url: c.url, ifaceName: c.ifaceName }));
@@ -153,7 +160,7 @@ router.get(
           serviceTaskName: rawManifest.serviceTaskName || null,
           firewallRuleName: rawManifest.firewallRuleName || null,
           postgresService: rawManifest.postgres?.serviceName || null,
-          postgresDatabase: rawManifest.postgres?.database || 'awlad_selim',
+          postgresDatabase: rawManifest.postgres?.database || 'tejarty_store',
           tablesVerified: rawManifest.tablesVerified || 0,
           logsDir: pdPaths.logsDir,
         };
@@ -187,9 +194,9 @@ router.get(
       detectedPrimaryLanIp: lanIps[0] || null,
       detectedPrimaryLanUrl: lanUrls[0]?.url || '',
       dataDir,
-      isElectron: process.env.AWLAD_ELECTRON === 'true',
-      electronDesktop: process.env.AWLAD_ELECTRON === 'true',
-      backgroundService: process.env.AWLAD_BACKGROUND_SERVICE === 'true',
+      isElectron: readPriorityBoolEnv(['TEJARTY_ELECTRON', 'AWLAD_ELECTRON']) === true,
+      electronDesktop: readPriorityBoolEnv(['TEJARTY_ELECTRON', 'AWLAD_ELECTRON']) === true,
+      backgroundService: readPriorityBoolEnv(['TEJARTY_BACKGROUND_SERVICE', 'AWLAD_BACKGROUND_SERVICE']) === true,
       strictMode: isStrictPostgresMode(),
       databaseAvailable: pgHealth.status === 'online',
       databaseMode:

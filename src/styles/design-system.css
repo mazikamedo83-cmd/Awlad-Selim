@@ -1,23 +1,23 @@
 :root {
-  --awlad-font-sans: 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --awlad-font-scale: 1;
-  --awlad-text-body: #0F172A;
-  --awlad-text-muted: #475569;
-  --awlad-surface-page: #F4F6FA;
-  --awlad-surface-card: #FFFFFF;
-  --awlad-border-subtle: #CBD5E1;
+  --tejarty-font-sans: 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --tejarty-font-scale: 1;
+  --tejarty-text-body: #0F172A;
+  --tejarty-text-muted: #475569;
+  --tejarty-surface-page: #F4F6FA;
+  --tejarty-surface-card: #FFFFFF;
+  --tejarty-border-subtle: #CBD5E1;
 
   /* Exact HEX palette extracted from public/tejarty-store-logo.png (TEJARTY STORE) */
-  --awlad-navy-950: #001050;
-  --awlad-navy-900: #001868;
-  --awlad-blue-800: #002070;
-  --awlad-royal-700: #002888;
-  --awlad-royal-600: #003090;
-  --awlad-royal-500: #0038A0;
-  --awlad-silver-600: #5B677D;
-  --awlad-silver-500: #6E7A90;
-  --awlad-blue-tint-50: #EEF3FA;
-  --awlad-blue-tint-100: #D0E0F8;
+  --tejarty-navy-950: #001050;
+  --tejarty-navy-900: #001868;
+  --tejarty-blue-800: #002070;
+  --tejarty-royal-700: #002888;
+  --tejarty-royal-600: #003090;
+  --tejarty-royal-500: #0038A0;
+  --tejarty-silver-600: #5B677D;
+  --tejarty-silver-500: #6E7A90;
+  --tejarty-blue-tint-50: #EEF3FA;
+  --tejarty-blue-tint-100: #D0E0F8;
 
   /* Brand signature Red & Gold from official TEJARTY STORE logo */
   --mostakbal-navy-950: #001050;
@@ -34,62 +34,62 @@
   --mostakbal-gold-tint: #FFFBEB;
 
   /* Centralized brand tokens */
-  --awlad-brand-primary: #002888;
-  --awlad-brand-primary-dark: #001868;
-  --awlad-brand-primary-deep: #001050;
-  --awlad-brand-accent: #0038A0;
-  --awlad-brand-silver: #5B677D;
+  --tejarty-brand-primary: #002888;
+  --tejarty-brand-primary-dark: #001868;
+  --tejarty-brand-primary-deep: #001050;
+  --tejarty-brand-accent: #0038A0;
+  --tejarty-brand-silver: #5B677D;
 
   /* Semantic status indicators only */
-  --awlad-status-success: #0038A0;
-  --awlad-status-warning: #FFB000;
-  --awlad-status-danger: #C80000;
-  --awlad-offer-red: #C80000;
+  --tejarty-status-success: #0038A0;
+  --tejarty-status-warning: #FFB000;
+  --tejarty-status-danger: #C80000;
+  --tejarty-offer-red: #C80000;
 
-  --awlad-safe-top: env(safe-area-inset-top, 0px);
-  --awlad-safe-bottom: env(safe-area-inset-bottom, 0px);
-  --awlad-safe-left: env(safe-area-inset-left, 0px);
-  --awlad-safe-right: env(safe-area-inset-right, 0px);
+  --tejarty-safe-top: env(safe-area-inset-top, 0px);
+  --tejarty-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --tejarty-safe-left: env(safe-area-inset-left, 0px);
+  --tejarty-safe-right: env(safe-area-inset-right, 0px);
 }
 
 html.dark {
-  --awlad-text-body: #DCE6F5;
-  --awlad-text-strong: #F3F7FC;
-  --awlad-text-muted: #A9BCD9;
-  --awlad-text-subtle: #849BBF;
-  --awlad-surface-page: #060F2E;
-  --awlad-surface-card: #0B1942;
-  --awlad-surface-elevated: #112254;
-  --awlad-surface-header: #142B66;
-  --awlad-surface-hover: #173378;
-  --awlad-surface-selected: #143682;
-  --awlad-border-subtle: #1D3570;
-  --awlad-border-divider: #172B5E;
-  --awlad-border-input: #25438A;
-  --awlad-royal-active: #0E4BB8;
-  --awlad-royal-active-hover: #195FD6;
-  --awlad-accent-text: #8EC0FF;
-  --awlad-brand-primary: #0E4BB8;
-  --awlad-brand-primary-dark: #001868;
-  --awlad-brand-primary-deep: #001050;
-  --awlad-brand-accent: #2B6FE0;
-  --awlad-brand-silver: #95ACCE;
+  --tejarty-text-body: #DCE6F5;
+  --tejarty-text-strong: #F3F7FC;
+  --tejarty-text-muted: #A9BCD9;
+  --tejarty-text-subtle: #849BBF;
+  --tejarty-surface-page: #060F2E;
+  --tejarty-surface-card: #0B1942;
+  --tejarty-surface-elevated: #112254;
+  --tejarty-surface-header: #142B66;
+  --tejarty-surface-hover: #173378;
+  --tejarty-surface-selected: #143682;
+  --tejarty-border-subtle: #1D3570;
+  --tejarty-border-divider: #172B5E;
+  --tejarty-border-input: #25438A;
+  --tejarty-royal-active: #0E4BB8;
+  --tejarty-royal-active-hover: #195FD6;
+  --tejarty-accent-text: #8EC0FF;
+  --tejarty-brand-primary: #0E4BB8;
+  --tejarty-brand-primary-dark: #001868;
+  --tejarty-brand-primary-deep: #001050;
+  --tejarty-brand-accent: #2B6FE0;
+  --tejarty-brand-silver: #95ACCE;
 }
 
-.awlad-brand-gradient {
-  background: linear-gradient(to left, var(--awlad-navy-950), var(--awlad-navy-900), var(--awlad-royal-700));
+.tejarty-brand-gradient {
+  background: linear-gradient(to left, var(--tejarty-navy-950), var(--tejarty-navy-900), var(--tejarty-royal-700));
 }
 
-html[dir='ltr'] .awlad-brand-gradient {
-  background: linear-gradient(to right, var(--awlad-navy-950), var(--awlad-navy-900), var(--awlad-royal-700));
+html[dir='ltr'] .tejarty-brand-gradient {
+  background: linear-gradient(to right, var(--tejarty-navy-950), var(--tejarty-navy-900), var(--tejarty-royal-700));
 }
 
 .pt-safe {
-  padding-top: var(--awlad-safe-top);
+  padding-top: var(--tejarty-safe-top);
 }
 
 .pb-safe {
-  padding-bottom: var(--awlad-safe-bottom);
+  padding-bottom: var(--tejarty-safe-bottom);
 }
 
 .awlad-table-scroll {
@@ -208,15 +208,15 @@ html[dir='ltr'] .awlad-brand-gradient {
    ============================================================================ */
 @media not print {
   html.dark body {
-    background-color: var(--awlad-surface-page);
-    color: var(--awlad-text-body);
+    background-color: var(--tejarty-surface-page);
+    color: var(--tejarty-text-body);
   }
 
   /* 1. Stepped Navy Surfaces */
   html.dark :is(
     .bg-\[\#F4F6FA\]
   ):not([class*="dark:bg-"]):not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.no-dark-surface) {
-    background-color: var(--awlad-surface-page) !important;
+    background-color: var(--tejarty-surface-page) !important;
   }
 
   html.dark :is(
@@ -224,7 +224,7 @@ html[dir='ltr'] .awlad-brand-gradient {
     .bg-white\/95,
     .bg-white\/90
   ):not([class*="dark:bg-"]):not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.no-dark-surface):not(img) {
-    background-color: var(--awlad-surface-card) !important;
+    background-color: var(--tejarty-surface-card) !important;
   }
 
   html.dark :is(
@@ -262,23 +262,23 @@ html[dir='ltr'] .awlad-brand-gradient {
     .bg-\[\#EEF3FA\]\/60,
     .bg-\[\#EEF3FA\]\/70,
     .bg-\[\#EEF3FA\]\/80,
-    .bg-\[var\(--awlad-blue-tint-50\)\],
-    .bg-\[var\(--awlad-blue-tint-50\)\]\/45,
-    .bg-\[var\(--awlad-blue-tint-50\)\]\/60,
-    .bg-\[var\(--awlad-blue-tint-50\)\]\/70
+    .bg-\[var\(--tejarty-blue-tint-50\)\],
+    .bg-\[var\(--tejarty-blue-tint-50\)\]\/45,
+    .bg-\[var\(--tejarty-blue-tint-50\)\]\/60,
+    .bg-\[var\(--tejarty-blue-tint-50\)\]\/70
   ):not([class*="dark:bg-"]):not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.no-dark-surface) {
-    background-color: var(--awlad-surface-elevated) !important;
+    background-color: var(--tejarty-surface-elevated) !important;
   }
 
   html.dark :is(
     .bg-\[\#DCE6F5\],
     .bg-\[\#DCE6F5\]\/70,
-    .bg-\[var\(--awlad-blue-tint-100\)\],
+    .bg-\[var\(--tejarty-blue-tint-100\)\],
     .bg-blue-50,
     .bg-blue-50\/60,
     .bg-blue-100
   ):not([class*="dark:bg-"]):not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.no-dark-surface) {
-    background-color: var(--awlad-surface-selected) !important;
+    background-color: var(--tejarty-surface-selected) !important;
   }
 
   /* Semantic Soft Tints */
@@ -315,25 +315,25 @@ html[dir='ltr'] .awlad-brand-gradient {
 
   /* 2. Table Headers & Footers (Stepped Navy Header above Table Body) */
   html.dark :is(
-    thead.bg-\[var\(--awlad-navy-900\)\],
+    thead.bg-\[var\(--tejarty-navy-900\)\],
     thead.bg-\[\#001868\],
     thead.bg-\[\#001050\],
     thead.bg-\[\#011E58\],
     thead.bg-\[\#001A49\],
     thead.bg-blue-900,
     thead.bg-blue-950,
-    thead tr.bg-\[var\(--awlad-navy-900\)\],
+    thead tr.bg-\[var\(--tejarty-navy-900\)\],
     thead tr.bg-\[\#001868\],
     thead tr.bg-\[\#011E58\],
     thead tr.bg-slate-900
   ):not([class*="dark:bg-"]):not(.print-container):not(.print-container *):not(.print-only):not(.print-only *) {
-    background-color: var(--awlad-surface-header) !important;
-    color: var(--awlad-text-strong) !important;
-    border-color: var(--awlad-border-input) !important;
+    background-color: var(--tejarty-surface-header) !important;
+    color: var(--tejarty-text-strong) !important;
+    border-color: var(--tejarty-border-input) !important;
   }
 
   html.dark thead th:not([class*="dark:border-"]):not(.print-container *):not(.print-only *) {
-    border-color: var(--awlad-border-input) !important;
+    border-color: var(--tejarty-border-input) !important;
   }
 
   html.dark :is(
@@ -341,15 +341,15 @@ html[dir='ltr'] .awlad-brand-gradient {
     tfoot.bg-slate-50,
     tfoot
   ):not([class*="dark:bg-"]):not(.print-container):not(.print-container *):not(.print-only):not(.print-only *) {
-    background-color: var(--awlad-surface-header) !important;
-    color: var(--awlad-text-strong) !important;
-    border-color: var(--awlad-border-input) !important;
+    background-color: var(--tejarty-surface-header) !important;
+    color: var(--tejarty-text-strong) !important;
+    border-color: var(--tejarty-border-input) !important;
   }
 
   /* 3. Royal Blue reserved for Primary Buttons & Active Elements */
   html.dark :is(
-    button.bg-\[var\(--awlad-royal-700\)\],
-    a.bg-\[var\(--awlad-royal-700\)\],
+    button.bg-\[var\(--tejarty-royal-700\)\],
+    a.bg-\[var\(--tejarty-royal-700\)\],
     button.bg-\[\#002888\],
     a.bg-\[\#002888\],
     button.bg-\[\#0038A0\],
@@ -359,14 +359,14 @@ html[dir='ltr'] .awlad-brand-gradient {
     button.bg-blue-700,
     button.bg-blue-800
   ):not([class*="dark:bg-"]):not(.print-container):not(.print-container *) {
-    background-color: var(--awlad-royal-active) !important;
+    background-color: var(--tejarty-royal-active) !important;
     border-color: rgba(96, 165, 250, 0.35) !important;
     color: #FFFFFF !important;
   }
 
   html.dark :is(
-    button.bg-\[var\(--awlad-royal-700\)\],
-    a.bg-\[var\(--awlad-royal-700\)\],
+    button.bg-\[var\(--tejarty-royal-700\)\],
+    a.bg-\[var\(--tejarty-royal-700\)\],
     button.bg-\[\#002888\],
     a.bg-\[\#002888\],
     button.bg-\[\#0038A0\],
@@ -376,12 +376,12 @@ html[dir='ltr'] .awlad-brand-gradient {
     button.bg-blue-700,
     button.bg-blue-800
   ):not([class*="dark:bg-"]):not(.print-container):not(.print-container *):hover {
-    background-color: var(--awlad-royal-active-hover) !important;
+    background-color: var(--tejarty-royal-active-hover) !important;
   }
 
   html.dark :is(
-    button.bg-\[var\(--awlad-navy-900\)\],
-    a.bg-\[var\(--awlad-navy-900\)\],
+    button.bg-\[var\(--tejarty-navy-900\)\],
+    a.bg-\[var\(--tejarty-navy-900\)\],
     button.bg-\[\#001868\],
     button.bg-\[\#001050\],
     button.bg-\[\#011E58\],
@@ -396,8 +396,8 @@ html[dir='ltr'] .awlad-brand-gradient {
   }
 
   html.dark :is(
-    button.bg-\[var\(--awlad-navy-900\)\],
-    a.bg-\[var\(--awlad-navy-900\)\],
+    button.bg-\[var\(--tejarty-navy-900\)\],
+    a.bg-\[var\(--tejarty-navy-900\)\],
     button.bg-\[\#001868\],
     button.bg-\[\#001050\],
     button.bg-\[\#011E58\],
@@ -406,7 +406,7 @@ html[dir='ltr'] .awlad-brand-gradient {
     button.bg-blue-950,
     button.bg-slate-900
   ):not([class*="dark:bg-"]):not(.print-container):not(.print-container *):hover {
-    background-color: var(--awlad-royal-active) !important;
+    background-color: var(--tejarty-royal-active) !important;
   }
 
   /* Calm Hovers on Rows & List Items */
@@ -416,11 +416,11 @@ html[dir='ltr'] .awlad-brand-gradient {
     .hover\:bg-slate-200,
     .hover\:bg-\[\#EEF3FA\],
     .hover\:bg-\[\#EEF3FA\]\/50,
-    .hover\:bg-\[var\(--awlad-blue-tint-50\)\],
-    .hover\:bg-\[var\(--awlad-blue-tint-50\)\]\/60,
+    .hover\:bg-\[var\(--tejarty-blue-tint-50\)\],
+    .hover\:bg-\[var\(--tejarty-blue-tint-50\)\]\/60,
     .hover\:bg-blue-50
   ):not([class*="dark:hover:bg-"]):not(.print-container *):not(.print-only *):hover {
-    background-color: var(--awlad-surface-hover) !important;
+    background-color: var(--tejarty-surface-hover) !important;
   }
 
   /* 4. Calm Hairline Borders & Dividers */
@@ -428,9 +428,9 @@ html[dir='ltr'] .awlad-brand-gradient {
     .border-slate-100,
     .border-slate-200,
     .border-\[\#DCE6F5\],
-    .border-\[var\(--awlad-blue-tint-100\)\]
+    .border-\[var\(--tejarty-blue-tint-100\)\]
   ):not([class*="dark:border-"]):not(.print-container):not(.print-container *):not(.print-only):not(.print-only *) {
-    border-color: var(--awlad-border-subtle) !important;
+    border-color: var(--tejarty-border-subtle) !important;
   }
 
   html.dark :is(
@@ -439,11 +439,11 @@ html[dir='ltr'] .awlad-brand-gradient {
     .border-blue-200,
     .border-blue-300
   ):not([class*="dark:border-"]):not(.print-container):not(.print-container *):not(.print-only):not(.print-only *) {
-    border-color: var(--awlad-border-input) !important;
+    border-color: var(--tejarty-border-input) !important;
   }
 
   html.dark :is(.divide-slate-100, .divide-slate-200):not([class*="dark:divide-"]):not(.print-container *):not(.print-only *) > :not(:last-child) {
-    border-color: var(--awlad-border-divider) !important;
+    border-color: var(--tejarty-border-divider) !important;
   }
 
   html.dark :is(.border-emerald-100, .border-emerald-200, .border-emerald-300):not([class*="dark:border-"]):not(.print-container *) {
@@ -462,13 +462,13 @@ html[dir='ltr'] .awlad-brand-gradient {
   html.dark :is(
     .text-slate-950,
     .text-slate-900,
-    .text-\[var\(--awlad-navy-950\)\]
+    .text-\[var\(--tejarty-navy-950\)\]
   ):not([class*="dark:text-"]):not(.text-white):not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.no-dark-surface) {
-    color: var(--awlad-text-strong) !important;
+    color: var(--tejarty-text-strong) !important;
   }
 
   html.dark .text-slate-800:not([class*="dark:text-"]):not(.text-white):not(.print-container *):not(.print-only *):not(.no-dark-surface) {
-    color: var(--awlad-text-body) !important;
+    color: var(--tejarty-text-body) !important;
   }
 
   html.dark .text-slate-700:not([class*="dark:text-"]):not(.text-white):not(.print-container *):not(.print-only *):not(.no-dark-surface) {
@@ -477,15 +477,15 @@ html[dir='ltr'] .awlad-brand-gradient {
 
   html.dark :is(
     .text-slate-600,
-    .text-\[var\(--awlad-silver-600\)\],
-    .text-\[var\(--awlad-brand-silver\)\]
+    .text-\[var\(--tejarty-silver-600\)\],
+    .text-\[var\(--tejarty-brand-silver\)\]
   ):not([class*="dark:text-"]):not(.text-white):not(.print-container *):not(.print-only *) {
-    color: var(--awlad-text-muted) !important;
+    color: var(--tejarty-text-muted) !important;
   }
 
   html.dark :is(
     .text-slate-500,
-    .text-\[var\(--awlad-silver-500\)\]
+    .text-\[var\(--tejarty-silver-500\)\]
   ):not([class*="dark:text-"]):not(.text-white):not(.print-container *):not(.print-only *) {
     color: #97AECE !important;
   }
@@ -494,13 +494,13 @@ html[dir='ltr'] .awlad-brand-gradient {
     .text-slate-400,
     .text-slate-300
   ):not([class*="dark:text-"]):not(.text-white):not(.print-container *):not(.print-only *) {
-    color: var(--awlad-text-subtle) !important;
+    color: var(--tejarty-text-subtle) !important;
   }
 
   html.dark :is(
-    .text-\[var\(--awlad-navy-900\)\],
-    .text-\[var\(--awlad-royal-700\)\],
-    .text-\[var\(--awlad-royal-500\)\],
+    .text-\[var\(--tejarty-navy-900\)\],
+    .text-\[var\(--tejarty-royal-700\)\],
+    .text-\[var\(--tejarty-royal-500\)\],
     .text-\[\#001868\],
     .text-\[\#001050\],
     .text-\[\#002888\],
@@ -513,8 +513,8 @@ html[dir='ltr'] .awlad-brand-gradient {
     .text-blue-900,
     .text-blue-800,
     .text-blue-700
-  ):not([class*="dark:text-"]):not(.text-white):not(.awlad-brand-gradient):not(.awlad-brand-gradient *):not(.print-container *):not(.print-only *):not(.no-dark-surface) {
-    color: var(--awlad-accent-text) !important;
+  ):not([class*="dark:text-"]):not(.text-white):not(.tejarty-brand-gradient):not(.tejarty-brand-gradient *):not(.print-container *):not(.print-only *):not(.no-dark-surface) {
+    color: var(--tejarty-accent-text) !important;
   }
 
   html.dark :is(
@@ -559,7 +559,7 @@ html[dir='ltr'] .awlad-brand-gradient {
   ):not([class*="dark:bg-"]):not(.print-container *):not(.print-only *) {
     background-color: #10203D !important;
     color: #EEF4FC !important;
-    border-color: var(--awlad-border-input) !important;
+    border-color: var(--tejarty-border-input) !important;
   }
 
   html.dark :is(
@@ -601,38 +601,38 @@ html[dir='ltr'] .awlad-brand-gradient {
    ============================================================================ */
 .print-container,
 .print-only {
-  --awlad-font-scale: 1;
+  --tejarty-font-scale: 1;
 }
 
 @media print {
   :root,
   html,
   body {
-    --awlad-font-scale: 1 !important;
+    --tejarty-font-scale: 1 !important;
   }
 }
 
 @media not print {
   .text-\[8px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
-    font-size: calc(8px * var(--awlad-font-scale, 1));
+    font-size: calc(8px * var(--tejarty-font-scale, 1));
   }
   .text-\[9px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
-    font-size: calc(9px * var(--awlad-font-scale, 1));
+    font-size: calc(9px * var(--tejarty-font-scale, 1));
   }
   .text-\[9\.5px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
-    font-size: calc(9.5px * var(--awlad-font-scale, 1));
+    font-size: calc(9.5px * var(--tejarty-font-scale, 1));
   }
   .text-\[10px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
-    font-size: calc(10px * var(--awlad-font-scale, 1));
+    font-size: calc(10px * var(--tejarty-font-scale, 1));
   }
   .text-\[10\.5px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
-    font-size: calc(10.5px * var(--awlad-font-scale, 1));
+    font-size: calc(10.5px * var(--tejarty-font-scale, 1));
   }
   .text-\[11px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
-    font-size: calc(11px * var(--awlad-font-scale, 1));
+    font-size: calc(11px * var(--tejarty-font-scale, 1));
   }
   .text-\[11\.5px\]:not(.print-container):not(.print-container *):not(.print-only):not(.print-only *):not(.awlad-font-ctl-btn) {
-    font-size: calc(11.5px * var(--awlad-font-scale, 1));
+    font-size: calc(11.5px * var(--tejarty-font-scale, 1));
   }
 
   .awlad-font-ctl-btn {

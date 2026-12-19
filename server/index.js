@@ -39,7 +39,7 @@ export function loadEnvCandidates(extraEnvFiles = [], options = {}) {
   };
 
   const blockedSecretRe =
-    /^(PGPASSWORD|DB_PASSWORD|JWT_SECRET|BOOTSTRAP_ADMIN_SECRET|AWLAD_INTERNAL_BOOTSTRAP_TOKEN)$/i;
+    /^(PGPASSWORD|DB_PASSWORD|JWT_SECRET|BOOTSTRAP_ADMIN_SECRET|AWLAD_INTERNAL_BOOTSTRAP_TOKEN|TEJARTY_INTERNAL_BOOTSTRAP_TOKEN)$/i;
   const resolvedRuntimeEnv = programDataPaths?.runtimeEnvPath
     ? path.resolve(programDataPaths.runtimeEnvPath)
     : '';
@@ -199,6 +199,7 @@ export async function startStandaloneServer(options = {}) {
 
   const activePort = await listenWithFallback(httpServer, host, requestedPort, allowPortFallback);
   process.env.AWLAD_ACTIVE_PORT = String(activePort);
+  process.env.TEJARTY_ACTIVE_PORT = String(activePort);
 
   let lanDiscovery = null;
   if (!options.disableDiscovery) {
@@ -226,7 +227,7 @@ export async function startStandaloneServer(options = {}) {
 
   const lanUrls = getLanAddresses(activePort);
   const dataPaths = getDataPaths();
-  console.log(`TEJARTY STORE (AWLAD SELIM Enterprise Server) listening on http://${host}:${activePort} (data: ${dataPaths.dataDir})`);
+  console.log(`TEJARTY STORE Enterprise Server listening on http://${host}:${activePort} (data: ${dataPaths.dataDir})`);
 
   let closed = false;
   const close = async () => {

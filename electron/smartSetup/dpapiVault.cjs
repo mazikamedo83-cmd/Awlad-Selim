@@ -8,11 +8,17 @@ const MACHINE_ENTROPY_LABEL = 'AWLAD_SELIM_ENTERPRISE_DPAPI_V1';
 function resolveProgramDataPaths(options = {}) {
   const baseRoot = path.resolve(
     options.programDataRoot ||
+      process.env.TEJARTY_PROGRAM_DATA_ROOT ||
       process.env.AWLAD_PROGRAM_DATA_ROOT ||
       process.env.ProgramData ||
-      (process.platform === 'win32' ? 'C:\\ProgramData' : path.join('/tmp', 'awlad-programdata'))
+      (process.platform === 'win32' ? 'C:\\ProgramData' : path.join('/tmp', 'tejarty-programdata'))
   );
-  const containerDir = path.join(baseRoot, 'AWLAD SELIM');
+  const newContainerDir = path.join(baseRoot, 'TEJARTY STORE');
+  const legacyContainerDir = path.join(baseRoot, 'AWLAD SELIM');
+  const containerDir =
+    !fs.existsSync(newContainerDir) && fs.existsSync(legacyContainerDir)
+      ? legacyContainerDir
+      : newContainerDir;
   const configDir = path.join(containerDir, 'config');
   const secretsDir = path.join(containerDir, 'secrets');
   const logsDir = path.join(containerDir, 'logs');
@@ -286,8 +292,8 @@ function atomicWriteBuffer(targetPath, buffer, mode = 0o600) {
 
 const DEFAULT_PG_HOST = '127.0.0.1';
 const DEFAULT_PG_PORT = 5432;
-const DEFAULT_PG_DATABASE = 'awlad_selim';
-const DEFAULT_PG_USER = 'awlad_selim_app';
+const DEFAULT_PG_DATABASE = 'tejarty_store';
+const DEFAULT_PG_USER = 'tejarty_store_app';
 
 function normalizePgIdentifier(rawValue, fallback = DEFAULT_PG_DATABASE) {
   const cleaned = String(rawValue ?? '').trim();
@@ -374,10 +380,11 @@ function formatRuntimeEnvContent(config = {}) {
     pgUser: config.pgUser,
   });
   const lines = [
-    '# AWLAD SELIM Production PostgreSQL Runtime Configuration (Non-Secret)',
+    '# TEJARTY STORE Production PostgreSQL Runtime Configuration (Non-Secret)',
     '# Secrets (PGPASSWORD / JWT_SECRET) are sealed separately inside Windows DPAPI vault.',
     '# You can safely update PGHOST here later for LAN or VPS server switching.',
     `NODE_ENV=production`,
+    `TEJARTY_REQUIRE_POSTGRES=true`,
     `AWLAD_REQUIRE_POSTGRES=true`,
     `ALLOW_MOBILE_LAN_HTTP=${config.allowMobileLanHttp === false ? 'false' : 'true'}`,
     `PORT=${Number(config.port || 3000)}`,
@@ -535,7 +542,43 @@ function isVaultReadable(filePath) {
 }
 
 const RUNTIME_ENV_BLOCKED_SECRET_RE =
-  /^(PGPASSWORD|DB_PASSWORD|JWT_SECRET|BOOTSTRAP_ADMIN_SECRET|AWLAD_INTERNAL_BOOTSTRAP_TOKEN)$/i;
+  /^(PGPASSWORD|DB_PASSWORD|JWT_SECRET|BOOTSTRAP_ADMIN_SECRET|AWLAD_INTERNAL_BOOTSTRAP_TOKEN|TEJARTY_INTERNAL_BOOTSTRAP_TOKEN)$/i;
+
+function parseStrictBoolFlag(raw) {
+  if (raw === undefined || raw === null) return null;
+  const normalized = String(raw).trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  return null;
+}
+
+function readPriorityBoolEnv(names, env = process.env) {
+  for (const name of names) {
+    const parsed = parseStrictBoolFlag(env?.[name]);
+    if (parsed !== null) return parsed;
+  }
+  return null;
+}
+
+function readMonotonicStrictBoolEnv(names, env = process.env) {
+  let sawFalse = false;
+  for (const name of names) {
+    const parsed = parseStrictBoolFlag(env?.[name]);
+    if (parsed === true) return true;
+    if (parsed === false) sawFalse = true;
+  }
+  return sawFalse ? false : null;
+}
+
+function readPriorityStringEnv(names, env = process.env) {
+  for (const name of names) {
+    const raw = env?.[name];
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw.trim();
+    if (cleaned.length > 0) return cleaned;
+  }
+  return '';
+}
 
 function readEnvFileIntoEnv({
   filePath = '',
@@ -680,7 +723,7 @@ function inspectRuntimeCredentialState({
     if (hasVaultFile && !vaultReadable && (vaultAccessCode === 'EACCES' || vaultAccessCode === 'EPERM')) {
       diagnosticCode = 'DPAPI_VAULT_ACL_RESTRICTED';
       diagnosticMessage =
-        'ملف إعدادات PostgreSQL محمّل من runtime.env بدون كلمة مرور لأن خزنة DPAPI محمية بصلاحيات SYSTEM/Administrator. يرجى تشغيل خدمة الخادم المركزية (AWLAD_SELIM_Central_Server) أو فتح البرنامج كمسؤول (Run as Administrator).';
+        'ملف إعدادات PostgreSQL محمّل من runtime.env بدون كلمة مرور لأن خزنة DPAPI محمية بصلاحيات SYSTEM/Administrator. يرجى تشغيل خدمة الخادم المركزية (TEJARTY_STORE_Central_Server أو AWLAD_SELIM_Central_Server) أو فتح البرنامج كمسؤول (Run as Administrator).';
     } else if (hasVaultFile && !vaultReadable) {
       diagnosticCode = 'DPAPI_VAULT_UNREADABLE';
       diagnosticMessage =
@@ -771,4 +814,8 @@ module.exports = {
   writeDesktopBootstrapTokenFile,
   readDesktopBootstrapTokenFile,
   clearDesktopBootstrapTokenFile,
+  parseStrictBoolFlag,
+  readPriorityBoolEnv,
+  readMonotonicStrictBoolEnv,
+  readPriorityStringEnv,
 };

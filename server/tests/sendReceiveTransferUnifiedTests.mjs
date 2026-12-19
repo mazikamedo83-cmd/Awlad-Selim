@@ -388,6 +388,27 @@ async function runUnifiedSuiteForBackend(label, setupBackendFn) {
       });
       assert.equal(wrongRepConfirm.status, 403);
 
+      // Anti-tamper: replaying batch-bound opId on /api/sync/push with holdForDispatchBatch: false MUST fail
+      const tamperedBatchPush = await req(baseUrl, 'POST', '/api/sync/push', {
+        token: adminToken,
+        body: {
+          operations: [
+            {
+              operationId: opId,
+              operationType: 'update_product',
+              entityType: 'product',
+              entityId: product1.id,
+              holdForDispatchBatch: false,
+              payload: { sellingPrice: 999 },
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        },
+      });
+      assert.equal(tamperedBatchPush.status, 200);
+      assert.equal(tamperedBatchPush.json.results[0].status, 'failed');
+      assert.equal(tamperedBatchPush.json.results[0].code, 'MANUAL_DISPATCH_BATCH_BOUND');
+
       // Rep A explicitly confirms receipt
       const confirmRes = await req(baseUrl, 'POST', `/api/sync/dispatches/${batch.id}/confirm-receipt`, {
         token: repAToken,
@@ -638,7 +659,7 @@ async function runUnifiedSuiteForBackend(label, setupBackendFn) {
       );
     });
 
-    await test(`[${label}] 6. Offline /api/sync/push executes newly added op types + deduplicates replay without double posting`, async () => {
+    await test(`[${label}] 6. General ops via /api/sync/push + Manual handoff ops rejected on /push & executed/deduplicated via /api/sync/send`, async () => {
       const now = new Date().toISOString();
       const opSup = `OP-SUP-${Date.now()}`;
       const opProd = `OP-PRD-${Date.now()}`;
@@ -647,7 +668,7 @@ async function runUnifiedSuiteForBackend(label, setupBackendFn) {
       const opRepCash = `OP-RCASH-${Date.now()}`;
       const opRepItem = `OP-RITEM-${Date.now()}`;
 
-      const operations = [
+      const generalOperations = [
         {
           operationId: opSup,
           operationType: 'update_supplier',
@@ -691,6 +712,9 @@ async function runUnifiedSuiteForBackend(label, setupBackendFn) {
           },
           createdAt: now,
         },
+      ];
+
+      const manualHandoffOperations = [
         {
           operationId: opRepCash,
           operationType: 'create_rep_transfer',
@@ -739,25 +763,78 @@ async function runUnifiedSuiteForBackend(label, setupBackendFn) {
         },
       ];
 
+      // 6A. General operations MUST continue succeeding via /api/sync/push
       const pushRes1 = await req(baseUrl, 'POST', '/api/sync/push', {
         token: adminToken,
-        body: { operations },
+        body: { operations: generalOperations },
       });
       assert.equal(pushRes1.status, 200);
-      assert.equal(pushRes1.json.results.length, 6);
+      assert.equal(pushRes1.json.results.length, 4);
       for (const r of pushRes1.json.results) {
-        assert.equal(r.status, 'synced', `Expected operation ${r.operationId} to sync cleanly, got ${JSON.stringify(r)}`);
+        assert.equal(r.status, 'synced', `Expected general operation ${r.operationId} to sync cleanly, got ${JSON.stringify(r)}`);
       }
 
-      // Replay exact same operations -> MUST deduplicate without subtracting stock again
+      // Replay general operations -> MUST deduplicate without subtracting stock again
       const pushRes2 = await req(baseUrl, 'POST', '/api/sync/push', {
         token: adminToken,
-        body: { operations },
+        body: { operations: generalOperations },
       });
       assert.equal(pushRes2.status, 200);
       for (const r of pushRes2.json.results) {
         assert.equal(r.status, 'synced');
         assert.equal(r.deduplicated, true, `Replay for ${r.operationId} must return deduplicated: true`);
+      }
+
+      // 6B. Manual handoff operations MUST be rejected on /api/sync/push even with spoofed holdForDispatchBatch: false
+      const blockedPush = await req(baseUrl, 'POST', '/api/sync/push', {
+        token: adminToken,
+        body: {
+          operations: manualHandoffOperations.map((op) => ({ ...op, holdForDispatchBatch: false })),
+        },
+      });
+      assert.equal(blockedPush.status, 200);
+      assert.equal(blockedPush.json.results.length, 2);
+      for (const r of blockedPush.json.results) {
+        assert.equal(r.status, 'failed', `Manual handoff op ${r.operationId} must be rejected on /api/sync/push`);
+        assert.equal(r.code, 'MANUAL_DISPATCH_REQUIRED');
+      }
+
+      // Confirm DB was NOT modified by rejected /api/sync/push handoff ops
+      const bootBeforeSend = await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken });
+      assert.equal(
+        bootBeforeSend.json.data.repTransfers.some((t) => t.notes === 'تحويل نقدي أوفلاين'),
+        false,
+        'Rejected create_rep_transfer must not be persisted'
+      );
+      assert.equal(
+        bootBeforeSend.json.data.products.find((p) => p.id === product1.id).stockPerWarehouse[mainWhId],
+        85,
+        'Main warehouse should only reflect -2 damaged and -3 transfer_stock (90 -> 85) before manual send'
+      );
+
+      // 6C. Execute manual handoff operations via authorized /api/sync/send
+      const manualSend1 = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: adminToken,
+        body: { operations: manualHandoffOperations },
+      });
+      assert.equal(manualSend1.status, 200);
+      assert.equal(manualSend1.json.allSucceeded, true);
+      assert.equal(manualSend1.json.sentCount, 2);
+      for (const r of manualSend1.json.results) {
+        assert.equal(r.status, 'synced', `Expected manual handoff op ${r.operationId} to sync via /api/sync/send, got ${JSON.stringify(r)}`);
+      }
+
+      // Replay exact same manual handoff ops via /api/sync/send -> MUST deduplicate
+      const manualSend2 = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: adminToken,
+        body: { operations: manualHandoffOperations },
+      });
+      assert.equal(manualSend2.status, 200);
+      assert.equal(manualSend2.json.allSucceeded, true);
+      assert.equal(manualSend2.json.deduplicatedCount, 2);
+      for (const r of manualSend2.json.results) {
+        assert.equal(r.status, 'synced');
+        assert.equal(r.deduplicated, true, `Replay for ${r.operationId} on /api/sync/send must return deduplicated: true`);
       }
 
       const bootAfter = await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken });
@@ -770,27 +847,61 @@ async function runUnifiedSuiteForBackend(label, setupBackendFn) {
       // Van A was 6 -> +3 = 9
       assert.equal(prodAfter.stockPerWarehouse[repAVanId], 9);
 
-      // Confirm the offline rep cash transfer via confirm_rep_transfer sync push by Rep B
+      // 6D. Confirming rep cash transfer via /api/sync/push MUST be rejected (even with spoofed holdForDispatchBatch: false)
       const offlineCashCreated = bootAfter.json.data.repTransfers.find((t) => t.notes === 'تحويل نقدي أوفلاين');
       assert.ok(offlineCashCreated);
+      assert.equal(offlineCashCreated.status, 'awaiting_receipt');
+
       const opConfirmCash = `OP-CONF-CASH-${Date.now()}`;
-      const confPush = await req(baseUrl, 'POST', '/api/sync/push', {
+      const confirmOp = {
+        operationId: opConfirmCash,
+        operationType: 'confirm_rep_transfer',
+        entityType: 'rep_transfer',
+        entityId: offlineCashCreated.id,
+        payload: { transferId: offlineCashCreated.id, confirmationNotes: 'اعتماد أوفلاين من الثاني' },
+        createdAt: new Date().toISOString(),
+      };
+
+      const confPushBlocked = await req(baseUrl, 'POST', '/api/sync/push', {
         token: repBToken,
-        body: {
-          operations: [
-            {
-              operationId: opConfirmCash,
-              operationType: 'confirm_rep_transfer',
-              entityType: 'rep_transfer',
-              entityId: offlineCashCreated.id,
-              payload: { transferId: offlineCashCreated.id, confirmationNotes: 'اعتماد أوفلاين من الثاني' },
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
+        body: { operations: [{ ...confirmOp, holdForDispatchBatch: false }] },
       });
-      assert.equal(confPush.status, 200);
-      assert.equal(confPush.json.results[0].status, 'synced');
+      assert.equal(confPushBlocked.status, 200);
+      assert.equal(confPushBlocked.json.results[0].status, 'failed');
+      assert.equal(confPushBlocked.json.results[0].code, 'MANUAL_DISPATCH_REQUIRED');
+
+      const bootStillPending = await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken });
+      assert.equal(
+        bootStillPending.json.data.repTransfers.find((t) => t.id === offlineCashCreated.id).status,
+        'awaiting_receipt',
+        'Rejected confirm_rep_transfer must keep transfer in awaiting_receipt'
+      );
+
+      // Confirm via authorized manual /api/sync/send by Rep B
+      const confSend = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: repBToken,
+        body: { operations: [confirmOp] },
+      });
+      assert.equal(confSend.status, 200);
+      assert.equal(confSend.json.allSucceeded, true);
+      assert.equal(confSend.json.results[0].status, 'synced');
+
+      // Replay confirm via /api/sync/send -> deduplicated
+      const confSendReplay = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: repBToken,
+        body: { operations: [confirmOp] },
+      });
+      assert.equal(confSendReplay.status, 200);
+      assert.equal(confSendReplay.json.allSucceeded, true);
+      assert.equal(confSendReplay.json.deduplicatedCount, 1);
+      assert.equal(confSendReplay.json.results[0].deduplicated, true);
+
+      const bootFinal = await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken });
+      assert.equal(
+        bootFinal.json.data.repTransfers.find((t) => t.id === offlineCashCreated.id).status,
+        'received',
+        'Manual confirmation via /api/sync/send must transition transfer status to received'
+      );
     });
 
     await test(`[${label}] 7. RBAC Boundary: Restricted staff cannot invoke admin inventory/transfer operations`, async () => {

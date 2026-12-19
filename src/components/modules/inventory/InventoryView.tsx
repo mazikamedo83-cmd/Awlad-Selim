@@ -2740,7 +2740,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-slate-200 dark:bg-[#21375C] border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden text-xs">
         <div className="bg-white dark:bg-[#0E1C36] px-2.5 py-1.5">
           <div className="text-[11px] font-bold text-slate-500 dark:text-[#A9BCD9]">{t('إجمالي الأصناف النشطة', 'Total Active Products')}</div>
-          <div className="text-sm font-black font-mono tabular-nums text-[var(--awlad-navy-950)] dark:text-[#F3F7FC]">
+          <div className="text-sm font-black font-mono tabular-nums text-[var(--tejarty-navy-950)] dark:text-[#F3F7FC]">
             {fmt(inventoryStats.activeCount)} <span className="text-[10px] font-sans text-slate-500 dark:text-[#97AECE]">{t('صنف', 'items')}</span>
           </div>
         </div>
@@ -2752,7 +2752,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         </div>
         <div className="bg-white dark:bg-[#0E1C36] px-2.5 py-1.5">
           <div className="text-[11px] font-bold text-slate-500 dark:text-[#A9BCD9]">{t('تقييم المخزون (تكلفة)', 'Inventory Valuation (Cost)')}</div>
-          <div className="text-sm font-black font-mono tabular-nums text-[var(--awlad-royal-700)] dark:text-[#85B8FF]">
+          <div className="text-sm font-black font-mono tabular-nums text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]">
             {fmt(inventoryStats.totalCostValue)} <span className="text-[10px] font-sans text-slate-500 dark:text-[#97AECE]">{t(settings.currency)}</span>
           </div>
         </div>
@@ -2861,7 +2861,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               aria-label={t('تصفية حسب حالة الصنف', 'Filter by item status')}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="h-7 w-full sm:w-auto sm:flex-1 min-w-[125px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
+              className="h-7 w-full sm:w-auto sm:flex-1 min-w-[125px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--tejarty-royal-700)]"
             >
               <option value="all">{t('كل الحالات', 'All Statuses')}</option>
               <option value="active">{t('نشط فقط', 'Active Only')}</option>
@@ -2871,7 +2871,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               aria-label={t('تصفية حسب حالة المخزون', 'Filter by stock status')}
               value={stockHealthFilter}
               onChange={(e) => setStockHealthFilter(e.target.value as any)}
-              className="h-7 w-full sm:w-auto sm:flex-1 min-w-[130px] sm:max-w-[170px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
+              className="h-7 w-full sm:w-auto sm:flex-1 min-w-[130px] sm:max-w-[170px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-bold text-slate-800 dark:text-[#EEF4FC] focus:outline-hidden focus:border-[var(--tejarty-royal-700)]"
             >
               <option value="all">{t('كل حالات المخزون', 'All Stock Statuses')}</option>
               <option value="low">{t('نقص مخزون (حد أدنى)', 'Low Stock (Min Level)')}</option>

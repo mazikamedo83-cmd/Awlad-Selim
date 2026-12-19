@@ -5,7 +5,7 @@
 param(
   [string]$OutputDir = "",
   [string]$BackupDir = "",
-  [string]$Alias = "AWLAD-SELIM",
+  [string]$Alias = "TEJARTY-STORE",
   [int]$ValidityDays = 10000,
   [switch]$Rotate
 )
@@ -24,7 +24,7 @@ if ([string]::IsNullOrWhiteSpace($UserHome)) {
 }
 
 if ([string]::IsNullOrWhiteSpace($OutputDir)) {
-  $OutputDir = Join-Path $UserHome ".awlad-selim-keys"
+  $OutputDir = Join-Path $UserHome ".tejarty-store-keys"
 }
 if ([string]::IsNullOrWhiteSpace($BackupDir)) {
   $BackupDir = Join-Path $OutputDir "backups"
@@ -99,11 +99,11 @@ if (-not $KeytoolPath) {
 New-Item -ItemType Directory -Force -Path $ResolvedOutputDir | Out-Null
 New-Item -ItemType Directory -Force -Path $ResolvedBackupDir | Out-Null
 
-$KeystorePath = Join-Path $ResolvedOutputDir "AWLAD-SELIM-Release.jks"
+$KeystorePath = Join-Path $ResolvedOutputDir "TEJARTY-STORE-Release.jks"
 $Stamp = Get-Date -Format "yyyyMMdd_HHmmss"
 if (Test-Path $KeystorePath) {
   if ($Rotate) {
-    $ArchivedOldPath = Join-Path $ResolvedBackupDir "AWLAD-SELIM-OLD-ARCHIVED-$Stamp.jks"
+    $ArchivedOldPath = Join-Path $ResolvedBackupDir "TEJARTY-STORE-OLD-ARCHIVED-$Stamp.jks"
     Move-Item -Path $KeystorePath -Destination $ArchivedOldPath -Force
     Write-Host "[OK] Archived previous keystore to: $ArchivedOldPath" -ForegroundColor Yellow
   } else {
@@ -138,12 +138,12 @@ Write-Host "Keystore Path : $KeystorePath"
 Write-Host "Key Alias     : $Alias"
 
 $Sha256 = "(unavailable)"
-$BackupPath = Join-Path $ResolvedBackupDir "AWLAD-SELIM-Release-$Stamp.jks"
+$BackupPath = Join-Path $ResolvedBackupDir "TEJARTY-STORE-Release-$Stamp.jks"
 $Base64Path = Join-Path $ResolvedOutputDir "ANDROID_KEYSTORE_BASE64.txt"
 $LocalPropsPath = Join-Path $ResolvedOutputDir "keystore.properties"
 $SecretsNotePath = Join-Path $ResolvedOutputDir "GITHUB_SECRETS_REFERENCE.txt"
 
-$env:AWLAD_TMP_KEYSTORE_PASS = $StorePassword
+$env:TEJARTY_TMP_KEYSTORE_PASS = $StorePassword
 try {
   $prevEap = $ErrorActionPreference
   $ErrorActionPreference = "Continue"
@@ -155,8 +155,8 @@ try {
       -keysize 4096 `
       -validity $ValidityDays `
       -alias $Alias `
-      -storepass:env AWLAD_TMP_KEYSTORE_PASS `
-      -keypass:env AWLAD_TMP_KEYSTORE_PASS `
+      -storepass:env TEJARTY_TMP_KEYSTORE_PASS `
+      -keypass:env TEJARTY_TMP_KEYSTORE_PASS `
       -dname $DName 2>&1 | Out-String)
     $genExit = $LASTEXITCODE
   } finally {
@@ -179,7 +179,7 @@ try {
   try {
     $FingerprintOutput = (& $KeytoolPath -list -v `
       -keystore $KeystorePath `
-      -storepass:env AWLAD_TMP_KEYSTORE_PASS `
+      -storepass:env TEJARTY_TMP_KEYSTORE_PASS `
       -alias $Alias 2>&1 | Out-String)
     $listExit = $LASTEXITCODE
   } finally {
@@ -227,7 +227,7 @@ IMPORTANT:
 "@
   [System.IO.File]::WriteAllText($SecretsNotePath, $SecretsContent, $Utf8NoBom)
 } finally {
-  Remove-Item Env:AWLAD_TMP_KEYSTORE_PASS -ErrorAction SilentlyContinue
+  Remove-Item Env:TEJARTY_TMP_KEYSTORE_PASS -ErrorAction SilentlyContinue
   $StorePassword = $null
   $KeyPassword = $null
   $LocalPropsContent = $null

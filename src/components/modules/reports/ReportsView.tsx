@@ -1088,7 +1088,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             onClick={() => setViewMode('unified_grid')}
             className={`flex items-center gap-1 h-7 px-2 rounded-sm text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               viewMode === 'unified_grid'
-                ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white'
+                ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white'
                 : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border border-slate-300 dark:border-[#2A436E] hover:bg-slate-100 dark:hover:bg-[#1A3461]'
             }`}
           >
@@ -1101,7 +1101,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             onClick={() => setViewMode('item_lifecycle')}
             className={`flex items-center gap-1 h-7 px-2 rounded-sm text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               viewMode === 'item_lifecycle'
-                ? 'bg-[var(--awlad-navy-900)] dark:bg-[#173C7E] text-white'
+                ? 'bg-[var(--tejarty-navy-900)] dark:bg-[#173C7E] text-white'
                 : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border border-slate-300 dark:border-[#2A436E] hover:bg-slate-100 dark:hover:bg-[#1A3461]'
             }`}
           >
@@ -1140,7 +1140,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 onClick={() => applyPeriodPreset(p.id as any)}
                 className={`h-7 px-1.5 rounded-sm font-bold border whitespace-nowrap transition-colors cursor-pointer ${
                   periodPreset === p.id
-                    ? 'bg-[var(--awlad-navy-900)] dark:bg-[#1659C8] text-white border-[var(--awlad-navy-900)] dark:border-[#3B82F6]'
+                    ? 'bg-[var(--tejarty-navy-900)] dark:bg-[#1659C8] text-white border-[var(--tejarty-navy-900)] dark:border-[#3B82F6]'
                     : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border-slate-300 dark:border-[#2A436E] hover:bg-[#DCE6F5] dark:hover:bg-[#1A3461]'
                 }`}
               >
@@ -1156,7 +1156,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             value={exportScope}
             onChange={(e) => setExportScope(e.target.value as 'filtered' | 'all')}
             aria-label={t('نطاق التصدير', 'Export Scope')}
-            className="h-7 flex-1 sm:flex-initial min-w-[130px] sm:min-w-0 px-1.5 text-[10.5px] font-bold bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-sm text-slate-700 dark:text-[#EEF4FC] focus:border-[var(--awlad-royal-700)] focus:outline-none"
+            className="h-7 flex-1 sm:flex-initial min-w-[130px] sm:min-w-0 px-1.5 text-[10.5px] font-bold bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-sm text-slate-700 dark:text-[#EEF4FC] focus:border-[var(--tejarty-royal-700)] focus:outline-none"
           >
             <option value="filtered">{t('تصدير المعروض المفلتر', 'Export Filtered View')}</option>
             <option value="all">{t('تصدير كامل التقرير', 'Export Full Report')}</option>
@@ -1167,7 +1167,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               <button
                 type="button"
                 onClick={handleOpenThermalOrA4Print}
-                className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--awlad-silver-600)] hover:bg-slate-700 text-white text-[10.5px] font-bold cursor-pointer"
+                className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--tejarty-silver-600)] hover:bg-slate-700 text-white text-[10.5px] font-bold cursor-pointer"
                 title={t('طباعة A4 أو حراري 80/58 مم', 'Print A4 or Thermal 80/58mm')}
               >
                 <Printer className="w-3 h-3" />
@@ -1176,7 +1176,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               <button
                 type="button"
                 onClick={handleExportPdf}
-                className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] text-white text-[10.5px] font-bold cursor-pointer"
+                className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] text-white text-[10.5px] font-bold cursor-pointer"
               >
                 <FileText className="w-3 h-3" />
                 <span>PDF</span>
@@ -1187,7 +1187,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             <button
               type="button"
               onClick={handleExportExcel}
-              className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--awlad-navy-900)] hover:bg-[var(--awlad-navy-950)] text-white text-[10.5px] font-bold cursor-pointer"
+              className="flex items-center gap-1 h-7 px-2 rounded-sm bg-[var(--tejarty-navy-900)] hover:bg-[var(--tejarty-navy-950)] text-white text-[10.5px] font-bold cursor-pointer"
             >
               <FileSpreadsheet className="w-3 h-3" />
               <span>Excel</span>
@@ -1213,7 +1213,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t('بحث عام...', 'Search...')}
-              className="w-full h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md ps-6 pe-1.5 text-[11px] text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 dark:placeholder:text-[#8CA3C7] focus:border-[var(--awlad-royal-700)] focus:outline-none"
+              className="w-full h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md ps-6 pe-1.5 text-[11px] text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 dark:placeholder:text-[#8CA3C7] focus:border-[var(--tejarty-royal-700)] focus:outline-none"
             />
           </div>
 
@@ -1221,7 +1221,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           <button
             type="submit"
             disabled={isLoading}
-            className="h-7 px-2 rounded-md bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] disabled:opacity-60 text-white font-extrabold text-[11px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            className="h-7 px-2 rounded-md bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] disabled:opacity-60 text-white font-extrabold text-[11px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
             <Search className="w-3 h-3 shrink-0" />
             <span>{t('بحث', 'Search')}</span>
@@ -1239,7 +1239,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
           {/* من تاريخ */}
           <div className="h-7 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
-            <Calendar className="w-3 h-3 text-[var(--awlad-royal-700)] dark:text-[#85B8FF] shrink-0" />
+            <Calendar className="w-3 h-3 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] shrink-0" />
             <span className="text-[10px] font-bold text-slate-500 dark:text-[#8CA3C7] whitespace-nowrap">{t('من', 'From')}</span>
             <button
               type="button"
@@ -1293,7 +1293,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                   setPage(1);
                   setUseDateTo(e.target.checked);
                 }}
-                className="accent-[var(--awlad-royal-700)] w-3 h-3 shrink-0"
+                className="accent-[var(--tejarty-royal-700)] w-3 h-3 shrink-0"
               />
               <span>{t('إلى', 'To')}</span>
             </label>
@@ -1322,7 +1322,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               setPage(1);
               setViewMode('unified_grid');
             }}
-            className="h-7 w-full sm:w-auto sm:flex-[1.1] min-w-[145px] lg:min-w-[92px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-extrabold text-[var(--awlad-navy-950)] dark:text-[#EEF4FC] focus:border-[var(--awlad-royal-700)] focus:outline-none"
+            className="h-7 w-full sm:w-auto sm:flex-[1.1] min-w-[145px] lg:min-w-[92px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-extrabold text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC] focus:border-[var(--tejarty-royal-700)] focus:outline-none"
           >
             {REPORT_TYPE_OPTIONS.map((opt) => (
               <option key={opt.key} value={opt.key}>
@@ -1504,7 +1504,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 <button
                   type="button"
                   onClick={() => setViewMode('item_lifecycle')}
-                  className="h-7 px-1.5 rounded-md border border-[#DCE6F5] bg-[#EEF3FA] text-[10.5px] font-bold text-[var(--awlad-royal-700)] hover:bg-[#DCE6F5] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="h-7 px-1.5 rounded-md border border-[#DCE6F5] bg-[#EEF3FA] text-[10.5px] font-bold text-[var(--tejarty-royal-700)] hover:bg-[#DCE6F5] whitespace-nowrap shrink-0 cursor-pointer"
                   title={t('عرض تاريخ وربح الصنف', 'View Item History & Profit')}
                 >
                   {t('تاريخ الصنف', 'Item History')}
@@ -1518,7 +1518,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
                 placeholder={t('اسم الصنف...', 'Item...')}
-                className="flex-[0.85] min-w-[60px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
+                className="flex-[0.85] min-w-[60px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--tejarty-royal-700)] focus:outline-none"
               />
 
               <input
@@ -1528,7 +1528,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 value={barcode}
                 onChange={(e) => setBarcode(e.target.value)}
                 placeholder={t('الباركود...', 'Barcode...')}
-                className="flex-[0.75] min-w-[55px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
+                className="flex-[0.75] min-w-[55px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--tejarty-royal-700)] focus:outline-none"
               />
 
               <div className="flex-1 min-w-0">
@@ -1575,7 +1575,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               value={invoiceNumber}
               onChange={(e) => setInvoiceNumber(e.target.value)}
               placeholder={t('رقم الفاتورة...', 'Inv #...')}
-              className="flex-[0.8] min-w-[58px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
+              className="flex-[0.8] min-w-[58px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--tejarty-royal-700)] focus:outline-none"
             />
           )}
 
@@ -1587,7 +1587,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               value={recordId}
               onChange={(e) => setRecordId(e.target.value)}
               placeholder={t('كود السجل...', 'ID...')}
-              className="flex-[0.75] min-w-[52px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--awlad-royal-700)] focus:outline-none"
+              className="flex-[0.75] min-w-[52px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--tejarty-royal-700)] focus:outline-none"
             />
           )}
         </div>
@@ -1625,7 +1625,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       ) : (
         <div className="flex-1 flex flex-col min-h-[260px] bg-white dark:bg-[#0E1C36] border border-t-0 border-slate-300 dark:border-[#21375C] rounded-b-lg overflow-hidden">
           {/* Unified Logo Navy Header Strip: عرض + in-table search */}
-          <div className="bg-[var(--awlad-navy-900)] text-white px-2.5 py-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs font-extrabold">
+          <div className="bg-[var(--tejarty-navy-900)] text-white px-2.5 py-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs font-extrabold">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <span className="truncate">{t('عرض', 'View')} — {t(activeReportOption.label, REPORT_TYPE_EN_LABELS[activeReportOption.key] || activeReportOption.label)}</span>
               <span className="bg-white/15 px-1.5 py-0.5 rounded font-mono text-[11px] tabular-nums shrink-0">
@@ -1647,15 +1647,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           {/* Scrollable Compact Single-Row Table Container (vertical scroll with sticky column headers; zero artificial 1680px horizontal blowup) */}
           <div className="flex-1 overflow-y-auto overflow-x-auto bg-white dark:bg-[#0E1C36]">
             <table className="w-full border-collapse text-[10.5px] awlad-tabular awlad-single-row-table">
-              <thead className="sticky top-0 z-20 bg-[var(--awlad-navy-950)] text-white border-b border-[var(--awlad-blue-800)]">
+              <thead className="sticky top-0 z-20 bg-[var(--tejarty-navy-950)] text-white border-b border-[var(--tejarty-blue-800)]">
                 <tr>
                   {visibleColumns.map((col, idx) => (
                     <th
                       key={col.key}
                       onClick={() => handleSort(col.key)}
-                      className={`px-1.5 py-1 border-e border-[var(--awlad-blue-800)] font-extrabold whitespace-nowrap cursor-pointer hover:bg-[var(--awlad-navy-900)] transition-colors ${
+                      className={`px-1.5 py-1 border-e border-[var(--tejarty-blue-800)] font-extrabold whitespace-nowrap cursor-pointer hover:bg-[var(--tejarty-navy-900)] transition-colors ${
                         col.align === 'center' ? 'text-center' : 'text-start'
-                      } ${idx === 0 ? `sticky ${isRtl ? 'right-0' : 'left-0'} z-30 bg-[var(--awlad-navy-950)]` : ''}`}
+                      } ${idx === 0 ? `sticky ${isRtl ? 'right-0' : 'left-0'} z-30 bg-[var(--tejarty-navy-950)]` : ''}`}
                     >
                       <span className="inline-flex items-center gap-0.5">
                         <span>{t(col.label, col.labelEn)}</span>
@@ -1678,8 +1678,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 {processedSections.map((section) => {
                   const isSlate = section.theme === 'slate';
                   const headerBg = isSlate
-                    ? 'bg-[var(--awlad-silver-600)] text-white'
-                    : 'bg-[var(--awlad-royal-700)] text-white';
+                    ? 'bg-[var(--tejarty-silver-600)] text-white'
+                    : 'bg-[var(--tejarty-royal-700)] text-white';
 
                   return (
                     <React.Fragment key={section.key}>
@@ -1695,7 +1695,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
                       {/* Secondary Sub-header for Invoice Sections (اجمالى / مدفوع / آجل) */}
                       {section.isInvoiceLayout && (
-                        <tr className="bg-[#EEF3FA] dark:bg-[#132544] text-[var(--awlad-navy-950)] dark:text-[#EEF4FC] font-bold text-[11px] border-b border-slate-300 dark:border-[#21375C]">
+                        <tr className="bg-[#EEF3FA] dark:bg-[#132544] text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC] font-bold text-[11px] border-b border-slate-300 dark:border-[#21375C]">
                           <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 bg-[#EEF3FA] dark:bg-[#132544] px-2 py-1 border-e border-slate-300 dark:border-[#21375C]`} />
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C]" />
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C]" />
@@ -1730,7 +1730,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               : 'bg-white dark:bg-[#0E1C36]';
 
                           const valueCellHighlight = section.cashHighlightCol
-                            ? 'bg-[#EEF3FA] dark:bg-[#172E56] font-black text-[var(--awlad-navy-950)] dark:text-[#EEF4FC]'
+                            ? 'bg-[#EEF3FA] dark:bg-[#172E56] font-black text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC]'
                             : 'font-bold text-slate-900 dark:text-[#EEF4FC]';
 
                           return (
@@ -1743,7 +1743,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               {/* 1. العملية (مثبت أفقياً على الشاشات الصغيرة) */}
                               <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 ${stickyCellBg} px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] font-bold text-slate-900 dark:text-[#EEF4FC] whitespace-nowrap`}>
                                 <span className="inline-flex items-center gap-1">
-                                  <Receipt className="w-3 h-3 text-[var(--awlad-silver-600)] shrink-0" />
+                                  <Receipt className="w-3 h-3 text-[var(--tejarty-silver-600)] shrink-0" />
                                   <span>{t(r.operationLabel)}</span>
                                 </span>
                               </td>
@@ -1818,7 +1818,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                 {r.displayId}
                               </td>
                               {/* 16. رقم الفاتورة */}
-                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono font-bold text-[var(--awlad-royal-700)] whitespace-nowrap">
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono font-bold text-[var(--tejarty-royal-700)] whitespace-nowrap">
                                 {r.invoiceNumber || '-'}
                               </td>
                               {/* 17. الفرع */}
@@ -1851,7 +1851,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                       )}
 
                       {/* Section Total Row (الإجمالي) */}
-                      <tr className="bg-[#EEF3FA] dark:bg-[#132544] border-y-2 border-slate-300 dark:border-[#2A436E] font-black text-[var(--awlad-navy-950)] dark:text-[#EEF4FC]">
+                      <tr className="bg-[#EEF3FA] dark:bg-[#132544] border-y-2 border-slate-300 dark:border-[#2A436E] font-black text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC]">
                         <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 bg-[#EEF3FA] dark:bg-[#132544] px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]`}>
                           {t('الإجمالي', 'Total')} ({formatLocaleNumber(section.totals.count)})
                         </td>
@@ -1861,7 +1861,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                         <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">
                           {section.totals.priceOrTotal !== null ? fmtMoney(section.totals.priceOrTotal) : ''}
                         </td>
-                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono bg-[#DCE6F5] dark:bg-[#1A3461] text-[var(--awlad-navy-950)] dark:text-[#EEF4FC]">
+                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono bg-[#DCE6F5] dark:bg-[#1A3461] text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC]">
                           {fmtMoney(section.totals.valueOrPaid)}
                         </td>
                         <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">
@@ -1941,7 +1941,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 flex-1 min-w-0 sm:min-w-[280px]">
             <div className="bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] rounded px-2.5 py-1 text-center">
               <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('رصيد الدرج', 'Drawer Balance')}</span>
-              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--awlad-navy-950)] dark:text-[#EEF4FC] tabular-nums">
+              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC] tabular-nums">
                 {fmtMoney(summary?.drawerBalance)}
               </strong>
             </div>
@@ -1955,7 +1955,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
             <div className="bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] rounded px-2.5 py-1 text-center">
               <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('مرحل من الأمس', 'Carried Over')}</span>
-              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--awlad-navy-900)] dark:text-[#85B8FF] tabular-nums">
+              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--tejarty-navy-900)] dark:text-[#85B8FF] tabular-nums">
                 {fmtMoney(summary?.carriedFromYesterday)}
               </strong>
             </div>
@@ -1972,13 +1972,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           <div className="grid grid-cols-2 gap-1.5 flex-1 min-w-0 sm:min-w-[240px]">
             <div className="bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] rounded px-2.5 py-1 text-center">
               <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('صافي المبيعات', 'Net Sales')}</span>
-              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--awlad-royal-700)] dark:text-[#85B8FF] tabular-nums">
+              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] tabular-nums">
                 {fmtMoney(summary?.filteredSalesNet)}
               </strong>
             </div>
             <div className="bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] rounded px-2.5 py-1 text-center">
               <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('عدد الحركات', 'Entries Count')}</span>
-              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--awlad-navy-900)] dark:text-[#EEF4FC] tabular-nums">
+              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--tejarty-navy-900)] dark:text-[#EEF4FC] tabular-nums">
                 {formatLocaleNumber(summary?.totalRows ?? 0)}
               </strong>
             </div>
@@ -1988,14 +1988,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         {/* Single Unified Dropdown «نوع التقرير» + عرض التقرير */}
         <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto">
           <div className="flex items-center gap-1.5 relative flex-1 min-w-0 sm:flex-initial" ref={dropdownRef}>
-            <span className="text-xs font-extrabold text-[var(--awlad-navy-950)] dark:text-[#EEF4FC] whitespace-nowrap">{t('نوع التقرير', 'Report Type')}</span>
+            <span className="text-xs font-extrabold text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC] whitespace-nowrap">{t('نوع التقرير', 'Report Type')}</span>
             <button
               ref={reportDropdownBtnRef}
               type="button"
               onClick={() => setIsReportDropdownOpen((o) => !o)}
               aria-haspopup="listbox"
               aria-expanded={isReportDropdownOpen}
-              className="h-8 min-w-0 flex-1 sm:min-w-[230px] bg-white dark:bg-[#10203D] border border-slate-400 dark:border-[#2A436E] rounded px-2.5 text-xs font-extrabold text-slate-900 dark:text-[#EEF4FC] flex items-center justify-between gap-2 hover:border-[var(--awlad-royal-700)] cursor-pointer"
+              className="h-8 min-w-0 flex-1 sm:min-w-[230px] bg-white dark:bg-[#10203D] border border-slate-400 dark:border-[#2A436E] rounded px-2.5 text-xs font-extrabold text-slate-900 dark:text-[#EEF4FC] flex items-center justify-between gap-2 hover:border-[var(--tejarty-royal-700)] cursor-pointer"
             >
               <span className="truncate">{t(activeReportOption.label, REPORT_TYPE_EN_LABELS[activeReportOption.key] || activeReportOption.label)}</span>
               {isReportDropdownOpen ? <ChevronUp className="w-4 h-4 text-slate-600 dark:text-[#97AECE] shrink-0" /> : <ChevronDown className="w-4 h-4 text-slate-600 dark:text-[#97AECE] shrink-0" />}
@@ -2040,7 +2040,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                           }}
                           className={`w-full text-start px-3 py-1.5 text-xs transition-colors cursor-pointer ${
                             isSelected
-                              ? 'bg-[var(--awlad-royal-700)] dark:bg-[#1659C8] text-white font-extrabold'
+                              ? 'bg-[var(--tejarty-royal-700)] dark:bg-[#1659C8] text-white font-extrabold'
                               : 'text-slate-800 dark:text-[#DCE6F5] font-semibold hover:bg-[#EEF3FA] dark:hover:bg-[#1A3461]'
                           }`}
                         >
@@ -2060,7 +2060,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               setViewMode('unified_grid');
               loadReport();
             }}
-            className="h-8 px-3.5 rounded bg-[var(--awlad-royal-700)] hover:bg-[var(--awlad-royal-600)] text-white font-black text-xs transition-colors cursor-pointer shrink-0"
+            className="h-8 px-3.5 rounded bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] text-white font-black text-xs transition-colors cursor-pointer shrink-0"
           >
             {t('عرض التقرير', 'View Report')}
           </button>

@@ -108,20 +108,24 @@ pairingPublicPagesRouter.get('/.well-known/assetlinks.json', (_req, res) => {
 // Apple Universal Links AASA
 pairingPublicPagesRouter.get('/.well-known/apple-app-site-association', (_req, res) => {
   const teamId = String(process.env.APPLE_TEAM_ID || '').trim();
-  const bundleId = String(process.env.IOS_APP_BUNDLE_ID || 'com.awladselim.erp').trim();
+  const bundleId = String(process.env.IOS_APP_BUNDLE_ID || 'com.tejartystore.app').trim();
+  const legacyBundleId = String(
+    process.env.IOS_LEGACY_APP_BUNDLE_ID === undefined
+      ? 'com.awladselim.erp'
+      : process.env.IOS_LEGACY_APP_BUNDLE_ID
+  ).trim();
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (!teamId) {
     return res.json({ applinks: { apps: [], details: [] } });
   }
+  const bundleIds = Array.from(new Set([bundleId, legacyBundleId].filter(Boolean)));
   return res.json({
     applinks: {
       apps: [],
-      details: [
-        {
-          appID: `${teamId}.${bundleId}`,
-          paths: ['/pair/*', '/invite/*'],
-        },
-      ],
+      details: bundleIds.map((id) => ({
+        appID: `${teamId}.${id}`,
+        paths: ['/pair/*', '/invite/*'],
+      })),
     },
   });
 });

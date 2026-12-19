@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const BACKUP_FORMAT = 'awlad-selim-pg-snapshot-v1';
+const BACKUP_FORMAT = 'tejarty-store-pg-snapshot-v1';
+const ACCEPTED_BACKUP_FORMATS = new Set([BACKUP_FORMAT, 'awlad-selim-pg-snapshot-v1']);
 
 function quoteIdent(ident) {
   return `"${String(ident || '').replace(/"/g, '""')}"`;
@@ -13,7 +14,7 @@ function findPgBinary(binaryName) {
   const candidates = [];
   if (process.platform === 'win32') {
     const exeName = binaryName.endsWith('.exe') ? binaryName : `${binaryName}.exe`;
-    for (const envBin of [process.env.AWLAD_PG_BIN, process.env.PGBIN]) {
+    for (const envBin of [process.env.TEJARTY_PG_BIN, process.env.AWLAD_PG_BIN, process.env.PGBIN]) {
       if (envBin) candidates.push(path.join(envBin, exeName));
     }
     const pf64 = process.env.ProgramFiles || 'C:\\Program Files';
@@ -129,13 +130,18 @@ function computePayloadSha256(payloadObj) {
 function serializeCellValue(val) {
   if (val === undefined) return null;
   if (val instanceof Date) return val.toISOString();
-  if (Buffer.isBuffer(val)) return { __awlad_type: 'bytea_b64', value: val.toString('base64') };
+  if (Buffer.isBuffer(val)) return { __tejarty_type: 'bytea_b64', value: val.toString('base64') };
   if (typeof val === 'bigint') return val.toString();
   return val;
 }
 
 function deserializeCellValue(val) {
-  if (val && typeof val === 'object' && !Array.isArray(val) && val.__awlad_type === 'bytea_b64') {
+  if (
+    val &&
+    typeof val === 'object' &&
+    !Array.isArray(val) &&
+    (val.__tejarty_type === 'bytea_b64' || val.__awlad_type === 'bytea_b64')
+  ) {
     return Buffer.from(String(val.value || ''), 'base64');
   }
   return val;
@@ -251,14 +257,15 @@ export async function createPostgreSqlBackup({
   const backupId = crypto.randomBytes(6).toString('hex');
   const createdAt = new Date().toISOString();
   const stamp = createdAt.replace(/[:.]/g, '-');
-  const snapshotFilename = `awlad-pg-backup-${stamp}-${backupId}.json`;
+  const snapshotFilename = `tejarty-pg-backup-${stamp}-${backupId}.json`;
   const snapshotPath = path.join(outputDir, snapshotFilename);
 
   let pgDumpFile = null;
+  let pgDumpError = null;
   if (preferPgDump && pgConfig?.host && pgConfig?.database && pgConfig?.user) {
     const pgDumpBin = findPgBinary('pg_dump');
     if (pgDumpBin) {
-      const dumpFilename = `awlad-pg-dump-${stamp}-${backupId}.dump`;
+      const dumpFilename = `tejarty-pg-dump-${stamp}-${backupId}.dump`;
       const dumpPath = path.join(outputDir, dumpFilename);
       const dumpArgs = [
         '-h',
@@ -281,6 +288,9 @@ export async function createPostgreSqlBackup({
       });
       if (dumpRes.status === 0 && fs.existsSync(dumpPath)) {
         pgDumpFile = dumpFilename;
+      } else {
+        const rawErr = String(dumpRes.stderr || dumpRes.error?.message || '').trim();
+        pgDumpError = `pg_dump failed (status=${dumpRes.status ?? 'null'})${rawErr ? `: ${rawErr.slice(0, 300)}` : ''}`;
       }
     }
   }
@@ -304,6 +314,7 @@ export async function createPostgreSqlBackup({
     totalRows,
     tableCounts,
     pgDumpFile,
+    pgDumpError,
     sha256,
     payload,
   };
@@ -317,6 +328,7 @@ export async function createPostgreSqlBackup({
     backupId,
     snapshotPath,
     pgDumpPath: pgDumpFile ? path.join(outputDir, pgDumpFile) : null,
+    pgDumpError,
     createdAt,
     tableCount: tableOrder.length,
     totalRows,
@@ -336,7 +348,7 @@ export function verifyPostgreSqlBackupFile(backupPath) {
     throw new Error(`تعذر قراءة ملف النسخة الاحتياطية JSON: ${err?.message || err}`);
   }
 
-  if (parsed?.format !== BACKUP_FORMAT || !parsed?.payload || !Array.isArray(parsed?.payload?.tableOrder)) {
+  if (!ACCEPTED_BACKUP_FORMATS.has(parsed?.format) || !parsed?.payload || !Array.isArray(parsed?.payload?.tableOrder)) {
     throw new Error('صيغة ملف النسخة الاحتياطية لـ PostgreSQL غير صالحة.');
   }
 
@@ -345,24 +357,49 @@ export function verifyPostgreSqlBackupFile(backupPath) {
     throw new Error('فشل التحقق من سلامة النسخة الاحتياطية (عدم تطابق توقيع SHA-256).');
   }
 
+  const actualTableCount = parsed.payload.tableOrder.length;
+  if (parsed.tableCount !== undefined && Number(parsed.tableCount) !== actualTableCount) {
+    throw new Error(
+      `فشل التحقق من سلامة النسخة الاحتياطية (عدم تطابق عدد الجداول: المعلن ${parsed.tableCount} مقابل الفعلي ${actualTableCount}).`
+    );
+  }
+
+  let actualTotalRows = 0;
+  for (const tbl of parsed.payload.tableOrder) {
+    const tblRows = parsed.payload.tables?.[tbl];
+    if (tblRows !== undefined && !Array.isArray(tblRows)) {
+      throw new Error(`صيغة صفوف الجدول "${tbl}" غير صالحة داخل النسخة الاحتياطية.`);
+    }
+    actualTotalRows += Array.isArray(tblRows) ? tblRows.length : 0;
+  }
+  if (parsed.totalRows !== undefined && Number(parsed.totalRows) !== actualTotalRows) {
+    throw new Error(
+      `فشل التحقق من سلامة النسخة الاحتياطية (عدم تطابق إجمالي السجلات: المعلن ${parsed.totalRows} مقابل الفعلي ${actualTotalRows}).`
+    );
+  }
+
   return {
     ok: true,
     envelope: parsed,
     backupId: parsed.backupId,
-    tableCount: parsed.tableCount,
-    totalRows: parsed.totalRows,
+    tableCount: actualTableCount,
+    totalRows: actualTotalRows,
     sha256: computedSha,
   };
 }
 
-/** @param {{ pool?: any; backupPath?: string; schema?: string; mode?: string }} [options] */
+/** @param {{ pool?: any; backupPath?: string; schema?: string; mode?: string; strict?: boolean }} [options] */
 export async function restorePostgreSqlBackup({
   pool = null,
   backupPath = '',
   schema = 'public',
   mode = 'clean_restore',
+  strict = false,
 } = {}) {
   if (!pool) throw new Error('PostgreSQL pool is required for restore.');
+  if (mode !== 'clean_restore' && mode !== 'preserve_upsert') {
+    throw new Error(`وضع الاستعادة غير صالح: "${mode}". القيم المسموحة: clean_restore, preserve_upsert`);
+  }
   const verified = verifyPostgreSqlBackupFile(backupPath);
   const { payload } = verified.envelope;
   const targetSchema = payload.schema || schema || 'public';
@@ -373,6 +410,21 @@ export async function restorePostgreSqlBackup({
     [targetSchema]
   );
   const existingSet = new Set((existingRes.rows || []).map((r) => String(r.table_name)));
+
+  if (strict) {
+    const missingTablesWithRows = [];
+    for (const tbl of payloadOrder) {
+      const rows = Array.isArray(payload.tables?.[tbl]) ? payload.tables[tbl] : [];
+      if (rows.length > 0 && !existingSet.has(tbl)) {
+        missingTablesWithRows.push(`${tbl} (${rows.length} rows)`);
+      }
+    }
+    if (missingTablesWithRows.length > 0) {
+      throw new Error(
+        `تم إيقاف الاستعادة الصارمة: الجداول التالية تحتوي بيانات في النسخة الاحتياطية لكنها غير موجودة على الهدف: ${missingTablesWithRows.join(', ')}`
+      );
+    }
+  }
 
   const { tableOrder: targetFkOrder } = await inspectPgTableSnapshotOrder(pool, targetSchema);
   const targetOrderSet = new Set(targetFkOrder);
@@ -525,8 +577,13 @@ export async function restorePostgreSqlBackup({
           Math.max(1, Number(seqState?.lastValue || 1)),
           seqState?.isCalled !== false,
         ]);
-      } catch {
-        // Ignore if sequence does not exist on target adapter
+      } catch (seqErr) {
+        if (strict) {
+          throw new Error(
+            `فشل استعادة قيمة التسلسل "${targetSchema}.${seqName}": ${seqErr?.message || seqErr}`
+          );
+        }
+        // Ignore on lightweight adapters (e.g., pg-mem) when strict=false
       }
     }
 

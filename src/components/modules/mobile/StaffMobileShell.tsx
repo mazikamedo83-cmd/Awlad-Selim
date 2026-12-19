@@ -191,7 +191,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'sales',
         title: t('المبيعات والعملاء', 'Sales & Customers'),
         icon: ShoppingCart,
-        colorClass: 'bg-[var(--awlad-blue-tint-50)] text-[var(--awlad-navy-900)] border-[var(--awlad-blue-tint-100)]',
+        colorClass: 'bg-[var(--tejarty-blue-tint-50)] text-[var(--tejarty-navy-900)] border-[var(--tejarty-blue-tint-100)]',
         permission: 'canManageSales',
         items: [
           { key: 'customer-orders', label: t('طلبات العملاء والمندوبين', 'Customer & Rep Orders') },
@@ -207,7 +207,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'purchases',
         title: t('المشتريات والموردون', 'Purchases & Suppliers'),
         icon: Truck,
-        colorClass: 'bg-[var(--awlad-blue-tint-50)] text-[var(--awlad-navy-900)] border-[var(--awlad-blue-tint-100)]',
+        colorClass: 'bg-[var(--tejarty-blue-tint-50)] text-[var(--tejarty-navy-900)] border-[var(--tejarty-blue-tint-100)]',
         permission: ['canManagePurchases', 'canCreatePurchase'],
         items: [
           { key: 'new-purchase', label: t('فاتورة شراء جديدة (+)', 'New Purchase Invoice (+)') },
@@ -220,7 +220,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'inventory',
         title: t('المخازن والمنتجات', 'Inventory & Products'),
         icon: Boxes,
-        colorClass: 'bg-[var(--awlad-blue-tint-50)] text-[var(--awlad-navy-900)] border-[var(--awlad-blue-tint-100)]',
+        colorClass: 'bg-[var(--tejarty-blue-tint-50)] text-[var(--tejarty-navy-900)] border-[var(--tejarty-blue-tint-100)]',
         permission: 'canManageInventory',
         items: [
           { key: 'products', label: t('المنتجات والأسعار والباركود', 'Products, Prices & Barcodes') },
@@ -261,7 +261,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'finance',
         title: t('الحسابات والخزائن', 'Accounts & Cashboxes'),
         icon: Wallet,
-        colorClass: 'bg-[var(--awlad-blue-tint-50)] text-[var(--awlad-navy-900)] border-[var(--awlad-blue-tint-100)]',
+        colorClass: 'bg-[var(--tejarty-blue-tint-50)] text-[var(--tejarty-navy-900)] border-[var(--tejarty-blue-tint-100)]',
         permission: ['canManageCashboxes', 'canManageAccounts'],
         items: [
           {
@@ -286,7 +286,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'cheques',
         title: t('الشيكات والأقساط', 'Cheques & Installments'),
         icon: CreditCard,
-        colorClass: 'bg-[var(--awlad-blue-tint-50)] text-[var(--awlad-navy-900)] border-[var(--awlad-blue-tint-100)]',
+        colorClass: 'bg-[var(--tejarty-blue-tint-50)] text-[var(--tejarty-navy-900)] border-[var(--tejarty-blue-tint-100)]',
         permission: 'canManageAccounts',
         items: [
           { key: 'cheques', label: t('الشيكات (واردة / صادرة)', 'Cheques (Incoming / Outgoing)') },
@@ -297,7 +297,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'reps',
         title: t('المندوبون والتحويلات', 'Representatives & Transfers'),
         icon: Users2,
-        colorClass: 'bg-[var(--awlad-blue-tint-50)] text-[var(--awlad-navy-900)] border-[var(--awlad-blue-tint-100)]',
+        colorClass: 'bg-[var(--tejarty-blue-tint-50)] text-[var(--tejarty-navy-900)] border-[var(--tejarty-blue-tint-100)]',
         permission: ['canManageReps', 'canManageTransfers', 'canManageSales', 'canManageAccounts', 'canApprove'],
         items: [
           {
@@ -314,7 +314,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         id: 'hr',
         title: t('الموظفون', 'Employees'),
         icon: Users,
-        colorClass: 'bg-[var(--awlad-blue-tint-50)] text-[var(--awlad-navy-900)] border-[var(--awlad-blue-tint-100)]',
+        colorClass: 'bg-[var(--tejarty-blue-tint-50)] text-[var(--tejarty-navy-900)] border-[var(--tejarty-blue-tint-100)]',
         permission: 'canManageEmployees',
         items: [
           { key: 'employees', label: t('شؤون الموظفين', 'HR & Employees') },
@@ -860,9 +860,9 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
   }, [currentUser, onNavigate, t]);
 
   return (
-    <div dir={dir} className="h-[100dvh] overflow-hidden print:h-auto print:overflow-visible bg-[var(--awlad-surface-page)] dark:bg-[#081326] text-slate-800 dark:text-[#DCE6F5] font-['Cairo'] antialiased flex flex-col">
+    <div dir={dir} className="h-[100dvh] overflow-hidden print:h-auto print:overflow-visible bg-[var(--tejarty-surface-page)] dark:bg-[#081326] text-slate-800 dark:text-[#DCE6F5] font-['Cairo'] antialiased flex flex-col">
       {/* Slim Logo-Navy/Royal Top App Header Bar */}
-      <header className="shrink-0 z-30 awlad-brand-gradient text-white border-b-2 border-[#FFB800] pt-safe no-print">
+      <header className="shrink-0 z-30 tejarty-brand-gradient text-white border-b-2 border-[#FFB800] pt-safe no-print">
         <div className="w-full max-w-full mx-auto px-2 h-11 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 min-w-[85px] flex-1">
             <img
@@ -941,7 +941,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
             >
               <Users className="w-4 h-4" />
               {savedAccounts.length > 1 && (
-                <span className="absolute top-0.5 end-0.5 min-w-[14px] h-[14px] px-1 rounded bg-[var(--awlad-royal-500)] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                <span className="absolute top-0.5 end-0.5 min-w-[14px] h-[14px] px-1 rounded bg-[var(--tejarty-royal-500)] text-white text-[9px] font-black flex items-center justify-center tabular-nums">
                   {formatLocaleNumber(savedAccounts.length)}
                 </span>
               )}
@@ -955,7 +955,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
               }}
               className={`min-h-[32px] min-w-[32px] px-1.5 flex items-center justify-center gap-1 rounded-lg border transition-colors cursor-pointer ${
                 !isMoreViewOpen && currentPage === 'system-settings'
-                  ? 'bg-white dark:bg-[#1659C8] text-[var(--awlad-navy-900)] dark:text-white border-white shadow-xs'
+                  ? 'bg-white dark:bg-[#1659C8] text-[var(--tejarty-navy-900)] dark:text-white border-white shadow-xs'
                   : 'bg-white/10 text-white border-white/15 hover:bg-white/20'
               }`}
               title={t('الإعدادات', 'Settings')}
@@ -1018,7 +1018,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         )}
 
         {mobileBanner && (
-          <div className="px-2.5 py-1.5 rounded-lg bg-[var(--awlad-blue-tint-50)] border border-[var(--awlad-blue-tint-100)] text-[var(--awlad-navy-900)] text-xs font-bold flex items-center justify-between gap-2 no-print">
+          <div className="px-2.5 py-1.5 rounded-lg bg-[var(--tejarty-blue-tint-50)] border border-[var(--tejarty-blue-tint-100)] text-[var(--tejarty-navy-900)] text-xs font-bold flex items-center justify-between gap-2 no-print">
             <span>{mobileBanner}</span>
             <button
               type="button"
@@ -1056,7 +1056,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                   value={moreSearchQuery}
                   onChange={(e) => setMoreSearchQuery(e.target.value)}
                   placeholder={t('ابحث عن قسم أو شاشة...', 'Search for a section or screen...')}
-                  className="w-full h-9 rounded-md border border-slate-300 ps-8 pe-7 text-xs font-bold bg-slate-50 focus:bg-white focus:outline-hidden focus:border-[var(--awlad-royal-700)]"
+                  className="w-full h-9 rounded-md border border-slate-300 ps-8 pe-7 text-xs font-bold bg-slate-50 focus:bg-white focus:outline-hidden focus:border-[var(--tejarty-royal-700)]"
                 />
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-2.5" />
                 {moreSearchQuery && (
@@ -1074,7 +1074,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
 
             {checkPerm('canManageCashboxes') && !moreSearchQuery.trim() && (
               <div className="bg-white border border-slate-200 rounded-lg p-2 space-y-1.5">
-                <p className="text-[11px] font-black text-[var(--awlad-navy-900)]">{t('عمليات الخزينة السريعة', 'Quick Cashbox Operations')}</p>
+                <p className="text-[11px] font-black text-[var(--tejarty-navy-900)]">{t('عمليات الخزينة السريعة', 'Quick Cashbox Operations')}</p>
                 <div className="grid grid-cols-2 gap-1.5 text-xs font-bold">
                   <button
                     type="button"
@@ -1082,7 +1082,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                       setIsMoreViewOpen(false);
                       onOpenCashOp('cash_deposit');
                     }}
-                    className="h-9 flex items-center justify-center gap-1.5 rounded-md bg-[var(--awlad-blue-tint-50)] border border-[var(--awlad-blue-tint-100)] text-[var(--awlad-navy-900)] cursor-pointer"
+                    className="h-9 flex items-center justify-center gap-1.5 rounded-md bg-[var(--tejarty-blue-tint-50)] border border-[var(--tejarty-blue-tint-100)] text-[var(--tejarty-navy-900)] cursor-pointer"
                   >
                     <ArrowDownCircle className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                     <span>{t('إيداع نقدي', 'Cash Deposit')}</span>
@@ -1093,7 +1093,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                       setIsMoreViewOpen(false);
                       onOpenCashOp('cash_withdrawal');
                     }}
-                    className="h-9 flex items-center justify-center gap-1.5 rounded-md bg-[var(--awlad-blue-tint-50)] border border-[var(--awlad-blue-tint-100)] text-[var(--awlad-navy-900)] cursor-pointer"
+                    className="h-9 flex items-center justify-center gap-1.5 rounded-md bg-[var(--tejarty-blue-tint-50)] border border-[var(--tejarty-blue-tint-100)] text-[var(--tejarty-navy-900)] cursor-pointer"
                   >
                     <ArrowUpCircle className="w-3.5 h-3.5 text-red-700 shrink-0" />
                     <span>{t('سحب نقدي', 'Cash Withdrawal')}</span>
@@ -1104,7 +1104,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                       setIsMoreViewOpen(false);
                       onOpenCashOp('expense');
                     }}
-                    className="h-9 flex items-center justify-center gap-1.5 rounded-md bg-[var(--awlad-blue-tint-50)] border border-[var(--awlad-blue-tint-100)] text-[var(--awlad-navy-900)] cursor-pointer"
+                    className="h-9 flex items-center justify-center gap-1.5 rounded-md bg-[var(--tejarty-blue-tint-50)] border border-[var(--tejarty-blue-tint-100)] text-[var(--tejarty-navy-900)] cursor-pointer"
                   >
                     <TrendingDown className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                     <span>{t('مصروف', 'Expense')}</span>
@@ -1115,9 +1115,9 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                       setIsMoreViewOpen(false);
                       onOpenCashOp('profit_deposit');
                     }}
-                    className="h-9 flex items-center justify-center gap-1.5 rounded-md bg-[var(--awlad-blue-tint-50)] border border-[var(--awlad-blue-tint-100)] text-[var(--awlad-navy-900)] cursor-pointer"
+                    className="h-9 flex items-center justify-center gap-1.5 rounded-md bg-[var(--tejarty-blue-tint-50)] border border-[var(--tejarty-blue-tint-100)] text-[var(--tejarty-navy-900)] cursor-pointer"
                   >
-                    <TrendingUp className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] shrink-0" />
+                    <TrendingUp className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] shrink-0" />
                     <span>{t('إيداع ربحي', 'Profit Deposit')}</span>
                   </button>
                 </div>
@@ -1137,7 +1137,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                       className="w-full min-h-[34px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs font-black bg-slate-50 border-b border-slate-200 text-slate-900 cursor-pointer"
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <SecIcon className="w-4 h-4 text-[var(--awlad-royal-700)] shrink-0" />
+                        <SecIcon className="w-4 h-4 text-[var(--tejarty-royal-700)] shrink-0" />
                         <span className="truncate">{sec.title}</span>
                       </div>
                       <ChevronDown
@@ -1160,11 +1160,11 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                                 onNavigate(item.key);
                               }}
                               className={`w-full min-h-[36px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-start text-xs transition-colors cursor-pointer ${
-                                active ? 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#1659C8] text-[var(--awlad-navy-900)] dark:text-white font-black' : 'text-slate-800 hover:bg-slate-50 font-bold'
+                                active ? 'bg-[var(--tejarty-blue-tint-50)] dark:bg-[#1659C8] text-[var(--tejarty-navy-900)] dark:text-white font-black' : 'text-slate-800 hover:bg-slate-50 font-bold'
                               }`}
                             >
                               <span className="truncate">{item.label}</span>
-                              <NavChevron className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--awlad-royal-700)] dark:text-white' : 'text-slate-400'}`} />
+                              <NavChevron className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--tejarty-royal-700)] dark:text-white' : 'text-slate-400'}`} />
                             </button>
                           );
                         })}
@@ -1182,7 +1182,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('dashboard')}
-                  className="h-8 px-2 rounded-md text-[var(--awlad-navy-900)] hover:bg-[var(--awlad-blue-tint-50)] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  className="h-8 px-2 rounded-md text-[var(--tejarty-navy-900)] hover:bg-[var(--tejarty-blue-tint-50)] text-xs font-black flex items-center gap-1.5 cursor-pointer"
                 >
                   <BackArrow className="w-3.5 h-3.5 shrink-0" />
                   <span>{t('العودة للرئيسية', 'Back to Home')}</span>
@@ -1196,7 +1196,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
             {currentPage === 'dashboard' && (
               <section aria-label={t('الاختصارات السريعة', 'Quick Shortcuts')} className="space-y-2 no-print">
                 {/* Compact Logo-Navy Banner */}
-                <div className="rounded-lg awlad-brand-gradient text-white px-2.5 py-2 flex items-center justify-between gap-2 border-b-2 border-[#FFB800]">
+                <div className="rounded-lg tejarty-brand-gradient text-white px-2.5 py-2 flex items-center justify-between gap-2 border-b-2 border-[#FFB800]">
                   <div className="min-w-0">
                     <div className="text-xs font-black truncate">
                       {resolveDisplayCompanyName(data.settings.companyName, language)}
@@ -1209,7 +1209,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsAddProductModalOpen(true)}
-                      className="h-8 px-2.5 rounded-md bg-white dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-[var(--awlad-navy-900)] dark:text-white text-xs font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                      className="h-8 px-2.5 rounded-md bg-white dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-[var(--tejarty-navy-900)] dark:text-white text-xs font-black flex items-center gap-1 shrink-0 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>{t('أضف صنف', 'Add Product')}</span>
@@ -1219,14 +1219,14 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
 
                 {/* 3-Col Compact Quick Shortcuts Grid */}
                 <div>
-                  <h2 className="text-xs font-black text-[var(--awlad-navy-900)] mb-1">{t('الاختصارات السريعة', 'Quick Shortcuts')}</h2>
+                  <h2 className="text-xs font-black text-[var(--tejarty-navy-900)] mb-1">{t('الاختصارات السريعة', 'Quick Shortcuts')}</h2>
                   <div className="grid grid-cols-3 gap-1.5">
                     {mobileGridTiles.map((tile) => (
                       <button
                         key={tile.id}
                         type="button"
                         onClick={tile.onClick}
-                        className="bg-white rounded-lg border border-slate-200 hover:border-[var(--awlad-royal-700)]/50 active:scale-[0.98] p-1.5 min-h-[64px] flex flex-col items-center justify-center gap-0.5 text-center transition-all cursor-pointer"
+                        className="bg-white rounded-lg border border-slate-200 hover:border-[var(--tejarty-royal-700)]/50 active:scale-[0.98] p-1.5 min-h-[64px] flex flex-col items-center justify-center gap-0.5 text-center transition-all cursor-pointer"
                       >
                         <div className="flex items-center justify-center scale-90">{tile.icon}</div>
                         <span className="text-[11px] font-black text-slate-800 leading-tight">{tile.label}</span>
@@ -1258,11 +1258,11 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                 onClick={tab.onClick}
                 aria-current={tab.active ? 'page' : undefined}
                 className={`flex-1 min-h-[46px] py-1 px-1 flex flex-col items-center justify-center gap-0.5 relative cursor-pointer transition-colors ${
-                  tab.active ? 'text-[var(--awlad-royal-700)] dark:text-[#60A5FA] font-black' : 'text-slate-500 dark:text-[#95ACCE] hover:text-[var(--awlad-navy-900)] dark:hover:text-[#DCE6F5] font-bold'
+                  tab.active ? 'text-[var(--tejarty-royal-700)] dark:text-[#60A5FA] font-black' : 'text-slate-500 dark:text-[#95ACCE] hover:text-[var(--tejarty-navy-900)] dark:hover:text-[#DCE6F5] font-bold'
                 }`}
               >
                 {tab.active && (
-                  <span className="absolute top-0 inset-x-3 h-[2.5px] rounded-b bg-[var(--awlad-royal-700)] dark:bg-[#60A5FA]" aria-hidden="true" />
+                  <span className="absolute top-0 inset-x-3 h-[2.5px] rounded-b bg-[var(--tejarty-royal-700)] dark:bg-[#60A5FA]" aria-hidden="true" />
                 )}
                 <TabIcon className="w-4 h-4 shrink-0" />
                 <span className="text-[10.5px] leading-tight whitespace-nowrap">{tab.label}</span>

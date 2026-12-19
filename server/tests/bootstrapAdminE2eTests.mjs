@@ -243,7 +243,7 @@ try {
             'X-Test-Sim-Socket-Ip': '::ffff:192.168.1.50',
             'X-Forwarded-For': '203.0.113.10',
             Origin: 'https://localhost',
-            'X-Requested-With': 'awlad-selim-spa',
+            'X-Requested-With': 'tejarty-store-spa',
           },
           body: { fullName: 'بروكسي مرفوض', username: 'proxy_attacker', password: 'StrongPassword#2026' },
         });
@@ -255,7 +255,7 @@ try {
           headers: {
             'X-Test-Sim-Socket-Ip': '::ffff:192.168.1.50',
             Origin: 'https://localhost',
-            'X-Requested-With': 'awlad-selim-spa',
+            'X-Requested-With': 'tejarty-store-spa',
           },
           body: {
             companyName: 'مؤسسة أولاد سليم',

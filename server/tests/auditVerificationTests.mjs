@@ -430,49 +430,61 @@ async function runAuditLifecycleSuite(label) {
       assert.equal(dupDeliv.status, 409);
       assert.equal(dupDeliv.json.code, 'DUPLICATE_INVOICE_CUSTODY_DELIVERY');
 
-      // Rep returns 3 pieces to main warehouse via /api/sync/push (record_custody_return) + replay check
+      // Rep returns 3 pieces to main warehouse: MUST be rejected on /api/sync/push (even with spoofed holdForDispatchBatch: false)
       const returnOpId = `op-cust-ret-${Date.now()}`;
-      const syncPush1 = await req(baseUrl, 'POST', '/api/sync/push', {
-        token: repToken,
-        body: {
-          operations: [
-            {
-              operationId: returnOpId,
-              operationType: 'record_custody_return',
-              entityType: 'rep_custody',
-              payload: {
-                representativeId: repId,
-                targetWarehouseId: mainWhId,
-                items: [{ productId, unit: 'قطعة', quantity: 3 }],
-                notes: 'مرتجع 3 قطع غير مباعة',
-              },
-            },
-          ],
+      const returnOp = {
+        operationId: returnOpId,
+        operationType: 'record_custody_return',
+        entityType: 'rep_custody',
+        payload: {
+          representativeId: repId,
+          targetWarehouseId: mainWhId,
+          items: [{ productId, unit: 'قطعة', quantity: 3 }],
+          notes: 'مرتجع 3 قطع غير مباعة',
         },
-      });
-      assert.equal(syncPush1.status, 200);
-      assert.equal(syncPush1.json.results[0].status, 'synced');
+      };
 
-      // Deduplicate replay via sync push
-      const syncPushReplay = await req(baseUrl, 'POST', '/api/sync/push', {
+      const blockedPush1 = await req(baseUrl, 'POST', '/api/sync/push', {
         token: repToken,
-        body: {
-          operations: [
-            {
-              operationId: returnOpId,
-              operationType: 'record_custody_return',
-              entityType: 'rep_custody',
-              payload: {
-                representativeId: repId,
-                targetWarehouseId: mainWhId,
-                items: [{ productId, unit: 'قطعة', quantity: 3 }],
-              },
-            },
-          ],
-        },
+        body: { operations: [returnOp] },
       });
-      assert.equal(syncPushReplay.status, 200);
-      assert.equal(syncPushReplay.json.results[0].deduplicated, true);
+      assert.equal(blockedPush1.status, 200);
+      assert.equal(blockedPush1.json.results[0].status, 'failed');
+      assert.equal(blockedPush1.json.results[0].code, 'MANUAL_DISPATCH_REQUIRED');
+
+      const blockedPushTampered = await req(baseUrl, 'POST', '/api/sync/push', {
+        token: repToken,
+        body: { operations: [{ ...returnOp, holdForDispatchBatch: false }] },
+      });
+      assert.equal(blockedPushTampered.status, 200);
+      assert.equal(blockedPushTampered.json.results[0].status, 'failed');
+      assert.equal(blockedPushTampered.json.results[0].code, 'MANUAL_DISPATCH_REQUIRED');
+
+      // Stock MUST remain unchanged after rejected /api/sync/push attempts (van = 10, main = 108)
+      boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+      prod = boot.products.find((p) => p.id === productId);
+      assert.equal(Number(prod.stockPerWarehouse[vanWhId]), 10);
+      assert.equal(Number(prod.stockPerWarehouse[mainWhId]), 108);
+
+      // Execute record_custody_return via authorized manual /api/sync/send
+      const manualSend1 = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: repToken,
+        body: { operations: [returnOp] },
+      });
+      assert.equal(manualSend1.status, 200);
+      assert.equal(manualSend1.json.allSucceeded, true);
+      assert.equal(manualSend1.json.results[0].status, 'synced');
+
+      // Deduplicate replay via manual /api/sync/send
+      const manualSendReplay = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: repToken,
+        body: { operations: [returnOp] },
+      });
+      assert.equal(manualSendReplay.status, 200);
+      assert.equal(manualSendReplay.json.allSucceeded, true);
+      assert.equal(manualSendReplay.json.deduplicatedCount, 1);
+      assert.equal(manualSendReplay.json.results[0].status, 'synced');
+      assert.equal(manualSendReplay.json.results[0].deduplicated, true);
 
       // Verify stock: van = 7 (12 - 2 sold - 3 returned), main = 111 (108 + 3)
       boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;

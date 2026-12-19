@@ -98,7 +98,7 @@ export const CustomerLocationViewerModal: React.FC<CustomerLocationViewerModalPr
   return (
     <div className="fixed inset-0 z-[80] bg-black/60 dark:bg-[#040B17]/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-2.5">
       <div dir={dir} className="bg-white dark:bg-[#0E1C36] w-full sm:max-w-xl rounded-t-lg sm:rounded-lg border border-slate-200 dark:border-[#21375C] overflow-hidden flex flex-col max-h-[92dvh]">
-        <div className="shrink-0 px-2.5 py-2 awlad-brand-gradient text-white flex items-center justify-between gap-2">
+        <div className="shrink-0 px-2.5 py-2 tejarty-brand-gradient text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <MapPin className="w-4 h-4 shrink-0" />
             <div className="min-w-0">

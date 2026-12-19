@@ -41,14 +41,19 @@ function writeServiceLog(level, message) {
 
 async function startServiceHost() {
   process.env.NODE_ENV = 'production';
+  process.env.TEJARTY_REQUIRE_POSTGRES = 'true';
   process.env.AWLAD_REQUIRE_POSTGRES = 'true';
+  process.env.TEJARTY_IS_PACKAGED = 'true';
   process.env.AWLAD_IS_PACKAGED = 'true';
+  process.env.TEJARTY_ELECTRON = 'true';
   process.env.AWLAD_ELECTRON = 'true';
+  process.env.TEJARTY_BACKGROUND_SERVICE = 'true';
   process.env.AWLAD_BACKGROUND_SERVICE = 'true';
 
   try {
-    if (process.env.AWLAD_ENV_FILE && fs.existsSync(process.env.AWLAD_ENV_FILE)) {
-      readEnvFileIntoEnv({ filePath: process.env.AWLAD_ENV_FILE, env: process.env, allowSecrets: true });
+    const envFilePath = process.env.TEJARTY_ENV_FILE || process.env.AWLAD_ENV_FILE;
+    if (envFilePath && fs.existsSync(envFilePath)) {
+      readEnvFileIntoEnv({ filePath: envFilePath, env: process.env, allowSecrets: true });
     }
     applyProtectedRuntimeToEnv({ paths, env: process.env });
     if (process.env.ALLOW_MOBILE_LAN_HTTP === undefined) {
@@ -76,7 +81,7 @@ async function startServiceHost() {
 
   writeServiceLog(
     'INFO',
-    `Starting TEJARTY STORE Central Service Host (port=${port}, pg=${pgHost}:${pgPort}, db=${process.env.PGDATABASE || 'awlad_selim'})`
+    `Starting TEJARTY STORE Central Service Host (port=${port}, pg=${pgHost}:${pgPort}, db=${process.env.PGDATABASE || 'tejarty_store'})`
   );
 
   // Power-outage / boot-race guard: ensure local PostgreSQL Windows service is started, then wait up to 90s

@@ -5,8 +5,12 @@ const { spawnSync } = require('node:child_process');
 const { resolveProgramDataPaths } = require('./dpapiVault.cjs');
 const { runPowerShell } = require('./postgresProvisioner.cjs');
 
-const CENTRAL_TASK_NAME = 'AWLAD_SELIM_Central_Server';
-const FIREWALL_RULE_NAME = 'AWLAD SELIM Central Server (TCP 3000)';
+const CENTRAL_TASK_NAME = 'TEJARTY_STORE_Central_Server';
+const FIREWALL_RULE_NAME = 'TEJARTY STORE Central Server (TCP 3000)';
+const ACCEPTED_SERVICE_NAMES = new Set([
+  'TEJARTY STORE Enterprise Server',
+  'AWLAD SELIM Enterprise Server',
+]);
 
 function isPrivateLanIpv4(ip) {
   const m = String(ip || '').match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
@@ -175,7 +179,7 @@ async function waitForBackendHealth(port = 3000, timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const probe = await probeLocalHealth(port, 2000);
-    if (probe.ok && probe.payload?.service === 'AWLAD SELIM Enterprise Server') {
+    if (probe.ok && ACCEPTED_SERVICE_NAMES.has(probe.payload?.service)) {
       return probe;
     }
     await new Promise((r) => setTimeout(r, 800));
@@ -288,9 +292,9 @@ async function configureBackendService({
 
 function buildFirewallCommands(port = 3000) {
   const p = Number(port || 3000);
-  const publicSubnetRule = `AWLAD SELIM Central Server LAN Subnet (TCP ${p})`;
-  const udpDiscoveryRule = 'AWLAD SELIM LAN Discovery (UDP 41234)';
-  const mdnsRule = 'AWLAD SELIM mDNS Discovery (UDP 5353)';
+  const publicSubnetRule = `TEJARTY STORE Central Server LAN Subnet (TCP ${p})`;
+  const udpDiscoveryRule = 'TEJARTY STORE LAN Discovery (UDP 41234)';
+  const mdnsRule = 'TEJARTY STORE mDNS Discovery (UDP 5353)';
   return {
     ruleName: FIREWALL_RULE_NAME,
     deleteArgs: ['advfirewall', 'firewall', 'delete', 'rule', `name=${FIREWALL_RULE_NAME}`],
@@ -421,7 +425,7 @@ async function verifyLiveConnection({
   });
   const health = await healthRes.json().catch(() => null);
 
-  if (!healthRes.ok || !health?.ok || health?.service !== 'AWLAD SELIM Enterprise Server') {
+  if (!healthRes.ok || !health?.ok || !ACCEPTED_SERVICE_NAMES.has(health?.service)) {
     throw new Error(`فشل فحص صحة السيرفر (${healthRes.status}): الخدمة لا تستجيب بالصورة المتوقعة.`);
   }
   if (!health.strictMode || !health.databaseAvailable || health.mode !== 'postgresql-enterprise') {
@@ -449,7 +453,7 @@ async function verifyLiveConnection({
       });
       lanProbeStatus = Number(lanProbe?.status || 0);
       const lanBody = lanProbe?.ok ? await lanProbe.json().catch(() => null) : null;
-      lanReachable = Boolean(lanProbe?.ok && lanBody?.ok && lanBody?.service === 'AWLAD SELIM Enterprise Server');
+      lanReachable = Boolean(lanProbe?.ok && lanBody?.ok && ACCEPTED_SERVICE_NAMES.has(lanBody?.service));
       if (!lanReachable) {
         lanWarning = `تعذر التحقق من الوصول عبر عنوان الشبكة المحلية (${netStatus.primaryLanUrl}) — تأكد من قاعدة جدار الحماية TCP ${port}.`;
       }

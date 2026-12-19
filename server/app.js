@@ -32,6 +32,9 @@ import {
   isPgConnectionError,
   isStrictPostgresMode,
   isUsingInjectedPool,
+  readMonotonicStrictBoolEnv,
+  readPositivePortEnv,
+  readPriorityBoolEnv,
   resolveDefaultPgBackupsDir,
   sanitizePgErrorMessage,
 } from './db/postgres.js';
@@ -84,8 +87,8 @@ async function ensureStartupIdentitiesBackfilled() {
     return;
   }
 
-  const dataDir = process.env.AWLAD_DATA_DIR
-    ? path.resolve(process.env.AWLAD_DATA_DIR)
+  const dataDir = (process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
+    ? path.resolve(process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
     : path.join(__appDirname, 'data');
   const dbFile = path.join(dataDir, 'database.json');
   if (!fs.existsSync(dbFile)) return;
@@ -138,19 +141,23 @@ export async function initializeServerRuntime() {
 
     markPgAvailable({ schemaReady: true });
     console.log(
-      `[Database] Production Strict Mode مفعّل — متصل حصريًا بـ PostgreSQL (${health.databaseName || 'awlad_selim'}) دون أي رجوع إلى JSON.`
+      `[Database] Production Strict Mode مفعّل — متصل حصريًا بـ PostgreSQL (${health.databaseName || 'tejarty_store'}) دون أي رجوع إلى JSON.`
     );
   } else {
     if (health.status === 'online') {
       const schemaOpts =
-        !isUsingInjectedPool() || process.env.AWLAD_DATA_DIR || process.env.AWLAD_PG_BACKUPS_DIR
+        !isUsingInjectedPool() ||
+        process.env.TEJARTY_DATA_DIR ||
+        process.env.AWLAD_DATA_DIR ||
+        process.env.TEJARTY_PG_BACKUPS_DIR ||
+        process.env.AWLAD_PG_BACKUPS_DIR
           ? { backupsDir: resolveDefaultPgBackupsDir(), requireBackupOnExistingData: true, backupReason: 'server_boot' }
           : {};
       const bootSchemaRes = await initializeSchema(null, schemaOpts);
       if (!bootSchemaRes?.success && bootSchemaRes?.code === 'DB_PRE_MIGRATION_BACKUP_FAILED') {
         throw new Error(bootSchemaRes.error || 'فشل النسخ الاحتياطي قبل ترحيل PostgreSQL.');
       }
-      console.log(`[Database] متصل بقاعدة بيانات PostgreSQL (${health.databaseName || 'awlad_selim'}) بنجاح.`);
+      console.log(`[Database] متصل بقاعدة بيانات PostgreSQL (${health.databaseName || 'tejarty_store'}) بنجاح.`);
     } else if (health.status === 'not_configured') {
       console.log('[Database] لم يتم إعداد متغيرات اتصال PostgreSQL بعد (DATABASE_URL أو PGHOST). يعمل السيرفر بأمان على قاعدة السجلات المحلية المؤمنة دون حذف أو تصفير أي بيانات.');
     } else {
@@ -160,7 +167,9 @@ export async function initializeServerRuntime() {
   }
 
   // Optional automated initial admin creation ONLY in non-packaged server setups when explicitly configured AND zero users exist
-  const isPackagedElectron = process.env.AWLAD_ELECTRON === 'true' && process.env.AWLAD_IS_PACKAGED === 'true';
+  const isPackagedElectron =
+    readMonotonicStrictBoolEnv(['TEJARTY_ELECTRON', 'AWLAD_ELECTRON']) === true &&
+    readMonotonicStrictBoolEnv(['TEJARTY_IS_PACKAGED', 'AWLAD_IS_PACKAGED']) === true;
   const initUser = process.env.ADMIN_INITIAL_USERNAME;
   const initPass = process.env.ADMIN_INITIAL_PASSWORD;
   if (!isPackagedElectron && initUser && initPass) {
@@ -409,7 +418,7 @@ export function createApiApp() {
           targetCustomerId: String(res.locals?.realtimeTargetCustomerId || fallbackTargetCustomerId || ''),
         });
       }
-      if (process.env.NODE_ENV === 'test' || process.env.AWLAD_QUIET_LOGS === 'true') return;
+      if (process.env.NODE_ENV === 'test' || readPriorityBoolEnv(['TEJARTY_QUIET_LOGS', 'AWLAD_QUIET_LOGS']) === true) return;
       if (req.path === '/health') return;
       const ms = Date.now() - start;
       console.log(`[API] ${req.method} ${cleanPath} -> ${res.statusCode} (${ms}ms)`);
@@ -423,7 +432,7 @@ export function createApiApp() {
     asyncHandler(async (req, res) => {
       const strict = isStrictPostgresMode();
       const pgStatus = await checkPostgresHealth();
-      const port = Number(process.env.AWLAD_ACTIVE_PORT || process.env.PORT || process.env.API_PORT || 3000);
+      const port = readPositivePortEnv(['TEJARTY_ACTIVE_PORT', 'AWLAD_ACTIVE_PORT', 'PORT', 'API_PORT'], 3000);
       const lanUrls = listValidLanInterfaces(port).map((c) => c.url);
       const primaryLanUrl = lanUrls[0] || '';
       const httpsActive = isRequestHttps(req);
@@ -438,7 +447,7 @@ export function createApiApp() {
           code: DATABASE_UNAVAILABLE_CODE,
           reason: pgStatus.code || pgStatus.status,
           error: DATABASE_UNAVAILABLE_MESSAGE,
-          service: 'AWLAD SELIM Enterprise Server',
+          service: 'TEJARTY STORE Enterprise Server',
           version: '3.0.0',
           protocolVersion: '2',
           timestamp: new Date().toISOString(),
@@ -474,7 +483,7 @@ export function createApiApp() {
 
       res.json({
         ok: true,
-        service: 'AWLAD SELIM Enterprise Server',
+        service: 'TEJARTY STORE Enterprise Server',
         version: '3.0.0',
         protocolVersion: '2',
         timestamp: new Date().toISOString(),

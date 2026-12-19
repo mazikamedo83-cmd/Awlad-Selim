@@ -5,8 +5,8 @@ import { isStrictPostgresMode } from './postgres.js';
 import { AppError } from '../utils/errors.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = process.env.AWLAD_DATA_DIR
-  ? path.resolve(process.env.AWLAD_DATA_DIR)
+const dataDir = (process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
+  ? path.resolve(process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
   : path.join(__dirname, '..', 'data');
 const databaseFile = path.join(dataDir, 'database.json');
 const sessionsFile = path.join(dataDir, 'sessions.json');

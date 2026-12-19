@@ -38,7 +38,7 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2" dir={dir}>
       <div className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-lg bg-white shadow-xl border border-slate-200 overflow-hidden">
-        <div className="shrink-0 flex items-center justify-between px-3 py-2 awlad-brand-gradient text-white">
+        <div className="shrink-0 flex items-center justify-between px-3 py-2 tejarty-brand-gradient text-white">
           <div className="flex items-center gap-2 min-w-0">
             <FileText className="w-4 h-4 text-[#DCE6F5] shrink-0" />
             <div className="min-w-0">

@@ -160,7 +160,7 @@ export function getEmptyClientDatabaseState(): DatabaseState {
         localNetwork: {
           ip: typeof window !== 'undefined' ? window.location.hostname || '192.168.1.100' : '192.168.1.100',
           port: 3000,
-          hostname: 'awlad-selim-server',
+          hostname: 'tejarty-store-server',
         },
         freeRemote: { tunnelUrl: '' },
         proRemote: { domainUrl: '' },

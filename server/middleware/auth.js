@@ -244,6 +244,22 @@ export function parseCookieHeader(cookieHeader) {
   return out;
 }
 
+export function resolveCookieTokenWithFallback(cookies = {}, names = []) {
+  for (const name of names) {
+    const raw = cookies?.[name];
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw.trim();
+    if (cleaned.length > 0) {
+      return { name, value: cleaned };
+    }
+  }
+  return { name: '', value: '' };
+}
+
+export function pickFirstNonEmptyCookie(cookies = {}, names = []) {
+  return resolveCookieTokenWithFallback(cookies, names).value;
+}
+
 export function verifyCookieCsrfRequest(req) {
   const method = String(req.method || 'GET').toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
@@ -281,8 +297,9 @@ export function extractBearerOrCookieToken(req, { allowQueryToken = false } = {}
     return { token: bearerToken, usingCookieAuth: false };
   }
   const cookies = parseCookieHeader(req.get('cookie'));
-  if (cookies.awlad_access_token) {
-    return { token: cookies.awlad_access_token, usingCookieAuth: true };
+  const cookieAccess = pickFirstNonEmptyCookie(cookies, ['awlad_access_token', 'tejarty_access_token']);
+  if (cookieAccess) {
+    return { token: cookieAccess, usingCookieAuth: true };
   }
   if (allowQueryToken && String(req.method || 'GET').toUpperCase() === 'GET') {
     const qToken = String(req.query?.token || req.query?.access_token || '').trim();
@@ -581,12 +598,21 @@ export function errorMiddleware(err, req, res, _next) {
   const safeMsg = sanitizePgErrorMessage(err?.message);
   const reqRecordId =
     req?.params?.id ||
-    (req?.body && typeof req.body === 'object' ? (req.body.orderId || req.body.transferId || req.body.requestId) : undefined) ||
+    req?.params?.batchId ||
+    (req?.body && typeof req.body === 'object' ? (req.body.orderId || req.body.transferId || req.body.requestId || req.body.clientBatchUuid) : undefined) ||
     undefined;
   const requestedStage =
     req?.body && typeof req.body === 'object' ? (req.body.stage ?? req.body.status ?? undefined) : undefined;
+  const schemaPgCodes = new Set(['42703', '42P01', '42883', '42P18', '42804']);
+  const errorCategory = schemaPgCodes.has(pgCode)
+    ? 'SCHEMA_MISMATCH'
+    : pgCode === '25P02'
+    ? 'TX_ABORTED'
+    : 'INTERNAL_ERROR';
   console.error('[API Error]:', {
     errorRef,
+    stage: 'express_global_error_handler',
+    errorCategory,
     method: req?.method || '',
     path: req?.originalUrl || req?.url || '',
     operation: `${req?.method || ''} ${req?.baseUrl || ''}${req?.path || ''}`.trim() || req?.originalUrl || '',

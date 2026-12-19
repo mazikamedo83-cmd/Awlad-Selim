@@ -1,4 +1,4 @@
-package com.awladselim.erp;
+package com.tejartystore.app;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;

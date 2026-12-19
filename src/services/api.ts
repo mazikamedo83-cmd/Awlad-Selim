@@ -300,6 +300,7 @@ export function isLocalOrIpHost(hostOrUrl: string): boolean {
     cleanHost === '127.0.0.1' ||
     cleanHost === '::1' ||
     cleanHost === '10.0.2.2' ||
+    cleanHost === 'tejarty-store-server' ||
     cleanHost === 'awlad-selim-server'
   ) {
     return true;
@@ -339,7 +340,7 @@ export function getDefaultConnectionProfiles(): ConnectionProfilesConfig {
     localNetwork: {
       ip: '192.168.1.100',
       port: 3000,
-      hostname: 'awlad-selim-server',
+      hostname: 'tejarty-store-server',
     },
     freeRemote: {
       tunnelUrl: '',
@@ -951,11 +952,13 @@ export class ApiError extends Error {
   status: number;
   code: string;
   details?: unknown;
-  constructor(status: number, message: string, code = 'API_ERROR', details?: unknown) {
+  errorRef?: string;
+  constructor(status: number, message: string, code = 'API_ERROR', details?: unknown, errorRef?: string) {
     super(message);
     this.status = status;
     this.code = code;
     this.details = details;
+    this.errorRef = errorRef;
   }
 }
 
@@ -984,7 +987,7 @@ async function refreshAccessToken(allowCookieRefresh = false): Promise<RefreshAt
         headers: {
           'Content-Type': 'application/json',
           'X-Device-Id': getOrCreatePersistentDeviceId(),
-          'X-Requested-With': 'awlad-selim-spa',
+          'X-Requested-With': 'tejarty-store-spa',
         },
         body: JSON.stringify(current?.refreshToken ? { refreshToken: current.refreshToken } : {}),
       });
@@ -1092,7 +1095,7 @@ export async function apiRequest<T = any>(
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'X-Device-Id': getOrCreatePersistentDeviceId(),
-      'X-Requested-With': 'awlad-selim-spa',
+      'X-Requested-With': 'tejarty-store-spa',
     };
     if (accessToken && !options.skipAuth) {
       headers['Authorization'] = `Bearer ${accessToken}`;
@@ -1195,11 +1198,16 @@ export async function apiRequest<T = any>(
 
   if (!res.ok || (json && json.ok === false)) {
     const isDb503 = res.status === 503 || json?.code === 'DATABASE_UNAVAILABLE';
-    const message = json?.error
+    const errorRef = typeof json?.errorRef === 'string' && json.errorRef.trim() ? json.errorRef.trim() : undefined;
+    const baseMessage = json?.error
       ? tr(json.error)
       : isDb503
       ? getDefaultDbUnavailableMessage()
       : tr(`خطأ في الاستجابة (${res.status})`, `Response error (${res.status})`);
+    const message =
+      res.status >= 500 && !isDb503 && errorRef && !baseMessage.includes(errorRef)
+        ? `${baseMessage} (${tr('المرجع', 'Ref')}: ${errorRef})`
+        : baseMessage;
     const code = json?.code || (isDb503 ? 'DATABASE_UNAVAILABLE' : `HTTP_${res.status}`);
     if (isDb503) {
       notifyServerDbStatus(false, message);
@@ -1216,9 +1224,9 @@ export async function apiRequest<T = any>(
       severity: res.status >= 500 || isDb503 ? 'error' : 'warning',
       source: `api.${method}`,
       message,
-      details: { path, status: res.status, code },
+      details: { path, status: res.status, code, ...(errorRef ? { errorRef } : {}) },
     });
-    throw new ApiError(res.status, message, code, json?.details);
+    throw new ApiError(res.status, message, code, json?.details, errorRef);
   }
 
   notifyServerDbStatus(true);

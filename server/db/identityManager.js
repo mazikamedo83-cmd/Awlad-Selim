@@ -11,8 +11,8 @@ import {
 } from './stores/mode.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = process.env.AWLAD_DATA_DIR
-  ? path.resolve(process.env.AWLAD_DATA_DIR)
+const dataDir = (process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
+  ? path.resolve(process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
   : path.join(__dirname, '..', 'data');
 
 export const ENTITY_TYPE_TO_TABLE = {

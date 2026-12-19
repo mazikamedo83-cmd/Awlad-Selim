@@ -100,7 +100,7 @@ test('Platform Navigation Shell: auto-open vertical Sidebar + reopen toggle, 7-s
   assert.ok(!header.includes('webHorizontalSections') && !header.includes('data-testid="web-horizontal-sections-nav"'), 'Header must not render duplicate horizontal sections bar');
   assert.ok(header.includes('data-testid="header-quick-shortcuts"'), 'Header quick shortcuts bar required');
   assert.ok(header.includes('data-testid="header-theme-toggle"'), '1-click theme toggle required in Header');
-  assert.ok(header.includes('awlad-brand-gradient'), 'Top blue brand bar required');
+  assert.ok(header.includes('tejarty-brand-gradient'), 'Top blue brand bar required');
 
   assert.ok(sidebar.includes('/tejarty-store-logo.png'), 'Official logo must be preserved in Sidebar');
   assert.ok(sidebar.includes("isLtr ? 'left-0 border-r' : 'right-0 border-l'"), 'Sidebar must support symmetric LTR/RTL');
@@ -149,7 +149,7 @@ test('Home T− / T+ Font Size Controls persist safely with min/max bounds and s
   assert.ok(prefsSrc.includes('export const MIN_FONT_SCALE = 0.85;'));
   assert.ok(prefsSrc.includes('export const MAX_FONT_SCALE = 1.25;'));
   assert.ok(prefsSrc.includes('export const FONT_SCALE_STEP = 0.05;'));
-  assert.ok(prefsSrc.includes('--awlad-font-scale'));
+  assert.ok(prefsSrc.includes('--tejarty-font-scale'));
   assert.ok(prefsSrc.includes('getPref(FONT_SCALE_PREF_KEY)') && prefsSrc.includes('setPref(FONT_SCALE_PREF_KEY'));
 
   const ctlSrc = readSrc('src/components/common/FontSizeControls.tsx');
@@ -174,9 +174,9 @@ test('Home T− / T+ Font Size Controls persist safely with min/max bounds and s
   const indexCss = readSrc('src/index.css');
   const designCss = readSrc('src/styles/design-system.css');
   assert.ok(indexCss.includes('--spacing: 4px;'), 'Spacing must remain locked in px so icons/images/spacing do not distort');
-  assert.ok(indexCss.includes('--text-xs: calc(12px * var(--awlad-font-scale, 1));'));
-  assert.ok(designCss.includes('font-size: calc(11px * var(--awlad-font-scale, 1));'));
-  assert.ok(designCss.includes('--awlad-font-scale: 1 !important;'), 'Print styles must keep font scale locked at 1');
+  assert.ok(indexCss.includes('--text-xs: calc(12px * var(--tejarty-font-scale, 1));'));
+  assert.ok(designCss.includes('font-size: calc(11px * var(--tejarty-font-scale, 1));'));
+  assert.ok(designCss.includes('--tejarty-font-scale: 1 !important;'), 'Print styles must keep font scale locked at 1');
 });
 
 console.log(`\n[Dashboard & Windows UI Tests] ${passed} checks passed.\n`);

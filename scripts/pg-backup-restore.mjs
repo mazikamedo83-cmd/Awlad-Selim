@@ -7,28 +7,72 @@ import {
   restorePostgreSqlBackup,
 } from '../server/db/pgBackup.js';
 
+const SUPPORTED_COMMANDS = new Set(['backup', 'verify', 'restore']);
+const SUPPORTED_MODES = new Set(['clean_restore', 'preserve_upsert']);
+
 function parseArgs(argv) {
-  const args = { cmd: argv[2] || 'backup', dir: '', file: '', mode: 'clean_restore' };
+  const cmd = argv[2] || 'backup';
+  const args = { cmd, dir: '', file: '', mode: 'clean_restore', strict: true };
   for (let i = 3; i < argv.length; i += 1) {
     const token = argv[i];
-    if (token === '--dir' && argv[i + 1]) args.dir = argv[++i];
-    else if (token === '--file' && argv[i + 1]) args.file = argv[++i];
-    else if (token === '--mode' && argv[i + 1]) args.mode = argv[++i];
+    if (token === '--dir') {
+      if (!argv[i + 1]) throw new Error('--dir requires a directory path.');
+      args.dir = argv[++i];
+    } else if (token === '--file') {
+      if (!argv[i + 1]) throw new Error('--file requires a backup JSON file path.');
+      args.file = argv[++i];
+    } else if (token === '--mode') {
+      if (!argv[i + 1]) throw new Error('--mode requires clean_restore or preserve_upsert.');
+      args.mode = argv[++i];
+    } else if (token === '--allow-partial') {
+      args.strict = false;
+    } else {
+      throw new Error(`Unknown flag "${token}". Supported flags: --dir, --file, --mode, --allow-partial`);
+    }
   }
   return args;
 }
 
 async function main() {
   const args = parseArgs(process.argv);
+
+  if (!SUPPORTED_COMMANDS.has(args.cmd)) {
+    throw new Error(`Unknown command "${args.cmd}". Supported commands: backup, verify, restore`);
+  }
+
+  if (args.cmd === 'restore' && !SUPPORTED_MODES.has(args.mode)) {
+    throw new Error(
+      `Invalid --mode "${args.mode}". Refusing to default to clean_restore. Allowed values: clean_restore, preserve_upsert`
+    );
+  }
+
   if (args.cmd === 'verify') {
     const res = verifyPostgreSqlBackupFile(args.file);
-    console.log(JSON.stringify({ ok: true, backupId: res.backupId, tableCount: res.tableCount, totalRows: res.totalRows, sha256: res.sha256 }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          backupId: res.backupId,
+          tableCount: res.tableCount,
+          totalRows: res.totalRows,
+          sha256: res.sha256,
+        },
+        null,
+        2
+      )
+    );
     return;
+  }
+
+  if (args.cmd === 'restore' && !args.file) {
+    throw new Error('--file <backup.json> is required for restore.');
   }
 
   const pool = getPool();
   if (!pool) {
-    throw new Error('PostgreSQL connection pool could not be initialized. Check PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD.');
+    throw new Error(
+      'PostgreSQL connection pool could not be initialized. Check PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD.'
+    );
   }
   const pgConfig = getPostgresConfig();
 
@@ -47,20 +91,20 @@ async function main() {
     }
 
     if (args.cmd === 'restore') {
-      if (!args.file) throw new Error('--file <backup.json> is required for restore.');
       await initializeSchema(pool);
       const res = await restorePostgreSqlBackup({
         pool,
         backupPath: path.resolve(args.file),
-        mode: args.mode === 'preserve_upsert' ? 'preserve_upsert' : 'clean_restore',
+        mode: args.mode,
+        strict: args.strict,
       });
       console.log(JSON.stringify(res, null, 2));
       return;
     }
-
-    throw new Error(`Unknown command "${args.cmd}". Supported commands: backup, verify, restore`);
   } finally {
-    await pool.end().catch(() => {});
+    await pool.end().catch((err) => {
+      console.error('[pg-backup-restore pool.end warning]:', err?.message || err);
+    });
   }
 }
 

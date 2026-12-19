@@ -350,8 +350,8 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
           disabled
             ? 'bg-slate-100 dark:bg-[#0B172E] border-slate-200 dark:border-[#1E3254] text-slate-400 dark:text-[#7C92B5] cursor-not-allowed'
             : isOpen
-            ? 'bg-white dark:bg-[#10203D] border-[var(--awlad-royal-700)] dark:border-[#3B82F6] ring-2 ring-[var(--awlad-royal-500)]/20 dark:ring-[#3B82F6]/25 text-slate-900 dark:text-[#F3F7FC]'
-            : 'bg-white dark:bg-[#10203D] border-slate-300 dark:border-[#2A436E] hover:border-[var(--awlad-silver-500)] dark:hover:border-[#3D6098] text-slate-800 dark:text-[#DCE6F5]'
+            ? 'bg-white dark:bg-[#10203D] border-[var(--tejarty-royal-700)] dark:border-[#3B82F6] ring-2 ring-[var(--tejarty-royal-500)]/20 dark:ring-[#3B82F6]/25 text-slate-900 dark:text-[#F3F7FC]'
+            : 'bg-white dark:bg-[#10203D] border-slate-300 dark:border-[#2A436E] hover:border-[var(--tejarty-silver-500)] dark:hover:border-[#3D6098] text-slate-800 dark:text-[#DCE6F5]'
         } ${buttonClassName}`}
         title={selectedOption?.subtitle ? `${displayLabel} — ${selectedOption.subtitle}` : displayLabel}
       >
@@ -385,7 +385,7 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
           )}
           <ChevronDown
             className={`w-3.5 h-3.5 text-slate-500 dark:text-[#849BBF] transition-transform ${
-              isOpen ? 'rotate-180 text-[var(--awlad-royal-700)] dark:text-[#85B8FF]' : ''
+              isOpen ? 'rotate-180 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]' : ''
             }`}
           />
         </span>
@@ -423,7 +423,7 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
                   }}
                   onKeyDown={handleSearchKeyDown}
                   placeholder={resolvedSearchPlaceholder}
-                  className="w-full h-8 ps-8 pe-7 text-xs rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-800 dark:text-[#EEF4FC] dark:placeholder-[#7F96BA] focus:outline-none focus:border-[var(--awlad-royal-700)] dark:focus:border-[#3B82F6]"
+                  className="w-full h-8 ps-8 pe-7 text-xs rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-800 dark:text-[#EEF4FC] dark:placeholder-[#7F96BA] focus:outline-none focus:border-[var(--tejarty-royal-700)] dark:focus:border-[#3B82F6]"
                 />
                 {query && (
                   <button
@@ -475,7 +475,7 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
                           opt.disabled
                             ? 'opacity-45 cursor-not-allowed'
                             : isSelected
-                            ? 'bg-[var(--awlad-blue-tint-50)] dark:bg-[#16366B] text-[var(--awlad-navy-900)] dark:text-[#85B8FF] font-bold'
+                            ? 'bg-[var(--tejarty-blue-tint-50)] dark:bg-[#16366B] text-[var(--tejarty-navy-900)] dark:text-[#85B8FF] font-bold'
                             : isHighlighted
                             ? 'bg-slate-100 dark:bg-[#1A3461] text-slate-900 dark:text-[#F3F7FC]'
                             : 'text-slate-800 dark:text-[#DCE6F5] hover:bg-slate-50 dark:hover:bg-[#1A3461]'
@@ -495,7 +495,7 @@ export const SearchableFilterSelect: React.FC<SearchableFilterSelectProps> = ({
                               {opt.badge}
                             </span>
                           )}
-                          {isSelected && <Check className="w-3.5 h-3.5 text-[var(--awlad-royal-700)] dark:text-[#60A5FA] shrink-0" />}
+                          {isSelected && <Check className="w-3.5 h-3.5 text-[var(--tejarty-royal-700)] dark:text-[#60A5FA] shrink-0" />}
                         </div>
                       </button>
                     </React.Fragment>
