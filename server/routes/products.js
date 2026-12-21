@@ -113,10 +113,18 @@ router.get(
         error: 'تطبيق العملاء متوقف حاليًا من إعدادات الإدارة.',
       });
     }
+    const customerChannel = isCustomer
+      ? (req.auth.customerProfile?.defaultSaleChannel === 'retail' ? 'retail' : 'wholesale')
+      : null;
+    const requestedChannel = String(req.query?.channel || req.query?.saleChannel || '').trim().toLowerCase();
+    const saleChannel = isCustomer
+      ? (requestedChannel === 'retail' || requestedChannel === 'wholesale' ? requestedChannel : customerChannel)
+      : null;
     const products = await listProducts({
       forCustomer: isCustomer,
       forRepresentative: isRep,
       allowCustomerPriceView,
+      saleChannel,
     });
     res.json({ ok: true, products, mobileConfig: settings.mobileConfig });
   })

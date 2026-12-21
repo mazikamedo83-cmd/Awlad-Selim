@@ -363,9 +363,9 @@ async function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-// 1. Full parity match (70 required tables incl. stock_count_items + schema_migrations, 21 sequences)
-await test('1. exact parity across 70 tables, 21 sequences, 9 balances + 2 counts passes', async () => {
-  assert.equal(REQUIRED_TABLES.length, 70);
+// 1. Full parity match (72 required tables incl. stock_count_items, schema_migrations, sales_routes, customer_route_history, 21 sequences)
+await test('1. exact parity across 72 tables, 21 sequences, 9 balances + 2 counts passes', async () => {
+  assert.equal(REQUIRED_TABLES.length, 72);
   assert.ok(REQUIRED_TABLES.includes('stock_count_items'));
   assert.ok(REQUIRED_TABLES.includes('schema_migrations'));
   assert.equal(REQUIRED_SEQUENCES.length, 21);
@@ -381,8 +381,8 @@ await test('1. exact parity across 70 tables, 21 sequences, 9 balances + 2 count
   assert.equal(report.ok, true);
   assert.equal(report.parityScope, PARITY_SCOPE);
   assert.equal(report.readOnly, true);
-  assert.equal(report.source.tableCount, 70);
-  assert.equal(report.target.tableCount, 70);
+  assert.equal(report.source.tableCount, 72);
+  assert.equal(report.target.tableCount, 72);
   assert.equal(report.source.sequenceCount, 21);
   assert.equal(report.target.sequenceCount, 21);
   assert.equal(Object.keys(report.source.checksums).length, 11);

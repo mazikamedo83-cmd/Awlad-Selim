@@ -2119,3 +2119,98 @@ export async function rollbackImportBatchApi(batchId: string): Promise<{
   });
 }
 
+// --- Sales Routes & Egypt Locations & Customer Account Status ---
+
+export async function fetchEgyptLocationsApi(): Promise<{
+  ok: boolean;
+  governorates: Array<{ name: string; districts: string[] }>;
+}> {
+  return apiRequest('/api/sales-routes/egypt-locations', { method: 'GET', skipAuth: true });
+}
+
+export async function fetchPublicSalesRoutesApi(): Promise<{
+  ok: boolean;
+  routes: import('../types').SalesRoute[];
+}> {
+  return apiRequest('/api/sales-routes/public', { method: 'GET', skipAuth: true });
+}
+
+export async function fetchSalesRoutesApi(): Promise<{
+  ok: boolean;
+  routes: import('../types').SalesRoute[];
+}> {
+  return apiRequest('/api/sales-routes', { method: 'GET' });
+}
+
+export async function createSalesRouteApi(payload: {
+  name: string;
+  description?: string;
+  status?: 'active' | 'inactive';
+  visibleOnRegistration?: boolean;
+  representativeId?: string;
+}): Promise<{ ok: boolean; route: import('../types').SalesRoute }> {
+  return apiRequest('/api/sales-routes', { method: 'POST', body: payload });
+}
+
+export async function updateSalesRouteApi(
+  id: string,
+  payload: Partial<{
+    name: string;
+    description: string;
+    status: 'active' | 'inactive';
+    visibleOnRegistration: boolean;
+    representativeId: string | null;
+  }>
+): Promise<{ ok: boolean; route: import('../types').SalesRoute }> {
+  return apiRequest(`/api/sales-routes/${encodeURIComponent(id)}`, { method: 'PUT', body: payload });
+}
+
+export async function assignRepToRouteApi(
+  routeId: string,
+  representativeId: string | null
+): Promise<{ ok: boolean; route: import('../types').SalesRoute }> {
+  return apiRequest(`/api/sales-routes/${encodeURIComponent(routeId)}/assign-rep`, {
+    method: 'POST',
+    body: { representativeId },
+  });
+}
+
+export async function assignCustomerToRouteApi(
+  customerId: string,
+  salesRouteId: string | null,
+  reason?: string
+): Promise<{
+  ok: boolean;
+  customer: import('../types').Customer;
+  historyEntry?: import('../types').CustomerRouteHistoryEntry;
+}> {
+  return apiRequest(`/api/sales-routes/customers/${encodeURIComponent(customerId)}/assign`, {
+    method: 'POST',
+    body: { salesRouteId, reason },
+  });
+}
+
+export async function fetchCustomerRouteHistoryApi(customerId: string): Promise<{
+  ok: boolean;
+  history: import('../types').CustomerRouteHistoryEntry[];
+}> {
+  return apiRequest(`/api/sales-routes/customers/${encodeURIComponent(customerId)}/history`, {
+    method: 'GET',
+  });
+}
+
+export async function updateCustomerAccountStatusApi(
+  customerId: string,
+  payload: {
+    accountStatus: import('../types').CustomerAccountStatus;
+    salesRouteId?: string;
+    notes?: string;
+  }
+): Promise<{ ok: boolean; customer: import('../types').Customer }> {
+  return apiRequest(`/api/customers/${encodeURIComponent(customerId)}/account-status`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+

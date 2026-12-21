@@ -140,6 +140,8 @@ export function sanitizeProductForCustomer(product, allowPriceView = true, wareh
       ? { retailSellingPrice: Number(product.retailSellingPrice) }
       : {}),
     isFeatured: Boolean(product.isFeatured),
+    showInWholesale: product.showInWholesale !== false,
+    showInRetail: product.showInRetail !== false,
     hidePrices: !allowPriceView,
     inStock: isAvailable,
     isAvailableForOrder: isAvailable,

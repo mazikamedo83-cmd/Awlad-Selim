@@ -21,6 +21,7 @@ import storefrontRoutes from './routes/storefront.js';
 import marketingRoutes from './routes/marketing.js';
 import mapsRoutes from './routes/maps.js';
 import importRoutes from './routes/import.js';
+import salesRoutesRouter from './routes/routes.js';
 import { pairingApiRouter, pairingPublicPagesRouter } from './routes/pairing.js';
 import { getTunnelRuntimeStatus, getLanDiscoveryRuntimeStatus } from './db/stores/connectionPairingStore.js';
 import { getSystemSettingsSafe } from './db/stores/catalogStore.js';
@@ -557,6 +558,7 @@ export function createApiApp() {
   app.use('/api/marketing', marketingRoutes);
   app.use('/api/maps', mapsRoutes);
   app.use('/api/import', importRoutes);
+  app.use('/api/sales-routes', salesRoutesRouter);
 
   // Legacy full-database endpoints strictly locked to Admin only (401 unauth, 403 non-admin)
   app.get(

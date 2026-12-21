@@ -20,6 +20,7 @@ import {
 } from '../utils/errors.js';
 import { requireAuth, asyncHandler } from '../middleware/auth.js';
 import { recordAuditLog } from '../db/stores/authStore.js';
+import { assertRepCanAccessCustomer } from '../db/stores/routesStore.js';
 import {
   createCustomer,
   updateCustomer,
@@ -318,6 +319,13 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
     ) {
       throw new AppError(403, 'ليس لديك صلاحية إنشاء طلبات عملاء أو مندوبين', 'FORBIDDEN');
     }
+    if (isRep && payload?.customerId) {
+      const cust = await getCustomerById(payload.customerId);
+      if (cust) {
+        const rep = authContext.representativeProfile || (await getRepresentativeByUserId(user.id));
+        await assertRepCanAccessCustomer(cust, user, rep);
+      }
+    }
     return createCustomerOrder(
       {
         ...payload,
@@ -350,6 +358,13 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
 
   if (opType === 'create_sales_invoice') {
     assertStaffPermission(user, 'canManageSales');
+    if (user.role === 'representative' && payload?.customerId) {
+      const cust = await getCustomerById(payload.customerId);
+      if (cust) {
+        const rep = authContext.representativeProfile || (await getRepresentativeByUserId(user.id));
+        await assertRepCanAccessCustomer(cust, user, rep);
+      }
+    }
     return createSalesInvoice(
       { ...payload, originDeviceId: op.deviceId || authContext.deviceId },
       user,
@@ -541,6 +556,7 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
       if (!rep) {
         throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
       }
+      await assertRepCanAccessCustomer(cust, user, rep);
     }
     return recordCustomerPayment({ ...payload, customerId }, user, opId);
   }
@@ -857,6 +873,13 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
 
   if (opType === 'create_sales_quote') {
     assertStaffPermission(user, 'canManageSales');
+    if (user.role === 'representative' && payload?.customerId) {
+      const cust = await getCustomerById(payload.customerId);
+      if (cust) {
+        const rep = authContext.representativeProfile || (await getRepresentativeByUserId(user.id));
+        await assertRepCanAccessCustomer(cust, user, rep);
+      }
+    }
     return createSalesQuote(
       { ...payload, originDeviceId: op.deviceId || authContext.deviceId },
       user,
@@ -1001,6 +1024,7 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
       if (!rep) {
         throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
       }
+      await assertRepCanAccessCustomer(serverCust, user, rep);
     }
     if (
       !ignoreVersionCheck &&

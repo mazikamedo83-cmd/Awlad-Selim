@@ -11,6 +11,7 @@ import { Modal } from '../../common/Modal';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { SearchableFilterSelect } from '../../common/SearchableFilterSelect';
 import { UnifiedDataTable, UnifiedColumn } from '../../common/UnifiedDataTable';
+import { PERMISSION_SECTIONS, resolveEffectiveGranularPermission } from '../../../utils/permissions';
 
 interface UsersManagementViewProps {
   initialTab?: 'users' | 'audit' | 'presets' | 'identities';
@@ -1803,6 +1804,98 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
                 );
               })}
             </div>
+
+            {role !== 'customer' && (
+              <div className="mt-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#001868]">
+                    {t('الصلاحيات التفصيلية الجديدة (7 أقسام مستقلة)', 'Granular Permissions (7 Independent Sections)')}
+                  </span>
+                  {role === 'admin' && (
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-0.5">
+                      {t('المدير العام محمي ضد الحذف أو سحب صلاحية إدارة المستخدمين', 'Super Admin protected from deletion or lockout')}
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {PERMISSION_SECTIONS.map((sec) => {
+                    const secKeys = sec.items.map((p) => p.key);
+                    const allChecked = sec.items.every((p) => resolveEffectiveGranularPermission(permissions, p));
+                    const setSectionAll = (checked: boolean) => {
+                      setHasManualPermEdits(true);
+                      setPermissions((prev) => {
+                        const next = { ...prev };
+                        for (const k of secKeys) {
+                          if (!isPermissionLockedForRole(k as keyof UserPermissions, role)) {
+                            next[k] = checked;
+                          }
+                        }
+                        return next;
+                      });
+                    };
+                    return (
+                      <div key={sec.id} className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+                        <div className="flex items-center justify-between bg-slate-100 px-2.5 py-1.5 border-b border-slate-200">
+                          <span className="text-[11px] font-bold text-slate-800">
+                            {language === 'en' ? sec.titleEn : sec.titleAr}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSectionAll(true)}
+                              className="text-[10px] font-bold text-[#001868] hover:underline cursor-pointer"
+                            >
+                              {t('تحديد الكل', 'Select All')}
+                            </button>
+                            <span className="text-slate-300">|</span>
+                            <button
+                              type="button"
+                              onClick={() => setSectionAll(false)}
+                              className="text-[10px] font-bold text-rose-700 hover:underline cursor-pointer"
+                            >
+                              {t('إلغاء الكل', 'Clear All')}
+                            </button>
+                            <span className="text-[10px] text-slate-500">
+                              ({allChecked ? t('مكتمل', 'All') : t('جزئي/مخصص', 'Custom')})
+                            </span>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 p-2">
+                          {sec.items.map((perm) => {
+                            const locked = isPermissionLockedForRole(perm.key as keyof UserPermissions, role);
+                            const isChecked = locked ? false : resolveEffectiveGranularPermission(permissions, perm);
+                            return (
+                              <label
+                                key={perm.key}
+                                className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] ${
+                                  locked ? 'bg-slate-100 border-slate-200 opacity-55 cursor-not-allowed' : 'bg-slate-50/50 border-slate-200 cursor-pointer'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  disabled={locked}
+                                  checked={isChecked}
+                                  onChange={() => {
+                                    if (locked) return;
+                                    setHasManualPermEdits(true);
+                                    setPermissions((prev) => ({
+                                      ...prev,
+                                      [perm.key]: !isChecked,
+                                    }));
+                                  }}
+                                  className="w-3.5 h-3.5 rounded text-blue-900"
+                                />
+                                <span className="font-medium text-slate-800">{language === 'en' ? perm.labelEn : perm.labelAr}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-1.5 pt-2 border-t">

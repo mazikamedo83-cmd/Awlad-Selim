@@ -137,6 +137,14 @@ router.post(
   })
 );
 
+router.get(
+  '/egypt-locations',
+  asyncHandler(async (_req, res) => {
+    const { EGYPT_GOVERNORATES } = await import('../data/egyptLocations.js');
+    res.json({ ok: true, governorates: EGYPT_GOVERNORATES });
+  })
+);
+
 router.post(
   '/register',
   checkRegisterRateLimit,
@@ -147,7 +155,9 @@ router.post(
       ipAddress: getClientIp(req),
       deviceInfo: req.get('user-agent') || '',
     });
-    setAuthCookies(req, res, result.accessToken, result.refreshToken);
+    if (result.accessToken && result.refreshToken) {
+      setAuthCookies(req, res, result.accessToken, result.refreshToken);
+    }
     const sysSettings = await getSystemSettingsSafe();
     res.status(201).json({ ok: true, ...result, mobileConfig: sysSettings.mobileConfig });
   })

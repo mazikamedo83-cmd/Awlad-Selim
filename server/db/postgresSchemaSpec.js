@@ -72,12 +72,25 @@ export const CORE_REQUIRED_TABLES = [
   'import_batches',
   'import_mapping_presets',
   'offer_redemptions',
+  'sales_routes',
+  'customer_route_history',
 ];
 
 export const CORE_REQUIRED_COLUMNS = {
   users: ['id', 'username', 'role', 'normalized_phone', 'employee_id'],
   user_sessions: ['id', 'user_id', 'device_id'],
-  customers: ['id', 'code', 'name', 'normalized_phone', 'user_id', 'default_sale_channel'],
+  customers: [
+    'id',
+    'code',
+    'name',
+    'normalized_phone',
+    'user_id',
+    'default_sale_channel',
+    'account_status',
+    'proposed_route_id',
+    'sales_route_id',
+    'national_id',
+  ],
   representatives: ['id', 'name', 'normalized_phone', 'user_id'],
   products: [
     'id',
@@ -95,6 +108,8 @@ export const CORE_REQUIRED_COLUMNS = {
     'wholesale_selling_price',
     'retail_selling_price',
     'is_featured',
+    'show_in_wholesale',
+    'show_in_retail',
   ],
   product_units: ['id', 'product_id', 'name', 'wholesale_selling_price', 'retail_selling_price'],
   invoices: [

@@ -30,6 +30,13 @@ import {
 } from '../db/stores/storefrontStore.js';
 import { hasGranularPermission } from '../db/stores/mode.js';
 import { AppError } from '../utils/errors.js';
+import { EGYPT_GOVERNORATES } from '../data/egyptLocations.js';
+import {
+  getRepRouteScope,
+  canRepAccessCustomerByRoute,
+  assertRepCanAccessCustomer,
+} from '../db/stores/routesStore.js';
+import { hasGranularPermission } from '../utils/permissions.js';
 
 const router = Router();
 
@@ -167,11 +174,25 @@ router.post(
 );
 
 router.get(
+  '/locations/egypt',
+  requireStaff,
+  asyncHandler(async (_req, res) => {
+    res.json({ ok: true, governorates: EGYPT_GOVERNORATES });
+  })
+);
+
+router.get(
   '/',
   requireStaff,
   requirePermission('canView'),
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     const customers = await listCustomers();
+    if (req.auth.user.role === 'representative') {
+      const rep = req.auth.representativeProfile || (await getRepresentativeByUserId(req.auth.user.id));
+      const scope = await getRepRouteScope(rep);
+      const scoped = customers.filter((c) => canRepAccessCustomerByRoute(c, scope));
+      return res.json({ ok: true, customers: scoped });
+    }
     res.json({ ok: true, customers });
   })
 );
@@ -200,9 +221,27 @@ router.get(
     }
     const customer = await getCustomerById(req.params.id);
     if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
+    if (req.auth.user.role === 'representative') {
+      const rep = req.auth.representativeProfile || (await getRepresentativeByUserId(req.auth.user.id));
+      await assertRepCanAccessCustomer(customer, req.auth.user, rep);
+    }
     const productId = typeof req.query.productId === 'string' ? req.query.productId : null;
-    const priceHistory = await getCustomerProductPriceHistory(customer.id, productId);
-    res.json({ ok: true, customerId: customer.id, priceHistory });
+    const rawHistory = await getCustomerProductPriceHistory(customer.id, productId);
+    const sortAsc = (entries) =>
+      [...(Array.isArray(entries) ? entries : [])].sort(
+        (a, b) => Number(a?.price || 0) - Number(b?.price || 0) || String(b?.date || '').localeCompare(String(a?.date || ''))
+      );
+    const priceHistorySortedAsc = {};
+    for (const [pid, list] of Object.entries(rawHistory || {})) {
+      priceHistorySortedAsc[pid] = sortAsc(list);
+    }
+    const wantsPriceAsc = String(req.query.sort || '').trim().toLowerCase() === 'price_asc';
+    res.json({
+      ok: true,
+      customerId: customer.id,
+      priceHistory: wantsPriceAsc ? priceHistorySortedAsc : rawHistory,
+      priceHistorySortedAsc,
+    });
   })
 );
 
@@ -213,6 +252,10 @@ router.get(
   asyncHandler(async (req, res) => {
     const customer = await getCustomerById(req.params.id);
     if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
+    if (req.auth.user.role === 'representative') {
+      const rep = req.auth.representativeProfile || (await getRepresentativeByUserId(req.auth.user.id));
+      await assertRepCanAccessCustomer(customer, req.auth.user, rep);
+    }
     const statement = await getCustomerStatementData(customer.id, {
       allowPriceView: true,
       actor: req.auth.user,
@@ -228,6 +271,10 @@ router.get(
   asyncHandler(async (req, res) => {
     const customer = await getCustomerById(req.params.id);
     if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
+    if (req.auth.user.role === 'representative') {
+      const rep = req.auth.representativeProfile || (await getRepresentativeByUserId(req.auth.user.id));
+      await assertRepCanAccessCustomer(customer, req.auth.user, rep);
+    }
     res.json({ ok: true, customer });
   })
 );
@@ -298,6 +345,7 @@ router.post(
       if (!rep) {
         throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
       }
+      await assertRepCanAccessCustomer(customer, authUser, rep);
     }
     const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
     const result = await recordCustomerPayment(
@@ -328,6 +376,42 @@ router.post(
       req.auth.user
     );
     res.json({ ok: true, ...result });
+  })
+);
+
+router.post(
+  '/:id/account-status',
+  requireStaff,
+  asyncHandler(async (req, res) => {
+    const authUser = req.auth.user;
+    const targetStatus = String(req.body?.accountStatus || '').trim();
+    const allowedStatuses = new Set(['pending_review', 'pending_activation', 'active', 'suspended', 'rejected']);
+    if (!allowedStatuses.has(targetStatus)) {
+      throw new AppError(400, 'حالة حساب العميل غير صالحة', 'INVALID_ACCOUNT_STATUS');
+    }
+    const isActivating = targetStatus === 'active';
+    if (
+      authUser.role !== 'admin' &&
+      !(isActivating ? hasGranularPermission(authUser, 'canActivateCustomerAccount') : hasGranularPermission(authUser, 'canSuspendCustomerAccount'))
+    ) {
+      throw new AppError(403, 'ليس لديك صلاحية تغيير حالة تفعيل حساب العميل', 'FORBIDDEN_PERMISSION');
+    }
+    const customer = await updateCustomer(
+      req.params.id,
+      {
+        accountStatus: targetStatus,
+        activationNotes: req.body?.notes || req.body?.activationNotes || '',
+        salesRouteId: req.body?.salesRouteId,
+        activatedByUserId: isActivating ? authUser.id : undefined,
+        activatedAt: isActivating ? new Date().toISOString() : undefined,
+      },
+      authUser
+    );
+    // Sync linked user active flag safely
+    if (customer?.userId) {
+      await toggleCustomerLinkedUserStatus(customer.id, targetStatus === 'active', authUser).catch(() => {});
+    }
+    res.json({ ok: true, customer });
   })
 );
 

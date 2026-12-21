@@ -15,7 +15,7 @@
  *   - Fail-Closed: any connection, read-only, permission, missing table/column/sequence,
  *     rollback, release, pool-end, or invalid/null/undefined read failure produces ok: false
  *     and a non-zero exit code.
- *   - Scope note: verifies schema completeness (70 required tables, 21 required sequences,
+ *   - Scope note: verifies schema completeness (72 required tables, 21 required sequences,
  *     CORE_REQUIRED_COLUMNS), row counts, sequence states, and 9 financial/balance + 2 operation
  *     aggregate checksums. Aggregate COUNT/SUM do NOT guarantee row-by-row content equality.
  */

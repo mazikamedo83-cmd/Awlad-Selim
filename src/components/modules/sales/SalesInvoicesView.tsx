@@ -2086,6 +2086,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   entries: raw,
                   product: focusedProd,
                   selectedUnitName: focusedRow.unit,
+                  sortMode: 'price_asc',
                 });
                 return (
                   <div className="mt-1.5">

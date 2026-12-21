@@ -942,6 +942,20 @@ export async function loginUser({
         throw new AppError(401, 'بيانات الدخول غير صحيحة', 'INVALID_CREDENTIALS');
       }
       if (!row.is_active) {
+        if (row.role === 'customer') {
+          const cRes = await client.query(`SELECT account_status FROM customers WHERE user_id = $1 LIMIT 1`, [row.id]);
+          const accStatus = cRes.rows[0]?.account_status || '';
+          if (accStatus === 'pending_review' || accStatus === 'pending_activation') {
+            throw new AppError(
+              403,
+              'تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.',
+              'ACCOUNT_PENDING_ACTIVATION'
+            );
+          }
+          if (accStatus === 'rejected') {
+            throw new AppError(403, 'تم رفض طلب تسجيل هذا الحساب. برجاء التواصل مع خدمة العملاء.', 'ACCOUNT_REJECTED');
+          }
+        }
         throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
       }
 
@@ -1061,6 +1075,20 @@ export async function loginUser({
       throw new AppError(401, 'بيانات الدخول غير صحيحة', 'INVALID_CREDENTIALS');
     }
     if (!user.isActive) {
+      if (user.role === 'customer') {
+        const cust = (db.customers || []).find((c) => c && c.userId === user.id);
+        const accStatus = cust?.accountStatus || '';
+        if (accStatus === 'pending_review' || accStatus === 'pending_activation') {
+          throw new AppError(
+            403,
+            'تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.',
+            'ACCOUNT_PENDING_ACTIVATION'
+          );
+        }
+        if (accStatus === 'rejected') {
+          throw new AppError(403, 'تم رفض طلب تسجيل هذا الحساب. برجاء التواصل مع خدمة العملاء.', 'ACCOUNT_REJECTED');
+        }
+      }
       throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
     }
     const { valid, needsUpgrade } = await verifyPasswordAndCheckUpgrade(cleanPassword, user.passwordHash);
@@ -1244,6 +1272,11 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
   const governorate = String(payload.governorate || '').trim();
   const area = String(payload.area || '').trim();
   const vehicleNumber = String(payload.vehicleNumber || '').trim();
+  const proposedRouteId = String(payload.proposedRouteId || payload.routeId || '').trim() || null;
+  const nationalId = String(payload.nationalId || '').trim().slice(0, 32);
+  const PENDING_ACTIVATION_MESSAGE =
+    'تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.';
+  const isPendingCustomer = role === 'customer';
   const parsedGeo = role === 'customer'
     ? resolveCustomerGeoInput({
         geoCoordinates: payload.geoCoordinates,
@@ -1426,12 +1459,23 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           }
         }
 
-        const sysPresetRes = await client.query(`SELECT extra_settings FROM system_settings LIMIT 1`);
-        const livePermissions = resolveDefaultPermissionsForRole(role, sysPresetRes.rows[0]?.extra_settings || fallbackPermissions);
+        const sysPresetRes = await client.query(`SELECT extra_settings, customer_service_phone, customer_service_whatsapp, customer_service_message FROM system_settings LIMIT 1`);
+        const sysRow = sysPresetRes.rows[0] || {};
+        const livePermissions = resolveDefaultPermissionsForRole(role, sysRow.extra_settings || fallbackPermissions);
+
+        if (isPendingCustomer && proposedRouteId) {
+          const rCheck = await client.query(
+            `SELECT id, status, visible_on_registration FROM sales_routes WHERE id = $1 LIMIT 1`,
+            [proposedRouteId]
+          );
+          if (!rCheck.rows[0] || rCheck.rows[0].status !== 'active' || rCheck.rows[0].visible_on_registration === false) {
+            throw new AppError(400, 'خط السير المحدد غير متاح للتسجيل حاليًا', 'INVALID_PROPOSED_ROUTE');
+          }
+        }
 
         await client.query(
           `INSERT INTO users (id, full_name, username, password_hash, password_algo, phone, normalized_phone, address, notes, role, job_title, department, is_active, must_change_password, permissions, created_at)
-           VALUES ($1,$2,$3,$4,'bcrypt',$5,$6,$7,$8,$9,$10,$11,TRUE,FALSE,$12,$13)`,
+           VALUES ($1,$2,$3,$4,'bcrypt',$5,$6,$7,$8,$9,$10,$11,$12,FALSE,$13,$14)`,
           [
             userId,
             fullName,
@@ -1444,6 +1488,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
             role,
             role === 'representative' ? 'مندوب مبيعات' : 'عميل',
             role === 'representative' ? 'المندوبون' : 'العملاء',
+            !isPendingCustomer,
             JSON.stringify(livePermissions),
             now,
           ]
@@ -1459,7 +1504,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
             const nextCity = parsedGeo.city || target.city || '';
             const nextCapturedAt = parsedGeo.locationCapturedAt || target.location_captured_at || null;
             await client.query(
-              `UPDATE customers SET user_id = $1, normalized_phone = $2, shop_name = $3, shop_photo = $4, photo = $4, address = $5, governorate = $6, area = $7, city = $8, geo_coordinates = $9, latitude = $10, longitude = $11, location_captured_at = $12, phones = $13, updated_at = $14 WHERE id = $15`,
+              `UPDATE customers SET user_id = $1, normalized_phone = $2, shop_name = $3, shop_photo = $4, photo = $4, address = $5, governorate = $6, area = $7, city = $8, geo_coordinates = $9, latitude = $10, longitude = $11, location_captured_at = $12, phones = $13, account_status = 'pending_activation', proposed_route_id = COALESCE($14, proposed_route_id), national_id = COALESCE($15, national_id), updated_at = $16 WHERE id = $17`,
               [
                 userId,
                 normalizeRegPhone(mergedPrimary) || normPhone,
@@ -1474,6 +1519,8 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
                 nextLng,
                 nextCapturedAt,
                 JSON.stringify(mergedPhones),
+                proposedRouteId,
+                nationalId || null,
                 now,
                 target.id,
               ]
@@ -1487,8 +1534,8 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
             const primaryRegPhone = initialPhones.find((p) => p.isPrimary)?.number || initialPhones[0]?.number || phone;
             const secondaryRegPhone = initialPhones.find((p) => !p.isPrimary && p.number !== primaryRegPhone)?.number || null;
             await client.query(
-              `INSERT INTO customers (id, code, user_id, name, phone, normalized_phone, secondary_phone, phones, shop_name, shop_photo, photo, address, shop_address, governorate, area, city, geo_coordinates, latitude, longitude, location_captured_at, opening_balance, current_balance, notes, status, created_at, updated_at)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$11,$12,$13,$14,$15,$16,$17,$18,0,0,'عميل مسجل ذاتيًا عبر التطبيق','active',$19,$19)`,
+              `INSERT INTO customers (id, code, user_id, name, phone, normalized_phone, secondary_phone, phones, shop_name, shop_photo, photo, address, shop_address, governorate, area, city, geo_coordinates, latitude, longitude, location_captured_at, opening_balance, current_balance, notes, status, account_status, proposed_route_id, national_id, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$11,$12,$13,$14,$15,$16,$17,$18,0,0,'عميل مسجل ذاتيًا عبر التطبيق','active','pending_activation',$19,$20,$21,$21)`,
               [
                 custId,
                 custCode,
@@ -1508,6 +1555,8 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
                 parsedGeo.latitude ?? null,
                 parsedGeo.longitude ?? null,
                 parsedGeo.locationCapturedAt || null,
+                proposedRouteId,
+                nationalId || '',
                 now,
               ]
             );
@@ -1680,19 +1729,43 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           },
           ACCESS_TOKEN_TTL_SEC
         );
-        const response = {
-          installationId,
-          accessToken,
-          refreshToken,
-          expiresIn: ACCESS_TOKEN_TTL_SEC,
-          user: sanitizeUserForRole(mappedUser),
-          identityId: idCtx.identityId,
-          employeeId: idCtx.employeeId,
-          linkedRoles: idCtx.linkedRoles,
-          customerProfile,
-          representativeProfile,
-          linkWarning: null,
-        };
+        const response = isPendingCustomer
+          ? {
+              installationId,
+              pendingActivation: true,
+              accountStatus: 'pending_activation',
+              message: sysRow.customer_service_message || PENDING_ACTIVATION_MESSAGE,
+              customerService: {
+                phone: sysRow.customer_service_phone || '',
+                whatsapp: sysRow.customer_service_whatsapp || '',
+                message: sysRow.customer_service_message || PENDING_ACTIVATION_MESSAGE,
+              },
+              accessToken: null,
+              refreshToken: null,
+              user: sanitizeUserForRole(mappedUser),
+              identityId: idCtx.identityId,
+              employeeId: idCtx.employeeId,
+              linkedRoles: idCtx.linkedRoles,
+              customerProfile,
+              representativeProfile: null,
+              linkWarning: null,
+            }
+          : {
+              installationId,
+              accessToken,
+              refreshToken,
+              expiresIn: ACCESS_TOKEN_TTL_SEC,
+              user: sanitizeUserForRole(mappedUser),
+              identityId: idCtx.identityId,
+              employeeId: idCtx.employeeId,
+              linkedRoles: idCtx.linkedRoles,
+              customerProfile,
+              representativeProfile,
+              linkWarning: null,
+            };
+        if (isPendingCustomer) {
+          await client.query(`DELETE FROM user_sessions WHERE id = $1`, [sessionId]);
+        }
         if (scopedIdem) {
           await savePgIdempotency(client, scopedIdem, { id: mappedUser.id }, 'POST /api/auth/register', {
             payloadDigest,
@@ -1800,6 +1873,14 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         }
       }
 
+      if (isPendingCustomer && proposedRouteId) {
+        const routeList = Array.isArray(db.salesRoutes) ? db.salesRoutes : [];
+        const matchedRoute = routeList.find((r) => r && r.id === proposedRouteId);
+        if (!matchedRoute || matchedRoute.status !== 'active' || matchedRoute.visibleOnRegistration === false) {
+          throw new AppError(400, 'خط السير المحدد غير متاح للتسجيل حاليًا', 'INVALID_PROPOSED_ROUTE');
+        }
+      }
+
       const livePermissions = resolveDefaultPermissionsForRole(role, db.settings?.extraSettings || {});
       const newUser = {
         id: userId,
@@ -1813,7 +1894,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         role,
         jobTitle: role === 'representative' ? 'مندوب مبيعات' : 'عميل',
         department: role === 'representative' ? 'المندوبون' : 'العملاء',
-        isActive: true,
+        isActive: !isPendingCustomer,
         mustChangePassword: false,
         permissions: livePermissions,
         shortcuts: [],
@@ -1842,6 +1923,9 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         if (parsedGeo.longitude !== undefined) target.longitude = parsedGeo.longitude;
         if (parsedGeo.locationCapturedAt) target.locationCapturedAt = parsedGeo.locationCapturedAt;
         target.phones = normalizeCustomerPhonesList(target.phones, phone || target.phone || '', target.secondaryPhone || '');
+        target.accountStatus = 'pending_activation';
+        if (proposedRouteId) target.proposedRouteId = proposedRouteId;
+        if (nationalId) target.nationalId = nationalId;
         target.updatedAt = now;
         customerProfile = target;
       } else {
@@ -1875,6 +1959,9 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           priceHistory: {},
           notes: 'عميل مسجل ذاتيًا عبر التطبيق',
           status: 'active',
+          accountStatus: 'pending_activation',
+          proposedRouteId: proposedRouteId || undefined,
+          nationalId: nationalId || undefined,
           createdAt: now,
           updatedAt: now,
         };
@@ -2033,19 +2120,45 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
       },
       ACCESS_TOKEN_TTL_SEC
     );
-    const response = {
-      installationId,
-      accessToken,
-      refreshToken,
-      expiresIn: ACCESS_TOKEN_TTL_SEC,
-      user: sanitizeUserForRole(newUser),
-      identityId: idCtxJson.identityId,
-      employeeId: idCtxJson.employeeId,
-      linkedRoles: idCtxJson.linkedRoles,
-      customerProfile,
-      representativeProfile,
-      linkWarning: null,
-    };
+    const response = isPendingCustomer
+      ? {
+          installationId,
+          pendingActivation: true,
+          accountStatus: 'pending_activation',
+          message: db.settings?.customerServiceMessage || PENDING_ACTIVATION_MESSAGE,
+          customerService: {
+            phone: db.settings?.customerServicePhone || '',
+            whatsapp: db.settings?.customerServiceWhatsapp || '',
+            message: db.settings?.customerServiceMessage || PENDING_ACTIVATION_MESSAGE,
+          },
+          accessToken: null,
+          refreshToken: null,
+          user: sanitizeUserForRole(newUser),
+          identityId: idCtxJson.identityId,
+          employeeId: idCtxJson.employeeId,
+          linkedRoles: idCtxJson.linkedRoles,
+          customerProfile,
+          representativeProfile: null,
+          linkWarning: null,
+        }
+      : {
+          installationId,
+          accessToken,
+          refreshToken,
+          expiresIn: ACCESS_TOKEN_TTL_SEC,
+          user: sanitizeUserForRole(newUser),
+          identityId: idCtxJson.identityId,
+          employeeId: idCtxJson.employeeId,
+          linkedRoles: idCtxJson.linkedRoles,
+          customerProfile,
+          representativeProfile,
+          linkWarning: null,
+        };
+
+    if (isPendingCustomer) {
+      const cleanedSessions = readJsonSessions().filter((s) => s.id !== sessionId);
+      writeJsonSessions(cleanedSessions);
+    }
 
     if (scopedIdem) {
       saveJsonIdempotency(scopedIdem, { payloadDigest, response });

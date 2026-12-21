@@ -553,7 +553,15 @@ interface AuthContextType {
     phones?: CustomerPhoneEntry[];
     vehicleNumber?: string;
     geoCoordinates?: string;
-  }) => Promise<{ success: boolean; error?: string }>;
+    proposedRouteId?: string;
+    nationalId?: string;
+  }) => Promise<{
+    success: boolean;
+    error?: string;
+    pendingActivation?: boolean;
+    message?: string;
+    customerService?: { phone?: string; whatsapp?: string; message?: string };
+  }>;
   bootstrapAdmin: (payload: {
     fullName: string;
     username: string;
@@ -1072,15 +1080,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     phones?: CustomerPhoneEntry[];
     vehicleNumber?: string;
     geoCoordinates?: string;
-  }): Promise<{ success: boolean; error?: string }> => {
+    proposedRouteId?: string;
+    nationalId?: string;
+  }): Promise<{
+    success: boolean;
+    error?: string;
+    pendingActivation?: boolean;
+    message?: string;
+    customerService?: { phone?: string; whatsapp?: string; message?: string };
+  }> => {
     const descriptor = getClientDeviceDescriptor();
     const baseUrl = getConfiguredApiBaseUrl();
     try {
       const res = await apiRequest<{
         ok: boolean;
         installationId?: string;
-        accessToken: string;
-        refreshToken: string;
+        pendingActivation?: boolean;
+        accountStatus?: string;
+        message?: string;
+        customerService?: { phone?: string; whatsapp?: string; message?: string };
+        accessToken?: string | null;
+        refreshToken?: string | null;
         user: User;
         customerProfile: Customer | null;
         representativeProfile: Representative | null;
@@ -1097,6 +1117,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
         skipAuth: true,
       });
+
+      if (res.pendingActivation || !res.accessToken || !res.refreshToken) {
+        return {
+          success: true,
+          pendingActivation: true,
+          message:
+            res.message ||
+            tr('تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.'),
+          customerService: res.customerService,
+        };
+      }
 
       const resolvedInstallationId = String(res.installationId || getStoredInstallationId() || '').trim();
       if (resolvedInstallationId) {

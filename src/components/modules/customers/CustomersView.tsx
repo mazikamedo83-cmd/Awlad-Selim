@@ -33,6 +33,7 @@ import { CustomerLocationViewerModal } from '../../common/CustomerLocationViewer
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { isZeroZeroLocation } from '../../../utils/storefront';
 import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
+import { SalesRoutesModal } from './SalesRoutesModal';
 import type { NavItemKey } from '../../layout/Sidebar';
 
 interface StatementRow {
@@ -131,6 +132,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
   // Print modal state
   const [printData, setPrintData] = useState<PrintData | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [isRoutesModalOpen, setIsRoutesModalOpen] = useState(false);
 
   // Customer-User 1:1 Linking & Inline Creation State
   const [linkingCustomer, setLinkingCustomer] = useState<Customer | null>(null);
@@ -2535,6 +2537,16 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
               <span>{t('استيراد من Excel', 'Import Excel')}</span>
             </button>
           )}
+          {!isRepRole && (currentUser?.role === 'admin' || hasPermission('canManageReps') || hasPermission('canView')) && (
+            <button
+              type="button"
+              onClick={() => setIsRoutesModalOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#003589]/30 bg-blue-50 hover:bg-blue-100 text-[#003589] text-xs font-bold transition-colors cursor-pointer shrink-0"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>{t('خطوط السير', 'Sales Routes')}</span>
+            </button>
+          )}
           {canAddCustomer && (
             <button
               onClick={handleOpenAdd}
@@ -3976,6 +3988,13 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
         isOpen={isPrintModalOpen}
         onClose={() => setIsPrintModalOpen(false)}
         data={printData}
+      />
+
+      <SalesRoutesModal
+        isOpen={isRoutesModalOpen}
+        onClose={() => setIsRoutesModalOpen(false)}
+        representatives={representatives}
+        customers={customers}
       />
     </div>
   );

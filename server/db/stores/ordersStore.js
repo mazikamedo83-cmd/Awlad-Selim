@@ -25,6 +25,7 @@ import {
   getRepresentativeByUserId,
   getSystemSettingsSafe,
 } from './catalogStore.js';
+import { getRepRouteScope } from './routesStore.js';
 import {
   getPublishedStorefront,
   resolveActiveStorefrontPromo,
@@ -135,6 +136,32 @@ function sanitizeAdvancePaymentForViewer(adv, viewer = null) {
   return safe;
 }
 
+export function resolveCustomerDisplayOrderMeta(rawStatus, hasInvoice = false) {
+  const s = String(rawStatus || 'pending').trim().toLowerCase();
+  if (s === 'rejected') {
+    return { customerDisplayStatus: 'rejected', customerDisplayLabel: 'تم رفض الطلب' };
+  }
+  if (s === 'cancelled' || s === 'canceled') {
+    return { customerDisplayStatus: 'cancelled', customerDisplayLabel: 'تم إلغاء الطلب' };
+  }
+  if (
+    hasInvoice ||
+    ['invoice_approved', 'converted', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'closed', 'completed'].includes(s)
+  ) {
+    return { customerDisplayStatus: 'invoice_approved', customerDisplayLabel: 'تم اعتماد الفاتورة' };
+  }
+  if (['approved', 'reviewed', 'confirmed'].includes(s)) {
+    return { customerDisplayStatus: 'reviewed', customerDisplayLabel: 'تمت المراجعة' };
+  }
+  return { customerDisplayStatus: 'pending_review', customerDisplayLabel: 'طلبك قيد المراجعة' };
+}
+
+export function attachCustomerDisplayOrderMeta(ord) {
+  if (!ord || typeof ord !== 'object') return ord;
+  const meta = resolveCustomerDisplayOrderMeta(ord.status, Boolean(ord.invoiceId));
+  return { ...ord, ...meta };
+}
+
 function enrichOrderCollection(orders, invoiceMap = new Map(), advPaymentsMap = new Map(), viewer = null) {
   const hideCashboxMeta = Boolean(viewer && !canViewCashboxBalances(viewer));
   return (orders || []).map((ord) => {
@@ -203,8 +230,11 @@ function enrichOrderCollection(orders, invoiceMap = new Map(), advPaymentsMap = 
       ord.requesterType || (ord.representativeId ? 'representative' : 'customer');
     const submittedByName =
       ord.submittedByName || ord.representativeName || ord.customerName || '';
+    const displayMeta = resolveCustomerDisplayOrderMeta(ord.status, Boolean(ord.invoiceId));
     return {
       ...ord,
+      customerDisplayStatus: displayMeta.customerDisplayStatus,
+      customerDisplayLabel: displayMeta.customerDisplayLabel,
       requesterType,
       submittedByName,
       totalAmount,
@@ -269,9 +299,11 @@ export async function listOrders(authContext, filters = {}) {
   }
 
   let rep = null;
+  let repRouteScope = null;
   if (isRep) {
     rep = authContext.representativeProfile || (await getRepresentativeByUserId(actor.id));
     if (!rep) return [];
+    repRouteScope = await getRepRouteScope(rep);
   }
 
   const cleanStatus = normalizeStatusFilter(filters.status);
@@ -290,6 +322,15 @@ export async function listOrders(authContext, filters = {}) {
       params.push(rep.id);
       const repParam = `$${params.length}`;
       clauses.push(`(user_id = ${userParam} OR representative_id = ${repParam} OR delivery_rep_id = ${repParam})`);
+      if (repRouteScope?.active) {
+        const routeIds = Array.from(repRouteScope.allowedRouteIds || []);
+        if (routeIds.length === 0) return [];
+        const routeParams = routeIds.map((rid) => {
+          params.push(rid);
+          return `$${params.length}`;
+        });
+        clauses.push(`customer_id IN (SELECT id FROM customers WHERE sales_route_id IN (${routeParams.join(',')}))`);
+      }
     }
     if (cleanStatus) {
       params.push(cleanStatus);
@@ -411,6 +452,13 @@ export async function listOrders(authContext, filters = {}) {
           o.userId === actor.id ||
           (rep && (o.representativeId === rep.id || o.deliveryRepId === rep.id));
         if (!ownedByRepUser) return false;
+        if (repRouteScope?.active) {
+          if (!repRouteScope.allowedRouteIds || repRouteScope.allowedRouteIds.size === 0) return false;
+          const cust = (db.customers || []).find((c) => c.id === o.customerId);
+          if (!cust || !cust.salesRouteId || !repRouteScope.allowedRouteIds.has(cust.salesRouteId)) {
+            return false;
+          }
+        }
       }
       return true;
     })
@@ -447,6 +495,14 @@ export async function getOrderById(orderId, authContext) {
         (rep && (row.representative_id === rep.id || row.delivery_rep_id === rep.id));
       if (!ownedByRep) {
         throw new AppError(403, 'غير مصرح لك بعرض طلبات غير مخصصة لك', 'FORBIDDEN_ORDER_ACCESS');
+      }
+      const scope = await getRepRouteScope(rep);
+      if (scope.active) {
+        const custRes = await pool.query('SELECT sales_route_id FROM customers WHERE id = $1 LIMIT 1', [row.customer_id]);
+        const custRouteId = custRes.rows[0]?.sales_route_id || null;
+        if (!custRouteId || !scope.allowedRouteIds?.has(custRouteId)) {
+          throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
+        }
       }
     }
 
@@ -510,6 +566,13 @@ export async function getOrderById(orderId, authContext) {
       (rep && (order.representativeId === rep.id || order.deliveryRepId === rep.id));
     if (!ownedByRep) {
       throw new AppError(403, 'غير مصرح لك بعرض طلبات غير مخصصة لك', 'FORBIDDEN_ORDER_ACCESS');
+    }
+    const scope = await getRepRouteScope(rep);
+    if (scope.active) {
+      const cust = (db.customers || []).find((c) => c.id === order.customerId);
+      if (!cust || !cust.salesRouteId || !scope.allowedRouteIds?.has(cust.salesRouteId)) {
+        throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
+      }
     }
   }
   const invoiceMap = new Map((db.invoices || []).map((inv) => [inv.id, inv]));
@@ -3430,6 +3493,9 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         });
 
         const updatedOrd = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [cleanOrderId]);
+        if (!updatedOrd.rows[0]) {
+          throw new AppError(404, 'الطلب غير موجود بعد التحديث', 'ORDER_NOT_FOUND');
+        }
         const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [cleanOrderId]);
         const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [cleanOrderId]);
         const advPayRes = await client.query(`SELECT * FROM order_advance_payments WHERE order_id = $1 ORDER BY created_at ASC`, [cleanOrderId]);

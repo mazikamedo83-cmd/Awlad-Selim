@@ -112,6 +112,7 @@ import {
 } from './catalogStore.js';
 import { listInvoices } from './invoicesStore.js';
 import { listOrders } from './ordersStore.js';
+import { getRepRouteScope, canRepAccessCustomerByRoute } from './routesStore.js';
 import { listPersonalAccountsData } from './personalAccountsStore.js';
 import { listStockCounts } from './stockCountsStore.js';
 import { listStockTransferRequests } from './stockTransfersStore.js';
@@ -204,6 +205,7 @@ export async function getStaffBootstrapData(actor) {
   const canViewAuditLogs = !isRep && isAdminOrUserMgr;
   const canSeeCashboxes = canViewCashboxBalances(actor);
   const repProfile = isRep ? await getRepresentativeByUserId(actor.id) : null;
+  const repRouteScope = isRep ? await getRepRouteScope(repProfile) : null;
 
   if (await isPgMode()) {
     const pool = getPool();
@@ -423,7 +425,10 @@ export async function getStaffBootstrapData(actor) {
     ]);
     const publishedMarketing = await getPublishedMarketingCatalogForActor({ user: actor }, { publishedStorefront });
 
-    const allowedCustIdSet = isRep ? new Set(custs.map((c) => c.id)) : null;
+    const scopedPgCustomers = isRep
+      ? custs.filter((c) => canRepAccessCustomerByRoute(c, repRouteScope))
+      : custs;
+    const allowedCustIdSet = isRep ? new Set(scopedPgCustomers.map((c) => c.id)) : null;
     const visibleInvIdSet = isRep ? new Set(invs.map((i) => i.id)) : null;
 
     return {
@@ -444,7 +449,7 @@ export async function getStaffBootstrapData(actor) {
       categories: cats,
       productUnits,
       products: prods,
-      customers: custs,
+      customers: scopedPgCustomers,
       suppliers: canViewSuppliers ? suppRes.rows.map(mapPgSupplierRow) : [],
       invoices: invs,
       invoiceReturns: retRes.rows
@@ -808,7 +813,10 @@ export async function getStaffBootstrapData(actor) {
       ? listIdentitiesOverview()
       : Promise.resolve({ identities: [], identityRoles: [], conflicts: [] }),
   ]);
-  const scopedCustomers = (db.customers || []).map(normalizeCustomerRecordShape);
+  const allJsonCustomers = (db.customers || []).map(normalizeCustomerRecordShape);
+  const scopedCustomers = isRep
+    ? allJsonCustomers.filter((c) => canRepAccessCustomerByRoute(c, repRouteScope))
+    : allJsonCustomers;
   const scopedCustomerIdSet = new Set(scopedCustomers.map((c) => c.id));
   const scopedInvoices = isRep
     ? (db.invoices || [])
@@ -4587,6 +4595,13 @@ export async function updateAdminUser(userId, updates, actor) {
         throw new AppError(403, 'غير مصرح لغير المدير العام بتعديل بيانات أو صلاحيات حساب المدير العام', 'FORBIDDEN_ADMIN_ESCALATION');
       }
       const effectiveRole = updates.role ?? cur.role;
+      const nextIsActive = updates.isActive ?? cur.is_active;
+      if (cur.role === 'admin' && (effectiveRole !== 'admin' || nextIsActive === false)) {
+        const cntRes = await client.query(`SELECT COUNT(*)::int AS cnt FROM users WHERE role = 'admin' AND is_active = TRUE`);
+        if (Number(cntRes.rows[0]?.cnt || 0) <= 1) {
+          throw new AppError(409, 'لا يمكن تعطيل أو خفض صلاحية آخر مدير عام نشط في النظام', 'LAST_ADMIN');
+        }
+      }
       const rawPerms =
         updates.applyRolePreset === true
           ? resolveDefaultPermissionsForRole(effectiveRole, liveExtraSettings)
@@ -4596,6 +4611,12 @@ export async function updateAdminUser(userId, updates, actor) {
           ? resolveDefaultPermissionsForRole(effectiveRole, liveExtraSettings)
           : (cur.permissions || resolveDefaultPermissionsForRole(effectiveRole, liveExtraSettings));
       const resolvedPerms = sanitizeEffectivePermissionsForRole(effectiveRole, rawPerms);
+      if (cur.role === 'admin' && effectiveRole === 'admin' && resolvedPerms.canManageUsers === false) {
+        const cntRes = await client.query(`SELECT COUNT(*)::int AS cnt FROM users WHERE role = 'admin' AND is_active = TRUE`);
+        if (Number(cntRes.rows[0]?.cnt || 0) <= 1) {
+          throw new AppError(409, 'لا يمكن سحب صلاحية إدارة المستخدمين من آخر مدير عام نشط', 'SUPER_ADMIN_PROTECTED');
+        }
+      }
       const nextPhoneVal = updates.phone ?? cur.phone ?? '';
       const hasEmpUpdate = updates.linkedEmployeeId !== undefined || updates.employeeId !== undefined;
       const requestedEmpVal = hasEmpUpdate
@@ -4931,6 +4952,16 @@ export async function updateAdminUser(userId, updates, actor) {
           ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
           ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
         },
+        oldSnapshot: {
+          role: cur.role,
+          isActive: cur.is_active,
+          permissions: cur.permissions || {},
+        },
+        newSnapshot: {
+          role: effectiveRole,
+          isActive: updates.isActive ?? cur.is_active,
+          permissions: resolvedPerms,
+        },
         roleChanged: effectiveRole !== cur.role,
         deactivated: updates.isActive === false,
       };
@@ -4940,7 +4971,15 @@ export async function updateAdminUser(userId, updates, actor) {
     } else if (user.roleChanged) {
       disconnectRealtimeClients({ userId, reason: 'role_changed' });
     }
-    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث حساب مستخدم (${user.user.username})`, module: 'المستخدمون', recordId: userId });
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `تحديث حساب مستخدم وصلاحيات (${user.user.username})`,
+      module: 'المستخدمون',
+      recordId: userId,
+      oldValues: user.oldSnapshot || null,
+      newValues: user.newSnapshot || null,
+    });
     return user.user;
   }
 
@@ -4968,6 +5007,12 @@ export async function updateAdminUser(userId, updates, actor) {
       ...rest
     } = updates;
     const effectiveRole = rest.role ?? cur.role;
+    const nextIsActiveJson = rest.isActive ?? cur.isActive;
+    if (cur.role === 'admin' && (effectiveRole !== 'admin' || nextIsActiveJson === false)) {
+      if ((db.users || []).filter((u) => u.role === 'admin' && u.isActive).length <= 1) {
+        throw new AppError(409, 'لا يمكن تعطيل أو خفض صلاحية آخر مدير عام نشط في النظام', 'LAST_ADMIN');
+      }
+    }
     const hasEmpUpdate = rawLinkedEmployeeId !== undefined || rawEmployeeId !== undefined;
     const requestedEmpVal = hasEmpUpdate ? (String(rawLinkedEmployeeId ?? rawEmployeeId ?? '').trim() || undefined) : undefined;
     if (effectiveRole === 'customer' && requestedEmpVal) {
@@ -5000,6 +5045,21 @@ export async function updateAdminUser(userId, updates, actor) {
         ? resolveDefaultPermissionsForRole(effectiveRole, liveExtraSettings)
         : (cur.permissions || resolveDefaultPermissionsForRole(effectiveRole, liveExtraSettings));
     const resolvedPerms = sanitizeEffectivePermissionsForRole(effectiveRole, rawPerms);
+    if (cur.role === 'admin' && effectiveRole === 'admin' && resolvedPerms.canManageUsers === false) {
+      if ((db.users || []).filter((u) => u.role === 'admin' && u.isActive).length <= 1) {
+        throw new AppError(409, 'لا يمكن سحب صلاحية إدارة المستخدمين من آخر مدير عام نشط', 'SUPER_ADMIN_PROTECTED');
+      }
+    }
+    const oldSnapshotJson = {
+      role: cur.role,
+      isActive: cur.isActive,
+      permissions: cur.permissions || {},
+    };
+    const newSnapshotJson = {
+      role: effectiveRole,
+      isActive: nextIsActiveJson,
+      permissions: resolvedPerms,
+    };
     db.users[idx] = {
       ...cur,
       ...rest,
@@ -5227,6 +5287,8 @@ export async function updateAdminUser(userId, updates, actor) {
         ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
         ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
       },
+      oldSnapshot: oldSnapshotJson,
+      newSnapshot: newSnapshotJson,
       deactivated: updates.isActive === false,
       roleChanged: effectiveRole !== cur.role,
     };
@@ -5237,7 +5299,15 @@ export async function updateAdminUser(userId, updates, actor) {
   } else if (user.roleChanged) {
     disconnectRealtimeClients({ userId, reason: 'role_changed' });
   }
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث حساب مستخدم (${user.user.username})`, module: 'المستخدمون', recordId: userId });
+  await recordAuditLog({
+    userId: actor.id,
+    userName: actor.fullName,
+    action: `تحديث حساب مستخدم وصلاحيات (${user.user.username})`,
+    module: 'المستخدمون',
+    recordId: userId,
+    oldValues: user.oldSnapshot || null,
+    newValues: user.newSnapshot || null,
+  });
   return user.user;
 }
 
@@ -7894,9 +7964,24 @@ export async function updateSystemSettings(updates, actor) {
           updates.branchNumber !== undefined
             ? String(updates.branchNumber || '')
             : (cur.branch_number ?? prevExtra.branchNumber ?? '');
+        const nextCsPhone =
+          updates.customerServicePhone !== undefined
+            ? String(updates.customerServicePhone || '').trim()
+            : (cur.customer_service_phone ?? prevExtra.customerServicePhone ?? '');
+        const nextCsWhatsapp =
+          updates.customerServiceWhatsapp !== undefined
+            ? String(updates.customerServiceWhatsapp || '').trim()
+            : (cur.customer_service_whatsapp ?? prevExtra.customerServiceWhatsapp ?? '');
+        const nextCsMessage =
+          updates.customerServiceMessage !== undefined
+            ? String(updates.customerServiceMessage || '').trim()
+            : (cur.customer_service_message ?? prevExtra.customerServiceMessage ?? '');
         mergedExtra.branchNumber = nextBranchNumber;
+        mergedExtra.customerServicePhone = nextCsPhone;
+        mergedExtra.customerServiceWhatsapp = nextCsWhatsapp;
+        mergedExtra.customerServiceMessage = nextCsMessage;
         await client.query(
-          `UPDATE system_settings SET company_name=$1, company_subtitle=$2, phone1=$3, phone2=$4, address=$5, commercial_registration=$6, tax_number=$7, branch_number=$8, currency=$9, default_print_mode=$10, invoice_notes=$11, allow_negative_stock=$12, extra_settings=$13, updated_at=$14 WHERE id=$15`,
+          `UPDATE system_settings SET company_name=$1, company_subtitle=$2, phone1=$3, phone2=$4, address=$5, commercial_registration=$6, tax_number=$7, branch_number=$8, currency=$9, default_print_mode=$10, invoice_notes=$11, allow_negative_stock=$12, customer_service_phone=$13, customer_service_whatsapp=$14, customer_service_message=$15, extra_settings=$16, updated_at=$17 WHERE id=$18`,
           [
             updates.companyName ?? cur.company_name,
             updates.companySubtitle ?? cur.company_subtitle,
@@ -7910,12 +7995,23 @@ export async function updateSystemSettings(updates, actor) {
             updates.defaultPrintMode ?? cur.default_print_mode,
             updates.invoiceNotes ?? cur.invoice_notes,
             updates.allowNegativeStock ?? cur.allow_negative_stock,
+            nextCsPhone,
+            nextCsWhatsapp,
+            nextCsMessage,
             JSON.stringify(mergedExtra),
             now,
             cur.id,
           ]
         );
-        return { ...updates, branchNumber: nextBranchNumber, extraSettings: mergedExtra, mobileConfig: mergedExtra.mobileConfig };
+        return {
+          ...updates,
+          branchNumber: nextBranchNumber,
+          customerServicePhone: nextCsPhone,
+          customerServiceWhatsapp: nextCsWhatsapp,
+          customerServiceMessage: nextCsMessage,
+          extraSettings: mergedExtra,
+          mobileConfig: mergedExtra.mobileConfig,
+        };
       } else {
         const extraSettings = { ...(updates.extraSettings || {}) };
         if (extraSettings.connectionConfig !== undefined) {
@@ -7925,10 +8021,16 @@ export async function updateSystemSettings(updates, actor) {
           extraSettings.mobileConfig = { ...(extraSettings.mobileConfig || {}), ...(updates.mobileConfig || {}) };
         }
         const nextBranchNumber = String(updates.branchNumber ?? extraSettings.branchNumber ?? '');
+        const nextCsPhone = String(updates.customerServicePhone ?? extraSettings.customerServicePhone ?? '').trim();
+        const nextCsWhatsapp = String(updates.customerServiceWhatsapp ?? extraSettings.customerServiceWhatsapp ?? '').trim();
+        const nextCsMessage = String(updates.customerServiceMessage ?? extraSettings.customerServiceMessage ?? '').trim();
         extraSettings.branchNumber = nextBranchNumber;
+        extraSettings.customerServicePhone = nextCsPhone;
+        extraSettings.customerServiceWhatsapp = nextCsWhatsapp;
+        extraSettings.customerServiceMessage = nextCsMessage;
         await client.query(
-          `INSERT INTO system_settings (id, company_name, company_subtitle, phone1, phone2, address, commercial_registration, tax_number, branch_number, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings, updated_at)
-           VALUES ('default',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+          `INSERT INTO system_settings (id, company_name, company_subtitle, phone1, phone2, address, commercial_registration, tax_number, branch_number, currency, default_print_mode, invoice_notes, allow_negative_stock, customer_service_phone, customer_service_whatsapp, customer_service_message, extra_settings, updated_at)
+           VALUES ('default',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
           [
             updates.companyName || 'تجارتي ستور',
             updates.companySubtitle || 'شركة تجارتي ستور لتجارة الجملة والتوزيع',
@@ -7942,11 +8044,22 @@ export async function updateSystemSettings(updates, actor) {
             updates.defaultPrintMode || 'a4',
             updates.invoiceNotes || '',
             Boolean(updates.allowNegativeStock),
+            nextCsPhone,
+            nextCsWhatsapp,
+            nextCsMessage,
             JSON.stringify(extraSettings),
             now,
           ]
         );
-        return { ...updates, branchNumber: nextBranchNumber, extraSettings, mobileConfig: extraSettings.mobileConfig };
+        return {
+          ...updates,
+          branchNumber: nextBranchNumber,
+          customerServicePhone: nextCsPhone,
+          customerServiceWhatsapp: nextCsWhatsapp,
+          customerServiceMessage: nextCsMessage,
+          extraSettings,
+          mobileConfig: extraSettings.mobileConfig,
+        };
       }
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'تحديث إعدادات المؤسسة والاتصال', module: 'الإعدادات' });
@@ -8015,7 +8128,23 @@ export async function updateSystemSettings(updates, actor) {
         ...(sanitizedFields !== undefined ? { customPrintFields: sanitizedFields } : {}),
       };
     }
-    db.settings = { ...db.settings, ...updates, extraSettings: mergedExtra };
+    if (updates.customerServicePhone !== undefined) {
+      mergedExtra.customerServicePhone = String(updates.customerServicePhone || '').trim();
+    }
+    if (updates.customerServiceWhatsapp !== undefined) {
+      mergedExtra.customerServiceWhatsapp = String(updates.customerServiceWhatsapp || '').trim();
+    }
+    if (updates.customerServiceMessage !== undefined) {
+      mergedExtra.customerServiceMessage = String(updates.customerServiceMessage || '').trim();
+    }
+    db.settings = {
+      ...db.settings,
+      ...updates,
+      customerServicePhone: mergedExtra.customerServicePhone ?? db.settings.customerServicePhone ?? '',
+      customerServiceWhatsapp: mergedExtra.customerServiceWhatsapp ?? db.settings.customerServiceWhatsapp ?? '',
+      customerServiceMessage: mergedExtra.customerServiceMessage ?? db.settings.customerServiceMessage ?? '',
+      extraSettings: mergedExtra,
+    };
     return { ...db.settings, mobileConfig: mergedExtra.mobileConfig };
   });
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'تحديث إعدادات المؤسسة والاتصال', module: 'الإعدادات' });

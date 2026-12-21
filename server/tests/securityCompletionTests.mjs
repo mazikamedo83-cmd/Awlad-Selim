@@ -488,8 +488,19 @@ await (async () => {
         },
       });
       assert.equal(regCust.status, 201);
-      customerToken = regCust.json.accessToken;
+      assert.equal(regCust.json.pendingActivation, true);
+      assert.ok(!regCust.json.accessToken, 'Pending customer must not receive token');
       customerId = regCust.json.customerProfile.id;
+      const actCust = await req(baseUrl, 'POST', `/api/customers/${customerId}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active' },
+      });
+      assert.equal(actCust.status, 200);
+      const custLogin = await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'ord_cust_1', password: 'CustPassword!2026' },
+      });
+      assert.equal(custLogin.status, 200);
+      customerToken = custLogin.json.accessToken;
 
       const regRep = await req(baseUrl, 'POST', '/api/auth/register', {
         body: {

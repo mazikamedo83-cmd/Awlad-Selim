@@ -272,8 +272,21 @@ try {
     },
   });
   assert.equal(custReg.status, 201);
-  custToken = custReg.json.accessToken;
+  assert.equal(custReg.json.pendingActivation, true);
+  assert.ok(!custReg.json.accessToken, 'Pending customer must not receive token');
   custUserId = custReg.json.user.id;
+  assert.equal(
+    (await req(baseUrl, 'POST', `/api/customers/${custReg.json.customerProfile.id}/account-status`, {
+      token: adminToken,
+      body: { accountStatus: 'active' },
+    })).status,
+    200
+  );
+  const cust1Login = await req(baseUrl, 'POST', '/api/auth/login', {
+    body: { username: 's4_cust_1', password: 'CustPassword#2026' },
+  });
+  assert.equal(cust1Login.status, 200);
+  custToken = cust1Login.json.accessToken;
 
   const cust2Reg = await req(baseUrl, 'POST', '/api/auth/register', {
     body: {
@@ -286,7 +299,20 @@ try {
     },
   });
   assert.equal(cust2Reg.status, 201);
-  cust2Token = cust2Reg.json.accessToken;
+  assert.equal(cust2Reg.json.pendingActivation, true);
+  assert.ok(!cust2Reg.json.accessToken, 'Pending customer must not receive token');
+  assert.equal(
+    (await req(baseUrl, 'POST', `/api/customers/${cust2Reg.json.customerProfile.id}/account-status`, {
+      token: adminToken,
+      body: { accountStatus: 'active' },
+    })).status,
+    200
+  );
+  const cust2Login = await req(baseUrl, 'POST', '/api/auth/login', {
+    body: { username: 's4_cust_2', password: 'CustPassword#2026' },
+  });
+  assert.equal(cust2Login.status, 200);
+  cust2Token = cust2Login.json.accessToken;
 
   const repCreate = await req(baseUrl, 'POST', '/api/admin/users', {
     token: adminToken,

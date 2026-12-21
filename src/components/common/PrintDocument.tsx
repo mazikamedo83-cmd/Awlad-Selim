@@ -192,12 +192,53 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
     };
   };
 
+  const triggerIsolatedPrint = async () => {
+    try {
+      document.body.classList.add('tejarty-printing-doc');
+      // Wait for fonts to finish loading so Arabic glyphs render cleanly
+      if (document.fonts && typeof document.fonts.ready?.then === 'function') {
+        await Promise.race([
+          document.fonts.ready,
+          new Promise((resolve) => setTimeout(resolve, 600)),
+        ]);
+      }
+      // Wait for images inside the print container to finish loading
+      const imgs = Array.from(document.querySelectorAll('.print-isolation-root img')) as HTMLImageElement[];
+      if (imgs.length > 0) {
+        await Promise.race([
+          Promise.all(
+            imgs.map((img) =>
+              img.complete
+                ? Promise.resolve()
+                : new Promise<void>((res) => {
+                    img.addEventListener('load', () => res(), { once: true });
+                    img.addEventListener('error', () => res(), { once: true });
+                  })
+            )
+          ),
+          new Promise((resolve) => setTimeout(resolve, 900)),
+        ]);
+      }
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const cleanup = () => {
+        document.body.classList.remove('tejarty-printing-doc');
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup);
+      window.print();
+      setTimeout(cleanup, 1500);
+    } catch {
+      document.body.classList.remove('tejarty-printing-doc');
+      window.print();
+    }
+  };
+
   const handlePrint = () => {
     if (isNativeCapacitor()) {
       handleExportPdf();
       return;
     }
-    window.print();
+    void triggerIsolatedPrint();
   };
 
   useEffect(() => {
@@ -207,7 +248,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
         const payload = buildPdfPayload();
         if (payload) exportHtmlToPdf(payload);
       } else {
-        window.print();
+        void triggerIsolatedPrint();
       }
     });
   }, [isOpen, data, registerHandler, settings, resolvedBranchName, resolvedBranchNumber, resolvedRepPhone]);
@@ -220,7 +261,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto">
+    <div className="fixed inset-0 z-50 overflow-y-auto print-isolation-root">
       {/* Screen Backdrop */}
       <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs no-print" onClick={onClose} />
 
