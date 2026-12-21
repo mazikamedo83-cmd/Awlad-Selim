@@ -402,10 +402,9 @@ const MainAppContent: React.FC = () => {
             message: `تمت إعادة الاتصال التلقائي بالسيرفر (${res.activeUrl || ''})`,
             details: { switchedUrl: res.switchedUrl },
           });
+          // Reconnect recovery only verifies server reachability/session metadata.
+          // Never auto-pull or auto-push business data — manual Send/Receive only.
           await refreshAuthContext().catch(() => {});
-          if (isAuthenticated) {
-            await refreshData().catch(() => {});
-          }
         }
       } finally {
         autoReconnectInFlightRef.current = false;
@@ -436,7 +435,7 @@ const MainAppContent: React.FC = () => {
         window.clearInterval(retryTimer);
       }
     };
-  }, [isAuthenticated, networkStatus, refreshAuthContext, refreshData]);
+  }, [isAuthenticated, networkStatus, refreshAuthContext]);
 
   useEffect(() => {
     if (!isAuthenticated || currentUser?.role === 'customer' || currentUser?.role === 'representative') {

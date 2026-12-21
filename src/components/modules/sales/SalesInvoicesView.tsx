@@ -14,6 +14,7 @@ import { NewSaleInvoiceModal } from './NewSaleInvoiceModal';
 import { Modal } from '../../common/Modal';
 import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
+import { DualInvoicePrintModal } from '../../common/DualInvoicePrintModal';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { exportToExcel } from '../../common/ExcelExporter';
 import { QuantityInput } from '../../common/QuantityInput';
@@ -117,6 +118,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   // Print modal state
   const [printData, setPrintData] = useState<PrintData | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [dualPrintInvoice, setDualPrintInvoice] = useState<Invoice | null>(null);
 
   // Detail View modal state
   const [activeInvoice, setActiveInvoice] = useState<Invoice | null>(null);
@@ -311,6 +313,10 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   // Open print preview
   const handlePrint = (inv: Invoice) => {
     const isQuote = inv.type === 'quote';
+    if (!isQuote) {
+      setDualPrintInvoice(inv);
+      return;
+    }
     setPrintData({
       title: isQuote
         ? t('عرض سعر — تجارتي ستور', 'Price Quote — TEJARTY STORE')
@@ -1536,11 +1542,18 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
         isLoading={isConfirmLoading}
       />
 
-      {/* Print Document Modal */}
+      {/* Print Document Modal (Quotes) */}
       <PrintDocumentModal
         isOpen={isPrintModalOpen}
         onClose={() => setIsPrintModalOpen(false)}
         data={printData}
+      />
+
+      {/* Dual Sales Invoice Print Modal */}
+      <DualInvoicePrintModal
+        isOpen={Boolean(dualPrintInvoice)}
+        onClose={() => setDualPrintInvoice(null)}
+        invoice={dualPrintInvoice}
       />
 
       {/* View Detail Modal */}
@@ -1576,7 +1589,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-[#003589] text-white rounded-md font-bold hover:bg-[#0049B0] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>{t('طباعة هذه الفاتورة', 'Print This Invoice')}</span>
+                  <span>{activeInvoice.type === 'quote' ? t('طباعة عرض السعر', 'Print Quote') : t('طباعة الفاتورة', 'Print Invoice')}</span>
                 </button>
               </div>
             </div>

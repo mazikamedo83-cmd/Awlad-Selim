@@ -189,10 +189,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   };
   const [selectedGroupId, setSelectedGroupId] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [selectedDisplayProductIds, setSelectedDisplayProductIds] = useState<string[] | null>(null);
   const [selectedMarketingCollectionId, setSelectedMarketingCollectionId] = useState<string | null>(null);
   const [selectedBrandId, setSelectedBrandId] = useState<string | null>(null);
   const [showAllSectionProducts, setShowAllSectionProducts] = useState<boolean>(false);
+  const [detailProduct, setDetailProduct] = useState<Product | null>(null);
+  const [failedTaxonomyImages, setFailedTaxonomyImages] = useState<Record<string, boolean>>({});
   const [selectedMarketingOffer, setSelectedMarketingOffer] = useState<MarketingOffer | null>(null);
   const [selectedUnitsByProd, setSelectedUnitsByProd] = useState<Record<string, string>>({});
   const [isBarcodeScannerOpen, setIsBarcodeScannerOpen] = useState(false);
@@ -372,17 +375,61 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   );
 
   const activeGroups = useMemo(
-    () => (data.productGroups || []).filter((g) => g.status !== 'suspended'),
+    () =>
+      (data.productGroups || [])
+        .filter((g) => g.status !== 'suspended')
+        .slice()
+        .sort((a, b) => (a.sortOrder ?? 999999) - (b.sortOrder ?? 999999) || a.name.localeCompare(b.name, 'ar')),
     [data.productGroups]
   );
+
+  const selectedGroupObj = useMemo(
+    () => (selectedGroupId !== 'all' ? activeGroups.find((g) => g.id === selectedGroupId) || null : null),
+    [activeGroups, selectedGroupId]
+  );
+
+  const activeDepartmentCategories = useMemo(() => {
+    const overrideMap = new Map(
+      (storefront?.imageCategorySettings || []).map((c) => [c.categoryId, c])
+    );
+    const list = (data.categories || [])
+      .filter((c) => c.status !== 'suspended' && (selectedGroupId === 'all' ? !c.groupId : (c.groupId || '') === selectedGroupId))
+      .slice()
+      .sort((a, b) => (a.sortOrder ?? 999999) - (b.sortOrder ?? 999999) || a.name.localeCompare(b.name, 'ar'));
+    return list
+      .map((cat, idx) => {
+        const ov = overrideMap.get(cat.id);
+        if (ov && ov.isVisible === false) return null;
+        return {
+          id: cat.id,
+          name: ov?.displayName?.trim() || cat.name,
+          rawCategoryName: cat.name,
+          groupId: cat.groupId || '',
+          // Strictly independent category/group image (never fallback to a product image)
+          imageUrl: ov?.imageUrl || cat.image || '',
+          sortOrder: ov?.sortOrder ?? cat.sortOrder ?? idx + 1,
+          productIds: undefined as string[] | undefined,
+        };
+      })
+      .filter(Boolean) as Array<{
+      id: string;
+      name: string;
+      rawCategoryName: string;
+      groupId: string;
+      imageUrl: string;
+      sortOrder: number;
+      productIds?: string[];
+    }>;
+  }, [data.categories, storefront, selectedGroupId]);
 
   const imageCategoryTiles = useMemo(() => {
     const overrideMap = new Map(
       (storefront?.imageCategorySettings || []).map((c) => [c.categoryId, c])
     );
-    const erpCats = (data.categories || []).filter(
-      (c) => c.status !== 'suspended' && (selectedGroupId === 'all' || (c.groupId || '') === selectedGroupId)
-    );
+    const erpCats = (data.categories || [])
+      .filter((c) => c.status !== 'suspended' && (selectedGroupId === 'all' || (c.groupId || '') === selectedGroupId))
+      .slice()
+      .sort((a, b) => (a.sortOrder ?? 999999) - (b.sortOrder ?? 999999) || a.name.localeCompare(b.name, 'ar'));
     const erpTiles = erpCats
       .map((cat, idx) => {
         const ov = overrideMap.get(cat.id);
@@ -391,8 +438,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           id: cat.id,
           name: ov?.displayName?.trim() || cat.name,
           rawCategoryName: cat.name,
-          imageUrl: ov?.imageUrl || '',
-          sortOrder: ov?.sortOrder ?? idx + 1,
+          // Strictly independent image (never fallback to a product image)
+          imageUrl: ov?.imageUrl || cat.image || '',
+          sortOrder: ov?.sortOrder ?? cat.sortOrder ?? idx + 1,
           productIds: undefined as string[] | undefined,
         };
       })
@@ -405,20 +453,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       productIds?: string[];
     }>;
 
-    // Fallback if server didn't return categories array yet: derive from products
-    if (erpTiles.length === 0 && selectedGroupId === 'all') {
-      const names = Array.from(new Set(activeProducts.map((p) => p.category).filter(Boolean)));
-      names.forEach((name, idx) => {
-        erpTiles.push({
-          id: `cat-${idx}`,
-          name,
-          rawCategoryName: name,
-          imageUrl: '',
-          sortOrder: idx + 1,
-        });
-      });
-    }
-
+    // Preserve displayCategories if configured by admin
     const displayTiles =
       selectedGroupId === 'all'
         ? (storefront?.displayCategories || [])
@@ -434,7 +469,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         : [];
 
     return [...erpTiles, ...displayTiles].sort((a, b) => a.sortOrder - b.sortOrder);
-  }, [data.categories, storefront, activeProducts, selectedGroupId]);
+  }, [data.categories, storefront, selectedGroupId]);
 
   const getProductUnits = (prod: Product) => {
     const list: Array<{ name: string; factor: number; sellingPrice: number }> = [
@@ -1261,7 +1296,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`} />
         </button>
 
-        <div className="w-full aspect-square rounded-xl bg-[#F8FAFF] dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-2">
+        <button
+          type="button"
+          onClick={() => setDetailProduct(prod)}
+          className="w-full aspect-square rounded-xl bg-[#F8FAFF] dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center overflow-hidden p-2 cursor-pointer"
+        >
           {(() => {
             const imgSrc = !failedImageIds[prod.id] ? resolveProductMediaUrl(prod, cachedProductMedia) : '';
             return imgSrc ? (
@@ -1276,7 +1315,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               <Package className={`w-8 h-8 text-slate-300 dark:text-[#6E89B2] ${!available ? 'opacity-60' : ''}`} />
             );
           })()}
-        </div>
+        </button>
 
         <div className="space-y-1.5 flex-1 flex flex-col justify-between">
           <div>
@@ -1285,9 +1324,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 {[prod.brand, prod.category].filter(Boolean).join(' · ')}
               </p>
             )}
-            <h3 className="text-xs font-black text-[#0B2A6B] dark:text-[#F3F7FC] line-clamp-2 leading-snug min-h-[2.1rem]">
+            <button
+              type="button"
+              onClick={() => setDetailProduct(prod)}
+              className="text-start w-full text-xs font-black text-[#0B2A6B] dark:text-[#F3F7FC] line-clamp-2 leading-snug min-h-[2.1rem] hover:underline cursor-pointer"
+            >
               {prod.name}
-            </h3>
+            </button>
             <div className="flex items-center justify-between gap-1 mt-1">
               {units.length > 1 ? (
                 <select
@@ -1758,161 +1801,294 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             </div>
           )}
 
-          {!selectedMarketingCollection && activeGroups.length > 0 && (
-            <div className="space-y-1">
-              <div className="flex items-center justify-between px-0.5">
-                <span className="text-[11px] font-black text-slate-700 dark:text-[#A9BCD9]">
-                  {t('المجموعات / الشركات', 'Product Groups')}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedGroupId('all');
-                    setSelectedCategory('all');
-                    setSelectedDisplayProductIds(null);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-lg border text-xs font-black shrink-0 cursor-pointer transition-colors ${
-                    selectedGroupId === 'all'
-                      ? 'bg-[#003589] dark:bg-[#1659C8] text-white border-[#003589]'
-                      : 'bg-white dark:bg-[#0E1C36] text-slate-800 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C]'
-                  }`}
-                >
-                  {t('كل المجموعات', 'All Groups')}
-                </button>
-                {activeGroups.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedGroupId(g.id);
-                      setSelectedCategory('all');
-                      setSelectedDisplayProductIds(null);
-                    }}
-                    className={`px-2.5 py-1.5 rounded-lg border text-xs font-black shrink-0 cursor-pointer transition-colors ${
-                      selectedGroupId === g.id
-                        ? 'bg-[#003589] dark:bg-[#1659C8] text-white border-[#003589]'
-                        : 'bg-white dark:bg-[#0E1C36] text-slate-800 dark:text-[#DCE6F5] border-slate-200 dark:border-[#21375C]'
-                    }`}
-                  >
-                    {g.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {!selectedMarketingCollection && imageCategoryTiles.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between px-0.5">
-                <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
-                  {t('الأقسام المصورة', 'Categories')}
-                </h2>
-                {(selectedGroupId !== 'all' || selectedCategory !== 'all' || selectedDisplayProductIds) && (
+          {/* 3-Level Dynamic Hierarchy (1. Main Departments -> 2. Groups -> 3. Products) */}
+          {!selectedMarketingCollection && (
+            <div className="space-y-3">
+              {/* Breadcrumb & Back Navigation */}
+              <div className="bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] px-3 py-2 flex items-center justify-between gap-2 flex-wrap shadow-2xs">
+                <div className="flex items-center gap-1.5 flex-wrap text-xs font-black">
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedGroupId('all');
                       setSelectedCategory('all');
+                      setSelectedCategoryId('');
                       setSelectedDisplayProductIds(null);
                     }}
-                    className="text-xs font-black text-[#003589] dark:text-[#85B8FF] cursor-pointer"
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                      selectedGroupId === 'all' && selectedCategory === 'all' && !selectedDisplayProductIds
+                        ? 'bg-[#003589] text-white'
+                        : 'bg-slate-100 dark:bg-[#132544] text-[#011E58] dark:text-[#85B8FF] hover:bg-slate-200'
+                    }`}
                   >
-                    {t('عرض جميع الأصناف', 'Show All Products')}
+                    {t('الأقسام الرئيسية', 'Main Departments')}
+                  </button>
+                  {selectedGroupObj && (
+                    <>
+                      <span className="text-slate-400">{isRtl ? '←' : '→'}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory('all');
+                          setSelectedCategoryId('');
+                          setSelectedDisplayProductIds(null);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                          selectedCategory === 'all' && !selectedDisplayProductIds
+                            ? 'bg-[#003589] text-white'
+                            : 'bg-slate-100 dark:bg-[#132544] text-[#011E58] dark:text-[#85B8FF] hover:bg-slate-200'
+                        }`}
+                      >
+                        {selectedGroupObj.name}
+                      </button>
+                    </>
+                  )}
+                  {(selectedCategory !== 'all' || selectedDisplayProductIds) && (
+                    <>
+                      <span className="text-slate-400">{isRtl ? '←' : '→'}</span>
+                      <span className="px-2.5 py-1 rounded-lg bg-[#003589] text-white">
+                        {selectedCategory}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {(selectedGroupId !== 'all' || selectedCategory !== 'all' || selectedDisplayProductIds) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedCategory !== 'all' || selectedDisplayProductIds) {
+                        setSelectedCategory('all');
+                        setSelectedCategoryId('');
+                        setSelectedDisplayProductIds(null);
+                      } else if (selectedGroupId !== 'all') {
+                        setSelectedGroupId('all');
+                      }
+                    }}
+                    className="text-xs font-black text-[#003589] dark:text-[#85B8FF] flex items-center gap-1 cursor-pointer"
+                  >
+                    <BackArrow className="w-3.5 h-3.5" />
+                    <span>{t('رجوع', 'Back')}</span>
                   </button>
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-6">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory('all');
-                    setSelectedDisplayProductIds(null);
-                  }}
-                  className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
-                >
-                  <div
-                    className={`w-full aspect-square rounded-full border-2 flex items-center justify-center transition-colors shadow-xs ${
-                      selectedCategory === 'all' && !selectedDisplayProductIds
-                        ? 'bg-[#003589] dark:bg-[#1659C8] text-white border-[#003589] ring-2 ring-[#003589]/25'
-                        : 'bg-white dark:bg-[#0E1C36] text-[#003589] dark:text-[#85B8FF] border-slate-100 dark:border-[#21375C]'
-                    }`}
-                  >
-                    <LayoutGrid className="w-7 h-7" />
+              {/* LEVEL 1: Main Departments 3-Column Rounded White Cards */}
+              {selectedGroupId === 'all' && selectedCategory === 'all' && !selectedDisplayProductIds && activeGroups.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-0.5">
+                    <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
+                      {t('تصفح الأقسام الرئيسية', 'Browse Main Departments')}
+                    </h2>
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-[#97AECE] awlad-tabular">
+                      {formatLocaleNumber(activeGroups.length)} {t('قسم', 'departments')}
+                    </span>
                   </div>
-                  <span className="text-[11px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight min-h-[1.75rem]">
-                    {t('كل الأصناف', 'All Items')}
-                  </span>
-                </button>
+                  <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
+                    {activeGroups.map((g) => {
+                      const imgKey = `grp-${g.id}`;
+                      const imgSrc = g.image && !failedTaxonomyImages[imgKey]
+                        ? resolveMarketingAssetUrl(g.image, cachedMarketingMedia)
+                        : '';
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedGroupId(g.id);
+                            setSelectedCategory('all');
+                            setSelectedCategoryId('');
+                            setSelectedDisplayProductIds(null);
+                          }}
+                          className="group bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/90 dark:border-[#21375C] hover:border-[#003589] dark:hover:border-[#3B82F6] shadow-xs hover:shadow-md p-2.5 sm:p-3 flex flex-col items-center gap-2 text-center cursor-pointer transition-all"
+                        >
+                          <div className="w-full aspect-square rounded-xl bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] overflow-hidden flex items-center justify-center p-2">
+                            {imgSrc ? (
+                              <img
+                                src={imgSrc}
+                                alt={g.name}
+                                referrerPolicy="no-referrer"
+                                loading="lazy"
+                                className="w-full h-full object-contain group-hover:scale-105 transition-transform"
+                                onError={() => setFailedTaxonomyImages((prev) => ({ ...prev, [imgKey]: true }))}
+                              />
+                            ) : (
+                              <LayoutGrid className="w-8 h-8 text-[#003589]/45 dark:text-[#85B8FF]/60" />
+                            )}
+                          </div>
+                          <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-tight min-h-[2rem] flex items-center justify-center">
+                            {g.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-                {imageCategoryTiles.map((tile) => {
-                  const isSelected =
-                    (tile.productIds && selectedDisplayProductIds === tile.productIds) ||
-                    (!selectedDisplayProductIds && selectedCategory === tile.rawCategoryName);
-                  return (
-                    <button
-                      key={tile.id}
-                      type="button"
-                      onClick={() => {
-                        if (tile.productIds) {
-                          setSelectedCategory(tile.name);
-                          setSelectedDisplayProductIds(tile.productIds);
-                        } else {
-                          setSelectedDisplayProductIds(null);
-                          setSelectedCategory(tile.rawCategoryName);
-                        }
-                      }}
-                      className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
-                    >
-                      <div
-                        className={`w-full aspect-square rounded-full bg-white dark:bg-[#132544] border-2 overflow-hidden flex items-center justify-center transition-colors shadow-xs ${
-                          isSelected
-                            ? 'border-[#003589] dark:border-[#3B82F6] ring-2 ring-[#003589]/30'
-                            : 'border-slate-100 dark:border-[#21375C] group-hover:border-[#003589]'
-                        }`}
-                      >
-                        {tile.imageUrl ? (
-                          <img
-                            src={tile.imageUrl}
-                            alt={tile.name}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <LayoutGrid className="w-7 h-7 text-[#003589]/70 dark:text-[#85B8FF]" />
-                        )}
-                      </div>
-                      <span className="text-[11px] font-black text-slate-800 dark:text-[#DCE6F5] line-clamp-2 leading-tight min-h-[1.75rem]">
-                        {tile.name}
+              {/* LEVEL 2: Groups inside selected Main Department (or ungrouped categories if no groups exist) */}
+              {selectedCategory === 'all' &&
+                !selectedDisplayProductIds &&
+                ((selectedGroupId !== 'all' && activeDepartmentCategories.length > 0) ||
+                  (selectedGroupId === 'all' && (activeGroups.length === 0 || activeDepartmentCategories.length > 0))) && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between px-0.5">
+                      <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">
+                        {selectedGroupObj
+                          ? `${t('مجموعات', 'Groups in')} ${selectedGroupObj.name}`
+                          : activeGroups.length > 0
+                          ? t('مجموعات أخرى', 'Other Groups')
+                          : t('المجموعات', 'Groups')}
+                      </h2>
+                      <span className="text-[11px] font-bold text-slate-500 dark:text-[#97AECE] awlad-tabular">
+                        {formatLocaleNumber(
+                          selectedGroupId !== 'all'
+                            ? activeDepartmentCategories.length
+                            : activeGroups.length > 0
+                            ? activeDepartmentCategories.length
+                            : imageCategoryTiles.length
+                        )}{' '}
+                        {t('مجموعة', 'groups')}
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
+                    </div>
+                    <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
+                      {(selectedGroupId !== 'all' || activeGroups.length > 0
+                        ? activeDepartmentCategories
+                        : imageCategoryTiles
+                      ).map((tile) => {
+                        const imgKey = `cat-${tile.id}`;
+                        const imgSrc = tile.imageUrl && !failedTaxonomyImages[imgKey]
+                          ? resolveMarketingAssetUrl(tile.imageUrl, cachedMarketingMedia)
+                          : '';
+                        return (
+                          <button
+                            key={tile.id}
+                            type="button"
+                            onClick={() => {
+                              if (tile.productIds) {
+                                setSelectedCategory(tile.name);
+                                setSelectedCategoryId(tile.id);
+                                setSelectedDisplayProductIds(tile.productIds);
+                              } else {
+                                setSelectedDisplayProductIds(null);
+                                setSelectedCategoryId(tile.id);
+                                setSelectedCategory(tile.rawCategoryName);
+                              }
+                            }}
+                            className="group bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/90 dark:border-[#21375C] hover:border-[#003589] dark:hover:border-[#3B82F6] shadow-xs hover:shadow-md p-2.5 sm:p-3 flex flex-col items-center gap-2 text-center cursor-pointer transition-all"
+                          >
+                            <div className="w-full aspect-square rounded-xl bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] overflow-hidden flex items-center justify-center p-2">
+                              {imgSrc ? (
+                                <img
+                                  src={imgSrc}
+                                  alt={tile.name}
+                                  referrerPolicy="no-referrer"
+                                  loading="lazy"
+                                  className="w-full h-full object-contain group-hover:scale-105 transition-transform"
+                                  onError={() => setFailedTaxonomyImages((prev) => ({ ...prev, [imgKey]: true }))}
+                                />
+                              ) : (
+                                <FolderTree className="w-8 h-8 text-[#003589]/45 dark:text-[#85B8FF]/60" />
+                              )}
+                            </div>
+                            <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-tight min-h-[2rem] flex items-center justify-center">
+                              {tile.name}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+              {/* Display Categories (if configured by storefront admin and at top level) */}
+              {selectedGroupId === 'all' &&
+                selectedCategory === 'all' &&
+                !selectedDisplayProductIds &&
+                (storefront?.displayCategories || []).filter((dc) => dc.isActive !== false && dc.name).length > 0 &&
+                activeGroups.length > 0 && (
+                  <div className="space-y-2">
+                    <h2 className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] px-0.5">
+                      {t('تصنيفات مختارة', 'Featured Categories')}
+                    </h2>
+                    <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
+                      {(storefront?.displayCategories || [])
+                        .filter((dc) => dc.isActive !== false && dc.name)
+                        .map((dc) => {
+                          const imgKey = `disp-${dc.id}`;
+                          const imgSrc = dc.imageUrl && !failedTaxonomyImages[imgKey]
+                            ? resolveMarketingAssetUrl(dc.imageUrl, cachedMarketingMedia)
+                            : '';
+                          return (
+                            <button
+                              key={dc.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedCategory(dc.name);
+                                setSelectedCategoryId(dc.id);
+                                setSelectedDisplayProductIds(dc.productIds || []);
+                              }}
+                              className="group bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/90 dark:border-[#21375C] hover:border-[#003589] shadow-xs hover:shadow-md p-2.5 sm:p-3 flex flex-col items-center gap-2 text-center cursor-pointer transition-all"
+                            >
+                              <div className="w-full aspect-square rounded-xl bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] overflow-hidden flex items-center justify-center p-2">
+                                {imgSrc ? (
+                                  <img
+                                    src={imgSrc}
+                                    alt={dc.name}
+                                    referrerPolicy="no-referrer"
+                                    loading="lazy"
+                                    className="w-full h-full object-contain group-hover:scale-105 transition-transform"
+                                    onError={() => setFailedTaxonomyImages((prev) => ({ ...prev, [imgKey]: true }))}
+                                  />
+                                ) : (
+                                  <LayoutGrid className="w-8 h-8 text-[#003589]/45 dark:text-[#85B8FF]/60" />
+                                )}
+                              </div>
+                              <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-tight min-h-[2rem] flex items-center justify-center">
+                                {dc.name}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
             </div>
           )}
 
-          {(!selectedMarketingCollection ||
-            selectedBrandObj ||
-            currentSectionBrands.length === 0 ||
-            showAllSectionProducts ||
-            searchQuery.trim().length > 0) && (
+          {/* LEVEL 3: Products Grid (always visible when inside a group/category, searching, or when no subcategories exist) */}
+          {(selectedMarketingCollection
+            ? Boolean(
+                selectedBrandObj ||
+                  currentSectionBrands.length === 0 ||
+                  showAllSectionProducts ||
+                  searchQuery.trim().length > 0
+              )
+            : Boolean(
+                selectedCategory !== 'all' ||
+                  selectedDisplayProductIds ||
+                  searchQuery.trim().length > 0 ||
+                  (selectedGroupId !== 'all' && activeDepartmentCategories.length === 0) ||
+                  (selectedGroupId === 'all' && activeGroups.length === 0 && activeDepartmentCategories.length === 0)
+              )) && (
             <div className="space-y-1.5">
-              <h3 className="text-xs font-black text-slate-600 dark:text-[#A9BCD9] px-0.5">
-                {selectedMarketingCollection && selectedBrandObj
-                  ? `${selectedMarketingCollection.name} · ${selectedBrandObj.name}`
-                  : selectedBrandObj
-                  ? selectedBrandObj.name
-                  : selectedMarketingCollection
-                  ? selectedMarketingCollection.name
-                  : selectedCategory === 'all'
-                  ? t('جميع المنتجات', 'All Products')
-                  : selectedCategory}{' '}
-                ({formatLocaleNumber(filteredProducts.length)})
-              </h3>
+              <div className="flex items-center justify-between px-0.5">
+                <h3 className="text-xs font-black text-slate-600 dark:text-[#A9BCD9]">
+                  {selectedMarketingCollection && selectedBrandObj
+                    ? `${selectedMarketingCollection.name} · ${selectedBrandObj.name}`
+                    : selectedBrandObj
+                    ? selectedBrandObj.name
+                    : selectedMarketingCollection
+                    ? selectedMarketingCollection.name
+                    : selectedCategory !== 'all'
+                    ? selectedCategory
+                    : selectedGroupObj
+                    ? selectedGroupObj.name
+                    : t('نتائج البحث', 'Search Results')}{' '}
+                  ({formatLocaleNumber(filteredProducts.length)})
+                </h3>
+                {selectedCategoryId && null}
+              </div>
               {filteredProducts.length === 0 ? (
                 <div className="bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] p-4 text-center text-xs text-slate-500 dark:text-[#97AECE]">
                   {t('لا توجد أصناف مطابقة في هذا القسم.', 'No matching products in this category.')}
@@ -3458,6 +3634,140 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           </form>
         </div>
       )}
+
+      {/* Product Detail Modal */}
+      {detailProduct && (() => {
+        const units = getProductUnits(detailProduct);
+        const activeUnit = selectedUnitsByProd[detailProduct.id] || detailProduct.baseUnit;
+        const unitFactor = units.find((u) => u.name === activeUnit)?.factor || 1;
+        const promo = data.resolveActiveOfferForProduct(detailProduct, activeUnit);
+        const effectivePrice = getEffectiveCustomerPrice(detailProduct, activeUnit, unitFactor);
+        const available = isProductAvailable(detailProduct);
+        const imgSrc = !failedImageIds[detailProduct.id]
+          ? resolveProductMediaUrl(detailProduct, cachedProductMedia)
+          : '';
+        return (
+          <div className="fixed inset-0 z-[95] bg-slate-950/60 backdrop-blur-[1px] flex items-center justify-center p-3">
+            <div className="w-full max-w-sm bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+              <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-200 dark:border-[#21375C]">
+                <span className="text-xs font-black text-[#011E58] dark:text-[#F3F7FC] truncate">
+                  {t('تفاصيل الصنف', 'Product Details')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDetailProduct(null)}
+                  className="w-7 h-7 rounded-full bg-slate-100 dark:bg-[#132544] flex items-center justify-center text-slate-600 dark:text-[#DCE6F5] cursor-pointer"
+                  aria-label={t('إغلاق', 'Close')}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
+                <div className="w-full aspect-square max-h-56 rounded-xl bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] flex items-center justify-center p-3 overflow-hidden">
+                  {imgSrc ? (
+                    <img
+                      src={imgSrc}
+                      alt={detailProduct.name}
+                      className="w-full h-full object-contain"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <Package className="w-12 h-12 text-slate-300 dark:text-[#6E89B2]" />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <p className="text-[11px] font-bold text-slate-400 dark:text-[#849BBF]">
+                    {[detailProduct.groupName, detailProduct.category].filter(Boolean).join(' ← ')}
+                  </p>
+                  <h3 className="text-sm font-black text-[#0B2A6B] dark:text-[#F3F7FC] leading-snug">
+                    {detailProduct.name}
+                  </h3>
+                  {detailProduct.shortDescription && (
+                    <p className="text-xs text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
+                      {detailProduct.shortDescription}
+                    </p>
+                  )}
+                </div>
+                {units.length > 1 && (
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-[#97AECE]">
+                      {t('الوحدة:', 'Unit:')}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {units.map((u) => (
+                        <button
+                          key={u.name}
+                          type="button"
+                          onClick={() =>
+                            setSelectedUnitsByProd((prev) => ({ ...prev, [detailProduct.id]: u.name }))
+                          }
+                          className={`px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
+                            activeUnit === u.name
+                              ? 'bg-[#003589] text-white border-[#003589]'
+                              : 'bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] border-slate-200 dark:border-[#2A436E]'
+                          }`}
+                        >
+                          {u.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {allowPriceView ? (
+                  <div className="p-2.5 rounded-xl bg-blue-50/70 dark:bg-[#132544] border border-blue-100 dark:border-[#2A436E] flex items-center justify-between awlad-tabular">
+                    <span className="text-xs font-bold text-slate-600 dark:text-[#A9BCD9]">
+                      {t('السعر', 'Price')} ({activeUnit})
+                    </span>
+                    <div className="flex items-baseline gap-1.5">
+                      {promo.hasPromo && (
+                        <span className="text-xs text-slate-400 line-through">
+                          {formatLocaleNumber(promo.regularPrice)}
+                        </span>
+                      )}
+                      <strong className="text-base font-black text-[#0B3C91] dark:text-[#85B8FF]">
+                        {effectivePrice !== null
+                          ? `${formatLocaleNumber(effectivePrice)} ${data.settings.currency}`
+                          : t('حسب التسعير', 'Per pricing')}
+                      </strong>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#2A436E] text-center text-xs font-bold text-slate-500">
+                    {t('السعر يظهر عند الاعتماد', 'Price shown upon approval')}
+                  </div>
+                )}
+              </div>
+              <div className="p-3 border-t border-slate-200 dark:border-[#21375C] flex items-center gap-2">
+                {available ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleAddToCart(detailProduct, activeUnit, 1);
+                      setDetailProduct(null);
+                    }}
+                    className="flex-1 h-10 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <ShoppingCart className="w-4 h-4" />
+                    <span>{t('أضف للسلة', 'Add to Cart')}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailProduct;
+                      setDetailProduct(null);
+                      openAvailabilityModal(target);
+                    }}
+                    className="flex-1 h-10 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer"
+                  >
+                    {t('اطلب نوفرهالك', 'Request Availability')}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

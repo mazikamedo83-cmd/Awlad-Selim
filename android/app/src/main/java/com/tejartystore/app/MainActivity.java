@@ -24,6 +24,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DeviceSettingsPlugin.class);
         registerPlugin(LanDiscoveryPlugin.class);
         registerPlugin(LocalSqlitePlugin.class);
+        registerPlugin(NativePrintPlugin.class);
         super.onCreate(savedInstanceState);
         attachNativeTransportGuard();
     }

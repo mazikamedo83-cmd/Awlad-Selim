@@ -5,6 +5,7 @@ import {
   listProductGroups,
   createProductGroup,
   updateProductGroup,
+  reorderProductGroups,
   deleteProductGroup,
   listCategories,
   listProductUnits,
@@ -13,6 +14,7 @@ import {
   deleteProduct,
   createCategory,
   updateCategory,
+  reorderProductCategories,
   deleteCategory,
   createProductUnit,
   updateProductUnit,
@@ -29,8 +31,10 @@ import {
   requirePermission,
   asyncHandler,
 } from '../middleware/auth.js';
+import { hasGranularPermission } from '../db/stores/mode.js';
 import { sanitizeProductForRepresentative } from '../utils/errors.js';
 import { findStoredProductImageFile } from '../utils/productMedia.js';
+import { findStoredTaxonomyImageFile } from '../utils/taxonomyMedia.js';
 
 const router = Router();
 
@@ -62,6 +66,36 @@ router.get(
     return res.sendFile(found.filePath);
   })
 );
+
+function createTaxonomyImageGetHandler(kind) {
+  return asyncHandler(async (req, res) => {
+    const rawId = String(req.params.id || '');
+    if (!rawId || rawId.includes('\0') || rawId.includes('/') || rawId.includes('\\') || rawId.includes('..')) {
+      return res.status(400).json({ ok: false, code: 'INVALID_TAXONOMY_IMAGE_ID', error: 'معرف الصورة غير صالح' });
+    }
+    const found = findStoredTaxonomyImageFile(kind, rawId);
+    if (!found) {
+      return res.status(404).json({ ok: false, code: 'TAXONOMY_IMAGE_NOT_FOUND', error: 'الصورة غير موجودة' });
+    }
+    try {
+      const stat = fs.statSync(found.filePath);
+      const etag = `"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+      res.setHeader('ETag', etag);
+      if (req.get('if-none-match') === etag) {
+        return res.status(304).end();
+      }
+    } catch {
+      // Fallback if stat fails
+    }
+    res.setHeader('Content-Type', found.mimeType);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.sendFile(found.filePath);
+  });
+}
+
+router.get('/groups/:id/image', requireAuthWithQueryToken, createTaxonomyImageGetHandler('groups'));
+router.get('/categories/:id/image', requireAuthWithQueryToken, createTaxonomyImageGetHandler('categories'));
 
 router.use(requireAuth);
 
@@ -97,6 +131,17 @@ router.get(
   })
 );
 
+const requireManageCategories = (req, res, next) => {
+  if (!hasGranularPermission(req.auth?.user, 'canManageCategories', 'canManageInventory')) {
+    return res.status(403).json({
+      ok: false,
+      code: 'FORBIDDEN_PERMISSION',
+      error: 'ليس لديك صلاحية إدارة الأقسام الرئيسية والمجموعات',
+    });
+  }
+  return next();
+};
+
 router.get(
   '/groups',
   asyncHandler(async (_req, res) => {
@@ -106,9 +151,19 @@ router.get(
 );
 
 router.post(
+  '/groups/reorder',
+  requireStaff,
+  requireManageCategories,
+  asyncHandler(async (req, res) => {
+    const productGroups = await reorderProductGroups(req.body?.orderedIds || [], req.auth.user);
+    res.json({ ok: true, productGroups });
+  })
+);
+
+router.post(
   '/groups',
   requireStaff,
-  requirePermission('canManageInventory'),
+  requireManageCategories,
   asyncHandler(async (req, res) => {
     const productGroup = await createProductGroup(req.body || {}, req.auth.user);
     res.status(201).json({ ok: true, productGroup });
@@ -118,7 +173,7 @@ router.post(
 router.put(
   '/groups/:id',
   requireStaff,
-  requirePermission('canManageInventory'),
+  requireManageCategories,
   asyncHandler(async (req, res) => {
     const productGroup = await updateProductGroup(req.params.id, req.body || {}, req.auth.user);
     res.json({ ok: true, productGroup });
@@ -128,7 +183,7 @@ router.put(
 router.delete(
   '/groups/:id',
   requireStaff,
-  requirePermission('canManageInventory'),
+  requireManageCategories,
   asyncHandler(async (req, res) => {
     await deleteProductGroup(req.params.id, req.auth.user);
     res.json({ ok: true });
@@ -144,9 +199,19 @@ router.get(
 );
 
 router.post(
+  '/categories/reorder',
+  requireStaff,
+  requireManageCategories,
+  asyncHandler(async (req, res) => {
+    const categories = await reorderProductCategories(req.body?.orderedIds || [], req.auth.user);
+    res.json({ ok: true, categories });
+  })
+);
+
+router.post(
   '/categories',
   requireStaff,
-  requirePermission('canManageInventory'),
+  requireManageCategories,
   asyncHandler(async (req, res) => {
     const category = await createCategory(req.body || {}, req.auth.user);
     res.status(201).json({ ok: true, category });
@@ -156,7 +221,7 @@ router.post(
 router.put(
   '/categories/:id',
   requireStaff,
-  requirePermission('canManageInventory'),
+  requireManageCategories,
   asyncHandler(async (req, res) => {
     const category = await updateCategory(req.params.id, req.body || {}, req.auth.user);
     res.json({ ok: true, category });
@@ -166,7 +231,7 @@ router.put(
 router.delete(
   '/categories/:id',
   requireStaff,
-  requirePermission('canManageInventory'),
+  requireManageCategories,
   asyncHandler(async (req, res) => {
     await deleteCategory(req.params.id, req.auth.user);
     res.json({ ok: true });
@@ -335,7 +400,40 @@ router.put(
   requireStaff,
   requirePermission('canManageInventory'),
   asyncHandler(async (req, res) => {
-    const product = await updateProduct(req.params.id, req.body || {}, req.auth.user);
+    const u = req.auth.user;
+    const body = req.body || {};
+    if (u.role !== 'admin') {
+      const touchesImage = body.image !== undefined || body.imageUrl !== undefined || body.clearImage === true;
+      if (touchesImage && !hasGranularPermission(u, 'canChangeTaxonomyImages', 'canManageInventory')) {
+        return res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN_PRODUCT_IMAGE',
+          error: 'ليس لديك صلاحية تغيير أو حذف صورة الصنف',
+        });
+      }
+      if (body.purchasePrice !== undefined && u.permissions?.canEditPurchasePrice === false) {
+        return res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN_PURCHASE_PRICE_EDIT',
+          error: 'ليس لديك صلاحية تعديل سعر الشراء',
+        });
+      }
+      if (body.wholesaleSellingPrice !== undefined && u.permissions?.canEditWholesalePrice === false) {
+        return res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN_WHOLESALE_PRICE_EDIT',
+          error: 'ليس لديك صلاحية تعديل سعر بيع الجملة',
+        });
+      }
+      if (body.retailSellingPrice !== undefined && u.permissions?.canEditRetailPrice === false) {
+        return res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN_RETAIL_PRICE_EDIT',
+          error: 'ليس لديك صلاحية تعديل سعر بيع القطاعي',
+        });
+      }
+    }
+    const product = await updateProduct(req.params.id, body, u);
     res.json({ ok: true, product });
   })
 );

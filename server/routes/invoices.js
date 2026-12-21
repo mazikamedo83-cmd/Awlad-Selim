@@ -35,6 +35,7 @@ import {
   requireAnyPermission,
   asyncHandler,
 } from '../middleware/auth.js';
+import { hasGranularPermission } from '../db/stores/mode.js';
 import { AppError } from '../utils/errors.js';
 
 const router = Router();
@@ -333,8 +334,14 @@ router.put(
 router.post(
   '/:id/cancel',
   requireStaff,
-  requirePermission('canDelete'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPermission(req.auth.user, 'canCancelInvoice', 'canDelete')) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN_CANCEL_INVOICE',
+        error: 'ليس لديك صلاحية إلغاء الفواتير',
+      });
+    }
     const invoice = await cancelInvoice(req.params.id, req.body?.reason, req.auth.user);
     res.json({ ok: true, invoice });
   })

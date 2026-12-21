@@ -94,18 +94,20 @@ CREATE TABLE IF NOT EXISTS warehouses (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 4. مجموعات الأصناف والشركات (Product Groups)
+-- 4. الأقسام الرئيسية / مجموعات الأصناف (Product Groups / Main Departments)
 CREATE TABLE IF NOT EXISTS product_groups (
   id VARCHAR(64) PRIMARY KEY,
   name TEXT NOT NULL,
   normalized_name TEXT UNIQUE NOT NULL,
   description TEXT DEFAULT '',
+  image TEXT,
+  sort_order INT NOT NULL DEFAULT 0,
   status VARCHAR(16) NOT NULL DEFAULT 'active',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 4b. تصنيفات السلع المرتبطة بالمجموعات (Categories)
+-- 4b. المجموعات / تصنيفات السلع المرتبطة بالأقسام الرئيسية (Categories / Product Subgroups)
 CREATE TABLE IF NOT EXISTS product_categories (
   id VARCHAR(64) PRIMARY KEY,
   name TEXT NOT NULL,
@@ -113,8 +115,11 @@ CREATE TABLE IF NOT EXISTS product_categories (
   group_id VARCHAR(64) NOT NULL DEFAULT '',
   group_name TEXT NOT NULL DEFAULT '',
   description TEXT,
+  image TEXT,
+  sort_order INT NOT NULL DEFAULT 0,
   status VARCHAR(16) NOT NULL DEFAULT 'active',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (group_id, normalized_name)
 );
 
@@ -1900,6 +1905,8 @@ CREATE INDEX IF NOT EXISTS idx_import_presets_entity ON import_mapping_presets(e
 -- 64. قنوات البيع (الجملة والتجزئة) والباقات والهدايا المجانية وتتبع استهلاك العروض (v27)
 ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_selling_price NUMERIC(14, 2);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS retail_selling_price NUMERIC(14, 2);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_visible BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS retail_visible BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS is_featured BOOLEAN NOT NULL DEFAULT FALSE;
 
 ALTER TABLE product_units ADD COLUMN IF NOT EXISTS wholesale_selling_price NUMERIC(14, 2);
@@ -1967,4 +1974,11 @@ CREATE INDEX IF NOT EXISTS idx_offer_redemptions_customer ON offer_redemptions(o
 CREATE INDEX IF NOT EXISTS idx_offer_redemptions_order ON offer_redemptions(order_id);
 CREATE INDEX IF NOT EXISTS idx_offer_redemptions_invoice ON offer_redemptions(invoice_id);
 
-
+-- 65. الصور المستقلة والترتيب اليدوي للأقسام الرئيسية والمجموعات (v28)
+ALTER TABLE product_groups ADD COLUMN IF NOT EXISTS image TEXT;
+ALTER TABLE product_groups ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
+ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS image TEXT;
+ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
+ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE INDEX IF NOT EXISTS idx_product_groups_sort_order ON product_groups(sort_order, created_at);
+CREATE INDEX IF NOT EXISTS idx_product_categories_group_sort ON product_categories(group_id, sort_order, created_at);

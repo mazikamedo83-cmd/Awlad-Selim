@@ -65,7 +65,6 @@ import {
 import {
   getOrCreatePersistentDeviceId,
   isWindowsDesktopApp,
-  subscribeAppForeground,
   subscribeNetworkStatus,
 } from '../services/native';
 import { generateClientUniqueProductCode } from '../utils/productCode';
@@ -338,13 +337,15 @@ export interface DataContextType extends DatabaseState {
 
   // Product Groups & Categories
   productGroups: ProductGroup[];
-  addProductGroup: (name: string, description?: string) => Promise<{ success: boolean; productGroup?: ProductGroup; queuedOffline?: boolean; error?: string }>;
+  addProductGroup: (name: string, description?: string, image?: string) => Promise<{ success: boolean; productGroup?: ProductGroup; queuedOffline?: boolean; error?: string }>;
   updateProductGroup: (id: string, updates: Partial<ProductGroup>) => Promise<{ success: boolean; productGroup?: ProductGroup; queuedOffline?: boolean; error?: string }>;
+  reorderProductGroups: (orderedIds: string[]) => Promise<{ success: boolean; error?: string }>;
   deleteProductGroup: (id: string) => Promise<{ success: boolean; error?: string }>;
   toggleProductGroupStatus: (id: string) => Promise<{ success: boolean; error?: string }>;
   categories: ProductCategory[];
-  addCategory: (name: string, description?: string, groupId?: string) => Promise<{ success: boolean; category?: ProductCategory; queuedOffline?: boolean; error?: string }>;
+  addCategory: (name: string, description?: string, groupId?: string, image?: string) => Promise<{ success: boolean; category?: ProductCategory; queuedOffline?: boolean; error?: string }>;
   updateCategory: (id: string, updates: Partial<ProductCategory>) => Promise<{ success?: boolean; queuedOffline?: boolean } | void>;
+  reorderProductCategories: (orderedIds: string[]) => Promise<{ success: boolean; error?: string }>;
   deleteCategory: (id: string) => Promise<{ success: boolean; error?: string }>;
   toggleCategoryStatus: (id: string) => Promise<void>;
   productUnits: UnitCatalogItem[];
@@ -4292,25 +4293,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return triggerTechnicalOutboxSync({ forceRetryFailed: true, pullDelta: true });
   }, [triggerTechnicalOutboxSync]);
 
-  // Automatic General Application Sync on startup/login (when online) — strictly excludes held manual Send/Receive batches
-  useEffect(() => {
-    if (!isAuthenticated || !currentUser?.id || !isInitialLoaded) {
-      if (!isAuthenticated) startupAutoSyncUserRef.current = null;
-      return;
-    }
-    if (startupAutoSyncUserRef.current === currentUser.id) return;
-    startupAutoSyncUserRef.current = currentUser.id;
-
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    if (typeof window !== 'undefined' && Boolean((window as any).awladDesktop?.offlineMode)) return;
-
-    const timer = window.setTimeout(() => {
-      void triggerTechnicalOutboxSync({ pullDelta: true });
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [isAuthenticated, currentUser?.id, isInitialLoaded, triggerTechnicalOutboxSync]);
-
-  // Track network reachability and auto-flush non-held general outbox + delta pull on reconnect/foreground
+  // Manual Send/Receive policy: automatic sync on startup/login, reconnect, foreground, and periodic timers is disabled.
+  // Track network reachability passively without initiating automatic push/pull sync.
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.id) return;
     const unsubscribeNet = subscribeNetworkStatus((connected) => {
@@ -4319,38 +4303,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setNetworkStatus('disconnected');
       } else {
         setNetworkStatus((prev) => (prev === 'disconnected' ? 'connected' : prev));
-        void triggerTechnicalOutboxSync({ pullDelta: true });
       }
-    });
-    const unsubscribeFg = subscribeAppForeground(() => {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      void triggerTechnicalOutboxSync({ pullDelta: true });
     });
     return () => {
       unsubscribeNet();
-      unsubscribeFg();
     };
-  }, [isAuthenticated, currentUser?.id, triggerTechnicalOutboxSync]);
-
-  // Periodic retry for non-held general outbox items awaiting backoff or network recovery
-  useEffect(() => {
-    if (!isAuthenticated || !currentUser?.id || !isInitialLoaded) return;
-    const hasTechnicalPendingOrFailed = syncQueue.some(
-      (q) =>
-        q.holdForDispatchBatch !== true &&
-        !q.dispatchBatchId &&
-        q.status !== 'synced' &&
-        q.status !== 'needs_review'
-    );
-    if (!hasTechnicalPendingOrFailed) return;
-
-    const timer = window.setInterval(() => {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      if (typeof window !== 'undefined' && Boolean((window as any).awladDesktop?.offlineMode)) return;
-      void triggerTechnicalOutboxSync({ pullDelta: false });
-    }, 20000);
-    return () => window.clearInterval(timer);
-  }, [isAuthenticated, currentUser?.id, isInitialLoaded, syncQueue, triggerTechnicalOutboxSync]);
+  }, [isAuthenticated, currentUser?.id]);
 
   const triggerMandatorySendNow = useCallback(async () => {
     return {
@@ -4377,8 +4335,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [isAuthenticated, currentUser?.role]);
 
-  // Real-time read-only SSE refresh across devices (<1s propagation)
-  // Refreshes general server state and pending preview counters cleanly without ever pushing held batches or confirming receipt.
+  // Real-time read-only SSE notification across devices (strict manual Send/Receive policy).
+  // Marks server updates available ONLY — never auto-pulls data, pushes outbox ops, or confirms receipt.
   useEffect(() => {
     if (
       !isAuthenticated ||
@@ -4392,30 +4350,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!streamUrl) return;
 
     let es: EventSource | null = null;
-    let debounceTimer: number | null = null;
     let disposed = false;
 
-    const scheduleRefresh = () => {
+    const handleDataChangedNotice = () => {
       if (disposed) return;
       setHasServerUpdatesAvailable(true);
-      if (debounceTimer !== null) {
-        window.clearTimeout(debounceTimer);
-      }
-      debounceTimer = window.setTimeout(() => {
-        debounceTimer = null;
-        if (disposed) return;
-        loadRoleScopedDataRef.current?.().catch(() => {});
-        if (currentUser.role === 'customer') {
-          refreshCustomerStatement().catch(() => {});
-        }
-      }, 180);
     };
 
     try {
       es = new EventSource(streamUrl, { withCredentials: true });
-      es.addEventListener('data_changed', scheduleRefresh);
+      es.addEventListener('data_changed', handleDataChangedNotice);
       es.onerror = () => {
-        // Native EventSource auto-reconnects when connection drops; if DB goes down SSE fails quietly.
+        // Native EventSource auto-reconnects quietly without transferring business data.
       };
     } catch {
       // Ignore EventSource construction failures in unsupported environments
@@ -4423,19 +4369,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => {
       disposed = true;
-      if (debounceTimer !== null) {
-        window.clearTimeout(debounceTimer);
-      }
       if (es) {
         try {
-          es.removeEventListener('data_changed', scheduleRefresh);
+          es.removeEventListener('data_changed', handleDataChangedNotice);
           es.close();
         } catch {
           // ignore cleanup errors
         }
       }
     };
-  }, [isAuthenticated, currentUser?.id, currentUser?.role, isServerReachable, refreshCustomerStatement]);
+  }, [isAuthenticated, currentUser?.id, isServerReachable]);
 
   const getCustomerStatement = useCallback(
     async (customerId: string): Promise<CustomerStatementResponse | null> => {
@@ -5656,7 +5599,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const addProductGroup = async (name: string, description = '') => {
+  const addProductGroup = async (name: string, description = '', image = '') => {
     const queueLocalGroup = async () => {
       const localId = generateId('GRP-LOC');
       const createdAt = new Date().toISOString();
@@ -5664,6 +5607,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         id: localId,
         name: String(name || '').trim(),
         description: String(description || '').trim(),
+        ...(image ? { image } : {}),
+        sortOrder: (data.productGroups || []).length,
         status: 'active',
         createdAt,
         updatedAt: createdAt,
@@ -5673,7 +5618,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         entityType: 'product_group',
         entityId: localId,
         localId,
-        summaryAr: `إضافة مجموعة محليًا: ${productGroup.name}`,
+        summaryAr: `إضافة قسم رئيسي محليًا: ${productGroup.name}`,
         payload: productGroup,
       });
       return { success: true, productGroup, queuedOffline: true };
@@ -5684,7 +5629,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await apiRequest<{ ok: boolean; productGroup: ProductGroup }>('/api/products/groups', {
         method: 'POST',
-        body: { name, description },
+        body: { name, description, ...(image ? { image } : {}) },
       });
       await loadRoleScopedData();
       return { success: true, productGroup: res.productGroup };
@@ -5692,7 +5637,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (shouldAllowOfflineFallback(err) && currentUser) {
         return queueLocalGroup();
       }
-      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إضافة المجموعة', 'Could not add group') };
+      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إضافة القسم الرئيسي', 'Could not add department') };
     }
   };
 
@@ -5703,7 +5648,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         operationType: 'update_product_group',
         entityType: 'product_group',
         entityId: id,
-        summaryAr: `تحديث مجموعة محليًا: ${updates.name || existing?.name || id}`,
+        summaryAr: `تحديث قسم رئيسي محليًا: ${updates.name || existing?.name || id}`,
         payload: { groupId: id, ...updates },
       });
       return {
@@ -5726,7 +5671,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (shouldAllowOfflineFallback(err) && currentUser) {
         return queueLocalUpdateGroup();
       }
-      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تحديث المجموعة', 'Could not update group') };
+      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر تحديث القسم الرئيسي', 'Could not update department') };
+    }
+  };
+
+  const reorderProductGroups = async (orderedIds: string[]) => {
+    try {
+      await apiRequest('/api/products/groups/reorder', { method: 'POST', body: { orderedIds } });
+      await loadRoleScopedData();
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إعادة ترتيب الأقسام الرئيسية', 'Could not reorder departments') };
     }
   };
 
@@ -5736,17 +5691,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadRoleScopedData();
       return { success: true };
     } catch (err: any) {
-      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر حذف المجموعة', 'Could not delete group') };
+      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر حذف القسم الرئيسي', 'Could not delete department') };
     }
   };
 
   const toggleProductGroupStatus = async (id: string) => {
     const grp = (data.productGroups || []).find((g) => g.id === id);
-    if (!grp) return { success: false, error: tr('المجموعة غير موجودة', 'Group not found') };
+    if (!grp) return { success: false, error: tr('القسم الرئيسي غير موجود', 'Department not found') };
     return updateProductGroup(id, { status: grp.status === 'active' ? 'suspended' : 'active' });
   };
 
-  const addCategory = async (name: string, description = '', groupId = '') => {
+  const addCategory = async (name: string, description = '', groupId = '', image = '') => {
     const queueLocalCategory = async () => {
       const localId = generateId('CAT-LOC');
       const createdAt = new Date().toISOString();
@@ -5757,15 +5712,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         groupId: groupId || undefined,
         groupName: grp?.name || '',
         description: String(description || '').trim(),
+        ...(image ? { image } : {}),
+        sortOrder: (data.categories || []).filter((c) => (c.groupId || '') === (groupId || '')).length,
         status: 'active',
         createdAt,
+        updatedAt: createdAt,
       };
       await queueOfflineOp({
         operationType: 'create_category',
         entityType: 'category',
         entityId: localId,
         localId,
-        summaryAr: `إضافة تصنيف محليًا: ${category.name}`,
+        summaryAr: `إضافة مجموعة محليًا: ${category.name}`,
         payload: category,
       });
       return { success: true, category, queuedOffline: true };
@@ -5776,7 +5734,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await apiRequest<{ ok: boolean; category: ProductCategory }>('/api/products/categories', {
         method: 'POST',
-        body: { name, description, ...(groupId ? { groupId } : {}) },
+        body: { name, description, ...(groupId ? { groupId } : {}), ...(image ? { image } : {}) },
       });
       await loadRoleScopedData();
       return { success: true, category: res.category };
@@ -5784,7 +5742,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (shouldAllowOfflineFallback(err) && currentUser) {
         return queueLocalCategory();
       }
-      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إضافة التصنيف', 'Could not add category') };
+      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إضافة المجموعة', 'Could not add group') };
     }
   };
 
@@ -5795,7 +5753,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         operationType: 'update_category',
         entityType: 'category',
         entityId: id,
-        summaryAr: `تحديث تصنيف محليًا: ${updates.name || existing?.name || id}`,
+        summaryAr: `تحديث مجموعة محليًا: ${updates.name || existing?.name || id}`,
         payload: { categoryId: id, ...updates },
       });
       return { success: true, queuedOffline: true };
@@ -5815,13 +5773,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const reorderProductCategories = async (orderedIds: string[]) => {
+    try {
+      await apiRequest('/api/products/categories/reorder', { method: 'POST', body: { orderedIds } });
+      await loadRoleScopedData();
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إعادة ترتيب المجموعات', 'Could not reorder groups') };
+    }
+  };
+
   const deleteCategory = async (id: string) => {
     try {
       await apiRequest(`/api/products/categories/${id}`, { method: 'DELETE' });
       await loadRoleScopedData();
       return { success: true };
     } catch (err: any) {
-      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر حذف التصنيف', 'Could not delete category') };
+      return { success: false, error: err?.message ? tr(err.message) : tr('تعذر حذف المجموعة', 'Could not delete group') };
     }
   };
 
@@ -9569,11 +9537,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         productGroups: data.productGroups || [],
         addProductGroup,
         updateProductGroup,
+        reorderProductGroups,
         deleteProductGroup,
         toggleProductGroupStatus,
         categories: data.categories || [],
         addCategory,
         updateCategory,
+        reorderProductCategories,
         deleteCategory,
         toggleCategoryStatus,
         productUnits: data.productUnits || [],

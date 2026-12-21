@@ -81,7 +81,7 @@ function makeInv(partial: Partial<Invoice> & Pick<Invoice, 'id' | 'invoiceNumber
   };
 }
 
-test('Client-1: Last 3 actual confirmed operations sorted newest -> oldest with date, unitPrice, quantity, unit, invoiceNumber', () => {
+test('Client-1: Last 3 actual confirmed operations sorted lowest -> highest unitPrice with date, quantity, unit, invoiceNumber', () => {
   const invoices: Invoice[] = [
     makeInv({
       id: 'INV-1',
@@ -154,9 +154,9 @@ test('Client-1: Last 3 actual confirmed operations sorted newest -> oldest with 
       invoiceNumber: e.invoiceNumber,
     })),
     [
-      { unitPrice: 99, quantity: 7, unit: 'قطعة', date: '2026-11-04', invoiceNumber: 'INV-2026-0004' },
-      { unitPrice: 97, quantity: 5, unit: 'قطعة', date: '2026-11-03', invoiceNumber: 'INV-2026-0003' },
       { unitPrice: 95, quantity: 1, unit: 'كرتونة', date: '2026-11-02', invoiceNumber: 'INV-2026-0002' },
+      { unitPrice: 97, quantity: 5, unit: 'قطعة', date: '2026-11-03', invoiceNumber: 'INV-2026-0003' },
+      { unitPrice: 99, quantity: 7, unit: 'قطعة', date: '2026-11-04', invoiceNumber: 'INV-2026-0004' },
     ]
   );
 });
@@ -196,9 +196,9 @@ test('Client-2: Offline queued sales invoice appears immediately in local price 
   assert.deepEqual(
     display.map((e) => ({ unitPrice: e.unitPrice, quantity: e.quantity, invoiceNumber: e.invoiceNumber })),
     [
-      { unitPrice: 105, quantity: 6, invoiceNumber: 'LOC-INV-00099' },
-      { unitPrice: 94, quantity: 3, invoiceNumber: 'INV-2026-0002' },
       { unitPrice: 90, quantity: 2, invoiceNumber: 'INV-2026-0001' },
+      { unitPrice: 94, quantity: 3, invoiceNumber: 'INV-2026-0002' },
+      { unitPrice: 105, quantity: 6, invoiceNumber: 'LOC-INV-00099' },
     ]
   );
 
@@ -343,7 +343,7 @@ test('Client-5: Offline 100% sales return clears synced server entry even when n
   assert.deepEqual(merged['PROD-A'] || [], [], '100% offline return must remove previously synced server price entry');
 });
 
-test('Client-6: Same-day online + offline operations sort newest -> oldest by createdAt cleanly', () => {
+test('Client-6: Same-day online + offline operations keep both actual records and display lowest -> highest unitPrice', () => {
   const serverInv = makeInv({
     id: 'INV-SAME-1',
     invoiceNumber: 'INV-2026-0200',
@@ -383,8 +383,8 @@ test('Client-6: Same-day online + offline operations sort newest -> oldest by cr
   });
   assert.deepEqual(
     display.map((e) => e.unitPrice),
-    [108, 101],
-    'Later same-day operation (15:30) must appear before earlier same-day operation (09:00)'
+    [101, 108],
+    'Display must sort the 3 most recent actual prices from lowest (101) to highest (108)'
   );
 });
 

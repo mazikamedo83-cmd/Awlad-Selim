@@ -4,7 +4,8 @@ export type UserRole =
   | 'accountant'    // محاسب
   | 'sales'         // موظف مبيعات
   | 'warehouse'     // أمين مستودع
-  | 'purchases'     // موظف مشتريات
+  | 'purchasing'    // موظف مشتريات (الاسم المعتمد)
+  | 'purchases'     // موظف مشتريات (توافق مع الحسابات القديمة)
   | 'representative'
   | 'customer';// مندوب مبيعات / عميل
 
@@ -45,6 +46,15 @@ export interface UserPermissions {
   canApproveRepCustody?: boolean;
   canViewDeletedInvoices?: boolean;
   canManageMarketing?: boolean;
+  canManageCategories?: boolean;
+  canChangeTaxonomyImages?: boolean;
+  canEditPurchasePrice?: boolean;
+  canEditWholesalePrice?: boolean;
+  canEditRetailPrice?: boolean;
+  canEditSalePrice?: boolean;
+  canApplyDiscount?: boolean;
+  canCancelInvoice?: boolean;
+  canViewCustomerPriceHistory?: boolean;
 }
 
 export type ShortcutCategory = 'التنقل' | 'المبيعات والمشتريات' | 'المخزون' | 'العملاء والمالية' | 'عام';
@@ -231,6 +241,9 @@ export interface ProductGroup {
   id: string;
   name: string;
   description?: string;
+  image?: string;
+  clearImage?: boolean;
+  sortOrder?: number;
   status: 'active' | 'suspended';
   createdAt: string;
   updatedAt?: string;
@@ -242,8 +255,12 @@ export interface ProductCategory {
   groupId?: string;
   groupName?: string;
   description?: string;
+  image?: string;
+  clearImage?: boolean;
+  sortOrder?: number;
   status: 'active' | 'suspended';
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface WholesalePriceTier {
@@ -278,6 +295,8 @@ export interface Product {
   sellingPrice: number;
   wholesaleSellingPrice?: number;
   retailSellingPrice?: number;
+  wholesaleVisible?: boolean;
+  retailVisible?: boolean;
   isFeatured?: boolean;
   minStockLevel: number;
   reorderLevel?: number;
@@ -401,14 +420,20 @@ export interface InlinePurchaseNewProduct {
   code?: string;
   groupId?: string;
   groupName?: string;
+  groupImage?: string;
   categoryId?: string;
   category?: string;
+  categoryImage?: string;
   unitId?: string;
   baseUnit?: string;
   class1?: string;
   class2?: string;
   purchasePrice?: number;
   sellingPrice?: number;
+  wholesaleSellingPrice?: number;
+  retailSellingPrice?: number;
+  wholesaleVisible?: boolean;
+  retailVisible?: boolean;
   minStockLevel?: number;
   image?: string;
 }

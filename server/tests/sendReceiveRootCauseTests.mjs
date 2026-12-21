@@ -888,6 +888,22 @@ try {
     );
 
     const cap = captureConsoleError();
+    const txTrace = [];
+    const origConnect = mainPool.connect.bind(mainPool);
+    mainPool.connect = async () => {
+      const c = await origConnect();
+      const origQ = c.query.bind(c);
+      return {
+        async query(sql, params) {
+          const s = String(sql || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+          txTrace.push(s);
+          return origQ(sql, params);
+        },
+        release() {
+          c.release();
+        },
+      };
+    };
     mainPool.setFaultHook((sql) => {
       if (/INSERT\s+INTO\s+order_status_history\b/i.test(sql)) {
         return new Error('Simulated order_status_history write failure');
@@ -903,11 +919,23 @@ try {
       assert.ok(stageFail.json.errorRef?.startsWith('ERR-'));
       assert.equal(stageFail.json.error, 'حدث خطأ داخلي في الخادم');
 
-      const orderCheck = await getPool().query(`SELECT status FROM customer_item_orders WHERE id = $1`, [orderId]);
-      assert.equal(orderCheck.rows[0].status, 'under_review', 'Order status must remain under_review after rollback');
+      // Verify exact atomic transaction lifecycle on PostgreSQL client: BEGIN -> UPDATE -> failed INSERT -> ROLLBACK (never COMMIT)
+      const beginIdx = txTrace.findIndex((s) => /^BEGIN$/i.test(s));
+      const updateIdx = txTrace.findIndex((s) => /^UPDATE customer_item_orders/i.test(s));
+      const histIdx = txTrace.findIndex((s) => /^INSERT INTO order_status_history/i.test(s));
+      const rollbackIdx = txTrace.findIndex((s) => /^ROLLBACK$/i.test(s));
+      const hasCommit = txTrace.some((s) => /^COMMIT$/i.test(s));
+
+      assert.ok(beginIdx >= 0, `Expected BEGIN in tx trace: ${JSON.stringify(txTrace)}`);
+      assert.ok(updateIdx > beginIdx, `Expected UPDATE after BEGIN in tx trace: ${JSON.stringify(txTrace)}`);
+      assert.ok(histIdx > updateIdx, `Expected history INSERT after UPDATE in tx trace: ${JSON.stringify(txTrace)}`);
+      assert.ok(rollbackIdx > histIdx, `Expected ROLLBACK after failed INSERT in tx trace: ${JSON.stringify(txTrace)}`);
+      assert.equal(hasCommit, false, `COMMIT must NEVER run when mid-tx query fails: ${JSON.stringify(txTrace)}`);
+
       const histCheck = await getPool().query(`SELECT COUNT(*)::int AS cnt FROM order_status_history WHERE order_id = $1`, [orderId]);
       assert.equal(Number(histCheck.rows[0].cnt), 0, 'No orphan order_status_history row should persist');
     } finally {
+      mainPool.connect = origConnect;
       mainPool.clearFaultHook();
       cap.restore();
     }

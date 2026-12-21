@@ -245,6 +245,10 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
   const [newProdQty, setNewProdQty] = useState<number | ''>('');
   const [newProdPurchasePrice, setNewProdPurchasePrice] = useState<number | ''>('');
   const [newProdSellingPrice, setNewProdSellingPrice] = useState<number | ''>('');
+  const [newProdWholesalePrice, setNewProdWholesalePrice] = useState<number | ''>('');
+  const [newProdRetailPrice, setNewProdRetailPrice] = useState<number | ''>('');
+  const [newProdWholesaleVisible, setNewProdWholesaleVisible] = useState(true);
+  const [newProdRetailVisible, setNewProdRetailVisible] = useState(true);
   const [newProdImage, setNewProdImage] = useState<string>('');
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickAddInitialName, setQuickAddInitialName] = useState('');
@@ -658,6 +662,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     }
     const buyPrice = Math.max(0, Number(newProdPurchasePrice || 0));
     const sellPrice = newProdSellingPrice === '' ? 0 : Math.max(0, Number(newProdSellingPrice || 0));
+    const wholesaleSellPrice = newProdWholesalePrice === '' ? sellPrice : Math.max(0, Number(newProdWholesalePrice || 0));
+    const retailSellPrice = newProdRetailPrice === '' ? sellPrice : Math.max(0, Number(newProdRetailPrice || 0));
 
     // Prevent exact duplicate creation by auto-binding to the existing product
     const exact = duplicateCheckState.exactMatch;
@@ -748,7 +754,11 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
             unitId: matchedCatalogUnit?.id || (newProdUnitId || undefined),
             baseUnit: matchedCatalogUnit?.name || cleanUnit,
             purchasePrice: buyPrice,
-            sellingPrice: sellPrice,
+            sellingPrice: sellPrice > 0 ? sellPrice : (retailSellPrice > 0 ? retailSellPrice : wholesaleSellPrice),
+            wholesaleSellingPrice: wholesaleSellPrice,
+            retailSellingPrice: retailSellPrice,
+            wholesaleVisible: newProdWholesaleVisible,
+            retailVisible: newProdRetailVisible,
             image: newProdImage || undefined,
           },
         },
@@ -768,6 +778,10 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     setNewProdQty('');
     setNewProdPurchasePrice('');
     setNewProdSellingPrice('');
+    setNewProdWholesalePrice('');
+    setNewProdRetailPrice('');
+    setNewProdWholesaleVisible(true);
+    setNewProdRetailVisible(true);
     setNewProdImage('');
     setDuplicateCheckState({ checking: false, exactMatch: null, matchedBy: null, similarMatches: [] });
     setShowInlineNewProduct(false);
@@ -1836,6 +1850,50 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       onChange={(e) => setNewProdSellingPrice(e.target.value === '' ? '' : Number(e.target.value))}
                       className="w-full h-8 border border-slate-300 bg-white rounded-md px-2 text-center font-mono font-bold text-xs"
                     />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('سعر الجملة:', 'Wholesale Price:')}</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={newProdWholesalePrice}
+                      placeholder={newProdSellingPrice !== '' ? String(newProdSellingPrice) : '0'}
+                      onChange={(e) => setNewProdWholesalePrice(e.target.value === '' ? '' : Number(e.target.value))}
+                      className="w-full h-8 border border-slate-300 bg-white rounded-md px-2 text-center font-mono font-bold text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('سعر التجزئة:', 'Retail Price:')}</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={newProdRetailPrice}
+                      placeholder={newProdSellingPrice !== '' ? String(newProdSellingPrice) : '0'}
+                      onChange={(e) => setNewProdRetailPrice(e.target.value === '' ? '' : Number(e.target.value))}
+                      className="w-full h-8 border border-slate-300 bg-white rounded-md px-2 text-center font-mono font-bold text-xs"
+                    />
+                  </div>
+                  <div className="flex items-end gap-3 h-8 pb-1">
+                    <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newProdWholesaleVisible}
+                        onChange={(e) => setNewProdWholesaleVisible(e.target.checked)}
+                        className="w-3.5 h-3.5 accent-[#003589]"
+                      />
+                      <span>{t('جملة', 'WS')}</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newProdRetailVisible}
+                        onChange={(e) => setNewProdRetailVisible(e.target.checked)}
+                        className="w-3.5 h-3.5 accent-emerald-700"
+                      />
+                      <span>{t('تجزئة', 'RT')}</span>
+                    </label>
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('التصنيف 1:', 'Class 1:')}</label>
@@ -3275,6 +3333,40 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
           initialName={quickAddInitialName}
           defaultWarehouseId={quickAddTarget === 'edit' ? editWarehouseId : selectedWarehouseId}
           allowOpeningStock={false}
+          mode="purchase"
+          onPurchaseProductCreated={({ product: createdProd, quantity, unitPrice }) => {
+            const safeQty = Math.max(0.001, Number(quantity || 1));
+            const safePrice = Math.max(0, Number(unitPrice || 0));
+            const lineTotal = computeLineTotal(safeQty, safePrice, 0);
+            const newLine = {
+              productId: createdProd.id,
+              productName: createdProd.name,
+              barcode: createdProd.barcode || createdProd.code || '',
+              unit: createdProd.baseUnit,
+              unitFactor: 1,
+              quantity: safeQty,
+              unitPrice: safePrice,
+              purchasePriceAtTime: safePrice,
+              discount: 0,
+              total: lineTotal,
+              groupId: createdProd.groupId,
+              groupName: createdProd.groupName,
+              categoryId: createdProd.categoryId,
+              categoryName: createdProd.category,
+            };
+            if (quickAddTarget === 'edit') {
+              setEditGroupFilter('');
+              setEditCatFilter('');
+              if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
+              setEditItems((prev) => [...prev, newLine]);
+              setEditError(null);
+            } else {
+              setPurchaseGroupFilter('');
+              setPurchaseCatFilter('');
+              setItems((prev) => [...prev, newLine]);
+              setError(null);
+            }
+          }}
           onProductCreated={(createdProd) => {
             if (quickAddTarget === 'edit') {
               setEditGroupFilter('');

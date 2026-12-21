@@ -28,6 +28,7 @@ import {
   setCustomerFavorites,
   toggleCustomerFavorite,
 } from '../db/stores/storefrontStore.js';
+import { hasGranularPermission } from '../db/stores/mode.js';
 import { AppError } from '../utils/errors.js';
 
 const router = Router();
@@ -180,6 +181,23 @@ router.get(
   requireStaff,
   requireAnyPermission('canView', 'canManageSales', 'canAdd'),
   asyncHandler(async (req, res) => {
+    if (
+      req.auth.user.role !== 'admin' &&
+      req.auth.user.permissions?.canViewCustomerPriceHistory === false
+    ) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN_PRICE_HISTORY',
+        error: 'ليس لديك صلاحية عرض سجل أسعار البيع السابقة للعميل',
+      });
+    }
+    if (!hasGranularPermission(req.auth.user, 'canViewCustomerPriceHistory', 'canView')) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN_PRICE_HISTORY',
+        error: 'ليس لديك صلاحية عرض سجل أسعار البيع السابقة للعميل',
+      });
+    }
     const customer = await getCustomerById(req.params.id);
     if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
     const productId = typeof req.query.productId === 'string' ? req.query.productId : null;

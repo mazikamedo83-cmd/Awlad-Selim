@@ -10,6 +10,8 @@ const desktopBridge = {
   openLogsFolder: () => ipcRenderer.invoke('awlad:open-logs-folder'),
   copyText: (text) => ipcRenderer.invoke('awlad:copy-text', text),
   setLanguage: (lang) => ipcRenderer.invoke('awlad:set-language', lang),
+  getPrinters: () => ipcRenderer.invoke('awlad:get-printers'),
+  printHtmlDocument: (payload) => ipcRenderer.invoke('awlad:print-html-document', payload),
   offlineDb: {
     get: (namespace, key) => ipcRenderer.invoke('awlad:offline-kv-get', namespace, key),
     set: (namespace, key, value) => ipcRenderer.invoke('awlad:offline-kv-set', namespace, key, value),

@@ -1102,6 +1102,75 @@ try {
     }
   });
 
+  await test('11. Real PostgreSQL 16 atomic ROLLBACK on POST /api/orders/:id/stage mid-tx failure leaves order status unchanged & zero orphan history', async () => {
+    const rbOrdCreate = await req(baseUrl, 'POST', '/api/orders', {
+      token: adminToken,
+      body: {
+        customerId,
+        items: [{ productId, unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 15 }],
+        notes: 'اختبار Rollback حقيقي على PG16',
+      },
+    });
+    assert.equal(rbOrdCreate.status, 201, JSON.stringify(rbOrdCreate.json));
+    const rbOrdId = rbOrdCreate.json.order.id;
+
+    const beforeRow = (
+      await getPool().query('SELECT status FROM customer_item_orders WHERE id = $1', [rbOrdId])
+    ).rows[0];
+    assert.ok(beforeRow, 'Order must exist in PostgreSQL');
+    const statusBefore = beforeRow.status;
+
+    const beforeHistCount = Number(
+      (await getPool().query('SELECT COUNT(*)::int AS cnt FROM order_status_history WHERE order_id = $1', [rbOrdId])).rows[0].cnt
+    );
+
+    const fnName = 'tejarty_test_fail_order_history_insert';
+    const trigName = 'tejarty_test_fail_order_history_trig';
+    await getPool().query(`
+      CREATE OR REPLACE FUNCTION ${fnName}() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.order_id = '${rbOrdId.replace(/'/g, "''")}' THEN
+          RAISE EXCEPTION 'SIMULATED_PG16_MID_TX_HISTORY_FAILURE';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+    `);
+    await getPool().query(`
+      DROP TRIGGER IF EXISTS ${trigName} ON order_status_history;
+      CREATE TRIGGER ${trigName}
+      BEFORE INSERT ON order_status_history
+      FOR EACH ROW EXECUTE FUNCTION ${fnName}();
+    `);
+
+    try {
+      const failedStage = await req(baseUrl, 'POST', `/api/orders/${rbOrdId}/stage`, {
+        token: adminToken,
+        body: { status: 'under_review', notes: 'يجب أن يتراجع بالكامل' },
+      });
+      assert.equal(failedStage.status, 500, `Expected 500 on forced mid-tx failure, got ${failedStage.status}`);
+      const errText = JSON.stringify(failedStage.json || {});
+      assert.ok(!/SIMULATED_PG16_MID_TX_HISTORY_FAILURE|INSERT INTO|SELECT /i.test(errText), 'Raw SQL/DB exception must never leak to HTTP response');
+
+      const afterRow = (
+        await getPool().query('SELECT status FROM customer_item_orders WHERE id = $1', [rbOrdId])
+      ).rows[0];
+      assert.equal(
+        afterRow.status,
+        statusBefore,
+        `Real PG16 ROLLBACK must preserve status "${statusBefore}", got "${afterRow.status}"`
+      );
+
+      const afterHistCount = Number(
+        (await getPool().query('SELECT COUNT(*)::int AS cnt FROM order_status_history WHERE order_id = $1', [rbOrdId])).rows[0].cnt
+      );
+      assert.equal(afterHistCount, beforeHistCount, 'Real PG16 ROLLBACK must leave zero orphan order_status_history rows');
+    } finally {
+      await getPool().query(`DROP TRIGGER IF EXISTS ${trigName} ON order_status_history`).catch(() => {});
+      await getPool().query(`DROP FUNCTION IF EXISTS ${fnName}()`).catch(() => {});
+    }
+  });
+
   console.log(`\n[SUCCESS] Real PostgreSQL integration suite passed (${passed} checks).\n`);
 } finally {
   if (server) {
