@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
+import { getCustomerSimplifiedOrderStatus } from '../../../utils/orderCustomerStatus';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
 import { previewMarketingCartApi } from '../../../services/api';
@@ -2984,19 +2985,22 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                             </td>
                           )}
                           <td className="px-2 py-1 text-center whitespace-nowrap">
-                            <span
-                              className={`font-bold text-[11px] ${
-                                ord.status === 'invoiced' || ord.status === 'approved' || ord.status === 'delivered'
+                            {(() => {
+                              const simplified = getCustomerSimplifiedOrderStatus(ord.invoiceId ? 'invoiced' : ord.status);
+                              const cls =
+                                simplified.code === 'invoice_approved'
                                   ? 'text-emerald-700 dark:text-emerald-400'
-                                  : ord.status === 'rejected' || ord.status === 'needs_review'
+                                  : simplified.code === 'rejected' || simplified.code === 'cancelled'
                                   ? 'text-red-700 dark:text-red-400'
-                                  : 'text-amber-700 dark:text-amber-400'
-                              }`}
-                            >
-                              {ord.status === 'invoiced'
-                                ? t(`تم التحويل لفاتورة (${ord.invoiceNumber || ''})`, `Converted to Invoice (${ord.invoiceNumber || ''})`)
-                                : t(CUSTOMER_ORDER_STATUS_LABELS[ord.status] || ord.status, CUSTOMER_ORDER_STATUS_LABELS_EN[ord.status] || ord.status)}
-                            </span>
+                                  : simplified.code === 'reviewed'
+                                  ? 'text-blue-700 dark:text-blue-400'
+                                  : 'text-amber-700 dark:text-amber-400';
+                              return (
+                                <span className={`font-bold text-[11px] ${cls}`}>
+                                  {ord.customerDisplayLabel ? t(ord.customerDisplayLabel, simplified.labelEn) : t(simplified.labelAr, simplified.labelEn)}
+                                </span>
+                              );
+                            })()}
                           </td>
                           <td className="px-2 py-1 text-center whitespace-nowrap">
                             <div className="inline-flex flex-col items-center gap-0.5">

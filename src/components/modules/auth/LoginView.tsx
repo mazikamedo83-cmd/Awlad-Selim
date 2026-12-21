@@ -28,6 +28,9 @@ import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../commo
 import { SavedDeviceAccount } from '../../../services/accountVault';
 import { MapPin } from 'lucide-react';
 import { isZeroZeroLocation } from '../../../utils/storefront';
+import { EGYPT_GOVERNORATES, getDistrictsForGovernorate } from '../../../utils/egyptLocations';
+import { fetchPublicSalesRoutesApi } from '../../../services/api';
+import type { SalesRoute } from '../../../types';
 
 function getRoleBadgeText(role: string, t: (ar: string, en?: string) => string): string {
   switch (role) {
@@ -88,6 +91,14 @@ export const LoginView: React.FC = () => {
   const [longitude, setLongitude] = useState<number | undefined>(undefined);
   const [locationCapturedAt, setLocationCapturedAt] = useState<string | undefined>(undefined);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [nationalId, setNationalId] = useState('');
+  const [proposedRouteId, setProposedRouteId] = useState('');
+  const [publicRoutes, setPublicRoutes] = useState<SalesRoute[]>([]);
+  const [pendingActivationInfo, setPendingActivationInfo] = useState<{
+    message: string;
+    phone?: string;
+    whatsapp?: string;
+  } | null>(null);
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [bootstrapSecret, setBootstrapSecret] = useState('');
@@ -104,6 +115,23 @@ export const LoginView: React.FC = () => {
   const [showServerModal, setShowServerModal] = useState(false);
   const [showQrScanner, setShowQrScanner] = useState(false);
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (authMode !== 'register_customer') return;
+    let active = true;
+    fetchPublicSalesRoutesApi()
+      .then((res) => {
+        if (active && Array.isArray(res.routes)) {
+          setPublicRoutes(res.routes);
+        }
+      })
+      .catch(() => {
+        // Non-fatal: routes dropdown simply stays empty if offline
+      });
+    return () => {
+      active = false;
+    };
+  }, [authMode]);
 
   const handleResumeSavedAccount = async (acc: SavedDeviceAccount) => {
     setError(null);
@@ -316,11 +344,24 @@ export const LoginView: React.FC = () => {
         latitude: authMode === 'register_customer' ? latitude : undefined,
         longitude: authMode === 'register_customer' ? longitude : undefined,
         locationCapturedAt: authMode === 'register_customer' ? locationCapturedAt : undefined,
+        nationalId: authMode === 'register_customer' && nationalId.trim() ? nationalId.trim() : undefined,
+        proposedRouteId: authMode === 'register_customer' && proposedRouteId ? proposedRouteId : undefined,
         vehicleNumber: authMode === 'register_rep' ? vehicleNumber.trim() : undefined,
       });
       setIsLoading(false);
       if (!res.success) {
         setError(res.error ? t(res.error) : t('تعذر إنشاء الحساب الجديد', 'Could not create new account'));
+      } else if (res.pendingActivation) {
+        setPendingActivationInfo({
+          message:
+            res.message ||
+            t('تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.'),
+          phone: res.customerService?.phone,
+          whatsapp: res.customerService?.whatsapp,
+        });
+        setAuthMode('login');
+        setPassword('');
+        setConfirmPassword('');
       }
       return;
     }
@@ -513,6 +554,42 @@ export const LoginView: React.FC = () => {
                   'You are currently offline: local sign-in is only allowed for accounts previously verified on this device. Permissions will be re-verified once connection to the central server is restored.'
                 )}
               </span>
+            </div>
+          )}
+
+          {pendingActivationInfo && (
+            <div className="mb-3 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-2">
+              <div className="flex items-start gap-2 font-bold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{pendingActivationInfo.message}</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {pendingActivationInfo.phone && (
+                  <a
+                    href={`tel:${pendingActivationInfo.phone}`}
+                    className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-800"
+                  >
+                    {t('اتصال بخدمة العملاء:', 'Call Support:')} {pendingActivationInfo.phone}
+                  </a>
+                )}
+                {pendingActivationInfo.whatsapp && (
+                  <a
+                    href={`https://wa.me/${pendingActivationInfo.whatsapp.replace(/[^\d]/g, '')}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-md bg-green-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-green-700"
+                  >
+                    {t('تواصل واتساب', 'WhatsApp Support')}
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPendingActivationInfo(null)}
+                  className="text-[11px] font-bold text-emerald-800 underline cursor-pointer"
+                >
+                  {t('إغلاق', 'Dismiss')}
+                </button>
+              </div>
             </div>
           )}
 
@@ -762,21 +839,69 @@ export const LoginView: React.FC = () => {
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('المحافظة', 'Governorate')}</label>
+                        <select
+                          value={governorate}
+                          onChange={(e) => {
+                            setGovernorate(e.target.value);
+                            setArea('');
+                            setCity('');
+                          }}
+                          className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 focus:border-blue-600 outline-hidden text-start"
+                        >
+                          <option value="">{t('-- اختر المحافظة --', '-- Select Governorate --')}</option>
+                          {EGYPT_GOVERNORATES.map((g) => (
+                            <option key={g.name} value={g.name}>{g.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('المدينة / المركز / المنطقة', 'City / District')}</label>
+                        {governorate ? (
+                          <select
+                            value={area}
+                            onChange={(e) => {
+                              setArea(e.target.value);
+                              setCity(e.target.value);
+                            }}
+                            className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 focus:border-blue-600 outline-hidden text-start"
+                          >
+                            <option value="">{t('-- اختر المدينة / المركز --', '-- Select District --')}</option>
+                            {getDistrictsForGovernorate(governorate).map((d) => (
+                              <option key={d} value={d}>{d}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            type="text"
+                            value={area}
+                            onChange={(e) => setArea(e.target.value)}
+                            placeholder={t('اختر المحافظة أولًا', 'Select governorate first')}
+                            className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-blue-600 outline-hidden text-start"
+                          />
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('الرقم القومي (اختياري)', 'National ID (optional)')}</label>
                         <input
                           type="text"
-                          value={governorate}
-                          onChange={(e) => setGovernorate(e.target.value)}
+                          value={nationalId}
+                          onChange={(e) => setNationalId(e.target.value)}
+                          placeholder={t('14 رقم', '14 digits')}
                           className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-blue-600 outline-hidden text-start"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('المنطقة', 'Area / District')}</label>
-                        <input
-                          type="text"
-                          value={area}
-                          onChange={(e) => setArea(e.target.value)}
-                          className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-blue-600 outline-hidden text-start"
-                        />
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('خط السير (اختياري — يُعتمد من الإدارة)', 'Sales Route (optional)')}</label>
+                        <select
+                          value={proposedRouteId}
+                          onChange={(e) => setProposedRouteId(e.target.value)}
+                          className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 focus:border-blue-600 outline-hidden text-start"
+                        >
+                          <option value="">{t('-- اختر خط سير واحد --', '-- Select one route --')}</option>
+                          {publicRoutes.map((r) => (
+                            <option key={r.id} value={r.id}>{r.name}</option>
+                          ))}
+                        </select>
                       </div>
                     </>
                   ) : (

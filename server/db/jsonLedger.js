@@ -113,6 +113,8 @@ export function createEmptyDatabaseState() {
     importBatches: [],
     importMappingPresets: [],
     offerRedemptions: [],
+    salesRoutes: [],
+    customerRouteHistory: [],
     settings: {
       companyName: 'تجارتي ستور',
       companySubtitle: 'شركة تجارتي ستور لتجارة الجملة والتوزيع',
@@ -125,6 +127,9 @@ export function createEmptyDatabaseState() {
       defaultPrintMode: 'a4',
       invoiceNotes: 'شكرًا لتعاملكم معنا',
       allowNegativeStock: false,
+      customerServicePhone: '',
+      customerServiceWhatsapp: '',
+      customerServiceMessage: 'تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.',
       extraSettings: {},
     },
     sequences: {
@@ -228,6 +233,8 @@ export function normalizeDbState(raw) {
     'importBatches',
     'importMappingPresets',
     'offerRedemptions',
+    'salesRoutes',
+    'customerRouteHistory',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(db[key])) db[key] = [];

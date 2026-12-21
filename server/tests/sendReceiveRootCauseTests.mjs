@@ -73,7 +73,8 @@ function createPgMemPool() {
 
   let faultHook = null;
 
-  const wrapQuery = (target) => async (sql, params) => {
+  const wrapQuery = (target, getTxHandlers) => async (sql, params) => {
+    const normalized = typeof sql === 'string' ? sql.trim().toUpperCase().replace(/;+$/, '') : '';
     if (typeof faultHook === 'function') {
       const override = faultHook(String(sql || ''), params);
       if (override === 'throw' || override instanceof Error) {
@@ -82,6 +83,21 @@ function createPgMemPool() {
       if (override && typeof override.then === 'function') {
         return override;
       }
+    }
+    const tx = getTxHandlers ? getTxHandlers() : null;
+    if (tx && normalized === 'BEGIN') {
+      tx.begin();
+      return target.query(sql, params);
+    }
+    if (tx && normalized === 'COMMIT') {
+      const res = await target.query(sql, params);
+      tx.commit();
+      return res;
+    }
+    if (tx && normalized === 'ROLLBACK') {
+      const res = await target.query(sql, params);
+      tx.rollback();
+      return res;
     }
     return target.query(sql, params);
   };
@@ -93,12 +109,28 @@ function createPgMemPool() {
     clearFaultHook() {
       faultHook = null;
     },
-    query: wrapQuery(memPool),
+    query: wrapQuery(memPool, null),
     async connect() {
       const client = await memPool.connect();
+      let txBackup = null;
+      const txHandlers = {
+        begin() {
+          txBackup = db.backup();
+        },
+        commit() {
+          txBackup = null;
+        },
+        rollback() {
+          if (txBackup) {
+            txBackup.restore();
+            txBackup = null;
+          }
+        },
+      };
       return {
-        query: wrapQuery(client),
+        query: wrapQuery(client, () => txHandlers),
         release() {
+          txBackup = null;
           client.release();
         },
       };

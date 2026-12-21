@@ -184,9 +184,21 @@ async function runSuite(label, isPg = false, pgPool = null) {
           `Mismatch for customer permission ${k}`
         );
       }
+      // Customer must remain blocked (no token before activation)
+      assert.equal(regCust.json.pendingActivation, true);
+      assert.ok(!regCust.json.accessToken, 'Pending customer must not receive token');
+      const actRes = await req(baseUrl, 'POST', `/api/customers/${regCust.json.customerProfile.id}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active' },
+      });
+      assert.equal(actRes.status, 200);
+      const custLogin = await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'cust_saeed', password: 'CustPassword!123' },
+      });
+      assert.equal(custLogin.status, 200);
       // Customer must remain blocked from staff purchase endpoint
       const forbiddenRes = await req(baseUrl, 'GET', '/api/invoices', {
-        token: regCust.json.accessToken,
+        token: custLogin.json.accessToken,
       });
       assert.equal(forbiddenRes.status, 403);
     });

@@ -154,6 +154,33 @@ html.dark ::-webkit-scrollbar-thumb:hover {
     border: none !important;
   }
 
+  /* Isolated print mode: hide unrelated app UI completely during document print */
+  body.tejarty-printing-doc > * {
+    visibility: hidden !important;
+  }
+  body.tejarty-printing-doc .print-isolation-root,
+  body.tejarty-printing-doc .print-isolation-root * {
+    visibility: visible !important;
+  }
+  body.tejarty-printing-doc .print-isolation-root {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    z-index: 99999 !important;
+  }
+  body.tejarty-printing-doc .no-print-wrapper {
+    position: static !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+  }
+
   /* Thermal 80mm print */
   .thermal-80 {
     width: 76mm !important;

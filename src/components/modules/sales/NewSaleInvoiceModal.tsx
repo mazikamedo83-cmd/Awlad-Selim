@@ -372,6 +372,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       entries: raw,
       product: selectedProduct,
       selectedUnitName,
+      sortMode: 'price_asc',
     });
   }, [
     selectedCustomerId,
@@ -1603,6 +1604,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
               entries: raw,
               product: focusedProd,
               selectedUnitName: focusedRow.unit,
+              sortMode: 'price_asc',
             });
             return canViewPriceHistory ? (
               <CustomerLastPricesBar

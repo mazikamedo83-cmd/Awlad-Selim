@@ -198,7 +198,21 @@ async function runSuite(modeLabel, pgPool = null) {
         },
       });
       assert.equal(regA.status, 201);
-      custAToken = regA.json.accessToken;
+      assert.equal(regA.json.pendingActivation, true);
+      assert.ok(!regA.json.accessToken, 'Pending customer must not receive token');
+      const regACustId = regA.json.customerProfile.id;
+      assert.equal(
+        (await req(baseUrl, 'POST', `/api/customers/${regACustId}/account-status`, {
+          token: adminToken,
+          body: { accountStatus: 'active' },
+        })).status,
+        200
+      );
+      const loginA = await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'cust_fagr', password: 'StrongPassword!2026' },
+      });
+      assert.equal(loginA.status, 200);
+      custAToken = loginA.json.accessToken;
 
       const meA = await req(baseUrl, 'GET', '/api/customers/me', { token: custAToken });
       assert.equal(meA.status, 200);
@@ -247,7 +261,21 @@ async function runSuite(modeLabel, pgPool = null) {
         },
       });
       assert.equal(regB.status, 201);
-      custBToken = regB.json.accessToken;
+      assert.equal(regB.json.pendingActivation, true);
+      assert.ok(!regB.json.accessToken, 'Pending customer must not receive token');
+      const regBCustId = regB.json.customerProfile.id;
+      assert.equal(
+        (await req(baseUrl, 'POST', `/api/customers/${regBCustId}/account-status`, {
+          token: adminToken,
+          body: { accountStatus: 'active' },
+        })).status,
+        200
+      );
+      const loginB = await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'cust_hoda', password: 'StrongPassword!2026' },
+      });
+      assert.equal(loginB.status, 200);
+      custBToken = loginB.json.accessToken;
     });
 
     await test(`[${modeLabel}] 2. Maps config & reverse-geocode (0, 0) protection`, async () => {

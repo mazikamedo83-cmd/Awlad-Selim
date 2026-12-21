@@ -218,8 +218,21 @@ async function runSuite(modeLabel, pgPool = null) {
       },
     });
     assert.equal(custAReg.status, 201);
-    const custAToken = custAReg.json.accessToken;
-    const custAId = (await req(baseUrl, 'GET', '/api/customers/me', { token: custAToken })).json.customer.id;
+    assert.equal(custAReg.json.pendingActivation, true);
+    assert.ok(!custAReg.json.accessToken, 'Pending customer must not receive token');
+    const custAId = custAReg.json.customerProfile.id;
+    assert.equal(
+      (await req(baseUrl, 'POST', `/api/customers/${custAId}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active' },
+      })).status,
+      200
+    );
+    const custAToken = (
+      await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'mkt_cust_a', password: 'StrongPassword!2026' },
+      })
+    ).json.accessToken;
 
     const custBReg = await req(baseUrl, 'POST', '/api/auth/register', {
       body: {
@@ -231,7 +244,21 @@ async function runSuite(modeLabel, pgPool = null) {
       },
     });
     assert.equal(custBReg.status, 201);
-    const custBToken = custBReg.json.accessToken;
+    assert.equal(custBReg.json.pendingActivation, true);
+    assert.ok(!custBReg.json.accessToken, 'Pending customer must not receive token');
+    const custBId = custBReg.json.customerProfile.id;
+    assert.equal(
+      (await req(baseUrl, 'POST', `/api/customers/${custBId}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active' },
+      })).status,
+      200
+    );
+    const custBToken = (
+      await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'mkt_cust_b', password: 'StrongPassword!2026' },
+      })
+    ).json.accessToken;
 
     let snacksId;
     let chipsyId;

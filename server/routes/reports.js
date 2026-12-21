@@ -10,6 +10,8 @@ import {
   requireStaff,
   asyncHandler,
 } from '../middleware/auth.js';
+import { getCustomerById, getRepresentativeByUserId } from '../db/stores/catalogStore.js';
+import { getRepRouteScope, canRepAccessCustomerByRoute } from '../db/stores/routesStore.js';
 
 const router = Router();
 
@@ -46,6 +48,29 @@ function checkRepSupplierFilterAccess(req, res) {
   return true;
 }
 
+async function checkRepCustomerRouteReportAccess(req, res) {
+  const u = req.auth.user;
+  if (u.role !== 'representative') return true;
+  const q = req.query || {};
+  const pk = String(q.partyKey || q.partyFilter || '').trim();
+  const rawCustId = typeof q.customerId === 'string' && q.customerId !== 'all' ? q.customerId.trim() : '';
+  const targetCustomerId = rawCustId || (pk.startsWith('customer:') ? pk.slice('customer:'.length).trim() : '');
+  if (!targetCustomerId) return true;
+  const cust = await getCustomerById(targetCustomerId);
+  if (!cust) return true;
+  const rep = req.auth.representativeProfile || (await getRepresentativeByUserId(u.id));
+  const scope = await getRepRouteScope(rep);
+  if (!canRepAccessCustomerByRoute(cust, scope)) {
+    res.status(403).json({
+      ok: false,
+      code: 'FORBIDDEN_CUSTOMER_ROUTE',
+      error: 'غير مصرح لك بعرض تقارير عميل خارج خط السير المسند إليك',
+    });
+    return false;
+  }
+  return true;
+}
+
 router.get(
   '/rep-summary',
   asyncHandler(async (req, res) => {
@@ -58,6 +83,7 @@ router.get(
       });
     }
     if (!checkRepSupplierFilterAccess(req, res)) return;
+    if (!(await checkRepCustomerRouteReportAccess(req, res))) return;
     const q = req.query || {};
     const report = await getRepDetailedReport(
       {
@@ -93,6 +119,7 @@ router.get(
   asyncHandler(async (req, res) => {
     if (!checkReportsAccess(req, res)) return;
     if (!checkRepSupplierFilterAccess(req, res)) return;
+    if (!(await checkRepCustomerRouteReportAccess(req, res))) return;
     const q = req.query || {};
     const report = await getComprehensiveReport(
       {

@@ -1391,6 +1391,44 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               />
             </div>
 
+            <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3 space-y-2">
+              <div className="text-xs font-bold text-[#001868]">
+                {t('بيانات خدمة العملاء (تظهر للعملاء الجدد بعد التسجيل وقبل التفعيل)', 'Customer Service Contact (Shown on Pending Activation)')}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold mb-0.5">{t('هاتف خدمة العملاء:', 'Customer Service Phone:')}</label>
+                  <input
+                    type="text"
+                    value={formData.customerServicePhone || ''}
+                    onChange={(e) => setFormData({ ...formData, customerServicePhone: e.target.value })}
+                    placeholder={formData.phone1 || '010xxxxxxxx'}
+                    className="w-full border border-slate-300 bg-white rounded-md px-2 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-0.5">{t('واتساب خدمة العملاء:', 'Customer Service WhatsApp:')}</label>
+                  <input
+                    type="text"
+                    value={formData.customerServiceWhatsapp || ''}
+                    onChange={(e) => setFormData({ ...formData, customerServiceWhatsapp: e.target.value })}
+                    placeholder="2010xxxxxxxx"
+                    className="w-full border border-slate-300 bg-white rounded-md px-2 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold mb-0.5">{t('رسالة انتظار التفعيل:', 'Pending Activation Message:')}</label>
+                <textarea
+                  rows={2}
+                  value={formData.customerServiceMessage || ''}
+                  onChange={(e) => setFormData({ ...formData, customerServiceMessage: e.target.value })}
+                  placeholder="تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور."
+                  className="w-full border border-slate-300 bg-white rounded-md p-2 text-xs"
+                />
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input

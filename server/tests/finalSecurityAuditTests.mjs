@@ -770,6 +770,12 @@ async function runFullModeAudit(modeName) {
         password: 'CustPassword!2026',
       });
       assert.equal(firstCustReg.customerProfile?.id, custUnassignedToRep1Id);
+      // New customer registration starts pending_activation; Admin approves explicitly before portal login
+      const actRes = await req(baseUrl, 'POST', `/api/customers/${custUnassignedToRep1Id}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active' },
+      });
+      assert.equal(actRes.status, 200);
 
       // Duplicate formatted customer phone (010-3333-4444 vs already linked +20 103-333-4444) must reject with 409 CUSTOMER_PHONE_CONFLICT
       await assert.rejects(
@@ -1042,6 +1048,11 @@ async function runFullModeAudit(modeName) {
         password: 'Cust2Password!2026',
       });
       assert.equal(cust2Reg.customerProfile?.id, cust2Id);
+      const actCust2 = await req(baseUrl, 'POST', `/api/customers/${cust2Id}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active' },
+      });
+      assert.equal(actCust2.status, 200);
 
       const cust2Login = await req(baseUrl, 'POST', '/api/auth/login', {
         body: { username: `cust2_${modeName}`, password: 'Cust2Password!2026' },

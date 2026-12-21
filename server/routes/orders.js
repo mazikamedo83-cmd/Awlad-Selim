@@ -13,6 +13,7 @@ import {
   advanceOrderStage,
   recordOrderAdvancePayment,
   convertOrderToInvoice,
+  attachCustomerDisplayOrderMeta,
 } from '../db/stores/ordersStore.js';
 import {
   requireAuth,
@@ -20,6 +21,8 @@ import {
   requirePermission,
   asyncHandler,
 } from '../middleware/auth.js';
+import { getCustomerById, getRepresentativeByUserId } from '../db/stores/catalogStore.js';
+import { assertRepCanAccessCustomer } from '../db/stores/routesStore.js';
 
 const router = Router();
 
@@ -71,13 +74,20 @@ router.post(
     if (!isCustomer && !isRep && role !== 'admin' && !req.auth.user.permissions?.canManageSales && !req.auth.user.permissions?.canAdd) {
       return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'ليس لديك صلاحية إنشاء طلبات عملاء أو مندوبين' });
     }
+    if (isRep && req.body?.customerId) {
+      const cust = await getCustomerById(req.body.customerId);
+      if (cust) {
+        const rep = req.auth.representativeProfile || (await getRepresentativeByUserId(req.auth.user.id));
+        await assertRepCanAccessCustomer(cust, req.auth.user, rep);
+      }
+    }
     const idempotencyKey = req.get('Idempotency-Key') || req.body?.idempotencyKey;
     const { order, deduplicated } = await createCustomerOrder(
       { ...(req.body || {}), idempotencyKey },
       req.auth
     );
     setOrderRealtimeTarget(res, order);
-    res.status(deduplicated ? 200 : 201).json({ ok: true, order, deduplicated });
+    res.status(deduplicated ? 200 : 201).json({ ok: true, order: attachCustomerDisplayOrderMeta(order), deduplicated });
   })
 );
 
@@ -86,7 +96,7 @@ router.put(
   asyncHandler(async (req, res) => {
     const order = await updateOwnPendingOrder(req.params.id, req.body || {}, req.auth);
     setOrderRealtimeTarget(res, order);
-    res.json({ ok: true, order });
+    res.json({ ok: true, order: attachCustomerDisplayOrderMeta(order) });
   })
 );
 
@@ -236,7 +246,7 @@ const handleAdvanceOrderStage = asyncHandler(async (req, res) => {
     req.auth
   );
   setOrderRealtimeTarget(res, result?.order);
-  res.json({ ok: true, ...result });
+  res.json({ ok: true, ...result, order: attachCustomerDisplayOrderMeta(result?.order) });
 });
 
 router.post('/:id/stage', requireStaff, handleAdvanceOrderStage);

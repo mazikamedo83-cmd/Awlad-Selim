@@ -6931,6 +6931,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     entries: raw,
                     product: selectedProduct,
                     selectedUnitName: invUnitName || selectedProduct.baseUnit,
+                    sortMode: 'price_asc',
                   });
                   return (
                     <CustomerLastPricesBar
@@ -7048,6 +7049,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 entries: raw,
                 product: focusedProd,
                 selectedUnitName: focusedRow.unit,
+                sortMode: 'price_asc',
               });
               return (
                 <CustomerLastPricesBar

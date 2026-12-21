@@ -13,6 +13,7 @@ import {
   ADMIN_ONLY_PERMISSION_KEYS,
   sanitizeEffectivePermissionsForRole,
 } from '../db/stores/mode.js';
+import { GRANULAR_LEGACY_FALLBACKS, hasGranularPermission } from '../utils/permissions.js';
 
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILED_ATTEMPTS = 10;
@@ -403,6 +404,9 @@ function isPermissionAllowedForUser(user, permKey) {
   if (user.role === 'admin') return true;
   if (user.role === 'representative' && ADMIN_ONLY_PERMISSION_KEYS.has(permKey)) {
     return false;
+  }
+  if (Object.prototype.hasOwnProperty.call(GRANULAR_LEGACY_FALLBACKS, permKey)) {
+    return hasGranularPermission(user, permKey);
   }
   return user.permissions?.[permKey] === true;
 }
