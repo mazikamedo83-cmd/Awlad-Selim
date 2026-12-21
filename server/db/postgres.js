@@ -713,8 +713,13 @@ export async function withTransaction(callback, customPool = null) {
     }
     try {
       await client.query('ROLLBACK');
-    } catch {
-      // ignore rollback error
+    } catch (rollbackErr) {
+      console.error('[postgres] ROLLBACK failed after transaction error:', {
+        rollbackCode: rollbackErr?.code || rollbackErr?.name || 'ROLLBACK_ERROR',
+        rollbackMessage: sanitizePgErrorMessage(rollbackErr?.message) || 'Unknown rollback failure',
+        originalCode: error?.code || error?.name || 'TX_ERROR',
+        originalMessage: sanitizePgErrorMessage(error?.message) || 'Unknown transaction failure',
+      });
     }
     throw error;
   } finally {
@@ -3272,6 +3277,8 @@ export async function initializeSchema(customPool = null, options = {}) {
       const v27Statements = [
         `ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_selling_price NUMERIC(14, 2)`,
         `ALTER TABLE products ADD COLUMN IF NOT EXISTS retail_selling_price NUMERIC(14, 2)`,
+        `ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_visible BOOLEAN NOT NULL DEFAULT TRUE`,
+        `ALTER TABLE products ADD COLUMN IF NOT EXISTS retail_visible BOOLEAN NOT NULL DEFAULT TRUE`,
         `ALTER TABLE products ADD COLUMN IF NOT EXISTS is_featured BOOLEAN NOT NULL DEFAULT FALSE`,
         `ALTER TABLE product_units ADD COLUMN IF NOT EXISTS wholesale_selling_price NUMERIC(14, 2)`,
         `ALTER TABLE product_units ADD COLUMN IF NOT EXISTS retail_selling_price NUMERIC(14, 2)`,
@@ -3336,6 +3343,28 @@ export async function initializeSchema(customPool = null, options = {}) {
           if (!isIdempotentDdlError(err, stmt)) {
             console.error('[postgres] v27 DDL statement failed:', stmt, err);
             throw attachPgErrorDiagnostics(err, stmt, '09e_v27_ecommerce_channels_bundles_gifts');
+          }
+        }
+      }
+    });
+
+    await runTrackedMigrationStep('09f_v28_taxonomy_images_and_sort_order', 'v28', async () => {
+      const v28Statements = [
+        `ALTER TABLE product_groups ADD COLUMN IF NOT EXISTS image TEXT`,
+        `ALTER TABLE product_groups ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0`,
+        `ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS image TEXT`,
+        `ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0`,
+        `ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
+        `CREATE INDEX IF NOT EXISTS idx_product_groups_sort_order ON product_groups(sort_order, created_at)`,
+        `CREATE INDEX IF NOT EXISTS idx_product_categories_group_sort ON product_categories(group_id, sort_order, created_at)`,
+      ];
+      for (const stmt of v28Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            console.error('[postgres] v28 DDL statement failed:', stmt, err);
+            throw attachPgErrorDiagnostics(err, stmt, '09f_v28_taxonomy_images_and_sort_order');
           }
         }
       }

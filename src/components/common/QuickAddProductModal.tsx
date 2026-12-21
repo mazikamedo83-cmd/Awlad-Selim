@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Hash, PackagePlus, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Hash, PackagePlus, Plus, RefreshCw, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { usePreferences } from '../../context/PreferencesContext';
+import { formatLocaleNumber } from '../../i18n/translator';
 import type { Product } from '../../types';
 import { getOrCreatePersistentDeviceId } from '../../services/native';
 import { handleFormEnterAdvance } from '../../utils/keyboardForm';
@@ -21,20 +22,24 @@ export interface QuickAddProductModalProps {
   isOpen: boolean;
   onClose: () => void;
   onProductCreated: (product: Product) => void;
+  onPurchaseProductCreated?: (payload: { product: Product; quantity: number; unitPrice: number }) => void;
   onSelectExistingProduct?: (product: Product) => void;
   initialName?: string;
   defaultWarehouseId?: string;
   allowOpeningStock?: boolean;
+  mode?: 'default' | 'purchase' | 'sale';
 }
 
 export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
   isOpen,
   onClose,
   onProductCreated,
+  onPurchaseProductCreated,
   onSelectExistingProduct,
   initialName = '',
   defaultWarehouseId = '',
   allowOpeningStock = true,
+  mode = 'default',
 }) => {
   const { currentUser, hasPermission } = useAuth();
   const {
@@ -54,8 +59,27 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
   } = useData();
   const { t, dir } = usePreferences();
 
+  const isPurchaseMode = mode === 'purchase';
+  const isSaleMode = mode === 'sale';
+  const effectiveAllowOpeningStock = mode === 'default' && allowOpeningStock;
+
   const canAddProduct = computeCanAddProductPermission(currentUser, hasPermission);
   const canViewPurchaseCost = computeProductPurchaseCostVisibility(currentUser, hasPermission);
+  const canManageCats =
+    currentUser?.role === 'admin' ||
+    (currentUser?.permissions?.canManageCategories !== false &&
+      (hasPermission('canManageCategories') || hasPermission('canManageInventory')));
+  const canChangeTaxImages =
+    currentUser?.role === 'admin' ||
+    (currentUser?.permissions?.canChangeTaxonomyImages !== false &&
+      (hasPermission('canChangeTaxonomyImages') || hasPermission('canManageInventory')));
+  const canEditBuyPrice =
+    currentUser?.role === 'admin' ||
+    (canViewPurchaseCost && currentUser?.permissions?.canEditPurchasePrice !== false);
+  const canEditWholesale =
+    currentUser?.role === 'admin' || currentUser?.permissions?.canEditWholesalePrice !== false;
+  const canEditRetail =
+    currentUser?.role === 'admin' || currentUser?.permissions?.canEditRetailPrice !== false;
 
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -68,13 +92,29 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
   const [unitId, setUnitId] = useState('');
   const [baseUnit, setBaseUnit] = useState('');
   const [purchasePrice, setPurchasePrice] = useState<number | ''>('');
+  const [purchaseQty, setPurchaseQty] = useState<number | ''>(1);
   const [sellingPrice, setSellingPrice] = useState<number | ''>('');
+  const [wholesaleSellingPrice, setWholesaleSellingPrice] = useState<number | ''>('');
+  const [retailSellingPrice, setRetailSellingPrice] = useState<number | ''>('');
+  const [wholesaleVisible, setWholesaleVisible] = useState(true);
+  const [retailVisible, setRetailVisible] = useState(true);
   const [openingQty, setOpeningQty] = useState<number | ''>('');
   const [warehouseId, setWarehouseId] = useState('');
   const [notes, setNotes] = useState('');
   const [image, setImage] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Inline create Level 1 Department & Level 2 Group with independent images
+  const [showInlineGroupCreate, setShowInlineGroupCreate] = useState(false);
+  const [inlineGroupName, setInlineGroupName] = useState('');
+  const [inlineGroupImage, setInlineGroupImage] = useState('');
+  const [inlineGroupBusy, setInlineGroupBusy] = useState(false);
+
+  const [showInlineCatCreate, setShowInlineCatCreate] = useState(false);
+  const [inlineCatName, setInlineCatName] = useState('');
+  const [inlineCatImage, setInlineCatImage] = useState('');
+  const [inlineCatBusy, setInlineCatBusy] = useState(false);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -96,11 +136,22 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
     setUnitId('');
     setBaseUnit('قطعة');
     setPurchasePrice('');
+    setPurchaseQty(1);
     setSellingPrice('');
+    setWholesaleSellingPrice('');
+    setRetailSellingPrice('');
+    setWholesaleVisible(true);
+    setRetailVisible(true);
     setOpeningQty('');
     setWarehouseId(defaultWarehouseId || warehouses.find((w) => w.isDefault)?.id || warehouses[0]?.id || '');
     setNotes('');
     setImage('');
+    setShowInlineGroupCreate(false);
+    setInlineGroupName('');
+    setInlineGroupImage('');
+    setShowInlineCatCreate(false);
+    setInlineCatName('');
+    setInlineCatImage('');
     setError(null);
     window.setTimeout(() => nameInputRef.current?.focus(), 60);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -184,9 +235,24 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
       return;
     }
 
-    const buyVal = canViewPurchaseCost ? Math.max(0, Number(purchasePrice || 0)) : 0;
-    const sellVal = Math.max(0, Number(sellingPrice || 0));
-    const qtyVal = allowOpeningStock ? Math.max(0, Number(openingQty || 0)) : 0;
+    const buyVal = canEditBuyPrice ? Math.max(0, Number(purchasePrice || 0)) : 0;
+    const rawSellVal = Math.max(0, Number(sellingPrice || 0));
+    const wholesaleVal = canEditWholesale
+      ? (wholesaleSellingPrice !== '' ? Math.max(0, Number(wholesaleSellingPrice)) : rawSellVal)
+      : rawSellVal;
+    const retailVal = canEditRetail
+      ? (retailSellingPrice !== '' ? Math.max(0, Number(retailSellingPrice)) : rawSellVal)
+      : rawSellVal;
+    const sellVal = rawSellVal > 0 ? rawSellVal : (retailVal > 0 ? retailVal : wholesaleVal);
+    const purchaseQtyVal = isPurchaseMode ? Math.max(0, Number(purchaseQty || 0)) : 0;
+    if (isPurchaseMode && purchaseQtyVal <= 0) {
+      setError(t('يرجى إدخال الكمية المشتراة أكبر من صفر لإدراج الصنف في الفاتورة.', 'Please enter a purchased quantity greater than zero.'));
+      return;
+    }
+
+    // Never increase stock during product card creation in Purchase or Sale invoices!
+    // In Purchase invoices, stock increases strictly when the purchase invoice is confirmed/posted.
+    const qtyVal = effectiveAllowOpeningStock ? Math.max(0, Number(openingQty || 0)) : 0;
     const stockPerWarehouse: Record<string, number> = {};
     if (qtyVal > 0 && warehouseId) {
       stockPerWarehouse[warehouseId] = qtyVal;
@@ -210,13 +276,25 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
         units: [],
         purchasePrice: buyVal,
         sellingPrice: sellVal,
+        wholesaleSellingPrice: wholesaleVal,
+        retailSellingPrice: retailVal,
+        wholesaleVisible,
+        retailVisible,
         minStockLevel: 0,
         stockPerWarehouse,
         status: 'active',
         notes: notes.trim(),
-        image: image || undefined,
+        image: canChangeTaxImages ? (image || undefined) : undefined,
       });
-      onProductCreated(created);
+      if (isPurchaseMode && onPurchaseProductCreated) {
+        onPurchaseProductCreated({
+          product: created,
+          quantity: purchaseQtyVal,
+          unitPrice: buyVal,
+        });
+      } else {
+        onProductCreated(created);
+      }
       onClose();
     } catch (err: any) {
       setError(err?.message ? t(err.message) : t('تعذر حفظ الصنف الجديد', 'Unable to save new product'));
@@ -224,6 +302,56 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
       setIsSaving(false);
     }
   };
+
+  const handleInlineCreateGroup = async () => {
+    const clean = inlineGroupName.trim();
+    if (!clean || inlineGroupBusy) return;
+    setError(null);
+    setInlineGroupBusy(true);
+    try {
+      const res = await addProductGroup(clean, '', canChangeTaxImages ? (inlineGroupImage || undefined) : undefined);
+      if (res.success && res.productGroup) {
+        setGroupId(res.productGroup.id);
+        setGroupName(res.productGroup.name);
+        setCategoryId('');
+        setCategory('');
+        setShowInlineGroupCreate(false);
+        setInlineGroupName('');
+        setInlineGroupImage('');
+      } else {
+        setError(res.error ? t(res.error) : t('تعذر إضافة القسم الرئيسي', 'Unable to add main department'));
+      }
+    } finally {
+      setInlineGroupBusy(false);
+    }
+  };
+
+  const handleInlineCreateCategory = async () => {
+    const clean = inlineCatName.trim();
+    if (!clean || inlineCatBusy) return;
+    setError(null);
+    setInlineCatBusy(true);
+    try {
+      const res = await addCategory(clean, '', groupId || undefined, canChangeTaxImages ? (inlineCatImage || undefined) : undefined);
+      if (res.success && res.category) {
+        setCategoryId(res.category.id);
+        setCategory(res.category.name);
+        if (res.category.groupId) {
+          setGroupId(res.category.groupId);
+          setGroupName(res.category.groupName || '');
+        }
+        setShowInlineCatCreate(false);
+        setInlineCatName('');
+        setInlineCatImage('');
+      } else {
+        setError(res.error ? t(res.error) : t('تعذر إضافة المجموعة', 'Unable to add group'));
+      }
+    } finally {
+      setInlineCatBusy(false);
+    }
+  };
+
+  const livePurchaseLineTotal = Number((Math.max(0, Number(purchaseQty || 0)) * Math.max(0, Number(purchasePrice || 0))).toFixed(2));
 
   return (
     <div
@@ -236,7 +364,13 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
         <header className="px-3.5 py-2.5 bg-[#011E58] text-white flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 text-xs sm:text-sm font-black">
             <PackagePlus className="w-4 h-4 text-[#85B8FF]" />
-            <span>{t('إضافة صنف جديد مباشرة داخل الفاتورة', 'Add New Product Directly Inside Invoice')}</span>
+            <span>
+              {isPurchaseMode
+                ? t('إضافة صنف جديد وإدراجه في فاتورة الشراء', 'Add New Product to Purchase Invoice')
+                : isSaleMode
+                ? t('تعريف صنف جديد داخل فاتورة البيع (دون إضافة رصيد)', 'Add New Product Card in Sales Invoice (No Stock Added)')
+                : t('إضافة صنف جديد مباشرة داخل الفاتورة', 'Add New Product Directly Inside Invoice')}
+            </span>
           </div>
           <button
             type="button"
@@ -349,136 +483,319 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
-            <SearchableTaxonomySelect
-              compact
-              label={t('المجموعة', 'Group')}
-              items={productGroups.filter((g) => g.status !== 'suspended')}
-              valueId={groupId}
-              valueText={groupName}
-              allowClear
-              emptyDisplayText={t('بدون مجموعة', 'No Group')}
-              clearLabel={t('بدون مجموعة', 'No Group')}
-              createLabel={t('إضافة مجموعة جديدة', 'Add New Group')}
-              searchPlaceholder={t('بحث أو إضافة مجموعة...', 'Search or add group...')}
-              onChange={({ id, name: nextName }) => {
-                const nextGid = id || '';
-                setGroupId(nextGid);
-                setGroupName(nextName);
-                if (categoryId) {
-                  const found = categories.find((c) => c.id === categoryId);
-                  if (nextGid && found && (found.groupId || '') !== nextGid) {
-                    setCategoryId('');
-                    setCategory('');
+          <div className="space-y-2.5 bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <SearchableTaxonomySelect
+                  compact
+                  label={t('1. القسم الرئيسي', '1. Main Department')}
+                  items={productGroups.filter((g) => g.status !== 'suspended')}
+                  valueId={groupId}
+                  valueText={groupName}
+                  allowClear
+                  emptyDisplayText={t('بدون قسم رئيسي', 'No Department')}
+                  clearLabel={t('بدون قسم رئيسي', 'No Department')}
+                  createLabel={t('إضافة قسم رئيسي جديد', 'Add Main Department')}
+                  searchPlaceholder={t('بحث أو إضافة قسم...', 'Search or add department...')}
+                  onChange={({ id, name: nextName }) => {
+                    const nextGid = id || '';
+                    setGroupId(nextGid);
+                    setGroupName(nextName);
+                    if (categoryId) {
+                      const found = categories.find((c) => c.id === categoryId);
+                      if (nextGid && found && (found.groupId || '') !== nextGid) {
+                        setCategoryId('');
+                        setCategory('');
+                      }
+                    }
+                  }}
+                  onCreate={
+                    canManageCats
+                      ? async (val) => {
+                          const res = await addProductGroup(val);
+                          if (res.success && res.productGroup) {
+                            return { success: true, item: { id: res.productGroup.id, name: res.productGroup.name } };
+                          }
+                          return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة القسم', 'Unable to add department') };
+                        }
+                      : undefined
                   }
-                }
-              }}
-              onCreate={async (val) => {
-                const res = await addProductGroup(val);
-                if (res.success && res.productGroup) {
-                  return { success: true, item: { id: res.productGroup.id, name: res.productGroup.name } };
-                }
-                return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة المجموعة', 'Unable to add group') };
-              }}
-              onRename={async (id, nextName) => {
-                const res = await updateProductGroup(id, { name: nextName });
-                if (res.success) {
-                  if (groupId === id) setGroupName(nextName);
-                  return { success: true };
-                }
-                return { success: false, error: res.error ? t(res.error) : t('تعذر تعديل المجموعة', 'Unable to rename group') };
-              }}
-            />
+                  onRename={
+                    canManageCats
+                      ? async (id, nextName) => {
+                          const res = await updateProductGroup(id, { name: nextName });
+                          if (res.success) {
+                            if (groupId === id) setGroupName(nextName);
+                            return { success: true };
+                          }
+                          return { success: false, error: res.error ? t(res.error) : t('تعذر تعديل القسم', 'Unable to rename department') };
+                        }
+                      : undefined
+                  }
+                />
+                {canManageCats && (
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineGroupCreate((v) => !v)}
+                    className="mt-1 inline-flex items-center gap-1 text-[10px] font-black text-[#003589] dark:text-[#85B8FF] hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{t('قسم جديد مع صورة', 'New dept + image')}</span>
+                  </button>
+                )}
+              </div>
 
-            <SearchableTaxonomySelect
-              compact
-              label={t('التصنيف', 'Category')}
-              items={scopedCategories.map((c) => ({
-                id: c.id,
-                name: c.name,
-                subtitle: !groupId && c.groupName ? c.groupName : undefined,
-                status: c.status,
-              }))}
-              valueId={categoryId}
-              valueText={category}
-              allowClear
-              emptyDisplayText={t('اختر التصنيف', 'Select Category')}
-              clearLabel={t('بدون تصنيف', 'No Category')}
-              createLabel={t('إضافة تصنيف جديد', 'Add New Category')}
-              searchPlaceholder={t('بحث أو إضافة تصنيف...', 'Search or add category...')}
-              onChange={({ id, name: nextName }) => {
-                const cat = id ? categories.find((c) => c.id === id) : undefined;
-                setCategoryId(id || '');
-                setCategory(cat?.name || nextName || '');
-                if (!groupId && cat?.groupId) {
-                  setGroupId(cat.groupId);
-                  setGroupName(cat.groupName || '');
-                }
-              }}
-              onCreate={async (val) => {
-                const res = await addCategory(val, '', groupId);
-                if (res.success && res.category) {
-                  const cat = res.category;
-                  if (cat.groupId) {
-                    setGroupId(cat.groupId);
-                    setGroupName(cat.groupName || '');
+              <div>
+                <SearchableTaxonomySelect
+                  compact
+                  label={t('2. المجموعة', '2. Group')}
+                  items={scopedCategories.map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    subtitle: !groupId && c.groupName ? c.groupName : undefined,
+                    status: c.status,
+                  }))}
+                  valueId={categoryId}
+                  valueText={category}
+                  allowClear
+                  emptyDisplayText={t('اختر المجموعة', 'Select Group')}
+                  clearLabel={t('بدون مجموعة', 'No Group')}
+                  createLabel={t('إضافة مجموعة جديدة', 'Add New Group')}
+                  searchPlaceholder={t('بحث أو إضافة مجموعة...', 'Search or add group...')}
+                  onChange={({ id, name: nextName }) => {
+                    const cat = id ? categories.find((c) => c.id === id) : undefined;
+                    setCategoryId(id || '');
+                    setCategory(cat?.name || nextName || '');
+                    if (!groupId && cat?.groupId) {
+                      setGroupId(cat.groupId);
+                      setGroupName(cat.groupName || '');
+                    }
+                  }}
+                  onCreate={
+                    canManageCats
+                      ? async (val) => {
+                          const res = await addCategory(val, '', groupId);
+                          if (res.success && res.category) {
+                            const cat = res.category;
+                            if (cat.groupId) {
+                              setGroupId(cat.groupId);
+                              setGroupName(cat.groupName || '');
+                            }
+                            return { success: true, item: { id: cat.id, name: cat.name } };
+                          }
+                          return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة المجموعة', 'Unable to add group') };
+                        }
+                      : undefined
                   }
-                  return { success: true, item: { id: cat.id, name: cat.name } };
-                }
-                return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة التصنيف', 'Unable to add category') };
-              }}
-              onRename={async (id, nextName) => {
-                try {
-                  await updateCategory(id, { name: nextName });
-                  if (categoryId === id) setCategory(nextName);
-                  return { success: true };
-                } catch (err: any) {
-                  return { success: false, error: err?.message ? t(err.message) : t('تعذر تعديل التصنيف', 'Unable to rename category') };
-                }
-              }}
-            />
+                  onRename={
+                    canManageCats
+                      ? async (id, nextName) => {
+                          try {
+                            await updateCategory(id, { name: nextName });
+                            if (categoryId === id) setCategory(nextName);
+                            return { success: true };
+                          } catch (err: any) {
+                            return { success: false, error: err?.message ? t(err.message) : t('تعذر تعديل المجموعة', 'Unable to rename group') };
+                          }
+                        }
+                      : undefined
+                  }
+                />
+                {canManageCats && (
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineCatCreate((v) => !v)}
+                    className="mt-1 inline-flex items-center gap-1 text-[10px] font-black text-[#003589] dark:text-[#85B8FF] hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{t('مجموعة جديدة مع صورة', 'New group + image')}</span>
+                  </button>
+                )}
+              </div>
 
-            <SearchableTaxonomySelect
-              compact
-              required
-              label={t('الوحدة *', 'Unit *')}
-              items={activeUnits.map((u) => ({
-                id: u.id,
-                name: u.name,
-                subtitle: u.shortCode || undefined,
-                status: u.status,
-              }))}
-              valueId={unitId}
-              valueText={baseUnit}
-              allowManualText
-              emptyDisplayText={t('اختر أو اكتب الوحدة', 'Select or type unit')}
-              createLabel={t('إضافة وحدة جديدة', 'Add New Unit')}
-              searchPlaceholder={t('بحث باسم الوحدة...', 'Search unit name...')}
-              onChange={({ id, name: nextName }) => {
-                setUnitId(id || '');
-                setBaseUnit(nextName);
-              }}
-              onCreate={async (val) => {
-                const res = await addProductUnit(val);
-                if (res.success && res.productUnit) {
-                  return { success: true, item: { id: res.productUnit.id, name: res.productUnit.name } };
-                }
-                return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة الوحدة', 'Unable to add unit') };
-              }}
-              onRename={async (id, nextName) => {
-                const res = await updateProductUnit(id, { name: nextName });
-                if (res.success) {
-                  const oldUnit = activeUnits.find((u) => u.id === id);
-                  if (unitId === id || (oldUnit && normalizeArabicSearchText(baseUnit) === normalizeArabicSearchText(oldUnit.name))) {
-                    setUnitId(id);
-                    setBaseUnit(nextName);
+              <SearchableTaxonomySelect
+                compact
+                required
+                label={t('الوحدة *', 'Unit *')}
+                items={activeUnits.map((u) => ({
+                  id: u.id,
+                  name: u.name,
+                  subtitle: u.shortCode || undefined,
+                  status: u.status,
+                }))}
+                valueId={unitId}
+                valueText={baseUnit}
+                allowManualText
+                emptyDisplayText={t('اختر أو اكتب الوحدة', 'Select or type unit')}
+                createLabel={t('إضافة وحدة جديدة', 'Add New Unit')}
+                searchPlaceholder={t('بحث باسم الوحدة...', 'Search unit name...')}
+                onChange={({ id, name: nextName }) => {
+                  setUnitId(id || '');
+                  setBaseUnit(nextName);
+                }}
+                onCreate={async (val) => {
+                  const res = await addProductUnit(val);
+                  if (res.success && res.productUnit) {
+                    return { success: true, item: { id: res.productUnit.id, name: res.productUnit.name } };
                   }
-                  return { success: true };
-                }
-                return { success: false, error: res.error ? t(res.error) : t('تعذر تعديل الوحدة', 'Unable to rename unit') };
-              }}
-            />
+                  return { success: false, error: res.error ? t(res.error) : t('تعذر إضافة الوحدة', 'Unable to add unit') };
+                }}
+                onRename={async (id, nextName) => {
+                  const res = await updateProductUnit(id, { name: nextName });
+                  if (res.success) {
+                    const oldUnit = activeUnits.find((u) => u.id === id);
+                    if (unitId === id || (oldUnit && normalizeArabicSearchText(baseUnit) === normalizeArabicSearchText(oldUnit.name))) {
+                      setUnitId(id);
+                      setBaseUnit(nextName);
+                    }
+                    return { success: true };
+                  }
+                  return { success: false, error: res.error ? t(res.error) : t('تعذر تعديل الوحدة', 'Unable to rename unit') };
+                }}
+              />
+            </div>
+
+            {showInlineGroupCreate && (
+              <div className="p-2.5 rounded-lg bg-white dark:bg-[#0B172C] border border-blue-200 dark:border-[#2A436E] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-black text-[#011E58] dark:text-[#85B8FF]">
+                    {t('إنشاء قسم رئيسي جديد بصورته المستقلة', 'Create Main Department with Independent Image')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineGroupCreate(false)}
+                    className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
+                  <div className="sm:col-span-6">
+                    <input
+                      type="text"
+                      value={inlineGroupName}
+                      onChange={(e) => setInlineGroupName(e.target.value)}
+                      placeholder={t('اسم القسم الرئيسي...', 'Department name...')}
+                      className="w-full h-8 border border-slate-300 dark:border-[#2A436E] rounded-md px-2.5 font-bold bg-white dark:bg-[#10203D]"
+                    />
+                  </div>
+                  <div className="sm:col-span-6">
+                    {canChangeTaxImages && (
+                      <ProductImagePicker
+                        compact
+                        value={inlineGroupImage}
+                        productName={inlineGroupName || t('قسم رئيسي', 'Department')}
+                        onChange={(nextUrl) => setInlineGroupImage(nextUrl)}
+                        onError={(msg) => setError(msg)}
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    disabled={inlineGroupBusy || !inlineGroupName.trim()}
+                    onClick={() => void handleInlineCreateGroup()}
+                    className="h-7 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white font-black text-[11px] disabled:opacity-50 cursor-pointer"
+                  >
+                    {inlineGroupBusy ? t('جاري الحفظ...', 'Saving...') : t('حفظ القسم واختياره', 'Save & Select Dept')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {showInlineCatCreate && (
+              <div className="p-2.5 rounded-lg bg-white dark:bg-[#0B172C] border border-blue-200 dark:border-[#2A436E] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-black text-[#011E58] dark:text-[#85B8FF]">
+                    {t('إنشاء مجموعة جديدة بصورتها المستقلة', 'Create Group with Independent Image')}
+                    {groupName ? ` (${groupName})` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineCatCreate(false)}
+                    className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
+                  <div className="sm:col-span-6">
+                    <input
+                      type="text"
+                      value={inlineCatName}
+                      onChange={(e) => setInlineCatName(e.target.value)}
+                      placeholder={t('اسم المجموعة...', 'Group name...')}
+                      className="w-full h-8 border border-slate-300 dark:border-[#2A436E] rounded-md px-2.5 font-bold bg-white dark:bg-[#10203D]"
+                    />
+                  </div>
+                  <div className="sm:col-span-6">
+                    {canChangeTaxImages && (
+                      <ProductImagePicker
+                        compact
+                        value={inlineCatImage}
+                        productName={inlineCatName || t('مجموعة', 'Group')}
+                        onChange={(nextUrl) => setInlineCatImage(nextUrl)}
+                        onError={(msg) => setError(msg)}
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    disabled={inlineCatBusy || !inlineCatName.trim()}
+                    onClick={() => void handleInlineCreateCategory()}
+                    className="h-7 px-3 rounded-md bg-[#003589] hover:bg-[#011E58] text-white font-black text-[11px] disabled:opacity-50 cursor-pointer"
+                  >
+                    {inlineCatBusy ? t('جاري الحفظ...', 'Saving...') : t('حفظ المجموعة واختيارها', 'Save & Select Group')}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
+
+          {isSaleMode && (
+            <div className="px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 text-[#011E58] dark:text-[#85B8FF] font-bold text-[11px]">
+              {t(
+                'ملاحظة: إنشاء الصنف داخل فاتورة البيع يعرّف بطاقة الصنف فقط ولا يضيف أي كمية للمخزون.',
+                'Note: Creating a product inside a sales invoice creates the product card only without adding stock.'
+              )}
+            </div>
+          )}
+
+          {isPurchaseMode && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-emerald-50/70 dark:bg-emerald-950/20 p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800/40">
+              <div>
+                <label className="block font-black text-emerald-900 dark:text-emerald-200 mb-1">
+                  {t('الكمية المشتراة من المورد *', 'Purchased Quantity *')}
+                </label>
+                <input
+                  type="number"
+                  min="0.001"
+                  step="any"
+                  required
+                  value={purchaseQty}
+                  onChange={(e) => setPurchaseQty(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                  className="w-full h-8 border border-emerald-300 dark:border-emerald-700 rounded-md px-2 font-mono font-black text-center tabular-nums bg-white dark:bg-[#0B172C]"
+                />
+              </div>
+              <div>
+                <label className="block font-black text-emerald-900 dark:text-emerald-200 mb-1">
+                  {t('إجمالي البند التلقائي', 'Live Line Total')}
+                </label>
+                <div className="w-full h-8 rounded-md bg-white dark:bg-[#0B172C] border border-emerald-200 dark:border-emerald-800/50 px-2 flex items-center justify-center font-mono font-black text-emerald-800 dark:text-emerald-300 tabular-nums">
+                  {formatLocaleNumber(livePurchaseLineTotal)}
+                </div>
+              </div>
+              <div className="flex items-end pb-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                {t(
+                  'لا يُحدَّث المخزون إلا عند اعتماد فاتورة الشراء.',
+                  'Stock updates only once the purchase invoice is confirmed.'
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {canViewPurchaseCost && (
@@ -490,16 +807,17 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
                   type="number"
                   min="0"
                   step="0.01"
+                  disabled={!canEditBuyPrice}
                   value={purchasePrice}
                   onChange={(e) => setPurchasePrice(e.target.value === '' ? '' : Number(e.target.value))}
-                  className="w-full h-8 border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold tabular-nums bg-white dark:bg-[#10203D]"
+                  className="w-full h-8 border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold tabular-nums bg-white dark:bg-[#10203D] disabled:opacity-50"
                 />
               </div>
             )}
 
             <div>
               <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">
-                {t('سعر البيع *', 'Selling Price *')}
+                {t('سعر البيع الأساسي *', 'Base Selling Price *')}
               </label>
               <input
                 type="number"
@@ -534,7 +852,7 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
               </div>
             </div>
 
-            {allowOpeningStock && warehouses.length > 0 && (
+            {effectiveAllowOpeningStock && warehouses.length > 0 && (
               <div>
                 <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">
                   {t('رصيد افتتاحي', 'Opening Qty')}
@@ -552,7 +870,58 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
             )}
           </div>
 
-          {allowOpeningStock && Number(openingQty || 0) > 0 && warehouses.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">
+                {t('سعر بيع الجملة', 'Wholesale Price')}
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                disabled={!canEditWholesale}
+                value={wholesaleSellingPrice}
+                placeholder={sellingPrice !== '' ? String(sellingPrice) : '0'}
+                onChange={(e) => setWholesaleSellingPrice(e.target.value === '' ? '' : Number(e.target.value))}
+                className="w-full h-8 border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold tabular-nums bg-white dark:bg-[#0B172C] disabled:opacity-50"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">
+                {t('سعر بيع التجزئة', 'Retail Price')}
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                disabled={!canEditRetail}
+                value={retailSellingPrice}
+                placeholder={sellingPrice !== '' ? String(sellingPrice) : '0'}
+                onChange={(e) => setRetailSellingPrice(e.target.value === '' ? '' : Number(e.target.value))}
+                className="w-full h-8 border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold tabular-nums bg-white dark:bg-[#0B172C] disabled:opacity-50"
+              />
+            </div>
+            <label className="flex items-center gap-2 pt-5 font-bold text-slate-700 dark:text-[#CBD9EE] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={wholesaleVisible}
+                onChange={(e) => setWholesaleVisible(e.target.checked)}
+                className="w-4 h-4 accent-[#003589] rounded"
+              />
+              <span>{t('ظاهر في الجملة', 'Wholesale Visible')}</span>
+            </label>
+            <label className="flex items-center gap-2 pt-5 font-bold text-slate-700 dark:text-[#CBD9EE] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={retailVisible}
+                onChange={(e) => setRetailVisible(e.target.checked)}
+                className="w-4 h-4 accent-[#003589] rounded"
+              />
+              <span>{t('ظاهر في التجزئة', 'Retail Visible')}</span>
+            </label>
+          </div>
+
+          {effectiveAllowOpeningStock && Number(openingQty || 0) > 0 && warehouses.length > 0 && (
             <div>
               <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">
                 {t('مستودع الرصيد الافتتاحي', 'Opening Stock Warehouse')}
@@ -571,18 +940,20 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
             </div>
           )}
 
-          <div className="pt-2 border-t border-slate-200 dark:border-[#21375C]">
-            <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">
-              {t('صورة الصنف (اختيارية — رفع أو كاميرا)', 'Product Image (Optional — Upload or Camera)')}
-            </label>
-            <ProductImagePicker
-              compact
-              value={image}
-              productName={name}
-              onChange={(nextUrl) => setImage(nextUrl)}
-              onError={(msg) => setError(msg)}
-            />
-          </div>
+          {canChangeTaxImages && (
+            <div className="pt-2 border-t border-slate-200 dark:border-[#21375C]">
+              <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">
+                {t('صورة الصنف المستقلة (اختيارية — رفع أو كاميرا)', 'Product Image (Optional — Upload or Camera)')}
+              </label>
+              <ProductImagePicker
+                compact
+                value={image}
+                productName={name}
+                onChange={(nextUrl) => setImage(nextUrl)}
+                onError={(msg) => setError(msg)}
+              />
+            </div>
+          )}
 
           <div>
             <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">

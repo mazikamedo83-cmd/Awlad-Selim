@@ -166,6 +166,15 @@ export const FULL_ADMIN_PERMISSIONS = {
   canReceive: true,
   canReviewRepInvoices: true,
   canManageMarketing: true,
+  canManageCategories: true,
+  canChangeTaxonomyImages: true,
+  canEditPurchasePrice: true,
+  canEditWholesalePrice: true,
+  canEditRetailPrice: true,
+  canEditSalePrice: true,
+  canApplyDiscount: true,
+  canCancelInvoice: true,
+  canViewCustomerPriceHistory: true,
 };
 
 export const CUSTOMER_DEFAULT_PERMISSIONS = {
@@ -204,6 +213,15 @@ export const CUSTOMER_DEFAULT_PERMISSIONS = {
   canReceive: false,
   canReviewRepInvoices: false,
   canManageMarketing: false,
+  canManageCategories: false,
+  canChangeTaxonomyImages: false,
+  canEditPurchasePrice: false,
+  canEditWholesalePrice: false,
+  canEditRetailPrice: false,
+  canEditSalePrice: false,
+  canApplyDiscount: false,
+  canCancelInvoice: false,
+  canViewCustomerPriceHistory: false,
 };
 
 export const REP_DEFAULT_PERMISSIONS = {
@@ -270,7 +288,31 @@ export const ADMIN_ONLY_PERMISSION_KEYS = new Set([
   'canApprove',
   'canReviewRepInvoices',
   'canManageSyncConflicts',
+  'canManageCategories',
+  'canChangeTaxonomyImages',
+  'canEditPurchasePrice',
+  'canEditWholesalePrice',
+  'canEditRetailPrice',
+  'canCancelInvoice',
 ]);
+
+export function hasGranularPermission(user, permKey, fallbackPermKey = null) {
+  if (!user || user.role === 'customer') return false;
+  if (user.role === 'admin') return true;
+  if (user.role === 'representative' && ADMIN_ONLY_PERMISSION_KEYS.has(permKey)) {
+    return false;
+  }
+  const perms = user.permissions || {};
+  if (perms[permKey] === true) return true;
+  if (perms[permKey] === false) return false;
+  if (fallbackPermKey) {
+    if (user.role === 'representative' && ADMIN_ONLY_PERMISSION_KEYS.has(fallbackPermKey)) {
+      return false;
+    }
+    return perms[fallbackPermKey] === true;
+  }
+  return false;
+}
 
 export function sanitizeEffectivePermissionsForRole(role, rawPerms = {}) {
   const cleanRole = String(role || '').trim();
@@ -359,6 +401,7 @@ export function getDefaultPermissionsForRole(role) {
       return { ...CUSTOMER_DEFAULT_PERMISSIONS };
     case 'representative':
       return { ...REP_DEFAULT_PERMISSIONS };
+    case 'purchasing':
     case 'purchases':
       return {
         ...CUSTOMER_DEFAULT_PERMISSIONS,
@@ -700,6 +743,8 @@ export function mapPgProductRow(r, units = []) {
     ...(r.retail_selling_price !== null && r.retail_selling_price !== undefined
       ? { retailSellingPrice: Number(r.retail_selling_price) }
       : {}),
+    wholesaleVisible: r.wholesale_visible !== false,
+    retailVisible: r.retail_visible !== false,
     isFeatured: Boolean(r.is_featured),
     minStockLevel: Number(r.min_stock_level || 0),
     reorderLevel: Number(r.reorder_level || 0),

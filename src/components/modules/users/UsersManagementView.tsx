@@ -62,6 +62,12 @@ const ADMIN_ONLY_PERMISSION_KEYS = new Set<keyof UserPermissions>([
   'canViewDeletedInvoices',
   'canApprove',
   'canReviewRepInvoices',
+  'canManageCategories',
+  'canChangeTaxonomyImages',
+  'canEditPurchasePrice',
+  'canEditWholesalePrice',
+  'canEditRetailPrice',
+  'canCancelInvoice',
 ]);
 
 const CUSTOMER_ALLOWED_PERMISSION_KEYS = new Set<keyof UserPermissions>([
@@ -226,6 +232,15 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
       },
     },
     purchases: {
+      jobTitle: 'موظف مشتريات',
+      department: 'المشتريات والموردين',
+      perms: {
+        canView: true, canAdd: true, canEdit: true, canPrint: true, canExport: true,
+        canManagePurchases: true, canCreatePurchase: true, canManageInventory: true, canManageSales: false,
+        canManageCashboxes: false, canManageUsers: false, canSend: true, canReceive: true,
+      },
+    },
+    purchasing: {
       jobTitle: 'موظف مشتريات',
       department: 'المشتريات والموردين',
       perms: {
@@ -838,7 +853,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
                         ? t('مدير', 'Manager')
                         : u.role === 'accountant'
                         ? t('محاسب', 'Accountant')
-                        : u.role === 'purchases'
+                        : u.role === 'purchases' || u.role === 'purchasing'
                         ? t('موظف مشتريات', 'Purchases Staff')
                         : u.role === 'representative'
                         ? t('مندوب مبيعات', 'Sales Representative')
@@ -1754,6 +1769,15 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
                 { key: 'canExecuteStockTransfer', ar: 'تنفيذ وترحيل تحويلات الأصناف', en: 'Execute & Post Stock Transfers' },
                 { key: 'canViewDeletedInvoices', ar: 'الاطلاع على الفواتير المحذوفة والملغاة', en: 'View Deleted & Cancelled Invoices' },
                 { key: 'canManageMarketing', ar: 'إدارة العروض والتسويق والأقسام', en: 'Manage Offers, Collections & Marketing' },
+                { key: 'canManageCategories', ar: 'إدارة الأقسام الرئيسية والمجموعات', en: 'Manage Departments & Product Groups' },
+                { key: 'canChangeTaxonomyImages', ar: 'إضافة وتغيير صور الأقسام والمجموعات والأصناف', en: 'Change Department, Group & Product Images' },
+                { key: 'canEditPurchasePrice', ar: 'تعديل أسعار الشراء', en: 'Edit Purchase Prices' },
+                { key: 'canEditWholesalePrice', ar: 'تعديل أسعار بيع الجملة', en: 'Edit Wholesale Prices' },
+                { key: 'canEditRetailPrice', ar: 'تعديل أسعار بيع القطاعي', en: 'Edit Retail Prices' },
+                { key: 'canEditSalePrice', ar: 'تعديل سعر البيع داخل الفاتورة', en: 'Override Sale Price in Invoice' },
+                { key: 'canApplyDiscount', ar: 'منح الخصم في فواتير البيع', en: 'Apply Invoice Discounts' },
+                { key: 'canCancelInvoice', ar: 'إلغاء الفواتير', en: 'Cancel Invoices' },
+                { key: 'canViewCustomerPriceHistory', ar: 'عرض سجل آخر 3 أسعار بيع للعميل', en: 'View Customer Last 3 Prices History' },
               ].map((perm) => {
                 const permKey = perm.key as keyof UserPermissions;
                 const lockedForRole = isPermissionLockedForRole(permKey, role);

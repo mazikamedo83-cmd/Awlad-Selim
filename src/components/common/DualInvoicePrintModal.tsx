@@ -1,0 +1,595 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  FileText,
+  History,
+  Loader2,
+  Printer,
+  RefreshCw,
+  Users,
+  XCircle,
+} from 'lucide-react';
+import { Modal } from './Modal';
+import { useData } from '../../context/DataContext';
+import { usePreferences } from '../../context/PreferencesContext';
+import { isWindowsDesktopApp } from '../../services/native';
+import type { Invoice } from '../../types';
+import {
+  buildCustomerConsolidatedHtml,
+  buildDualInvoiceDocuments,
+  buildRepPreparationHtml,
+  type DualPrintFormat,
+} from '../../utils/dualInvoicePrint';
+import {
+  executeOneClickDualPrint,
+  getDualPrintHistory,
+  listDesktopPrinters,
+  reprintSingleDualDocument,
+  type AvailablePrinterInfo,
+  type DualPrintLogEntry,
+  type PrintDocRole,
+  type SingleDocPrintResult,
+  type SingleDocPrintState,
+} from '../../services/dualPrintService';
+
+export interface DualInvoicePrintModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  invoice: Invoice | null;
+  initialFormat?: DualPrintFormat;
+}
+
+const CONFIRMATION_LABEL_AR: Record<SingleDocPrintResult['confirmationLevel'], string> = {
+  spooler_accepted: 'أُرسلت إلى خدمة الطباعة بالنظام (لا يؤكد خروج الورق فعليًا)',
+  os_dialog_dispatched: 'تم فتح نافذة الطباعة بالنظام',
+  share_sheet_opened: 'تم فتح نافذة المشاركة/الطباعة بالجهاز',
+  failed: 'فشل الإرسال للطباعة',
+};
+
+const CONFIRMATION_LABEL_EN: Record<SingleDocPrintResult['confirmationLevel'], string> = {
+  spooler_accepted: 'Accepted by OS print spooler (physical paper exit not verified)',
+  os_dialog_dispatched: 'System print dialog dispatched',
+  share_sheet_opened: 'Device share/print sheet opened',
+  failed: 'Print dispatch failed',
+};
+
+export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
+  isOpen,
+  onClose,
+  invoice,
+  initialFormat = 'a4',
+}) => {
+  const {
+    products,
+    productGroups,
+    categories,
+    representatives,
+    warehouses,
+    invoiceReturns,
+    customers,
+    settings,
+  } = useData();
+  const { t, language } = usePreferences();
+  const lang: 'ar' | 'en' = language === 'en' ? 'en' : 'ar';
+  const isElectron = isWindowsDesktopApp();
+
+  const [activeTab, setActiveTab] = useState<PrintDocRole>('rep');
+  const [format, setFormat] = useState<DualPrintFormat>(initialFormat);
+  const [printers, setPrinters] = useState<AvailablePrinterInfo[]>([]);
+  const [selectedPrinter, setSelectedPrinter] = useState<string>('');
+  const [silentPrint, setSilentPrint] = useState<boolean>(true);
+
+  const [repState, setRepState] = useState<SingleDocPrintState>('idle');
+  const [customerState, setCustomerState] = useState<SingleDocPrintState>('idle');
+  const [repResult, setRepResult] = useState<SingleDocPrintResult | null>(null);
+  const [customerResult, setCustomerResult] = useState<SingleDocPrintResult | null>(null);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [history, setHistory] = useState<DualPrintLogEntry[]>([]);
+  const printClickGuardRef = useRef(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setFormat(initialFormat);
+    setActiveTab('rep');
+    setRepState('idle');
+    setCustomerState('idle');
+    setRepResult(null);
+    setCustomerResult(null);
+    setIsPrinting(false);
+    setShowHistory(false);
+    printClickGuardRef.current = false;
+    if (invoice?.id) {
+      setHistory(getDualPrintHistory(invoice.id));
+    } else {
+      setHistory([]);
+    }
+  }, [isOpen, invoice?.id, initialFormat]);
+
+  useEffect(() => {
+    if (!isOpen || !isElectron) return;
+    let active = true;
+    listDesktopPrinters().then((list) => {
+      if (!active) return;
+      setPrinters(list);
+      const def = list.find((p) => p.isDefault) || list[0];
+      if (def?.name) {
+        setSelectedPrinter((prev) => prev || def.name);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, isElectron]);
+
+  const customerRecord = useMemo(
+    () => (invoice?.customerId ? customers.find((c) => c.id === invoice.customerId) : undefined),
+    [customers, invoice?.customerId]
+  );
+
+  const bundle = useMemo(() => {
+    if (!invoice) return null;
+    return buildDualInvoiceDocuments(invoice, {
+      products,
+      productGroups,
+      categories,
+      representatives,
+      warehouses,
+      invoiceReturns,
+      customerPhone: customerRecord?.phone,
+      customerAddress: customerRecord?.address,
+      lang,
+      currencyLabel: t(settings.currency),
+    });
+  }, [
+    invoice,
+    products,
+    productGroups,
+    categories,
+    representatives,
+    warehouses,
+    invoiceReturns,
+    customerRecord?.phone,
+    customerRecord?.address,
+    lang,
+    settings.currency,
+    t,
+  ]);
+
+  const repHtml = useMemo(() => {
+    if (!bundle) return '';
+    return buildRepPreparationHtml(bundle.repInvoice, settings, { format, lang });
+  }, [bundle, settings, format, lang]);
+
+  const customerHtml = useMemo(() => {
+    if (!bundle) return '';
+    return buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format, lang });
+  }, [bundle, settings, format, lang]);
+
+  const activeHtml = activeTab === 'rep' ? repHtml : customerHtml;
+
+  const refreshHistory = () => {
+    if (invoice?.id) {
+      setHistory(getDualPrintHistory(invoice.id));
+    }
+  };
+
+  const handlePrintBoth = async () => {
+    if (!bundle || isPrinting || printClickGuardRef.current) return;
+    printClickGuardRef.current = true;
+    setIsPrinting(true);
+    setRepState('printing');
+    setCustomerState('idle');
+    setRepResult(null);
+    setCustomerResult(null);
+
+    try {
+      const outcome = await executeOneClickDualPrint(bundle, {
+        format,
+        lang,
+        settings,
+        deviceName: isElectron && selectedPrinter ? selectedPrinter : undefined,
+        silent: isElectron ? silentPrint && Boolean(printers.length > 0) : false,
+        onStatusChange: (role, state, result) => {
+          if (role === 'rep') {
+            setRepState(state);
+            if (result) setRepResult(result);
+          } else {
+            setCustomerState(state);
+            if (result) setCustomerResult(result);
+          }
+        },
+      });
+      if (!outcome.locked) {
+        setRepResult(outcome.rep);
+        setRepState(outcome.rep.status);
+        setCustomerResult(outcome.customer);
+        setCustomerState(outcome.customer.status);
+      }
+      refreshHistory();
+    } finally {
+      setIsPrinting(false);
+      printClickGuardRef.current = false;
+    }
+  };
+
+  const handleReprintSingle = async (role: PrintDocRole) => {
+    if (!bundle || isPrinting || printClickGuardRef.current) return;
+    printClickGuardRef.current = true;
+    setIsPrinting(true);
+    if (role === 'rep') {
+      setRepState('printing');
+    } else {
+      setCustomerState('printing');
+    }
+
+    try {
+      const res = await reprintSingleDualDocument(bundle, role, {
+        format,
+        lang,
+        settings,
+        deviceName: isElectron && selectedPrinter ? selectedPrinter : undefined,
+        silent: isElectron ? silentPrint && Boolean(printers.length > 0) : false,
+        onStatusChange: (targetRole, state, result) => {
+          if (targetRole === 'rep') {
+            setRepState(state);
+            if (result) setRepResult(result);
+          } else {
+            setCustomerState(state);
+            if (result) setCustomerResult(result);
+          }
+        },
+      });
+      if (role === 'rep') {
+        setRepResult(res);
+        setRepState(res.status);
+      } else {
+        setCustomerResult(res);
+        setCustomerState(res.status);
+      }
+      refreshHistory();
+    } finally {
+      setIsPrinting(false);
+      printClickGuardRef.current = false;
+    }
+  };
+
+  const renderDocStatusBadge = (
+    role: PrintDocRole,
+    state: SingleDocPrintState,
+    result: SingleDocPrintResult | null
+  ) => {
+    const title =
+      role === 'rep'
+        ? t('1. فاتورة تحضير المندوب', '1. Rep Preparation Copy')
+        : t('2. فاتورة العميل المجمعة', '2. Customer Consolidated Copy');
+    const confirmText = result
+      ? lang === 'en'
+        ? CONFIRMATION_LABEL_EN[result.confirmationLevel]
+        : CONFIRMATION_LABEL_AR[result.confirmationLevel]
+      : '';
+
+    return (
+      <div
+        className={`flex flex-col gap-1.5 rounded-md border p-2.5 text-xs ${
+          state === 'sent'
+            ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/60 dark:bg-emerald-950/30'
+            : state === 'failed'
+            ? 'border-rose-300 bg-rose-50/80 dark:border-rose-800/70 dark:bg-rose-950/30'
+            : state === 'printing'
+            ? 'border-blue-200 bg-blue-50/70 dark:border-blue-800/60 dark:bg-blue-950/30'
+            : 'border-slate-200 bg-slate-50/70 dark:border-[#21375C] dark:bg-[#132544]'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-[#E5F0FF]">
+            {state === 'printing' && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#003589]" />}
+            {state === 'sent' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+            {state === 'failed' && <XCircle className="w-3.5 h-3.5 text-rose-600" />}
+            {state === 'idle' && <Clock className="w-3.5 h-3.5 text-slate-400" />}
+            <span>{title}</span>
+          </div>
+          <span
+            className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+              state === 'sent'
+                ? 'bg-emerald-100 text-emerald-800'
+                : state === 'failed'
+                ? 'bg-rose-100 text-rose-800'
+                : state === 'printing'
+                ? 'bg-blue-100 text-blue-800'
+                : 'bg-slate-200 text-slate-600'
+            }`}
+          >
+            {state === 'sent'
+              ? t('تم الإرسال', 'Dispatched')
+              : state === 'failed'
+              ? t('فشل', 'Failed')
+              : state === 'printing'
+              ? t('جاري الإرسال...', 'Sending...')
+              : t('جاهزة', 'Ready')}
+          </span>
+        </div>
+
+        {result && (
+          <div className="text-[11px] leading-snug text-slate-600 dark:text-[#B5C9E8]">
+            <span>{confirmText}</span>
+            {result.error && (
+              <p className="mt-0.5 font-bold text-rose-700 dark:text-rose-300">{result.error}</p>
+            )}
+          </div>
+        )}
+
+        {(state === 'failed' || state === 'sent') && (
+          <div className="pt-0.5">
+            <button
+              type="button"
+              disabled={isPrinting}
+              onClick={() => handleReprintSingle(role)}
+              className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                state === 'failed'
+                  ? 'border-rose-400 bg-white text-rose-700 hover:bg-rose-50'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>
+                {role === 'rep'
+                  ? t('إعادة طباعة فاتورة المندوب فقط', 'Reprint Rep Copy Only')
+                  : t('إعادة طباعة فاتورة العميل فقط', 'Reprint Customer Copy Only')}
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  if (!invoice || !bundle) return null;
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={`${t('معاينة وطباعة الفاتورة المزدوجة', 'Dual Invoice Print Preview')} — ${invoice.invoiceNumber}`}
+      maxWidth="4xl"
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+          <button
+            type="button"
+            onClick={() => setShowHistory((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 cursor-pointer"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>
+              {t('سجل الطباعة', 'Print Log')} ({history.length})
+            </span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isPrinting}
+              onClick={onClose}
+              className="rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+            >
+              {t('إغلاق', 'Close')}
+            </button>
+            <button
+              type="button"
+              data-testid="dual-invoice-print-btn"
+              disabled={isPrinting}
+              onClick={handlePrintBoth}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#003589] hover:bg-[#011E58] px-4 py-2 text-xs font-black text-white shadow-sm transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {isPrinting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Printer className="w-4 h-4" />
+              )}
+              <span>
+                {isPrinting
+                  ? t('جاري إرسال المستندين...', 'Dispatching both copies...')
+                  : t('طباعة الفاتورة', 'Print Invoice')}
+              </span>
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-3 text-xs">
+        {invoice.status === 'cancelled' && (
+          <div className="flex items-center gap-2 rounded-md border border-rose-300 bg-rose-50 px-3 py-2 font-bold text-rose-800">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              {t(
+                'تنبيه: هذه الفاتورة ملغاة — سيظهر وسم الإلغاء بوضوح في نسختي المندوب والعميل.',
+                'Notice: This invoice is cancelled — a cancellation banner will appear on both copies.'
+              )}
+            </span>
+          </div>
+        )}
+
+        {invoice.status === 'draft' && (
+          <div className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 font-bold text-amber-900">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              {t(
+                'تنبيه: هذه الفاتورة مسودة غير معتمدة — سيظهر وسم المسودة بوضوح في النسختين.',
+                'Notice: This invoice is an unconfirmed draft — a draft banner will appear on both copies.'
+              )}
+            </span>
+          </div>
+        )}
+
+        {!bundle.customerInvoice.isReconciled && (
+          <div className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 font-bold text-amber-900">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              {t(
+                `فرق مطابقة في المجموع: ${bundle.customerInvoice.reconciliationDelta.toFixed(2)}`,
+                `Total reconciliation delta detected: ${bundle.customerInvoice.reconciliationDelta.toFixed(2)}`
+              )}
+            </span>
+          </div>
+        )}
+
+        {/* Controls Bar: Format + Preview Switcher + Desktop Printer Selector */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 dark:border-[#21375C] bg-[#EEF3FA]/70 dark:bg-[#132544] p-2">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('rep')}
+              className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 font-bold transition-colors cursor-pointer ${
+                activeTab === 'rep'
+                  ? 'bg-[#011E58] text-white shadow-xs'
+                  : 'bg-white dark:bg-[#0D1A33] text-slate-700 dark:text-[#CBD9EE] border border-slate-200 dark:border-[#2A436E] hover:bg-slate-50'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{t('1. فاتورة تحضير المندوب', '1. Rep Preparation')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('customer')}
+              className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 font-bold transition-colors cursor-pointer ${
+                activeTab === 'customer'
+                  ? 'bg-[#011E58] text-white shadow-xs'
+                  : 'bg-white dark:bg-[#0D1A33] text-slate-700 dark:text-[#CBD9EE] border border-slate-200 dark:border-[#2A436E] hover:bg-slate-50'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>{t('2. فاتورة العميل المجمعة', '2. Customer Consolidated')}</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['a4', 'thermal80', 'thermal58'] as DualPrintFormat[]).map((fmt) => (
+              <button
+                key={fmt}
+                type="button"
+                onClick={() => setFormat(fmt)}
+                className={`rounded px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                  format === fmt
+                    ? 'bg-[#003589] text-white'
+                    : 'bg-white dark:bg-[#0D1A33] text-slate-600 dark:text-[#CBD9EE] border border-slate-200 dark:border-[#2A436E] hover:bg-slate-50'
+                }`}
+              >
+                {fmt === 'a4'
+                  ? t('A4 قياسي', 'A4 Standard')
+                  : fmt === 'thermal80'
+                  ? t('حراري 80 مم', '80mm Thermal')
+                  : t('حراري 58 مم', '58mm Thermal')}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Electron Printer Selection */}
+        {isElectron && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0F1F3A] px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="font-bold text-slate-700 dark:text-[#CBD9EE]">
+                {t('الطابعة:', 'Printer:')}
+              </label>
+              <select
+                value={selectedPrinter}
+                onChange={(e) => setSelectedPrinter(e.target.value)}
+                className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 text-xs font-semibold text-slate-800 dark:text-[#F3F7FC]"
+              >
+                <option value="">{t('الطابعة الافتراضية للنظام', 'System Default Printer')}</option>
+                {printers.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.displayName || p.name} {p.isDefault ? `(${t('افتراضية', 'Default')})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-[#CBD9EE] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={silentPrint}
+                onChange={(e) => setSilentPrint(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              <span>
+                {t('طباعة متتالية صامتة بدون نوافذ نظام', 'Silent sequential print (no dialogs)')}
+              </span>
+            </label>
+          </div>
+        )}
+
+        {/* Independent Status Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {renderDocStatusBadge('rep', repState, repResult)}
+          {renderDocStatusBadge('customer', customerState, customerResult)}
+        </div>
+
+        {/* Sandboxed Live Preview Matching Exact Print Output */}
+        <div className="rounded-md border border-slate-200 dark:border-[#21375C] bg-slate-100 dark:bg-[#0B162C] p-2">
+          <iframe
+            key={`${activeTab}-${format}-${invoice.id}`}
+            title={
+              activeTab === 'rep'
+                ? t('معاينة فاتورة تحضير المندوب', 'Rep Preparation Preview')
+                : t('معاينة فاتورة العميل المجمعة', 'Customer Consolidated Preview')
+            }
+            srcDoc={activeHtml}
+            sandbox=""
+            className="w-full h-[390px] rounded border border-slate-300 bg-white"
+          />
+        </div>
+
+        <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
+          {t(
+            'زر «طباعة الفاتورة» يرسل فاتورة تحضير المندوب أولاً كمستند مستقل ثم فاتورة العميل المجمعة كمستند مستقل آخر لنفس الفاتورة دون إنشاء أي سجل بيع أو قيد محاسبي إضافي.',
+            'Clicking "Print Invoice" dispatches the Rep Preparation copy first as a standalone document, then the Customer Consolidated copy as a separate standalone document for the same invoice without creating any duplicate record or accounting entry.'
+          )}
+        </p>
+
+        {showHistory && (
+          <div className="rounded-md border border-slate-200 dark:border-[#21375C] bg-slate-50 dark:bg-[#132544] p-2.5 space-y-1.5 max-h-44 overflow-y-auto">
+            <div className="font-bold text-slate-700 dark:text-[#DCE6F5]">
+              {t('سجل محاولات الطباعة لهذه الفاتورة', 'Print Dispatch History for This Invoice')}
+            </div>
+            {history.length === 0 ? (
+              <p className="text-slate-500">{t('لا توجد محاولات طباعة مسجلة بعد.', 'No print attempts recorded yet.')}</p>
+            ) : (
+              history.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 dark:border-[#2A436E] bg-white dark:bg-[#0D1A33] px-2 py-1 text-[11px]"
+                >
+                  <span className="font-mono text-slate-600 dark:text-[#CBD9EE]" dir="ltr">
+                    {new Date(entry.at).toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG')}
+                  </span>
+                  <span className="font-bold text-slate-700 dark:text-[#E5F0FF]">
+                    {entry.mode === 'dual'
+                      ? t('طباعة مزدوجة', 'Dual Print')
+                      : entry.mode === 'reprint_rep'
+                      ? t('إعادة طباعة المندوب', 'Reprint Rep')
+                      : t('إعادة طباعة العميل', 'Reprint Customer')}{' '}
+                    ({entry.format})
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {entry.rep && (
+                      <span className={entry.rep.status === 'sent' ? 'text-emerald-700 font-bold' : 'text-rose-700 font-bold'}>
+                        {t('المندوب:', 'Rep:')} {entry.rep.status === 'sent' ? t('أُرسلت', 'Sent') : t('فشلت', 'Failed')}
+                      </span>
+                    )}
+                    {entry.customer && (
+                      <span className={entry.customer.status === 'sent' ? 'text-emerald-700 font-bold' : 'text-rose-700 font-bold'}>
+                        {t('العميل:', 'Customer:')} {entry.customer.status === 'sent' ? t('أُرسلت', 'Sent') : t('فشلت', 'Failed')}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+};

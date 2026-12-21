@@ -67,6 +67,7 @@ function nextFinTxNoJson(db) {
   return `TRX-${String(seqNum).padStart(6, '0')}`;
 }
 import { resolveProductImageInput } from '../../utils/productMedia.js';
+import { resolveTaxonomyImageInput } from '../../utils/taxonomyMedia.js';
 
 export { isRepOwnerOfInvoice };
 
@@ -99,6 +100,128 @@ function hasTreasuryAuthority(actor) {
     actor.role === 'admin' ||
     Boolean(actor.permissions?.canManageCashboxes || actor.permissions?.canManageAccounts)
   );
+}
+
+async function assertSalesPricingPermissionsPgTx(client, actor, saleChannel, totals) {
+  if (!actor || actor.role === 'admin') return;
+  const perms = actor.permissions || {};
+  const denyDiscount = perms.canApplyDiscount === false;
+  const denyPriceEdit = perms.canEditSalePrice === false;
+  if (!denyDiscount && !denyPriceEdit) return;
+
+  if (denyDiscount) {
+    const hasLineDiscount = (totals.items || []).some((it) => Number(it.discount || 0) > 0.009);
+    const hasCartDiscount = Number(totals.discountTotal || 0) > 0.009;
+    if (hasLineDiscount || hasCartDiscount) {
+      throw new AppError(403, 'ليس لديك صلاحية منح خصم في فواتير البيع', 'FORBIDDEN_DISCOUNT');
+    }
+  }
+
+  if (denyPriceEdit) {
+    const pids = Array.from(new Set((totals.items || []).map((it) => String(it.productId || '').trim()).filter(Boolean)));
+    if (pids.length > 0) {
+      const pRes = await client.query(
+        `SELECT id, name, base_unit, selling_price, wholesale_selling_price, retail_selling_price FROM products WHERE id = ANY($1::varchar[])`,
+        [pids]
+      );
+      const uRes = await client.query(
+        `SELECT product_id, name, conversion_factor, selling_price, wholesale_selling_price, retail_selling_price FROM product_units WHERE product_id = ANY($1::varchar[])`,
+        [pids]
+      );
+      const pMap = new Map(pRes.rows.map((r) => [r.id, r]));
+      const uMap = new Map();
+      for (const ur of uRes.rows) {
+        const list = uMap.get(ur.product_id) || [];
+        list.push(ur);
+        uMap.set(ur.product_id, list);
+      }
+      const channel = saleChannel === 'retail' ? 'retail' : 'wholesale';
+      for (const it of totals.items || []) {
+        if (it.isFreeGift) continue;
+        const p = pMap.get(it.productId);
+        if (!p) continue;
+        let expected =
+          channel === 'retail'
+            ? Number(p.retail_selling_price || p.selling_price || 0)
+            : Number(p.wholesale_selling_price || p.selling_price || 0);
+        if (it.unit && it.unit !== p.base_unit) {
+          const matched = (uMap.get(it.productId) || []).find((u) => u.name === it.unit);
+          if (matched) {
+            const unitChannelPrice =
+              channel === 'retail'
+                ? Number(matched.retail_selling_price || matched.selling_price || 0)
+                : Number(matched.wholesale_selling_price || matched.selling_price || 0);
+            expected = unitChannelPrice > 0
+              ? unitChannelPrice
+              : expected * Math.max(0.001, Number(matched.conversion_factor || it.unitFactor || 1));
+          } else {
+            expected = expected * Math.max(0.001, Number(it.unitFactor || 1));
+          }
+        }
+        const expectedRounded = round2(expected);
+        const actualRounded = round2(it.unitPrice);
+        if (expectedRounded > 0 && Math.abs(actualRounded - expectedRounded) > 0.01) {
+          throw new AppError(
+            403,
+            `ليس لديك صلاحية تعديل سعر بيع الصنف (${p.name}) داخل الفاتورة.`,
+            'FORBIDDEN_EDIT_SALE_PRICE'
+          );
+        }
+      }
+    }
+  }
+}
+
+function assertSalesPricingPermissionsJsonTx(db, actor, saleChannel, totals) {
+  if (!actor || actor.role === 'admin') return;
+  const perms = actor.permissions || {};
+  const denyDiscount = perms.canApplyDiscount === false;
+  const denyPriceEdit = perms.canEditSalePrice === false;
+  if (!denyDiscount && !denyPriceEdit) return;
+
+  if (denyDiscount) {
+    const hasLineDiscount = (totals.items || []).some((it) => Number(it.discount || 0) > 0.009);
+    const hasCartDiscount = Number(totals.discountTotal || 0) > 0.009;
+    if (hasLineDiscount || hasCartDiscount) {
+      throw new AppError(403, 'ليس لديك صلاحية منح خصم في فواتير البيع', 'FORBIDDEN_DISCOUNT');
+    }
+  }
+
+  if (denyPriceEdit) {
+    const channel = saleChannel === 'retail' ? 'retail' : 'wholesale';
+    for (const it of totals.items || []) {
+      if (it.isFreeGift) continue;
+      const p = (db.products || []).find((row) => row.id === it.productId);
+      if (!p) continue;
+      let expected =
+        channel === 'retail'
+          ? Number(p.retailSellingPrice || p.sellingPrice || 0)
+          : Number(p.wholesaleSellingPrice || p.sellingPrice || 0);
+      if (it.unit && it.unit !== p.baseUnit) {
+        const matched = (p.units || []).find((u) => u.name === it.unit);
+        if (matched) {
+          const unitChannelPrice =
+            channel === 'retail'
+              ? Number(matched.retailSellingPrice || matched.sellingPrice || 0)
+              : Number(matched.wholesaleSellingPrice || matched.sellingPrice || 0);
+          expected = unitChannelPrice > 0
+            ? unitChannelPrice
+            : expected * Math.max(0.001, Number(matched.conversionFactor || it.unitFactor || 1));
+        } else {
+          expected = expected * Math.max(0.001, Number(it.unitFactor || 1));
+        }
+      }
+      const expectedRounded = round2(expected);
+      const actualRounded = round2(it.unitPrice);
+      if (expectedRounded > 0 && Math.abs(actualRounded - expectedRounded) > 0.01) {
+        throw new AppError(
+          403,
+          `ليس لديك صلاحية تعديل سعر بيع الصنف (${p.name}) داخل الفاتورة.`,
+          'FORBIDDEN_EDIT_SALE_PRICE'
+        );
+      }
+    }
+  }
 }
 
 function recomputeInvoiceTotals(payload, existingItems = []) {
@@ -702,9 +825,47 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
         if (!resolvedGroupName && cRow.group_name) resolvedGroupName = cRow.group_name;
       }
     }
+    if (!resolvedGroupId && resolvedGroupName) {
+      const existGrp = (await client.query(`SELECT id, name FROM product_groups WHERE LOWER(TRIM(name)) = LOWER(TRIM($1)) LIMIT 1`, [resolvedGroupName])).rows[0];
+      if (existGrp) {
+        resolvedGroupId = existGrp.id;
+        resolvedGroupName = existGrp.name;
+      } else {
+        const newGrpId = generateServerId('GRP');
+        const grpImg = resolveTaxonomyImageInput('groups', newGrpId, { image: np.groupImage }, null) || null;
+        await client.query(
+          `INSERT INTO product_groups (id, name, description, status, image, sort_order, created_at)
+           VALUES ($1, $2, '', 'active', $3, 0, $4)`,
+          [newGrpId, resolvedGroupName, grpImg, now]
+        );
+        resolvedGroupId = newGrpId;
+      }
+    }
     if (resolvedGroupId) {
       const gRow = (await client.query(`SELECT id, name FROM product_groups WHERE id = $1 LIMIT 1`, [resolvedGroupId])).rows[0];
       if (gRow) resolvedGroupName = gRow.name;
+    }
+    if (!resolvedCatId && resolvedCatName && resolvedCatName !== 'عام') {
+      const existCat = (
+        await client.query(
+          `SELECT id, name FROM product_categories
+           WHERE LOWER(TRIM(name)) = LOWER(TRIM($1)) AND COALESCE(group_id, '') = COALESCE($2, '') LIMIT 1`,
+          [resolvedCatName, resolvedGroupId || '']
+        )
+      ).rows[0];
+      if (existCat) {
+        resolvedCatId = existCat.id;
+        resolvedCatName = existCat.name;
+      } else {
+        const newCatId = generateServerId('CAT');
+        const catImg = resolveTaxonomyImageInput('categories', newCatId, { image: np.categoryImage }, null) || null;
+        await client.query(
+          `INSERT INTO product_categories (id, name, description, group_id, group_name, status, image, sort_order, created_at, updated_at)
+           VALUES ($1, $2, '', $3, $4, 'active', $5, 0, $6, $6)`,
+          [newCatId, resolvedCatName, resolvedGroupId || null, resolvedGroupName || '', catImg, now]
+        );
+        resolvedCatId = newCatId;
+      }
     }
 
     const resolvedUnit = await resolveProductUnitPgTx(client, {
@@ -715,14 +876,44 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
     const newProdId = generateServerId('PRD');
     const finalCode = candidate.code || (await generateUniqueProductCodePgTx(client));
     const purchasePrice = round2(np.purchasePrice ?? (Number(item.unitPrice || 0) / Math.max(0.001, Number(item.unitFactor || 1))));
-    const sellingPrice = round2(np.sellingPrice ?? 0);
+    const sellingPrice = round2(np.sellingPrice ?? np.wholesaleSellingPrice ?? np.retailSellingPrice ?? 0);
+    const wholesaleSellingPrice =
+      np.wholesaleSellingPrice !== undefined && np.wholesaleSellingPrice !== null && np.wholesaleSellingPrice !== ''
+        ? round2(Math.max(0, Number(np.wholesaleSellingPrice)))
+        : null;
+    const retailSellingPrice =
+      np.retailSellingPrice !== undefined && np.retailSellingPrice !== null && np.retailSellingPrice !== ''
+        ? round2(Math.max(0, Number(np.retailSellingPrice)))
+        : null;
+    const wholesaleVisible = np.wholesaleVisible !== false;
+    const retailVisible = np.retailVisible !== false;
     const cleanClass1 = String(np.class1 || '').trim() || null;
     const cleanClass2 = String(np.class2 || '').trim() || null;
     const resolvedInlineImage = resolveProductImageInput(newProdId, np, null) || null;
+    const inlineUnits = Array.isArray(np.units)
+      ? np.units
+          .filter((u) => u && String(u.name || '').trim())
+          .map((u, idx) => ({
+            id: u.id || `${newProdId}-U-${idx + 1}`,
+            name: String(u.name).trim(),
+            conversionFactor: Math.max(0.001, Number(u.conversionFactor || 1)),
+            barcode: String(u.barcode || '').trim(),
+            purchasePrice: round2(Math.max(0, Number(u.purchasePrice ?? 0))),
+            sellingPrice: round2(Math.max(0, Number(u.sellingPrice ?? 0))),
+            wholesaleSellingPrice:
+              u.wholesaleSellingPrice !== undefined && u.wholesaleSellingPrice !== null && u.wholesaleSellingPrice !== ''
+                ? round2(Math.max(0, Number(u.wholesaleSellingPrice)))
+                : null,
+            retailSellingPrice:
+              u.retailSellingPrice !== undefined && u.retailSellingPrice !== null && u.retailSellingPrice !== ''
+                ? round2(Math.max(0, Number(u.retailSellingPrice)))
+                : null,
+          }))
+      : [];
 
     await client.query(
-      `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, class1, class2, purchase_price, selling_price, min_stock_level, stock_per_warehouse, image, notes, status, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, '{}'::jsonb, $16, $17, 'active', $18)`,
+      `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, class1, class2, purchase_price, selling_price, wholesale_selling_price, retail_selling_price, wholesale_visible, retail_visible, min_stock_level, stock_per_warehouse, image, notes, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, '{}'::jsonb, $20, $21, 'active', $22)`,
       [
         newProdId,
         finalCode,
@@ -738,12 +929,33 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
         cleanClass2,
         purchasePrice,
         sellingPrice,
+        wholesaleSellingPrice,
+        retailSellingPrice,
+        wholesaleVisible,
+        retailVisible,
         round2(np.minStockLevel || 0),
         resolvedInlineImage,
         String(np.notes || '').trim(),
         now,
       ]
     );
+    for (const u of inlineUnits) {
+      await client.query(
+        `INSERT INTO product_units (id, product_id, name, conversion_factor, barcode, purchase_price, selling_price, wholesale_selling_price, retail_selling_price)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          u.id,
+          newProdId,
+          u.name,
+          u.conversionFactor,
+          u.barcode,
+          u.purchasePrice,
+          u.sellingPrice,
+          u.wholesaleSellingPrice,
+          u.retailSellingPrice,
+        ]
+      );
+    }
 
     const createdObj = {
       id: newProdId,
@@ -758,9 +970,17 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
       class2: cleanClass2 || undefined,
       baseUnit: resolvedUnit.baseUnit,
       unitId: resolvedUnit.unitId || undefined,
-      units: [],
+      units: inlineUnits.map((u) => ({
+        ...u,
+        ...(u.wholesaleSellingPrice !== null ? { wholesaleSellingPrice: u.wholesaleSellingPrice } : {}),
+        ...(u.retailSellingPrice !== null ? { retailSellingPrice: u.retailSellingPrice } : {}),
+      })),
       purchasePrice,
       sellingPrice,
+      ...(wholesaleSellingPrice !== null ? { wholesaleSellingPrice } : {}),
+      ...(retailSellingPrice !== null ? { retailSellingPrice } : {}),
+      wholesaleVisible,
+      retailVisible,
       ...(resolvedInlineImage ? { image: resolvedInlineImage } : {}),
       stockPerWarehouse: {},
       status: 'active',
@@ -856,8 +1076,36 @@ function resolvePurchaseItemsWithInlineProductsJsonTx(db, rawItems = [], now) {
     const newProdId = generateServerId('PRD');
     const finalCode = candidate.code || generateUniqueProductCodeJsonTx(db);
     const purchasePrice = round2(np.purchasePrice ?? (Number(item.unitPrice || 0) / Math.max(0.001, Number(item.unitFactor || 1))));
-    const sellingPrice = round2(np.sellingPrice ?? 0);
+    const sellingPrice = round2(np.sellingPrice ?? np.wholesaleSellingPrice ?? np.retailSellingPrice ?? 0);
+    const wholesaleSellingPrice =
+      np.wholesaleSellingPrice !== undefined && np.wholesaleSellingPrice !== null && np.wholesaleSellingPrice !== ''
+        ? round2(Math.max(0, Number(np.wholesaleSellingPrice)))
+        : undefined;
+    const retailSellingPrice =
+      np.retailSellingPrice !== undefined && np.retailSellingPrice !== null && np.retailSellingPrice !== ''
+        ? round2(Math.max(0, Number(np.retailSellingPrice)))
+        : undefined;
+    const wholesaleVisible = np.wholesaleVisible !== false;
+    const retailVisible = np.retailVisible !== false;
     const resolvedInlineImage = resolveProductImageInput(newProdId, np, undefined) || undefined;
+    const inlineUnits = Array.isArray(np.units)
+      ? np.units
+          .filter((u) => u && String(u.name || '').trim())
+          .map((u, idx) => ({
+            id: u.id || `${newProdId}-U-${idx + 1}`,
+            name: String(u.name).trim(),
+            conversionFactor: Math.max(0.001, Number(u.conversionFactor || 1)),
+            barcode: String(u.barcode || '').trim(),
+            purchasePrice: round2(Math.max(0, Number(u.purchasePrice ?? 0))),
+            sellingPrice: round2(Math.max(0, Number(u.sellingPrice ?? 0))),
+            ...(u.wholesaleSellingPrice !== undefined && u.wholesaleSellingPrice !== null && u.wholesaleSellingPrice !== ''
+              ? { wholesaleSellingPrice: round2(Math.max(0, Number(u.wholesaleSellingPrice))) }
+              : {}),
+            ...(u.retailSellingPrice !== undefined && u.retailSellingPrice !== null && u.retailSellingPrice !== ''
+              ? { retailSellingPrice: round2(Math.max(0, Number(u.retailSellingPrice))) }
+              : {}),
+          }))
+      : [];
 
     const newProd = {
       id: newProdId,
@@ -872,9 +1120,13 @@ function resolvePurchaseItemsWithInlineProductsJsonTx(db, rawItems = [], now) {
       class2: String(np.class2 || '').trim() || undefined,
       baseUnit: resolvedUnit.baseUnit,
       ...(resolvedUnit.unitId ? { unitId: resolvedUnit.unitId } : {}),
-      units: [],
+      units: inlineUnits,
       purchasePrice,
       sellingPrice,
+      ...(wholesaleSellingPrice !== undefined ? { wholesaleSellingPrice } : {}),
+      ...(retailSellingPrice !== undefined ? { retailSellingPrice } : {}),
+      wholesaleVisible,
+      retailVisible,
       minStockLevel: round2(np.minStockLevel || 0),
       ...(resolvedInlineImage ? { image: resolvedInlineImage } : {}),
       stockPerWarehouse: {},
@@ -910,6 +1162,9 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
       ? await resolvePurchaseItemsWithInlineProductsPgTx(client, payload.items, now)
       : payload.items;
   const totals = recomputeInvoiceTotals({ ...payload, items: resolvedItems });
+  if (type === 'sales') {
+    await assertSalesPricingPermissionsPgTx(client, actor, payload.saleChannel, totals);
+  }
   const seqName =
     type === 'sales'
       ? 'seq_sales_invoice_no'
@@ -1226,6 +1481,7 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
   const wh = (payload.warehouseId ? db.warehouses.find((w) => w.id === payload.warehouseId) : null) || db.warehouses.find((w) => w.isDefault) || db.warehouses[0];
   if (!wh) throw new AppError(400, 'لا يوجد مستودع متاح', 'WAREHOUSE_REQUIRED');
   if (type === 'sales') {
+    assertSalesPricingPermissionsJsonTx(db, actor, payload.saleChannel, totals);
     const allowNeg = Boolean(db.settings?.allowNegativeStock) && Boolean(actor?.permissions?.canAllowNegativeInventory);
     validateSalesAvailabilityJsonTx(db, {
       requestedBaseByProd: aggregateRequestedBaseQtyByProduct(totals.items),
@@ -2697,6 +2953,9 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
         },
         inv.items
       );
+      if (inv.type === 'sales') {
+        await assertSalesPricingPermissionsPgTx(client, actor, inv.saleChannel || updates.saleChannel, totals);
+      }
 
       if (totals.grandTotal < round2(Number(inv.paidAmount || 0)) - 0.01) {
         throw new AppError(

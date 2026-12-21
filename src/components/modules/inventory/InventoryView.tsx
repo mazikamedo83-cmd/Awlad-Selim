@@ -3,7 +3,7 @@ import {
   Boxes, Plus, ArrowLeftRight,
   Trash2, Edit, Download, Printer,
   Tag, Ruler, Warehouse as WarehouseIcon, History, Package, Power, Layers,
-  Upload, X, Eye, Crop, CheckCircle2, AlertTriangle, RefreshCw, FileSpreadsheet
+  Upload, X, Eye, Crop, CheckCircle2, AlertTriangle, RefreshCw, FileSpreadsheet, ArrowUp, ArrowDown
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -16,7 +16,7 @@ import { formatLocaleNumber } from '../../../i18n/translator';
 import { Product, ProductCategory, ProductGroup, ProductUnit, UnitCatalogItem, Warehouse, WholesalePriceTier } from '../../../types';
 import { compressImageFileToDataUrl, isSupportedImageFile } from '../../../utils/image';
 import { generateClientUniqueProductCode } from '../../../utils/productCode';
-import { getCachedProductImageMap, resolveProductMediaUrl, warmProductMediaCache } from '../../../services/mediaCache';
+import { getCachedProductImageMap, resolveMarketingAssetUrl, resolveProductMediaUrl, warmProductMediaCache } from '../../../services/mediaCache';
 import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import { Modal } from '../../common/Modal';
 import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
@@ -48,8 +48,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   const {
     products, warehouses, productGroups, categories: categoryList, productUnits, stockMovements, settings, addProduct, updateProduct,
     deleteProduct, toggleProductStatus, transferStock, adjustStock, recordDamagedStock,
-    addProductGroup, updateProductGroup, deleteProductGroup, toggleProductGroupStatus,
-    addCategory, updateCategory, deleteCategory, renameCategoryGlobal, toggleCategoryStatus,
+    addProductGroup, updateProductGroup, reorderProductGroups, deleteProductGroup, toggleProductGroupStatus,
+    addCategory, updateCategory, reorderProductCategories, deleteCategory, renameCategoryGlobal, toggleCategoryStatus,
     addProductUnit, updateProductUnit, deleteProductUnit, toggleProductUnitStatus,
     addWarehouse, updateWarehouse, toggleWarehouseStatus,
     marketingAdmin, publishedMarketing, refreshMarketingAdmin,
@@ -66,8 +66,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     hasPermission('canManagePurchases') ||
     hasPermission('canManageSettings');
   const canManageInv = currentUser?.role === 'admin' || hasPermission('canManageInventory');
+  const canManageCats =
+    currentUser?.role === 'admin' ||
+    (currentUser?.permissions?.canManageCategories !== false &&
+      (hasPermission('canManageCategories') || hasPermission('canManageInventory')));
+  const canChangeTaxImages =
+    currentUser?.role === 'admin' ||
+    (currentUser?.permissions?.canChangeTaxonomyImages !== false &&
+      (hasPermission('canChangeTaxonomyImages') || hasPermission('canManageInventory')));
   const canAddProduct = currentUser?.role === 'admin' || (canManageInv && hasPermission('canAdd'));
   const canEditProduct = currentUser?.role === 'admin' || (canManageInv && hasPermission('canEdit'));
+  const canEditBuyPrice =
+    currentUser?.role === 'admin' ||
+    (canViewPurchaseCost && currentUser?.permissions?.canEditPurchasePrice !== false);
+  const canEditWholesale =
+    currentUser?.role === 'admin' || currentUser?.permissions?.canEditWholesalePrice !== false;
+  const canEditRetail =
+    currentUser?.role === 'admin' || currentUser?.permissions?.canEditRetailPrice !== false;
   const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -126,12 +141,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     onConfirm: () => Promise<void> | void;
   } | null>(null);
 
-  // Groups & Categories Management State
+  // Groups & Categories Management State (Level 1: Department / productGroups, Level 2: Group / categories)
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupDesc, setNewGroupDesc] = useState('');
+  const [newGroupImage, setNewGroupImage] = useState('');
   const [editingGroup, setEditingGroup] = useState<ProductGroup | null>(null);
   const [editGroupName, setEditGroupName] = useState('');
   const [editGroupDesc, setEditGroupDesc] = useState('');
+  const [editGroupImage, setEditGroupImage] = useState('');
+  const [editGroupClearImage, setEditGroupClearImage] = useState(false);
   const [isSavingGroup, setIsSavingGroup] = useState(false);
   const [groupSearch, setGroupSearch] = useState('');
   const [selectedCategoryGroupFilter, setSelectedCategoryGroupFilter] = useState('all');
@@ -139,10 +157,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   const [newCategoryGroupId, setNewCategoryGroupId] = useState('');
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryDesc, setNewCategoryDesc] = useState('');
+  const [newCategoryImage, setNewCategoryImage] = useState('');
   const [editingCategory, setEditingCategory] = useState<ProductCategory | null>(null);
   const [editCatName, setEditCatName] = useState('');
   const [editCatGroupId, setEditCatGroupId] = useState('');
   const [editCatDesc, setEditCatDesc] = useState('');
+  const [editCatImage, setEditCatImage] = useState('');
+  const [editCatClearImage, setEditCatClearImage] = useState(false);
   const [isSavingCatEdit, setIsSavingCatEdit] = useState(false);
   const [renamingCategory, setRenamingCategory] = useState<{ id: string; currentName: string } | null>(null);
   const [renameTargetValue, setRenameTargetValue] = useState('');
@@ -228,6 +249,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     color?: string;
     purchasePrice: number | '';
     sellingPrice: number | '';
+    wholesaleSellingPrice: number | '';
+    retailSellingPrice: number | '';
+    wholesaleVisible: boolean;
+    retailVisible: boolean;
     minStockLevel: number | '';
     reorderLevel: number | '';
     notes: string;
@@ -256,6 +281,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     color: '',
     purchasePrice: '',
     sellingPrice: '',
+    wholesaleSellingPrice: '',
+    retailSellingPrice: '',
+    wholesaleVisible: true,
+    retailVisible: true,
     minStockLevel: '',
     reorderLevel: '',
     notes: '',
@@ -499,6 +528,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       color: '',
       purchasePrice: '',
       sellingPrice: '',
+      wholesaleSellingPrice: '',
+      retailSellingPrice: '',
+      wholesaleVisible: true,
+      retailVisible: true,
       minStockLevel: '',
       reorderLevel: '',
       notes: '',
@@ -558,6 +591,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       color: p.color || '',
       purchasePrice: p.purchasePrice,
       sellingPrice: p.sellingPrice,
+      wholesaleSellingPrice:
+        p.wholesaleSellingPrice !== undefined && p.wholesaleSellingPrice !== null
+          ? p.wholesaleSellingPrice
+          : '',
+      retailSellingPrice:
+        p.retailSellingPrice !== undefined && p.retailSellingPrice !== null
+          ? p.retailSellingPrice
+          : '',
+      wholesaleVisible: p.wholesaleVisible !== false,
+      retailVisible: p.retailVisible !== false,
       minStockLevel: p.minStockLevel,
       reorderLevel: p.reorderLevel !== undefined ? p.reorderLevel : '',
       notes: p.notes || '',
@@ -678,6 +721,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
 
     const purchasePriceVal = canViewPurchaseCost ? Number(formData.purchasePrice || 0) : Number(editingProduct?.purchasePrice || 0);
     const sellingPriceVal = Number(formData.sellingPrice || 0);
+    const wholesalePriceVal =
+      formData.wholesaleSellingPrice !== ''
+        ? Math.max(0, Number(formData.wholesaleSellingPrice))
+        : undefined;
+    const retailPriceVal =
+      formData.retailSellingPrice !== ''
+        ? Math.max(0, Number(formData.retailSellingPrice))
+        : undefined;
     const minStockVal = Number(formData.minStockLevel || 0);
     const reorderLevelVal = formData.reorderLevel !== '' ? Number(formData.reorderLevel) : undefined;
     if (purchasePriceVal < 0 || sellingPriceVal < 0) {
@@ -736,6 +787,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           color: formData.color?.trim() || undefined,
           purchasePrice: purchasePriceVal,
           sellingPrice: sellingPriceVal,
+          wholesaleSellingPrice: wholesalePriceVal,
+          retailSellingPrice: retailPriceVal,
+          wholesaleVisible: formData.wholesaleVisible,
+          retailVisible: formData.retailVisible,
           minStockLevel: minStockVal,
           reorderLevel: reorderLevelVal,
           notes: formData.notes.trim(),
@@ -764,6 +819,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           color: formData.color?.trim() || undefined,
           purchasePrice: purchasePriceVal,
           sellingPrice: sellingPriceVal,
+          wholesaleSellingPrice: wholesalePriceVal,
+          retailSellingPrice: retailPriceVal,
+          wholesaleVisible: formData.wholesaleVisible,
+          retailVisible: formData.retailVisible,
           minStockLevel: minStockVal,
           reorderLevel: reorderLevelVal,
           notes: formData.notes.trim(),
@@ -791,6 +850,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           color: formData.color?.trim() || undefined,
           purchasePrice: purchasePriceVal,
           sellingPrice: sellingPriceVal,
+          wholesaleSellingPrice: wholesalePriceVal,
+          retailSellingPrice: retailPriceVal,
+          wholesaleVisible: formData.wholesaleVisible,
+          retailVisible: formData.retailVisible,
           minStockLevel: minStockVal,
           reorderLevel: reorderLevelVal,
           stockPerWarehouse: formData.initialStockPerWarehouse,
@@ -1754,19 +1817,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     if (isAddingGroup || !newGroupName.trim()) return;
     setIsAddingGroup(true);
     try {
-      const res = await addProductGroup(newGroupName.trim(), newGroupDesc.trim());
+      const res = await addProductGroup(newGroupName.trim(), newGroupDesc.trim(), newGroupImage);
       if (res.success) {
         setNewGroupName('');
         setNewGroupDesc('');
+        setNewGroupImage('');
         if (res.productGroup) {
           setNewCategoryGroupId((prev) => prev || res.productGroup!.id);
         }
         setStatusBanner({
           type: 'success',
-          text: `${t('تمت إضافة المجموعة', 'Group added:')} (${res.productGroup?.name})`,
+          text: `${t('تمت إضافة القسم الرئيسي', 'Department added:')} (${res.productGroup?.name})`,
         });
       } else {
-        setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر إضافة المجموعة', 'Unable to add group') });
+        setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر إضافة القسم الرئيسي', 'Unable to add department') });
       }
     } finally {
       setIsAddingGroup(false);
@@ -1778,21 +1842,42 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     if (!editingGroup || !editGroupName.trim() || isSavingGroup) return;
     setIsSavingGroup(true);
     try {
-      const res = await updateProductGroup(editingGroup.id, {
+      const payload: Partial<ProductGroup> = {
         name: editGroupName.trim(),
         description: editGroupDesc.trim(),
-      });
+      };
+      if (editGroupClearImage) {
+        payload.clearImage = true;
+        payload.image = '';
+      } else if (editGroupImage && editGroupImage !== (editingGroup.image || '')) {
+        payload.image = editGroupImage;
+      }
+      const res = await updateProductGroup(editingGroup.id, payload);
       if (res.success) {
         setStatusBanner({
           type: 'success',
-          text: `${t('تم تحديث المجموعة بنجاح:', 'Group updated:')} (${editGroupName.trim()})`,
+          text: `${t('تم تحديث القسم الرئيسي بنجاح:', 'Department updated:')} (${editGroupName.trim()})`,
         });
         setEditingGroup(null);
       } else {
-        setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر تحديث المجموعة', 'Unable to update group') });
+        setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر تحديث القسم الرئيسي', 'Unable to update department') });
       }
     } finally {
       setIsSavingGroup(false);
+    }
+  };
+
+  const handleMoveGroupOrder = async (groupId: string, direction: -1 | 1) => {
+    const sorted = [...productGroups].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+    const idx = sorted.findIndex((g) => g.id === groupId);
+    const targetIdx = idx + direction;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= sorted.length) return;
+    const next = [...sorted];
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    const res = await reorderProductGroups(next.map((g) => g.id));
+    if (!res.success) {
+      setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر تغيير ترتيب الأقسام', 'Unable to reorder departments') });
     }
   };
 
@@ -1803,16 +1888,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     try {
       const targetGroupId =
         newCategoryGroupId || (selectedCategoryGroupFilter !== 'all' ? selectedCategoryGroupFilter : '');
-      const res = await addCategory(newCategoryName.trim(), newCategoryDesc.trim(), targetGroupId);
+      const res = await addCategory(newCategoryName.trim(), newCategoryDesc.trim(), targetGroupId, newCategoryImage);
       if (res.success) {
         setNewCategoryName('');
         setNewCategoryDesc('');
+        setNewCategoryImage('');
         setStatusBanner({
           type: 'success',
-          text: `${t('تمت إضافة التصنيف', 'Category added:')} (${res.category?.name})`,
+          text: `${t('تمت إضافة المجموعة', 'Group added:')} (${res.category?.name})`,
         });
       } else {
-        setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر إضافة التصنيف', 'Unable to add category') });
+        setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر إضافة المجموعة', 'Unable to add group') });
       }
     } finally {
       setIsAddingCategory(false);
@@ -1824,23 +1910,46 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
     if (!editingCategory || !editCatName.trim() || isSavingCatEdit) return;
     setIsSavingCatEdit(true);
     try {
-      await updateCategory(editingCategory.id, {
+      const payload: Partial<ProductCategory> = {
         name: editCatName.trim(),
         groupId: editCatGroupId || '',
         description: editCatDesc.trim(),
-      });
+      };
+      if (editCatClearImage) {
+        payload.clearImage = true;
+        payload.image = '';
+      } else if (editCatImage && editCatImage !== (editingCategory.image || '')) {
+        payload.image = editCatImage;
+      }
+      await updateCategory(editingCategory.id, payload);
       setStatusBanner({
         type: 'success',
-        text: `${t('تم تحديث التصنيف وربطه بالمجموعة بنجاح:', 'Category updated successfully:')} (${editCatName.trim()})`,
+        text: `${t('تم تحديث المجموعة وربطها بالقسم الرئيسي بنجاح:', 'Group updated successfully:')} (${editCatName.trim()})`,
       });
       setEditingCategory(null);
     } catch (err: any) {
       setStatusBanner({
         type: 'error',
-        text: err?.message ? t(err.message) : t('تعذر تحديث التصنيف', 'Unable to update category'),
+        text: err?.message ? t(err.message) : t('تعذر تحديث المجموعة', 'Unable to update group'),
       });
     } finally {
       setIsSavingCatEdit(false);
+    }
+  };
+
+  const handleMoveCategoryOrder = async (cat: ProductCategory, direction: -1 | 1) => {
+    const siblings = categoryList
+      .filter((c) => (c.groupId || '') === (cat.groupId || ''))
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+    const idx = siblings.findIndex((c) => c.id === cat.id);
+    const targetIdx = idx + direction;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= siblings.length) return;
+    const next = [...siblings];
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    const res = await reorderProductCategories(next.map((c) => c.id));
+    if (!res.success) {
+      setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر تغيير ترتيب المجموعات', 'Unable to reorder groups') });
     }
   };
 
@@ -1911,14 +2020,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   };
 
   if (initialTab === 'categories') {
-    const filteredCategoriesForTab =
+    const sortedGroupsAll = [...productGroups].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+    const filteredCategoriesForTab = (
       selectedCategoryGroupFilter === 'all'
         ? categoryList
-        : categoryList.filter((cat) => (cat.groupId || '') === selectedCategoryGroupFilter);
+        : categoryList.filter((cat) => (cat.groupId || '') === selectedCategoryGroupFilter)
+    )
+      .slice()
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
     const groupQueryNorm = normalizeArabicSearchText(groupSearch);
     const filteredGroupsForTab = groupQueryNorm
-      ? productGroups.filter((g) => normalizeArabicSearchText(`${g.name} ${g.description || ''}`).includes(groupQueryNorm))
-      : productGroups;
+      ? sortedGroupsAll.filter((g) => normalizeArabicSearchText(`${g.name} ${g.description || ''}`).includes(groupQueryNorm))
+      : sortedGroupsAll;
 
     return (
       <div className="space-y-3">
@@ -1926,10 +2039,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           <div>
             <h2 className="text-base font-black text-[#011E58] dark:text-[#F3F7FC] flex items-center gap-2">
               <Layers className="w-4 h-4 text-[#003589] dark:text-[#85B8FF]" />
-              <span>{t('إدارة المجموعات والتصنيفات المترابطة', 'Linked Product Groups & Categories')}</span>
+              <span>{t('إدارة الأقسام الرئيسية والمجموعات (صور مستقلة وترتيب يدوي)', 'Departments & Product Groups Management')}</span>
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-[#97AECE] mt-0.5">
-              {t('أنشئ المجموعات (الشركات أو خطوط الإنتاج) واربط كل تصنيف بمجموعته لتسهيل التصفية والبيع والشراء', 'Create product groups (brands or product lines) and link each category to its group for smart filtering across invoices and stock')}
+              {t('الهيكل الهرمي: 1. القسم الرئيسي ← 2. المجموعة التابعة للقسم ← 3. الأصناف (كل مستوى بصورة مستقلة)', '3-Level Hierarchy: 1. Main Department -> 2. Group -> 3. Products (each with its own independent image)')}
             </p>
           </div>
         </div>
@@ -1943,16 +2056,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           </div>
         )}
 
-        {/* Section 1: Product Groups */}
+        {/* Level 1: Main Departments (product_groups) */}
         <div className="bg-white dark:bg-[#0E1C36] p-3 rounded-lg border border-slate-200 dark:border-[#21375C] space-y-2.5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-black text-[#011E58] dark:text-[#F3F7FC] flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-[#003589] dark:text-[#85B8FF]" />
-                <span>{t('1. المجموعات (الشركات / خطوط الإنتاج)', '1. Product Groups (Companies / Brands)')}</span>
+                <span>{t('1. الأقسام الرئيسية (مثال: السناكس، المشروبات)', '1. Main Departments')}</span>
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
-                {t('اضغط على أي مجموعة لعرض وتصفية التصنيفات المرتبطة بها أسفلها', 'Click any group to filter its linked categories below')}
+                {t('اضغط على أي قسم لعرض المجموعات التابعة له بالأسفل، أو استخدم الأسهم للترتيب اليدوي', 'Click any department to filter its linked groups below, or use arrows to reorder')}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1960,7 +2073,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 type="text"
                 value={groupSearch}
                 onChange={(e) => setGroupSearch(e.target.value)}
-                placeholder={t('بحث باسم المجموعة...', 'Search groups...')}
+                placeholder={t('بحث باسم القسم...', 'Search departments...')}
                 className="h-7 px-2.5 text-xs border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md w-48"
               />
               {selectedCategoryGroupFilter !== 'all' && (
@@ -1969,49 +2082,69 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                   onClick={() => setSelectedCategoryGroupFilter('all')}
                   className="h-7 px-2.5 rounded-md bg-slate-100 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-[11px] font-bold cursor-pointer"
                 >
-                  {t('عرض تصنيفات جميع المجموعات', 'Show All Groups')}
+                  {t('عرض جميع الأقسام', 'Show All Departments')}
                 </button>
               )}
             </div>
           </div>
 
-          <form onSubmit={handleAddGroup} className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs items-end bg-slate-50 dark:bg-[#132544] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
-            <div>
-              <label className="block font-bold mb-1">{t('اسم المجموعة الجديدة: *', 'New Group Name: *')}</label>
-              <input
-                type="text"
-                required
-                value={newGroupName}
-                onChange={(e) => setNewGroupName(e.target.value)}
-                className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2.5 font-bold"
-              />
-            </div>
-            <div>
-              <label className="block font-bold mb-1">{t('وصف المجموعة (اختياري):', 'Group Description (Optional):')}</label>
-              <input
-                type="text"
-                value={newGroupDesc}
-                onChange={(e) => setNewGroupDesc(e.target.value)}
-                className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2.5"
-              />
-            </div>
-            <button type="submit" disabled={isAddingGroup} className="h-8 px-3.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50">
-              {isAddingGroup ? t('جاري الحفظ...', 'Saving...') : t('حفظ وإضافة مجموعة', 'Save New Group')}
-            </button>
-          </form>
+          {canManageCats && (
+            <form onSubmit={handleAddGroup} className="space-y-2.5 text-xs bg-slate-50 dark:bg-[#132544] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                <div>
+                  <label className="block font-bold mb-1">{t('اسم القسم الرئيسي الجديد: *', 'New Department Name: *')}</label>
+                  <input
+                    type="text"
+                    required
+                    value={newGroupName}
+                    onChange={(e) => setNewGroupName(e.target.value)}
+                    placeholder={t('مثال: السناكس', 'e.g. Snacks')}
+                    className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2.5 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">{t('وصف القسم (اختياري):', 'Description (Optional):')}</label>
+                  <input
+                    type="text"
+                    value={newGroupDesc}
+                    onChange={(e) => setNewGroupDesc(e.target.value)}
+                    className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2.5"
+                  />
+                </div>
+                <button type="submit" disabled={isAddingGroup} className="h-8 px-3.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50">
+                  {isAddingGroup ? t('جاري الحفظ...', 'Saving...') : t('حفظ وإضافة قسم رئيسي', 'Save New Department')}
+                </button>
+              </div>
+              {canChangeTaxImages && (
+                <div className="pt-1 border-t border-slate-200/70 dark:border-[#21375C]">
+                  <label className="block font-bold mb-1 text-[11px] text-slate-700 dark:text-[#CBD9EE]">
+                    {t('صورة القسم الرئيسي (مستقلة — رفع أو كاميرا):', 'Department Image (Independent — Upload or Camera):')}
+                  </label>
+                  <ProductImagePicker
+                    compact
+                    value={newGroupImage}
+                    productName={newGroupName || t('قسم رئيسي', 'Department')}
+                    onChange={(nextUrl) => setNewGroupImage(nextUrl)}
+                    onError={(msg) => msg && setStatusBanner({ type: 'error', text: msg })}
+                  />
+                </div>
+              )}
+            </form>
+          )}
 
           {filteredGroupsForTab.length === 0 ? (
             <div className="p-4 text-center text-xs text-slate-500 dark:text-[#97AECE] border border-dashed border-slate-200 dark:border-[#21375C] rounded-lg">
               {productGroups.length === 0
-                ? t('لا توجد مجموعات مسجلة بعد — أضف أول مجموعة من النموذج أعلاه.', 'No product groups created yet — add your first group above.')
-                : t('لا توجد مجموعات مطابقة للبحث.', 'No matching product groups found.')}
+                ? t('لا توجد أقسام رئيسية مسجلة بعد — أضف أول قسم من النموذج أعلاه.', 'No departments created yet — add your first department above.')
+                : t('لا توجد أقسام مطابقة للبحث.', 'No matching departments found.')}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
-              {filteredGroupsForTab.map((grp) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+              {filteredGroupsForTab.map((grp, idx) => {
                 const linkedCatsCount = categoryList.filter((c) => (c.groupId || '') === grp.id).length;
                 const linkedProdsCount = products.filter((p) => p.groupId === grp.id || p.groupName === grp.name).length;
                 const isSelected = selectedCategoryGroupFilter === grp.id;
+                const grpImg = grp.image ? resolveMarketingAssetUrl(grp.image) : '';
                 return (
                   <div
                     key={grp.id}
@@ -2025,77 +2158,116 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                       <button
                         type="button"
                         onClick={() => setSelectedCategoryGroupFilter((prev) => (prev === grp.id ? 'all' : grp.id))}
-                        className="text-start flex-1 cursor-pointer"
+                        className="text-start flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer"
                       >
-                        <div className="font-black text-[#011E58] dark:text-[#F3F7FC] flex items-center gap-1.5 flex-wrap">
-                          <span>{grp.name}</span>
-                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${grp.status !== 'suspended' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600'}`}>
-                            {grp.status !== 'suspended' ? t('نشط', 'Active') : t('موقوف', 'Suspended')}
-                          </span>
+                        <div className="w-12 h-12 rounded-lg bg-slate-50 dark:bg-[#0B172C] border border-slate-200 dark:border-[#2A436E] overflow-hidden flex items-center justify-center shrink-0">
+                          {grpImg ? (
+                            <img src={grpImg} alt={grp.name} className="w-full h-full object-contain p-0.5" referrerPolicy="no-referrer" />
+                          ) : (
+                            <Layers className="w-5 h-5 text-slate-400" />
+                          )}
                         </div>
-                        {grp.description && (
-                          <div className="text-[11px] text-slate-500 dark:text-[#97AECE] mt-0.5 truncate">{grp.description}</div>
-                        )}
-                        <div className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-[#CBD9EE] mt-1 font-bold">
-                          <span>{fmt(linkedCatsCount)} {t('تصنيف', 'categories')}</span>
-                          <span>•</span>
-                          <span>{fmt(linkedProdsCount)} {t('صنف', 'products')}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-black text-[#011E58] dark:text-[#F3F7FC] flex items-center gap-1.5 flex-wrap">
+                            <span className="truncate">{grp.name}</span>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${grp.status !== 'suspended' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600'}`}>
+                              {grp.status !== 'suspended' ? t('مفعل', 'Active') : t('معطل', 'Disabled')}
+                            </span>
+                          </div>
+                          {grp.description && (
+                            <div className="text-[11px] text-slate-500 dark:text-[#97AECE] mt-0.5 truncate">{grp.description}</div>
+                          )}
+                          <div className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-[#CBD9EE] mt-1 font-bold">
+                            <span>{fmt(linkedCatsCount)} {t('مجموعة', 'groups')}</span>
+                            <span>•</span>
+                            <span>{fmt(linkedProdsCount)} {t('صنف', 'products')}</span>
+                          </div>
                         </div>
                       </button>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingGroup(grp);
-                            setEditGroupName(grp.name);
-                            setEditGroupDesc(grp.description || '');
-                          }}
-                          className="p-1 rounded bg-slate-100 dark:bg-[#172E56] hover:bg-slate-200 text-slate-700 dark:text-[#DCE6F5] cursor-pointer"
-                          title={t('تعديل المجموعة', 'Edit Group')}
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const res = await toggleProductGroupStatus(grp.id);
-                            if (!res.success) {
-                              setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر تغيير حالة المجموعة', 'Unable to update group status') });
-                            }
-                          }}
-                          className="p-1 rounded bg-slate-100 dark:bg-[#172E56] hover:bg-amber-50 text-slate-700 dark:text-[#DCE6F5] cursor-pointer"
-                          title={grp.status !== 'suspended' ? t('إيقاف', 'Suspend') : t('تفعيل', 'Activate')}
-                        >
-                          <Power className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConfirmState({
-                              isOpen: true,
-                              title: t('حذف المجموعة', 'Delete Group'),
-                              message: isLtr
-                                ? `Are you sure you want to delete group (${grp.name})? Deletion is blocked if it has linked categories or products.`
-                                : `هل تريد حذف المجموعة (${grp.name})؟ (يُمنع الحذف إذا كانت مرتبطة بتصنيفات أو أصناف).`,
-                              variant: 'danger',
-                              onConfirm: async () => {
-                                setConfirmState(null);
-                                const res = await deleteProductGroup(grp.id);
+                      {canManageCats && (
+                        <div className="flex flex-col items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-0.5">
+                            {!groupQueryNorm && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveGroupOrder(grp.id, -1)}
+                                  className="p-1 rounded bg-slate-100 dark:bg-[#172E56] hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
+                                  title={t('تحريك لأعلى', 'Move Up')}
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === filteredGroupsForTab.length - 1}
+                                  onClick={() => handleMoveGroupOrder(grp.id, 1)}
+                                  className="p-1 rounded bg-slate-100 dark:bg-[#172E56] hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
+                                  title={t('تحريك لأسفل', 'Move Down')}
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingGroup(grp);
+                                setEditGroupName(grp.name);
+                                setEditGroupDesc(grp.description || '');
+                                setEditGroupImage(grp.image || '');
+                                setEditGroupClearImage(false);
+                              }}
+                              className="p-1 rounded bg-slate-100 dark:bg-[#172E56] hover:bg-slate-200 text-slate-700 dark:text-[#DCE6F5] cursor-pointer"
+                              title={t('تعديل القسم والصورة', 'Edit Department & Image')}
+                            >
+                              <Edit className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await toggleProductGroupStatus(grp.id);
                                 if (!res.success) {
-                                  setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر حذف المجموعة', 'Cannot delete group') });
-                                } else {
-                                  if (selectedCategoryGroupFilter === grp.id) setSelectedCategoryGroupFilter('all');
-                                  setStatusBanner({ type: 'success', text: `${t('تم حذف المجموعة:', 'Group deleted:')} (${grp.name})` });
+                                  setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر تغيير حالة القسم', 'Unable to update department status') });
                                 }
-                              },
-                            });
-                          }}
-                          className="p-1 rounded text-red-500 hover:bg-red-50 cursor-pointer"
-                          title={t('حذف المجموعة', 'Delete Group')}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                              }}
+                              className="p-1 rounded bg-slate-100 dark:bg-[#172E56] hover:bg-amber-50 text-slate-700 dark:text-[#DCE6F5] cursor-pointer"
+                              title={grp.status !== 'suspended' ? t('تعطيل', 'Disable') : t('تفعيل', 'Enable')}
+                            >
+                              <Power className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmState({
+                                  isOpen: true,
+                                  title: t('حذف القسم الرئيسي', 'Delete Department'),
+                                  message: isLtr
+                                    ? `Are you sure you want to delete department (${grp.name})? Deletion is blocked if it has linked groups or products.`
+                                    : `هل تريد حذف القسم الرئيسي (${grp.name})؟ (يُمنع الحذف إذا كان مرتبطاً بمجموعات أو أصناف).`,
+                                  variant: 'danger',
+                                  onConfirm: async () => {
+                                    setConfirmState(null);
+                                    const res = await deleteProductGroup(grp.id);
+                                    if (!res.success) {
+                                      setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر حذف القسم', 'Cannot delete department') });
+                                    } else {
+                                      if (selectedCategoryGroupFilter === grp.id) setSelectedCategoryGroupFilter('all');
+                                      setStatusBanner({ type: 'success', text: `${t('تم حذف القسم الرئيسي:', 'Department deleted:')} (${grp.name})` });
+                                    }
+                                  },
+                                });
+                              }}
+                              className="p-1 rounded text-red-500 hover:bg-red-50 cursor-pointer"
+                              title={t('حذف القسم الرئيسي', 'Delete Department')}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -2104,67 +2276,86 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           )}
         </div>
 
-        {/* Section 2: Categories scoped by Group */}
-        <form onSubmit={handleAddCategory} className="bg-white dark:bg-[#0E1C36] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C] shadow-xs grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs items-end">
-          <div>
-            <label className="block font-bold mb-1">{t('المجموعة التابع لها:', 'Parent Group:')}</label>
-            <select
-              value={newCategoryGroupId || (selectedCategoryGroupFilter !== 'all' ? selectedCategoryGroupFilter : '')}
-              onChange={(e) => setNewCategoryGroupId(e.target.value)}
-              className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2 font-bold"
-            >
-              <option value="">{t('-- بدون مجموعة / عام --', '-- No Group / General --')}</option>
-              {productGroups.filter((g) => g.status !== 'suspended').map((g) => (
-                <option key={g.id} value={g.id}>{g.name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-bold mb-1">{t('اسم التصنيف الجديد: *', 'New Category Name: *')}</label>
-            <input
-              type="text"
-              required
-              value={newCategoryName}
-              onChange={(e) => setNewCategoryName(e.target.value)}
-              className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2.5 font-bold"
-            />
-          </div>
-          <div>
-            <label className="block font-bold mb-1">{t('وصف مختصر:', 'Short Description:')}</label>
-            <input
-              type="text"
-              value={newCategoryDesc}
-              onChange={(e) => setNewCategoryDesc(e.target.value)}
-              className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2.5"
-            />
-          </div>
-          <button type="submit" disabled={isAddingCategory} className="h-8 px-3.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50">
-            {isAddingCategory ? t('جاري الحفظ...', 'Saving...') : t('حفظ وإضافة تصنيف', 'Save New Category')}
-          </button>
-        </form>
+        {/* Level 2: Groups scoped by Main Department (product_categories) */}
+        {canManageCats && (
+          <form onSubmit={handleAddCategory} className="bg-white dark:bg-[#0E1C36] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C] shadow-xs space-y-2.5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+              <div>
+                <label className="block font-bold mb-1">{t('2. القسم الرئيسي التابع له:', '2. Parent Department:')}</label>
+                <select
+                  value={newCategoryGroupId || (selectedCategoryGroupFilter !== 'all' ? selectedCategoryGroupFilter : '')}
+                  onChange={(e) => setNewCategoryGroupId(e.target.value)}
+                  className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2 font-bold"
+                >
+                  <option value="">{t('-- بدون قسم / عام --', '-- No Department / General --')}</option>
+                  {sortedGroupsAll.filter((g) => g.status !== 'suspended').map((g) => (
+                    <option key={g.id} value={g.id}>{g.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{t('اسم المجموعة الجديدة: *', 'New Group Name: *')}</label>
+                <input
+                  type="text"
+                  required
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  placeholder={t('مثال: شيبسي', 'e.g. Chipsy')}
+                  className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2.5 font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{t('وصف مختصر:', 'Short Description:')}</label>
+                <input
+                  type="text"
+                  value={newCategoryDesc}
+                  onChange={(e) => setNewCategoryDesc(e.target.value)}
+                  className="w-full h-8 border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] rounded-md px-2.5"
+                />
+              </div>
+              <button type="submit" disabled={isAddingCategory} className="h-8 px-3.5 bg-[#003589] hover:bg-[#0049B0] text-white rounded-md font-black cursor-pointer disabled:opacity-50">
+                {isAddingCategory ? t('جاري الحفظ...', 'Saving...') : t('حفظ وإضافة مجموعة', 'Save New Group')}
+              </button>
+            </div>
+            {canChangeTaxImages && (
+              <div className="pt-1 border-t border-slate-200/70 dark:border-[#21375C]">
+                <label className="block font-bold mb-1 text-[11px] text-slate-700 dark:text-[#CBD9EE]">
+                  {t('صورة المجموعة (مستقلة — رفع أو كاميرا):', 'Group Image (Independent — Upload or Camera):')}
+                </label>
+                <ProductImagePicker
+                  compact
+                  value={newCategoryImage}
+                  productName={newCategoryName || t('مجموعة', 'Group')}
+                  onChange={(nextUrl) => setNewCategoryImage(nextUrl)}
+                  onError={(msg) => msg && setStatusBanner({ type: 'error', text: msg })}
+                />
+              </div>
+            )}
+          </form>
+        )}
 
         <UnifiedDataTable
           title={
             selectedCategoryGroupFilter !== 'all'
-              ? `${t('تصنيفات المجموعة:', 'Categories in Group:')} ${productGroups.find((g) => g.id === selectedCategoryGroupFilter)?.name || ''}`
-              : t('التصنيفات المرتبطة بالمجموعات', 'Categories by Product Group')
+              ? `${t('مجموعات القسم الرئيسي:', 'Groups in Department:')} ${productGroups.find((g) => g.id === selectedCategoryGroupFilter)?.name || ''}`
+              : t('المجموعات المرتبطة بالأقسام الرئيسية', 'Groups by Department')
           }
           data={filteredCategoriesForTab}
           rowKey={(cat) => cat.id}
           compact
-          searchPlaceholder={t('بحث باسم التصنيف أو المجموعة...', 'Search by category or group name...')}
+          searchPlaceholder={t('بحث باسم المجموعة أو القسم...', 'Search by group or department name...')}
           searchFilter={(cat, q) => `${cat.name} ${t(cat.name)} ${cat.groupName || ''} ${cat.description || ''}`.toLowerCase().includes(q)}
           exportFilename="TEJARTY_STORE_Categories"
-          pdfTitle={t('دليل المجموعات والتصنيفات', 'Product Groups & Categories Directory')}
+          pdfTitle={t('دليل الأقسام الرئيسية والمجموعات', 'Departments & Groups Directory')}
           toolbarFilters={
             <select
-              aria-label={t('تصفية التصنيفات حسب المجموعة', 'Filter categories by group')}
+              aria-label={t('تصفية المجموعات حسب القسم الرئيسي', 'Filter groups by department')}
               value={selectedCategoryGroupFilter}
               onChange={(e) => setSelectedCategoryGroupFilter(e.target.value)}
               className="h-8 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 text-xs font-bold"
             >
-              <option value="all">{t('كل المجموعات', 'All Groups')}</option>
-              {productGroups.map((g) => (
+              <option value="all">{t('كل الأقسام الرئيسية', 'All Departments')}</option>
+              {sortedGroupsAll.map((g) => (
                 <option key={g.id} value={g.id}>{g.name}</option>
               ))}
             </select>
@@ -2172,15 +2363,29 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           columns={[
             {
               key: 'name',
-              header: t('اسم التصنيف', 'Category Name'),
+              header: t('المجموعة والصورة', 'Group & Image'),
               sortable: true,
               sortValue: (cat) => cat.name,
               exportValue: (cat) => t(cat.name),
-              render: (cat) => <span className="font-black text-slate-900 dark:text-[#F3F7FC]">{t(cat.name)}</span>,
+              render: (cat) => {
+                const catImg = cat.image ? resolveMarketingAssetUrl(cat.image) : '';
+                return (
+                  <div className="flex items-center gap-2">
+                    <div className="w-9 h-9 rounded-md bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
+                      {catImg ? (
+                        <img src={catImg} alt={cat.name} className="w-full h-full object-contain p-0.5" referrerPolicy="no-referrer" />
+                      ) : (
+                        <Tag className="w-4 h-4 text-slate-400" />
+                      )}
+                    </div>
+                    <span className="font-black text-slate-900 dark:text-[#F3F7FC]">{t(cat.name)}</span>
+                  </div>
+                );
+              },
             },
             {
               key: 'groupName',
-              header: t('المجموعة', 'Group'),
+              header: t('القسم الرئيسي', 'Main Department'),
               sortable: true,
               sortValue: (cat) => cat.groupName || '',
               exportValue: (cat) => cat.groupName || '-',
@@ -2190,7 +2395,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                     {cat.groupName}
                   </span>
                 ) : (
-                  <span className="text-slate-400 text-[10px]">{t('غير مرتبط بمجموعة', 'Unassigned')}</span>
+                  <span className="text-slate-400 text-[10px]">{t('غير مرتبط بقسم', 'Unassigned')}</span>
                 ),
             },
             {
@@ -2216,10 +2421,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               key: 'status',
               header: t('الحالة', 'Status'),
               align: 'center',
-              exportValue: (cat) => (cat.status !== 'suspended' ? t('نشط', 'Active') : t('موقوف', 'Suspended')),
+              exportValue: (cat) => (cat.status !== 'suspended' ? t('مفعل', 'Active') : t('معطل', 'Disabled')),
               render: (cat) => (
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${cat.status !== 'suspended' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600'}`}>
-                  {cat.status !== 'suspended' ? t('نشط', 'Active') : t('موقوف', 'Suspended')}
+                  {cat.status !== 'suspended' ? t('مفعل', 'Active') : t('معطل', 'Disabled')}
                 </span>
               ),
             },
@@ -2228,78 +2433,100 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               header: t('الإجراءات', 'Actions'),
               align: 'center',
               render: (cat) => (
-                <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingCategory(cat);
-                      setEditCatName(cat.name);
-                      setEditCatGroupId(cat.groupId || '');
-                      setEditCatDesc(cat.description || '');
-                    }}
-                    className="px-2 py-1 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] font-bold border border-[#DCE6F5] cursor-pointer"
-                  >
-                    {t('تعديل / ربط', 'Edit / Link')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRenamingCategory({ id: cat.id, currentName: cat.name });
-                      setRenameTargetValue(cat.name);
-                    }}
-                    className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
-                  >
-                    {t('إعادة تسمية', 'Rename')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleCategoryStatus(cat.id)}
-                    className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
-                  >
-                    {cat.status !== 'suspended' ? t('إيقاف', 'Suspend') : t('تفعيل', 'Activate')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmState({
-                        isOpen: true,
-                        title: t('حذف التصنيف', 'Delete Category'),
-                        message: isLtr
-                          ? `Are you sure you want to delete category (${cat.name})? Deletion is blocked if linked to existing products.`
-                          : `هل تريد حذف التصنيف (${cat.name})؟ (يُمنع الحذف إذا كان مرتبطاً بأصناف).`,
-                        variant: 'danger',
-                        onConfirm: async () => {
-                          setConfirmState(null);
-                          const res = await deleteCategory(cat.id);
-                          if (!res.success) {
-                            setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر حذف التصنيف', 'Cannot delete category') });
-                          } else {
-                            setStatusBanner({ type: 'success', text: `${t('تم حذف التصنيف:', 'Category deleted:')} (${cat.name})` });
-                          }
-                        },
-                      });
-                    }}
-                    className="p-1 rounded text-red-500 hover:bg-red-50 cursor-pointer"
-                    title={t('حذف التصنيف', 'Delete Category')}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                <div className="flex items-center justify-center gap-1 flex-wrap">
+                  {canManageCats && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveCategoryOrder(cat, -1)}
+                        className="p-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                        title={t('تحريك لأعلى', 'Move Up')}
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveCategoryOrder(cat, 1)}
+                        className="p-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                        title={t('تحريك لأسفل', 'Move Down')}
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCategory(cat);
+                          setEditCatName(cat.name);
+                          setEditCatGroupId(cat.groupId || '');
+                          setEditCatDesc(cat.description || '');
+                          setEditCatImage(cat.image || '');
+                          setEditCatClearImage(false);
+                        }}
+                        className="px-2 py-1 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] font-bold border border-[#DCE6F5] cursor-pointer"
+                      >
+                        {t('تعديل / نقل / صورة', 'Edit / Move / Image')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenamingCategory({ id: cat.id, currentName: cat.name });
+                          setRenameTargetValue(cat.name);
+                        }}
+                        className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                      >
+                        {t('إعادة تسمية', 'Rename')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleCategoryStatus(cat.id)}
+                        className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                      >
+                        {cat.status !== 'suspended' ? t('تعطيل', 'Disable') : t('تفعيل', 'Enable')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmState({
+                            isOpen: true,
+                            title: t('حذف المجموعة', 'Delete Group'),
+                            message: isLtr
+                              ? `Are you sure you want to delete group (${cat.name})? Deletion is blocked if linked to existing products.`
+                              : `هل تريد حذف المجموعة (${cat.name})؟ (يُمنع الحذف إذا كانت مرتبطة بأصناف).`,
+                            variant: 'danger',
+                            onConfirm: async () => {
+                              setConfirmState(null);
+                              const res = await deleteCategory(cat.id);
+                              if (!res.success) {
+                                setStatusBanner({ type: 'error', text: res.error ? t(res.error) : t('تعذر حذف المجموعة', 'Cannot delete group') });
+                              } else {
+                                setStatusBanner({ type: 'success', text: `${t('تم حذف المجموعة:', 'Group deleted:')} (${cat.name})` });
+                              }
+                            },
+                          });
+                        }}
+                        className="p-1 rounded text-red-500 hover:bg-red-50 cursor-pointer"
+                        title={t('حذف المجموعة', 'Delete Group')}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
                 </div>
               ),
             },
           ]}
         />
 
-        {/* Edit Group Modal */}
+        {/* Edit Main Department Modal */}
         <Modal
           isOpen={!!editingGroup}
           onClose={() => setEditingGroup(null)}
-          title={`${t('تعديل المجموعة:', 'Edit Group:')} ${editingGroup?.name || ''}`}
+          title={`${t('تعديل القسم الرئيسي:', 'Edit Department:')} ${editingGroup?.name || ''}`}
           maxWidth="md"
         >
           <form onSubmit={handleSaveGroupEdit} className="space-y-3 text-xs">
             <div>
-              <label className="block font-bold mb-1">{t('اسم المجموعة: *', 'Group Name: *')}</label>
+              <label className="block font-bold mb-1">{t('اسم القسم الرئيسي: *', 'Department Name: *')}</label>
               <input
                 type="text"
                 required
@@ -2317,6 +2544,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 className="w-full h-8 border border-slate-300 rounded-md px-2.5"
               />
             </div>
+            {canChangeTaxImages && (
+              <div className="pt-2 border-t">
+                <label className="block font-bold mb-1">{t('صورة القسم الرئيسي (مستقلة):', 'Department Image (Independent):')}</label>
+                <ProductImagePicker
+                  value={editGroupClearImage ? '' : editGroupImage}
+                  productName={editGroupName}
+                  onChange={(nextUrl, cleared) => {
+                    setEditGroupImage(nextUrl);
+                    setEditGroupClearImage(Boolean(cleared));
+                  }}
+                  onError={(msg) => msg && setStatusBanner({ type: 'error', text: msg })}
+                />
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2 border-t">
               <button type="button" onClick={() => setEditingGroup(null)} className="h-8 px-3.5 border rounded-md font-bold cursor-pointer">
                 {t('إلغاء', 'Cancel')}
@@ -2328,29 +2569,29 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           </form>
         </Modal>
 
-        {/* Edit Category Modal (Name + Parent Group + Description) */}
+        {/* Edit Group Modal (Name + Parent Department + Independent Image + Description) */}
         <Modal
           isOpen={!!editingCategory}
           onClose={() => setEditingCategory(null)}
-          title={`${t('تعديل التصنيف:', 'Edit Category:')} ${editingCategory ? t(editingCategory.name) : ''}`}
+          title={`${t('تعديل المجموعة:', 'Edit Group:')} ${editingCategory ? t(editingCategory.name) : ''}`}
           maxWidth="md"
         >
           <form onSubmit={handleSaveCategoryEdit} className="space-y-3 text-xs">
             <div>
-              <label className="block font-bold mb-1">{t('المجموعة التابع لها:', 'Parent Group:')}</label>
+              <label className="block font-bold mb-1">{t('القسم الرئيسي التابع له (نقل بين الأقسام):', 'Parent Department:')}</label>
               <select
                 value={editCatGroupId}
                 onChange={(e) => setEditCatGroupId(e.target.value)}
                 className="w-full h-8 border border-slate-300 rounded-md px-2 font-bold bg-white"
               >
-                <option value="">{t('-- بدون مجموعة / عام --', '-- No Group / General --')}</option>
-                {productGroups.map((g) => (
+                <option value="">{t('-- بدون قسم / عام --', '-- No Department / General --')}</option>
+                {sortedGroupsAll.map((g) => (
                   <option key={g.id} value={g.id}>{g.name}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block font-bold mb-1">{t('اسم التصنيف: *', 'Category Name: *')}</label>
+              <label className="block font-bold mb-1">{t('اسم المجموعة: *', 'Group Name: *')}</label>
               <input
                 type="text"
                 required
@@ -2368,6 +2609,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 className="w-full h-8 border border-slate-300 rounded-md px-2.5"
               />
             </div>
+            {canChangeTaxImages && (
+              <div className="pt-2 border-t">
+                <label className="block font-bold mb-1">{t('صورة المجموعة (مستقلة):', 'Group Image (Independent):')}</label>
+                <ProductImagePicker
+                  value={editCatClearImage ? '' : editCatImage}
+                  productName={editCatName}
+                  onChange={(nextUrl, cleared) => {
+                    setEditCatImage(nextUrl);
+                    setEditCatClearImage(Boolean(cleared));
+                  }}
+                  onError={(msg) => msg && setStatusBanner({ type: 'error', text: msg })}
+                />
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2 border-t">
               <button type="button" onClick={() => setEditingCategory(null)} className="h-8 px-3.5 border rounded-md font-bold cursor-pointer">
                 {t('إلغاء', 'Cancel')}
@@ -3383,15 +3638,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               {/* Linked Group -> Category -> Base Unit */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-slate-50 dark:bg-[#10203D] p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C]">
                 <SearchableTaxonomySelect
-                  label={t('المجموعة الرئيسية', 'Main Group')}
+                  label={t('1. القسم الرئيسي', '1. Main Department')}
                   items={productGroups.filter((g) => g.status !== 'suspended' || g.id === formData.groupId)}
                   valueId={formData.groupId}
                   valueText={formData.groupName}
                   allowClear
-                  emptyDisplayText={t('بدون مجموعة', 'No Group')}
-                  clearLabel={t('بدون مجموعة', 'No Group')}
-                  createLabel={t('إضافة مجموعة جديدة', 'Add New Group')}
-                  searchPlaceholder={t('بحث باسم المجموعة...', 'Search group...')}
+                  emptyDisplayText={t('بدون قسم رئيسي', 'No Department')}
+                  clearLabel={t('بدون قسم رئيسي', 'No Department')}
+                  createLabel={t('إضافة قسم رئيسي جديد', 'Add Main Department')}
+                  searchPlaceholder={t('بحث باسم القسم الرئيسي...', 'Search main department...')}
                   onChange={({ id, name }) => {
                     const nextGroupId = id || '';
                     const stillValidCat = getScopedCategoriesForGroup(categoryList, nextGroupId || 'all', false).find(
@@ -3423,7 +3678,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 />
 
                 <SearchableTaxonomySelect
-                  label={t('التصنيف الفرعي', 'Sub-Category')}
+                  label={t('2. المجموعة', '2. Group')}
                   items={modalScopedCategories.map((c) => ({
                     id: c.id,
                     name: c.name,
@@ -3435,12 +3690,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                   allowClear
                   emptyDisplayText={
                     formData.groupId && modalScopedCategories.length === 0
-                      ? t('لا توجد تصنيفات بالمجموعة', 'No categories in group')
-                      : t('اختر التصنيف', 'Select Category')
+                      ? t('لا توجد مجموعات بهذا القسم', 'No groups in department')
+                      : t('اختر المجموعة', 'Select Group')
                   }
-                  clearLabel={t('بدون تصنيف', 'No Category')}
-                  createLabel={t('إضافة تصنيف جديد', 'Add New Category')}
-                  searchPlaceholder={t('بحث باسم التصنيف...', 'Search category...')}
+                  clearLabel={t('بدون مجموعة', 'No Group')}
+                  createLabel={t('إضافة مجموعة جديدة', 'Add New Group')}
+                  searchPlaceholder={t('بحث باسم المجموعة...', 'Search group...')}
                   onChange={({ id, name }) => {
                     const cat = id ? categoryList.find((c) => c.id === id) : undefined;
                     const grp = cat?.groupId ? productGroups.find((g) => g.id === cat.groupId) : undefined;
@@ -3529,9 +3784,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                       type="number"
                       step="0.5"
                       min="0"
+                      disabled={!canEditBuyPrice}
                       value={formData.purchasePrice}
                       onChange={(e) => updateProductField((p) => ({ ...p, purchasePrice: e.target.value === '' ? '' : Number(e.target.value) }))}
-                      className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold"
+                      className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold disabled:opacity-50"
                     />
                   </div>
                 )}
@@ -3568,6 +3824,68 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                     className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold"
                   />
                 </div>
+              </div>
+
+              {/* Dual-Channel Pricing & Visibility (Wholesale / Retail) */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-blue-50/60 dark:bg-[#10203D] p-2.5 rounded-lg border border-blue-200/80 dark:border-[#21375C]">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">
+                    {t('سعر بيع الجملة المستقل:', 'Wholesale Price:')}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    disabled={!canEditWholesale}
+                    value={formData.wholesaleSellingPrice}
+                    placeholder={formData.sellingPrice !== '' ? String(formData.sellingPrice) : '0'}
+                    onChange={(e) =>
+                      updateProductField((p) => ({
+                        ...p,
+                        wholesaleSellingPrice: e.target.value === '' ? '' : Number(e.target.value),
+                      }))
+                    }
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold text-[#011E58] dark:text-[#85B8FF] disabled:opacity-50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">
+                    {t('سعر بيع التجزئة المستقل:', 'Retail Price:')}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    disabled={!canEditRetail}
+                    value={formData.retailSellingPrice}
+                    placeholder={formData.sellingPrice !== '' ? String(formData.sellingPrice) : '0'}
+                    onChange={(e) =>
+                      updateProductField((p) => ({
+                        ...p,
+                        retailSellingPrice: e.target.value === '' ? '' : Number(e.target.value),
+                      }))
+                    }
+                    className="w-full h-8 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#2A436E] rounded-md px-2 font-mono font-bold text-emerald-800 dark:text-emerald-300 disabled:opacity-50"
+                  />
+                </div>
+                <label className="flex items-center gap-2 pt-5 font-bold text-slate-700 dark:text-[#CBD9EE] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={formData.wholesaleVisible}
+                    onChange={(e) => updateProductField((p) => ({ ...p, wholesaleVisible: e.target.checked }))}
+                    className="w-4 h-4 accent-[#003589] rounded"
+                  />
+                  <span>{t('ظاهر في قسم الجملة', 'Visible in Wholesale')}</span>
+                </label>
+                <label className="flex items-center gap-2 pt-5 font-bold text-slate-700 dark:text-[#CBD9EE] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={formData.retailVisible}
+                    onChange={(e) => updateProductField((p) => ({ ...p, retailVisible: e.target.checked }))}
+                    className="w-4 h-4 accent-emerald-700 rounded"
+                  />
+                  <span>{t('ظاهر في قسم التجزئة', 'Visible in Retail')}</span>
+                </label>
               </div>
 
               {/* Packaging Units (وحدات البيع والعبوة) */}
@@ -3928,8 +4246,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                   compact
                   value={formData.image && !formData.clearImage ? formData.image : ''}
                   productName={formData.name}
-                  canEdit={editingProduct ? canEditProduct : canAddProduct}
-                  canDelete={editingProduct ? canEditProduct : canAddProduct}
+                  canEdit={(editingProduct ? canEditProduct : canAddProduct) && canChangeTaxImages}
+                  canDelete={(editingProduct ? canEditProduct : canAddProduct) && canChangeTaxImages}
                   onChange={(nextUrl, clearFlag) => {
                     updateProductField((prev) => ({
                       ...prev,

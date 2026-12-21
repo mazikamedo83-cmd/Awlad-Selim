@@ -150,6 +150,7 @@ function resolvePurchaseReceiversFromUsers(usersList = []) {
       const p = u.permissions || {};
       return (
         u.role === 'admin' ||
+        u.role === 'purchasing' ||
         u.role === 'purchases' ||
         u.role === 'manager' ||
         Boolean(p.canManagePurchases || p.canApprove || p.canReceive)
@@ -4069,7 +4070,7 @@ export async function getMobileNotifications(authContext) {
 // Users CRUD (bcrypt enforced, role hierarchy guarded, passwordHash NEVER returned)
 // ==============================================================================
 
-const ALLOWED_USER_ROLES = new Set(['admin', 'manager', 'accountant', 'sales', 'warehouse', 'purchases', 'representative', 'customer']);
+const ALLOWED_USER_ROLES = new Set(['admin', 'manager', 'accountant', 'sales', 'warehouse', 'purchasing', 'purchases', 'representative', 'customer']);
 
 function assertNoPermissionEscalation(requestedPermissions, actor) {
   if (!actor || actor.role === 'admin') return;

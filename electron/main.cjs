@@ -704,6 +704,133 @@ function registerIpcHandlers() {
       return { ok: false, error: err?.message || String(err) };
     }
   });
+
+  ipcMain.handle('awlad:get-printers', async () => {
+    try {
+      if (!mainWindow || mainWindow.isDestroyed()) {
+        return { ok: false, printers: [], error: 'Main window unavailable' };
+      }
+      const rawPrinters = await mainWindow.webContents.getPrintersAsync();
+      const printers = Array.isArray(rawPrinters)
+        ? rawPrinters.map((p) => ({
+            name: String(p.name || ''),
+            displayName: String(p.displayName || p.name || ''),
+            isDefault: Boolean(p.isDefault),
+          }))
+        : [];
+      return { ok: true, printers };
+    } catch (err) {
+      return { ok: false, printers: [], error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:print-html-document', async (_event, payload = {}) => {
+    const html = typeof payload?.html === 'string' ? payload.html : '';
+    const format = typeof payload?.format === 'string' ? payload.format : 'a4';
+    const deviceName = typeof payload?.deviceName === 'string' && payload.deviceName.trim()
+      ? payload.deviceName.trim()
+      : undefined;
+    const silent = Boolean(payload?.silent);
+
+    if (!html.trim()) {
+      return { ok: false, error: 'Empty HTML document' };
+    }
+    if (Buffer.byteLength(html, 'utf8') > 20 * 1024 * 1024) {
+      return { ok: false, error: 'Printable document exceeds 20MB limit' };
+    }
+
+    const tmpFileName = `tejarty-print-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.html`;
+    const tmpFilePath = path.join(app.getPath('temp'), tmpFileName);
+    let printWin = null;
+    let timeoutId = null;
+
+    try {
+      fs.writeFileSync(tmpFilePath, html, 'utf8');
+
+      printWin = new BrowserWindow({
+        show: false,
+        width: format === 'thermal58' ? 320 : format === 'thermal80' ? 420 : 900,
+        height: 1100,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          javascript: false,
+          spellcheck: false,
+        },
+      });
+
+      const loadPromise = new Promise((resolve, reject) => {
+        printWin.webContents.once('did-finish-load', () => {
+          setTimeout(resolve, 150);
+        });
+        printWin.webContents.once('did-fail-load', (_e, code, desc) => {
+          reject(new Error(`Print frame failed to load (${code}): ${desc || 'unknown'}`));
+        });
+      });
+
+      await Promise.race([
+        printWin.loadFile(tmpFilePath).then(() => loadPromise),
+        new Promise((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('Print document load timed out')), 45000);
+        }),
+      ]);
+
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+
+      const printResult = await new Promise((resolve) => {
+        let settled = false;
+        const finish = (res) => {
+          if (settled) return;
+          settled = true;
+          resolve(res);
+        };
+
+        const printTimeout = setTimeout(() => {
+          finish({ ok: false, error: 'Print spooler confirmation timed out' });
+        }, 45000);
+
+        try {
+          printWin.webContents.print(
+            {
+              silent,
+              deviceName,
+              printBackground: true,
+              margins: { marginType: format === 'a4' ? 'default' : 'none' },
+            },
+            (success, failureReason) => {
+              clearTimeout(printTimeout);
+              if (success) {
+                finish({ ok: true });
+              } else {
+                finish({ ok: false, error: failureReason || 'Printer rejected or cancelled the job' });
+              }
+            }
+          );
+        } catch (err) {
+          clearTimeout(printTimeout);
+          finish({ ok: false, error: err?.message || String(err) });
+        }
+      });
+
+      return printResult;
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      if (printWin && !printWin.isDestroyed()) {
+        try {
+          printWin.destroy();
+        } catch {}
+      }
+      try {
+        if (fs.existsSync(tmpFilePath)) fs.unlinkSync(tmpFilePath);
+      } catch {}
+    }
+  });
 }
 
 async function createMainWindow(startUrl, appRoot, options = {}) {

@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
+
+let passed = 0;
+function test(name: string, fn: () => void) {
+  try {
+    fn();
+    passed++;
+    console.log(`  [PASS] ${name}`);
+  } catch (err) {
+    console.error(`  [FAIL] ${name}`);
+    console.error(err);
+    throw err;
+  }
+}
+
+console.log('\n=== Manual-Only Sync Guard Verification Suite ===');
+
+test('1. DataContext has zero automatic sync triggers (startup/login/reconnect/foreground/20s timer)', () => {
+  const ctx = read('src/context/DataContext.tsx');
+  assert.ok(!/startupAutoSyncUserRef\.current\s*=\s*currentUser\.id/.test(ctx), 'Startup/login auto-sync must stay disabled');
+  assert.ok(!/subscribeAppForeground\s*\(/.test(ctx), 'Foreground auto-sync listener must not exist in DataContext');
+  assert.ok(!/subscribeNetworkStatus\([\s\S]{0,400}triggerTechnicalOutboxSync/.test(ctx), 'Reconnect listener must never call triggerTechnicalOutboxSync');
+  assert.ok(!/setInterval\([\s\S]{0,450}triggerTechnicalOutboxSync/.test(ctx), 'Periodic interval must never call triggerTechnicalOutboxSync');
+  assert.ok(!/runTechnicalOutboxSync\([\s\S]{0,200}pullDelta/.test(ctx.split('const triggerTechnicalOutboxSync')[0] || ''), 'No stray auto runTechnicalOutboxSync before manual callback');
+  assert.ok(ctx.includes('الإرسال التلقائي ملغى'), 'triggerMandatorySendNow must remain explicitly disabled');
+});
+
+test('2. DataContext SSE listener is notification-only (sets hasServerUpdatesAvailable, never pulls data)', () => {
+  const ctx = read('src/context/DataContext.tsx');
+  const sseStart = ctx.indexOf('const streamUrl = buildRealtimeStreamUrl();');
+  assert.ok(sseStart !== -1, 'SSE block must exist');
+  const sseBlock = ctx.slice(sseStart, sseStart + 1100);
+  assert.ok(sseBlock.includes('setHasServerUpdatesAvailable(true)'), 'SSE must notify available updates');
+  assert.ok(!sseBlock.includes('loadRoleScopedDataRef'), 'SSE must NOT call loadRoleScopedDataRef automatically');
+  assert.ok(!sseBlock.includes('refreshCustomerStatement'), 'SSE must NOT call refreshCustomerStatement automatically');
+  assert.ok(!sseBlock.includes('triggerTechnicalOutboxSync'), 'SSE must NOT trigger outbox push/pull');
+  assert.ok(!sseBlock.includes('runTechnicalOutboxSync'), 'SSE must NOT run technical outbox sync');
+  assert.ok(!sseBlock.includes('refreshData('), 'SSE must NOT call refreshData');
+});
+
+test('3. App.tsx attemptAutoReconnect checks reachability/auth ONLY (never calls refreshData automatically)', () => {
+  const app = read('src/App.tsx');
+  const runStart = app.indexOf('const runReconnect = async');
+  assert.ok(runStart !== -1, 'runReconnect block must exist');
+  const runBlock = app.slice(runStart, app.indexOf('const unsubNet = subscribeNetworkStatus', runStart));
+  assert.ok(runBlock.includes('attemptAutoReconnect'), 'runReconnect must retain server discovery');
+  assert.ok(!runBlock.includes('refreshData('), 'runReconnect must NOT auto-pull business data via refreshData()');
+  assert.ok(!runBlock.includes('triggerTechnicalOutboxSync'), 'runReconnect must NOT push outbox ops');
+  assert.ok(!runBlock.includes('triggerSync'), 'runReconnect must NOT trigger sync');
+});
+
+test('4. discovery.ts attemptAutoReconnect only probes health/heartbeat without transferring business data', () => {
+  const disc = read('src/services/discovery.ts');
+  assert.ok(!disc.includes('/api/sync/'), 'discovery.ts must never call /api/sync/* endpoints');
+  assert.ok(!disc.includes('/api/admin/bootstrap'), 'discovery.ts must never pull bootstrap data');
+  assert.ok(!disc.includes('/api/invoices'), 'discovery.ts must never touch invoices');
+  assert.ok(!disc.includes('runTechnicalOutboxSync'), 'discovery.ts must never invoke sync engine');
+});
+
+test('5. syncEngine.ts is strictly manual/pure (zero timers, network/foreground listeners, or EventSource)', () => {
+  const eng = read('src/services/syncEngine.ts');
+  assert.ok(!/setInterval\s*\(/.test(eng), 'syncEngine.ts must not register intervals');
+  assert.ok(!/subscribeNetworkStatus\s*\(/.test(eng), 'syncEngine.ts must not subscribe to network reconnect');
+  assert.ok(!/subscribeAppForeground\s*\(/.test(eng), 'syncEngine.ts must not subscribe to foreground events');
+  assert.ok(!/\bEventSource\b/.test(eng), 'syncEngine.ts must not open EventSource');
+});
+
+test('6. QR / pairing / mobile components do not auto-trigger push/pull sync', () => {
+  const mobileDir = path.join(root, 'src', 'components', 'modules', 'mobile');
+  const settingsDir = path.join(root, 'src', 'components', 'modules', 'settings');
+  for (const dir of [mobileDir, settingsDir]) {
+    if (!fs.existsSync(dir)) continue;
+    for (const file of fs.readdirSync(dir)) {
+      if (!file.endsWith('.tsx') && !file.endsWith('.ts')) continue;
+      const src = fs.readFileSync(path.join(dir, file), 'utf8');
+      assert.ok(
+        !/(?:onQr|handleQr|onScan)[\s\S]{0,600}(?:triggerTechnicalOutboxSync|runTechnicalOutboxSync|executeManualReceiveConfirm|executeManualSend)/i.test(src),
+        `${file} must not auto-sync on QR scan`
+      );
+    }
+  }
+});
+
+console.log(`\nALL MANUAL-ONLY SYNC GUARD TESTS PASSED (${passed}/6)!\n`);

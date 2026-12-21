@@ -289,7 +289,8 @@ export function formatCustomerPriceHistoryForDisplay({
   const matchedUnit = (product.units || []).find((u) => u.name === targetUnitName);
   const curFactor = targetUnitName === product.baseUnit ? 1 : Number(matchedUnit?.conversionFactor || 1) || 1;
 
-  // Input entries follow [oldest, middle, newest] -> reverse so index 0 is newest
+  // Take up to the 3 most recent actual operations ([oldest..newest] -> reversed newest first),
+  // convert to the selected unit, and display ordered from lowest price to highest price.
   const newestFirst = [...entries].reverse();
 
   return newestFirst
@@ -321,5 +322,11 @@ export function formatCustomerPriceHistoryForDisplay({
         invoiceId: entry.invoiceId,
       };
     })
-    .filter((e) => e.unitPrice > 0);
+    .filter((e) => e.unitPrice > 0)
+    .sort(
+      (a, b) =>
+        a.unitPrice - b.unitPrice ||
+        String(b.date || '').localeCompare(String(a.date || '')) ||
+        String(b.invoiceNumber || '').localeCompare(String(a.invoiceNumber || ''))
+    );
 }

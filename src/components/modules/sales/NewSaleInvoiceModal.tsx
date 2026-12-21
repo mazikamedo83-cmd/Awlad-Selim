@@ -9,10 +9,10 @@ import { useAuth } from '../../../context/AuthContext';
 import { useShortcuts } from '../../../context/ShortcutsContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber, translateSystemEntityName } from '../../../i18n/translator';
-import { CustomerItemOrderRequest, CustomerPriceHistoryEntry, Invoice } from '../../../types';
+import { CustomerItemOrderRequest, CustomerPriceHistoryEntry, Invoice, SaleChannel } from '../../../types';
 import { Modal } from '../../common/Modal';
 import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
-import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
+import { DualInvoicePrintModal } from '../../common/DualInvoicePrintModal';
 import { SearchableFilterSelect } from '../../common/SearchableFilterSelect';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
 import {
@@ -38,6 +38,37 @@ import {
 
 const UNAVAILABLE_SALE_ITEM_MESSAGE =
   'هذا الصنف غير متوفر حاليًا، يمكنك استخدام اطلب نوفرهالك من متجر العملاء';
+
+const resolveChannelSellingPrice = (
+  prod: any,
+  unit: { name: string; sellingPrice?: number; wholesaleSellingPrice?: number; retailSellingPrice?: number } | undefined,
+  channel: SaleChannel
+): number => {
+  if (unit && unit.name !== prod?.baseUnit) {
+    if (channel === 'wholesale' && Number(unit.wholesaleSellingPrice || 0) > 0) {
+      return Number(unit.wholesaleSellingPrice);
+    }
+    if (channel === 'retail' && Number(unit.retailSellingPrice || 0) > 0) {
+      return Number(unit.retailSellingPrice);
+    }
+    if (Number(unit.sellingPrice || 0) > 0) {
+      return Number(unit.sellingPrice);
+    }
+  }
+  if (channel === 'wholesale' && Number(prod?.wholesaleSellingPrice || 0) > 0) {
+    return Number(prod.wholesaleSellingPrice);
+  }
+  if (channel === 'retail' && Number(prod?.retailSellingPrice || 0) > 0) {
+    return Number(prod.retailSellingPrice);
+  }
+  return Number(prod?.sellingPrice || 0);
+};
+
+const isProductVisibleInChannel = (prod: any, channel: SaleChannel): boolean => {
+  if (!prod) return false;
+  if (channel === 'wholesale') return prod.wholesaleVisible !== false;
+  return prod.retailVisible !== false;
+};
 
 interface NewSaleInvoiceModalProps {
   isOpen: boolean;
@@ -103,6 +134,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
   const [selectedCashboxId, setSelectedCashboxId] = useState<string>('');
   const [invoiceDate, setInvoiceDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [paymentType, setPaymentType] = useState<'cash' | 'credit' | 'partial'>('cash');
+  const [saleChannel, setSaleChannel] = useState<SaleChannel>('wholesale');
   const [invoiceStatusMode, setInvoiceStatusMode] = useState<'confirmed' | 'draft'>('confirmed');
   const [paidAmount, setPaidAmount] = useState<number | ''>('');
   const [discountTotal, setDiscountTotal] = useState<number | ''>('');
@@ -110,12 +142,22 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedInvoiceSnapshot, setSavedInvoiceSnapshot] = useState<Invoice | null>(null);
-  const [printData, setPrintData] = useState<PrintData | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
   const canCreateSale = currentUser?.role === 'admin' || hasPermission('canManageSales');
   const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
-  const canEditSalePrice = canCreateSale;
+  const canEditSalePrice =
+    currentUser?.role === 'admin' ||
+    (currentUser?.permissions?.canEditSalePrice !== false &&
+      (hasPermission('canEditSalePrice') || canCreateSale));
+  const canApplyDiscount =
+    currentUser?.role === 'admin' ||
+    (currentUser?.permissions?.canApplyDiscount !== false &&
+      (hasPermission('canApplyDiscount') || canCreateSale));
+  const canViewPriceHistory =
+    currentUser?.role === 'admin' ||
+    (currentUser?.permissions?.canViewCustomerPriceHistory !== false &&
+      (hasPermission('canViewCustomerPriceHistory') || hasPermission('canView')));
   const canAddProduct = computeCanAddProductPermission(currentUser, hasPermission);
   const canViewPurchaseCost = computeProductPurchaseCostVisibility(currentUser, hasPermission);
 
@@ -142,8 +184,8 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
         categories,
         itemGroupFilter,
         itemCategoryFilter
-      ),
-    [products, productGroups, categories, itemGroupFilter, itemCategoryFilter]
+      ).filter((p) => isProductVisibleInChannel(p, saleChannel)),
+    [products, productGroups, categories, itemGroupFilter, itemCategoryFilter, saleChannel]
   );
 
   const hydratedSourceOrderRef = useRef<CustomerItemOrderRequest | null>(sourceOrder);
@@ -153,7 +195,6 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     setError(null);
     setGridNotice(null);
     setSavedInvoiceSnapshot(null);
-    setPrintData(null);
     setIsPrintModalOpen(false);
     setInvoiceStatusMode('confirmed');
     setItemGroupFilter('');
@@ -169,6 +210,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     setSelectedCashboxId('');
     setInvoiceDate(new Date().toISOString().split('T')[0]);
     setPaymentType('cash');
+    setSaleChannel('wholesale');
     setPaidAmount('');
     setDiscountTotal('');
     setNotes('');
@@ -183,7 +225,6 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     setError(null);
     setGridNotice(null);
     setSavedInvoiceSnapshot(null);
-    setPrintData(null);
     setIsPrintModalOpen(false);
     setInvoiceStatusMode('confirmed');
     setItemGroupFilter('');
@@ -202,6 +243,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       setSelectedCustomerId(order.customerId || '');
       setSelectedRepId(order.deliveryRepId || order.representativeId || '');
       setPaymentType(orderAdvance > 0 ? 'partial' : 'credit');
+      setSaleChannel('wholesale');
       setPaidAmount('');
       setDiscountTotal('');
       setNotes(
@@ -241,6 +283,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       setSelectedCustomerId('');
       setSelectedRepId('');
       setPaymentType('cash');
+      setSaleChannel('wholesale');
       setPaidAmount('');
       setDiscountTotal('');
       setNotes('');
@@ -301,17 +344,17 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       {
         name: selectedProduct.baseUnit,
         conversionFactor: 1,
-        sellingPrice: selectedProduct.sellingPrice,
+        sellingPrice: resolveChannelSellingPrice(selectedProduct, undefined, saleChannel),
         purchasePrice: selectedProduct.purchasePrice,
       },
       ...(selectedProduct.units || []).map((u) => ({
         name: u.name,
         conversionFactor: u.conversionFactor || 1,
-        sellingPrice: u.sellingPrice,
+        sellingPrice: resolveChannelSellingPrice(selectedProduct, u, saleChannel),
         purchasePrice: u.purchasePrice,
       })),
     ];
-  }, [selectedProduct]);
+  }, [selectedProduct, saleChannel]);
 
   const customerProductHistoryEntries = useMemo(() => {
     if (!selectedCustomerId || !selectedProduct) return [];
@@ -353,13 +396,29 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       setError(UNAVAILABLE_SALE_ITEM_MESSAGE);
       return;
     }
+    if (!isProductVisibleInChannel(prod, saleChannel)) {
+      setSelectedProductId('');
+      setSelectedUnitName('');
+      setInputQuantity('');
+      setInputUnitPrice('');
+      setError(
+        saleChannel === 'wholesale'
+          ? t('هذا الصنف مخفي من قناة الجملة.', 'This item is hidden from the wholesale channel.')
+          : t('هذا الصنف مخفي من قناة التجزئة.', 'This item is hidden from the retail channel.')
+      );
+      return;
+    }
     setSelectedProductId(prod.id);
     const opts = [
-      { name: prod.baseUnit, conversionFactor: 1, sellingPrice: prod.sellingPrice },
+      {
+        name: prod.baseUnit,
+        conversionFactor: 1,
+        sellingPrice: resolveChannelSellingPrice(prod, undefined, saleChannel),
+      },
       ...(prod.units || []).map((u: any) => ({
         name: u.name,
         conversionFactor: u.conversionFactor || 1,
-        sellingPrice: u.sellingPrice,
+        sellingPrice: resolveChannelSellingPrice(prod, u, saleChannel),
       })),
     ];
     const initialUnit = prod.units && prod.units.length > 0 ? opts[1] || opts[0] : opts[0];
@@ -402,14 +461,29 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
         setError(UNAVAILABLE_SALE_ITEM_MESSAGE);
         return;
       }
+      if (!isProductVisibleInChannel(prod, saleChannel)) {
+        setSelectedProductId('');
+        setSelectedUnitName('');
+        setInputQuantity('');
+        setInputUnitPrice('');
+        setBarcodeInput('');
+        setError(
+          saleChannel === 'wholesale'
+            ? t('هذا الصنف مخفي من قناة الجملة.', 'This item is hidden from the wholesale channel.')
+            : t('هذا الصنف مخفي من قناة التجزئة.', 'This item is hidden from the retail channel.')
+        );
+        return;
+      }
       const matchedUnit = prod.units.find((u) => u.barcode === barcode);
       setSelectedProductId(prod.id);
       if (matchedUnit) {
+        const channelPrice = resolveChannelSellingPrice(prod, matchedUnit, saleChannel);
         setSelectedUnitName(matchedUnit.name);
-        setInputUnitPrice(matchedUnit.sellingPrice > 0 ? matchedUnit.sellingPrice : '');
+        setInputUnitPrice(channelPrice > 0 ? channelPrice : '');
       } else {
+        const channelPrice = resolveChannelSellingPrice(prod, undefined, saleChannel);
         setSelectedUnitName(prod.baseUnit);
-        setInputUnitPrice(prod.sellingPrice > 0 ? prod.sellingPrice : '');
+        setInputUnitPrice(channelPrice > 0 ? channelPrice : '');
       }
       setInputQuantity('');
       setBarcodeInput('');
@@ -832,6 +906,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           paidAtInvoice: effectivePaidAtInvoice,
           remainingAmount: Math.max(0, roundCurrency(grandTotal - totalPaidOnInvoice)),
           paymentType,
+          saleChannel,
           paymentMethod: 'cash' as const,
           cashboxId: paymentType === 'credit' || effectivePaidAtInvoice <= 0 ? '' : selectedCashboxId,
           status: targetMode,
@@ -886,6 +961,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
       remainingAmount,
       currentBalanceAfter,
       paymentType,
+      saleChannel,
       selectedCashboxId,
       notes,
       convertOrderToInvoice,
@@ -898,39 +974,8 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
 
   const handlePrintSavedInvoice = useCallback(() => {
     if (!savedInvoiceSnapshot || !canPrintDoc) return;
-    const inv = savedInvoiceSnapshot;
-    setPrintData({
-      title: t('فاتورة مبيعات تجارتي ستور', 'TEJARTY STORE Sales Invoice'),
-      docNumber: inv.invoiceNumber,
-      docType: t('فاتورة مبيعات', 'Sales Invoice'),
-      date: inv.date,
-      isDraft: inv.status === 'draft',
-      partyName: inv.customerName ? translateSystemEntityName(inv.customerName) : undefined,
-      warehouseName: inv.warehouseName ? translateSystemEntityName(inv.warehouseName) : undefined,
-      representativeName: inv.representativeName,
-      paymentType:
-        inv.paymentType === 'cash'
-          ? t('نقدي', 'Cash')
-          : inv.paymentType === 'credit'
-          ? t('آجل', 'Credit')
-          : t('جزئي', 'Partial'),
-      items: inv.items.map((it) => ({
-        name: it.productName,
-        unit: t(it.unit),
-        quantity: it.quantity,
-        price: it.unitPrice,
-        discount: it.discount,
-        total: it.total,
-      })),
-      subtotal: inv.subtotal,
-      discountTotal: inv.discountTotal,
-      grandTotal: inv.grandTotal,
-      paidAmount: inv.paidAmount,
-      remainingAmount: inv.remainingAmount,
-      notes: inv.notes,
-    });
     setIsPrintModalOpen(true);
-  }, [savedInvoiceSnapshot, canPrintDoc, t]);
+  }, [savedInvoiceSnapshot, canPrintDoc]);
 
   const submitRef = useRef(handleSubmitInvoice);
   submitRef.current = handleSubmitInvoice;
@@ -1016,6 +1061,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
             saveDraftLabel={t('حفظ كمسودة', 'Save Draft')}
             canSaveDraft={!savedInvoiceSnapshot}
             onPrint={handlePrintSavedInvoice}
+            printLabel={t('طباعة الفاتورة', 'Print Invoice')}
             onNewDocument={!sourceOrder ? resetFormForNewInvoice : undefined}
             onClose={onClose}
             extraSummary={
@@ -1139,6 +1185,49 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
               }}
               className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono text-xs font-bold"
             />
+          </div>
+          <div className="sm:col-span-4 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200">
+            <span className="text-[11px] font-bold text-slate-700">
+              {t('قناة البيع (فصل الجملة والتجزئة):', 'Sale Channel (Wholesale / Retail):')}
+            </span>
+            <div className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white p-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSaleChannel('wholesale');
+                  if (selectedProduct) {
+                    const matched = selectedProduct.units?.find((u) => u.name === selectedUnitName);
+                    const nextPrice = resolveChannelSellingPrice(selectedProduct, matched, 'wholesale');
+                    setInputUnitPrice(nextPrice > 0 ? nextPrice : '');
+                  }
+                }}
+                className={`px-3 h-7 rounded text-[11px] font-black cursor-pointer transition-colors ${
+                  saleChannel === 'wholesale'
+                    ? 'bg-[#003589] text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {t('جملة', 'Wholesale')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSaleChannel('retail');
+                  if (selectedProduct) {
+                    const matched = selectedProduct.units?.find((u) => u.name === selectedUnitName);
+                    const nextPrice = resolveChannelSellingPrice(selectedProduct, matched, 'retail');
+                    setInputUnitPrice(nextPrice > 0 ? nextPrice : '');
+                  }
+                }}
+                className={`px-3 h-7 rounded text-[11px] font-black cursor-pointer transition-colors ${
+                  saleChannel === 'retail'
+                    ? 'bg-emerald-700 text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {t('تجزئة', 'Retail')}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1333,7 +1422,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
             </div>
           </div>
 
-          {selectedCustomerId && selectedProduct && (
+          {canViewPriceHistory && selectedCustomerId && selectedProduct && (
             <CustomerLastPricesBar
               entries={customerProductHistoryEntries}
               currencyLabel={currencyLabel}
@@ -1392,7 +1481,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           allowUnitEdit
           allowQtyEdit
           allowPriceEdit={canEditSalePrice}
-          allowDiscountEdit={canEditSalePrice}
+          allowDiscountEdit={canApplyDiscount}
           canDelete
           canDuplicate
           canAddNew
@@ -1515,7 +1604,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
               product: focusedProd,
               selectedUnitName: focusedRow.unit,
             });
-            return (
+            return canViewPriceHistory ? (
               <CustomerLastPricesBar
                 entries={rowEntries}
                 currencyLabel={currencyLabel}
@@ -1536,7 +1625,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                 }}
                 compact
               />
-            );
+            ) : null;
           })()}
 
         {/* Shortage Warning */}
@@ -1675,6 +1764,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                   type="number"
                   min={0}
                   step="0.5"
+                  disabled={!canApplyDiscount}
                   value={discountTotal}
                   onChange={(e) => setDiscountTotal(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
                   onKeyDown={(e) => {
@@ -1685,7 +1775,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                       nextEl?.focus();
                     }
                   }}
-                  className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 text-center font-mono font-bold"
+                  className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 text-center font-mono font-bold disabled:bg-slate-100 disabled:text-slate-400"
                 />
               </div>
             </div>
@@ -1810,10 +1900,10 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
         </div>
         </div>
       </Modal>
-      <PrintDocumentModal
+      <DualInvoicePrintModal
         isOpen={isPrintModalOpen}
         onClose={() => setIsPrintModalOpen(false)}
-        data={printData}
+        invoice={savedInvoiceSnapshot}
       />
       {canAddProduct && (
         <QuickAddProductModal
@@ -1821,7 +1911,8 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           onClose={() => setIsQuickAddOpen(false)}
           initialName={quickAddInitialName}
           defaultWarehouseId={selectedWarehouseId}
-          allowOpeningStock
+          allowOpeningStock={false}
+          mode="sale"
           onProductCreated={(createdProd) => {
             setItemGroupFilter('');
             setItemCategoryFilter('');

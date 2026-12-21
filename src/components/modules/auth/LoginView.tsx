@@ -41,6 +41,7 @@ function getRoleBadgeText(role: string, t: (ar: string, en?: string) => string):
       return t('أمين مستودع', 'Warehouse Keeper');
     case 'sales':
       return t('مبيعات', 'Sales');
+    case 'purchasing':
     case 'purchases':
       return t('مشتريات', 'Purchases');
     case 'representative':
