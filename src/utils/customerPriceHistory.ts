@@ -278,10 +278,12 @@ export function formatCustomerPriceHistoryForDisplay({
   entries = [],
   product,
   selectedUnitName,
+  sortMode = 'price_asc',
 }: {
   entries?: Array<CustomerPriceHistoryEntry | number>;
   product?: Product | null;
   selectedUnitName?: string;
+  sortMode?: 'price_asc' | 'newest';
 }): DisplayCustomerPriceEntry[] {
   if (!product || !Array.isArray(entries) || entries.length === 0) return [];
 
@@ -290,10 +292,10 @@ export function formatCustomerPriceHistoryForDisplay({
   const curFactor = targetUnitName === product.baseUnit ? 1 : Number(matchedUnit?.conversionFactor || 1) || 1;
 
   // Take up to the 3 most recent actual operations ([oldest..newest] -> reversed newest first),
-  // convert to the selected unit, and display ordered from lowest price to highest price.
+  // convert to the selected unit, and display ordered from lowest price to highest price by default.
   const newestFirst = [...entries].reverse();
 
-  return newestFirst
+  const mapped = newestFirst
     .slice(0, 3)
     .map((entry): DisplayCustomerPriceEntry => {
       if (typeof entry === 'number') {
@@ -322,11 +324,16 @@ export function formatCustomerPriceHistoryForDisplay({
         invoiceId: entry.invoiceId,
       };
     })
-    .filter((e) => e.unitPrice > 0)
-    .sort(
-      (a, b) =>
-        a.unitPrice - b.unitPrice ||
-        String(b.date || '').localeCompare(String(a.date || '')) ||
-        String(b.invoiceNumber || '').localeCompare(String(a.invoiceNumber || ''))
-    );
+    .filter((e) => e.unitPrice > 0);
+
+  if (sortMode === 'newest') {
+    return mapped;
+  }
+
+  return mapped.sort(
+    (a, b) =>
+      a.unitPrice - b.unitPrice ||
+      String(b.date || '').localeCompare(String(a.date || '')) ||
+      String(b.invoiceNumber || '').localeCompare(String(a.invoiceNumber || ''))
+  );
 }

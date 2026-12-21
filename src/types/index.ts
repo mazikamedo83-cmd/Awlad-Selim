@@ -55,6 +55,7 @@ export interface UserPermissions {
   canApplyDiscount?: boolean;
   canCancelInvoice?: boolean;
   canViewCustomerPriceHistory?: boolean;
+  [key: string]: boolean | undefined;
 }
 
 export type ShortcutCategory = 'التنقل' | 'المبيعات والمشتريات' | 'المخزون' | 'العملاء والمالية' | 'عام';
@@ -376,6 +377,13 @@ export interface Customer {
   customerGroup?: string;
   defaultSaleChannel?: SaleChannel;
   status: 'active' | 'blocked';
+  salesRouteId?: string;
+  proposedRouteId?: string;
+  accountStatus?: CustomerAccountStatus;
+  nationalId?: string;
+  activationNotes?: string;
+  activatedByUserId?: string;
+  activatedAt?: string;
   // التاريخ الفعلي لأسعار الشراء السابقة لكل منتج: productId -> prices array [oldest to newest]
   priceHistory: Record<string, Array<number | CustomerPriceHistoryEntry>>;
   importBatchId?: string;
@@ -387,7 +395,38 @@ export interface Customer {
   updatedAt?: string;
   createdAt: string;
 }
+export type CustomerAccountStatus =
+  | 'pending_review'
+  | 'pending_activation'
+  | 'active'
+  | 'suspended'
+  | 'rejected';
 
+export interface SalesRoute {
+  id: string;
+  name: string;
+  description?: string;
+  status: 'active' | 'inactive';
+  visibleOnRegistration?: boolean;
+  representativeId?: string;
+  representativeName?: string;
+  createdByUserId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CustomerRouteHistoryEntry {
+  id: string;
+  customerId: string;
+  fromRouteId?: string;
+  fromRouteName?: string;
+  toRouteId?: string;
+  toRouteName?: string;
+  changedByUserId?: string;
+  changedByName?: string;
+  reason?: string;
+  changedAt: string;
+}
 export interface Supplier {
   id: string;
   code: string;
@@ -1680,6 +1719,9 @@ export interface SystemSettings {
   defaultPrintMode: 'a4' | 'thermal80' | 'thermal58';
   invoiceNotes: string;
   allowNegativeStock: boolean;
+  customerServicePhone?: string;
+  customerServiceWhatsapp?: string;
+  customerServiceMessage?: string;
   extraSettings?: ExtraSettingsConfig;
 }
 
@@ -1979,6 +2021,8 @@ export interface CustomerItemOrderRequest {
   paymentStatus?: 'unpaid' | 'partial' | 'paid';
   paymentsHistory?: CustomerOrderPaymentHistoryEntry[];
   status: CustomerItemOrderStatus;
+  customerDisplayStatus?: 'pending_review' | 'reviewed' | 'invoice_approved' | 'rejected' | 'cancelled' | string;
+  customerDisplayLabel?: string;
   sourcePlatform?: string;
   localId?: string;
   operationId?: string;
