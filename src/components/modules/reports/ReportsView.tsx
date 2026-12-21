@@ -211,6 +211,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   const [barcode, setBarcode] = useState('');
   const [partyKey, setPartyKey] = useState('all');
   const [movementType, setMovementType] = useState<ReportMovementTypeKey>('all');
+  const [saleChannel, setSaleChannel] = useState<'all' | 'wholesale' | 'retail'>('all');
   const [employeeId, setEmployeeId] = useState('all');
   const [userId, setUserId] = useState('all');
   const [representativeId, setRepresentativeId] = useState('all');
@@ -395,6 +396,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           customerId: selectedCustomerId,
           supplierId: selectedSupplierId,
           movementType: movementType !== 'all' ? movementType : undefined,
+          saleChannel: saleChannel !== 'all' ? saleChannel : undefined,
           employeeId,
           userId,
           representativeId,
@@ -427,6 +429,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       class2,
       partyKey,
       movementType,
+      saleChannel,
       employeeId,
       userId,
       representativeId,
@@ -583,6 +586,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       showSupplier,
       showParty: showCustomer || showSupplier,
       showMovementType: true,
+      showSaleChannel: reportType === 'all' || isSalesOnly,
       showRepresentative: !isRepRole && (reportType === 'all' || isSalesOnly || isDamaged || (!isCashSupplier && !isCashEmployee)),
       showEmployee: !isRepRole,
       showUser: !isRepRole,
@@ -1331,6 +1335,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             ))}
           </select>
 
+          {filterVisibility.showSaleChannel && (
+            <select
+              id="rpt-filter-sale-channel"
+              aria-label={t('قناة البيع', 'Sale Channel')}
+              value={saleChannel}
+              onChange={(e) => {
+                setSaleChannel(e.target.value as 'all' | 'wholesale' | 'retail');
+                setPage(1);
+              }}
+              className="h-7 w-full sm:w-auto min-w-[110px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-extrabold text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC] focus:border-[var(--tejarty-royal-700)] focus:outline-none"
+            >
+              <option value="all">{t('القناة: الكل', 'Channel: All')}</option>
+              <option value="wholesale">{t('جملة فقط', 'Wholesale Only')}</option>
+              <option value="retail">{t('قطاعي فقط', 'Retail Only')}</option>
+            </select>
+          )}
+
           {/* الفرع */}
           <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
             <SearchableFilterSelect
@@ -1931,6 +1952,90 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* COMPACT WHOLESALE vs RETAIL ACCOUNTING BREAKDOWN */}
+      {filterVisibility.showSaleChannel && reportData?.channelBreakdown && (
+        <div
+          data-testid="reports-channel-breakdown"
+          className="mt-1.5 grid grid-cols-1 md:grid-cols-3 gap-1.5"
+        >
+          {(
+            [
+              {
+                key: 'wholesale' as const,
+                label: t('مبيعات الجملة', 'Wholesale'),
+                tone: 'border-blue-300/80 bg-blue-50/70 dark:bg-[#102446] dark:border-[#274A7E]',
+                titleCls: 'text-[#011E58] dark:text-[#85B8FF]',
+              },
+              {
+                key: 'retail' as const,
+                label: t('مبيعات القطاعي', 'Retail'),
+                tone: 'border-amber-300/80 bg-amber-50/70 dark:bg-[#2A2212] dark:border-[#6A5222]',
+                titleCls: 'text-amber-900 dark:text-amber-300',
+              },
+              {
+                key: 'combined' as const,
+                label: t('الإجمالي العام للقناتين', 'Combined Total'),
+                tone: 'border-emerald-300/80 bg-emerald-50/70 dark:bg-[#0E2924] dark:border-[#1E5C4E]',
+                titleCls: 'text-emerald-900 dark:text-emerald-300',
+              },
+            ] as const
+          ).map((ch) => {
+            const m = reportData.channelBreakdown![ch.key];
+            const isSelected =
+              (ch.key === 'combined' && saleChannel === 'all') || saleChannel === ch.key;
+            return (
+              <button
+                key={ch.key}
+                type="button"
+                data-testid={`channel-card-${ch.key}`}
+                onClick={() => {
+                  setSaleChannel(ch.key === 'combined' ? 'all' : ch.key);
+                  setPage(1);
+                }}
+                className={`text-start rounded-md border px-2.5 py-1.5 transition cursor-pointer ${ch.tone} ${
+                  isSelected ? 'ring-2 ring-[var(--tejarty-royal-700)]/40' : 'hover:opacity-95'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-0.5">
+                  <span className={`text-[11px] font-black ${ch.titleCls}`}>{ch.label}</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                    {formatLocaleNumber(m.invoicesCount)} {t('ف', 'inv')} / {formatLocaleNumber(m.returnsCount)} {t('م', 'ret')}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-2 gap-y-0.5 text-[10px]">
+                  <div>
+                    <span className="text-slate-500 dark:text-slate-400">{t('الصافي:', 'Net:')} </span>
+                    <strong className="font-mono tabular-nums text-slate-900 dark:text-white">{fmtMoney(m.netSales)}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 dark:text-slate-400">{t('مرتجعات:', 'Ret:')} </span>
+                    <strong className="font-mono tabular-nums text-rose-700 dark:text-rose-300">{fmtMoney(m.returnsTotal)}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 dark:text-slate-400">{t('خصومات:', 'Disc:')} </span>
+                    <strong className="font-mono tabular-nums text-slate-700 dark:text-slate-200">{fmtMoney(m.discounts)}</strong>
+                  </div>
+                  {!isRepRole && (
+                    <>
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400">{t('التكلفة:', 'Cost:')} </span>
+                        <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200">{fmtMoney(m.netCogs)}</strong>
+                      </div>
+                      <div className="col-span-2 sm:col-span-2">
+                        <span className="text-slate-500 dark:text-slate-400">{t('الربح:', 'Profit:')} </span>
+                        <strong className={`font-mono tabular-nums ${m.netProfit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+                          {fmtMoney(m.netProfit)} ({m.profitMarginPct}%)
+                        </strong>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
 

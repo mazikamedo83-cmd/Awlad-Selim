@@ -388,4 +388,60 @@ test('Client-6: Same-day online + offline operations keep both actual records an
   );
 });
 
+test('Client-7: CustomerLastPricesBar displays date, unit price, quantity, unit, and invoice number (no barcode) and excludes quotes/drafts/cancelled', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const bar = fs.readFileSync(path.join(root, 'src/components/common/CustomerLastPricesBar.tsx'), 'utf8');
+  assert.ok(bar.includes("t('التاريخ', 'Date')"), 'Must display Date column');
+  assert.ok(bar.includes("t('سعر الوحدة', 'Unit Price')"), 'Must display Unit Price column');
+  assert.ok(bar.includes("t('الكمية', 'Qty')"), 'Must display Qty column');
+  assert.ok(bar.includes("t('الوحدة', 'Unit')"), 'Must display Unit column');
+  assert.ok(bar.includes("t('رقم الفاتورة', 'Invoice #')"), 'Must display Invoice # column');
+  assert.ok(bar.includes('entry.quantity') && bar.includes('entry.unit') && bar.includes('entry.invoiceNumber'));
+  assert.ok(!bar.includes('barcode') && !bar.includes('باركود'), 'Must NOT display barcode');
+
+  const mixedDocs: Invoice[] = [
+    makeInv({
+      id: 'Q-1',
+      invoiceNumber: 'QT-1',
+      type: 'quote',
+      customerId: 'CUST-1',
+      date: '2026-11-20',
+      items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 9, unitPrice: 77, purchasePriceAtTime: 60, discount: 0, total: 693 }],
+    }),
+    makeInv({
+      id: 'S-1',
+      invoiceNumber: 'SI-101',
+      customerId: 'CUST-1',
+      date: '2026-11-18',
+      items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'كرتونة', unitFactor: 10, quantity: 2, unitPrice: 920, purchasePriceAtTime: 600, discount: 0, total: 1840 }],
+    }),
+    makeInv({
+      id: 'S-2',
+      invoiceNumber: 'SI-102',
+      customerId: 'CUST-1',
+      date: '2026-11-19',
+      items: [{ productId: 'PROD-A', productName: 'صنف أ', barcode: '100001', unit: 'قطعة', unitFactor: 1, quantity: 4, unitPrice: 96, purchasePriceAtTime: 60, discount: 0, total: 384 }],
+    }),
+  ];
+  const derived = deriveCustomerPriceHistoryFromLocalData({
+    customerId: 'CUST-1',
+    productId: 'PROD-A',
+    invoices: mixedDocs,
+    invoiceReturns: [],
+    customer: cust1,
+  });
+  const display = formatCustomerPriceHistoryForDisplay({
+    entries: derived['PROD-A'],
+    product: prodA,
+    selectedUnitName: 'قطعة',
+  });
+  assert.deepEqual(
+    display.map((e) => ({ price: e.unitPrice, qty: e.quantity, unit: e.unit, inv: e.invoiceNumber })),
+    [
+      { price: 92, qty: 2, unit: 'كرتونة', inv: 'SI-101' },
+      { price: 96, qty: 4, unit: 'قطعة', inv: 'SI-102' },
+    ]
+  );
+});
+
 console.log(`\nALL CLIENT LAST-3-PRICES HELPERS & UI CONTRACT TESTS PASSED: ${passed}`);

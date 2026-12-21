@@ -195,7 +195,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
     showCompanyName: true,
     showProductCode: true,
     showPrice: true,
-    prefix: 'AS-',
+    prefix: 'TS-',
   });
 
   const [printers, setPrinters] = useState<PrinterSettingItem[]>(extra.printers || [
@@ -764,7 +764,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
           const [, rawName, price, oldPrice, rawDescription, stock, , categoryId] = match;
           const name = rawName.replace(/\\'/g, "'");
           const description = rawDescription.replace(/\\'/g, "'");
-          const code = `AS-${String(index + 1).padStart(4, '0')}`;
+          const code = `TS-${String(index + 1).padStart(4, '0')}`;
           const category = categoryId === '10' ? t('مشروبات وعصائر', 'Beverages & Juices') : t('شيبسيات ومقرمشات', 'Chips & Snacks');
           const isDuplicateCode = existingCodes.has(code.toLowerCase()) || seenFileCodes.has(code.toLowerCase());
           const isDuplicateName = existingNames.has(name.toLowerCase()) || seenFileNames.has(name.toLowerCase());
@@ -791,7 +791,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
             if (parts[2]) category = parts[2];
             if (parts[3]) baseUnit = parts[3];
           } else {
-            code = `AS-${file.name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase()}-${index + 1001}`;
+            code = `TS-${file.name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase()}-${index + 1001}`;
             name = parts[0];
           }
           if (!name || name.length < 2) return;
@@ -3545,17 +3545,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               'Full Manual Control mode is active: no automatic sending, receiving, or background timers run. Users explicitly trigger Send and Receive with real duration measurement.'
             )}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div className="rounded-md bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between">
-              <span className="font-bold text-slate-700">{t('إعداد المزامنة التلقائية المحفوظ:', 'Saved Auto-Sync Setting:')}</span>
-              <span className={`font-black ${onlineSyncConfig.autoSyncEnabled ? 'text-emerald-700' : 'text-slate-600'}`}>
-                {onlineSyncConfig.autoSyncEnabled ? t('مفعّل', 'Enabled') : t('معطّل', 'Disabled')}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" data-testid="manual-sync-runtime-status">
+            <div className="rounded-md bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between gap-2">
+              <span className="font-bold text-slate-700">{t('وضع المزامنة الفعلي:', 'Active Sync Mode:')}</span>
+              <span className="font-black text-[#011E58]">
+                {t('يدوي فقط (متوقف في الخلفية)', 'Manual Only (No Background Sync)')}
               </span>
             </div>
-            <div className="rounded-md bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between">
-              <span className="font-bold text-slate-700">{t('إعداد الإرسال الإلزامي المحفوظ:', 'Saved Mandatory Send Setting:')}</span>
-              <span className={`font-black ${onlineSyncConfig.mandatorySendEnabled ? 'text-emerald-700' : 'text-slate-600'}`}>
-                {onlineSyncConfig.mandatorySendEnabled ? t('مفعّل', 'Enabled') : t('معطّل', 'Disabled')}
+            <div className="rounded-md bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between gap-2">
+              <span className="font-bold text-slate-700">{t('المزامنة التلقائية / الإرسال الإلزامي:', 'Auto-Sync / Mandatory Send:')}</span>
+              <span className="font-black text-slate-600">
+                {t('غير مفعّل نهائياً في وقت التشغيل', 'Disabled at Runtime')}
               </span>
             </div>
           </div>

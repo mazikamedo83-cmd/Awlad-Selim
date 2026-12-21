@@ -13,6 +13,8 @@ const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty-tax-inv-'));
 process.env.STORAGE_MODE = 'json';
 process.env.JSON_DB_PATH = path.join(TMP_DIR, 'db.json');
 process.env.DATA_DIR = TMP_DIR;
+process.env.TEJARTY_DATA_DIR = TMP_DIR;
+process.env.AWLAD_DATA_DIR = TMP_DIR;
 process.env.MEDIA_DIR = path.join(TMP_DIR, 'media');
 process.env.TAXONOMY_MEDIA_DIR = path.join(TMP_DIR, 'media');
 
@@ -189,12 +191,14 @@ try {
     );
   });
 
-  await test('5. UI contracts: CustomerLastPricesBar (date & price only), CustomerPortal 3-col cards, QuickAdd purchase/sale modes, NewSale RBAC', () => {
+  await test('5. UI contracts: CustomerLastPricesBar (date, price, qty, unit, invoice # - no barcode), CustomerPortal 3-col cards, QuickAdd purchase/sale modes, NewSale RBAC', () => {
     const bar = read('src/components/common/CustomerLastPricesBar.tsx');
-    assert.ok(bar.includes('التاريخ') && bar.includes('سعر البيع'), 'CustomerLastPricesBar must show Date & Selling Price headers');
-    assert.ok(!bar.includes('entry.quantity'), 'CustomerLastPricesBar must NOT display quantity');
-    assert.ok(!bar.includes('entry.unit)') && !bar.includes('{entry.unit}'), 'CustomerLastPricesBar must NOT display unit');
-    assert.ok(!bar.includes('entry.invoiceNumber'), 'CustomerLastPricesBar must NOT display invoice number');
+    assert.ok(bar.includes('التاريخ') && bar.includes('سعر الوحدة'), 'CustomerLastPricesBar must show Date & Unit Price headers');
+    assert.ok(bar.includes('الكمية') && bar.includes('الوحدة') && bar.includes('رقم الفاتورة'), 'CustomerLastPricesBar must show Qty, Unit & Invoice # headers');
+    assert.ok(bar.includes('entry.quantity'), 'CustomerLastPricesBar must display quantity');
+    assert.ok(bar.includes('entry.unit'), 'CustomerLastPricesBar must display unit');
+    assert.ok(bar.includes('entry.invoiceNumber'), 'CustomerLastPricesBar must display invoice number');
+    assert.ok(!bar.includes('entry.barcode') && !bar.includes('الباركود'), 'CustomerLastPricesBar must NOT display barcode');
 
     const portal = read('src/components/modules/mobile/CustomerPortal.tsx');
     assert.ok(portal.includes('grid-cols-3'), 'CustomerPortal must use 3-column grid');

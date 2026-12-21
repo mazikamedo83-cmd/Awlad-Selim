@@ -35,10 +35,15 @@ export const CustomerLastPricesBar: React.FC<CustomerLastPricesBarProps> = ({
 }) => {
   const { t } = usePreferences();
 
-  // Enforce strict ordering: lowest price first while preserving each price's own sale date
+  // Enforce strict ordering: lowest price first while preserving each price's own sale date, quantity, unit, and invoice number
   const sortedEntries = [...(entries || [])]
     .filter((e) => Number(e.unitPrice) > 0)
-    .sort((a, b) => a.unitPrice - b.unitPrice)
+    .sort(
+      (a, b) =>
+        a.unitPrice - b.unitPrice ||
+        String(b.date || '').localeCompare(String(a.date || '')) ||
+        String(b.invoiceNumber || '').localeCompare(String(a.invoiceNumber || ''))
+    )
     .slice(0, 3);
 
   return (
@@ -58,17 +63,20 @@ export const CustomerLastPricesBar: React.FC<CustomerLastPricesBarProps> = ({
           </span>
         ) : sortedEntries.length > 0 ? (
           <div className="overflow-x-auto">
-            <table className="w-full max-w-sm border-collapse text-[11px]">
+            <table className="w-full min-w-[360px] max-w-2xl border-collapse text-[11px]">
               <thead>
                 <tr className="bg-slate-50 text-slate-700 border-b border-slate-200">
-                  <th className="py-1 px-2 text-start font-black">{t('التاريخ', 'Date')}</th>
-                  <th className="py-1 px-2 text-end font-black">{t('سعر البيع', 'Selling Price')}</th>
+                  <th className="py-1 px-2 text-start font-black whitespace-nowrap">{t('التاريخ', 'Date')}</th>
+                  <th className="py-1 px-2 text-end font-black whitespace-nowrap">{t('سعر الوحدة', 'Unit Price')}</th>
+                  <th className="py-1 px-2 text-center font-black whitespace-nowrap">{t('الكمية', 'Qty')}</th>
+                  <th className="py-1 px-2 text-center font-black whitespace-nowrap">{t('الوحدة', 'Unit')}</th>
+                  <th className="py-1 px-2 text-start font-black whitespace-nowrap">{t('رقم الفاتورة', 'Invoice #')}</th>
                 </tr>
               </thead>
               <tbody>
                 {sortedEntries.map((entry, idx) => (
                   <tr
-                    key={`${entry.invoiceId || idx}-${entry.date}-${entry.unitPrice}`}
+                    key={`${entry.invoiceId || idx}-${entry.date}-${entry.unitPrice}-${entry.invoiceNumber || ''}`}
                     data-testid={`customer-last-price-option-${idx}`}
                     onClick={() => allowSelect && onSelectPrice(entry.unitPrice, entry)}
                     title={
@@ -82,11 +90,20 @@ export const CustomerLastPricesBar: React.FC<CustomerLastPricesBarProps> = ({
                         : 'cursor-default'
                     }`}
                   >
-                    <td className="py-1 px-2 font-mono font-semibold text-slate-700 tabular-nums">
+                    <td className="py-1 px-2 font-mono font-semibold text-slate-700 tabular-nums whitespace-nowrap">
                       {formatDisplayDate(entry.date)}
                     </td>
-                    <td className="py-1 px-2 text-end font-mono font-black text-[#011E58] tabular-nums">
+                    <td className="py-1 px-2 text-end font-mono font-black text-[#011E58] tabular-nums whitespace-nowrap">
                       {formatLocaleNumber(entry.unitPrice)} {currencyLabel}
+                    </td>
+                    <td className="py-1 px-2 text-center font-mono font-bold text-slate-700 tabular-nums whitespace-nowrap">
+                      {Number(entry.quantity) > 0 ? formatLocaleNumber(entry.quantity) : '—'}
+                    </td>
+                    <td className="py-1 px-2 text-center font-semibold text-slate-700 whitespace-nowrap">
+                      {entry.unit || '—'}
+                    </td>
+                    <td className="py-1 px-2 font-mono font-semibold text-slate-700 tabular-nums whitespace-nowrap" dir="ltr">
+                      {entry.invoiceNumber || '—'}
                     </td>
                   </tr>
                 ))}

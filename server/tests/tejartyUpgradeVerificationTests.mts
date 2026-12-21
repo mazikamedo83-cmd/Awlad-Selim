@@ -709,7 +709,7 @@ async function runBackendSuite(modeLabel: string, usePg: boolean) {
 
 async function runStaticAndHelperChecks() {
   console.log('\n--- Static & Helper Checks ---');
-  await runCheck('UI helper formatCustomerPriceHistoryForDisplay supports sortMode=price_asc & keeps default newest', () => {
+  await runCheck('UI helper formatCustomerPriceHistoryForDisplay defaults to price_asc & supports sortMode=newest', () => {
     const product: Product = {
       id: 'P1', code: 'C1', barcode: '123', name: 'Test', category: 'Cat', baseUnit: 'قطعة',
       purchasePrice: 50, sellingPrice: 100, units: [], stockPerWarehouse: {}, minStockLevel: 0,
@@ -722,11 +722,15 @@ async function runStaticAndHelperChecks() {
     ];
     assert.deepEqual(
       formatCustomerPriceHistoryForDisplay({ entries, product, selectedUnitName: 'قطعة' }).map((e) => e.unitPrice),
-      [108, 95, 115]
+      [95, 108, 115]
     );
     assert.deepEqual(
       formatCustomerPriceHistoryForDisplay({ entries, product, selectedUnitName: 'قطعة', sortMode: 'price_asc' }).map((e) => e.unitPrice),
       [95, 108, 115]
+    );
+    assert.deepEqual(
+      formatCustomerPriceHistoryForDisplay({ entries, product, selectedUnitName: 'قطعة', sortMode: 'newest' }).map((e) => e.unitPrice),
+      [108, 95, 115]
     );
   });
 

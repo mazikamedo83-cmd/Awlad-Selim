@@ -1240,7 +1240,10 @@ const SQL_PAGINATABLE_TYPES = new Set([
 async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, pageSize) {
   if (!SQL_PAGINATABLE_TYPES.has(reportType)) return null;
   const normalizedMovement = normalizeMovementTypeFilter(filters.movementType);
+  const normalizedSaleChannel =
+    filters.saleChannel === 'retail' ? 'retail' : filters.saleChannel === 'wholesale' ? 'wholesale' : 'all';
   if (
+    normalizedSaleChannel !== 'all' ||
     (normalizedMovement && normalizedMovement !== 'all') ||
     filters.productSearch ||
     filters.barcode ||
@@ -2193,6 +2196,8 @@ export async function getComprehensiveReport(filters = {}, actor) {
 
   const parsedParty = parseUnifiedPartyFilter(filters);
   const movementType = normalizeMovementTypeFilter(filters.movementType);
+  const saleChannel =
+    filters.saleChannel === 'retail' ? 'retail' : filters.saleChannel === 'wholesale' ? 'wholesale' : 'all';
   const isRepActorTop = actor?.role === 'representative';
   const isRepCanPurchaseTop = isRepActorTop && Boolean(actor?.permissions?.canCreatePurchase || actor?.permissions?.canManagePurchases);
   const dateFrom = filters.dateFrom ? String(filters.dateFrom).split('T')[0] : null;
@@ -2403,6 +2408,8 @@ export async function getComprehensiveReport(filters = {}, actor) {
     if (inv.type !== 'sales' && inv.type !== 'purchase') continue;
 
     const isSales = inv.type === 'sales';
+    const invChannel = isSales ? (inv.saleChannel === 'retail' ? 'retail' : 'wholesale') : undefined;
+    const invChannelLabel = invChannel === 'retail' ? 'قطاعي' : invChannel === 'wholesale' ? 'جملة' : undefined;
     const partyId = isSales ? inv.customerId : inv.supplierId;
     const cust = isSales && partyId ? customerMap.get(partyId) : null;
     const supp = !isSales && partyId ? supplierMap.get(partyId) : null;
@@ -2505,6 +2512,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
         partyName,
         representativeId: inv.representativeId || undefined,
         representativeName: inv.representativeName || undefined,
+        ...(invChannel ? { saleChannel: invChannel, saleChannelLabel: invChannelLabel } : {}),
         rowTone: 'default',
         scopeType: 'inventory',
       };
@@ -2574,6 +2582,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
         partyName,
         representativeId: inv.representativeId || undefined,
         representativeName: inv.representativeName || undefined,
+        ...(invChannel ? { saleChannel: invChannel, saleChannelLabel: invChannelLabel } : {}),
         rowTone: 'invoice_blue',
         scopeType: 'inventory',
       };
@@ -2593,6 +2602,10 @@ export async function getComprehensiveReport(filters = {}, actor) {
   for (const ret of data.invoiceReturns || []) {
     const isSalesRet = ret.type === 'sales_return';
     const origInv = ret.originalInvoiceId ? invoiceMap.get(ret.originalInvoiceId) : null;
+    const retChannel = isSalesRet
+      ? (origInv?.saleChannel === 'retail' || ret.saleChannel === 'retail' ? 'retail' : 'wholesale')
+      : undefined;
+    const retChannelLabel = retChannel === 'retail' ? 'قطاعي' : retChannel === 'wholesale' ? 'جملة' : undefined;
     const cbId = ret.cashboxId || origInv?.cashboxId || '';
     const branchName = resolveBranchName(ret.warehouseId, cbId);
     const cashboxName = resolveCashboxName(cbId, ret.refundType === 'balance' ? 'رصيد الحساب' : '-');
@@ -2662,6 +2675,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
         supplierId: !isSalesRet ? ret.partyId : undefined,
         representativeId: origInv?.representativeId || ret.representativeId || undefined,
         partyName: ret.partyName,
+        ...(retChannel ? { saleChannel: retChannel, saleChannelLabel: retChannelLabel } : {}),
         rowTone: 'warning_rose',
         scopeType: 'inventory',
       };
@@ -2721,6 +2735,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
         supplierId: !isSalesRet ? ret.partyId : undefined,
         representativeId: origInv?.representativeId || ret.representativeId || undefined,
         partyName: ret.partyName,
+        ...(retChannel ? { saleChannel: retChannel, saleChannelLabel: retChannelLabel } : {}),
         rowTone: 'warning_rose',
         scopeType: 'inventory',
       };
@@ -3118,28 +3133,79 @@ export async function getComprehensiveReport(filters = {}, actor) {
     };
   }
 
+  // Compute exact Wholesale vs Retail vs Combined breakdown before channel-filtering sections
+  // Ensures wholesale + retail === combined with zero double-counting (items only, never items + invoices)
+  const buildChannelBucket = (chanKey) => {
+    const matchChan = (r) => chanKey === 'combined' || (r.saleChannel === 'retail' ? 'retail' : 'wholesale') === chanKey;
+    const sItems = salesItemRows.filter(matchChan);
+    const sInvs = salesInvoiceRows.filter(matchChan);
+    const rItems = salesReturnItemRows.filter(matchChan);
+    const rInvs = salesReturnInvoiceRows.filter(matchChan);
+
+    const salesTotal = round2(sItems.reduce((s, r) => s + Number(r.valueOrPaid || 0), 0));
+    const discounts = round2(sItems.reduce((s, r) => s + Number(r.discount || 0), 0));
+    const returnsTotal = round2(rItems.reduce((s, r) => s + Number(r.valueOrPaid || 0), 0));
+    const netSales = round2(salesTotal - returnsTotal);
+    const salesCogs = isRepActorTop ? 0 : round2(sItems.reduce((s, r) => s + Number(r.costValue || 0), 0));
+    const returnsCogs = isRepActorTop ? 0 : round2(rItems.reduce((s, r) => s + Number(r.costValue || 0), 0));
+    const netCogs = isRepActorTop ? 0 : round2(salesCogs - returnsCogs);
+    const salesProfit = isRepActorTop ? 0 : round2(sItems.reduce((s, r) => s + Number(r.profit || 0), 0));
+    const returnsProfit = isRepActorTop ? 0 : round2(rItems.reduce((s, r) => s + Number(r.profit || 0), 0));
+    const netProfit = isRepActorTop ? 0 : round2(salesProfit + returnsProfit);
+    const profitMarginPct = !isRepActorTop && netSales > 0 ? round2((netProfit / netSales) * 100) : 0;
+
+    return {
+      invoicesCount: sInvs.length,
+      returnsCount: rInvs.length,
+      salesTotal,
+      discounts,
+      returnsTotal,
+      netSales,
+      salesCogs,
+      returnsCogs,
+      netCogs,
+      salesProfit,
+      returnsProfit,
+      netProfit,
+      profitMarginPct,
+    };
+  };
+
+  const channelBreakdown = {
+    wholesale: buildChannelBucket('wholesale'),
+    retail: buildChannelBucket('retail'),
+    combined: buildChannelBucket('combined'),
+  };
+
+  const matchesSelectedSaleChannel = (r) =>
+    saleChannel === 'all' || (r.saleChannel === 'retail' ? 'retail' : 'wholesale') === saleChannel;
+  const activeSalesItemRows = saleChannel === 'all' ? salesItemRows : salesItemRows.filter(matchesSelectedSaleChannel);
+  const activeSalesInvoiceRows = saleChannel === 'all' ? salesInvoiceRows : salesInvoiceRows.filter(matchesSelectedSaleChannel);
+  const activeSalesReturnItemRows = saleChannel === 'all' ? salesReturnItemRows : salesReturnItemRows.filter(matchesSelectedSaleChannel);
+  const activeSalesReturnInvoiceRows = saleChannel === 'all' ? salesReturnInvoiceRows : salesReturnInvoiceRows.filter(matchesSelectedSaleChannel);
+
   // ============================================================================
   // Assemble sections according to selected «نوع التقرير»
   // ============================================================================
   let sections = [];
   switch (reportType) {
     case 'sales_items':
-      sections = [makeSection('sales_items', 'أصناف البيع', 'sage', false, salesItemRows)];
+      sections = [makeSection('sales_items', 'أصناف البيع', 'sage', false, activeSalesItemRows)];
       break;
     case 'sales_invoices':
-      sections = [makeSection('sales_invoices', 'فواتير بيع', 'sage', true, salesInvoiceRows)];
+      sections = [makeSection('sales_invoices', 'فواتير بيع', 'sage', true, activeSalesInvoiceRows)];
       break;
     case 'sales_items_by_unit':
-      sections = buildAggregatedSection('sales_items_by_unit', 'أصناف بيع/ بالوحدة', salesItemRows, () => 'all', () => 'أصناف بيع/ بالوحدة', { byUnit: true });
+      sections = buildAggregatedSection('sales_items_by_unit', 'أصناف بيع/ بالوحدة', activeSalesItemRows, () => 'all', () => 'أصناف بيع/ بالوحدة', { byUnit: true });
       break;
     case 'sales_items_grouped':
-      sections = buildAggregatedSection('sales_items_grouped', 'أصناف بيع/مَجمع', salesItemRows, () => 'all', () => 'أصناف بيع/مَجمع', { byUnit: false });
+      sections = buildAggregatedSection('sales_items_grouped', 'أصناف بيع/مَجمع', activeSalesItemRows, () => 'all', () => 'أصناف بيع/مَجمع', { byUnit: false });
       break;
     case 'sales_items_grouped_by_customer':
       sections = buildAggregatedSection(
         'sales_cust',
         'أصناف بيع/مَجمع حسب العميل',
-        salesItemRows,
+        activeSalesItemRows,
         (r) => r.customerId || r.partyName || 'cash_customer',
         (r) => `أصناف بيع مَجمعة — العميل: ${r.partyName || 'عميل نقدي'}`,
         { byUnit: false, multiSection: true }
@@ -3149,7 +3215,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
       sections = buildAggregatedSection(
         'sales_cat',
         'أصناف بيع/مَجمع حسب المجموعة',
-        salesItemRows,
+        activeSalesItemRows,
         (r) => r.categoryName || 'عام',
         (r) => `أصناف بيع مَجمعة — المجموعة: ${r.categoryName || 'عام'}`,
         { byUnit: false, multiSection: true }
@@ -3159,7 +3225,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
       sections = buildAggregatedSection(
         'sales_cat_c1',
         'أصناف بيع/مَجمع حسب المجموعة وتصنيف 1',
-        salesItemRows,
+        activeSalesItemRows,
         (r) => `${r.categoryName || 'عام'} || ${r.class1 || 'بدون تصنيف 1'}`,
         (r) => `المجموعة: ${r.categoryName || 'عام'} — تصنيف 1: ${r.class1 || 'بدون تصنيف 1'}`,
         { byUnit: false, multiSection: true }
@@ -3169,7 +3235,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
       sections = buildAggregatedSection(
         'sales_cat_c2',
         'أصناف بيع/مَجمع حسب المجموعة وتصنيف 2',
-        salesItemRows,
+        activeSalesItemRows,
         (r) => `${r.categoryName || 'عام'} || ${r.class2 || 'بدون تصنيف 2'}`,
         (r) => `المجموعة: ${r.categoryName || 'عام'} — تصنيف 2: ${r.class2 || 'بدون تصنيف 2'}`,
         { byUnit: false, multiSection: true }
@@ -3177,10 +3243,10 @@ export async function getComprehensiveReport(filters = {}, actor) {
       break;
 
     case 'sales_return_items':
-      sections = [makeSection('sales_return_items', 'أصناف مرتجع بيع', 'sage', false, salesReturnItemRows)];
+      sections = [makeSection('sales_return_items', 'أصناف مرتجع بيع', 'sage', false, activeSalesReturnItemRows)];
       break;
     case 'sales_return_invoices':
-      sections = [makeSection('sales_return_invoices', 'فواتير مرتجع بيع', 'sage', true, salesReturnInvoiceRows)];
+      sections = [makeSection('sales_return_invoices', 'فواتير مرتجع بيع', 'sage', true, activeSalesReturnInvoiceRows)];
       break;
 
     case 'purchase_items':
@@ -3245,10 +3311,10 @@ export async function getComprehensiveReport(filters = {}, actor) {
     case 'all':
     default: {
       const candidateSections = [
-        makeSection('sales_items', 'أصناف البيع', 'sage', false, salesItemRows),
-        makeSection('sales_invoices', 'فواتير بيع', 'sage', true, salesInvoiceRows),
-        makeSection('sales_return_items', 'أصناف مرتجع بيع', 'sage', false, salesReturnItemRows),
-        makeSection('sales_return_invoices', 'فواتير مرتجع بيع', 'sage', true, salesReturnInvoiceRows),
+        makeSection('sales_items', 'أصناف البيع', 'sage', false, activeSalesItemRows),
+        makeSection('sales_invoices', 'فواتير بيع', 'sage', true, activeSalesInvoiceRows),
+        makeSection('sales_return_items', 'أصناف مرتجع بيع', 'sage', false, activeSalesReturnItemRows),
+        makeSection('sales_return_invoices', 'فواتير مرتجع بيع', 'sage', true, activeSalesReturnInvoiceRows),
         makeSection('purchase_items', 'أصناف شراء', 'sage', false, purchaseItemRows),
         makeSection('purchase_invoices', 'فواتير شراء', 'sage', true, purchaseInvoiceRows),
         makeSection('purchase_return_items', 'أصناف مرتجع شراء', 'sage', false, purchaseReturnItemRows),
@@ -3353,17 +3419,17 @@ export async function getComprehensiveReport(filters = {}, actor) {
     reportType === 'sales_items_grouped_by_category_class1' ||
     reportType === 'sales_items_grouped_by_category_class2'
   ) {
-    const salesProfit = salesItemRows.reduce((s, r) => s + Number(r.profit || 0), 0);
-    const salesCost = salesItemRows.reduce((s, r) => s + Number(r.costValue || 0), 0);
-    const retProfit = reportType === 'all' ? salesReturnItemRows.reduce((s, r) => s + Number(r.profit || 0), 0) : 0;
+    const salesProfit = activeSalesItemRows.reduce((s, r) => s + Number(r.profit || 0), 0);
+    const salesCost = activeSalesItemRows.reduce((s, r) => s + Number(r.costValue || 0), 0);
+    const retProfit = reportType === 'all' ? activeSalesReturnItemRows.reduce((s, r) => s + Number(r.profit || 0), 0) : 0;
     const dmgLoss = reportType === 'all' ? damagedItemRows.reduce((s, r) => s + Number(r.profit || 0), 0) : 0;
     reportProfit = round2(salesProfit + retProfit + dmgLoss);
     reportCost = round2(salesCost);
   } else if (reportType === 'sales_invoices') {
-    reportProfit = round2(salesInvoiceRows.reduce((s, r) => s + Number(r.profit || 0), 0));
-    reportCost = round2(salesInvoiceRows.reduce((s, r) => s + Number(r.costValue || 0), 0));
+    reportProfit = round2(activeSalesInvoiceRows.reduce((s, r) => s + Number(r.profit || 0), 0));
+    reportCost = round2(activeSalesInvoiceRows.reduce((s, r) => s + Number(r.costValue || 0), 0));
   } else if (reportType === 'sales_return_items' || reportType === 'sales_return_invoices') {
-    const targetRows = reportType === 'sales_return_items' ? salesReturnItemRows : salesReturnInvoiceRows;
+    const targetRows = reportType === 'sales_return_items' ? activeSalesReturnItemRows : activeSalesReturnInvoiceRows;
     reportProfit = round2(targetRows.reduce((s, r) => s + Number(r.profit || 0), 0));
     reportCost = round2(targetRows.reduce((s, r) => s + Number(r.costValue || 0), 0));
   } else if (reportType === 'damaged_items' || reportType === 'damaged_invoices') {
@@ -3374,8 +3440,8 @@ export async function getComprehensiveReport(filters = {}, actor) {
 
   // Filter totals across visible sections (for informational sub-metrics)
   const filteredSalesNet = round2(
-    salesItemRows.reduce((s, r) => s + Number(r.valueOrPaid || 0), 0) -
-    salesReturnItemRows.reduce((s, r) => s + Number(r.valueOrPaid || 0), 0)
+    activeSalesItemRows.reduce((s, r) => s + Number(r.valueOrPaid || 0), 0) -
+    activeSalesReturnItemRows.reduce((s, r) => s + Number(r.valueOrPaid || 0), 0)
   );
   const filteredPurchasesNet = round2(
     purchaseItemRows.reduce((s, r) => s + Number(r.valueOrPaid || 0), 0) -
@@ -3471,6 +3537,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
       barcode,
       partyKey: parsedParty.partyKey,
       movementType,
+      saleChannel,
       customerId: customerId || 'all',
       supplierId: supplierId || 'all',
       employeeId: filters.employeeId || 'all',
@@ -3534,6 +3601,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
       filteredCashOut,
       totalRows: totalUnpaginatedRows,
     },
+    channelBreakdown,
     itemLifecycle,
     itemPnl: {
       selectedItem: productId ? (itemPnlList[0] || null) : null,

@@ -26,7 +26,8 @@ import {
   approveSalesReturnRequest,
   rejectSalesReturnRequest,
 } from '../db/stores/invoicesStore.js';
-import { getCustomerStatementData, getSystemSettingsSafe } from '../db/stores/catalogStore.js';
+import { getCustomerById, getCustomerStatementData, getRepresentativeByUserId, getSystemSettingsSafe } from '../db/stores/catalogStore.js';
+import { assertRepCanAccessCustomer } from '../db/stores/routesStore.js';
 import { listPurchaseReceivers } from '../db/stores/inventoryAdminStore.js';
 import {
   requireAuth,
@@ -39,6 +40,16 @@ import { hasGranularPermission } from '../db/stores/mode.js';
 import { AppError } from '../utils/errors.js';
 
 const router = Router();
+
+async function ensureRepCanAccessCustomerId(req, rawCustomerId) {
+  if (req.auth?.user?.role !== 'representative') return;
+  const customerId = String(rawCustomerId || '').trim();
+  if (!customerId) return;
+  const customer = await getCustomerById(customerId);
+  if (!customer) return; // Let store handle missing-customer errors consistently
+  const rep = req.auth.representativeProfile || (await getRepresentativeByUserId(req.auth.user.id));
+  await assertRepCanAccessCustomer(customer, req.auth.user, rep);
+}
 
 router.use(requireAuth);
 
@@ -161,6 +172,9 @@ router.post(
   requireStaff,
   requireAnyPermission('canManageSales'),
   asyncHandler(async (req, res) => {
+    if (!req.body?.isRepPurchase) {
+      await ensureRepCanAccessCustomerId(req, req.body?.customerId || req.body?.partyId);
+    }
     const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
     const request = await createSalesReturnRequest(req.body || {}, req.auth.user, idempotencyKey);
     res.status(201).json({ ok: true, request });
@@ -205,8 +219,17 @@ router.post(
 router.post(
   '/sales',
   requireStaff,
-  requirePermission('canManageSales'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPermission(req.auth.user, 'canCreateInvoice', 'canManageSales')) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN_CREATE_INVOICE',
+        error: 'ليس لديك صلاحية إنشاء فاتورة مبيعات',
+      });
+    }
+    if (!req.body?.isRepPurchase) {
+      await ensureRepCanAccessCustomerId(req, req.body?.customerId);
+    }
     const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
     const invoice = await createSalesInvoice(req.body || {}, req.auth.user, idempotencyKey);
     res.status(201).json({ ok: true, invoice });
@@ -261,6 +284,9 @@ router.post(
   requireStaff,
   requirePermission('canManageSales'),
   asyncHandler(async (req, res) => {
+    if (!req.body?.isRepPurchase) {
+      await ensureRepCanAccessCustomerId(req, req.body?.customerId);
+    }
     const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
     const invoice = await createSalesQuote(req.body || {}, req.auth.user, idempotencyKey);
     res.status(201).json({ ok: true, invoice });
@@ -404,6 +430,9 @@ router.post(
       (isPurchaseReturn ? Boolean(u.permissions?.canManagePurchases) : Boolean(u.permissions?.canManageSales));
     if (!allowed) {
       return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية تنفيذ هذا المرتجع' });
+    }
+    if (!isPurchaseReturn) {
+      await ensureRepCanAccessCustomerId(req, req.body?.partyId || req.body?.customerId);
     }
     const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
     const ret = await createInvoiceReturn(req.body || {}, u, idempotencyKey);

@@ -318,6 +318,7 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!isOpen && (e.key === 'ArrowDown' || e.key === 'Enter')) {
       e.preventDefault();
+      e.stopPropagation();
       handleOpen();
       return;
     }
@@ -325,9 +326,11 @@ export const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      e.stopPropagation();
       setHighlightedIdx((prev) => (filteredProducts.length > 0 ? (prev + 1) % filteredProducts.length : 0));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      e.stopPropagation();
       setHighlightedIdx((prev) =>
         filteredProducts.length > 0 ? (prev - 1 + filteredProducts.length) % filteredProducts.length : 0
       );

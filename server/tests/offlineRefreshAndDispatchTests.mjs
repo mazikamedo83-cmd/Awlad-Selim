@@ -331,7 +331,16 @@ async function runDualBackendSuite(label, isPg) {
         },
       });
       assert.equal(regCust.status, 201);
-      customerToken = regCust.json.accessToken;
+      const actCust = await req(baseUrl, 'POST', `/api/customers/${regCust.json.customerProfile.id}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active' },
+      });
+      assert.equal(actCust.status, 200);
+      const custLogin = await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'cust_dispatch', password: 'CustDispatch!2026' },
+      });
+      assert.equal(custLogin.status, 200);
+      customerToken = custLogin.json.accessToken;
 
       whMainId = (
         await req(baseUrl, 'POST', '/api/inventory/warehouses', {

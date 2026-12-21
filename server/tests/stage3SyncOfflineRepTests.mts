@@ -840,8 +840,9 @@ try {
     // Must not force false inside useEffect hydrate or save handler
     assert.ok(!/setOnlineSyncConfig\([\s\S]{0,160}autoSyncEnabled:\s*false/.test(settingsSrc));
     assert.ok(!/persistExtraSettings\([\s\S]{0,180}autoSyncEnabled:\s*false/.test(settingsSrc));
-    assert.ok(settingsSrc.includes('Saved Auto-Sync Setting:'));
-    assert.ok(settingsSrc.includes('Saved Mandatory Send Setting:'));
+    assert.ok(settingsSrc.includes('data-testid="manual-sync-runtime-status"'));
+    assert.ok(settingsSrc.includes('Manual Only (No Background Sync)'));
+    assert.ok(settingsSrc.includes('Disabled at Runtime'));
 
     const repPortalSrc = fs.readFileSync(path.join(projectRoot, 'src/components/modules/mobile/RepPortal.tsx'), 'utf8');
     assert.ok(!repPortalSrc.includes('CASH-01'), 'RepPortal.tsx must contain zero hardcoded CASH-01 fallbacks');

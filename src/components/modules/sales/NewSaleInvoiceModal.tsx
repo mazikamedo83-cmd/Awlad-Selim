@@ -1572,6 +1572,7 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
             });
           }}
           onAddNewItem={() => window.setTimeout(() => productSearchRef.current?.focus(), 20)}
+          onGridAdvanceOut={() => window.setTimeout(() => productSearchRef.current?.focus(), 20)}
           onNotify={(text, type = 'info') => {
             setGridNotice({ text, type });
             window.setTimeout(() => {

@@ -3058,6 +3058,22 @@ export interface ItemPnlSummary {
   lossTransactions: ItemLossTransaction[];
 }
 
+export interface ReportChannelMetrics {
+  invoicesCount: number;
+  returnsCount: number;
+  salesTotal: number;
+  discounts: number;
+  returnsTotal: number;
+  netSales: number;
+  salesCogs: number;
+  returnsCogs: number;
+  netCogs: number;
+  salesProfit: number;
+  returnsProfit: number;
+  netProfit: number;
+  profitMarginPct: number;
+}
+
 export interface ComprehensiveReportResponse {
   reportType: ComprehensiveReportTypeKey;
   reportTypeLabel: string;
@@ -3106,6 +3122,11 @@ export interface ComprehensiveReportResponse {
     filteredCashIn: number;
     filteredCashOut: number;
     totalRows: number;
+  };
+  channelBreakdown?: {
+    wholesale: ReportChannelMetrics;
+    retail: ReportChannelMetrics;
+    combined: ReportChannelMetrics;
   };
   itemLifecycle: ItemLifecyclePayload | null;
   itemPnl: {

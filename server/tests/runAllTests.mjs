@@ -2243,8 +2243,21 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(regCust.status, 201);
       assert.equal(regCust.json.user.role, 'customer');
       assert.ok(regCust.json.customerProfile?.id);
-      assert.ok(regCust.json.accessToken);
+      assert.equal(regCust.json.customerProfile?.accountStatus, 'pending_activation');
+      assert.equal(regCust.json.accessToken, null);
       assertNoSensitiveFields(regCust.json, 'register customer');
+      assert.equal(
+        (await req(baseUrl, 'POST', `/api/customers/${regCust.json.customerProfile.id}/account-status`, {
+          token: adminToken,
+          body: { accountStatus: 'active' },
+        })).status,
+        200
+      );
+      const regCustLogin = await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'self_reg_cust_1', password: 'Password!123' },
+      });
+      assert.equal(regCustLogin.status, 200);
+      assert.ok(regCustLogin.json.accessToken);
 
       const regRep = await req(baseUrl, 'POST', '/api/auth/register', {
         body: {

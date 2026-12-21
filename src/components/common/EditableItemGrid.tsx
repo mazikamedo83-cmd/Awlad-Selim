@@ -477,6 +477,8 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
       return;
     }
 
+    if (contextMenu !== null) return;
+
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && colName !== 'unit') {
       const delta = e.key === 'ArrowDown' ? 1 : -1;
       const nextRowIdx = idx + delta;
@@ -484,6 +486,9 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
         e.preventDefault();
         e.stopPropagation();
         focusSameColumnInRow(nextRowIdx, colName);
+      } else {
+        e.preventDefault();
+        e.stopPropagation();
       }
       return;
     }

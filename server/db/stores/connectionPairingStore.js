@@ -462,7 +462,8 @@ export async function getConnectionDiscoveryPayload(req = null) {
 
   return {
     ok: true,
-    service: 'AWLAD SELIM Enterprise Server',
+    service: 'TEJARTY STORE Enterprise Server',
+    legacyService: 'AWLAD SELIM Enterprise Server',
     version: '3.0.0',
     protocolVersion: '2',
     timestamp: nowIso(),
