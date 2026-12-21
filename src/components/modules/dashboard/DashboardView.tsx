@@ -14,8 +14,10 @@ import {
   EyeOff,
   FilePlus2,
   Inbox,
+  PackagePlus,
   PackageX,
   Printer,
+  Receipt,
   RefreshCw,
   RotateCcw,
   RotateCw,
@@ -490,6 +492,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             'bg-[#166564] hover:bg-[#1C7A79] border-[#268584] text-white dark:bg-[#145C5B] dark:hover:bg-[#1A7372] dark:border-[#2C8E8C]',
           onClick: () =>
             shortcuts ? shortcuts.triggerAction('action:add_supplier') : onNavigate('suppliers'),
+        },
+        {
+          id: 'add_product',
+          label: t('إضافة صنف', 'Add Product'),
+          icon: PackagePlus,
+          allowed: checkPerm('canManageInventory') || checkPerm('canAdd'),
+          colorClass:
+            'bg-[#0E5A7A] hover:bg-[#126F96] border-[#1F7EA6] text-white dark:bg-[#0C4E6B] dark:hover:bg-[#10668B] dark:border-[#247BA0]',
+          onClick: () =>
+            shortcuts ? shortcuts.triggerAction('action:add_product') : onNavigate('products'),
+        },
+        {
+          id: 'add_expense',
+          label: t('تسجيل مصروف', 'Record Expense'),
+          icon: Receipt,
+          allowed: checkPerm('canManageCashboxes'),
+          colorClass:
+            'bg-[#6D2E6B] hover:bg-[#823880] border-[#964993] text-white dark:bg-[#5E275C] dark:hover:bg-[#753273] dark:border-[#8D4A8B]',
+          onClick: () =>
+            shortcuts ? shortcuts.triggerAction('action:add_expense') : onNavigate('expenses'),
         },
         {
           id: 'new_customer',

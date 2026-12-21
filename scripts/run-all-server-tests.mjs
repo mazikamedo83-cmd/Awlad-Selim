@@ -26,7 +26,7 @@ const tsxCliPath = require.resolve('tsx/cli');
 
 const allEntries = fs
   .readdirSync(testsDir)
-  .filter((name) => name.endsWith('.mjs') || name.endsWith('.mts'))
+  .filter((name) => !name.startsWith('.') && (name.endsWith('.mjs') || name.endsWith('.mts')))
   .sort((a, b) => a.localeCompare(b));
 
 const testFiles = allEntries.filter((name) => {

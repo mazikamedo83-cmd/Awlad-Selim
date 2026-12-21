@@ -5,6 +5,7 @@
   "description": "شركة تجارتي ستور لتجارة الجملة والتوزيع - TEJARTY STORE Accounting & Wholesale Distribution ERP",
   "main": "electron/main.cjs",
   "type": "module",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",

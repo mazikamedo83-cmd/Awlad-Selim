@@ -197,9 +197,18 @@ try {
       },
     });
     assert.equal(regCust.status, 201);
-    customerToken = regCust.json.accessToken;
     customerUserObj = regCust.json.user;
     custId = regCust.json.customerProfile.id;
+    const actCust = await req(baseUrl, 'POST', `/api/customers/${custId}/account-status`, {
+      token: adminToken,
+      body: { accountStatus: 'active' },
+    });
+    assert.equal(actCust.status, 200);
+    const custLogin = await req(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 'cust_rbac', password: 'CustRbac!2026' },
+    });
+    assert.equal(custLogin.status, 200);
+    customerToken = custLogin.json.accessToken;
 
     const whRes = await req(baseUrl, 'POST', '/api/inventory/warehouses', {
       token: adminToken,

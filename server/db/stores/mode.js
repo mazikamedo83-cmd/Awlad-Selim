@@ -239,6 +239,9 @@ export const REP_DEFAULT_PERMISSIONS = {
   canViewReports: false,
   canSend: true,
   canReceive: true,
+  canEditSalePrice: true,
+  canApplyDiscount: true,
+  canViewCustomerPriceHistory: true,
 };
 
 export const CUSTOMER_PRESET_ALLOWED_KEYS = new Set([
@@ -263,6 +266,10 @@ export const REP_PRESET_ALLOWED_KEYS = new Set([
   'canSend',
   'canReceive',
   'canManageMarketing',
+  'canEditSalePrice',
+  'canApplyDiscount',
+  'canViewCustomerPriceHistory',
+  'canCancelInvoice',
 ]);
 
 export const ADMIN_ONLY_PERMISSION_KEYS = new Set([
@@ -293,7 +300,6 @@ export const ADMIN_ONLY_PERMISSION_KEYS = new Set([
   'canEditPurchasePrice',
   'canEditWholesalePrice',
   'canEditRetailPrice',
-  'canCancelInvoice',
 ]);
 
 export function hasGranularPermission(user, permKey, fallbackPermKey = null) {
@@ -331,6 +337,10 @@ export function sanitizeEffectivePermissionsForRole(role, rawPerms = {}) {
   if (cleanRole === 'representative') {
     const out = Object.fromEntries(Object.keys(FULL_ADMIN_PERMISSIONS).map((k) => [k, false]));
     for (const key of REP_PRESET_ALLOWED_KEYS) {
+      if (key === 'canCancelInvoice' && permsObj[key] === undefined) {
+        delete out[key];
+        continue;
+      }
       out[key] = permsObj[key] !== undefined ? Boolean(permsObj[key]) : Boolean(REP_DEFAULT_PERMISSIONS[key]);
     }
     for (const adminKey of ADMIN_ONLY_PERMISSION_KEYS) {
@@ -427,6 +437,9 @@ export function getDefaultPermissionsForRole(role) {
         canManageSales: true,
         canSend: true,
         canReceive: true,
+        canEditSalePrice: true,
+        canApplyDiscount: true,
+        canViewCustomerPriceHistory: true,
       };
     case 'warehouse':
       return {
@@ -456,6 +469,7 @@ export function getDefaultPermissionsForRole(role) {
         canManageAccounts: true,
         canApprove: true,
         canReviewRepInvoices: true,
+        canViewCustomerPriceHistory: true,
       };
     case 'manager':
       return {

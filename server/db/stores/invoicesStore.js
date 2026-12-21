@@ -826,7 +826,9 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
       }
     }
     if (!resolvedGroupId && resolvedGroupName) {
-      const existGrp = (await client.query(`SELECT id, name FROM product_groups WHERE LOWER(TRIM(name)) = LOWER(TRIM($1)) LIMIT 1`, [resolvedGroupName])).rows[0];
+      const targetGrpNorm = resolvedGroupName.trim().toLowerCase();
+      const allGrps = (await client.query(`SELECT id, name FROM product_groups`)).rows || [];
+      const existGrp = allGrps.find((g) => String(g.name || '').trim().toLowerCase() === targetGrpNorm);
       if (existGrp) {
         resolvedGroupId = existGrp.id;
         resolvedGroupName = existGrp.name;
@@ -846,13 +848,14 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
       if (gRow) resolvedGroupName = gRow.name;
     }
     if (!resolvedCatId && resolvedCatName && resolvedCatName !== 'عام') {
-      const existCat = (
-        await client.query(
-          `SELECT id, name FROM product_categories
-           WHERE LOWER(TRIM(name)) = LOWER(TRIM($1)) AND COALESCE(group_id, '') = COALESCE($2, '') LIMIT 1`,
-          [resolvedCatName, resolvedGroupId || '']
-        )
-      ).rows[0];
+      const targetCatNorm = resolvedCatName.trim().toLowerCase();
+      const targetGroupKey = String(resolvedGroupId || '');
+      const allCats = (await client.query(`SELECT id, name, group_id FROM product_categories`)).rows || [];
+      const existCat = allCats.find(
+        (c) =>
+          String(c.name || '').trim().toLowerCase() === targetCatNorm &&
+          String(c.group_id || '') === targetGroupKey
+      );
       if (existCat) {
         resolvedCatId = existCat.id;
         resolvedCatName = existCat.name;
@@ -862,7 +865,7 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
         await client.query(
           `INSERT INTO product_categories (id, name, description, group_id, group_name, status, image, sort_order, created_at, updated_at)
            VALUES ($1, $2, '', $3, $4, 'active', $5, 0, $6, $6)`,
-          [newCatId, resolvedCatName, resolvedGroupId || null, resolvedGroupName || '', catImg, now]
+          [newCatId, resolvedCatName, resolvedGroupId || '', resolvedGroupName || '', catImg, now]
         );
         resolvedCatId = newCatId;
       }
@@ -885,8 +888,8 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
       np.retailSellingPrice !== undefined && np.retailSellingPrice !== null && np.retailSellingPrice !== ''
         ? round2(Math.max(0, Number(np.retailSellingPrice)))
         : null;
-    const wholesaleVisible = np.wholesaleVisible !== false;
-    const retailVisible = np.retailVisible !== false;
+    const wholesaleVisible = np.wholesaleVisible !== false && np.showInWholesale !== false;
+    const retailVisible = np.retailVisible !== false && np.showInRetail !== false;
     const cleanClass1 = String(np.class1 || '').trim() || null;
     const cleanClass2 = String(np.class2 || '').trim() || null;
     const resolvedInlineImage = resolveProductImageInput(newProdId, np, null) || null;
@@ -912,8 +915,8 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
       : [];
 
     await client.query(
-      `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, class1, class2, purchase_price, selling_price, wholesale_selling_price, retail_selling_price, wholesale_visible, retail_visible, min_stock_level, stock_per_warehouse, image, notes, status, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, '{}'::jsonb, $20, $21, 'active', $22)`,
+      `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, class1, class2, purchase_price, selling_price, wholesale_selling_price, retail_selling_price, wholesale_visible, retail_visible, show_in_wholesale, show_in_retail, min_stock_level, stock_per_warehouse, image, notes, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, '{}'::jsonb, $22, $23, 'active', $24)`,
       [
         newProdId,
         finalCode,
@@ -931,6 +934,8 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
         sellingPrice,
         wholesaleSellingPrice,
         retailSellingPrice,
+        wholesaleVisible,
+        retailVisible,
         wholesaleVisible,
         retailVisible,
         round2(np.minStockLevel || 0),
@@ -981,6 +986,8 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
       ...(retailSellingPrice !== null ? { retailSellingPrice } : {}),
       wholesaleVisible,
       retailVisible,
+      showInWholesale: wholesaleVisible,
+      showInRetail: retailVisible,
       ...(resolvedInlineImage ? { image: resolvedInlineImage } : {}),
       stockPerWarehouse: {},
       status: 'active',
@@ -1085,8 +1092,8 @@ function resolvePurchaseItemsWithInlineProductsJsonTx(db, rawItems = [], now) {
       np.retailSellingPrice !== undefined && np.retailSellingPrice !== null && np.retailSellingPrice !== ''
         ? round2(Math.max(0, Number(np.retailSellingPrice)))
         : undefined;
-    const wholesaleVisible = np.wholesaleVisible !== false;
-    const retailVisible = np.retailVisible !== false;
+    const wholesaleVisible = np.wholesaleVisible !== false && np.showInWholesale !== false;
+    const retailVisible = np.retailVisible !== false && np.showInRetail !== false;
     const resolvedInlineImage = resolveProductImageInput(newProdId, np, undefined) || undefined;
     const inlineUnits = Array.isArray(np.units)
       ? np.units
@@ -1127,6 +1134,8 @@ function resolvePurchaseItemsWithInlineProductsJsonTx(db, rawItems = [], now) {
       ...(retailSellingPrice !== undefined ? { retailSellingPrice } : {}),
       wholesaleVisible,
       retailVisible,
+      showInWholesale: wholesaleVisible,
+      showInRetail: retailVisible,
       minStockLevel: round2(np.minStockLevel || 0),
       ...(resolvedInlineImage ? { image: resolvedInlineImage } : {}),
       stockPerWarehouse: {},

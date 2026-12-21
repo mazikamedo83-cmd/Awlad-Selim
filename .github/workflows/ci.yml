@@ -14,12 +14,16 @@ permissions:
 
 jobs:
   verify-all:
-    name: Build, Lint & Full Test Matrix (JSON + Real PostgreSQL 16)
+    name: Build, Lint & Full Test Matrix (JSON + Real PostgreSQL ${{ matrix.pg_version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pg_version: ['16-alpine', '18-alpine']
 
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:${{ matrix.pg_version }}
         env:
           POSTGRES_DB: tejarty_store_ci
           POSTGRES_USER: postgres
@@ -68,7 +72,7 @@ jobs:
       - name: Run full backend, reports, audit, pairing & client verification suites
         run: node scripts/run-all-server-tests.mjs
 
-      - name: Verify full schema, transactions, dispatches & strict disconnect against real PostgreSQL 16
+      - name: Verify full schema, transactions, dispatches & strict disconnect against real PostgreSQL ${{ matrix.pg_version }}
         env:
           DATABASE_URL: postgres://postgres:ci_postgres_password@localhost:5432/tejarty_store_ci
           TEJARTY_REQUIRE_POSTGRES: 'true'
@@ -76,3 +80,49 @@ jobs:
           JWT_SECRET: ci_test_jwt_secret_key_for_postgres_verification_2026
           BOOTSTRAP_ADMIN_SECRET: ci_bootstrap_secret_2026
         run: node server/tests/postgresRealIntegrationTests.mjs
+
+      - name: Verify pg_dump, pg_restore, BTRIM/DO $$ & disposable upgrade rollback (awlad_selim_ci_sample -> tejarty_store_ci_upgrade)
+        env:
+          PG_IMAGE: postgres:${{ matrix.pg_version }}
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_password
+        run: |
+          PG_CLI() {
+            docker run --rm --network host \
+              -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD \
+              -v "$PWD:/workspace:ro" \
+              -v /tmp:/tmp \
+              "$PG_IMAGE" "$@"
+          }
+          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS awlad_selim_ci_sample;"
+          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_upgrade;"
+          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_rollback;"
+          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE awlad_selim_ci_sample;"
+          PG_CLI psql -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -f /workspace/server/db/schema.sql
+          PG_CLI psql -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "SELECT BTRIM('  tejarty  ');"
+          PG_CLI psql -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "INSERT INTO system_settings (id, company_name) VALUES ('1', 'TEJARTY CI SAMPLE') ON CONFLICT (id) DO UPDATE SET company_name = EXCLUDED.company_name;"
+          BEFORE_TABLES=$(PG_CLI psql -d awlad_selim_ci_sample -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
+          BEFORE_ROWS=$(PG_CLI psql -d awlad_selim_ci_sample -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
+          PG_CLI pg_dump -Fc -d awlad_selim_ci_sample -f /tmp/awlad_selim_ci_sample.dump
+          test -s /tmp/awlad_selim_ci_sample.dump
+          PG_CLI pg_restore --list /tmp/awlad_selim_ci_sample.dump >/dev/null
+          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE tejarty_store_ci_upgrade;"
+          PG_CLI pg_restore --no-owner --no-acl -d tejarty_store_ci_upgrade /tmp/awlad_selim_ci_sample.dump
+          AFTER_TABLES=$(PG_CLI psql -d tejarty_store_ci_upgrade -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
+          AFTER_ROWS=$(PG_CLI psql -d tejarty_store_ci_upgrade -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
+          echo "Table count before=$BEFORE_TABLES after_restore=$AFTER_TABLES | Sample row before=$BEFORE_ROWS after=$AFTER_ROWS"
+          test "$BEFORE_TABLES" -eq "$AFTER_TABLES"
+          test "$BEFORE_ROWS" -eq 1
+          test "$AFTER_ROWS" -eq 1
+          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE tejarty_store_ci_rollback;"
+          PG_CLI pg_restore --no-owner --no-acl -d tejarty_store_ci_rollback /tmp/awlad_selim_ci_sample.dump
+          ROLLBACK_TABLES=$(PG_CLI psql -d tejarty_store_ci_rollback -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
+          ROLLBACK_ROWS=$(PG_CLI psql -d tejarty_store_ci_rollback -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
+          test "$BEFORE_TABLES" -eq "$ROLLBACK_TABLES"
+          test "$ROLLBACK_ROWS" -eq 1
+          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_rollback;"
+          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_upgrade;"
+          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS awlad_selim_ci_sample;"
+          rm -f /tmp/awlad_selim_ci_sample.dump

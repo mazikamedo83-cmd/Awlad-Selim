@@ -60,7 +60,22 @@ import {
   isoTimestamp,
 } from './mode.js';
 
-const EMPTY_PERMISSIONS = Object.fromEntries(Object.keys(FULL_ADMIN_PERMISSIONS).map((k) => [k, false]));
+const GRANULAR_INHERITED_KEYS = new Set([
+  'canEditSalePrice',
+  'canApplyDiscount',
+  'canViewCustomerPriceHistory',
+  'canCancelInvoice',
+  'canManageCategories',
+  'canChangeTaxonomyImages',
+  'canEditPurchasePrice',
+  'canEditWholesalePrice',
+  'canEditRetailPrice',
+]);
+const EMPTY_PERMISSIONS = Object.fromEntries(
+  Object.keys(FULL_ADMIN_PERMISSIONS)
+    .filter((k) => !GRANULAR_INHERITED_KEYS.has(k))
+    .map((k) => [k, false])
+);
 
 function safeActorName(actor) {
   const raw = String(actor?.fullName || actor?.username || actor?.id || 'النظام').trim();

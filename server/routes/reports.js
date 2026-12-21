@@ -125,6 +125,7 @@ router.get(
       {
         reportType: typeof q.reportType === 'string' ? q.reportType : 'all',
         movementType: typeof q.movementType === 'string' ? q.movementType : undefined,
+        saleChannel: typeof q.saleChannel === 'string' ? q.saleChannel : undefined,
         dateFrom: typeof q.dateFrom === 'string' ? q.dateFrom : undefined,
         dateTo: typeof q.dateTo === 'string' ? q.dateTo : undefined,
         branchId: typeof q.branchId === 'string' ? q.branchId : undefined,

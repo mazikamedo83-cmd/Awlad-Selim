@@ -647,12 +647,43 @@ export async function updateCustomer(customerId, updates, actor) {
           ? (String(updates.defaultSaleChannel || '').trim().toLowerCase() === 'retail' ? 'retail' : 'wholesale')
           : (cur.defaultSaleChannel === 'retail' ? 'retail' : 'wholesale');
 
+      const nextAccountStatus =
+        !isRepActor && updates.accountStatus !== undefined
+          ? String(updates.accountStatus || 'active').trim() || 'active'
+          : (cur.accountStatus || 'active');
+      const nextSalesRouteId =
+        !isRepActor && updates.salesRouteId !== undefined
+          ? (updates.salesRouteId ? String(updates.salesRouteId).trim() : null)
+          : (cur.salesRouteId || null);
+      const nextProposedRouteId =
+        !isRepActor && updates.proposedRouteId !== undefined
+          ? (updates.proposedRouteId ? String(updates.proposedRouteId).trim() : null)
+          : (cur.proposedRouteId || null);
+      const nextNationalId =
+        !isRepActor && updates.nationalId !== undefined
+          ? String(updates.nationalId || '').trim()
+          : (cur.nationalId || '');
+      const nextActivationNotes =
+        !isRepActor && updates.activationNotes !== undefined
+          ? String(updates.activationNotes || '').trim()
+          : (cur.activationNotes || '');
+      const nextActivatedByUserId =
+        !isRepActor && updates.activatedByUserId !== undefined
+          ? (updates.activatedByUserId ? String(updates.activatedByUserId).trim() : null)
+          : (cur.activatedByUserId || null);
+      const nextActivatedAt =
+        !isRepActor && updates.activatedAt !== undefined
+          ? (updates.activatedAt || null)
+          : (cur.activatedAt || null);
+
       await client.query(
         `UPDATE customers SET
           name = $1, phone = $2, normalized_phone = $3, secondary_phone = $4, phones = $5, shop_name = $6, shop_photo = $7, photo = $8,
           address = $9, governorate = $10, area = $11, city = $12, geo_coordinates = $13, latitude = $14, longitude = $15, location_captured_at = $16, notes = $17, status = $18, user_id = $19,
-          assigned_rep_id = $20, allowed_rep_ids = $21, credit_limit = $22, allow_credit = $23, customer_group = $24, default_sale_channel = $25, price_history = $26, version = COALESCE(version, 1) + 1, updated_at = $27
-         WHERE id = $28`,
+          assigned_rep_id = $20, allowed_rep_ids = $21, credit_limit = $22, allow_credit = $23, customer_group = $24, default_sale_channel = $25, price_history = $26,
+          account_status = $27, sales_route_id = $28, proposed_route_id = $29, national_id = $30, activation_notes = $31, activated_by_user_id = $32, activated_at = $33,
+          version = COALESCE(version, 1) + 1, updated_at = $34
+         WHERE id = $35`,
         [
           updates.name ?? cur.name,
           nextPrimary,
@@ -680,6 +711,13 @@ export async function updateCustomer(customerId, updates, actor) {
           !isRepActor && updates.customerGroup !== undefined ? String(updates.customerGroup || '').trim() : (cur.customerGroup || ''),
           nextDefaultSaleChannel,
           JSON.stringify(nextPriceHistory),
+          nextAccountStatus,
+          nextSalesRouteId,
+          nextProposedRouteId,
+          nextNationalId,
+          nextActivationNotes,
+          nextActivatedByUserId,
+          nextActivatedAt,
           now,
           customerId,
         ]
@@ -765,6 +803,13 @@ export async function updateCustomer(customerId, updates, actor) {
         !isRepActor && updates.defaultSaleChannel !== undefined
           ? (String(updates.defaultSaleChannel || '').trim().toLowerCase() === 'retail' ? 'retail' : 'wholesale')
           : (cur.defaultSaleChannel === 'retail' ? 'retail' : 'wholesale'),
+      accountStatus: isRepActor ? (cur.accountStatus || 'active') : (cleanUpdates.accountStatus ?? cur.accountStatus ?? 'active'),
+      salesRouteId: isRepActor ? cur.salesRouteId : (cleanUpdates.salesRouteId !== undefined ? (cleanUpdates.salesRouteId || undefined) : cur.salesRouteId),
+      proposedRouteId: isRepActor ? cur.proposedRouteId : (cleanUpdates.proposedRouteId !== undefined ? (cleanUpdates.proposedRouteId || undefined) : cur.proposedRouteId),
+      nationalId: isRepActor ? cur.nationalId : (cleanUpdates.nationalId !== undefined ? String(cleanUpdates.nationalId || '').trim() : cur.nationalId),
+      activationNotes: isRepActor ? cur.activationNotes : (cleanUpdates.activationNotes !== undefined ? String(cleanUpdates.activationNotes || '').trim() : cur.activationNotes),
+      activatedByUserId: isRepActor ? cur.activatedByUserId : (cleanUpdates.activatedByUserId !== undefined ? (cleanUpdates.activatedByUserId || undefined) : cur.activatedByUserId),
+      activatedAt: isRepActor ? cur.activatedAt : (cleanUpdates.activatedAt !== undefined ? (cleanUpdates.activatedAt || undefined) : cur.activatedAt),
       currentBalance: cur.currentBalance, // Prevent direct balance override via profile edit
       version: Number(cur.version || 1) + 1,
       updatedAt: now,
@@ -3015,7 +3060,7 @@ export async function checkProductDuplicate(candidate = {}) {
   return findProductDuplicateMatchInList(products, candidate);
 }
 
-export async function listProducts({ forCustomer = false, forRepresentative = false, allowCustomerPriceView = true } = {}) {
+export async function listProducts({ forCustomer = false, forRepresentative = false, allowCustomerPriceView = true, saleChannel = null } = {}) {
   let products = [];
   let warehouses = [];
   if (await isPgMode()) {
@@ -3047,7 +3092,16 @@ export async function listProducts({ forCustomer = false, forRepresentative = fa
 
   if (forCustomer) {
     return products
-      .filter((p) => p.status === 'active')
+      .filter((p) => {
+        if (p.status !== 'active') return false;
+        if (saleChannel === 'wholesale') {
+          return p.showInWholesale !== false && p.wholesaleVisible !== false;
+        }
+        if (saleChannel === 'retail') {
+          return p.showInRetail !== false && p.retailVisible !== false;
+        }
+        return true;
+      })
       .map((p) => sanitizeProductForCustomer(p, allowCustomerPriceView, warehouses));
   }
   if (forRepresentative) {
@@ -3215,8 +3269,14 @@ export async function createProduct(payload, actor) {
     payload.retailSellingPrice !== undefined && payload.retailSellingPrice !== null && payload.retailSellingPrice !== ''
       ? round2(Math.max(0, Number(payload.retailSellingPrice)))
       : null;
-  const wholesaleVisible = payload.wholesaleVisible !== false;
-  const retailVisible = payload.retailVisible !== false;
+  const wholesaleVisible =
+    payload.wholesaleVisible !== undefined
+      ? payload.wholesaleVisible !== false
+      : payload.showInWholesale !== false;
+  const retailVisible =
+    payload.retailVisible !== undefined
+      ? payload.retailVisible !== false
+      : payload.showInRetail !== false;
   const isFeatured = Boolean(payload.isFeatured);
 
   const units = Array.isArray(payload.units)
@@ -3279,8 +3339,8 @@ export async function createProduct(payload, actor) {
       const resolvedImage = resolveProductImageInput(id, payload, null) || null;
 
       await client.query(
-        `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, size, color, class1, class2, brand_id, brand, short_description, wholesale_tiers, purchase_price, selling_price, wholesale_selling_price, retail_selling_price, wholesale_visible, retail_visible, is_featured, min_stock_level, reorder_level, stock_per_warehouse, image, notes, status, import_batch_id, imported_from_file, source_file_name, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)`,
+        `INSERT INTO products (id, code, barcode, name, category, category_id, group_id, group_name, base_unit, unit_id, size, color, class1, class2, brand_id, brand, short_description, wholesale_tiers, purchase_price, selling_price, wholesale_selling_price, retail_selling_price, wholesale_visible, retail_visible, show_in_wholesale, show_in_retail, is_featured, min_stock_level, reorder_level, stock_per_warehouse, image, notes, status, import_batch_id, imported_from_file, source_file_name, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)`,
         [
           id,
           code,
@@ -3436,6 +3496,8 @@ export async function createProduct(payload, actor) {
       ...(retailSellingPrice !== null ? { retailSellingPrice } : {}),
       wholesaleVisible,
       retailVisible,
+      showInWholesale: wholesaleVisible,
+      showInRetail: retailVisible,
       isFeatured,
       minStockLevel: round2(payload.minStockLevel || 0),
       reorderLevel,
@@ -3538,15 +3600,25 @@ export async function updateProduct(productId, updates, actor) {
         updates.retailSellingPrice !== undefined
           ? (updates.retailSellingPrice === null || updates.retailSellingPrice === '' ? null : round2(Math.max(0, Number(updates.retailSellingPrice))))
           : (cur.retailSellingPrice ?? null);
-      const nextWholesaleVisible = updates.wholesaleVisible !== undefined ? Boolean(updates.wholesaleVisible) : cur.wholesaleVisible !== false;
-      const nextRetailVisible = updates.retailVisible !== undefined ? Boolean(updates.retailVisible) : cur.retailVisible !== false;
+      const nextWholesaleVisible =
+        updates.wholesaleVisible !== undefined
+          ? Boolean(updates.wholesaleVisible)
+          : updates.showInWholesale !== undefined
+          ? Boolean(updates.showInWholesale)
+          : cur.wholesaleVisible !== false && cur.showInWholesale !== false;
+      const nextRetailVisible =
+        updates.retailVisible !== undefined
+          ? Boolean(updates.retailVisible)
+          : updates.showInRetail !== undefined
+          ? Boolean(updates.showInRetail)
+          : cur.retailVisible !== false && cur.showInRetail !== false;
       const nextIsFeatured = updates.isFeatured !== undefined ? Boolean(updates.isFeatured) : Boolean(cur.isFeatured);
       const nextImage = resolveProductImageInput(productId, updates || {}, cur.image || null);
 
       await client.query(
         `UPDATE products SET
           code = $1, barcode = $2, name = $3, category = $4, category_id = $5, group_id = $6, group_name = $7, base_unit = $8, unit_id = $9,
-          size = $10, color = $11, class1 = $12, class2 = $13, brand_id = $14, brand = $15, short_description = $16, wholesale_tiers = $17, purchase_price = $18, selling_price = $19, wholesale_selling_price = $20, retail_selling_price = $21, wholesale_visible = $22, retail_visible = $23, is_featured = $24, min_stock_level = $25, reorder_level = $26,
+          size = $10, color = $11, class1 = $12, class2 = $13, brand_id = $14, brand = $15, short_description = $16, wholesale_tiers = $17, purchase_price = $18, selling_price = $19, wholesale_selling_price = $20, retail_selling_price = $21, wholesale_visible = $22, retail_visible = $23, show_in_wholesale = $22, show_in_retail = $23, is_featured = $24, min_stock_level = $25, reorder_level = $26,
           image = $27, notes = $28, status = $29, import_batch_id = $30, imported_from_file = $31, source_file_name = $32, version = COALESCE(version, 1) + 1, updated_at = $33
          WHERE id = $34`,
         [
@@ -3680,8 +3752,18 @@ export async function updateProduct(productId, updates, actor) {
       updates.retailSellingPrice !== undefined
         ? (updates.retailSellingPrice === null || updates.retailSellingPrice === '' ? undefined : round2(Math.max(0, Number(updates.retailSellingPrice))))
         : cur.retailSellingPrice;
-    const nextWholesaleVisible = updates.wholesaleVisible !== undefined ? Boolean(updates.wholesaleVisible) : cur.wholesaleVisible !== false;
-    const nextRetailVisible = updates.retailVisible !== undefined ? Boolean(updates.retailVisible) : cur.retailVisible !== false;
+    const nextWholesaleVisible =
+      updates.wholesaleVisible !== undefined
+        ? Boolean(updates.wholesaleVisible)
+        : updates.showInWholesale !== undefined
+        ? Boolean(updates.showInWholesale)
+        : cur.wholesaleVisible !== false && cur.showInWholesale !== false;
+    const nextRetailVisible =
+      updates.retailVisible !== undefined
+        ? Boolean(updates.retailVisible)
+        : updates.showInRetail !== undefined
+        ? Boolean(updates.showInRetail)
+        : cur.retailVisible !== false && cur.showInRetail !== false;
     const nextIsFeatured = updates.isFeatured !== undefined ? Boolean(updates.isFeatured) : Boolean(cur.isFeatured);
     const nextUnits = Array.isArray(updates.units)
       ? updates.units.map((u, idx) => ({
@@ -3726,6 +3808,8 @@ export async function updateProduct(productId, updates, actor) {
       ...(nextRetailSellingPrice !== undefined ? { retailSellingPrice: nextRetailSellingPrice } : {}),
       wholesaleVisible: nextWholesaleVisible,
       retailVisible: nextRetailVisible,
+      showInWholesale: nextWholesaleVisible,
+      showInRetail: nextRetailVisible,
       isFeatured: nextIsFeatured,
       minStockLevel: nextMinStockLevel,
       reorderLevel: nextReorderLevel,

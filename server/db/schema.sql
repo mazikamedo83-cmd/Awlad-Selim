@@ -1982,3 +1982,165 @@ ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL 
 ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 CREATE INDEX IF NOT EXISTS idx_product_groups_sort_order ON product_groups(sort_order, created_at);
 CREATE INDEX IF NOT EXISTS idx_product_categories_group_sort ON product_categories(group_id, sort_order, created_at);
+
+-- 66. خطوط السير وسجل نقل العملاء وحالة تفعيل الحساب وبيانات خدمة العملاء (v29)
+ALTER TABLE products ADD COLUMN IF NOT EXISTS show_in_wholesale BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS show_in_retail BOOLEAN NOT NULL DEFAULT TRUE;
+
+ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS customer_service_phone VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS customer_service_whatsapp VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS customer_service_message TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS sales_routes (
+  id VARCHAR(64) PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+  visible_on_registration BOOLEAN NOT NULL DEFAULT TRUE,
+  representative_id VARCHAR(64),
+  representative_name TEXT NOT NULL DEFAULT '',
+  created_by_user_id VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS customer_route_history (
+  id VARCHAR(64) PRIMARY KEY,
+  customer_id VARCHAR(64) NOT NULL,
+  from_route_id VARCHAR(64),
+  from_route_name TEXT NOT NULL DEFAULT '',
+  to_route_id VARCHAR(64),
+  to_route_name TEXT NOT NULL DEFAULT '',
+  changed_by_user_id VARCHAR(64),
+  changed_by_name TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS account_status VARCHAR(32) NOT NULL DEFAULT 'active';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS proposed_route_id VARCHAR(64);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS sales_route_id VARCHAR(64);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS national_id VARCHAR(64) DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS activation_notes TEXT DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS activated_by_user_id VARCHAR(64);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS activated_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_sales_routes_status ON sales_routes(status, visible_on_registration);
+CREATE INDEX IF NOT EXISTS idx_sales_routes_rep ON sales_routes(representative_id);
+CREATE INDEX IF NOT EXISTS idx_customer_route_history_cust ON customer_route_history(customer_id, changed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_customer_route_history_to_route ON customer_route_history(to_route_id);
+CREATE INDEX IF NOT EXISTS idx_customers_sales_route ON customers(sales_route_id);
+CREATE INDEX IF NOT EXISTS idx_customers_proposed_route ON customers(proposed_route_id);
+CREATE INDEX IF NOT EXISTS idx_customers_account_status ON customers(account_status);
+
+DO $$
+BEGIN
+  UPDATE customers
+  SET account_status = 'active'
+  WHERE account_status IS NULL OR BTRIM(account_status) = '';
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname = current_schema()
+      AND tablename = 'sales_routes'
+      AND indexname = 'idx_sales_routes_name_lower_unique'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM sales_routes
+    GROUP BY LOWER(BTRIM(name))
+    HAVING COUNT(*) > 1
+  ) THEN
+    EXECUTE 'CREATE UNIQUE INDEX idx_sales_routes_name_lower_unique ON sales_routes (LOWER(name))';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'sales_routes'
+      AND constraint_name = 'fk_sales_routes_rep_id'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM sales_routes sr
+    LEFT JOIN representatives r ON r.id = sr.representative_id
+    WHERE sr.representative_id IS NOT NULL AND BTRIM(sr.representative_id) <> '' AND r.id IS NULL
+  ) THEN
+    EXECUTE 'ALTER TABLE sales_routes ADD CONSTRAINT fk_sales_routes_rep_id FOREIGN KEY (representative_id) REFERENCES representatives(id) ON DELETE SET NULL';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'customer_route_history'
+      AND constraint_name = 'fk_customer_route_history_customer_id'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM customer_route_history h
+    LEFT JOIN customers c ON c.id = h.customer_id
+    WHERE c.id IS NULL
+  ) THEN
+    EXECUTE 'ALTER TABLE customer_route_history ADD CONSTRAINT fk_customer_route_history_customer_id FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'customer_route_history'
+      AND constraint_name = 'fk_customer_route_history_from_route_id'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM customer_route_history h
+    LEFT JOIN sales_routes sr ON sr.id = h.from_route_id
+    WHERE h.from_route_id IS NOT NULL AND BTRIM(h.from_route_id) <> '' AND sr.id IS NULL
+  ) THEN
+    EXECUTE 'ALTER TABLE customer_route_history ADD CONSTRAINT fk_customer_route_history_from_route_id FOREIGN KEY (from_route_id) REFERENCES sales_routes(id) ON DELETE SET NULL';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'customer_route_history'
+      AND constraint_name = 'fk_customer_route_history_to_route_id'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM customer_route_history h
+    LEFT JOIN sales_routes sr ON sr.id = h.to_route_id
+    WHERE h.to_route_id IS NOT NULL AND BTRIM(h.to_route_id) <> '' AND sr.id IS NULL
+  ) THEN
+    EXECUTE 'ALTER TABLE customer_route_history ADD CONSTRAINT fk_customer_route_history_to_route_id FOREIGN KEY (to_route_id) REFERENCES sales_routes(id) ON DELETE SET NULL';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'customers'
+      AND constraint_name = 'fk_customers_sales_route_id'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM customers c
+    LEFT JOIN sales_routes sr ON sr.id = c.sales_route_id
+    WHERE c.sales_route_id IS NOT NULL AND BTRIM(c.sales_route_id) <> '' AND sr.id IS NULL
+  ) THEN
+    EXECUTE 'ALTER TABLE customers ADD CONSTRAINT fk_customers_sales_route_id FOREIGN KEY (sales_route_id) REFERENCES sales_routes(id) ON DELETE SET NULL';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'customers'
+      AND constraint_name = 'fk_customers_proposed_route_id'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM customers c
+    LEFT JOIN sales_routes sr ON sr.id = c.proposed_route_id
+    WHERE c.proposed_route_id IS NOT NULL AND BTRIM(c.proposed_route_id) <> '' AND sr.id IS NULL
+  ) THEN
+    EXECUTE 'ALTER TABLE customers ADD CONSTRAINT fk_customers_proposed_route_id FOREIGN KEY (proposed_route_id) REFERENCES sales_routes(id) ON DELETE SET NULL';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'customers'
+      AND constraint_name = 'chk_customers_account_status'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM customers
+    WHERE account_status NOT IN ('pending_review', 'pending_activation', 'active', 'suspended', 'rejected')
+  ) THEN
+    EXECUTE 'ALTER TABLE customers ADD CONSTRAINT chk_customers_account_status CHECK (account_status IN (''pending_review'', ''pending_activation'', ''active'', ''suspended'', ''rejected''))';
+  END IF;
+END
+$$;
+

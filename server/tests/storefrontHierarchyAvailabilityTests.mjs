@@ -194,7 +194,18 @@ async function runSuite(modeLabel, pgPool = null) {
       },
     });
     assert.equal(custAReg.status, 201);
-    const custAToken = custAReg.json.accessToken;
+    assert.equal(
+      (await req(baseUrl, 'POST', `/api/customers/${custAReg.json.customerProfile.id}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active' },
+      })).status,
+      200
+    );
+    const custALogin = await req(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 'h_cust_a', password: 'StrongPassword!2026' },
+    });
+    assert.equal(custALogin.status, 200);
+    const custAToken = custALogin.json.accessToken;
     const custA = (await req(baseUrl, 'GET', '/api/customers/me', { token: custAToken })).json.customer;
 
     const custBReg = await req(baseUrl, 'POST', '/api/auth/register', {
@@ -207,7 +218,18 @@ async function runSuite(modeLabel, pgPool = null) {
       },
     });
     assert.equal(custBReg.status, 201);
-    const custBToken = custBReg.json.accessToken;
+    assert.equal(
+      (await req(baseUrl, 'POST', `/api/customers/${custBReg.json.customerProfile.id}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active' },
+      })).status,
+      200
+    );
+    const custBLogin = await req(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 'h_cust_b', password: 'StrongPassword!2026' },
+    });
+    assert.equal(custBLogin.status, 200);
+    const custBToken = custBLogin.json.accessToken;
 
     let brandChipsy, brandTiger, brandPepsi;
     let secSnacks, secChipsSub, secDrinks;
