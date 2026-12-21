@@ -28,7 +28,7 @@ import {
   setCustomerFavorites,
   toggleCustomerFavorite,
 } from '../db/stores/storefrontStore.js';
-import { hasGranularPermission } from '../db/stores/mode.js';
+import { hasGranularPermission as hasStoreGranularPermission } from '../db/stores/mode.js';
 import { AppError } from '../utils/errors.js';
 import { EGYPT_GOVERNORATES } from '../data/egyptLocations.js';
 import {
@@ -212,7 +212,7 @@ router.get(
         error: 'ليس لديك صلاحية عرض سجل أسعار البيع السابقة للعميل',
       });
     }
-    if (!hasGranularPermission(req.auth.user, 'canViewCustomerPriceHistory', 'canView')) {
+    if (!hasStoreGranularPermission(req.auth.user, 'canViewCustomerPriceHistory', 'canView')) {
       return res.status(403).json({
         ok: false,
         code: 'FORBIDDEN_PRICE_HISTORY',
