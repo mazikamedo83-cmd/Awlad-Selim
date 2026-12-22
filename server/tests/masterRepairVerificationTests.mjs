@@ -109,6 +109,12 @@ async function runMasterRepairSuite(label) {
         })
       ).json.accessToken;
 
+      const minOrdSetup = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+        token: adminToken,
+        body: { defaultMinOrderAmount: 0 },
+      });
+      assert.equal(minOrdSetup.status, 200);
+
       const whRes = await req(baseUrl, 'POST', '/api/inventory/warehouses', {
         token: adminToken,
         body: { name: 'المستودع الرئيسي للاختبار', code: 'WH-M', isDefault: true },

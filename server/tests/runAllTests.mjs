@@ -253,6 +253,11 @@ async function runSuiteA_JsonLedgerHttp() {
       const boot = await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken });
       assert.equal(boot.status, 200);
       assertNoSensitiveFields(boot.json, 'admin bootstrap');
+      const minOrdSetup = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+        token: adminToken,
+        body: { defaultMinOrderAmount: 0 },
+      });
+      assert.equal(minOrdSetup.status, 200);
       whMainId = boot.json.data.warehouses[0].id;
       cashboxMainId = boot.json.data.cashboxes[0].id;
 
@@ -3185,6 +3190,12 @@ async function runSuiteB_PostgresPgMem() {
       });
       assert.equal(adminLogin.status, 200);
       const pgAdminToken = adminLogin.json.accessToken;
+
+      const minOrdSetupPg = await req(baseUrlPg, 'PUT', '/api/storefront/admin/min-order/global', {
+        token: pgAdminToken,
+        body: { defaultMinOrderAmount: 0 },
+      });
+      assert.equal(minOrdSetupPg.status, 200);
 
       const custALogin = await req(baseUrlPg, 'POST', '/api/auth/login', {
         body: { username: 'cust_baraka', password: 'CustomerPassword!1' },

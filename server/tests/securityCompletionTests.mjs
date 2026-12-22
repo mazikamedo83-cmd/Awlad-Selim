@@ -447,6 +447,11 @@ await (async () => {
 
     await test('8. Orders delivery status transition allowlist & collection sub-idempotency deduplication', async () => {
       // Seed warehouse, cashbox, product, customer user, rep user
+      const minOrdSetup = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+        token: adminToken,
+        body: { defaultMinOrderAmount: 0 },
+      });
+      assert.equal(minOrdSetup.status, 200);
       const whRes = await req(baseUrl, 'POST', '/api/inventory/warehouses', {
         token: adminToken,
         body: { name: 'المخزن الرئيسي', code: 'MAIN', isDefault: true },

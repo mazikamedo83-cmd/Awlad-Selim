@@ -112,6 +112,12 @@ async function runSuite(modeLabel, pgPool = null) {
     assert.equal(adminLogin.status, 200);
     const adminToken = adminLogin.json.accessToken;
 
+    const minOrdSetup = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+      token: adminToken,
+      body: { defaultMinOrderAmount: 0 },
+    });
+    assert.equal(minOrdSetup.status, 200);
+
     const bootData = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
     const whMainId = bootData.warehouses[0].id;
 
