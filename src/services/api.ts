@@ -1251,6 +1251,20 @@ export async function fetchComprehensiveReport(
   return res.report;
 }
 
+export async function saveSalesIndicatorsSettingsApi(payload: {
+  retailMode: import('../types').SalesIndicatorVisibilityMode;
+  combinedMode: import('../types').SalesIndicatorVisibilityMode;
+}): Promise<{ ok: boolean; salesIndicators: import('../types').SalesIndicatorsSettings; settings?: import('../types').SystemSettings }> {
+  return apiRequest<{
+    ok: boolean;
+    salesIndicators: import('../types').SalesIndicatorsSettings;
+    settings?: import('../types').SystemSettings;
+  }>('/api/admin/settings/sales-indicators', {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
 export async function fetchReportSourceDocument(docType: string, docId: string): Promise<import('../types').ReportSourceDocumentResponse> {
   const qs = new URLSearchParams({ docType, docId });
   return apiRequest<import('../types').ReportSourceDocumentResponse>(`/api/reports/source-document?${qs.toString()}`);

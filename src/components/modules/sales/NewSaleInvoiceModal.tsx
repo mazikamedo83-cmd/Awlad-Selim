@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import {
   AlertTriangle,
   Barcode,
+  Building2,
   Plus,
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
@@ -166,6 +167,84 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
   const [focusedGridRowIndex, setFocusedGridRowIndex] = useState<number | null>(null);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickAddInitialName, setQuickAddInitialName] = useState('');
+  const [isCompanyPricingOpen, setIsCompanyPricingOpen] = useState(false);
+  const [companyPriceDrafts, setCompanyPriceDrafts] = useState<Record<string, string>>({});
+
+  // Distinct (company, unit) groups inside the current draft invoice for optional per-company price override
+  const invoiceCompanyGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        companyName: string;
+        unit: string;
+        itemsCount: number;
+        totalQty: number;
+        totalGross: number;
+        avgPrice: number;
+        rowIndices: number[];
+      }
+    >();
+    items.forEach((row, idx) => {
+      const prod = products.find((p) => p.id === row.productId);
+      const companyName = (prod?.brand || '').trim() || t('غير محددة الشركة', 'Unspecified Company');
+      const unitKey = String(row.unit || '').trim();
+      const key = `${companyName.toLowerCase()}::${unitKey}`;
+      const existing = map.get(key);
+      const lineGross = Number(row.quantity || 0) * Number(row.unitPrice || 0);
+      if (existing) {
+        existing.itemsCount += 1;
+        existing.totalQty = Math.round((existing.totalQty + Number(row.quantity || 0)) * 1000) / 1000;
+        existing.totalGross = Math.round((existing.totalGross + lineGross) * 100) / 100;
+        existing.avgPrice = existing.totalQty > 0 ? Math.round((existing.totalGross / existing.totalQty) * 100) / 100 : 0;
+        existing.rowIndices.push(idx);
+      } else {
+        map.set(key, {
+          key,
+          companyName,
+          unit: unitKey,
+          itemsCount: 1,
+          totalQty: Number(row.quantity || 0),
+          totalGross: Math.round(lineGross * 100) / 100,
+          avgPrice: Number(row.unitPrice || 0),
+          rowIndices: [idx],
+        });
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => a.companyName.localeCompare(b.companyName, 'ar'));
+  }, [items, products, t]);
+
+  const handleApplyCompanyUnitPrice = (groupKey: string, rowIndices: number[], companyName: string, unit: string) => {
+    if (!canEditSalePrice) return;
+    const raw = (companyPriceDrafts[groupKey] ?? '').trim();
+    const parsed = Number(raw);
+    if (!raw || !Number.isFinite(parsed) || parsed < 0) {
+      setError(t('يرجى إدخال سعر صحيح أكبر من أو يساوي صفر.', 'Please enter a valid price (>= 0).'));
+      return;
+    }
+    const targetIndices = new Set(rowIndices);
+    const nextPrice = roundCurrency(parsed);
+    setItems((prev) =>
+      prev.map((row, idx) =>
+        targetIndices.has(idx)
+          ? {
+              ...row,
+              unitPrice: nextPrice,
+              total: computeLineTotal(row.quantity, nextPrice, row.discount || 0),
+            }
+          : row
+      )
+    );
+    setError(null);
+    const noticeText = t(
+      `تم تطبيق السعر (${nextPrice}) لشركة «${companyName}» (${unit}) داخل هذه الفاتورة فقط دون تغيير أسعار الأصناف الأساسية.`,
+      `Applied (${nextPrice}) for "${companyName}" (${unit}) inside this invoice only; base product prices remain unchanged.`
+    );
+    setGridNotice({ text: noticeText, type: 'success' });
+    window.setTimeout(() => {
+      setGridNotice((cur) => (cur?.text === noticeText ? null : cur));
+    }, 3500);
+  };
 
   // Classic Item Entry states
   const [itemGroupFilter, setItemGroupFilter] = useState('');
@@ -1630,6 +1709,82 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
               />
             ) : null;
           })()}
+
+        {/* Compact Collapsible Per-Company Price Override Bar (Invoice-Only — Never Changes DB Product Prices) */}
+        {canEditSalePrice && invoiceCompanyGroups.length > 0 && (
+          <div className="rounded-lg border border-slate-200 dark:border-[#21375C] bg-[#F6F9FE] dark:bg-[#10203D] overflow-hidden">
+            <button
+              type="button"
+              data-testid="toggle-company-pricing-btn"
+              onClick={() => setIsCompanyPricingOpen((v) => !v)}
+              className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-[#011E58] dark:text-[#85B8FF] hover:bg-[#EEF3FA] dark:hover:bg-[#162C52] transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {t(
+                    `أسعار الشركات داخل الفاتورة (${invoiceCompanyGroups.length})`,
+                    `Company Pricing Inside Invoice (${invoiceCompanyGroups.length})`
+                  )}
+                </span>
+              </span>
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-[#97AECE]">
+                {isCompanyPricingOpen ? t('إخفاء', 'Hide') : t('تعديل سعر شركة', 'Override price')}
+              </span>
+            </button>
+
+            {isCompanyPricingOpen && (
+              <div
+                data-testid="company-pricing-panel"
+                className="p-2 border-t border-slate-200 dark:border-[#21375C] space-y-1.5 text-[11px]"
+              >
+                <p className="text-[10px] text-slate-500 dark:text-[#97AECE]">
+                  {t(
+                    'تعديل السعر هنا يُطبّق على هذه الفاتورة فقط (فاتورة التحضير وفاتورة العميل معًا) ولا يغيّر أسعار الأصناف الأساسية في قاعدة البيانات.',
+                    'Overrides here apply to this invoice only (both prep and customer copies) and never change base product prices in the database.'
+                  )}
+                </p>
+                <div className="space-y-1">
+                  {invoiceCompanyGroups.map((grp) => (
+                    <div
+                      key={grp.key}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 dark:border-[#2A436E] bg-white dark:bg-[#0D1A33] px-2 py-1"
+                    >
+                      <div className="min-w-0">
+                        <strong className="text-slate-900 dark:text-[#EEF4FC]">{grp.companyName}</strong>
+                        <span className="text-slate-500 dark:text-[#97AECE] ms-1.5 font-mono">
+                          ({formatLocaleNumber(grp.totalQty)} {t(grp.unit)} · {grp.itemsCount} {t('صنف', 'items')})
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={companyPriceDrafts[grp.key] ?? String(grp.avgPrice)}
+                          onChange={(e) =>
+                            setCompanyPriceDrafts((prev) => ({ ...prev, [grp.key]: e.target.value }))
+                          }
+                          aria-label={`${t('سعر وحدة', 'Unit price')} ${grp.companyName}`}
+                          className="w-20 h-7 px-1.5 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] font-mono text-[11px] font-bold text-slate-900 dark:text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleApplyCompanyUnitPrice(grp.key, grp.rowIndices, grp.companyName, grp.unit)
+                          }
+                          className="h-7 px-2.5 rounded bg-[#003589] hover:bg-[#011E58] text-white font-bold text-[10.5px] cursor-pointer"
+                        >
+                          {t('تطبيق', 'Apply')}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Shortage Warning */}
         {shortageItems.length > 0 && invoiceStatusMode === 'confirmed' && (

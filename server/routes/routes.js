@@ -7,7 +7,7 @@ import {
   assignCustomerToRoute,
   listCustomerRouteHistory,
 } from '../db/stores/routesStore.js';
-import { EGYPT_GOVERNORATES } from '../data/egyptLocations.js';
+import { EGYPT_GOVERNORATES } from '../utils/egyptLocations.js';
 import {
   requireAuth,
   requireStaff,

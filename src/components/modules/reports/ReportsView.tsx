@@ -28,6 +28,8 @@ import { SourceDocumentModal } from './SourceDocumentModal';
 import { ItemLifecycleAndPnlPanel } from './ItemLifecycleAndPnlPanel';
 import { StoreAnalyticsPanel } from './StoreAnalyticsPanel';
 import { resolveDisplayCompanyName } from '../../../utils/branding';
+import { InfiniteScrollSentinel } from '../../common/InfiniteScrollSentinel';
+import { mergeUniqueByKey } from '../../../hooks/useInfiniteDataList';
 import type {
   ComprehensiveReportOption,
   ComprehensiveReportResponse,
@@ -255,8 +257,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   const [sourceDoc, setSourceDoc] = useState<ReportSourceDocumentResponse | null>(null);
   const [printModalData, setPrintModalData] = useState<PrintData | null>(null);
   const [exportScope, setExportScope] = useState<'filtered' | 'all'>('filtered');
+  const REPORT_BATCH_SIZE = 50;
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(0);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const reportScrollRef = useRef<HTMLDivElement | null>(null);
+  const reportSentinelRef = useRef<HTMLDivElement | null>(null);
+  const loadingMoreLockRef = useRef(false);
 
   useEffect(() => {
     if (initialProductId) {
@@ -372,12 +379,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       overridePage?: number
     ) => {
       const seq = ++requestSeqRef.current;
-      setIsLoading(true);
-      setErrorMsg(null);
+      const activeType = overrideType ?? reportType;
+      const activeText = overrideText ?? debouncedTextFilters;
+      const activePage = overridePage ?? page;
+      const isAppending = activePage > 1;
+      if (isAppending) {
+        loadingMoreLockRef.current = true;
+        setIsLoadingMore(true);
+        setLoadMoreError(null);
+      } else {
+        loadingMoreLockRef.current = false;
+        setIsLoading(true);
+        setErrorMsg(null);
+        setLoadMoreError(null);
+      }
       try {
-        const activeType = overrideType ?? reportType;
-        const activeText = overrideText ?? debouncedTextFilters;
-        const activePage = overridePage ?? page;
         const selectedCustomerId = partyKey.startsWith('customer:') ? partyKey.slice('customer:'.length) : undefined;
         const selectedSupplierId = partyKey.startsWith('supplier:') ? partyKey.slice('supplier:'.length) : undefined;
         const data = await fetchComprehensiveReport({
@@ -403,16 +419,45 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           invoiceNumber: activeText.invoiceNumber.trim() || undefined,
           recordId: activeText.recordId.trim() || undefined,
           search: activeText.search.trim() || undefined,
-          ...(pageSize > 0 ? { page: activePage, pageSize } : {}),
+          page: activePage,
+          pageSize: REPORT_BATCH_SIZE,
         });
         if (seq !== requestSeqRef.current) return;
-        setReportData(data);
+        if (isAppending) {
+          setReportData((prev) => {
+            if (!prev) return data;
+            const prevMap = new Map(prev.sections.map((s) => [s.key, s]));
+            const nextKeys = new Set<string>();
+            const mergedSections = data.sections.map((nextSec) => {
+              nextKeys.add(nextSec.key);
+              const existingSec = prevMap.get(nextSec.key);
+              if (!existingSec) return nextSec;
+              return {
+                ...nextSec,
+                rows: mergeUniqueByKey(existingSec.rows, nextSec.rows, (r) => String(r.rowId)),
+              };
+            });
+            for (const oldSec of prev.sections) {
+              if (!nextKeys.has(oldSec.key)) mergedSections.push(oldSec);
+            }
+            return {
+              ...data,
+              sections: mergedSections,
+            };
+          });
+        } else {
+          setReportData(data);
+        }
       } catch (err: any) {
         if (seq !== requestSeqRef.current) return;
-        setErrorMsg(err?.message ? t(err.message) : t('تعذر تحميل بيانات التقرير', 'Unable to load report data'));
+        const msg = err?.message ? t(err.message) : t('تعذر تحميل بيانات التقرير', 'Unable to load report data');
+        if (isAppending) setLoadMoreError(msg);
+        else setErrorMsg(msg);
       } finally {
         if (seq === requestSeqRef.current) {
+          loadingMoreLockRef.current = false;
           setIsLoading(false);
+          setIsLoadingMore(false);
         }
       }
     },
@@ -435,7 +480,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       representativeId,
       debouncedTextFilters,
       page,
-      pageSize,
     ]
   );
 
@@ -443,6 +487,30 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   useEffect(() => {
     loadReport();
   }, [loadReport]);
+
+  const hasMoreReportRows = Boolean(reportData?.pagination?.enabled && reportData.pagination.hasNextPage);
+
+  // Automatic infinite scroll observer for server-side report batches
+  useEffect(() => {
+    if (viewMode !== 'unified_grid' || !hasMoreReportRows || isLoading || isLoadingMore || loadMoreError) return;
+    const node = reportSentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !loadingMoreLockRef.current) {
+          loadingMoreLockRef.current = true;
+          setPage((p) => p + 1);
+        }
+      },
+      {
+        root: reportScrollRef.current || null,
+        rootMargin: '320px 0px',
+        threshold: 0,
+      }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [viewMode, hasMoreReportRows, isLoading, isLoadingMore, loadMoreError, reportData?.pagination?.page]);
 
   const handleApplySearchSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -1129,7 +1197,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           <div className="hidden lg:block h-4 w-px bg-slate-300 dark:bg-[#2A436E] mx-0.5 shrink-0" />
 
           {/* Quick Period Presets */}
-          <div className="flex flex-wrap lg:flex-nowrap items-center gap-1 text-[10.5px] min-w-0">
+          <div className="tejarty-mobile-filter-strip flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap lg:flex-nowrap md:overflow-visible items-center gap-1 text-[10.5px] min-w-0 w-full md:w-auto">
             {[
               { id: 'today', label: t('تقرير اليوم', "Today's Report") },
               { id: 'this_month', label: t('الشهر الحالي', 'This Month') },
@@ -1666,7 +1734,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           </div>
 
           {/* Scrollable Compact Single-Row Table Container (vertical scroll with sticky column headers; zero artificial 1680px horizontal blowup) */}
-          <div className="flex-1 overflow-y-auto overflow-x-auto bg-white dark:bg-[#0E1C36]">
+          <div ref={reportScrollRef} className="flex-1 overflow-y-auto overflow-x-auto bg-white dark:bg-[#0E1C36]">
             <table className="w-full border-collapse text-[10.5px] awlad-tabular awlad-single-row-table">
               <thead className="sticky top-0 z-20 bg-[var(--tejarty-navy-950)] text-white border-b border-[var(--tejarty-blue-800)]">
                 <tr>
@@ -1905,53 +1973,38 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 })}
               </tbody>
             </table>
+            <InfiniteScrollSentinel
+              sentinelRef={reportSentinelRef}
+              hasMore={hasMoreReportRows}
+              isLoadingMore={isLoadingMore}
+              error={loadMoreError}
+              onRetry={() => {
+                setLoadMoreError(null);
+                loadReport(undefined, undefined, (reportData?.pagination?.page || page) + 1);
+              }}
+            />
           </div>
         </div>
       )}
 
-      {/* Optional Server-Side Pagination Controls */}
+      {/* Quiet Loaded Records Counter (automatic infinite scroll — zero manual pagination controls) */}
       {viewMode === 'unified_grid' && (reportData?.summary?.totalRows || 0) > 0 && (
-        <div className="mt-1.5 bg-white border border-slate-300 rounded-md px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-slate-700">{t('حجم الصفحة:', 'Page Size:')}</span>
-            <select
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setPage(1);
-              }}
-              aria-label={t('حجم الصفحة', 'Page Size')}
-              className="h-8 bg-slate-50 border border-slate-300 rounded px-2 text-xs font-bold text-slate-800 outline-hidden"
-            >
-              <option value={0}>{t('الكل', 'All')} ({formatLocaleNumber(reportData?.summary?.totalRows ?? 0)})</option>
-              <option value={50}>{formatLocaleNumber(50)} {t('صف', 'rows')}</option>
-              <option value={100}>{formatLocaleNumber(100)} {t('صف', 'rows')}</option>
-              <option value={200}>{formatLocaleNumber(200)} {t('صف', 'rows')}</option>
-            </select>
-          </div>
-          {reportData?.pagination?.enabled && (
-            <div className="flex items-center gap-2">
-              <span className="text-slate-600 font-bold">
-                {t('صفحة', 'Page')} {formatLocaleNumber(reportData.pagination.page)} {t('من', 'of')} {formatLocaleNumber(reportData.pagination.totalPages)} ({t('إجمالي:', 'Total:')} {formatLocaleNumber(reportData.pagination.totalRows)})
-              </span>
-              <button
-                type="button"
-                disabled={!reportData.pagination.hasPrevPage || isLoading}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-2.5 py-1 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 font-bold cursor-pointer"
-              >
-                {t('السابق', 'Previous')}
-              </button>
-              <button
-                type="button"
-                disabled={!reportData.pagination.hasNextPage || isLoading}
-                onClick={() => setPage((p) => p + 1)}
-                className="px-2.5 py-1 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 font-bold cursor-pointer"
-              >
-                {t('التالي', 'Next')}
-              </button>
-            </div>
-          )}
+        <div className="mt-1.5 bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] rounded-md px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-[#A9BCD9]">
+          <span className="font-bold tabular-nums">
+            {t('إجمالي السجلات:', 'Total Records:')}{' '}
+            <strong className="font-mono text-slate-900 dark:text-[#F3F7FC]">
+              {formatLocaleNumber(reportData?.pagination?.totalRows ?? reportData?.summary?.totalRows ?? 0)}
+            </strong>
+            {(() => {
+              const loaded = (reportData?.sections || []).reduce((s, sec) => s + sec.rows.length, 0);
+              const total = reportData?.pagination?.totalRows ?? reportData?.summary?.totalRows ?? loaded;
+              return loaded < total ? (
+                <span className="ms-1.5 text-slate-500 dark:text-[#95ACCE] font-mono">
+                  ({t('معروض:', 'Loaded:')} {formatLocaleNumber(loaded)})
+                </span>
+              ) : null;
+            })()}
+          </span>
         </div>
       )}
 
@@ -1977,7 +2030,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               },
               {
                 key: 'combined' as const,
-                label: t('الإجمالي العام للقناتين', 'Combined Total'),
+                label: t('الإجمالي للجملة والقطاعي', 'Wholesale & Retail Total'),
                 tone: 'border-emerald-300/80 bg-emerald-50/70 dark:bg-[#0E2924] dark:border-[#1E5C4E]',
                 titleCls: 'text-emerald-900 dark:text-emerald-300',
               },

@@ -3,8 +3,6 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  ChevronLeft,
-  ChevronRight,
   Download,
   Printer,
   Search,
@@ -13,6 +11,8 @@ import {
 import { exportToExcel } from './ExcelExporter';
 import { exportTableToPdf, PdfExportOptions } from './PdfExporter';
 import { usePreferences } from '../../context/PreferencesContext';
+import { useInfiniteSlice } from '../../hooks/useInfiniteDataList';
+import { InfiniteScrollSentinel } from './InfiniteScrollSentinel';
 
 export interface UnifiedColumn<T> {
   key: string;
@@ -82,8 +82,8 @@ export function UnifiedDataTable<T>({
   isRowSelectable,
   onRowClick,
   rowClassName,
-  pageSizeOptions = [10, 25, 50, 100],
-  defaultPageSize = 25,
+  pageSizeOptions: _legacyPageSizeOptions,
+  defaultPageSize = 40,
   exportFilename,
   pdfTitle,
   pdfExtra,
@@ -93,16 +93,16 @@ export function UnifiedDataTable<T>({
   maxHeightClassName = 'max-h-[68vh]',
   paginated = true,
 }: UnifiedDataTableProps<T>) {
-  const { t, language, dir } = usePreferences();
+  void _legacyPageSizeOptions;
+  const { t, language } = usePreferences();
   const resolvedSearchPlaceholder = searchPlaceholder ?? t('بحث في الجدول...', 'Search table...');
   const resolvedEmptyTitle = emptyTitle ?? t('لا توجد سجلات مطابقة', 'No matching records');
   const resolvedEmptySubtitle = emptySubtitle ?? t('جرّب تغيير الفلاتر أو إضافة سجل جديد', 'Try changing filters or adding a new record');
   const [internalSearch, setInternalSearch] = useState('');
   const [sortKey, setSortKey] = useState<string>('');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(defaultPageSize);
   const lastRowActivateRef = useRef<number>(0);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const isInteractiveTarget = (target: EventTarget | null): boolean => {
     const el = target as HTMLElement | null;
@@ -126,7 +126,7 @@ export function UnifiedDataTable<T>({
 
   const effectiveSearch = searchValue !== undefined ? searchValue : internalSearch;
   const handleSearch = (val: string) => {
-    setPage(1);
+    if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
     if (onSearchChange) onSearchChange(val);
     else setInternalSearch(val);
   };
@@ -172,23 +172,29 @@ export function UnifiedDataTable<T>({
     return copy;
   }, [filteredData, sortKey, sortDir, columns, language]);
 
-  const totalRows = sortedData.length;
-  const effectivePageSize = paginated ? pageSize : Math.max(1, totalRows);
-  const totalPages = paginated ? Math.max(1, Math.ceil(totalRows / effectivePageSize)) : 1;
-  const safePage = paginated ? Math.min(page, totalPages) : 1;
-  const paginatedRows = useMemo(() => {
-    if (!paginated) return sortedData;
-    const start = (safePage - 1) * pageSize;
-    return sortedData.slice(start, start + pageSize);
-  }, [paginated, sortedData, safePage, pageSize]);
+  const {
+    visibleItems: visibleRows,
+    totalCount: totalRows,
+    loadedCount,
+    hasMore,
+    isLoadingMore,
+    sentinelRef,
+  } = useInfiniteSlice<T>({
+    items: sortedData,
+    getKey: rowKey,
+    initialBatchSize: Math.max(25, defaultPageSize || 40),
+    batchSize: 40,
+    resetKey: `${effectiveSearch}::${sortKey}::${sortDir}`,
+    rootRef: scrollContainerRef,
+    enabled: paginated,
+  });
 
   const selectablePageKeys = useMemo(() => {
     if (!selectable) return [];
-    const offset = paginated ? (safePage - 1) * pageSize : 0;
-    return paginatedRows
+    return visibleRows
       .filter((r) => (isRowSelectable ? isRowSelectable(r) : true))
-      .map((r, idx) => rowKey(r, offset + idx));
-  }, [selectable, paginated, paginatedRows, isRowSelectable, rowKey, safePage, pageSize]);
+      .map((r, idx) => rowKey(r, idx));
+  }, [selectable, visibleRows, isRowSelectable, rowKey]);
 
   const allPageSelected =
     selectable &&
@@ -316,7 +322,7 @@ export function UnifiedDataTable<T>({
                 </div>
               )}
               {toolbarFilters && (
-                <div className="w-full md:w-auto flex flex-wrap lg:flex-nowrap items-center gap-1.5 lg:gap-1 md:flex-[2.5] min-w-0 [&>*]:min-w-0">
+                <div className="w-full md:w-auto flex flex-nowrap overflow-x-auto no-scrollbar touch-pan-x md:overflow-visible md:flex-wrap lg:flex-nowrap items-center gap-1.5 lg:gap-1 md:flex-[2.5] min-w-0 [&>*]:min-w-0 [&>*]:shrink-0 md:[&>*]:shrink">
                   {toolbarFilters}
                 </div>
               )}
@@ -327,7 +333,7 @@ export function UnifiedDataTable<T>({
         </div>
       )}
 
-      <div className={`overflow-y-auto overflow-x-auto ${maxHeightClassName}`}>
+      <div ref={scrollContainerRef} className={`overflow-y-auto overflow-x-auto ${maxHeightClassName}`}>
         <table className="w-full text-[11.5px] text-start border-collapse awlad-tabular awlad-single-row-table">
           <thead className="bg-[var(--tejarty-navy-900)] dark:bg-[#172E56] text-white dark:text-[#F3F7FC] sticky top-0 z-10">
             <tr>
@@ -374,10 +380,10 @@ export function UnifiedDataTable<T>({
             </tr>
           </thead>
 
-          {paginatedRows.length > 0 && (
+          {visibleRows.length > 0 && (
             <tbody className="divide-y divide-slate-200 dark:divide-[#1B2F52] bg-white dark:bg-[#0E1C36]">
-              {paginatedRows.map((row, idx) => {
-                const absIdx = paginated ? (safePage - 1) * pageSize + idx : idx;
+              {visibleRows.map((row, idx) => {
+                const absIdx = idx;
                 const key = rowKey(row, absIdx);
                 const canSelect = selectable && (isRowSelectable ? isRowSelectable(row) : true);
                 const isSelected = selectable && selectedKeys.includes(key);
@@ -450,9 +456,16 @@ export function UnifiedDataTable<T>({
             </tfoot>
           )}
         </table>
+        {paginated && (
+          <InfiniteScrollSentinel
+            sentinelRef={sentinelRef}
+            hasMore={hasMore}
+            isLoadingMore={isLoadingMore}
+          />
+        )}
       </div>
 
-      {paginatedRows.length === 0 && (
+      {visibleRows.length === 0 && (
         <div className="px-3 py-6 text-center text-slate-500 dark:text-[#A9BCD9] bg-white dark:bg-[#0E1C36] flex flex-col items-center justify-center gap-1">
           <Inbox className="w-6 h-6 text-slate-300 dark:text-[#4F6B94]" />
           <p className="text-xs font-bold text-slate-700 dark:text-[#DCE6F5]">{resolvedEmptyTitle}</p>
@@ -460,13 +473,18 @@ export function UnifiedDataTable<T>({
         </div>
       )}
 
-      {(paginated || totalRows > 0) && (
+      {totalRows > 0 && (
         <div className="px-2.5 sm:px-3 py-1.5 border-t border-slate-200 dark:border-[#21375C] bg-slate-50 dark:bg-[#132544] flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-600 dark:text-[#A9BCD9]">
           <div className="flex items-center gap-2">
             <span>
               {t('إجمالي السجلات:', 'Total Records:')}{' '}
               <strong className="font-mono tabular-nums text-slate-900 dark:text-[#F3F7FC]">{totalRows}</strong>
             </span>
+            {paginated && loadedCount < totalRows && (
+              <span className="text-slate-500 dark:text-[#95ACCE] font-mono tabular-nums">
+                ({t('معروض:', 'Loaded:')} {loadedCount})
+              </span>
+            )}
             {selectable && selectedKeys.length > 0 && (
               <span className="px-2 py-0.5 rounded bg-[var(--tejarty-blue-tint-100)] dark:bg-[#16366B] text-[var(--tejarty-navy-900)] dark:text-[#85B8FF] font-bold">
                 {t('المحدد:', 'Selected:')}{' '}
@@ -474,52 +492,6 @@ export function UnifiedDataTable<T>({
               </span>
             )}
           </div>
-
-          {paginated && (
-            <div className="flex items-center gap-2">
-              <label className="flex items-center gap-1">
-                <span>{t('عرض:', 'Show:')}</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setPage(1);
-                  }}
-                  className="px-2 py-1 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-800 dark:text-[#EEF4FC] font-bold"
-                >
-                  {pageSizeOptions.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="p-1 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 dark:hover:bg-[#1A3461] disabled:opacity-40 cursor-pointer"
-                  aria-label={t('الصفحة السابقة', 'Previous Page')}
-                >
-                  {dir === 'ltr' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                </button>
-                <span className="px-2 font-mono tabular-nums font-bold text-slate-800 dark:text-[#F3F7FC]">
-                  {safePage} / {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="p-1 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 dark:hover:bg-[#1A3461] disabled:opacity-40 cursor-pointer"
-                  aria-label={t('الصفحة التالية', 'Next Page')}
-                >
-                  {dir === 'ltr' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       )}
     </div>

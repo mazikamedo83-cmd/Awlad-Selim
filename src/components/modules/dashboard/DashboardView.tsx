@@ -21,6 +21,7 @@ import {
   RefreshCw,
   RotateCcw,
   RotateCw,
+  Settings2,
   ShoppingCart,
   Truck,
   UserPlus,
@@ -45,8 +46,18 @@ import {
   Cashbox,
   ReceiveFromRepsConfirmResponse,
   ReceiveFromRepsPreviewResponse,
+  ReportChannelMetrics,
+  SalesIndicatorVisibilityMode,
   UserPermissions,
 } from '../../../types';
+import { fetchComprehensiveReport } from '../../../services/api';
+import {
+  ChannelBreakdownBuckets,
+  computeFallbackChannelBreakdown,
+  hasActiveChannelSales,
+  normalizeSalesIndicatorsSettings,
+  resolveSalesIndicatorsVisibility,
+} from '../../../utils/salesIndicators';
 import {
   isMobileAppPlatform,
   isNativeCapacitor,
@@ -88,6 +99,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     windowsIncomingFromRepsCount = 0,
     previewReceiveFromReps,
     confirmReceiveFromReps,
+    saveSalesIndicatorsSettings,
     isSyncing,
   } = useData();
   const { currentUser, hasPermission } = useAuth();
@@ -255,6 +267,187 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const chartHidden = isDashboardBalanceHidden('chart');
   const cashboxesTableHidden = isDashboardBalanceHidden('cashboxesTable');
   const invoicesTableHidden = isDashboardBalanceHidden('invoicesTable');
+
+  // --- Sales Channel Indicators (Wholesale / Retail / Combined) ---
+  const isAdminUser = currentUser?.role === 'admin';
+  const isRepRole = currentUser?.role === 'representative';
+  const canFetchReportsForDashboard =
+    isAdminUser || currentUser?.role === 'manager' || hasPermission('canViewReports');
+
+  const savedSalesIndicators = useMemo(
+    () => normalizeSalesIndicatorsSettings(settings?.extraSettings?.salesIndicators),
+    [settings?.extraSettings?.salesIndicators]
+  );
+
+  // Signature of confirmed sales invoices & returns so channel breakdown refreshes immediately on create/cancel
+  const confirmedSalesSig = useMemo(() => {
+    let wsCount = 0;
+    let rtCount = 0;
+    let wsSum = 0;
+    let rtSum = 0;
+    for (const inv of invoices) {
+      if (!inv || inv.type !== 'sales' || inv.status !== 'confirmed') continue;
+      if (!isWithinPeriod(inv.date)) continue;
+      if (inv.saleChannel === 'retail') {
+        rtCount += 1;
+        rtSum += Number(inv.grandTotal || 0);
+      } else {
+        wsCount += 1;
+        wsSum += Number(inv.grandTotal || 0);
+      }
+    }
+    let retCount = 0;
+    let retSum = 0;
+    for (const ret of invoiceReturns) {
+      if (!ret || ret.type !== 'sales_return') continue;
+      if (!isWithinPeriod(ret.date)) continue;
+      retCount += 1;
+      retSum += Number(ret.grandTotal || 0);
+    }
+    return `${dateRange.startStr}|${dateRange.endStr}|${wsCount}:${wsSum.toFixed(2)}|${rtCount}:${rtSum.toFixed(2)}|${retCount}:${retSum.toFixed(2)}`;
+  }, [invoices, invoiceReturns, dateRange.startStr, dateRange.endStr]);
+
+  const [reportChannelBreakdown, setReportChannelBreakdown] = useState<ChannelBreakdownBuckets | null>(null);
+  const channelFetchSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!canFetchReportsForDashboard) {
+      setReportChannelBreakdown(null);
+      return;
+    }
+    const seq = ++channelFetchSeqRef.current;
+    let cancelled = false;
+    fetchComprehensiveReport({
+      reportType: 'sales_items',
+      dateFrom: dateRange.startStr,
+      dateTo: dateRange.endStr,
+      page: 1,
+      pageSize: 1,
+    })
+      .then((res) => {
+        if (cancelled || seq !== channelFetchSeqRef.current) return;
+        if (res?.channelBreakdown) {
+          setReportChannelBreakdown(res.channelBreakdown);
+        }
+      })
+      .catch(() => {
+        // Offline / transient failure gracefully keeps read-only invoice fallback
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canFetchReportsForDashboard, dateRange.startStr, dateRange.endStr, confirmedSalesSig]);
+
+  const fallbackChannelBreakdown = useMemo(
+    () =>
+      computeFallbackChannelBreakdown(
+        invoices,
+        invoiceReturns,
+        dateRange.startStr,
+        dateRange.endStr
+      ),
+    [invoices, invoiceReturns, dateRange.startStr, dateRange.endStr]
+  );
+
+  // Use authoritative server report channelBreakdown whenever available; fallback only when offline/loading/no report perm
+  const effectiveChannelBreakdown: ChannelBreakdownBuckets =
+    reportChannelBreakdown || fallbackChannelBreakdown;
+
+  const hasWholesaleActivity = hasActiveChannelSales(effectiveChannelBreakdown.wholesale);
+  const hasRetailActivity = hasActiveChannelSales(effectiveChannelBreakdown.retail);
+
+  const indicatorVisibility = useMemo(
+    () =>
+      resolveSalesIndicatorsVisibility({
+        settings: savedSalesIndicators,
+        hasWholesaleSales: hasWholesaleActivity,
+        hasRetailSales: hasRetailActivity,
+      }),
+    [savedSalesIndicators, hasWholesaleActivity, hasRetailActivity]
+  );
+
+  const [isSalesIndicatorsModalOpen, setIsSalesIndicatorsModalOpen] = useState(false);
+  const [draftRetailMode, setDraftRetailMode] = useState<SalesIndicatorVisibilityMode>(
+    savedSalesIndicators.retailMode
+  );
+  const [draftCombinedMode, setDraftCombinedMode] = useState<SalesIndicatorVisibilityMode>(
+    savedSalesIndicators.combinedMode
+  );
+  const [isSavingIndicators, setIsSavingIndicators] = useState(false);
+  const [indicatorsSaveError, setIndicatorsSaveError] = useState<string | null>(null);
+
+  const openSalesIndicatorsModal = () => {
+    if (!isAdminUser) return;
+    setDraftRetailMode(savedSalesIndicators.retailMode);
+    setDraftCombinedMode(savedSalesIndicators.combinedMode);
+    setIndicatorsSaveError(null);
+    setIsSalesIndicatorsModalOpen(true);
+  };
+
+  const handleSaveSalesIndicators = async () => {
+    if (!isAdminUser || isSavingIndicators) return;
+    setIsSavingIndicators(true);
+    setIndicatorsSaveError(null);
+    try {
+      const res = await saveSalesIndicatorsSettings({
+        retailMode: draftRetailMode,
+        combinedMode: draftCombinedMode,
+      });
+      if (res.success) {
+        setIsSalesIndicatorsModalOpen(false);
+      } else {
+        setIndicatorsSaveError(
+          res.error || t('تعذر حفظ إعدادات مؤشرات المبيعات', 'Could not save sales indicators settings')
+        );
+      }
+    } finally {
+      setIsSavingIndicators(false);
+    }
+  };
+
+  const visibleSalesIndicatorCards: Array<{
+    key: 'wholesale' | 'retail' | 'combined';
+    label: string;
+    metrics: ReportChannelMetrics;
+    tone: string;
+    titleCls: string;
+  }> = useMemo(() => {
+    const cards: Array<{
+      key: 'wholesale' | 'retail' | 'combined';
+      label: string;
+      metrics: ReportChannelMetrics;
+      tone: string;
+      titleCls: string;
+    }> = [];
+    if (indicatorVisibility.showWholesale) {
+      cards.push({
+        key: 'wholesale',
+        label: t('مبيعات الجملة', 'Wholesale Sales'),
+        metrics: effectiveChannelBreakdown.wholesale,
+        tone: 'border-blue-300/80 bg-blue-50/70 dark:bg-[#102446] dark:border-[#274A7E]',
+        titleCls: 'text-[#011E58] dark:text-[#85B8FF]',
+      });
+    }
+    if (indicatorVisibility.showRetail) {
+      cards.push({
+        key: 'retail',
+        label: t('مبيعات القطاعي', 'Retail Sales'),
+        metrics: effectiveChannelBreakdown.retail,
+        tone: 'border-amber-300/80 bg-amber-50/70 dark:bg-[#2A2212] dark:border-[#6A5222]',
+        titleCls: 'text-amber-900 dark:text-amber-300',
+      });
+    }
+    if (indicatorVisibility.showCombined) {
+      cards.push({
+        key: 'combined',
+        label: t('الإجمالي للجملة والقطاعي', 'Wholesale & Retail Total'),
+        metrics: effectiveChannelBreakdown.combined,
+        tone: 'border-emerald-300/80 bg-emerald-50/70 dark:bg-[#0E2924] dark:border-[#1E5C4E]',
+        titleCls: 'text-emerald-900 dark:text-emerald-300',
+      });
+    }
+    return cards;
+  }, [indicatorVisibility, effectiveChannelBreakdown, language, t]);
 
   const renderCardEyeButton = (sectionKey: DashboardBalanceSectionKey, sectionLabel: string) => {
     const hidden = isDashboardBalanceHidden(sectionKey);
@@ -906,6 +1099,109 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
+      {/* Smart Sales Channel Indicators (Wholesale / Retail / Wholesale & Retail Total) */}
+      <section
+        data-testid="dashboard-sales-indicators"
+        aria-label={t('مؤشرات المبيعات', 'Sales Indicators')}
+        className="space-y-1.5"
+      >
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h3 className="text-[11.5px] font-black text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC] truncate">
+              {t('مؤشرات المبيعات', 'Sales Indicators')}
+            </h3>
+            <span className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE] hidden sm:inline whitespace-nowrap">
+              ({dateFilter === 'today'
+                ? t('اليوم', 'Today')
+                : dateFilter === 'yesterday'
+                ? t('أمس', 'Yesterday')
+                : dateFilter === '7days'
+                ? t('آخر 7 أيام', 'Last 7 Days')
+                : dateFilter === 'thisMonth'
+                ? t('الشهر الحالي', 'This Month')
+                : dateFilter === 'prevMonth'
+                ? t('الشهر السابق', 'Previous Month')
+                : t('السنة المالية الحالية', 'Current Fiscal Year')})
+            </span>
+          </div>
+          {isAdminUser && (
+            <button
+              type="button"
+              onClick={openSalesIndicatorsModal}
+              data-testid="sales-indicators-settings-btn"
+              title={t('إعدادات إظهار وإخفاء مؤشرات المبيعات', 'Sales indicators visibility settings')}
+              aria-label={t('إعدادات مؤشرات المبيعات', 'Sales indicators settings')}
+              className="h-6 w-6 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] hover:bg-[#EEF3FA] dark:hover:bg-[#1A3461] text-[#011E58] dark:text-[#85B8FF] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            >
+              <Settings2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div
+          data-testid="dashboard-sales-indicators-grid"
+          className={`grid ${indicatorVisibility.gridColsClass} gap-1.5`}
+        >
+          {visibleSalesIndicatorCards.map((card) => {
+            const m = card.metrics;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                data-testid={`dashboard-channel-card-${card.key}`}
+                onClick={() => onNavigate('reports')}
+                className={`text-start rounded-lg border px-2.5 py-2 transition cursor-pointer hover:opacity-95 min-w-0 ${card.tone}`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-0.5 min-w-0">
+                  <span className={`text-[11.5px] font-black truncate ${card.titleCls}`}>
+                    {card.label}
+                  </span>
+                  <span className="text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap shrink-0">
+                    {formatLocaleNumber(m.invoicesCount)} {t('ف', 'inv')} / {formatLocaleNumber(m.returnsCount)} {t('م', 'ret')}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                  <span
+                    className="text-sm font-black font-mono tabular-nums text-slate-900 dark:text-white"
+                    data-testid={`dashboard-channel-net-${card.key}`}
+                  >
+                    {salesHidden ? (
+                      <span className="tracking-widest text-[#003589] dark:text-[#85B8FF]">{MASKED_BALANCE_TEXT}</span>
+                    ) : (
+                      <>
+                        {formatLocaleNumber(m.netSales)}{' '}
+                        <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-300">
+                          {currencyLabel}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                  <span className="text-[10px] text-slate-600 dark:text-slate-300 tabular-nums">
+                    {t('مرتجعات:', 'Ret:')}{' '}
+                    <strong className="font-mono text-rose-700 dark:text-rose-300">
+                      {salesHidden ? MASKED_BALANCE_TEXT : formatLocaleNumber(m.returnsTotal)}
+                    </strong>
+                    {' · '}
+                    {t('خصومات:', 'Disc:')}{' '}
+                    <strong className="font-mono">
+                      {salesHidden ? MASKED_BALANCE_TEXT : formatLocaleNumber(m.discounts)}
+                    </strong>
+                  </span>
+                </div>
+                {!isRepRole && reportChannelBreakdown && (
+                  <div className="mt-0.5 text-[10px] text-slate-600 dark:text-slate-300 tabular-nums">
+                    {t('صافي الربح:', 'Net Profit:')}{' '}
+                    <strong className={`font-mono ${m.netProfit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-300'}`}>
+                      {salesHidden || profitsHidden ? MASKED_BALANCE_TEXT : `${formatLocaleNumber(m.netProfit)} ${currencyLabel}`}
+                    </strong>
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Accounting Summary Ledger Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-px bg-slate-200 dark:bg-[#21375C] border border-slate-200 dark:border-[#21375C] rounded-lg overflow-hidden">
         {/* 1. Sales Total */}
@@ -1203,8 +1499,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           rowKey={(cb) => cb.id}
           searchable={false}
           compact
-          defaultPageSize={10}
-          pageSizeOptions={[5, 10, 25]}
+          defaultPageSize={25}
           exportFilename={t('أرصدة-الخزائن-والبنوك', 'cashbox-bank-balances')}
           pdfTitle={t('أرصدة الخزائن والبنوك', 'Cashbox & Bank Balances')}
           headerActions={
@@ -1273,7 +1568,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             data-testid="dashboard-invoices-filters"
             role="tablist"
             aria-label={t('فلاتر آخر الفواتير', 'Latest Invoices Filters')}
-            className="flex flex-wrap items-center gap-1.5"
+            className="tejarty-mobile-filter-strip flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap md:overflow-visible items-center gap-1.5"
           >
             {filterButtonMeta
               .filter((btn) => allowedMovementFilters.includes(btn.key))
@@ -1313,8 +1608,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           data={recentMovementRows}
           rowKey={(row) => row.rowKey}
           compact
-          defaultPageSize={10}
-          pageSizeOptions={[10, 25, 50]}
+          defaultPageSize={30}
           exportFilename={t('أحدث-الفواتير', 'recent-invoices')}
           pdfTitle={t('آخر الفواتير والحركات المسجلة', 'Latest Recorded Invoices & Movements')}
           searchPlaceholder={t(
@@ -2115,6 +2409,140 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       </Modal>
+
+      {/* Admin-Only Sales Indicators Visibility Settings Modal */}
+      {isAdminUser && (
+        <Modal
+          isOpen={isSalesIndicatorsModalOpen}
+          onClose={() => {
+            if (!isSavingIndicators) setIsSalesIndicatorsModalOpen(false);
+          }}
+          title={t('إعدادات مؤشرات المبيعات', 'Sales Indicators Settings')}
+        >
+          <div className="space-y-3 text-xs" dir={dir} data-testid="sales-indicators-settings-modal">
+            <p className="text-[11px] text-slate-600 dark:text-[#A9BCD9] leading-relaxed">
+              {t(
+                'مؤشر «مبيعات الجملة» يظهر افتراضيًا دائمًا. تحكّم في ظهور «مبيعات القطاعي» و«الإجمالي للجملة والقطاعي» لجميع المستخدمين:',
+                'Wholesale Sales is always visible by default. Configure visibility of Retail Sales and Wholesale & Retail Total for all users:'
+              )}
+            </p>
+
+            {/* Retail Mode */}
+            <div className="p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C] bg-slate-50/80 dark:bg-[#10203D] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black text-[#011E58] dark:text-[#EEF4FC]">
+                  {t('مبيعات القطاعي', 'Retail Sales')}
+                </span>
+                <span className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE]">
+                  {hasRetailActivity
+                    ? t('يوجد نشاط قطاعي في الفترة', 'Retail activity detected')
+                    : t('لا توجد مبيعات قطاعي في الفترة', 'No retail sales in period')}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { value: 'auto', label: t('تلقائي (حسب النشاط)', 'Auto (by activity)') },
+                    { value: 'show', label: t('إظهار دائمًا', 'Always Show') },
+                    { value: 'hide', label: t('إخفاء يدوي', 'Manual Hide') },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    data-testid={`indicator-retail-mode-${opt.value}`}
+                    onClick={() => setDraftRetailMode(opt.value)}
+                    className={`h-8 px-2 rounded-md border text-[11px] font-bold transition-colors cursor-pointer ${
+                      draftRetailMode === opt.value
+                        ? 'bg-[#011E58] text-white border-[#011E58] dark:bg-[#1659C8] dark:border-[#60A5FA]/60'
+                        : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border-slate-300 dark:border-[#2A436E] hover:bg-slate-100 dark:hover:bg-[#172E56]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Combined Mode */}
+            <div className="p-2.5 rounded-lg border border-slate-200 dark:border-[#21375C] bg-slate-50/80 dark:bg-[#10203D] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black text-[#011E58] dark:text-[#EEF4FC]">
+                  {t('الإجمالي للجملة والقطاعي', 'Wholesale & Retail Total')}
+                </span>
+                <span className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE]">
+                  {hasWholesaleActivity && hasRetailActivity
+                    ? t('يوجد نشاط في القناتين', 'Both channels active')
+                    : t('لا يوجد نشاط مكتمل في القناتين', 'Needs both channels active')}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { value: 'auto', label: t('تلقائي (القناتين)', 'Auto (both active)') },
+                    { value: 'show', label: t('إظهار دائمًا', 'Always Show') },
+                    { value: 'hide', label: t('إخفاء يدوي', 'Manual Hide') },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    data-testid={`indicator-combined-mode-${opt.value}`}
+                    onClick={() => setDraftCombinedMode(opt.value)}
+                    className={`h-8 px-2 rounded-md border text-[11px] font-bold transition-colors cursor-pointer ${
+                      draftCombinedMode === opt.value
+                        ? 'bg-[#011E58] text-white border-[#011E58] dark:bg-[#1659C8] dark:border-[#60A5FA]/60'
+                        : 'bg-white dark:bg-[#0E1C36] text-slate-700 dark:text-[#DCE6F5] border-slate-300 dark:border-[#2A436E] hover:bg-slate-100 dark:hover:bg-[#172E56]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {indicatorsSaveError && (
+              <div className="p-2 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-700/50 text-rose-800 dark:text-rose-200 text-[11px] font-bold">
+                {indicatorsSaveError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-[#21375C]">
+              <button
+                type="button"
+                disabled={isSavingIndicators}
+                onClick={() => {
+                  setDraftRetailMode('auto');
+                  setDraftCombinedMode('auto');
+                }}
+                className="h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] text-[#003589] dark:text-[#85B8FF] text-[11px] font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+              >
+                {t('إعادة للوضع التلقائي', 'Reset to Auto')}
+              </button>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isSavingIndicators}
+                  onClick={() => setIsSalesIndicatorsModalOpen(false)}
+                  className="h-8 px-3 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] text-slate-700 dark:text-[#F3F7FC] text-[11px] font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                >
+                  {t('إلغاء', 'Cancel')}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingIndicators}
+                  onClick={() => void handleSaveSalesIndicators()}
+                  data-testid="sales-indicators-save-btn"
+                  className="h-8 px-3.5 rounded-md bg-[#011E58] hover:bg-[#003589] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingIndicators ? t('جاري الحفظ...', 'Saving...') : t('حفظ الإعدادات', 'Save Settings')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

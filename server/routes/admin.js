@@ -30,6 +30,7 @@ import {
   addEmployee,
   updateEmployee,
   updateSystemSettings,
+  updateSalesIndicatorsSettings,
   getRolePermissionPresets,
   updateRolePermissionPresets,
   exportFullBackup,
@@ -634,6 +635,10 @@ router.put('/employees/:id', blockRepAndCustomer, requirePermission('canManageEm
 router.put('/settings', blockRepAndCustomer, requirePermission('canManageSettings'), asyncHandler(async (req, res) => {
   const settings = await updateSystemSettings(req.body || {}, req.auth.user);
   res.json({ ok: true, settings });
+}));
+router.put('/settings/sales-indicators', blockRepAndCustomer, requireAdmin, asyncHandler(async (req, res) => {
+  const result = await updateSalesIndicatorsSettings(req.body || {}, req.auth.user);
+  res.json({ ok: true, ...result });
 }));
 
 // Backup Export & Safe Restore (Admin or Settings Manager only)

@@ -1085,6 +1085,16 @@ export interface ExtraSettingsConfig {
   roleDefaultPermissions?: RoleDefaultPermissionPresets;
   storefrontDraft?: StorefrontConfig;
   storefrontPublished?: StorefrontConfig;
+  salesIndicators?: SalesIndicatorsSettings;
+}
+
+export type SalesIndicatorVisibilityMode = 'auto' | 'show' | 'hide';
+
+export interface SalesIndicatorsSettings {
+  retailMode: SalesIndicatorVisibilityMode;
+  combinedMode: SalesIndicatorVisibilityMode;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export type ThemePreference = 'light' | 'dark' | 'system';

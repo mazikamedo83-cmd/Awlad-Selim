@@ -951,7 +951,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
           pdfTitle={t('سجل فواتير المبيعات', 'Sales Invoices Log')}
           emptyTitle={t('لا توجد فواتير مبيعات مطابقة لمعايير البحث الحالية', 'No sales invoices match the current search criteria')}
           toolbarFilters={
-            <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 lg:gap-1 text-xs flex-1 min-w-0">
+            <div className="tejarty-mobile-filter-strip md:flex-wrap lg:flex-nowrap md:overflow-visible items-center gap-1.5 lg:gap-1 text-xs flex-1 min-w-0">
               <div className="w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-[100px]">
                 <SearchableFilterSelect
                   id="sales-filter-customer"
@@ -1300,7 +1300,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
             ) : undefined
           }
           toolbarFilters={
-            <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 lg:gap-1 text-xs flex-1 min-w-0">
+            <div className="tejarty-mobile-filter-strip md:flex-wrap lg:flex-nowrap md:overflow-visible items-center gap-1.5 lg:gap-1 text-xs flex-1 min-w-0">
               <div className="w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-[100px]">
                 <SearchableFilterSelect
                   id="quotes-filter-customer"

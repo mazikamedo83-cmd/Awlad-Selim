@@ -1043,7 +1043,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex flex-wrap border-b border-slate-200 dark:border-[#21375C] text-xs font-bold gap-2 sm:gap-3 bg-white dark:bg-[#0E1C36] px-2.5 pt-1 rounded-t-lg">
+      <div className="tejarty-mobile-filter-strip md:flex-wrap md:overflow-visible border-b border-slate-200 dark:border-[#21375C] text-xs font-bold gap-2 sm:gap-3 bg-white dark:bg-[#0E1C36] px-2.5 pt-1 rounded-t-lg">
         {[
           { key: 'customer-accounts' as const, label: `${t('حسابات العملاء', 'Customer Accounts')} (${customers.length})`, Icon: CustomersGroupIcon },
           { key: 'supplier-accounts' as const, label: `${t('حسابات الموردين', 'Supplier Accounts')} (${suppliers.length})`, Icon: SuppliersTruckIcon },

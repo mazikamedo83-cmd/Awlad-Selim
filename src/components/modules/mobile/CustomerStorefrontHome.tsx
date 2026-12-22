@@ -26,7 +26,6 @@ import {
   Product,
   ProductCategory,
   StorefrontConfig,
-  StorefrontShortcut,
   MarketingCatalogSnapshot,
   MarketingOffer,
   StockAvailabilityRequest,
@@ -97,25 +96,6 @@ interface CustomerStorefrontHomeProps {
   onOpenMarketingOffer?: (offer: MarketingOffer) => void;
   resolveOfferForProduct?: (product: Product, unitName?: string) => ResolvedProductPromo;
 }
-
-const getShortcutIcon = (iconKey: string) => {
-  switch (iconKey) {
-    case 'tag':
-      return Tag;
-    case 'heart':
-      return Heart;
-    case 'package':
-      return Package;
-    case 'wallet':
-      return Wallet;
-    case 'orders':
-      return ClipboardList;
-    case 'grid':
-      return LayoutGrid;
-    default:
-      return Sparkles;
-  }
-};
 
 export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   storefront,
@@ -302,18 +282,6 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     }, currentBanner.durationMs || 4500);
     return () => window.clearTimeout(timer);
   }, [heroBanners, activeBannerIdx, bannerTick]);
-
-  const activeShortcuts = useMemo(
-    () =>
-      (storefront.shortcuts || [])
-        .filter((s) => {
-          if (s.isActive === false || !s.label) return false;
-          if (!allowPriceView && (s.targetId === 'statement' || s.iconKey === 'wallet')) return false;
-          return true;
-        })
-        .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
-    [storefront.shortcuts, allowPriceView]
-  );
 
   const activeMarketingOffers = useMemo(
     () =>
@@ -1243,34 +1211,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
 
           {postSearchSections.map((sec, sIdx) => {
             if (sec.key === 'shortcuts') {
-              if (activeShortcuts.length === 0) {
-                return <FontSizeControls key="shortcuts-font-ctl" />;
-              }
-              return (
-                <section key="shortcuts" aria-label={t('اختصاراتك', 'Your Shortcuts')} className="space-y-1.5">
-                  <div className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                    {activeShortcuts.map((sc: StorefrontShortcut) => {
-                      const Icon = getShortcutIcon(sc.iconKey);
-                      return (
-                        <button
-                          key={sc.id}
-                          type="button"
-                          onClick={() => handleNavigationTarget(sc.targetType, sc.targetId)}
-                          className="min-w-[78px] flex-1 bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] hover:border-[#0B3C91] rounded-2xl p-2 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-colors shadow-2xs"
-                        >
-                          <div className="w-8 h-8 rounded-xl bg-[#EEF4FF] dark:bg-[#172E56] text-[#0B3C91] dark:text-[#85B8FF] flex items-center justify-center">
-                            <Icon className="w-4 h-4" />
-                          </div>
-                          <span className="text-[10.5px] font-black text-[#0B2A6B] dark:text-[#DCE6F5] whitespace-nowrap">
-                            {t(sc.label)}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <FontSizeControls />
-                </section>
-              );
+              return <FontSizeControls key="shortcuts-font-ctl" />;
             }
 
             if (sec.key === 'categories') {
