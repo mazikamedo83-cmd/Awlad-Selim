@@ -30,7 +30,7 @@ import {
 } from '../db/stores/storefrontStore.js';
 import { hasGranularPermission as hasStoreGranularPermission } from '../db/stores/mode.js';
 import { AppError } from '../utils/errors.js';
-import { EGYPT_GOVERNORATES } from '../data/egyptLocations.js';
+import { EGYPT_GOVERNORATES } from '../utils/egyptLocations.js';
 import {
   getRepRouteScope,
   canRepAccessCustomerByRoute,

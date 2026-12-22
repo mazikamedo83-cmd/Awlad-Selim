@@ -140,7 +140,7 @@ router.post(
 router.get(
   '/egypt-locations',
   asyncHandler(async (_req, res) => {
-    const { EGYPT_GOVERNORATES } = await import('../data/egyptLocations.js');
+    const { EGYPT_GOVERNORATES } = await import('../utils/egyptLocations.js');
     res.json({ ok: true, governorates: EGYPT_GOVERNORATES });
   })
 );

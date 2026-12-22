@@ -545,6 +545,10 @@ export interface DataContextType extends DatabaseState {
   updateUser: (id: string, updates: Partial<User> & { newPassword?: string; linkedCustomerId?: string; linkedRepId?: string; linkedEmployeeId?: string | null; autoCreateCustomerProfile?: boolean; autoCreateRepProfile?: boolean; applyRolePreset?: boolean }) => Promise<{ success: boolean; user?: User; linkedCustomerId?: string; linkedRepresentativeId?: string; error?: string }>;
   deleteUser: (id: string) => Promise<{ success: boolean; error?: string }>;
   updateSettings: (newSettings: Partial<SystemSettings>) => Promise<void>;
+  saveSalesIndicatorsSettings: (payload: {
+    retailMode: import('../types').SalesIndicatorVisibilityMode;
+    combinedMode: import('../types').SalesIndicatorVisibilityMode;
+  }) => Promise<{ success: boolean; salesIndicators?: import('../types').SalesIndicatorsSettings; error?: string }>;
 
   // Server & Connectivity
   updateServerSettings: (
@@ -8249,6 +8253,43 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await loadRoleScopedData();
   };
 
+  const saveSalesIndicatorsSettings = async (payload: {
+    retailMode: import('../types').SalesIndicatorVisibilityMode;
+    combinedMode: import('../types').SalesIndicatorVisibilityMode;
+  }): Promise<{ success: boolean; salesIndicators?: import('../types').SalesIndicatorsSettings; error?: string }> => {
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        salesIndicators?: import('../types').SalesIndicatorsSettings;
+        settings?: SystemSettings;
+      }>('/api/admin/settings/sales-indicators', {
+        method: 'PUT',
+        body: payload,
+      });
+      if (res.salesIndicators) {
+        setData((prev) => ({
+          ...prev,
+          settings: {
+            ...prev.settings,
+            extraSettings: {
+              ...(prev.settings?.extraSettings || {}),
+              ...(res.settings?.extraSettings || {}),
+              salesIndicators: res.salesIndicators,
+            },
+          },
+        }));
+      }
+      return { success: true, salesIndicators: res.salesIndicators };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message
+          ? tr(err.message)
+          : tr('تعذر حفظ إعدادات مؤشرات المبيعات', 'Could not save sales indicators settings'),
+      };
+    }
+  };
+
   const updateServerSettings = async (
     newSettings: Partial<ServerConnectionSettings>,
     options: {
@@ -9644,6 +9685,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateUser,
         deleteUser,
         updateSettings,
+        saveSalesIndicatorsSettings,
         updateServerSettings,
         testServerConnection,
         migrationLogs: data.migrationLogs || [],

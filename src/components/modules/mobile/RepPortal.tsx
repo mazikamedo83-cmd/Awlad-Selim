@@ -65,6 +65,8 @@ import { EditableItemGrid } from '../../common/EditableItemGrid';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { FontSizeControls } from '../../common/FontSizeControls';
+import { InfiniteScrollSentinel } from '../../common/InfiniteScrollSentinel';
+import { mergeUniqueByKey } from '../../../hooks/useInfiniteDataList';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
 import { ProductImagePicker } from '../../common/ProductImagePicker';
 import { QuickAddProductModal } from '../../common/QuickAddProductModal';
@@ -876,8 +878,13 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [rptPaymentStatus, setRptPaymentStatus] = useState<'all' | 'paid' | 'partial' | 'credit'>('all');
   const [rptInvoiceStatus, setRptInvoiceStatus] = useState<'all' | 'confirmed' | 'draft' | 'cancelled'>('all');
   const [rptSubView, setRptSubView] = useState<'summary' | 'invoices' | 'items' | 'collections'>('summary');
+  const REP_REPORT_BATCH_SIZE = 40;
   const [rptPage, setRptPage] = useState<number>(1);
-  const [rptPageSize, setRptPageSize] = useState<number>(50);
+  const [isLoadingMoreRepReport, setIsLoadingMoreRepReport] = useState(false);
+  const [repReportLoadMoreError, setRepReportLoadMoreError] = useState<string | null>(null);
+  const repReportSeqRef = useRef<number>(0);
+  const repReportLockRef = useRef<boolean>(false);
+  const repReportSentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -1291,7 +1298,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       collections.length,
       scopedPurchaseReturnRequests.length
     );
-    const safePageSize = Math.max(1, rptPageSize || 50);
+    const safePageSize = REP_REPORT_BATCH_SIZE;
     const totalPages = Math.max(1, Math.ceil(maxListLen / safePageSize));
     const safePage = Math.min(Math.max(1, rptPage), totalPages);
     const sliceArr = <T,>(arr: T[]) => arr.slice((safePage - 1) * safePageSize, safePage * safePageSize);
@@ -1419,13 +1426,43 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     rptPaymentStatus,
     rptProductId,
     rptPage,
-    rptPageSize,
   ]);
 
-  const loadRepSummaryReport = useCallback(async () => {
-    setIsLoadingRepReport(true);
-    setRepReportError(null);
-    setRepReportIsOfflineFallback(false);
+  const loadRepSummaryReport = useCallback(async (overridePage?: number) => {
+    const seq = ++repReportSeqRef.current;
+    const targetPage = overridePage ?? rptPage;
+    const isAppending = targetPage > 1;
+    if (isAppending) {
+      repReportLockRef.current = true;
+      setIsLoadingMoreRepReport(true);
+      setRepReportLoadMoreError(null);
+    } else {
+      repReportLockRef.current = false;
+      setIsLoadingRepReport(true);
+      setRepReportError(null);
+      setRepReportLoadMoreError(null);
+      setRepReportIsOfflineFallback(false);
+    }
+    const mergeReport = (prev: RepDetailedReportResponse | null, next: RepDetailedReportResponse): RepDetailedReportResponse => {
+      if (!prev || !isAppending) return next;
+      return {
+        ...next,
+        invoices: mergeUniqueByKey(prev.invoices || [], next.invoices || [], (r) => String(r.id)),
+        itemRows: mergeUniqueByKey(prev.itemRows || [], next.itemRows || [], (r) => String(r.rowId)),
+        returns: mergeUniqueByKey(prev.returns || [], next.returns || [], (r) => String(r.id)),
+        purchaseReturnRequests: mergeUniqueByKey(
+          prev.purchaseReturnRequests || [],
+          next.purchaseReturnRequests || [],
+          (r) => String(r.id)
+        ),
+        salesReturnRequests: mergeUniqueByKey(
+          prev.salesReturnRequests || [],
+          next.salesReturnRequests || [],
+          (r) => String(r.id)
+        ),
+        collections: mergeUniqueByKey(prev.collections || [], next.collections || [], (r) => String(r.id)),
+      };
+    };
     try {
       const report = await fetchRepSummaryReport({
         dateFrom: rptDateFrom || undefined,
@@ -1438,19 +1475,31 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         opType: rptOpType,
         paymentStatus: rptPaymentStatus,
         invoiceStatus: rptInvoiceStatus,
-        page: rptPage,
-        pageSize: rptPageSize,
+        page: targetPage,
+        pageSize: REP_REPORT_BATCH_SIZE,
       });
-      setRepReportData(report);
+      if (seq !== repReportSeqRef.current) return;
+      setRepReportData((prev) => mergeReport(prev, report));
     } catch (err: any) {
-      const fallback = buildOfflineRepSummary();
-      setRepReportData(fallback);
-      setRepReportIsOfflineFallback(true);
-      if (err?.status && err.status >= 400 && err.status < 500) {
-        setRepReportError(err?.message || t('تعذر تحميل التقرير من الخادم.', 'Failed to load report from server.'));
+      if (seq !== repReportSeqRef.current) return;
+      if (isAppending) {
+        setRepReportLoadMoreError(
+          err?.message || t('تعذر تحميل الدفعة التالية من التقرير.', 'Failed to load next batch of report.')
+        );
+      } else {
+        const fallback = buildOfflineRepSummary();
+        setRepReportData(fallback);
+        setRepReportIsOfflineFallback(true);
+        if (err?.status && err.status >= 400 && err.status < 500) {
+          setRepReportError(err?.message || t('تعذر تحميل التقرير من الخادم.', 'Failed to load report from server.'));
+        }
       }
     } finally {
-      setIsLoadingRepReport(false);
+      if (seq === repReportSeqRef.current) {
+        repReportLockRef.current = false;
+        setIsLoadingRepReport(false);
+        setIsLoadingMoreRepReport(false);
+      }
     }
   }, [
     rptDateFrom,
@@ -1464,7 +1513,6 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     rptPaymentStatus,
     rptInvoiceStatus,
     rptPage,
-    rptPageSize,
     canCreatePurchase,
     buildOfflineRepSummary,
   ]);
@@ -1474,6 +1522,26 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       loadRepSummaryReport();
     }
   }, [activeTab, loadRepSummaryReport]);
+
+  const hasMoreRepReport = Boolean(repReportData?.pagination?.hasNextPage);
+  useEffect(() => {
+    if (activeTab !== 'rep-reports' || !hasMoreRepReport || isLoadingRepReport || isLoadingMoreRepReport || repReportLoadMoreError) {
+      return;
+    }
+    const node = repReportSentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !repReportLockRef.current) {
+          repReportLockRef.current = true;
+          setRptPage((p) => p + 1);
+        }
+      },
+      { root: null, rootMargin: '320px 0px', threshold: 0 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [activeTab, hasMoreRepReport, isLoadingRepReport, isLoadingMoreRepReport, repReportLoadMoreError, repReportData?.pagination?.page]);
 
   const loadCustodyStatement = useCallback(async () => {
     setIsLoadingCustodyStmt(true);
@@ -5654,80 +5722,6 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 </span>
               </button>
             </div>
-          </div>
-
-          {/* Quick Customers, Purchases, Suppliers & Reports Access Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            <button
-              type="button"
-              onClick={() => onTabChange('customers')}
-              className="bg-white rounded-lg border border-slate-200 hover:border-blue-300 px-2 py-1.5 flex items-center gap-2 text-start cursor-pointer"
-            >
-              <CustomersGroupIcon className="w-7 h-7 shrink-0" />
-              <div className="min-w-0">
-                <span className="block text-[11px] font-black text-slate-900 truncate">{t('العملاء والحسابات', 'Customers & Accounts')}</span>
-                <span className="block text-[10px] text-slate-500 font-semibold truncate">
-                  {formatLocaleNumber(data.customers.length)} {t('عميل · متابعة وكشوف', 'customers · statements')}
-                </span>
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => onTabChange('rep-reports')}
-              className="bg-white rounded-lg border border-blue-200 hover:border-blue-400 px-2 py-1.5 flex items-center gap-2 text-start cursor-pointer"
-            >
-              <FileSpreadsheet className="w-7 h-7 text-blue-900 shrink-0" />
-              <div className="min-w-0">
-                <span className="block text-[11px] font-black text-blue-950 truncate">{t('تقارير المندوب', 'Rep Reports')}</span>
-                <span className="block text-[10px] text-slate-500 font-semibold truncate">
-                  {t('المبيعات والتحصيلات', 'Sales & Collections')}
-                </span>
-              </div>
-            </button>
-            <button
-              type="button"
-              data-testid="rep-home-reps-accounts-btn"
-              onClick={() => onTabChange('reps-accounts')}
-              className="bg-white rounded-lg border border-slate-200 hover:border-blue-300 px-2 py-1.5 flex items-center gap-2 text-start cursor-pointer"
-            >
-              <Users className="w-7 h-7 text-[#003589] shrink-0" />
-              <div className="min-w-0">
-                <span className="block text-[11px] font-black text-slate-900 truncate">{t('حسابات المناديب', 'Reps Accounts')}</span>
-                <span className="block text-[10px] text-slate-500 font-semibold truncate">
-                  {formatLocaleNumber((data.representatives || []).length)} {t('مندوب · كشوف وأرصدة', 'reps · statements')}
-                </span>
-              </div>
-            </button>
-            {canCreatePurchase && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onTabChange('purchases-list')}
-                  className="bg-white rounded-lg border border-slate-200 hover:border-blue-300 px-2 py-1.5 flex items-center gap-2 text-start cursor-pointer"
-                >
-                  <PurchaseInvoiceIcon className="w-7 h-7 shrink-0" />
-                  <div className="min-w-0">
-                    <span className="block text-[11px] font-black text-slate-900 truncate">{t('فواتير الشراء', 'Purchase Invoices')}</span>
-                    <span className="block text-[10px] text-slate-500 font-semibold truncate">
-                      {formatLocaleNumber(myPurchases.length)} {t('فاتورة · سداد', 'invoices · pay')}
-                    </span>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onTabChange('suppliers')}
-                  className="bg-white rounded-lg border border-slate-200 hover:border-[#0053BE] px-2 py-1.5 flex items-center gap-2 text-start cursor-pointer"
-                >
-                  <Building2 className="w-7 h-7 text-[#003589] shrink-0" />
-                  <div className="min-w-0">
-                    <span className="block text-[11px] font-black text-slate-900 truncate">{t('الموردون وكشوفهم', 'Suppliers & Statements')}</span>
-                    <span className="block text-[10px] text-slate-500 font-semibold truncate">
-                      {formatLocaleNumber(data.suppliers.length)} {t('مورد · كشف الحساب', 'suppliers · statements')}
-                    </span>
-                  </div>
-                </button>
-              </>
-            )}
           </div>
 
           {/* 4x3 Operation Tile Grid */}
@@ -12644,7 +12638,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 <button
                   type="button"
                   disabled={isLoadingRepReport}
-                  onClick={loadRepSummaryReport}
+                  onClick={() => loadRepSummaryReport(1)}
                   className="h-8 px-2.5 rounded-md bg-blue-900 text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isLoadingRepReport ? 'animate-spin' : ''}`} />
@@ -12666,7 +12660,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
             {/* Single-Row Unified Compact Filters */}
             <div className="pt-1.5 border-t border-slate-200">
-              <div className="awlad-filter-row" data-testid="rep-reports-filter-row">
+              <div className="awlad-filter-row tejarty-mobile-filter-strip md:flex-wrap md:overflow-visible" data-testid="rep-reports-filter-row">
                 <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 bg-white flex-1 min-w-[140px] sm:max-w-[170px]">
                   <span className="text-[10px] font-bold text-slate-500 shrink-0">{t('من:', 'From:')}</span>
                   <input
@@ -13356,46 +13350,22 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 />
               )}
 
-              {/* Pagination Controls */}
-              {repReportData.pagination && (repReportData.pagination.totalPages > 1 || repReportData.pagination.totalRows > 25) && (
-                <div className="bg-white rounded-lg border border-slate-200 px-2 py-1.5 flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700">
-                    <span>{t('صفحة', 'Page')}</span>
-                    <span className="font-mono text-blue-950">{repReportData.pagination.page}</span>
-                    <span>{t('من', 'of')}</span>
-                    <span className="font-mono text-blue-950">{repReportData.pagination.totalPages}</span>
-                    <span className="text-slate-400">({repReportData.pagination.totalRows} {t('سجل', 'records')})</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <select
-                      value={rptPageSize}
-                      onChange={(e) => {
-                        setRptPageSize(Number(e.target.value));
-                        setRptPage(1);
-                      }}
-                      className="h-7 rounded-md border border-slate-300 px-2 text-[11px] font-bold bg-white"
-                    >
-                      <option value={25}>25 / {t('صفحة', 'page')}</option>
-                      <option value={50}>50 / {t('صفحة', 'page')}</option>
-                      <option value={100}>100 / {t('صفحة', 'page')}</option>
-                    </select>
-                    <button
-                      type="button"
-                      disabled={!repReportData.pagination.hasPrevPage || isLoadingRepReport}
-                      onClick={() => setRptPage((p) => Math.max(1, p - 1))}
-                      className="h-7 px-2 rounded-md text-[11px] bg-slate-100 text-slate-800 font-bold disabled:opacity-45 cursor-pointer"
-                    >
-                      {t('السابق', 'Prev')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!repReportData.pagination.hasNextPage || isLoadingRepReport}
-                      onClick={() => setRptPage((p) => p + 1)}
-                      className="h-7 px-2 rounded-md text-[11px] bg-[#003589] text-white font-bold disabled:opacity-45 cursor-pointer"
-                    >
-                      {t('التالي', 'Next')}
-                    </button>
-                  </div>
+              {/* Automatic Infinite Scroll Sentinel (zero manual pagination controls) */}
+              <InfiniteScrollSentinel
+                sentinelRef={repReportSentinelRef}
+                hasMore={hasMoreRepReport}
+                isLoadingMore={isLoadingMoreRepReport}
+                error={repReportLoadMoreError}
+                onRetry={() => {
+                  setRepReportLoadMoreError(null);
+                  loadRepSummaryReport((repReportData.pagination?.page || rptPage) + 1);
+                }}
+              />
+              {repReportData.pagination && repReportData.pagination.totalRows > 0 && (
+                <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] px-2.5 py-1 flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9]">
+                  <span className="font-mono tabular-nums">
+                    {t('إجمالي السجلات:', 'Total Records:')} {formatLocaleNumber(repReportData.pagination.totalRows)}
+                  </span>
                 </div>
               )}
             </>

@@ -54,12 +54,15 @@ import {
   parseExcelWorkbookFile,
 } from '../../../utils/excelImportEngine';
 
+import { useInfiniteSlice } from '../../../hooks/useInfiniteDataList';
+import { InfiniteScrollSentinel } from '../../common/InfiniteScrollSentinel';
+
 interface ExcelImportViewProps {
   onNavigate?: (page: NavItemKey) => void;
   initialEntity?: ExcelImportEntityType;
 }
 
-const PREVIEW_PAGE_SIZE = 50;
+const PREVIEW_BATCH_SIZE = 50;
 
 export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
   onNavigate,
@@ -176,7 +179,7 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
   // Preview Table UI
   const [previewFilter, setPreviewFilter] = useState<'all' | 'valid' | 'duplicate' | 'invalid'>('all');
   const [previewSearch, setPreviewSearch] = useState('');
-  const [previewPage, setPreviewPage] = useState(1);
+  const previewScrollRef = useRef<HTMLDivElement | null>(null);
   const [editingRow, setEditingRow] = useState<ExcelImportRowCandidate | null>(null);
   const [editDraft, setEditDraft] = useState<Record<string, string>>({});
 
@@ -252,7 +255,7 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
     setMapping(autoMapColumns(worksheetData.headers, entityType));
     setSelectedPresetId('');
     setRowOverrides({});
-    setPreviewPage(1);
+    if (previewScrollRef.current) previewScrollRef.current.scrollTop = 0;
   }, [worksheetData?.sheetName, worksheetData?.headerRowIndex, entityType]);
 
   // Evaluate candidates
@@ -329,12 +332,22 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
     });
   }, [candidates, previewFilter, previewSearch]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredCandidates.length / PREVIEW_PAGE_SIZE));
-  const paginatedCandidates = useMemo(() => {
-    const safePage = Math.min(previewPage, totalPages);
-    const start = (safePage - 1) * PREVIEW_PAGE_SIZE;
-    return filteredCandidates.slice(start, start + PREVIEW_PAGE_SIZE);
-  }, [filteredCandidates, previewPage, totalPages]);
+  const {
+    visibleItems: paginatedCandidates,
+    totalCount: previewTotalCount,
+    loadedCount: previewLoadedCount,
+    hasMore: hasMorePreview,
+    isLoadingMore: isLoadingMorePreview,
+    sentinelRef: previewSentinelRef,
+  } = useInfiniteSlice({
+    items: filteredCandidates,
+    getKey: (c) => String(c.rowIndex),
+    initialBatchSize: PREVIEW_BATCH_SIZE,
+    batchSize: PREVIEW_BATCH_SIZE,
+    resetKey: `${entityType}::${previewFilter}::${previewSearch}`,
+    rootRef: previewScrollRef,
+    enabled: true,
+  });
 
   const canAccessSelectedEntity =
     (entityType === 'customers' && canImportCustomers) ||
@@ -1464,7 +1477,7 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
 
                 {/* Filters, Search & Error Export */}
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="tejarty-mobile-filter-strip md:flex-wrap md:overflow-visible items-center gap-1.5">
                     {(
                       [
                         { id: 'all' as const, label: `${t('الكل', 'All')} (${stats.activeCount})` },
@@ -1478,9 +1491,9 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
                         type="button"
                         onClick={() => {
                           setPreviewFilter(tab.id);
-                          setPreviewPage(1);
+                          if (previewScrollRef.current) previewScrollRef.current.scrollTop = 0;
                         }}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition whitespace-nowrap shrink-0 ${
                           previewFilter === tab.id
                             ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
                             : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
@@ -1499,7 +1512,7 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
                         value={previewSearch}
                         onChange={(e) => {
                           setPreviewSearch(e.target.value);
-                          setPreviewPage(1);
+                          if (previewScrollRef.current) previewScrollRef.current.scrollTop = 0;
                         }}
                         placeholder={t('بحث داخل المعاينة...', 'Search preview...')}
                         className="ps-8 pe-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs w-full text-slate-900 dark:text-white"
@@ -1528,7 +1541,7 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
 
               {/* Preview Table */}
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="overflow-x-auto">
+                <div ref={previewScrollRef} className="overflow-x-auto overflow-y-auto max-h-[60vh]">
                   <table className="w-full text-xs sm:text-sm border-collapse text-start">
                     <thead>
                       <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
@@ -1682,32 +1695,21 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
                       )}
                     </tbody>
                   </table>
+                  <InfiniteScrollSentinel
+                    sentinelRef={previewSentinelRef}
+                    hasMore={hasMorePreview}
+                    isLoadingMore={isLoadingMorePreview}
+                  />
                 </div>
 
-                {/* Pagination */}
-                {totalPages > 1 && (
-                  <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
-                    <span className="tabular-nums">
-                      {t(`صفحة ${previewPage} من ${totalPages}`, `Page ${previewPage} of ${totalPages}`)}
+                {previewTotalCount > 0 && (
+                  <div className="px-4 py-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 bg-slate-50/70 dark:bg-slate-800/40">
+                    <span className="tabular-nums font-semibold">
+                      {t('إجمالي الصفوف:', 'Total Rows:')} {formatLocaleNumber(previewTotalCount)}
+                      {previewLoadedCount < previewTotalCount
+                        ? ` (${t('معروض:', 'Loaded:')} ${formatLocaleNumber(previewLoadedCount)})`
+                        : ''}
                     </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={previewPage <= 1}
-                        onClick={() => setPreviewPage((p) => Math.max(1, p - 1))}
-                        className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
-                      >
-                        {t('السابق', 'Prev')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={previewPage >= totalPages}
-                        onClick={() => setPreviewPage((p) => Math.min(totalPages, p + 1))}
-                        className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
-                      >
-                        {t('التالي', 'Next')}
-                      </button>
-                    </div>
                   </div>
                 )}
               </div>

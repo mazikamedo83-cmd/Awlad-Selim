@@ -24,6 +24,17 @@ export interface DualInvoiceBuildContext {
   customerAddress?: string;
   lang?: 'ar' | 'en';
   currencyLabel?: string;
+  /**
+   * Grouping mode for the dual invoice bundle:
+   * - 'department' (default for backward compatibility): groups by main product department.
+   * - 'company': groups by product manufacturer / brand company (prod.brand / brandId).
+   */
+  groupBy?: 'department' | 'company';
+  /**
+   * Optional per-company unit price override applied ONLY to this dual-invoice view/calculation
+   * (never mutates database product base prices). Key: `${companyId}::${unit}` or `${companyId}`.
+   */
+  companyPriceOverrides?: Record<string, number>;
 }
 
 export interface RepPrepItemRow {
@@ -56,6 +67,7 @@ export interface RepPrepDepartmentSection {
 
 export interface RepPreparationInvoice {
   kind: 'rep_preparation';
+  groupBy: 'department' | 'company';
   invoiceId: string;
   invoiceNumber: string;
   operationId?: string;
@@ -88,6 +100,8 @@ export interface RepPreparationInvoice {
 export interface CustomerConsolidatedUnitQty {
   unit: string;
   quantity: number;
+  unitPrice?: number;
+  lineTotal?: number;
 }
 
 export interface CustomerConsolidatedRow {
@@ -100,14 +114,20 @@ export interface CustomerConsolidatedRow {
   netTotal: number;
   /**
    * Separate quantities per unit — NEVER sums mismatched units into one number.
-   * Only populated when the department contains items with valid units.
+   * Only populated when the department/company contains items with valid units.
    */
   unitQuantities: CustomerConsolidatedUnitQty[];
   hasMixedUnits: boolean;
+  /** Effective unit price when all items share one unit (or safe converted base unit). */
+  effectiveUnitPrice?: number;
+  /** Display quantity label (e.g. '15 كرتونة') when unambiguous. */
+  totalQtyDisplay?: number;
+  displayUnit?: string;
 }
 
 export interface CustomerConsolidatedInvoice {
   kind: 'customer_consolidated';
+  groupBy: 'department' | 'company';
   invoiceId: string;
   invoiceNumber: string;
   operationId?: string;
@@ -285,7 +305,9 @@ function resolveItemTaxonomy(
   const departmentName = resolvedDeptName || fallbackDeptLabel;
   const departmentId = grp?.id || item.groupId || prod?.groupId || (resolvedDeptName ? `dept:${resolvedDeptName.toLowerCase()}` : 'dept:uncategorized');
   const groupName = (cat?.name || item.categoryName || prod?.category || '').trim();
-  const classification = [prod?.class1?.trim(), prod?.class2?.trim()].filter(Boolean).join(' / ');
+  const classification = [prod?.class1?.trim(), prod?.class2?.trim(), prod?.color?.trim(), prod?.size?.trim()]
+    .filter(Boolean)
+    .join(' / ');
   const brand = (prod?.brand || '').trim();
   const code = (item.productCode || prod?.code || '').trim();
   const barcode = (item.barcode || prod?.barcode || '').trim();
@@ -313,7 +335,9 @@ export function buildDualInvoiceDocuments(
   context: DualInvoiceBuildContext = {}
 ): DualInvoiceBundle {
   const lang: 'ar' | 'en' = context.lang === 'en' ? 'en' : 'ar';
+  const groupBy: 'department' | 'company' = context.groupBy === 'company' ? 'company' : 'department';
   const currencyLabel = context.currencyLabel || (lang === 'en' ? 'EGP' : 'ج.م');
+  const overrides = context.companyPriceOverrides || {};
 
   const productMap = new Map((context.products || []).map((p) => [p.id, p]));
   const groupMap = new Map((context.productGroups || []).map((g) => [g.id, g]));
@@ -334,7 +358,7 @@ export function buildDualInvoiceDocuments(
     groupOrderMap.set(g.id, Number.isFinite(Number(g.sortOrder)) ? Number(g.sortOrder) : idx);
   });
 
-  // 1) Build detailed rep preparation items grouped by main department
+  // 1) Build detailed rep preparation items grouped by main department OR company/brand
   const sectionMap = new Map<string, RepPrepDepartmentSection>();
   const deptAggMap = new Map<
     string,
@@ -345,6 +369,10 @@ export function buildDualInvoiceDocuments(
       lineDiscountTotal: number;
       lineNetTotal: number;
       unitQtyMap: Map<string, number>;
+      unitTotalMap: Map<string, number>;
+      baseUnitsSeen: Set<string>;
+      allConvertibleToBase: boolean;
+      totalBaseQty: number;
     }
   >();
 
@@ -353,13 +381,44 @@ export function buildDualInvoiceDocuments(
   let sumLineNet = 0;
 
   for (const item of invoice.items || []) {
+    const prod = productMap.get(item.productId);
     const tax = resolveItemTaxonomy(item, productMap, groupMap, categoryMap, lang);
+    const fallbackCompanyLabel = lang === 'en' ? 'Unspecified Company' : 'غير محددة الشركة';
+    const companyNameResolved = tax.brand || fallbackCompanyLabel;
+    const companyIdResolved = prod?.brandId?.trim()
+      ? `co:${prod.brandId.trim()}`
+      : tax.brand
+      ? `co:${tax.brand.toLowerCase()}`
+      : 'co:unspecified';
+
+    const bucketId = groupBy === 'company' ? companyIdResolved : tax.departmentId;
+    const bucketName = groupBy === 'company' ? companyNameResolved : tax.departmentName;
+
+    const unitKey = String(item.unit || '').trim() || (lang === 'en' ? 'unit' : 'وحدة');
+    const overrideKeySpecific = `${bucketId}::${unitKey}`;
+    const hasOverride =
+      groupBy === 'company' &&
+      !item.isFreeGift &&
+      (Number.isFinite(Number(overrides[overrideKeySpecific])) ||
+        Number.isFinite(Number(overrides[bucketId])));
+    const overrideUnitPrice = hasOverride
+      ? round2(
+          Number.isFinite(Number(overrides[overrideKeySpecific]))
+            ? Number(overrides[overrideKeySpecific])
+            : Number(overrides[bucketId])
+        )
+      : undefined;
+
     const qty = Number(item.quantity || 0);
-    const unitPrice = round2(item.unitPrice);
+    const unitPrice = overrideUnitPrice !== undefined ? Math.max(0, overrideUnitPrice) : round2(item.unitPrice);
     const lineDiscount = round2(item.discount || 0);
     const lineGross = round2(item.isFreeGift ? 0 : qty * unitPrice);
     const lineNet = round2(
-      item.total !== undefined && item.total !== null ? Number(item.total) : Math.max(0, lineGross - lineDiscount)
+      overrideUnitPrice !== undefined
+        ? Math.max(0, lineGross - lineDiscount)
+        : item.total !== undefined && item.total !== null
+        ? Number(item.total)
+        : Math.max(0, lineGross - lineDiscount)
     );
     const returnedQty = returnedMap.get(`${item.productId}::${String(item.unit || '').trim()}`) || 0;
 
@@ -390,58 +449,82 @@ export function buildDualInvoiceDocuments(
         : undefined,
     };
 
-    let section = sectionMap.get(tax.departmentId);
+    let section = sectionMap.get(bucketId);
     if (!section) {
       section = {
-        departmentId: tax.departmentId,
-        departmentName: tax.departmentName,
+        departmentId: bucketId,
+        departmentName: bucketName,
         items: [],
         departmentSubtotal: 0,
       };
-      sectionMap.set(tax.departmentId, section);
+      sectionMap.set(bucketId, section);
     }
     section.items.push(repRow);
     section.departmentSubtotal = round2(section.departmentSubtotal + lineNet);
 
-    let agg = deptAggMap.get(tax.departmentId);
+    let agg = deptAggMap.get(bucketId);
     if (!agg) {
       agg = {
-        departmentId: tax.departmentId,
-        departmentName: tax.departmentName,
+        departmentId: bucketId,
+        departmentName: bucketName,
         grossTotal: 0,
         lineDiscountTotal: 0,
         lineNetTotal: 0,
         unitQtyMap: new Map<string, number>(),
+        unitTotalMap: new Map<string, number>(),
+        baseUnitsSeen: new Set<string>(),
+        allConvertibleToBase: true,
+        totalBaseQty: 0,
       };
-      deptAggMap.set(tax.departmentId, agg);
+      deptAggMap.set(bucketId, agg);
     }
     agg.grossTotal = round2(agg.grossTotal + lineGross);
     agg.lineDiscountTotal = round2(agg.lineDiscountTotal + lineDiscount);
     agg.lineNetTotal = round2(agg.lineNetTotal + lineNet);
-    const unitKey = String(item.unit || '').trim() || (lang === 'en' ? 'unit' : 'وحدة');
     agg.unitQtyMap.set(unitKey, round2((agg.unitQtyMap.get(unitKey) || 0) + qty));
+    agg.unitTotalMap.set(unitKey, round2((agg.unitTotalMap.get(unitKey) || 0) + lineGross));
+
+    const itemBaseUnit = (prod?.baseUnit || '').trim();
+    const itemFactor = Number(item.unitFactor || 0);
+    if (itemBaseUnit && Number.isFinite(itemFactor) && itemFactor > 0) {
+      agg.baseUnitsSeen.add(itemBaseUnit);
+      agg.totalBaseQty = round2(agg.totalBaseQty + qty * itemFactor);
+    } else {
+      agg.allConvertibleToBase = false;
+    }
   }
 
   const sortByDeptOrder = (a: { departmentId: string; departmentName: string }, b: { departmentId: string; departmentName: string }) => {
-    const oa = groupOrderMap.has(a.departmentId) ? groupOrderMap.get(a.departmentId)! : 999999;
-    const ob = groupOrderMap.has(b.departmentId) ? groupOrderMap.get(b.departmentId)! : 999999;
-    if (oa !== ob) return oa - ob;
+    if (groupBy === 'department') {
+      const oa = groupOrderMap.has(a.departmentId) ? groupOrderMap.get(a.departmentId)! : 999999;
+      const ob = groupOrderMap.has(b.departmentId) ? groupOrderMap.get(b.departmentId)! : 999999;
+      if (oa !== ob) return oa - ob;
+    }
     return a.departmentName.localeCompare(b.departmentName, 'ar');
   };
 
   const sections = Array.from(sectionMap.values()).sort(sortByDeptOrder);
   const orderedAggs = Array.from(deptAggMap.values()).sort(sortByDeptOrder);
 
-  const invoiceSubtotal = round2(invoice.subtotal !== undefined ? invoice.subtotal : sumLineGross);
+  const hasAnyOverride =
+    groupBy === 'company' &&
+    Object.keys(overrides).some((k) => Number.isFinite(Number(overrides[k])));
+
   const invoiceDiscountTotal = round2(invoice.discountTotal || 0);
   const invoiceTaxTotal = round2(invoice.taxTotal || 0);
-  const invoiceGrandTotal = round2(invoice.grandTotal);
+  const lineDiscountDelta = Math.max(0, round2(invoiceDiscountTotal - sumLineDiscounts));
+
+  const invoiceSubtotal = hasAnyOverride ? sumLineGross : round2(invoice.subtotal !== undefined ? invoice.subtotal : sumLineGross);
+  const invoiceGrandTotal = hasAnyOverride
+    ? round2(Math.max(0, sumLineNet - lineDiscountDelta + invoiceTaxTotal))
+    : round2(invoice.grandTotal);
   const invoicePaid = round2(invoice.paidAmount || 0);
-  const invoiceRemaining = round2(invoice.remainingAmount || 0);
+  const invoiceRemaining = hasAnyOverride
+    ? round2(Math.max(0, invoiceGrandTotal - invoicePaid))
+    : round2(invoice.remainingAmount || 0);
 
   // Proportional exact allocation of invoice-level discount delta & tax & adjustments
   // Notice: discountTotal on invoice may include line discounts + cart-level discount.
-  const lineDiscountDelta = Math.max(0, round2(invoiceDiscountTotal - sumLineDiscounts));
   const weights = orderedAggs.map((a) => (a.lineNetTotal > 0 ? a.lineNetTotal : Math.max(0, a.grossTotal)));
   const allocatedInvDiscounts = allocateAmountByWeights(lineDiscountDelta, weights);
   const allocatedTaxes = allocateAmountByWeights(invoiceTaxTotal, weights);
@@ -457,13 +540,34 @@ export function buildDualInvoiceDocuments(
   const allocatedAdjustments = allocateAmountByWeights(adjustmentDelta, weights);
 
   const customerRows: CustomerConsolidatedRow[] = orderedAggs.map((agg, idx) => {
-    const unitQuantities = Array.from(agg.unitQtyMap.entries()).map(([unit, quantity]) => ({
-      unit,
-      quantity,
-    }));
+    const unitQuantities: CustomerConsolidatedUnitQty[] = Array.from(agg.unitQtyMap.entries()).map(
+      ([unit, quantity]) => {
+        const lineTotal = round2(agg.unitTotalMap.get(unit) || 0);
+        const unitPrice = quantity > 0 ? round2(lineTotal / quantity) : 0;
+        return { unit, quantity, unitPrice, lineTotal };
+      }
+    );
+    const hasMixedUnits = unitQuantities.length > 1;
     const netTotal = round2(
       agg.lineNetTotal - allocatedInvDiscounts[idx] + allocatedTaxes[idx] + allocatedAdjustments[idx]
     );
+
+    // Safe single-unit display OR approved base-unit conversion ONLY when unambiguous
+    let totalQtyDisplay: number | undefined;
+    let displayUnit: string | undefined;
+    let effectiveUnitPrice: number | undefined;
+
+    if (!hasMixedUnits && unitQuantities.length === 1) {
+      totalQtyDisplay = unitQuantities[0].quantity;
+      displayUnit = unitQuantities[0].unit;
+      effectiveUnitPrice =
+        totalQtyDisplay > 0 ? round2(agg.grossTotal / totalQtyDisplay) : undefined;
+    } else if (hasMixedUnits && agg.allConvertibleToBase && agg.baseUnitsSeen.size === 1 && agg.totalBaseQty > 0) {
+      totalQtyDisplay = agg.totalBaseQty;
+      displayUnit = Array.from(agg.baseUnitsSeen)[0];
+      effectiveUnitPrice = round2(agg.grossTotal / agg.totalBaseQty);
+    }
+
     return {
       departmentId: agg.departmentId,
       departmentName: agg.departmentName,
@@ -473,7 +577,10 @@ export function buildDualInvoiceDocuments(
       allocatedTax: allocatedTaxes[idx],
       netTotal,
       unitQuantities,
-      hasMixedUnits: unitQuantities.length > 1,
+      hasMixedUnits,
+      effectiveUnitPrice,
+      totalQtyDisplay,
+      displayUnit,
     };
   });
 
@@ -508,6 +615,7 @@ export function buildDualInvoiceDocuments(
   return {
     repInvoice: {
       kind: 'rep_preparation',
+      groupBy,
       ...commonHeader,
       representativePhone: repObj?.phone || undefined,
       sections,
@@ -516,6 +624,7 @@ export function buildDualInvoiceDocuments(
     },
     customerInvoice: {
       kind: 'customer_consolidated',
+      groupBy,
       ...commonHeader,
       rows: customerRows,
       reconciliationDelta,
@@ -639,7 +748,7 @@ export function buildRepPreparationHtml(
           ].filter(Boolean).join(' ');
 
           if (isThermal) {
-            const metaLine = [it.brand, it.groupName, it.productCode].filter(Boolean).join(' · ');
+            const metaLine = [it.brand, it.classification, it.groupName, it.productCode].filter(Boolean).join(' · ');
             return `
               <tr>
                 <td>
@@ -703,7 +812,11 @@ export function buildRepPreparationHtml(
       return `
         <div class="dept-section">
           <div class="dept-title">
-            <span>${lang === 'en' ? 'Department:' : 'القسم الرئيسي:'} ${escapeHtml(sec.departmentName)}</span>
+            <span>${
+              doc.groupBy === 'company'
+                ? lang === 'en' ? 'Company / Brand:' : 'الشركة المصنعة / الموردة:'
+                : lang === 'en' ? 'Department:' : 'القسم الرئيسي:'
+            } ${escapeHtml(sec.departmentName)}</span>
             <span class="num">${sec.departmentSubtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span>
           </div>
           <table>
@@ -796,13 +909,40 @@ export function buildCustomerConsolidatedHtml(
   const logoSrc = getLogoSrc(settings);
   const printedAt = new Date().toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG');
 
+  const isCompanyMode = doc.groupBy === 'company';
+
   const rowsHtml = doc.rows
     .map((row, idx) => {
-      return `
+      if (!isCompanyMode) {
+        return `
         <tr>
           ${isThermal ? '' : `<td class="num" style="width:36px;">${idx + 1}</td>`}
           <td><strong>${escapeHtml(row.departmentName)}</strong></td>
           <td class="num" style="width:${isThermal ? '34%' : '180px'};"><strong>${row.netTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></td>
+        </tr>`;
+      }
+
+      const qtyCell =
+        row.totalQtyDisplay !== undefined && row.displayUnit
+          ? `<strong>${escapeHtml(row.totalQtyDisplay)}</strong> ${escapeHtml(row.displayUnit)}`
+          : row.unitQuantities
+              .map((uq) => `<div><strong>${escapeHtml(uq.quantity)}</strong> ${escapeHtml(uq.unit)}</div>`)
+              .join('');
+
+      const priceCell =
+        row.effectiveUnitPrice !== undefined
+          ? `${row.effectiveUnitPrice.toFixed(2)}`
+          : row.unitQuantities
+              .map((uq) => `<div>${(uq.unitPrice ?? 0).toFixed(2)}</div>`)
+              .join('');
+
+      return `
+        <tr>
+          ${isThermal ? '' : `<td class="num" style="width:32px;">${idx + 1}</td>`}
+          <td><strong>${escapeHtml(row.departmentName)}</strong></td>
+          <td class="num">${qtyCell}</td>
+          <td class="num">${priceCell}</td>
+          <td class="num"><strong>${row.netTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></td>
         </tr>`;
     })
     .join('');
@@ -845,11 +985,21 @@ export function buildCustomerConsolidatedHtml(
 
   <table>
     <thead>
-      <tr>
-        ${isThermal ? '' : `<th class="num" style="width:36px;">#</th>`}
-        <th>${lang === 'en' ? 'Department' : 'القسم'}</th>
-        <th class="num" style="width:${isThermal ? '34%' : '180px'};">${lang === 'en' ? 'Total Value' : 'إجمالي القيمة'}</th>
-      </tr>
+      ${
+        isCompanyMode
+          ? `<tr>
+              ${isThermal ? '' : `<th class="num" style="width:32px;">#</th>`}
+              <th>${lang === 'en' ? 'Company' : 'الشركة'}</th>
+              <th class="num">${lang === 'en' ? 'Total Qty' : 'إجمالي الكمية'}</th>
+              <th class="num">${lang === 'en' ? 'Unit Price' : 'سعر الوحدة'}</th>
+              <th class="num">${lang === 'en' ? 'Total' : 'الإجمالي'}</th>
+            </tr>`
+          : `<tr>
+              ${isThermal ? '' : `<th class="num" style="width:36px;">#</th>`}
+              <th>${lang === 'en' ? 'Department' : 'القسم'}</th>
+              <th class="num" style="width:${isThermal ? '34%' : '180px'};">${lang === 'en' ? 'Total Value' : 'إجمالي القيمة'}</th>
+            </tr>`
+      }
     </thead>
     <tbody>
       ${rowsHtml}
@@ -859,12 +1009,12 @@ export function buildCustomerConsolidatedHtml(
   <div class="summary-wrap">
     <div></div>
     <div class="totals-box">
-      <div class="total-row"><span>${lang === 'en' ? 'Subtotal' : 'المجموع قبل الخصم'}</span><strong class="num">${doc.subtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
+      <div class="total-row"><span>${lang === 'en' ? 'Invoice Total' : 'إجمالي الفاتورة'}</span><strong class="num">${doc.subtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
       ${showSeparateDiscount ? `<div class="total-row"><span>${lang === 'en' ? 'Discount' : 'الخصم'}</span><strong class="num">-${doc.discountTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
       ${showSeparateTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${doc.taxTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
-      <div class="total-row grand"><span>${lang === 'en' ? 'Net Total Due' : 'صافي المبلغ المستحق'}</span><span class="num">${doc.grandTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      <div class="total-row paid"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${doc.paidAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      <div class="total-row rem"><span>${lang === 'en' ? 'Remaining' : 'المتبقي'}</span><span class="num">${doc.remainingAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
+      <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice' : 'صافي الفاتورة'}</span><span class="num">${doc.grandTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
+      <div class="total-row paid"><span>${lang === 'en' ? 'Paid Amount' : 'المبلغ المدفوع'}</span><span class="num">${doc.paidAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
+      <div class="total-row rem"><span>${lang === 'en' ? 'Remaining Amount' : 'المبلغ المتبقي'}</span><span class="num">${doc.remainingAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
     </div>
   </div>
 

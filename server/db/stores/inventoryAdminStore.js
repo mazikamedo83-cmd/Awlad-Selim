@@ -402,6 +402,7 @@ export async function getStaffBootstrapData(actor) {
     const enrichedExtra = {
       ...rawExtra,
       roleDefaultPermissions: resolveRolePermissionPresets(rawExtra),
+      salesIndicators: sanitizeSalesIndicatorsSettings(rawExtra.salesIndicators),
     };
     const settings = sRow
       ? {
@@ -1007,6 +1008,7 @@ export async function getStaffBootstrapData(actor) {
       extraSettings: {
         ...(db.settings?.extraSettings || {}),
         roleDefaultPermissions: resolveRolePermissionPresets(db.settings?.extraSettings || {}),
+        salesIndicators: sanitizeSalesIndicatorsSettings(db.settings?.extraSettings?.salesIndicators),
       },
     },
     auditLogs: audits,
@@ -7927,6 +7929,16 @@ export async function updateSystemSettings(updates, actor) {
           ...prevExtra,
           ...(updates.extraSettings || {}),
         };
+        if (updates.extraSettings?.salesIndicators !== undefined) {
+          if (actor?.role === 'admin') {
+            mergedExtra.salesIndicators = sanitizeSalesIndicatorsSettings(
+              updates.extraSettings.salesIndicators,
+              prevExtra.salesIndicators
+            );
+          } else {
+            mergedExtra.salesIndicators = sanitizeSalesIndicatorsSettings(prevExtra.salesIndicators);
+          }
+        }
         if (prevExtra.installationId) {
           mergedExtra.installationId = prevExtra.installationId;
         }
@@ -8095,6 +8107,16 @@ export async function updateSystemSettings(updates, actor) {
       ...prevExtra,
       ...(updates.extraSettings || {}),
     };
+    if (updates.extraSettings?.salesIndicators !== undefined) {
+      if (actor?.role === 'admin') {
+        mergedExtra.salesIndicators = sanitizeSalesIndicatorsSettings(
+          updates.extraSettings.salesIndicators,
+          prevExtra.salesIndicators
+        );
+      } else {
+        mergedExtra.salesIndicators = sanitizeSalesIndicatorsSettings(prevExtra.salesIndicators);
+      }
+    }
     if (prevExtra.installationId) {
       mergedExtra.installationId = prevExtra.installationId;
     }
@@ -8172,6 +8194,143 @@ export async function updateSystemSettings(updates, actor) {
   });
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'تحديث إعدادات المؤسسة والاتصال', module: 'الإعدادات' });
   return updated;
+}
+
+const VALID_INDICATOR_MODES = new Set(['auto', 'show', 'hide']);
+
+export function sanitizeSalesIndicatorsSettings(raw, fallback = null) {
+  const base = fallback && typeof fallback === 'object' ? fallback : {};
+  const retailMode = VALID_INDICATOR_MODES.has(raw?.retailMode)
+    ? raw.retailMode
+    : VALID_INDICATOR_MODES.has(base?.retailMode)
+    ? base.retailMode
+    : 'auto';
+  const combinedMode = VALID_INDICATOR_MODES.has(raw?.combinedMode)
+    ? raw.combinedMode
+    : VALID_INDICATOR_MODES.has(base?.combinedMode)
+    ? base.combinedMode
+    : 'auto';
+  const out = { retailMode, combinedMode };
+  if (raw?.updatedAt || base?.updatedAt) {
+    out.updatedAt = String(raw?.updatedAt || base.updatedAt);
+  }
+  if (raw?.updatedBy || base?.updatedBy) {
+    out.updatedBy = String(raw?.updatedBy || base.updatedBy);
+  }
+  return out;
+}
+
+export async function updateSalesIndicatorsSettings(payload = {}, actor) {
+  if (!actor || actor.role !== 'admin') {
+    throw new AppError(403, 'تعديل إعدادات مؤشرات المبيعات متاح للمدير العام (Admin) فقط', 'FORBIDDEN_ADMIN_ONLY');
+  }
+  const retailMode = payload?.retailMode;
+  const combinedMode = payload?.combinedMode;
+  if (retailMode !== undefined && !VALID_INDICATOR_MODES.has(retailMode)) {
+    throw new AppError(400, 'قيمة وضع عرض مبيعات القطاعي غير صالحة', 'INVALID_INDICATOR_MODE');
+  }
+  if (combinedMode !== undefined && !VALID_INDICATOR_MODES.has(combinedMode)) {
+    throw new AppError(400, 'قيمة وضع عرض الإجمالي للجملة والقطاعي غير صالحة', 'INVALID_INDICATOR_MODE');
+  }
+  const now = nowIso();
+  const updatedBy = String(actor.fullName || actor.username || actor.id || 'admin');
+
+  if (await isPgMode()) {
+    const result = await withTransaction(async (client) => {
+      const existing = await client.query('SELECT * FROM system_settings LIMIT 1');
+      if (existing.rows[0]) {
+        const cur = existing.rows[0];
+        const prevExtra = cur.extra_settings || {};
+        const nextIndicators = sanitizeSalesIndicatorsSettings(
+          {
+            retailMode: retailMode ?? prevExtra.salesIndicators?.retailMode ?? 'auto',
+            combinedMode: combinedMode ?? prevExtra.salesIndicators?.combinedMode ?? 'auto',
+            updatedAt: now,
+            updatedBy,
+          },
+          prevExtra.salesIndicators
+        );
+        const mergedExtra = { ...prevExtra, salesIndicators: nextIndicators };
+        await client.query(
+          `UPDATE system_settings SET extra_settings=$1, updated_at=$2 WHERE id=$3`,
+          [JSON.stringify(mergedExtra), now, cur.id]
+        );
+        return {
+          salesIndicators: nextIndicators,
+          settings: {
+            companyName: cur.company_name,
+            companySubtitle: cur.company_subtitle || '',
+            phone1: cur.phone1 || '',
+            phone2: cur.phone2 || '',
+            address: cur.address || '',
+            commercialRegistration: cur.commercial_registration || '',
+            taxNumber: cur.tax_number || '',
+            branchNumber: cur.branch_number || mergedExtra.branchNumber || '',
+            currency: cur.currency || 'ج.م',
+            defaultPrintMode: cur.default_print_mode || 'a4',
+            invoiceNotes: cur.invoice_notes || '',
+            allowNegativeStock: Boolean(cur.allow_negative_stock),
+            extraSettings: mergedExtra,
+          },
+        };
+      }
+      const nextIndicators = sanitizeSalesIndicatorsSettings({
+        retailMode: retailMode ?? 'auto',
+        combinedMode: combinedMode ?? 'auto',
+        updatedAt: now,
+        updatedBy,
+      });
+      const extraSettings = { salesIndicators: nextIndicators };
+      await client.query(
+        `INSERT INTO system_settings (id, company_name, company_subtitle, phone1, phone2, address, commercial_registration, tax_number, branch_number, currency, default_print_mode, invoice_notes, allow_negative_stock, customer_service_phone, customer_service_whatsapp, customer_service_message, extra_settings, updated_at)
+         VALUES ('default','تجارتي ستور','شركة تجارتي ستور لتجارة الجملة والتوزيع','','','','','','','ج.م','a4','',FALSE,'','','',$1,$2)`,
+        [JSON.stringify(extraSettings), now]
+      );
+      return {
+        salesIndicators: nextIndicators,
+        settings: {
+          ...createEmptyDatabaseState().settings,
+          extraSettings,
+        },
+      };
+    });
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `تحديث إعدادات عرض مؤشرات المبيعات (قطاعي: ${result.salesIndicators.retailMode}، إجمالي: ${result.salesIndicators.combinedMode})`,
+      module: 'الإعدادات',
+    });
+    return result;
+  }
+
+  const result = await withJsonTransaction((db) => {
+    const prevExtra = db.settings?.extraSettings || {};
+    const nextIndicators = sanitizeSalesIndicatorsSettings(
+      {
+        retailMode: retailMode ?? prevExtra.salesIndicators?.retailMode ?? 'auto',
+        combinedMode: combinedMode ?? prevExtra.salesIndicators?.combinedMode ?? 'auto',
+        updatedAt: now,
+        updatedBy,
+      },
+      prevExtra.salesIndicators
+    );
+    const mergedExtra = { ...prevExtra, salesIndicators: nextIndicators };
+    db.settings = {
+      ...(db.settings || {}),
+      extraSettings: mergedExtra,
+    };
+    return {
+      salesIndicators: nextIndicators,
+      settings: db.settings,
+    };
+  });
+  await recordAuditLog({
+    userId: actor.id,
+    userName: actor.fullName,
+    action: `تحديث إعدادات عرض مؤشرات المبيعات (قطاعي: ${result.salesIndicators.retailMode}، إجمالي: ${result.salesIndicators.combinedMode})`,
+    module: 'الإعدادات',
+  });
+  return result;
 }
 
 export async function getRolePermissionPresets() {

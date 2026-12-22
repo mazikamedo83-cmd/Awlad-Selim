@@ -76,6 +76,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const isElectron = isWindowsDesktopApp();
 
   const [activeTab, setActiveTab] = useState<PrintDocRole>('rep');
+  const [groupBy, setGroupBy] = useState<'company' | 'department'>('company');
   const [format, setFormat] = useState<DualPrintFormat>(initialFormat);
   const [printers, setPrinters] = useState<AvailablePrinterInfo[]>([]);
   const [selectedPrinter, setSelectedPrinter] = useState<string>('');
@@ -94,6 +95,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     if (!isOpen) return;
     setFormat(initialFormat);
     setActiveTab('rep');
+    setGroupBy('company');
     setRepState('idle');
     setCustomerState('idle');
     setRepResult(null);
@@ -142,6 +144,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       customerAddress: customerRecord?.address,
       lang,
       currencyLabel: t(settings.currency),
+      groupBy,
     });
   }, [
     invoice,
@@ -155,6 +158,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     customerRecord?.address,
     lang,
     settings.currency,
+    groupBy,
     t,
   ]);
 
@@ -367,21 +371,41 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
             </span>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-end">
             <button
               type="button"
               disabled={isPrinting}
               onClick={onClose}
-              className="rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+              className="rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 cursor-pointer disabled:opacity-50"
             >
               {t('إغلاق', 'Close')}
+            </button>
+            <button
+              type="button"
+              data-testid="print-rep-only-btn"
+              disabled={isPrinting}
+              onClick={() => void handleReprintSingle('rep')}
+              className="inline-flex items-center gap-1 rounded-md border border-[#003589]/40 dark:border-[#60A5FA]/50 bg-[#EEF3FA] hover:bg-[#DCE6F5] dark:bg-[#132544] dark:hover:bg-[#1A3461] px-2.5 py-1.5 text-[11.5px] font-bold text-[#011E58] dark:text-[#85B8FF] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('طباعة فاتورة التحضير', 'Print Prep Copy')}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="print-customer-only-btn"
+              disabled={isPrinting}
+              onClick={() => void handleReprintSingle('customer')}
+              className="inline-flex items-center gap-1 rounded-md border border-emerald-500/50 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 px-2.5 py-1.5 text-[11.5px] font-bold text-emerald-800 dark:text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('طباعة فاتورة العميل', 'Print Customer Copy')}</span>
             </button>
             <button
               type="button"
               data-testid="dual-invoice-print-btn"
               disabled={isPrinting}
               onClick={handlePrintBoth}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#003589] hover:bg-[#011E58] px-4 py-2 text-xs font-black text-white shadow-sm transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#003589] hover:bg-[#011E58] px-3.5 py-1.5 text-xs font-black text-white shadow-sm transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {isPrinting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -391,7 +415,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
               <span>
                 {isPrinting
                   ? t('جاري إرسال المستندين...', 'Dispatching both copies...')
-                  : t('طباعة الفاتورة', 'Print Invoice')}
+                  : t('طباعة الفاتورتين', 'Print Both Copies')}
               </span>
             </button>
           </div>
@@ -465,6 +489,32 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex items-center rounded border border-slate-300 dark:border-[#2A436E] overflow-hidden bg-white dark:bg-[#0D1A33]">
+              <button
+                type="button"
+                data-testid="dual-group-by-company"
+                onClick={() => setGroupBy('company')}
+                className={`px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                  groupBy === 'company'
+                    ? 'bg-[#011E58] text-white'
+                    : 'text-slate-600 dark:text-[#CBD9EE] hover:bg-slate-50'
+                }`}
+              >
+                {t('حسب الشركة', 'By Company')}
+              </button>
+              <button
+                type="button"
+                data-testid="dual-group-by-department"
+                onClick={() => setGroupBy('department')}
+                className={`px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer border-s border-slate-300 dark:border-[#2A436E] ${
+                  groupBy === 'department'
+                    ? 'bg-[#011E58] text-white'
+                    : 'text-slate-600 dark:text-[#CBD9EE] hover:bg-slate-50'
+                }`}
+              >
+                {t('حسب القسم', 'By Dept')}
+              </button>
+            </div>
             {(['a4', 'thermal80', 'thermal58'] as DualPrintFormat[]).map((fmt) => (
               <button
                 key={fmt}
@@ -543,8 +593,8 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
 
         <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
           {t(
-            'زر «طباعة الفاتورة» يرسل فاتورة تحضير المندوب أولاً كمستند مستقل ثم فاتورة العميل المجمعة كمستند مستقل آخر لنفس الفاتورة دون إنشاء أي سجل بيع أو قيد محاسبي إضافي.',
-            'Clicking "Print Invoice" dispatches the Rep Preparation copy first as a standalone document, then the Customer Consolidated copy as a separate standalone document for the same invoice without creating any duplicate record or accounting entry.'
+            'تُستخرج الفاتورتان من عملية بيع واحدة فقط دون إنشاء أي حركة مخزون أو قيد محاسبي أو مديونية مكررة. يمكنك طباعة فاتورة التحضير وحدها، أو فاتورة العميل المجمعة وحدها، أو طباعة الفاتورتين معًا.',
+            'Both copies are generated from ONE single sales invoice with zero duplicate stock movement, revenue, profit, or customer balance. Print either copy separately or print both together.'
           )}
         </p>
 
