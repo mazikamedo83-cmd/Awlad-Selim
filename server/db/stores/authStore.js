@@ -555,11 +555,13 @@ export async function bootstrapAdmin(
           }
 
           currentStage = 'pg_ensure_default_cashbox';
-          const cbCheck = await client.query('SELECT COUNT(*)::int AS cnt FROM cashboxes');
+          const cbCheck = await client.query(
+            `SELECT COUNT(*)::int AS cnt FROM cashboxes WHERE COALESCE(is_system, FALSE) = FALSE AND id <> 'cb-in-transit'`
+          );
           if (Number(cbCheck.rows[0]?.cnt || 0) === 0) {
             await client.query(
-              `INSERT INTO cashboxes (id, name, type, opening_balance, current_balance, is_default)
-               VALUES ('cb-main', 'الخزينة الرئيسية', 'cashbox', 0, 0, TRUE)
+              `INSERT INTO cashboxes (id, name, type, account_code, subtype, opening_balance, current_balance, is_default, is_system, status)
+               VALUES ('cb-main', 'الخزينة الرئيسية', 'cashbox', 'CASH-0001', 'main_cashbox', 0, 0, TRUE, FALSE, 'active')
                ON CONFLICT (id) DO NOTHING`
             );
           }

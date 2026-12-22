@@ -154,13 +154,24 @@ try {
         const usersCnt = await pool.query('SELECT COUNT(*)::int AS c FROM users');
         const lockCnt = await pool.query('SELECT COUNT(*)::int AS c FROM system_bootstrap_lock');
         const whCnt = await pool.query('SELECT COUNT(*)::int AS c FROM warehouses');
-        const cbCnt = await pool.query('SELECT COUNT(*)::int AS c FROM cashboxes');
+        const cbOpRows = await pool.query(
+          `SELECT id, is_default, is_system FROM cashboxes WHERE COALESCE(is_system, FALSE) = FALSE AND id <> 'cb-in-transit'`
+        );
+        const cbSysRows = await pool.query(
+          `SELECT id, is_system FROM cashboxes WHERE id = 'cb-in-transit'`
+        );
+        const cbAllCnt = await pool.query('SELECT COUNT(*)::int AS c FROM cashboxes');
         const idnCnt = await pool.query('SELECT COUNT(*)::int AS c FROM identities');
         const roleCnt = await pool.query('SELECT COUNT(*)::int AS c FROM identity_roles');
         assert.equal(usersCnt.rows[0].c, 1);
         assert.equal(lockCnt.rows[0].c, 1);
         assert.equal(whCnt.rows[0].c, 1);
-        assert.equal(cbCnt.rows[0].c, 1);
+        assert.equal(cbOpRows.rows.length, 1, 'Bootstrap must create exactly 1 operational cashbox (cb-main)');
+        assert.equal(cbOpRows.rows[0].id, 'cb-main');
+        assert.equal(cbOpRows.rows[0].is_default, true);
+        assert.equal(cbSysRows.rows.length, 1, 'System clearing account cb-in-transit must remain preserved');
+        assert.equal(cbSysRows.rows[0].is_system, true);
+        assert.equal(cbAllCnt.rows[0].c, 2, 'Total cashboxes must be cb-in-transit + cb-main');
         assert.equal(idnCnt.rows[0].c, 1);
         assert.equal(roleCnt.rows[0].c, 1);
 
@@ -374,12 +385,17 @@ try {
       const memDb = newDb({ autoCreateForeignKeyIndices: true });
       const basePool = new (memDb.adapters.createPg().Pool)();
 
-      let failOnceOnIdentities = true;
-      let rollbackCalled = false;
+      let activeFailureTarget = null;
+      let rollbackCount = 0;
+      const wrappedClients = new WeakSet();
       const wrappedPool = {
         query: (...args) => basePool.query(...args),
         connect: async () => {
           const client = await basePool.connect();
+          if (wrappedClients.has(client)) {
+            return client;
+          }
+          wrappedClients.add(client);
           const origQuery = client.query.bind(client);
           let txBackup = null;
           client.query = async (sql, params) => {
@@ -394,7 +410,7 @@ try {
               return res;
             }
             if (norm === 'ROLLBACK') {
-              rollbackCalled = true;
+              rollbackCount += 1;
               const res = await origQuery(sql, params);
               if (txBackup) {
                 txBackup.restore();
@@ -402,9 +418,10 @@ try {
               }
               return res;
             }
-            if (failOnceOnIdentities && typeof sql === 'string' && sql.includes('INSERT INTO identities')) {
-              failOnceOnIdentities = false;
-              const simErr = new Error('simulated failure on identities insert');
+            if (activeFailureTarget && typeof sql === 'string' && sql.includes(activeFailureTarget)) {
+              const stage = activeFailureTarget;
+              activeFailureTarget = null;
+              const simErr = new Error(`simulated failure on ${stage}`);
               simErr.code = 'XX000';
               throw simErr;
             }
@@ -424,26 +441,51 @@ try {
       resetPgModeCache();
       await initializeSchema();
 
-      await assert.rejects(
-        () =>
-          bootstrapAdmin({
-            fullName: 'مدير متعثر',
-            username: 'rollback_admin',
-            password: 'StrongPassword#2026',
-          }),
-        (err) => err?.code === 'XX000'
-      );
-      assert.equal(rollbackCalled, true, 'Transaction ROLLBACK must be invoked on error');
+      // Snapshot pre-existing system clearing cashbox seeded by initializeSchema()
+      const preTxTotalCashboxes = (await basePool.query('SELECT COUNT(*)::int AS c FROM cashboxes')).rows[0].c;
+      const preTxEmployees = (await basePool.query('SELECT COUNT(*)::int AS c FROM employees')).rows[0].c;
+      assert.equal(preTxTotalCashboxes, 1, 'initializeSchema() seeds only the system clearing cashbox cb-in-transit');
 
-      // Verify FULL rollback — 0 partial rows anywhere
-      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM users')).rows[0].c, 0);
-      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM system_bootstrap_lock')).rows[0].c, 0);
-      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM warehouses')).rows[0].c, 0);
-      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM cashboxes')).rows[0].c, 0);
-      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM identities')).rows[0].c, 0);
-      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM identity_roles')).rows[0].c, 0);
+      // Reset rollback counter after schema initialization so we measure only bootstrapAdmin() rollbacks
+      rollbackCount = 0;
 
-      // Clean retry after transient failure succeeds
+      const failureStages = [
+        'INSERT INTO users',
+        'INSERT INTO warehouses',
+        'INSERT INTO cashboxes',
+        'INSERT INTO identities',
+        'INSERT INTO identity_roles',
+      ];
+
+      for (let i = 0; i < failureStages.length; i++) {
+        activeFailureTarget = failureStages[i];
+        await assert.rejects(
+          () =>
+            bootstrapAdmin({
+              fullName: 'مدير متعثر',
+              username: `rollback_admin_${i}`,
+              password: 'StrongPassword#2026',
+            }),
+          (err) => err?.code === 'XX000',
+          `Expected simulated XX000 failure at stage: ${failureStages[i]}`
+        );
+        assert.equal(rollbackCount, i + 1, `Transaction ROLLBACK must be invoked on error at ${failureStages[i]}`);
+
+        // Verify FULL rollback — 0 partial bootstrap rows anywhere; pre-tx system seed preserved
+        assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM users')).rows[0].c, 0);
+        assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM employees')).rows[0].c, preTxEmployees);
+        assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM system_bootstrap_lock')).rows[0].c, 0);
+        assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM warehouses')).rows[0].c, 0);
+        assert.equal(
+          (await basePool.query(`SELECT COUNT(*)::int AS c FROM cashboxes WHERE COALESCE(is_system, FALSE) = FALSE AND id <> 'cb-in-transit'`)).rows[0].c,
+          0
+        );
+        assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM cashboxes')).rows[0].c, preTxTotalCashboxes);
+        assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM identities')).rows[0].c, 0);
+        assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM identity_roles')).rows[0].c, 0);
+      }
+
+      // Clean retry after transient failures succeeds with complete, non-duplicated bootstrap state
       const okAdmin = await bootstrapAdmin({
         fullName: 'مدير ناجح بعد الاسترداد',
         username: 'recovered_admin',
@@ -452,6 +494,14 @@ try {
       assert.equal(okAdmin.role, 'admin');
       assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM users')).rows[0].c, 1);
       assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM system_bootstrap_lock')).rows[0].c, 1);
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM warehouses')).rows[0].c, 1);
+      assert.equal(
+        (await basePool.query(`SELECT COUNT(*)::int AS c FROM cashboxes WHERE COALESCE(is_system, FALSE) = FALSE AND id <> 'cb-in-transit'`)).rows[0].c,
+        1
+      );
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM cashboxes')).rows[0].c, preTxTotalCashboxes + 1);
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM identities')).rows[0].c, 1);
+      assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM identity_roles')).rows[0].c, 1);
       const st = await getAuthStatus();
       assert.equal(st.needsAdminSetup, false);
     } finally {

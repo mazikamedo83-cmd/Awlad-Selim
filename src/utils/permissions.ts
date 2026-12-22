@@ -13,7 +13,7 @@ export interface PermissionSectionDef {
 }
 
 /**
- * Unified 7-section Granular Permissions Registry matching TEJARTY STORE RBAC requirements.
+ * Unified Granular Permissions Registry (8 sections) matching TEJARTY STORE RBAC requirements.
  * Every explicit boolean strictly controls that action independently on both UI and Backend.
  */
 export const PERMISSION_SECTIONS: PermissionSectionDef[] = [

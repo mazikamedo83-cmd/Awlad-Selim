@@ -273,12 +273,41 @@ await test('5. Multi-page invoice (90 items) includes complete data and unclippe
   assert.ok(repHtml.includes('print-color-adjust: exact'));
 
   const indexCss = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8').replace(/\r\n/g, '\n');
-  assert.ok(indexCss.includes('html,\n  body,\n  #root'));
-  assert.ok(indexCss.includes('overflow: visible !important;'));
-  assert.ok(indexCss.includes('min-height: 0 !important;'));
-  assert.ok(indexCss.includes('page: thermal80;'));
-  assert.ok(indexCss.includes('page: thermal58;'));
-  assert.ok(!indexCss.includes('body.tejarty-printing-doc > * {\n    visibility: hidden'), 'Old visibility:hidden root trap must be removed');
+  const printStart = indexCss.indexOf('@media print');
+  assert.ok(printStart !== -1, 'src/index.css must define an @media print block');
+  const printOpenBrace = indexCss.indexOf('{', printStart);
+  assert.ok(printOpenBrace !== -1, '@media print block must open with {');
+  let depth = 0;
+  let printEnd = -1;
+  for (let i = printOpenBrace; i < indexCss.length; i++) {
+    if (indexCss[i] === '{') depth++;
+    else if (indexCss[i] === '}') {
+      depth--;
+      if (depth === 0) {
+        printEnd = i;
+        break;
+      }
+    }
+  }
+  assert.ok(printEnd > printOpenBrace, '@media print block must have balanced braces');
+  const printCss = indexCss.slice(printOpenBrace + 1, printEnd).replace(/\/\*[\s\S]*?\*\//g, '');
+
+  const rootRuleMatch = printCss.match(/html\s*,\s*body\s*,\s*#root\s*\{([^}]*)\}/);
+  assert.ok(rootRuleMatch, '@media print must style html, body, and #root together');
+  const rootDecls = rootRuleMatch[1];
+  assert.match(rootDecls, /overflow\s*:\s*visible\s*!important/i, 'print root rule must set overflow: visible !important');
+  assert.match(rootDecls, /min-height\s*:\s*0\s*!important/i, 'print root rule must set min-height: 0 !important');
+  assert.match(rootDecls, /height\s*:\s*auto\s*!important/i, 'print root rule must set height: auto !important');
+
+  assert.match(printCss, /\.thermal-80\s*\{[^}]*page\s*:\s*thermal80\s*;/i, '.thermal-80 must declare page: thermal80');
+  assert.match(printCss, /@page\s+thermal80\s*\{[^}]*size\s*:\s*80mm\s+auto\s*;/i, '@page thermal80 must declare size: 80mm auto');
+  assert.match(printCss, /\.thermal-58\s*\{[^}]*page\s*:\s*thermal58\s*;/i, '.thermal-58 must declare page: thermal58');
+  assert.match(printCss, /@page\s+thermal58\s*\{[^}]*size\s*:\s*58mm\s+auto\s*;/i, '@page thermal58 must declare size: 58mm auto');
+  assert.doesNotMatch(
+    printCss,
+    /body\.tejarty-printing-doc\s*>\s*\*\s*\{[^}]*visibility\s*:\s*hidden/i,
+    'Old visibility:hidden root trap must be removed'
+  );
 });
 
 // Scenario 6: Blank-page guards across Web iframe, Electron, and Android
