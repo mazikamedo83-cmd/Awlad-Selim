@@ -201,9 +201,11 @@ router.post(
           id: requestId,
           customerId: cust.id,
           userId: req.auth.user.id,
+          customerName: cust.name || '',
+          customerPhone: cust.phone || '',
           channel,
           message,
-          status: 'open',
+          status: 'pending',
           createdAt: now,
           updatedAt: now,
         });

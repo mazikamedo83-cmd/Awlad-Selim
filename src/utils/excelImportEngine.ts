@@ -649,8 +649,10 @@ export async function parseExcelWorkbookFile(file: File): Promise<ParsedWorkbook
   if (sheetNames.length === 0) {
     throw new Error('ملف Excel لا يحتوي على أي أوراق عمل (Worksheets).');
   }
-  const sheets: Record<string, any[][]> = {};
+  const sheets: Record<string, any[][]> = Object.create(null);
+  const forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype']);
   for (const name of sheetNames) {
+    if (!name || forbiddenKeys.has(name)) continue;
     const ws = workbook.Sheets[name];
     if (!ws) continue;
     const matrix = XLSX.utils.sheet_to_json<any[]>(ws, {

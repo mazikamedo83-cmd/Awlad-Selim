@@ -104,4 +104,30 @@ await test('5. Android package ID preserved and installer.nsh stays non-destruct
   assert.ok(!/RMDir\s+\/r\s+["']?\$ProgramData/i.test(nsh));
 });
 
-console.log(`\nALL FORENSIC AUDIT REGRESSION TESTS PASSED (${passed}/5)!\n`);
+await test('6. GET /api/invoices/my passes actor: req.auth.user so cashboxId is redacted for customers', () => {
+  const invRoute = fs.readFileSync(path.join(root, 'server', 'routes', 'invoices.js'), 'utf8');
+  const myStart = invRoute.indexOf("'/my'");
+  assert.ok(myStart > 0);
+  const myBlock = invRoute.slice(myStart, myStart + 900);
+  assert.ok(myBlock.includes('getCustomerStatementData(cust.id'), 'Must call getCustomerStatementData');
+  assert.ok(myBlock.includes('actor: req.auth.user'), 'Must pass actor so hideCashboxMeta activates for customer role');
+});
+
+await test('7. POST /api/customers/me/contact-request aligns JSON mode status ("pending") and fields with PG', () => {
+  const custRoute = fs.readFileSync(path.join(root, 'server', 'routes', 'customers.js'), 'utf8');
+  const reqStart = custRoute.indexOf("'/me/contact-request'");
+  assert.ok(reqStart > 0);
+  const reqBlock = custRoute.slice(reqStart, reqStart + 2200);
+  assert.ok(!reqBlock.includes("status: 'open'"), 'JSON mode must not diverge with status: open');
+  assert.ok(reqBlock.includes("status: 'pending'"), 'JSON mode must match PG status: pending');
+  assert.ok(reqBlock.includes('customerName: cust.name'));
+  assert.ok(reqBlock.includes('customerPhone: cust.phone'));
+});
+
+await test('8. parseExcelWorkbookFile guards against prototype-pollution sheet names', () => {
+  const eng = fs.readFileSync(path.join(root, 'src', 'utils', 'excelImportEngine.ts'), 'utf8');
+  assert.ok(eng.includes('Object.create(null)'));
+  assert.ok(eng.includes("forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype'])"));
+});
+
+console.log(`\nALL FORENSIC AUDIT REGRESSION TESTS PASSED (${passed}/8)!\n`);

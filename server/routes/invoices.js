@@ -72,6 +72,7 @@ router.get(
     }
     const statement = await getCustomerStatementData(cust.id, {
       allowPriceView: Boolean(settings.mobileConfig?.allowCustomerPriceView),
+      actor: req.auth.user,
     });
     res.json({
       ok: true,
