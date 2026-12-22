@@ -99,40 +99,85 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: ci_postgres_password
         run: |
+          set -euo pipefail
+          HOST_UID="$(id -u)"
+          HOST_GID="$(id -g)"
+          WORK_TMP="$(mktemp -d "${RUNNER_TEMP:-/tmp}/tejarty-pg-ci.XXXXXX")"
+          DUMP_FILE="${WORK_TMP}/awlad_selim_ci_sample.dump"
+          NOTICE_LOG="${WORK_TMP}/schema-notices.log"
+
           PG_CLI() {
             docker run --rm --network host \
+              --user "${HOST_UID}:${HOST_GID}" \
+              -e HOME=/tmp \
               -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD \
               -v "$PWD:/workspace:ro" \
-              -v /tmp:/tmp \
+              -v "${WORK_TMP}:/pgwork" \
               "$PG_IMAGE" "$@"
           }
-          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS awlad_selim_ci_sample;"
-          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_upgrade;"
-          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_rollback;"
-          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE awlad_selim_ci_sample;"
-          PG_CLI psql -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -f /workspace/server/db/schema.sql
-          PG_CLI psql -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "SELECT BTRIM('  tejarty  ');"
-          PG_CLI psql -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "INSERT INTO system_settings (id, company_name) VALUES ('1', 'TEJARTY CI SAMPLE') ON CONFLICT (id) DO UPDATE SET company_name = EXCLUDED.company_name;"
-          BEFORE_TABLES=$(PG_CLI psql -d awlad_selim_ci_sample -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
-          BEFORE_ROWS=$(PG_CLI psql -d awlad_selim_ci_sample -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
-          PG_CLI pg_dump -Fc -d awlad_selim_ci_sample -f /tmp/awlad_selim_ci_sample.dump
-          test -s /tmp/awlad_selim_ci_sample.dump
-          PG_CLI pg_restore --list /tmp/awlad_selim_ci_sample.dump >/dev/null
-          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE tejarty_store_ci_upgrade;"
-          PG_CLI pg_restore --no-owner --no-acl -d tejarty_store_ci_upgrade /tmp/awlad_selim_ci_sample.dump
-          AFTER_TABLES=$(PG_CLI psql -d tejarty_store_ci_upgrade -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
-          AFTER_ROWS=$(PG_CLI psql -d tejarty_store_ci_upgrade -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
+
+          cleanup() {
+            local exit_code=$?
+            set +e
+            PG_CLI psql -X -d postgres -v ON_ERROR_STOP=0 -c "DROP DATABASE IF EXISTS tejarty_store_ci_rollback;" >/dev/null
+            PG_CLI psql -X -d postgres -v ON_ERROR_STOP=0 -c "DROP DATABASE IF EXISTS tejarty_store_ci_upgrade;" >/dev/null
+            PG_CLI psql -X -d postgres -v ON_ERROR_STOP=0 -c "DROP DATABASE IF EXISTS awlad_selim_ci_sample;" >/dev/null
+            rm -f "$DUMP_FILE" "$NOTICE_LOG"
+            rmdir "$WORK_TMP"
+            local rm_rc=$?
+            if [ "$exit_code" -eq 0 ] && [ "$rm_rc" -ne 0 ]; then
+              echo "ERROR: Failed to remove isolated temp directory: $WORK_TMP" >&2
+              exit "$rm_rc"
+            fi
+            exit "$exit_code"
+          }
+          trap cleanup EXIT
+
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS awlad_selim_ci_sample;"
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_upgrade;"
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_rollback;"
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE awlad_selim_ci_sample;"
+
+          # First init (fresh DB) — verify zero duplicate-column NOTICEs on taxonomy tables
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -f /workspace/server/db/schema.sql 2>&1 | tee "$NOTICE_LOG"
+          if grep -Eq 'column "(image|sort_order|updated_at)" of relation "(product_groups|product_categories)" already exists' "$NOTICE_LOG"; then
+            echo "ERROR: Unexpected duplicate-column NOTICE on fresh schema.sql init" >&2
+            exit 1
+          fi
+
+          # Seed sample rows, then re-run schema.sql to verify idempotency and data preservation
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "SELECT BTRIM('  tejarty  ');"
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "INSERT INTO system_settings (id, company_name) VALUES ('1', 'TEJARTY CI SAMPLE') ON CONFLICT (id) DO UPDATE SET company_name = EXCLUDED.company_name;"
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "INSERT INTO product_groups (id, name, normalized_name, sort_order) VALUES ('grp_ci_1', 'مشروبات', 'مشروبات', 3) ON CONFLICT (id) DO NOTHING;"
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "INSERT INTO product_categories (id, name, normalized_name, group_id, group_name, sort_order) VALUES ('cat_ci_1', 'عصائر', 'عصائر', 'grp_ci_1', 'مشروبات', 2) ON CONFLICT (id) DO NOTHING;"
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -f /workspace/server/db/schema.sql 2>&1 | tee "$NOTICE_LOG"
+          if grep -Eq 'column "(image|sort_order|updated_at)" of relation "(product_groups|product_categories)" already exists' "$NOTICE_LOG"; then
+            echo "ERROR: Unexpected duplicate-column NOTICE on repeated schema.sql init" >&2
+            exit 1
+          fi
+
+          BEFORE_TABLES=$(PG_CLI psql -X -d awlad_selim_ci_sample -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
+          BEFORE_ROWS=$(PG_CLI psql -X -d awlad_selim_ci_sample -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
+          BEFORE_TAXONOMY=$(PG_CLI psql -X -d awlad_selim_ci_sample -Atqc "SELECT (SELECT COUNT(*) FROM product_groups WHERE id='grp_ci_1' AND sort_order=3) + (SELECT COUNT(*) FROM product_categories WHERE id='cat_ci_1' AND sort_order=2);")
+          test "$BEFORE_TAXONOMY" -eq 2
+
+          PG_CLI pg_dump -Fc -d awlad_selim_ci_sample -f /pgwork/awlad_selim_ci_sample.dump
+          test -s "$DUMP_FILE"
+          PG_CLI pg_restore --list /pgwork/awlad_selim_ci_sample.dump >/dev/null
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE tejarty_store_ci_upgrade;"
+          PG_CLI pg_restore --no-owner --no-acl -d tejarty_store_ci_upgrade /pgwork/awlad_selim_ci_sample.dump
+          AFTER_TABLES=$(PG_CLI psql -X -d tejarty_store_ci_upgrade -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
+          AFTER_ROWS=$(PG_CLI psql -X -d tejarty_store_ci_upgrade -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
           echo "Table count before=$BEFORE_TABLES after_restore=$AFTER_TABLES | Sample row before=$BEFORE_ROWS after=$AFTER_ROWS"
           test "$BEFORE_TABLES" -eq "$AFTER_TABLES"
           test "$BEFORE_ROWS" -eq 1
           test "$AFTER_ROWS" -eq 1
-          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE tejarty_store_ci_rollback;"
-          PG_CLI pg_restore --no-owner --no-acl -d tejarty_store_ci_rollback /tmp/awlad_selim_ci_sample.dump
-          ROLLBACK_TABLES=$(PG_CLI psql -d tejarty_store_ci_rollback -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
-          ROLLBACK_ROWS=$(PG_CLI psql -d tejarty_store_ci_rollback -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
+
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE tejarty_store_ci_rollback;"
+          PG_CLI pg_restore --no-owner --no-acl -d tejarty_store_ci_rollback /pgwork/awlad_selim_ci_sample.dump
+          ROLLBACK_TABLES=$(PG_CLI psql -X -d tejarty_store_ci_rollback -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
+          ROLLBACK_ROWS=$(PG_CLI psql -X -d tejarty_store_ci_rollback -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
           test "$BEFORE_TABLES" -eq "$ROLLBACK_TABLES"
           test "$ROLLBACK_ROWS" -eq 1
-          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_rollback;"
-          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_upgrade;"
-          PG_CLI psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS awlad_selim_ci_sample;"
-          rm -f /tmp/awlad_selim_ci_sample.dump
+
+          # Cleanup runs automatically via EXIT trap (verifies exact ownership & zero leftover files)

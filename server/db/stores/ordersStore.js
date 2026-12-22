@@ -51,6 +51,10 @@ import {
   validateSalesAvailabilityPgTx,
   validateSalesAvailabilityJsonTx,
 } from '../../utils/stockAvailabilityGuard.js';
+import {
+  assertCustomerOrderMeetsMinimumPgTx,
+  assertCustomerOrderMeetsMinimumJsonTx,
+} from './minOrderStore.js';
 
 function collectOrderLockProductIds(baseProductIds = [], marketingLookup = null) {
   const set = new Set((Array.isArray(baseProductIds) ? baseProductIds : []).filter(Boolean));
@@ -704,6 +708,7 @@ export async function createCustomerOrder(payload, authContext) {
       });
 
       const totalAmount = pricingEval.grandTotal;
+      await assertCustomerOrderMeetsMinimumPgTx(client, cust.id, totalAmount, { requesterType });
 
       const seqRes = await client.query(`SELECT nextval('seq_customer_order_no') AS n`);
       const seqNum = Number(seqRes.rows[0]?.n || 1);
@@ -887,6 +892,7 @@ export async function createCustomerOrder(payload, authContext) {
     });
 
     const totalAmount = pricingEval.grandTotal;
+    assertCustomerOrderMeetsMinimumJsonTx(db, cust.id, totalAmount, { requesterType });
 
     const seqNum = nextJsonSequence(db, 'customerOrderNo', db.customerItemOrders, 'requestNumber', /(\d+)$/);
     const requestNumber = `COR-${String(seqNum).padStart(5, '0')}`;
@@ -1088,6 +1094,9 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
         });
 
         nextTotalAmount = pricingEval.grandTotal;
+        await assertCustomerOrderMeetsMinimumPgTx(client, row.customer_id, nextTotalAmount, {
+          requesterType: actor.role === 'customer' ? 'customer' : (row.requester_type || 'staff'),
+        });
         nextSaleChannel = pricingEval.saleChannel;
         nextSubtotalBeforeDiscount = pricingEval.subtotalBeforeDiscount;
         nextOfferDiscountTotal = pricingEval.offerDiscountTotal;
@@ -1235,6 +1244,9 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
       ord.appliedOfferIds = pricingEval.appliedOfferIds || [];
       ord.appliedOffersSnapshot = pricingEval.appliedOffersSnapshot || [];
       ord.totalAmount = pricingEval.grandTotal;
+      assertCustomerOrderMeetsMinimumJsonTx(db, ord.customerId, ord.totalAmount, {
+        requesterType: actor.role === 'customer' ? 'customer' : (ord.requesterType || 'staff'),
+      });
       ord.remainingAmount = Math.max(0, round2(ord.totalAmount - Number(ord.advancePaidAmount || 0)));
 
       syncOrderOfferRedemptionsJsonTx(db, {

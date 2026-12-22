@@ -1975,11 +1975,39 @@ CREATE INDEX IF NOT EXISTS idx_offer_redemptions_order ON offer_redemptions(orde
 CREATE INDEX IF NOT EXISTS idx_offer_redemptions_invoice ON offer_redemptions(invoice_id);
 
 -- 65. الصور المستقلة والترتيب اليدوي للأقسام الرئيسية والمجموعات (v28)
-ALTER TABLE product_groups ADD COLUMN IF NOT EXISTS image TEXT;
-ALTER TABLE product_groups ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
-ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS image TEXT;
-ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;
-ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'product_groups' AND column_name = 'image'
+  ) THEN
+    EXECUTE 'ALTER TABLE product_groups ADD COLUMN IF NOT EXISTS image TEXT;';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'product_groups' AND column_name = 'sort_order'
+  ) THEN
+    EXECUTE 'ALTER TABLE product_groups ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'product_categories' AND column_name = 'image'
+  ) THEN
+    EXECUTE 'ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS image TEXT;';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'product_categories' AND column_name = 'sort_order'
+  ) THEN
+    EXECUTE 'ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS sort_order INT NOT NULL DEFAULT 0;';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'product_categories' AND column_name = 'updated_at'
+  ) THEN
+    EXECUTE 'ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();';
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_product_groups_sort_order ON product_groups(sort_order, created_at);
 CREATE INDEX IF NOT EXISTS idx_product_categories_group_sort ON product_categories(group_id, sort_order, created_at);
 
@@ -2144,3 +2172,64 @@ BEGIN
 END
 $$;
 
+-- 67. نظام الحد الأدنى لقيمة طلبات العملاء والاستثناءات الفردية وسجل التعديلات (v30)
+CREATE TABLE IF NOT EXISTS store_order_settings (
+  id VARCHAR(64) PRIMARY KEY,
+  default_min_order_amount NUMERIC(14, 2) NOT NULL DEFAULT 1500.00 CHECK (default_min_order_amount >= 0),
+  updated_by_user_id VARCHAR(64),
+  updated_by_name TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO store_order_settings (id, default_min_order_amount, updated_by_name)
+VALUES ('default', 1500.00, 'system')
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS customer_min_order_overrides (
+  id VARCHAR(64) PRIMARY KEY,
+  customer_id VARCHAR(64) NOT NULL UNIQUE,
+  min_order_amount NUMERIC(14, 2) NOT NULL CHECK (min_order_amount >= 0),
+  notes TEXT NOT NULL DEFAULT '',
+  updated_by_user_id VARCHAR(64),
+  updated_by_name TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_customer_min_order_overrides_updated_at
+  ON customer_min_order_overrides(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS min_order_audit_logs (
+  id VARCHAR(64) PRIMARY KEY,
+  scope VARCHAR(24) NOT NULL CHECK (scope IN ('global', 'customer_override', 'bulk_override')),
+  customer_id VARCHAR(64),
+  customer_name TEXT NOT NULL DEFAULT '',
+  action VARCHAR(32) NOT NULL CHECK (action IN ('set_global', 'set_override', 'clear_override')),
+  old_amount NUMERIC(14, 2),
+  new_amount NUMERIC(14, 2),
+  changed_by_user_id VARCHAR(64),
+  changed_by_name TEXT NOT NULL DEFAULT '',
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_min_order_audit_changed_at
+  ON min_order_audit_logs(changed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_min_order_audit_customer
+  ON min_order_audit_logs(customer_id, changed_at DESC);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'customer_min_order_overrides'
+      AND constraint_name = 'fk_customer_min_order_overrides_customer_id'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM customer_min_order_overrides o
+    LEFT JOIN customers c ON c.id = o.customer_id
+    WHERE c.id IS NULL
+  ) THEN
+    EXECUTE 'ALTER TABLE customer_min_order_overrides ADD CONSTRAINT fk_customer_min_order_overrides_customer_id FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE';
+  END IF;
+END
+$$;

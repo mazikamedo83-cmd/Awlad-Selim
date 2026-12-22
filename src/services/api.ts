@@ -1441,6 +1441,64 @@ export async function fetchAdminMarketingApi(): Promise<{
   return apiRequest('/api/marketing/admin');
 }
 
+export async function fetchMyMinOrderApi(customerId?: string): Promise<{
+  ok: boolean;
+  policy: import('../types').MinOrderPolicy;
+}> {
+  const qs = customerId ? `?customerId=${encodeURIComponent(customerId)}` : '';
+  return apiRequest(`/api/storefront/min-order/me${qs}`);
+}
+
+export async function fetchAdminMinOrderApi(): Promise<{
+  ok: boolean;
+} & import('../types').MinOrderAdminSettings> {
+  return apiRequest('/api/storefront/admin/min-order');
+}
+
+export async function updateGlobalMinOrderApi(defaultMinOrderAmount: number): Promise<{
+  ok: boolean;
+} & import('../types').MinOrderAdminSettings> {
+  return apiRequest('/api/storefront/admin/min-order/global', {
+    method: 'PUT',
+    body: { defaultMinOrderAmount },
+  });
+}
+
+export async function setCustomerMinOrderApi(
+  customerId: string,
+  minOrderAmount: number,
+  notes?: string
+): Promise<{
+  ok: boolean;
+} & import('../types').MinOrderAdminSettings> {
+  return apiRequest(`/api/storefront/admin/min-order/customers/${encodeURIComponent(customerId)}`, {
+    method: 'PUT',
+    body: { minOrderAmount, notes: notes || '' },
+  });
+}
+
+export async function bulkSetCustomerMinOrderApi(
+  customerIds: string[],
+  minOrderAmount: number,
+  notes?: string
+): Promise<{
+  ok: boolean;
+  updatedCount: number;
+} & import('../types').MinOrderAdminSettings> {
+  return apiRequest('/api/storefront/admin/min-order/customers/bulk', {
+    method: 'POST',
+    body: { customerIds, minOrderAmount, notes: notes || '' },
+  });
+}
+
+export async function clearCustomerMinOrderApi(customerId: string): Promise<{
+  ok: boolean;
+} & import('../types').MinOrderAdminSettings> {
+  return apiRequest(`/api/storefront/admin/min-order/customers/${encodeURIComponent(customerId)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function uploadMarketingMediaApi(payload: {
   dataUrl: string;
   scope?: string;
