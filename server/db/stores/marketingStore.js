@@ -950,18 +950,14 @@ export async function deleteMarketingCollection(id, { force = false } = {}, acto
       for (const cid of idsToDelete) {
         await client.query('DELETE FROM marketing_collections WHERE id = $1', [cid]);
       }
-      await client.query(
-        "DELETE FROM marketing_banners WHERE target_type IN ('collection', 'section') AND target_id = ANY($1::text[])",
-        [idsToDelete]
-      ).catch(async () => {
-        // Fallback for pg-mem when ANY($1::text[]) syntax isn't supported
-        for (const cid of idsToDelete) {
-          await client.query(
-            "DELETE FROM marketing_banners WHERE target_type IN ('collection', 'section') AND target_id = $1",
-            [cid]
-          );
-        }
-      });
+      if (idsToDelete.length > 0) {
+        const delParams = [];
+        const targetIdPred = buildPgInPredicate('target_id', idsToDelete, delParams);
+        await client.query(
+          `DELETE FROM marketing_banners WHERE target_type IN ('collection', 'section') AND ${targetIdPred}`,
+          delParams
+        );
+      }
     });
   } else {
     await withJsonTransaction(async (db) => {

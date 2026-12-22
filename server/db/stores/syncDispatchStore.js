@@ -51,10 +51,19 @@ export function classifyAndLogSyncError({
     };
   }
   const pgCode = err?.code && /^[0-9A-Z]{5}$/.test(String(err.code)) ? String(err.code) : '';
+  const schemaPgCodes = new Set(['42703', '42P01', '42883', '42P18', '42804']);
+  const errorCategory = schemaPgCodes.has(pgCode)
+    ? 'SCHEMA_MISMATCH'
+    : pgCode === '25P02'
+    ? 'TX_ABORTED'
+    : 'INTERNAL_ERROR';
+  const safePgIdent = (v) =>
+    typeof v === 'string' && v.trim() && !/^\d+$/.test(v.trim()) ? v.trim().slice(0, 128) : undefined;
   const errorRef = `ERR-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const safeMsg = sanitizePgErrorMessage(err?.message) || 'Unknown error';
   console.error('[Sync Operation Error]:', {
     errorRef,
+    errorCategory,
     route,
     stage,
     userId: user?.id || null,
@@ -63,12 +72,30 @@ export function classifyAndLogSyncError({
     operationId: operationId || null,
     operationType: operationType || null,
     code: pgCode || err?.code || err?.name || fallbackCode,
-    constraint: err?.constraint || undefined,
-    column: typeof err?.column === 'string' && !/^\d+$/.test(err.column.trim()) ? err.column.trim() : undefined,
+    schema: safePgIdent(err?.schema),
+    table: safePgIdent(err?.table),
+    column: safePgIdent(err?.column),
+    constraint: safePgIdent(err?.constraint),
+    routine: safePgIdent(err?.routine),
+    hint: err?.hint ? sanitizePgErrorMessage(String(err.hint)).slice(0, 240) : undefined,
     message: safeMsg,
     stack: err?.stack,
   });
 
+  if (schemaPgCodes.has(pgCode)) {
+    return {
+      code: 'SCHEMA_MISMATCH',
+      error: `مخطط قاعدة البيانات غير متوافق مع هذا الإصدار — يرجى تحديث المخطط وإعادة المحاولة (المرجع: ${errorRef})`,
+      errorRef,
+    };
+  }
+  if (pgCode === '25P02') {
+    return {
+      code: 'TX_ABORTED',
+      error: `تم إلغاء معاملة قاعدة البيانات بسبب خطأ سابق — يرجى إعادة المحاولة (المرجع: ${errorRef})`,
+      errorRef,
+    };
+  }
   if (pgCode === '23505') {
     return {
       code: 'CONFLICT_DUPLICATE',

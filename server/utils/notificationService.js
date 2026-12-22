@@ -220,11 +220,14 @@ async function persistDeliveries(deliveries, notificationId, overallStatus) {
         [d.id, d.notificationId, d.recipientUserId, d.deviceId || '', d.channel, d.status, d.errorMessage || '', d.createdAt || now]
       );
     }
+    const sentAt = overallStatus === 'sent' ? now : null;
     await pool.query(
       `UPDATE user_notifications
-       SET push_status = $1, push_sent_at = CASE WHEN $1 = 'sent' THEN $2::timestamptz ELSE push_sent_at END, updated_at = $2::timestamptz
-       WHERE id = $3`,
-      [overallStatus, now, notificationId]
+       SET push_status = $1,
+           push_sent_at = COALESCE($2::timestamptz, push_sent_at),
+           updated_at = $3::timestamptz
+       WHERE id = $4`,
+      [overallStatus, sentAt, now, notificationId]
     );
     return;
   }

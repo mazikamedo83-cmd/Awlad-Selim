@@ -2104,7 +2104,7 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
       actorCreatedBy,
       advActorCtx.actorIdentityId || null,
       advActorCtx.actorEmployeeId || null,
-      advActorCtx.actingRole || actor?.role || null,
+      (advActorCtx.actingRole || actor?.role) ? String(advActorCtx.actingRole || actor?.role).slice(0, 32) : null,
       now,
     ]
   );
@@ -2132,7 +2132,7 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
       actorCreatedBy,
       advActorCtx.actorIdentityId || null,
       advActorCtx.actorEmployeeId || null,
-      advActorCtx.actingRole || actor?.role || null,
+      (advActorCtx.actingRole || actor?.role) ? String(advActorCtx.actingRole || actor?.role).slice(0, 32) : null,
       now,
     ]
   );
@@ -2161,7 +2161,7 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
         actorCreatedBy,
         advActorCtx.actorIdentityId || null,
         advActorCtx.actorEmployeeId || null,
-        advActorCtx.actingRole || actor?.role || null,
+        (advActorCtx.actingRole || actor?.role) ? String(advActorCtx.actingRole || actor?.role).slice(0, 32) : null,
         now,
       ]
     );

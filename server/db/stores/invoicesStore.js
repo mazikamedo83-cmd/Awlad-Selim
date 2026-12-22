@@ -5316,7 +5316,7 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
       actor?.id || null,
       payActorCtx.actorIdentityId || null,
       payActorCtx.actorEmployeeId || null,
-      payActorCtx.actingRole || actor.role || null,
+      (payActorCtx.actingRole || actor.role) ? String(payActorCtx.actingRole || actor.role).slice(0, 32) : null,
       now,
     ]
   );
@@ -5371,7 +5371,7 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
       actor?.id || null,
       payActorCtx.actorIdentityId || null,
       payActorCtx.actorEmployeeId || null,
-      payActorCtx.actingRole || actor?.role || null,
+      (payActorCtx.actingRole || actor?.role) ? String(payActorCtx.actingRole || actor?.role).slice(0, 32) : null,
       now,
     ]
   );
@@ -5400,7 +5400,7 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
         actor?.id || null,
         payActorCtx.actorIdentityId || null,
         payActorCtx.actorEmployeeId || null,
-        payActorCtx.actingRole || actor?.role || null,
+        (payActorCtx.actingRole || actor?.role) ? String(payActorCtx.actingRole || actor?.role).slice(0, 32) : null,
         now,
       ]
     );

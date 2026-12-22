@@ -248,6 +248,8 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_group TEXT DEFAULT '';
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS import_batch_id VARCHAR(64);
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS imported_from_file BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS source_file_name TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 -- 8. الموردون (Suppliers)
 CREATE TABLE IF NOT EXISTS suppliers (
@@ -2246,8 +2248,10 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS rejected_by_user_id VARCHAR(64);
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS activated_by_user_id VARCHAR(64);
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS activated_at TIMESTAMPTZ;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS account_status VARCHAR(32) NOT NULL DEFAULT 'active';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
-CREATE INDEX IF NOT EXISTS idx_customers_account_status
+CREATE INDEX IF NOT EXISTS idx_customers_account_status_created_at
   ON customers(account_status, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS customer_activation_logs (

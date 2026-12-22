@@ -1671,7 +1671,7 @@ export async function createRepTransfer(payload, actor, idempotencyKey = '') {
           actorName,
           actorCtx.actorIdentityId || null,
           actorCtx.actorEmployeeId || null,
-          actorCtx.actingRole || actor.role || null,
+          (actorCtx.actingRole || actor.role) ? String(actorCtx.actingRole || actor.role).slice(0, 32) : null,
         ]
       );
       const out = {
@@ -1910,7 +1910,7 @@ export async function confirmRepTransfer(transferId, { note = '' } = {}, actor, 
             actorName,
             actorCtx.actorIdentityId || null,
             actorCtx.actorEmployeeId || null,
-            actorCtx.actingRole || actor.role || null,
+            (actorCtx.actingRole || actor.role) ? String(actorCtx.actingRole || actor.role).slice(0, 32) : null,
             now,
           ]
         );
@@ -2221,8 +2221,8 @@ async function applyRepItemTransferStatusPgTx(
         throw new AppError(409, 'لا يمكن تأكيد الاستلام قبل تنفيذ التحويل أولاً', 'TRANSFER_NOT_EXECUTED_YET');
       }
     }
-  } else if (isTwoStageDispatch && status === 'received' && req.status !== 'executed') {
-    throw new AppError(409, 'لا يمكن تأكيد استلام عهدة قبل صرفها وتنفيذها من المصدر أولاً', 'TRANSFER_NOT_EXECUTED_YET');
+  } else if (status === 'received' && req.status !== 'executed') {
+    throw new AppError(409, 'لا يمكن تأكيد استلام تحويل قبل تنفيذه وصرفه من المصدر أولاً', 'TRANSFER_NOT_EXECUTED_YET');
   }
 
   const actorName = safeActorName(actor);
@@ -2622,16 +2622,16 @@ async function applyRepItemTransferStatusPgTx(
     }
     await client.query(
       `UPDATE rep_item_transfers
-       SET status = $1,
+       SET status = $1::text,
            notes = CASE WHEN $2 <> '' THEN $2 ELSE notes END,
            reviewed_by = $3,
            reviewed_at = $4::timestamptz,
-           executed_at = CASE WHEN $1 = 'executed' THEN $4::timestamptz ELSE executed_at END,
-           dispatched_by = CASE WHEN $1 = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $3 ELSE dispatched_by END,
-           dispatched_at = CASE WHEN $1 = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $4::timestamptz ELSE dispatched_at END,
-           sent_by = CASE WHEN $1 = 'executed' THEN $3 ELSE sent_by END,
-           sent_at = CASE WHEN $1 = 'executed' THEN $4::timestamptz ELSE sent_at END,
-           duration_ms = CASE WHEN $1 = 'executed' THEN $5::int ELSE duration_ms END
+           executed_at = CASE WHEN $1::text = 'executed' THEN $4::timestamptz ELSE executed_at END,
+           dispatched_by = CASE WHEN $1::text = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $3 ELSE dispatched_by END,
+           dispatched_at = CASE WHEN $1::text = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $4::timestamptz ELSE dispatched_at END,
+           sent_by = CASE WHEN $1::text = 'executed' THEN $3 ELSE sent_by END,
+           sent_at = CASE WHEN $1::text = 'executed' THEN $4::timestamptz ELSE sent_at END,
+           duration_ms = CASE WHEN $1::text = 'executed' THEN $5::int ELSE duration_ms END
        WHERE id = $6`,
       [status, String(notes || ''), actorName, now, calcDuration, requestId]
     );
@@ -2692,8 +2692,8 @@ function applyRepItemTransferStatusJsonTx(
         throw new AppError(409, 'لا يمكن تأكيد الاستلام قبل تنفيذ التحويل أولاً', 'TRANSFER_NOT_EXECUTED_YET');
       }
     }
-  } else if (isTwoStageDispatch && status === 'received' && req.status !== 'executed') {
-    throw new AppError(409, 'لا يمكن تأكيد استلام عهدة قبل صرفها وتنفيذها من المصدر أولاً', 'TRANSFER_NOT_EXECUTED_YET');
+  } else if (status === 'received' && req.status !== 'executed') {
+    throw new AppError(409, 'لا يمكن تأكيد استلام تحويل قبل تنفيذه وصرفه من المصدر أولاً', 'TRANSFER_NOT_EXECUTED_YET');
   }
 
   const actorName = safeActorName(actor);
@@ -10970,7 +10970,7 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
               actorName,
               actorCtx.actorIdentityId || null,
               actorCtx.actorEmployeeId || null,
-              actorCtx.actingRole || actor.role || null,
+              (actorCtx.actingRole || actor.role) ? String(actorCtx.actingRole || actor.role).slice(0, 32) : null,
               now,
             ]
           );
@@ -11003,7 +11003,7 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
               actorName,
               actorCtx.actorIdentityId || null,
               actorCtx.actorEmployeeId || null,
-              actorCtx.actingRole || actor.role || null,
+              (actorCtx.actingRole || actor.role) ? String(actorCtx.actingRole || actor.role).slice(0, 32) : null,
               now,
             ]
           );
@@ -11030,11 +11030,11 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
       const finalStatus = totalApproved <= 0 ? 'rejected' : allMatchRequested ? 'approved' : 'partially_approved';
       await client.query(
         `UPDATE rep_custody_return_requests
-         SET status = $1,
+         SET status = $1::text,
              reviewed_by_user_id = $2,
              reviewed_by_name = $3,
              reviewed_at = $4::timestamptz,
-             approved_at = CASE WHEN $1 IN ('approved', 'partially_approved') THEN $4::timestamptz ELSE approved_at END,
+             approved_at = CASE WHEN $1::text IN ('approved', 'partially_approved') THEN $4::timestamptz ELSE approved_at END,
              review_notes = $5,
              updated_at = $4::timestamptz
          WHERE id = $6`,

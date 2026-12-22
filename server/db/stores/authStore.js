@@ -137,7 +137,7 @@ export async function recordAuditLog({
             userName,
             resolvedIdentityId,
             resolvedEmployeeId,
-            resolvedActingRole,
+            resolvedActingRole ? String(resolvedActingRole).slice(0, 32) : null,
             action,
             module,
             recordId,
