@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('awladSetup', {
   getInitialState: () => ipcRenderer.invoke('awlad-setup:get-state'),
   retry: (options = {}) => ipcRenderer.invoke('awlad-setup:retry', options),
   openLogsFolder: () => ipcRenderer.invoke('awlad-setup:open-logs'),
+  exportDiagnostics: () => ipcRenderer.invoke('awlad-setup:export-diagnostics'),
   copyText: (text) => ipcRenderer.invoke('awlad-setup:copy-text', text),
   launchMainApp: () => ipcRenderer.invoke('awlad-setup:launch-app'),
   closeWindow: () => ipcRenderer.invoke('awlad-setup:close'),

@@ -33,6 +33,7 @@
 
   ; Stop any legacy/previous scheduled task before running Smart Setup.
   nsExec::ExecToLog 'schtasks /End /TN "TEJARTY_STORE_Central_Server"'
+  nsExec::ExecToLog 'schtasks /End /TN "AWLAD_SELIM_Central_Server"'
 
   ; Execute Smart Setup provisioning (PostgreSQL detection/setup, DPAPI vault, migration & backup gate).
   IfSilent 0 +3

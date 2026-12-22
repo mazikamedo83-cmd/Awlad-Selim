@@ -72,6 +72,16 @@ jobs:
       - name: Run full backend, reports, audit, pairing & client verification suites
         run: node scripts/run-all-server-tests.mjs
 
+      - name: Verify Windows installer, launcher & backend startup diagnostics
+        run: |
+          node --check electron/serviceHost.cjs
+          node --check electron/smartSetup/networkService.cjs
+          node --check electron/smartSetup/logger.cjs
+          node --check electron/smartSetup/dpapiVault.cjs
+          node --check electron/smartSetup/setupPreload.cjs
+          node --check electron/smartSetup/setupWindow.cjs
+          node server/tests/windowsServerStartupTests.mjs
+
       - name: Verify full schema, transactions, dispatches & strict disconnect against real PostgreSQL ${{ matrix.pg_version }}
         env:
           DATABASE_URL: postgres://postgres:ci_postgres_password@localhost:5432/tejarty_store_ci
