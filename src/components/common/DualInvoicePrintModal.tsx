@@ -194,6 +194,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         format,
         lang,
         settings,
+        preRenderedHtml: { rep: repHtml, customer: customerHtml },
         deviceName: isElectron && selectedPrinter ? selectedPrinter : undefined,
         silent: isElectron ? silentPrint && Boolean(printers.length > 0) : false,
         onStatusChange: (role, state, result) => {
@@ -234,6 +235,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         format,
         lang,
         settings,
+        preRenderedHtml: { rep: repHtml, customer: customerHtml },
         deviceName: isElectron && selectedPrinter ? selectedPrinter : undefined,
         silent: isElectron ? silentPrint && Boolean(printers.length > 0) : false,
         onStatusChange: (targetRole, state, result) => {
@@ -259,6 +261,17 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       printClickGuardRef.current = false;
     }
   };
+
+  useEffect(() => {
+    if (!isOpen || !bundle) return;
+    const onGlobalPrint = () => {
+      void handleReprintSingle(activeTab);
+    };
+    window.addEventListener('tejarty:print-active-document', onGlobalPrint);
+    return () => {
+      window.removeEventListener('tejarty:print-active-document', onGlobalPrint);
+    };
+  }, [isOpen, bundle, activeTab, repHtml, customerHtml, format, selectedPrinter, silentPrint, printers.length]);
 
   const renderDocStatusBadge = (
     role: PrintDocRole,
@@ -579,7 +592,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         {/* Sandboxed Live Preview Matching Exact Print Output */}
         <div className="rounded-md border border-slate-200 dark:border-[#21375C] bg-slate-100 dark:bg-[#0B162C] p-2">
           <iframe
-            key={`${activeTab}-${format}-${invoice.id}`}
+            key={`${activeTab}-${groupBy}-${format}-${invoice.id}`}
             title={
               activeTab === 'rep'
                 ? t('معاينة فاتورة تحضير المندوب', 'Rep Preparation Preview')

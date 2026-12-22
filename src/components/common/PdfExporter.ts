@@ -12,6 +12,10 @@ import type {
   CustomPrintField,
   RepPhonePrintConfig,
 } from '../../types';
+import {
+  dispatchStandaloneHtmlPrint,
+  inlineHtmlImages,
+} from '../../utils/wysiwygPrint';
 
 // Bilingual RTL/LTR Print-to-PDF Engine using a hidden iframe on Desktop/Web
 // and native Filesystem + Share on Android/iOS Capacitor apps.
@@ -333,7 +337,7 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
 <body>
   ${isDraft ? `<div class="draft-banner">${escapeHtml(tr('مسودة غير معتمدة — للمراجعة فقط ولا يُعتد بها كمستند مالي نهائي', 'UNAPPROVED DRAFT — FOR REVIEW ONLY, NOT A FINAL FINANCIAL DOCUMENT'))}</div>` : ''}
   <div class="header">
-    ${showLogo && origin ? `<img src="${origin}${OFFICIAL_LOGO_PATH}" alt="${escapeHtml(COMPANY_NAME_EN)}" onerror="this.style.display='none'" />` : ''}
+    ${showLogo ? `<img src="${origin ? `${origin}${OFFICIAL_LOGO_PATH}` : OFFICIAL_LOGO_PATH}" alt="${escapeHtml(COMPANY_NAME_EN)}" onerror="this.style.display='none'" />` : ''}
     <div class="company-info">
       <h1>${escapeHtml(companyName)}</h1>
       ${subtitle || companySubtitle ? `<p>${escapeHtml(subtitle || companySubtitle)}</p>` : ''}
@@ -364,53 +368,39 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
 export function exportHtmlToPdf(options: PdfExportOptions): void {
   if (typeof document === 'undefined') return;
   const html = buildPrintableHtml(options);
+  const fileLabel = options.docNumber || options.title || 'document';
+  const jobName = `TEJARTY_STORE_${fileLabel}`;
 
   if (isNativeCapacitor()) {
-    const fileLabel = options.docNumber || options.title || 'document';
-    saveAndShareDocument({
-      filename: `TEJARTY_STORE_${fileLabel}_${Date.now()}.html`,
-      content: html,
-      mimeType: 'text/html;charset=utf-8',
-      title: `${options.title}${options.docNumber ? ` - ${options.docNumber}` : ''}`,
-    }).catch(() => {});
+    void inlineHtmlImages(html)
+      .then((readyHtml) =>
+        dispatchStandaloneHtmlPrint({
+          html: readyHtml,
+          jobName,
+          format: 'a4',
+          silent: false,
+        })
+      )
+      .then((res) => {
+        if (!res.ok) {
+          return saveAndShareDocument({
+            filename: `${jobName}_${Date.now()}.html`,
+            content: html,
+            mimeType: 'text/html;charset=utf-8',
+            title: `${options.title}${options.docNumber ? ` - ${options.docNumber}` : ''}`,
+          });
+        }
+      })
+      .catch(() => {});
     return;
   }
 
-  const existing = document.getElementById('tejarty-store-pdf-iframe');
-  if (existing) existing.remove();
-
-  const iframe = document.createElement('iframe');
-  iframe.id = 'tejarty-store-pdf-iframe';
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  iframe.style.opacity = '0';
-  document.body.appendChild(iframe);
-
-  const doc = iframe.contentWindow?.document;
-  if (!doc) return;
-  doc.open();
-  doc.write(html);
-  doc.close();
-
-  const trigger = () => {
-    try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-    } finally {
-      window.setTimeout(() => {
-        iframe.remove();
-      }, 2000);
-    }
-  };
-
-  if (iframe.contentWindow) {
-    iframe.onload = trigger;
-    window.setTimeout(trigger, 300);
-  }
+  void dispatchStandaloneHtmlPrint({
+    html,
+    jobName,
+    format: 'a4',
+    silent: false,
+  });
 }
 
 export function exportTableToPdf(

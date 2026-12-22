@@ -1,0 +1,714 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { isNativeCapacitor, isWindowsDesktopApp, saveAndShareDocument } from '../services/native';
+
+export type UnifiedPrintFormat = 'a4' | 'thermal80' | 'thermal58';
+
+interface NativePrintPluginInterface {
+  printHtmlDocument(options: {
+    html: string;
+    jobName: string;
+    format?: UnifiedPrintFormat;
+  }): Promise<{ ok: boolean; status?: string; error?: string }>;
+}
+
+export const NativePrint = registerPlugin<NativePrintPluginInterface>('NativePrint');
+
+export interface DispatchPrintResult {
+  ok: boolean;
+  confirmationLevel: 'spooler_accepted' | 'os_dialog_dispatched' | 'share_sheet_opened' | 'failed';
+  error?: string;
+}
+
+const imageDataUrlCache = new Map<string, string>();
+
+/**
+ * Checks whether an HTML string contains real visible content (text or images)
+ * so empty or style-only documents are NEVER sent to a printer.
+ */
+export function hasPrintableContent(html: string): boolean {
+  if (!html || typeof html !== 'string') return false;
+  const trimmed = html.trim();
+  if (!trimmed) return false;
+  const withoutHead = trimmed
+    .replace(/<head[\s\S]*?<\/head>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '');
+  if (/<img\b[^>]*\bsrc\s*=\s*["'][^"']+["']/i.test(withoutHead)) {
+    return true;
+  }
+  const plainText = withoutHead
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plainText.length > 0;
+}
+
+/**
+ * Resolves a relative image URL against the current origin (if HTTP/HTTPS).
+ * Returns null on capacitor:// or file:// when origin cannot be fetched directly.
+ */
+function resolveFetchableUrl(src: string): string | null {
+  const clean = String(src || '').trim();
+  if (!clean) return null;
+  if (clean.startsWith('data:')) return clean;
+  if (clean.startsWith('blob:')) return clean;
+  if (/^https?:\/\//i.test(clean)) return clean;
+  if (typeof window === 'undefined') return null;
+  try {
+    return new URL(clean, window.location.href).href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Converts a blob into a base64 data URL.
+ */
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Failed to encode image as data URL'));
+      }
+    };
+    reader.onerror = () => reject(reader.error || new Error('FileReader error'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Converts a loaded HTMLImageElement or URL into an inline data URL (cached in memory).
+ * Ensures logos and product thumbnails render inside Electron file:// temp HTML,
+ * sandboxed iframes, and Android WebView.loadDataWithBaseURL(null, ...).
+ */
+export async function resolveImageToDataUrl(
+  rawSrc: string,
+  imgEl?: HTMLImageElement | null
+): Promise<string | null> {
+  const clean = String(rawSrc || '').trim();
+  if (!clean) return null;
+  if (clean.startsWith('data:')) return clean;
+
+  const absolute = resolveFetchableUrl(clean);
+  if (!absolute) return null;
+
+  const cached = imageDataUrlCache.get(absolute);
+  if (cached) return cached;
+
+  // Fast path: draw already-loaded same-origin image to canvas
+  if (imgEl && imgEl.complete && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = imgEl.naturalWidth;
+      canvas.height = imgEl.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(imgEl, 0, 0);
+        const dataUrl = canvas.toDataURL('image/png');
+        if (dataUrl && dataUrl.startsWith('data:image/')) {
+          imageDataUrlCache.set(absolute, dataUrl);
+          return dataUrl;
+        }
+      }
+    } catch {
+      // Cross-origin tainted canvas falls through to fetch attempt
+    }
+  }
+
+  // Fallback path: fetch image bytes and convert to data URL
+  if (typeof fetch === 'function') {
+    try {
+      const isSameOrigin =
+        typeof window !== 'undefined' &&
+        (absolute.startsWith(window.location.origin) ||
+          clean.startsWith('/') ||
+          clean.startsWith('./'));
+      if (isSameOrigin || clean.startsWith('blob:')) {
+        const res = await fetch(absolute, { credentials: 'same-origin' });
+        if (res.ok) {
+          const blob = await res.blob();
+          if (blob.size > 0 && blob.size <= 5 * 1024 * 1024) {
+            const dataUrl = await blobToDataUrl(blob);
+            if (dataUrl.startsWith('data:image/')) {
+              imageDataUrlCache.set(absolute, dataUrl);
+              return dataUrl;
+            }
+          }
+        }
+      }
+    } catch {
+      // Keep original URL if offline/unreachable
+    }
+  }
+
+  return absolute;
+}
+
+/**
+ * Replaces same-origin <img src="..."> URLs inside a standalone HTML document
+ * with cached base64 data URLs so Electron temp files and Android WebView always render them.
+ */
+export async function inlineHtmlImages(html: string): Promise<string> {
+  if (!html || typeof window === 'undefined') return html;
+  const imgSrcRegex = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/gi;
+  const matches = new Set<string>();
+  let m: RegExpExecArray | null;
+  while ((m = imgSrcRegex.exec(html)) !== null) {
+    const src = m[3];
+    if (src && !src.startsWith('data:')) {
+      matches.add(src);
+    }
+  }
+  if (matches.size === 0) return html;
+
+  const replacements = new Map<string, string>();
+  await Promise.all(
+    Array.from(matches).map(async (raw) => {
+      const decoded = raw.replace(/&amp;/g, '&');
+      const resolved = await resolveImageToDataUrl(decoded);
+      if (resolved && resolved !== decoded) {
+        replacements.set(raw, resolved);
+      }
+    })
+  );
+
+  if (replacements.size === 0) return html;
+  return html.replace(imgSrcRegex, (full, prefix: string, quote: string, src: string) => {
+    const next = replacements.get(src);
+    return next ? `${prefix}${quote}${next}${quote}` : full;
+  });
+}
+
+/**
+ * Collects all active stylesheets from the current document so a cloned preview
+ * element retains 100% identical Tailwind, typography, borders, colors, and RTL layout.
+ * Strips rules that hide body children during main-window printing.
+ */
+function collectActiveStylesCss(): string {
+  if (typeof document === 'undefined') return '';
+  const chunks: string[] = [];
+
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      const rules = sheet.cssRules;
+      if (!rules) continue;
+      for (const rule of Array.from(rules)) {
+        const text = rule.cssText || '';
+        // Never carry over isolation hiding rules that blank out body children
+        if (text.includes('tejarty-printing-doc')) continue;
+        chunks.push(text);
+      }
+    } catch {
+      // Cross-origin stylesheet: fall back to linking it if href is accessible
+      if (sheet.href) {
+        chunks.push(`/* external-stylesheet */`);
+      }
+    }
+  }
+
+  if (chunks.length > 0) {
+    return chunks.join('\n');
+  }
+
+  // Fallback for environments where cssRules is restricted
+  return Array.from(document.querySelectorAll('style'))
+    .map((el) => el.textContent || '')
+    .filter((txt) => !txt.includes('tejarty-printing-doc'))
+    .join('\n');
+}
+
+function collectExternalStylesheetLinks(): string {
+  if (typeof document === 'undefined') return '';
+  const links: string[] = [];
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      // If cssRules succeeded, rules are already inlined
+      if (sheet.cssRules && sheet.cssRules.length > 0) continue;
+    } catch {
+      if (sheet.href && /^https?:\/\//i.test(sheet.href)) {
+        const safeHref = sheet.href.replace(/"/g, '&quot;');
+        links.push(`<link rel="stylesheet" href="${safeHref}" />`);
+      }
+    }
+  }
+  return links.join('\n');
+}
+
+function escapeHtmlAttr(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildPageSizeCss(format: UnifiedPrintFormat, dir: 'rtl' | 'ltr'): string {
+  const isThermal = format === 'thermal80' || format === 'thermal58';
+  const pageSize =
+    format === 'thermal80' ? '80mm auto' : format === 'thermal58' ? '58mm auto' : 'A4';
+  const pageMargin = format === 'thermal58' ? '1mm' : format === 'thermal80' ? '2mm' : '8mm';
+  const sheetWidth =
+    format === 'thermal80' ? '76mm' : format === 'thermal58' ? '54mm' : '100%';
+
+  return `
+    @page {
+      size: ${pageSize};
+      margin: ${pageMargin};
+    }
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      width: 100% !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      overflow: visible !important;
+      background: #ffffff !important;
+      color: #0f172a !important;
+      color-scheme: light !important;
+      direction: ${dir};
+      --tejarty-font-scale: 1 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    * {
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .tejarty-wysiwyg-page-wrapper {
+      display: block !important;
+      width: 100% !important;
+      height: auto !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #ffffff !important;
+      overflow: visible !important;
+    }
+    .tejarty-wysiwyg-sheet {
+      width: ${sheetWidth} !important;
+      max-width: ${sheetWidth} !important;
+      min-height: 0 !important;
+      height: auto !important;
+      margin: ${isThermal ? '0 auto' : '0'} !important;
+      padding: ${isThermal ? (format === 'thermal58' ? '1.5mm' : '2mm') : '0'} !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      overflow: visible !important;
+      background: #ffffff !important;
+      color: #0f172a !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+    }
+    .no-print {
+      display: none !important;
+    }
+    table {
+      border-collapse: collapse;
+    }
+    thead {
+      display: table-header-group;
+    }
+    tfoot {
+      display: table-footer-group;
+    }
+    tr, img, .break-inside-avoid {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    @media print {
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        height: auto !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+      }
+      .tejarty-wysiwyg-sheet {
+        box-shadow: none !important;
+        border: none !important;
+        border-radius: 0 !important;
+        min-height: 0 !important;
+      }
+    }
+  `;
+}
+
+/**
+ * Waits for a document's fonts and images to finish loading and for layout to settle.
+ * Uses deterministic browser APIs rather than arbitrary sleeps.
+ */
+export async function waitForElementAssetsReady(
+  root: HTMLElement | Document,
+  options: { timeoutMs?: number } = {}
+): Promise<void> {
+  const timeoutMs = options.timeoutMs ?? 2500;
+  const doc = root instanceof Document ? root : root.ownerDocument || document;
+  const win = doc.defaultView || (typeof window !== 'undefined' ? window : null);
+
+  if (doc.readyState !== 'complete') {
+    await Promise.race([
+      new Promise<void>((resolve) => {
+        const done = () => resolve();
+        doc.addEventListener('DOMContentLoaded', done, { once: true });
+        win?.addEventListener('load', done, { once: true });
+      }),
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
+
+  if (doc.fonts && typeof doc.fonts.ready?.then === 'function') {
+    await Promise.race([
+      doc.fonts.ready.then(() => undefined).catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
+
+  const imgs = Array.from(root.querySelectorAll('img')) as HTMLImageElement[];
+  if (imgs.length > 0) {
+    await Promise.race([
+      Promise.all(
+        imgs.map(async (img) => {
+          if (!img.complete) {
+            await new Promise<void>((resolve) => {
+              img.addEventListener('load', () => resolve(), { once: true });
+              img.addEventListener('error', () => resolve(), { once: true });
+            });
+          }
+          if (typeof img.decode === 'function' && img.naturalWidth > 0) {
+            await img.decode().catch(() => undefined);
+          }
+        })
+      ),
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
+
+  if (win && typeof win.requestAnimationFrame === 'function') {
+    await new Promise<void>((resolve) => {
+      win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve()));
+    });
+  }
+}
+
+export interface CapturePreviewOptions {
+  format: UnifiedPrintFormat;
+  dir: 'rtl' | 'ltr';
+  lang: string;
+  title: string;
+}
+
+/**
+ * Captures the EXACT live React Print Preview sheet element as a standalone,
+ * self-contained HTML5 document with active CSS, inlined images, and zero JS.
+ * Guarantees 100% WYSIWYG parity between Print Preview and Print Output.
+ */
+export async function captureElementAsStandaloneHtml(
+  element: HTMLElement,
+  options: CapturePreviewOptions
+): Promise<string> {
+  if (!element) {
+    throw new Error('Preview element is not mounted');
+  }
+
+  await waitForElementAssetsReady(element);
+
+  const liveImgs = Array.from(element.querySelectorAll('img')) as HTMLImageElement[];
+  const clone = element.cloneNode(true) as HTMLElement;
+
+  // Strip any scripts and non-print controls from the cloned node
+  clone.querySelectorAll('script, .no-print').forEach((n) => n.remove());
+  clone.classList.add('tejarty-wysiwyg-sheet');
+
+  // Inline all images from the exact rendered preview so Electron/Android always show them
+  const clonedImgs = Array.from(clone.querySelectorAll('img')) as HTMLImageElement[];
+  await Promise.all(
+    clonedImgs.map(async (imgClone, idx) => {
+      const liveImg = liveImgs[idx];
+      const rawSrc = liveImg?.currentSrc || imgClone.getAttribute('src') || '';
+      if (!rawSrc) return;
+      const inlined = await resolveImageToDataUrl(rawSrc, liveImg);
+      if (inlined) {
+        imgClone.setAttribute('src', inlined);
+      }
+      imgClone.removeAttribute('loading');
+    })
+  );
+
+  // Preserve computed font-family on body in case Tailwind layers rely on CSS vars
+  const stylesCss = collectActiveStylesCss();
+  const externalLinks = collectExternalStylesheetLinks();
+  const pageCss = buildPageSizeCss(options.format, options.dir);
+  const safeTitle = escapeHtmlAttr(options.title || 'TEJARTY STORE');
+  const safeLang = escapeHtmlAttr(options.lang || 'ar');
+  const origin =
+    typeof window !== 'undefined' &&
+    /^https?:\/\//i.test(window.location.origin)
+      ? window.location.origin
+      : '';
+  const baseTag = origin ? `<base href="${escapeHtmlAttr(origin)}/" />` : '';
+
+  const html = `<!DOCTYPE html>
+<html lang="${safeLang}" dir="${options.dir}" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light" />
+  <title>${safeTitle}</title>
+  ${baseTag}
+  ${externalLinks}
+  <style>${stylesCss}</style>
+  <style>${pageCss}</style>
+</head>
+<body class="bg-white text-slate-900 font-sans antialiased" dir="${options.dir}">
+  <div class="tejarty-wysiwyg-page-wrapper" dir="${options.dir}">
+    ${clone.outerHTML}
+  </div>
+</body>
+</html>`;
+
+  if (!hasPrintableContent(html)) {
+    throw new Error('Captured invoice preview contains no printable content');
+  }
+
+  return html;
+}
+
+/**
+ * Prints a standalone HTML document via a properly-sized off-screen iframe.
+ * Avoids ALL classic blank-page bugs:
+ * - Uses real page dimensions (never width:0 / height:0 / opacity:0).
+ * - Attaches load handler before doc.write/close with a single-shot guard.
+ * - Deterministically waits for readyState, fonts, images, and paint frames.
+ * - Verifies body contains real printable content before invoking print().
+ * - Cleans up on afterprint (with a 60s safety fallback instead of 1.5s).
+ */
+export async function printStandaloneHtmlOnWebIframe(
+  html: string,
+  jobName: string,
+  options: { format?: UnifiedPrintFormat } = {}
+): Promise<DispatchPrintResult> {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { ok: false, confirmationLevel: 'failed', error: 'Printing requires a browser/window environment' };
+  }
+  if (!hasPrintableContent(html)) {
+    return { ok: false, confirmationLevel: 'failed', error: 'Printable document is empty' };
+  }
+
+  const format: UnifiedPrintFormat = options.format || 'a4';
+  const frameWidth = format === 'thermal58' ? '58mm' : format === 'thermal80' ? '80mm' : '210mm';
+  const frameHeight = format === 'a4' ? '297mm' : '400mm';
+
+  // Clean up any stale print frames from cancelled previous attempts
+  document.querySelectorAll('iframe[data-tejarty-active-print="true"]').forEach((el) => el.remove());
+
+  return new Promise<DispatchPrintResult>((resolve) => {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('data-tejarty-active-print', 'true');
+    iframe.setAttribute('data-tejarty-print-job', jobName);
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.left = '-10000px';
+    iframe.style.top = '0';
+    iframe.style.width = frameWidth;
+    iframe.style.height = frameHeight;
+    iframe.style.border = '0';
+    iframe.style.opacity = '1';
+    iframe.style.background = '#ffffff';
+    iframe.style.pointerEvents = 'none';
+    document.body.appendChild(iframe);
+
+    let finished = false;
+    let printTriggered = false;
+    let cleanupTimer: number | null = null;
+
+    const removeFrame = () => {
+      if (cleanupTimer !== null) {
+        window.clearTimeout(cleanupTimer);
+        cleanupTimer = null;
+      }
+      iframe.remove();
+    };
+
+    const finish = (ok: boolean, error?: string, removeImmediately = false) => {
+      if (finished) return;
+      finished = true;
+      if (removeImmediately) {
+        removeFrame();
+      } else {
+        // Keep the iframe alive long enough for OS spooler / preview dialogs that read asynchronously
+        cleanupTimer = window.setTimeout(removeFrame, 60000);
+      }
+      resolve({
+        ok,
+        confirmationLevel: ok ? 'os_dialog_dispatched' : 'failed',
+        error,
+      });
+    };
+
+    const runPrintWhenReady = async () => {
+      if (printTriggered) return;
+      printTriggered = true;
+      try {
+        const win = iframe.contentWindow;
+        const doc = win?.document;
+        if (!win || !doc || !doc.body) {
+          finish(false, 'Unable to access print document frame', true);
+          return;
+        }
+
+        await waitForElementAssetsReady(doc, { timeoutMs: 2500 });
+
+        const hasBodyText = (doc.body.innerText || doc.body.textContent || '').trim().length > 0;
+        const hasBodyImgs = doc.body.querySelectorAll('img').length > 0;
+        if (!hasBodyText && !hasBodyImgs) {
+          finish(false, 'Print frame rendered empty content', true);
+          return;
+        }
+
+        win.addEventListener(
+          'afterprint',
+          () => {
+            removeFrame();
+            finish(true);
+          },
+          { once: true }
+        );
+
+        win.focus();
+        win.print();
+
+        // Fallback resolve for browsers/headless environments where afterprint does not fire
+        window.setTimeout(() => {
+          finish(true);
+        }, 1200);
+      } catch (err: any) {
+        finish(false, err?.message || String(err), true);
+      }
+    };
+
+    try {
+      const win = iframe.contentWindow;
+      const doc = win?.document;
+      if (!win || !doc) {
+        finish(false, 'Unable to initialize print frame', true);
+        return;
+      }
+
+      // Attach load handler BEFORE writing content
+      iframe.addEventListener(
+        'load',
+        () => {
+          void runPrintWhenReady();
+        },
+        { once: true }
+      );
+
+      doc.open();
+      doc.write(html);
+      doc.close();
+
+      // Safety trigger in case synchronous doc.write/close completes without dispatching load
+      if (doc.readyState === 'complete') {
+        void runPrintWhenReady();
+      } else {
+        window.setTimeout(() => {
+          void runPrintWhenReady();
+        }, 600);
+      }
+    } catch (err: any) {
+      finish(false, err?.message || String(err), true);
+    }
+  });
+}
+
+/**
+ * Unified cross-platform print dispatcher:
+ * - Android Capacitor: NativePrint (Android PrintManager) with exact paper size
+ * - Windows Electron: IPC awlad:print-html-document (paintWhenInitiallyHidden + printBackground)
+ * - Web / Browser: Properly sized off-screen iframe with deterministic readiness checks
+ */
+export async function dispatchStandaloneHtmlPrint(params: {
+  html: string;
+  jobName: string;
+  format: UnifiedPrintFormat;
+  deviceName?: string;
+  silent?: boolean;
+}): Promise<DispatchPrintResult> {
+  if (!hasPrintableContent(params.html)) {
+    return { ok: false, confirmationLevel: 'failed', error: 'Printable document is empty' };
+  }
+
+  // Inline logo and same-origin images so Electron temp HTML and Android WebView never drop them
+  const readyHtml = await inlineHtmlImages(params.html);
+
+  if (isNativeCapacitor()) {
+    try {
+      if (Capacitor.isPluginAvailable('NativePrint')) {
+        const res = await NativePrint.printHtmlDocument({
+          html: readyHtml,
+          jobName: params.jobName,
+          format: params.format,
+        });
+        if (res && res.ok) {
+          return { ok: true, confirmationLevel: 'os_dialog_dispatched' };
+        }
+        return {
+          ok: false,
+          confirmationLevel: 'failed',
+          error: res?.error || 'Android PrintManager failed',
+        };
+      }
+    } catch (err: any) {
+      return { ok: false, confirmationLevel: 'failed', error: err?.message || String(err) };
+    }
+
+    try {
+      await saveAndShareDocument({
+        filename: `${params.jobName.replace(/[^a-zA-Z0-9_-]+/g, '_')}_${Date.now()}.html`,
+        content: readyHtml,
+        mimeType: 'text/html;charset=utf-8',
+        title: params.jobName,
+      });
+      return { ok: true, confirmationLevel: 'share_sheet_opened' };
+    } catch (err: any) {
+      return { ok: false, confirmationLevel: 'failed', error: err?.message || String(err) };
+    }
+  }
+
+  const desktopBridge =
+    typeof window !== 'undefined'
+      ? (window as any).tejartyDesktop || (window as any).awladDesktop
+      : null;
+
+  if (isWindowsDesktopApp() || (desktopBridge && typeof desktopBridge.printHtmlDocument === 'function')) {
+    if (desktopBridge && typeof desktopBridge.printHtmlDocument === 'function') {
+      try {
+        const res = await desktopBridge.printHtmlDocument({
+          html: readyHtml,
+          jobName: params.jobName,
+          format: params.format,
+          deviceName: params.deviceName || undefined,
+          silent: Boolean(params.silent),
+        });
+        if (res && res.ok) {
+          return { ok: true, confirmationLevel: 'spooler_accepted' };
+        }
+        return {
+          ok: false,
+          confirmationLevel: 'failed',
+          error: res?.error || 'Electron print job failed',
+        };
+      } catch (err: any) {
+        return { ok: false, confirmationLevel: 'failed', error: err?.message || String(err) };
+      }
+    }
+  }
+
+  return printStandaloneHtmlOnWebIframe(readyHtml, params.jobName, { format: params.format });
+}

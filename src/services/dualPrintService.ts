@@ -1,5 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
-import { getAppPlatform, isNativeCapacitor, saveAndShareDocument } from './native';
+import { getAppPlatform } from './native';
 import type { SystemSettings } from '../types';
 import {
   buildCustomerConsolidatedHtml,
@@ -7,6 +6,10 @@ import {
   type DualInvoiceBundle,
   type DualPrintFormat,
 } from '../utils/dualInvoicePrint';
+import {
+  dispatchStandaloneHtmlPrint,
+  hasPrintableContent,
+} from '../utils/wysiwygPrint';
 
 export type PrintDocRole = 'rep' | 'customer';
 export type SingleDocPrintState = 'idle' | 'printing' | 'sent' | 'failed';
@@ -46,16 +49,6 @@ export interface AvailablePrinterInfo {
   displayName?: string;
   isDefault?: boolean;
 }
-
-interface NativePrintPluginInterface {
-  printHtmlDocument(options: {
-    html: string;
-    jobName: string;
-    format?: DualPrintFormat;
-  }): Promise<{ ok: boolean; status?: string; error?: string }>;
-}
-
-const NativePrint = registerPlugin<NativePrintPluginInterface>('NativePrint');
 
 const PRINT_LOG_STORAGE_KEY = 'tejarty_dual_print_log_v1';
 const MAX_LOG_ENTRIES = 100;
@@ -103,142 +96,6 @@ export async function listDesktopPrinters(): Promise<AvailablePrinterInfo[]> {
   return [];
 }
 
-async function dispatchHtmlOnElectron(params: {
-  html: string;
-  jobName: string;
-  format: DualPrintFormat;
-  deviceName?: string;
-  silent?: boolean;
-}): Promise<{ ok: boolean; confirmationLevel: SingleDocPrintResult['confirmationLevel']; error?: string }> {
-  const bridge = (window as any).tejartyDesktop || (window as any).awladDesktop;
-  if (!bridge || typeof bridge.printHtmlDocument !== 'function') {
-    return dispatchHtmlOnWebIframe(params.html, params.jobName);
-  }
-  const res = await bridge.printHtmlDocument({
-    html: params.html,
-    jobName: params.jobName,
-    format: params.format,
-    deviceName: params.deviceName || undefined,
-    silent: Boolean(params.silent),
-  });
-  if (res && res.ok) {
-    return { ok: true, confirmationLevel: 'spooler_accepted' };
-  }
-  return {
-    ok: false,
-    confirmationLevel: 'failed',
-    error: res?.error || 'Electron print job failed',
-  };
-}
-
-async function dispatchHtmlOnCapacitor(params: {
-  html: string;
-  jobName: string;
-  format: DualPrintFormat;
-}): Promise<{ ok: boolean; confirmationLevel: SingleDocPrintResult['confirmationLevel']; error?: string }> {
-  try {
-    if (Capacitor.isPluginAvailable('NativePrint')) {
-      const res = await NativePrint.printHtmlDocument({
-        html: params.html,
-        jobName: params.jobName,
-        format: params.format,
-      });
-      if (res && res.ok) {
-        return { ok: true, confirmationLevel: 'os_dialog_dispatched' };
-      }
-      return { ok: false, confirmationLevel: 'failed', error: res?.error || 'Android PrintManager failed' };
-    }
-  } catch (err: any) {
-    return { ok: false, confirmationLevel: 'failed', error: err?.message || String(err) };
-  }
-
-  // Fallback for older Android APKs lacking NativePrintPlugin
-  try {
-    await saveAndShareDocument({
-      filename: `${params.jobName.replace(/[^a-zA-Z0-9_-]+/g, '_')}_${Date.now()}.html`,
-      content: params.html,
-      mimeType: 'text/html;charset=utf-8',
-      title: params.jobName,
-    });
-    return { ok: true, confirmationLevel: 'share_sheet_opened' };
-  } catch (err: any) {
-    return { ok: false, confirmationLevel: 'failed', error: err?.message || String(err) };
-  }
-}
-
-async function dispatchHtmlOnWebIframe(
-  html: string,
-  jobName: string
-): Promise<{ ok: boolean; confirmationLevel: SingleDocPrintResult['confirmationLevel']; error?: string }> {
-  if (typeof document === 'undefined') {
-    return { ok: false, confirmationLevel: 'failed', error: 'Printing requires a browser/window environment' };
-  }
-
-  return new Promise((resolve) => {
-    const iframe = document.createElement('iframe');
-    iframe.setAttribute('data-tejarty-print-job', jobName);
-    iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    iframe.style.opacity = '0';
-    document.body.appendChild(iframe);
-
-    let finished = false;
-    const finish = (ok: boolean, error?: string) => {
-      if (finished) return;
-      finished = true;
-      window.setTimeout(() => {
-        iframe.remove();
-      }, 1500);
-      resolve({
-        ok,
-        confirmationLevel: ok ? 'os_dialog_dispatched' : 'failed',
-        error,
-      });
-    };
-
-    try {
-      const win = iframe.contentWindow;
-      const doc = win?.document;
-      if (!win || !doc) {
-        finish(false, 'Unable to initialize print frame');
-        return;
-      }
-
-      const handleAfterPrint = () => {
-        finish(true);
-      };
-      win.addEventListener('afterprint', handleAfterPrint, { once: true });
-
-      doc.open();
-      doc.write(html);
-      doc.close();
-
-      let printed = false;
-      const triggerPrint = () => {
-        if (printed) return;
-        printed = true;
-        try {
-          win.focus();
-          win.print();
-          // Resolve cleanly even if the browser doesn't emit afterprint synchronously
-          window.setTimeout(() => finish(true), 800);
-        } catch (err: any) {
-          finish(false, err?.message || String(err));
-        }
-      };
-
-      iframe.onload = triggerPrint;
-      window.setTimeout(triggerPrint, 350);
-    } catch (err: any) {
-      finish(false, err?.message || String(err));
-    }
-  });
-}
-
 async function dispatchOneDocument(params: {
   role: PrintDocRole;
   html: string;
@@ -250,24 +107,24 @@ async function dispatchOneDocument(params: {
   const platform = getAppPlatform();
   const at = new Date().toISOString();
   try {
-    let outcome: { ok: boolean; confirmationLevel: SingleDocPrintResult['confirmationLevel']; error?: string };
-    if (isNativeCapacitor()) {
-      outcome = await dispatchHtmlOnCapacitor({
-        html: params.html,
-        jobName: params.jobName,
-        format: params.format,
-      });
-    } else if (platform === 'windows-desktop') {
-      outcome = await dispatchHtmlOnElectron({
-        html: params.html,
-        jobName: params.jobName,
-        format: params.format,
-        deviceName: params.deviceName,
-        silent: params.silent,
-      });
-    } else {
-      outcome = await dispatchHtmlOnWebIframe(params.html, params.jobName);
+    if (!hasPrintableContent(params.html)) {
+      return {
+        role: params.role,
+        status: 'failed',
+        platform,
+        confirmationLevel: 'failed',
+        error: 'Printable invoice HTML is empty',
+        at,
+      };
     }
+
+    const outcome = await dispatchStandaloneHtmlPrint({
+      html: params.html,
+      jobName: params.jobName,
+      format: params.format,
+      deviceName: params.deviceName,
+      silent: params.silent,
+    });
 
     return {
       role: params.role,
@@ -295,6 +152,8 @@ export interface DualPrintOptions {
   deviceName?: string;
   silent?: boolean;
   settings?: Partial<SystemSettings> | null;
+  /** Exact HTML strings currently shown in Print Preview so printed output matches bit-for-bit */
+  preRenderedHtml?: { rep?: string; customer?: string };
   onStatusChange?: (role: PrintDocRole, state: SingleDocPrintState, result?: SingleDocPrintResult) => void;
   /** Injectable dispatcher for automated testing */
   customDispatcher?: (params: {
@@ -346,8 +205,12 @@ export async function executeOneClickDualPrint(
   const dispatch = options.customDispatcher || dispatchOneDocument;
 
   try {
-    const repHtml = buildRepPreparationHtml(bundle.repInvoice, options.settings, { format, lang });
-    const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, options.settings, { format, lang });
+    const repHtml =
+      options.preRenderedHtml?.rep ||
+      buildRepPreparationHtml(bundle.repInvoice, options.settings, { format, lang });
+    const customerHtml =
+      options.preRenderedHtml?.customer ||
+      buildCustomerConsolidatedHtml(bundle.customerInvoice, options.settings, { format, lang });
 
     // Step 1: Send Representative Preparation Invoice as standalone document
     options.onStatusChange?.('rep', 'printing');
@@ -431,8 +294,10 @@ export async function reprintSingleDualDocument(
   try {
     const html =
       role === 'rep'
-        ? buildRepPreparationHtml(bundle.repInvoice, options.settings, { format, lang })
-        : buildCustomerConsolidatedHtml(bundle.customerInvoice, options.settings, { format, lang });
+        ? options.preRenderedHtml?.rep ||
+          buildRepPreparationHtml(bundle.repInvoice, options.settings, { format, lang })
+        : options.preRenderedHtml?.customer ||
+          buildCustomerConsolidatedHtml(bundle.customerInvoice, options.settings, { format, lang });
 
     options.onStatusChange?.(role, 'printing');
     const result = await dispatch({

@@ -915,6 +915,16 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
       isDraft: inv.status !== 'confirmed',
       partyName: inv.supplierName ? translateSystemEntityName(inv.supplierName) : undefined,
       warehouseName: inv.warehouseName ? translateSystemEntityName(inv.warehouseName) : undefined,
+      paymentType:
+        inv.paymentType === 'cash'
+          ? t('نقدي', 'Cash')
+          : inv.paymentType === 'credit'
+          ? t('آجل', 'Credit')
+          : inv.paymentType === 'partial'
+          ? t('جزئي', 'Partial')
+          : undefined,
+      subtotal: inv.subtotal,
+      discountTotal: inv.discountTotal,
       grandTotal: inv.grandTotal,
       paidAmount: inv.paidAmount,
       remainingAmount: inv.remainingAmount,
@@ -923,6 +933,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
         unit: t(it.unit),
         quantity: it.quantity,
         price: it.unitPrice,
+        discount: it.discount,
         total: it.total,
       })),
       notes: inv.notes,
