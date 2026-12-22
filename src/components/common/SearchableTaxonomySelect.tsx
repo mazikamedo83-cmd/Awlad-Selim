@@ -247,7 +247,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
   return (
     <div ref={containerRef} className="relative w-full">
       {label && (
-        <label className="block text-xs font-semibold text-gray-700 mb-1">
+        <label className="block text-xs font-semibold text-gray-700 dark:text-[#CBD9EE] mb-1">
           {label} {required ? <span className="text-red-500">*</span> : null}
         </label>
       )}
@@ -268,20 +268,20 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
           }
         }}
         onClick={() => !disabled && setIsOpen((v) => !v)}
-        className={`w-full flex items-center justify-between gap-2 text-right border border-gray-300 rounded-lg bg-white text-gray-900 transition-colors ${
+        className={`w-full flex items-center justify-between gap-2 text-right border border-gray-300 dark:border-[#2A436E] rounded-lg bg-white dark:bg-[#10203D] text-gray-900 dark:text-white transition-colors ${
           compact ? 'px-2.5 py-1.5 text-xs min-h-[32px]' : 'px-3 py-2 text-sm min-h-[38px]'
-        } ${disabled ? 'bg-gray-100 text-gray-400 cursor-not-allowed' : 'hover:border-[#003589] focus:outline-none focus:ring-2 focus:ring-[#003589]/25'} ${triggerClassName}`}
+        } ${disabled ? 'bg-gray-100 dark:bg-[#0B172C] text-gray-400 dark:text-slate-500 cursor-not-allowed' : 'hover:border-[#003589] dark:hover:border-[#3B82F6] focus:outline-none focus:ring-2 focus:ring-[#003589]/25'} ${triggerClassName}`}
       >
-        <span className={`truncate ${displayValue ? 'font-medium text-gray-900' : 'text-gray-400'}`}>
+        <span className={`truncate ${displayValue ? 'font-medium text-gray-900 dark:text-white' : 'text-gray-400 dark:text-slate-400'}`}>
           {displayValue || emptyDisplayText}
         </span>
         <span className="flex items-center gap-1 shrink-0">
           {allowManualText && !selectedItem && valueText.trim() && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-[#003589] font-semibold">
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 dark:bg-[#16366B] text-[#003589] dark:text-[#85B8FF] font-semibold">
               يدوي
             </span>
           )}
-          <ChevronDown className={`w-4 h-4 text-gray-500 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+          <ChevronDown className={`w-4 h-4 text-gray-500 dark:text-[#97AECE] transition-transform ${isOpen ? 'rotate-180' : ''}`} />
         </span>
       </button>
 
@@ -300,12 +300,12 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
               maxHeight: coords.maxHeight,
               zIndex: 99999,
             }}
-            className="bg-white border border-gray-200 rounded-xl shadow-2xl flex flex-col overflow-hidden"
+            className="bg-white dark:bg-[#0E1C36] border border-gray-200 dark:border-[#2A436E] rounded-xl shadow-2xl flex flex-col overflow-hidden"
           >
             {/* Instant Search Bar */}
-            <div className="p-2 border-b border-gray-100 bg-gray-50">
+            <div className="p-2 border-b border-gray-100 dark:border-[#21375C] bg-gray-50 dark:bg-[#10203D]">
               <div className="relative flex items-center">
-                <Search className="w-3.5 h-3.5 text-gray-400 absolute start-2.5 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-gray-400 dark:text-slate-400 absolute start-2.5 pointer-events-none" />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -348,13 +348,13 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                     }
                   }}
                   placeholder={searchPlaceholder}
-                  className="w-full ps-8 pe-7 py-1.5 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#003589]"
+                  className="w-full ps-8 pe-7 py-1.5 text-xs border border-gray-200 dark:border-[#2A436E] rounded-lg bg-white dark:bg-[#0B172C] text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#003589] dark:focus:ring-[#3B82F6]"
                 />
                 {search && (
                   <button
                     type="button"
                     onClick={() => setSearch('')}
-                    className="absolute end-2 text-gray-400 hover:text-gray-600"
+                    className="absolute end-2 text-gray-400 hover:text-gray-600 dark:hover:text-white"
                     title="مسح البحث"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -364,14 +364,14 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
             </div>
 
             {actionError && (
-              <div className="px-2.5 py-1.5 bg-red-50 border-b border-red-200 text-red-700 text-[11px] font-medium">
+              <div className="px-2.5 py-1.5 bg-red-50 dark:bg-red-900/30 border-b border-red-200 dark:border-red-700/50 text-red-700 dark:text-red-200 text-[11px] font-medium">
                 {actionError}
               </div>
             )}
 
             {/* Quick Use / Create Typed Value */}
             {trimmedSearch && !exactMatchExists && (allowManualText || onCreate) && (
-              <div className="p-1.5 border-b border-blue-100 bg-blue-50/70 flex flex-wrap gap-1.5">
+              <div className="p-1.5 border-b border-blue-100 dark:border-[#21375C] bg-blue-50/70 dark:bg-[#132544] flex flex-wrap gap-1.5">
                 {allowManualText && (
                   <button
                     type="button"
@@ -380,7 +380,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                       onChange({ id: undefined, name: trimmedSearch });
                       setIsOpen(false);
                     }}
-                    className="flex-1 text-right px-2 py-1 rounded-md text-xs font-medium bg-white border border-blue-200 text-[#003589] hover:bg-blue-100/60"
+                    className="flex-1 text-right px-2 py-1 rounded-md text-xs font-medium bg-white dark:bg-[#10203D] border border-blue-200 dark:border-[#2A436E] text-[#003589] dark:text-[#85B8FF] hover:bg-blue-100/60 dark:hover:bg-[#172E56]"
                   >
                     استخدام &quot;{trimmedSearch}&quot;
                   </button>
@@ -400,7 +400,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
             )}
 
             {/* Items List */}
-            <div className="flex-1 overflow-y-auto divide-y divide-gray-50">
+            <div className="flex-1 overflow-y-auto divide-y divide-gray-50 dark:divide-[#1B2F52]">
               {allowClear && (
                 <button
                   type="button"
@@ -408,17 +408,17 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                     onChange({ id: undefined, name: '' });
                     setIsOpen(false);
                   }}
-                  className={`w-full text-right px-3 py-2 text-xs hover:bg-gray-50 flex items-center justify-between ${
-                    !displayValue ? 'bg-blue-50/60 font-semibold text-[#003589]' : 'text-gray-600'
+                  className={`w-full text-right px-3 py-2 text-xs hover:bg-gray-50 dark:hover:bg-[#172E56] flex items-center justify-between ${
+                    !displayValue ? 'bg-blue-50/60 dark:bg-[#16366B] font-semibold text-[#003589] dark:text-[#85B8FF]' : 'text-gray-600 dark:text-[#A9BCD9]'
                   }`}
                 >
                   <span>{clearLabel}</span>
-                  {!displayValue && <Check className="w-3.5 h-3.5 text-[#003589]" />}
+                  {!displayValue && <Check className="w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF]" />}
                 </button>
               )}
 
               {filteredItems.length === 0 ? (
-                <div className="px-3 py-4 text-center text-xs text-gray-500">
+                <div className="px-3 py-4 text-center text-xs text-gray-500 dark:text-[#97AECE]">
                   {items.length === 0 ? 'لا توجد عناصر مسجلة بعد' : 'لا توجد نتائج مطابقة'}
                 </div>
               ) : (
@@ -430,7 +430,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
 
                   if (editingId === item.id) {
                     return (
-                      <div key={item.id} className="p-2 bg-amber-50/70 flex items-center gap-1.5">
+                      <div key={item.id} className="p-2 bg-amber-50/70 dark:bg-amber-950/30 flex items-center gap-1.5">
                         <input
                           type="text"
                           autoFocus
@@ -445,7 +445,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                               setEditingId(null);
                             }
                           }}
-                          className="flex-1 px-2 py-1 text-xs border border-amber-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-[#003589]"
+                          className="flex-1 px-2 py-1 text-xs border border-amber-300 dark:border-amber-600 rounded bg-white dark:bg-[#10203D] text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-[#003589]"
                         />
                         <button
                           type="button"
@@ -458,7 +458,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                         <button
                           type="button"
                           onClick={() => setEditingId(null)}
-                          className="px-1.5 py-1 rounded border border-gray-300 bg-white text-[11px] text-gray-600"
+                          className="px-1.5 py-1 rounded border border-gray-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-[11px] text-gray-600 dark:text-[#CBD9EE]"
                         >
                           إلغاء
                         </button>
@@ -473,10 +473,10 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                       onMouseEnter={() => setHighlightedIdx(idx)}
                       className={`flex items-center justify-between gap-1.5 px-2.5 py-1.5 text-xs transition-colors ${
                         isSelected
-                          ? 'bg-blue-50 text-[#003589] font-semibold'
+                          ? 'bg-blue-50 dark:bg-[#16366B] text-[#003589] dark:text-[#85B8FF] font-semibold'
                           : isHighlighted
-                          ? 'bg-slate-100 text-slate-900 font-medium'
-                          : 'text-gray-800 hover:bg-gray-50'
+                          ? 'bg-slate-100 dark:bg-[#132544] text-slate-900 dark:text-white font-medium'
+                          : 'text-gray-800 dark:text-[#DCE6F5] hover:bg-gray-50 dark:hover:bg-[#172E56]'
                       }`}
                     >
                       <button
@@ -484,13 +484,13 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                         onClick={() => handleSelectItem(item)}
                         className="flex-1 text-right py-0.5 flex items-center gap-1.5 min-w-0"
                       >
-                        {isSelected && <Check className="w-3.5 h-3.5 text-[#003589] shrink-0" />}
+                        {isSelected && <Check className="w-3.5 h-3.5 text-[#003589] dark:text-[#85B8FF] shrink-0" />}
                         <span className="truncate">{item.name}</span>
                         {item.subtitle && (
-                          <span className="text-[10px] text-gray-400 truncate">({item.subtitle})</span>
+                          <span className="text-[10px] text-gray-400 dark:text-[#849BBF] truncate">({item.subtitle})</span>
                         )}
                         {item.status === 'suspended' && (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 shrink-0">
+                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 shrink-0">
                             موقوف
                           </span>
                         )}
@@ -504,7 +504,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                             setEditingName(item.name);
                             setActionError('');
                           }}
-                          className="p-1 text-gray-400 hover:text-[#003589] rounded hover:bg-blue-50 shrink-0"
+                          className="p-1 text-gray-400 dark:text-[#849BBF] hover:text-[#003589] dark:hover:text-[#85B8FF] rounded hover:bg-blue-50 dark:hover:bg-[#16366B] shrink-0"
                           title="تعديل الاسم"
                         >
                           <Pencil className="w-3.5 h-3.5" />
@@ -518,7 +518,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
 
             {/* Bottom Add New Inline Box */}
             {onCreate && (
-              <div className="p-2 border-t border-gray-100 bg-gray-50">
+              <div className="p-2 border-t border-gray-100 dark:border-[#21375C] bg-gray-50 dark:bg-[#10203D]">
                 {!isCreating ? (
                   <button
                     type="button"
@@ -527,7 +527,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                       setNewName(trimmedSearch || '');
                       setActionError('');
                     }}
-                    className="w-full py-1.5 px-2 rounded-lg border border-dashed border-[#003589]/50 text-[#003589] hover:bg-blue-50 text-xs font-semibold flex items-center justify-center gap-1.5"
+                    className="w-full py-1.5 px-2 rounded-lg border border-dashed border-[#003589]/50 dark:border-[#3B82F6]/60 text-[#003589] dark:text-[#85B8FF] hover:bg-blue-50 dark:hover:bg-[#16366B] text-xs font-semibold flex items-center justify-center gap-1.5"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>{createLabel}</span>
@@ -547,7 +547,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                           setIsCreating(false);
                         }
                       }}
-                      className="flex-1 px-2 py-1 text-xs border border-gray-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-[#003589]"
+                      className="flex-1 px-2 py-1 text-xs border border-gray-300 dark:border-[#2A436E] rounded bg-white dark:bg-[#0B172C] text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-[#003589]"
                     />
                     <button
                       type="button"
@@ -560,7 +560,7 @@ export const SearchableTaxonomySelect: React.FC<SearchableTaxonomySelectProps> =
                     <button
                       type="button"
                       onClick={() => setIsCreating(false)}
-                      className="px-1.5 py-1 rounded border border-gray-300 bg-white text-[11px] text-gray-600"
+                      className="px-1.5 py-1 rounded border border-gray-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-[11px] text-gray-600 dark:text-[#CBD9EE]"
                     >
                       إلغاء
                     </button>

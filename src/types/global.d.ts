@@ -64,9 +64,22 @@ export interface AwladDesktopBridge {
   };
   sqlite?: AwladDesktopSqliteBridge;
   secureVault?: {
-    getItem: (key: string) => Promise<{ ok: boolean; value: string | null }>;
-    setItem: (key: string, value: string) => Promise<{ ok: boolean }>;
-    removeItem: (key: string) => Promise<{ ok: boolean }>;
+    getItem: (key: string) => Promise<{ ok: boolean; value: string | null; code?: string; error?: string }>;
+    setItem: (key: string, value: string) => Promise<{ ok: boolean; code?: string; error?: string }>;
+    removeItem: (key: string) => Promise<{ ok: boolean; code?: string; error?: string }>;
+    checkHealth?: () => Promise<{
+      ok: boolean;
+      code?: string;
+      message?: string | null;
+      keyExists?: boolean;
+      keySize?: number;
+      hasLegacyKey?: boolean;
+      hasEncryptedPayloadFiles?: boolean;
+      offlineClientDir?: string | null;
+      userDataPath?: string | null;
+      legacyOfflineClientDir?: string | null;
+      legacyOfflineClientExists?: boolean;
+    }>;
   };
 }
 

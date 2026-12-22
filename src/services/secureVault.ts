@@ -10,10 +10,58 @@ interface NativeSecureVaultPlugin {
 
 const NativeSecureVault = registerPlugin<NativeSecureVaultPlugin>('SecureVault');
 
+export interface ElectronSecureVaultHealth {
+  ok: boolean;
+  skipped?: boolean;
+  code?: string;
+  message?: string | null;
+  keyExists?: boolean;
+  keySize?: number;
+  hasLegacyKey?: boolean;
+  hasEncryptedPayloadFiles?: boolean;
+  offlineClientDir?: string | null;
+  userDataPath?: string | null;
+  legacyOfflineClientDir?: string | null;
+  legacyOfflineClientExists?: boolean;
+}
+
 interface ElectronSecureVaultBridge {
-  getItem: (key: string) => Promise<{ ok: boolean; value: string | null }>;
-  setItem: (key: string, value: string) => Promise<{ ok: boolean }>;
-  removeItem: (key: string) => Promise<{ ok: boolean }>;
+  getItem: (key: string) => Promise<{ ok: boolean; value: string | null; code?: string; error?: string }>;
+  setItem: (key: string, value: string) => Promise<{ ok: boolean; code?: string; error?: string }>;
+  removeItem: (key: string) => Promise<{ ok: boolean; code?: string; error?: string }>;
+  checkHealth?: () => Promise<ElectronSecureVaultHealth>;
+}
+
+export async function checkElectronVaultHealth(): Promise<ElectronSecureVaultHealth> {
+  const electronVault = getElectronSecureVaultBridge();
+  if (!electronVault || typeof electronVault.checkHealth !== 'function') {
+    return { ok: true, skipped: true, code: 'OK', message: null };
+  }
+  try {
+    const res = await electronVault.checkHealth();
+    if (!res || typeof res.ok !== 'boolean') {
+      return {
+        ok: false,
+        code: 'VAULT_HEALTH_INVALID_RESPONSE',
+        message: tr(
+          'تعذر التحقق من جاهزية المخزن الآمن للنظام (safeStorage). تم إيقاف التهيئة لحماية البيانات.',
+          'Could not verify OS secure vault (safeStorage) readiness. Setup stopped to protect data.'
+        ),
+      };
+    }
+    return res;
+  } catch (err: any) {
+    return {
+      ok: false,
+      code: err?.code || 'VAULT_HEALTH_CHECK_ERROR',
+      message:
+        err?.message ||
+        tr(
+          'تعذر فحص جاهزية المخزن الآمن للنظام (safeStorage).',
+          'Failed to inspect OS secure vault (safeStorage) readiness.'
+        ),
+    };
+  }
 }
 
 const VAULT_IDB_NAME = 'awlad_selim_secure_vault_v1';
@@ -227,7 +275,7 @@ export async function sealJson(key: string, value: unknown): Promise<void> {
     if (!res?.ok) {
       throw new SecureVaultError(
         (res as any)?.error || tr('تعذر حفظ البيانات داخل المخزن الآمن لنظام التشغيل (safeStorage).', 'Could not save data inside OS secure vault (safeStorage).'),
-        'ELECTRON_VAULT_ERROR'
+        (res as any)?.code || 'ELECTRON_VAULT_ERROR'
       );
     }
     return;
@@ -257,7 +305,7 @@ export async function unsealJson<T = unknown>(key: string): Promise<T | null> {
     if (!res?.ok) {
       throw new SecureVaultError(
         (res as any)?.error || tr('فشل قراءة المخزن الآمن لنظام التشغيل (safeStorage).', 'Failed to read OS secure vault (safeStorage).'),
-        'ELECTRON_VAULT_ERROR'
+        (res as any)?.code || 'ELECTRON_VAULT_ERROR'
       );
     }
     raw = typeof res.value === 'string' ? res.value : null;

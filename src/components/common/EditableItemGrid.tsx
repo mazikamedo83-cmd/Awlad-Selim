@@ -56,6 +56,8 @@ export interface EditableItemGridProps {
   allowQtyEdit?: boolean;
   allowPriceEdit?: boolean;
   allowDiscountEdit?: boolean;
+  allowTotalEdit?: boolean;
+  allowProductChange?: boolean;
   minQty?: number;
   canDelete?: boolean;
   canDuplicate?: boolean;
@@ -66,6 +68,8 @@ export interface EditableItemGridProps {
   compact?: boolean;
   emptyStateText?: string;
   onUpdateRow: (idx: number, patch: Partial<EditableGridRow>) => void;
+  onReplaceRowProduct?: (idx: number, product: Product) => void;
+  onEditProductCard?: (row: EditableGridRow, idx: number) => void;
   onDeleteRow?: (idx: number) => void;
   onDuplicateRow?: (idx: number) => void;
   onAddNewItem?: () => void;
@@ -100,6 +104,8 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
   allowQtyEdit = true,
   allowPriceEdit = true,
   allowDiscountEdit = false,
+  allowTotalEdit = false,
+  allowProductChange = false,
   minQty = 0.001,
   canDelete = true,
   canDuplicate = false,
@@ -110,6 +116,8 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
   compact = false,
   emptyStateText,
   onUpdateRow,
+  onReplaceRowProduct,
+  onEditProductCard,
   onDeleteRow,
   onDuplicateRow,
   onAddNewItem,
@@ -135,6 +143,8 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
   } | null>(null);
   const [cachedMediaMap, setCachedMediaMap] = useState<Record<string, string>>({});
   const [brokenImageKeys, setBrokenImageKeys] = useState<Record<string, boolean>>({});
+  const [replacingRowIndex, setReplacingRowIndex] = useState<number | null>(null);
+  const [replaceQuery, setReplaceQuery] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -378,6 +388,26 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
     });
   };
 
+  const handleTotalInputChange = (idx: number, row: EditableGridRow, raw: string) => {
+    const normalized = normalizeNumericText(raw);
+    if (normalized !== '' && !/^\d*(?:\.\d*)?$/.test(normalized)) return;
+    const parsedTotal = normalized === '' ? 0 : Math.max(0, roundCurrency(Number(normalized)));
+    const safeQty = Math.max(minQty, Number(row.quantity || 0) || minQty);
+    const nextUnitPrice = roundCurrency(Math.max(0, parsedTotal + (row.discount || 0)) / safeQty);
+    onUpdateRow(idx, {
+      unitPrice: nextUnitPrice,
+      ...(priceMode === 'purchase' && !hideCostInfo
+        ? {
+            purchasePriceAtTime:
+              (row.unitFactor || 1) > 0
+                ? roundCurrency(nextUnitPrice / (row.unitFactor || 1))
+                : nextUnitPrice,
+          }
+        : {}),
+      total: parsedTotal,
+    });
+  };
+
   const handleCopyRowData = (idx: number) => {
     const row = rows[idx];
     if (!row) return;
@@ -455,7 +485,7 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
 
   const handleCellKeyDown = (
     idx: number,
-    colName: 'unit' | 'qty' | 'price' | 'discount',
+    colName: 'unit' | 'qty' | 'price' | 'discount' | 'total',
     isLastEditableCellInRow: boolean,
     e: React.KeyboardEvent<HTMLElement>
   ) => {
@@ -525,7 +555,10 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
     }
   };
 
-  const showActionsCol = (canDuplicate && Boolean(onDuplicateRow)) || (canDelete && Boolean(onDeleteRow));
+  const showActionsCol =
+    Boolean(onEditProductCard) ||
+    (canDuplicate && Boolean(onDuplicateRow)) ||
+    (canDelete && Boolean(onDeleteRow));
   const resolvedCanViewPurchasePrice = canViewPurchasePrice ?? !hideCostInfo;
   const effectiveShowPurchasePrice =
     showPriceColumns && priceMode !== 'none' && !hideCostInfo && resolvedCanViewPurchasePrice;
@@ -772,9 +805,87 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
                           )}
                         </div>
                       )}
-                      <span className="font-bold text-slate-900 dark:text-[#F3F7FC] truncate max-w-[180px]">
-                        {row.productName}
-                      </span>
+                      {allowProductChange && onReplaceRowProduct && replacingRowIndex === idx ? (
+                        <div className="relative flex items-center gap-1 min-w-[180px]" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="text"
+                            autoFocus
+                            value={replaceQuery}
+                            onChange={(e) => setReplaceQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') {
+                                e.stopPropagation();
+                                setReplacingRowIndex(null);
+                                setReplaceQuery('');
+                              }
+                            }}
+                            placeholder={t('ابحث لاستبدال الصنف...', 'Search replacement...')}
+                            className={`w-44 ${inputH} rounded-md border border-[#003589] dark:border-[#3B82F6] bg-white dark:bg-[#10203D] text-slate-900 dark:text-white px-2 font-bold outline-hidden`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplacingRowIndex(null);
+                              setReplaceQuery('');
+                            }}
+                            className="p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                            title={t('إلغاء', 'Cancel')}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                          <div className="absolute top-full start-0 mt-1 z-[120] w-64 max-h-48 overflow-y-auto rounded-lg border border-slate-200 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] shadow-2xl divide-y divide-slate-100 dark:divide-[#1B2F52]">
+                            {products
+                              .filter((p) => {
+                                if (p.status === 'archived') return false;
+                                const q = replaceQuery.trim().toLowerCase();
+                                if (!q) return true;
+                                return (
+                                  String(p.name || '').toLowerCase().includes(q) ||
+                                  String(p.code || '').toLowerCase().includes(q) ||
+                                  String(p.barcode || '').toLowerCase().includes(q)
+                                );
+                              })
+                              .slice(0, 25)
+                              .map((cand) => (
+                                <button
+                                  key={cand.id}
+                                  type="button"
+                                  onClick={() => {
+                                    onReplaceRowProduct(idx, cand);
+                                    setReplacingRowIndex(null);
+                                    setReplaceQuery('');
+                                  }}
+                                  className="w-full px-2.5 py-1.5 text-start hover:bg-blue-50 dark:hover:bg-[#172E56] flex items-center justify-between gap-2 cursor-pointer"
+                                >
+                                  <span className="font-bold text-slate-800 dark:text-white truncate">{cand.name}</span>
+                                  <span className="text-[10px] font-mono text-slate-500 dark:text-[#97AECE] shrink-0">
+                                    {cand.code}
+                                  </span>
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <span className="font-bold text-slate-900 dark:text-[#F3F7FC] truncate max-w-[180px]">
+                            {row.productName}
+                          </span>
+                          {allowProductChange && onReplaceRowProduct && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReplacingRowIndex(idx);
+                                setReplaceQuery('');
+                              }}
+                              title={t('تغيير الصنف', 'Change product')}
+                              className="p-0.5 rounded text-slate-400 hover:text-[#003589] dark:hover:text-[#85B8FF] hover:bg-blue-50 dark:hover:bg-[#16366B] cursor-pointer shrink-0"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </>
+                      )}
                       {row.barcode && (
                         <span className="text-[10px] font-mono text-slate-400 dark:text-[#849BBF] shrink-0">
                           ({row.barcode})
@@ -957,13 +1068,48 @@ export const EditableItemGrid: React.FC<EditableItemGridProps> = ({
 
                   {showPriceColumns && priceMode !== 'none' && (
                     <td className={`${padCell} text-center font-mono font-black text-[#011E58] dark:text-[#85B8FF] whitespace-nowrap`}>
-                      {fmtMoney(row.total)} <span className="text-[10px] font-bold">{t(currency)}</span>
+                      {allowTotalEdit && allowPriceEdit ? (
+                        <input
+                          type="number"
+                          data-grid-col="total"
+                          step="0.01"
+                          min="0"
+                          dir="ltr"
+                          value={roundCurrency(row.total)}
+                          onFocus={(e) => {
+                            if (editingRowIndex !== idx) {
+                              editSnapshotRef.current = { rowIndex: idx, row: { ...row } };
+                              setEditingRowIndex(idx);
+                            }
+                            e.currentTarget.select();
+                          }}
+                          onChange={(e) => handleTotalInputChange(idx, row, e.target.value)}
+                          onKeyDown={(e) => handleCellKeyDown(idx, 'total', true, e)}
+                          aria-label={t('الإجمالي', 'Total')}
+                          className={`w-24 ${inputH} rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] px-1.5 text-center font-mono font-black text-[#011E58] dark:text-white outline-hidden focus:border-[#003589]`}
+                        />
+                      ) : (
+                        <>
+                          {fmtMoney(row.total)} <span className="text-[10px] font-bold">{t(currency)}</span>
+                        </>
+                      )}
                     </td>
                   )}
 
                   {showActionsCol && (
                     <td className={`${padCell} text-center whitespace-nowrap`}>
                       <div className="inline-flex items-center justify-center gap-1">
+                        {onEditProductCard && row.productId && (
+                          <button
+                            type="button"
+                            onClick={() => onEditProductCard(row, idx)}
+                            title={t('تعديل بطاقة الصنف والصور', 'Edit product card & images')}
+                            aria-label={t('تعديل بطاقة الصنف والصور', 'Edit product card & images')}
+                            className="p-1 rounded border border-blue-200 dark:border-[#2A436E] bg-blue-50 dark:bg-[#16366B] text-[#003589] dark:text-[#85B8FF] hover:opacity-90 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {canDuplicate && onDuplicateRow && (
                           <button
                             type="button"

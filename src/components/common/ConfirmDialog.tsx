@@ -16,6 +16,7 @@ interface ConfirmDialogProps {
   inputPlaceholder?: string;
   defaultInputValue?: string;
   isLoading?: boolean;
+  zIndexClass?: string;
 }
 
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
@@ -32,6 +33,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   inputPlaceholder,
   defaultInputValue = '',
   isLoading = false,
+  zIndexClass = 'z-50',
 }) => {
   const { t, dir } = usePreferences();
   const [inputValue, setInputValue] = useState(defaultInputValue);
@@ -103,7 +105,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   };
 
   return (
-    <div dir={dir} className="fixed inset-0 z-50 flex items-center justify-center p-2.5 bg-slate-900/60 dark:bg-[#040B17]/75 backdrop-blur-xs no-print">
+    <div dir={dir} className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-2.5 bg-slate-900/60 dark:bg-[#040B17]/75 backdrop-blur-xs no-print`}>
       <div
         role="dialog"
         aria-modal="true"

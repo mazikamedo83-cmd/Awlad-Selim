@@ -41,6 +41,7 @@ import {
   updateSavedAccountTokens,
   upsertSavedAccount,
 } from '../services/accountVault';
+import { checkElectronVaultHealth } from '../services/secureVault';
 import { logDiagnostic } from '../services/diagnostics';
 import { resetDashboardBalancesSessionStorage, usePreferences } from './PreferencesContext';
 import { tr } from '../i18n/translator';
@@ -534,7 +535,7 @@ interface AuthContextType {
     error?: string;
   }>;
   removeSavedAccountFromDevice: (userId: string) => Promise<{ serverRevoked: boolean; warning?: string }>;
-  login: (username: string, password: string) => Promise<{ success: boolean; error?: string; requirePasswordChange?: boolean }>;
+  login: (username: string, password: string) => Promise<{ success: boolean; error?: string; code?: string; requirePasswordChange?: boolean }>;
   registerAccount: (payload: {
     role: 'customer' | 'representative';
     fullName: string;
@@ -569,7 +570,7 @@ interface AuthContextType {
     phone?: string;
     companyName?: string;
     bootstrapSecret?: string;
-  }) => Promise<{ success: boolean; error?: string; code?: string }>;
+  }) => Promise<{ success: boolean; error?: string; code?: string; adminCreated?: boolean }>;
   logout: () => Promise<{ serverRevoked: boolean; warning?: string }>;
   handleServerAuthRevoked: (reason?: string) => Promise<void>;
   updatePassword: (newPassword: string, currentPassword?: string) => Promise<{ success: boolean; error?: string }>;
@@ -937,7 +938,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = useCallback(async (
     username: string,
     password: string
-  ): Promise<{ success: boolean; error?: string; requirePasswordChange?: boolean }> => {
+  ): Promise<{ success: boolean; error?: string; code?: string; requirePasswordChange?: boolean }> => {
     const descriptor = getClientDeviceDescriptor();
     const baseUrl = getConfiguredApiBaseUrl();
     const mode = detectModeFromUrl(baseUrl, getStoredConnectionProfiles());
@@ -982,6 +983,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (vaultErr: any) {
         return {
           success: false,
+          code: vaultErr?.code || 'SECURE_VAULT_ERROR',
           error: vaultErr?.message
             ? tr(vaultErr.message)
             : tr('تعذر حفظ بيانات الجلسة في المخزن الآمن للنظام. لم يتم تسجيل الدخول حفاظاً على أمان البيانات.', 'Failed to save session data in the system secure vault. Sign-in aborted to protect data security.'),
@@ -1195,8 +1197,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     phone?: string;
     companyName?: string;
     bootstrapSecret?: string;
-  }): Promise<{ success: boolean; error?: string; code?: string }> => {
+  }): Promise<{ success: boolean; error?: string; code?: string; adminCreated?: boolean }> => {
     try {
+      // Preflight read-only OS safeStorage check BEFORE mutating PostgreSQL
+      const vaultHealth = await checkElectronVaultHealth();
+      if (!vaultHealth.ok) {
+        return {
+          success: false,
+          adminCreated: false,
+          code: vaultHealth.code || 'SAFE_STORAGE_UNAVAILABLE',
+          error: vaultHealth.message
+            ? tr(vaultHealth.message)
+            : tr(
+                'تعذر التحقق من جاهزية المخزن الآمن للنظام (safeStorage). تم إيقاف إنشاء حساب المدير قبل تعديل قاعدة البيانات لحماية البيانات الحالية.',
+                'OS secure vault (safeStorage) check failed. Administrator creation was halted before modifying the database to protect existing data.'
+              ),
+        };
+      }
+
       if (typeof window !== 'undefined' && typeof window.awladDesktop?.bootstrapAdmin === 'function') {
         const ipcRes = await window.awladDesktop.bootstrapAdmin(payload);
         if (!ipcRes?.ok) {
@@ -1220,9 +1238,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setRequiresBootstrapSecret(false);
       const loginRes = await login(payload.username, payload.password);
       if (!loginRes.success) {
-        return { success: false, error: loginRes.error };
+        const isVaultFailure =
+          Boolean(loginRes.code && /VAULT|SAFE_STORAGE|DPAPI/i.test(loginRes.code)) ||
+          Boolean(loginRes.error && /safeStorage|الخزنة|DPAPI/i.test(loginRes.error));
+        if (isVaultFailure) {
+          return {
+            success: false,
+            adminCreated: true,
+            code: 'VAULT_ERROR_AFTER_BOOTSTRAP',
+            error: `${tr(
+              'تم إنشاء حساب المدير في قاعدة البيانات بنجاح، لكن تعذر حفظ جلسة الدخول داخل المخزن الآمن للنظام (safeStorage). لم يتم حذف أي بيانات حالية.',
+              'The administrator account was created in the database successfully, but sealing the login session in the OS secure vault (safeStorage) failed. No existing data was deleted.'
+            )} ${loginRes.error || ''}`.trim(),
+          };
+        }
+        return { success: false, adminCreated: true, code: loginRes.code, error: loginRes.error };
       }
-      return { success: true };
+      return { success: true, adminCreated: true };
     } catch (err: any) {
       if (isDatabaseUnavailableError(err)) {
         setIsDatabaseUnavailable(true);

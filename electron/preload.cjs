@@ -35,6 +35,7 @@ const desktopBridge = {
     getItem: (key) => ipcRenderer.invoke('awlad:secure-vault-get', key),
     setItem: (key, value) => ipcRenderer.invoke('awlad:secure-vault-set', key, value),
     removeItem: (key) => ipcRenderer.invoke('awlad:secure-vault-delete', key),
+    checkHealth: () => ipcRenderer.invoke('awlad:secure-vault-health'),
   },
 };
 
