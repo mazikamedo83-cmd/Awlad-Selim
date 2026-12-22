@@ -1972,6 +1972,21 @@ async function runDatabaseMigrations({
       tableCount: tableSet.size,
       stats,
       needsFirstAdminSetup: Number(stats.users_count || 0) === 0,
+      backupsDir: resolvedBackupsDir,
+      preMigrationBackup: preMigrationBackup
+        ? {
+            ok: Boolean(preMigrationBackup.ok),
+            skipped: Boolean(preMigrationBackup.skipped),
+            reason: preMigrationBackup.reason || null,
+            snapshotPath: preMigrationBackup.snapshotPath || null,
+            pgDumpPath: preMigrationBackup.pgDumpPath || null,
+            backupId: preMigrationBackup.backupId || null,
+            tableCount: preMigrationBackup.tableCount ?? null,
+            totalRows: preMigrationBackup.totalRows ?? null,
+            fileBytes: preMigrationBackup.fileBytes ?? null,
+            verifiedSha256: preMigrationBackup.verifiedSha256 || null,
+          }
+        : null,
     };
   } finally {
     if (ownsPool) {

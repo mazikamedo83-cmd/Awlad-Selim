@@ -11,7 +11,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import {
+  autoBackupBeforeMigration,
   verifyPostgreSqlBackupFile,
   restorePostgreSqlBackup,
 } from '../db/pgBackup.js';
@@ -170,6 +172,114 @@ try {
     assert.equal(parsed.ok, true);
     assert.equal(parsed.tableCount, 2);
     assert.equal(parsed.totalRows, 3);
+  });
+
+  await test('9. autoBackupBeforeMigration creates verified non-empty tejarty-pg-backup snapshot with legacy v1 rows', async () => {
+    const legacyBackupsDir = path.join(tmpDir, 'legacy-pre-mig-backups');
+    const legacyRows = {
+      users: [{ id: 'U-LEGACY-1', username: 'legacy_admin' }],
+      customers: [{ id: 'C-LEGACY-1', code: 'CL1', name: 'عميل التراث', current_balance: 6420.5 }],
+      products: [{ id: 'P-LEGACY-1', code: 'PL1', name: 'صنف قديم 1' }],
+      invoices: [{ id: 'INV-LEGACY-1', invoice_number: 'S-OLD-1', grand_total: 2900 }],
+    };
+    const mockLegacyPool = {
+      async query(sql, params) {
+        const text = String(sql).trim();
+        if (text.includes('FROM information_schema.tables')) {
+          return { rows: Object.keys(legacyRows).map((table_name) => ({ table_name })) };
+        }
+        if (text.includes('FROM information_schema.columns')) {
+          const tbl = params?.[1];
+          const sample = legacyRows[tbl]?.[0] || {};
+          return {
+            rows: Object.keys(sample).map((column_name) => ({
+              column_name,
+              data_type: typeof sample[column_name] === 'number' ? 'numeric' : 'text',
+              udt_name: typeof sample[column_name] === 'number' ? 'numeric' : 'text',
+            })),
+          };
+        }
+        if (text.includes('constraint_type = \'PRIMARY KEY\'')) {
+          return { rows: [{ column_name: 'id' }] };
+        }
+        if (text.includes('FROM information_schema.table_constraints')) {
+          return { rows: [] };
+        }
+        if (text.includes('FROM information_schema.sequences')) {
+          return { rows: [] };
+        }
+        for (const tbl of Object.keys(legacyRows)) {
+          if (text.includes(`SELECT COUNT(*)::int AS cnt FROM`) && text.includes(`"${tbl}"`)) {
+            return { rows: [{ cnt: legacyRows[tbl].length }] };
+          }
+          if (text.startsWith('SELECT * FROM') && text.includes(`"${tbl}"`)) {
+            return { rows: legacyRows[tbl] };
+          }
+        }
+        return { rows: [] };
+      },
+    };
+
+    const res = await autoBackupBeforeMigration({
+      pool: mockLegacyPool,
+      backupsDir: legacyBackupsDir,
+      reason: 'smart_setup_pre_migration',
+      requireBackupsDir: true,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.skipped, false);
+    assert.equal(path.dirname(path.resolve(res.snapshotPath)), path.resolve(legacyBackupsDir));
+    assert.ok(path.basename(res.snapshotPath).startsWith('tejarty-pg-backup-') && res.snapshotPath.endsWith('.json'));
+    assert.ok(fs.statSync(res.snapshotPath).size > 0);
+
+    const verified = verifyPostgreSqlBackupFile(res.snapshotPath);
+    assert.equal(verified.ok, true);
+    assert.equal(verified.sha256, res.verifiedSha256);
+    assert.equal(verified.tableCount, 4);
+    assert.equal(verified.totalRows, 4);
+    assert.equal(verified.envelope.payload.tables.customers[0].id, 'C-LEGACY-1');
+    assert.equal(verified.envelope.payload.tables.invoices[0].grand_total, 2900);
+  });
+
+  await test('10. runDatabaseMigrations aborts before any DDL when pre-migration backup fails', async () => {
+    const requireCjs = createRequire(import.meta.url);
+    const { runDatabaseMigrations } = requireCjs('../../electron/smartSetup/postgresProvisioner.cjs');
+    const { resolveProgramDataPaths } = requireCjs('../../electron/smartSetup/dpapiVault.cjs');
+    const pdRoot = path.join(tmpDir, 'abort-test-pd');
+    const paths = resolveProgramDataPaths({ programDataRoot: pdRoot });
+    const queriesExecuted = [];
+    const mockPool = {
+      async query(sql) {
+        const text = String(sql).trim();
+        queriesExecuted.push(text);
+        if (text.includes('current_database()')) {
+          return { rows: [{ db_name: 'legacy_v1_mock', schema_name: 'public', pg_version: 'PostgreSQL 16.0' }] };
+        }
+        return { rows: [] };
+      },
+    };
+
+    await assert.rejects(
+      () =>
+        runDatabaseMigrations({
+          paths,
+          appRoot: process.cwd(),
+          pool: mockPool,
+          backupRunner: async () => {
+            throw new Error('disk full during pre-migration backup');
+          },
+        }),
+      (err) => {
+        assert.equal(err.code, 'DB_PRE_MIGRATION_BACKUP_FAILED');
+        assert.equal(err.migrationStep, 'pre_migration_backup');
+        return true;
+      }
+    );
+
+    const ddlAttempted = queriesExecuted.some((q) =>
+      /^\s*(CREATE|ALTER|DROP|INSERT|UPDATE|DELETE|TRUNCATE)\b/i.test(q)
+    );
+    assert.equal(ddlAttempted, false, 'runDatabaseMigrations must execute zero DDL/DML queries if pre-migration backup fails');
   });
 
   console.log(`\nALL ${passed} PG BACKUP SAFETY TESTS PASSED (ZERO REAL DB CONNECTIONS).`);
