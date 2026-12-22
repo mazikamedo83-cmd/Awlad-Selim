@@ -945,22 +945,28 @@ export async function loginUser({
       if (!row) {
         throw new AppError(401, 'بيانات الدخول غير صحيحة', 'INVALID_CREDENTIALS');
       }
-      if (!row.is_active) {
-        if (row.role === 'customer') {
-          const cRes = await client.query(`SELECT account_status FROM customers WHERE user_id = $1 LIMIT 1`, [row.id]);
-          const accStatus = cRes.rows[0]?.account_status || '';
-          if (accStatus === 'suspended') {
-            throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
-          }
-          // Legacy pending_activation / pending_review / rejected customers are allowed to log in
-          // so they can see their account status, notifications, and contact customer service;
-          // purchasing remains strictly blocked server-side until account_status === 'active'.
-          if (accStatus !== 'pending_review' && accStatus !== 'pending_activation' && accStatus !== 'rejected') {
-            throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
-          }
-        } else {
+      if (row.role === 'customer') {
+        const cRes = await client.query(`SELECT account_status FROM customers WHERE user_id = $1 LIMIT 1`, [row.id]);
+        const accStatus = String(cRes.rows[0]?.account_status || '').trim();
+        if (accStatus === 'pending_activation' || accStatus === 'pending_review') {
+          throw new AppError(
+            403,
+            'حسابك بانتظار موافقة وتفعيل الإدارة، برجاء التواصل مع خدمة العملاء',
+            'ACCOUNT_PENDING_ACTIVATION'
+          );
+        }
+        if (accStatus === 'rejected') {
+          throw new AppError(
+            403,
+            'تم رفض طلب تفعيل هذا الحساب، برجاء التواصل مع خدمة العملاء',
+            'ACCOUNT_REJECTED'
+          );
+        }
+        if (accStatus === 'suspended' || !row.is_active) {
           throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
         }
+      } else if (!row.is_active) {
+        throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
       }
 
       const { valid, needsUpgrade } = await verifyPasswordAndCheckUpgrade(cleanPassword, row.password_hash);
@@ -1078,19 +1084,28 @@ export async function loginUser({
     if (!user) {
       throw new AppError(401, 'بيانات الدخول غير صحيحة', 'INVALID_CREDENTIALS');
     }
-    if (!user.isActive) {
-      if (user.role === 'customer') {
-        const cust = (db.customers || []).find((c) => c && c.userId === user.id);
-        const accStatus = cust?.accountStatus || '';
-        if (accStatus === 'suspended') {
-          throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
-        }
-        if (accStatus !== 'pending_review' && accStatus !== 'pending_activation' && accStatus !== 'rejected') {
-          throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
-        }
-      } else {
+    if (user.role === 'customer') {
+      const cust = (db.customers || []).find((c) => c && c.userId === user.id);
+      const accStatus = String(cust?.accountStatus || '').trim();
+      if (accStatus === 'pending_activation' || accStatus === 'pending_review') {
+        throw new AppError(
+          403,
+          'حسابك بانتظار موافقة وتفعيل الإدارة، برجاء التواصل مع خدمة العملاء',
+          'ACCOUNT_PENDING_ACTIVATION'
+        );
+      }
+      if (accStatus === 'rejected') {
+        throw new AppError(
+          403,
+          'تم رفض طلب تفعيل هذا الحساب، برجاء التواصل مع خدمة العملاء',
+          'ACCOUNT_REJECTED'
+        );
+      }
+      if (accStatus === 'suspended' || !user.isActive) {
         throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
       }
+    } else if (!user.isActive) {
+      throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
     }
     const { valid, needsUpgrade } = await verifyPasswordAndCheckUpgrade(cleanPassword, user.passwordHash);
     if (!valid) {
@@ -1489,7 +1504,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
             role,
             role === 'representative' ? 'مندوب مبيعات' : 'عميل',
             role === 'representative' ? 'المندوبون' : 'العملاء',
-            true,
+            !isPendingCustomer,
             JSON.stringify(livePermissions),
             now,
           ]
@@ -1624,27 +1639,29 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           }
         }
 
-        await client.query(
-          `INSERT INTO user_sessions (id, user_id, refresh_token_hash, device_info, device_id, ip_address, expires_at, created_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [sessionId, userId, refreshHash, meta.deviceInfo || '', cleanDeviceId || null, meta.ipAddress || '', expiresDate, now]
-        );
+        if (!isPendingCustomer) {
+          await client.query(
+            `INSERT INTO user_sessions (id, user_id, refresh_token_hash, device_info, device_id, ip_address, expires_at, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+            [sessionId, userId, refreshHash, meta.deviceInfo || '', cleanDeviceId || null, meta.ipAddress || '', expiresDate, now]
+          );
 
-        if (cleanDeviceId) {
-          const devRes = await client.query(`SELECT device_id FROM paired_devices WHERE device_id = $1 LIMIT 1`, [cleanDeviceId]);
-          if (devRes.rows[0]) {
-            await client.query(
-              `UPDATE paired_devices SET linked_user_id = $1, linked_user_name = $2, last_seen_at = $3 WHERE device_id = $4`,
-              [userId, fullName, now, cleanDeviceId]
-            );
-          } else {
-            const inferredType =
-              payload.deviceType || (/iphone|ipad/i.test(meta.deviceInfo || '') ? 'ios' : /android/i.test(meta.deviceInfo || '') ? 'android' : 'web');
-            await client.query(
-              `INSERT INTO paired_devices (device_id, device_name, device_type, linked_user_id, linked_user_name, connection_mode, server_url_used, ip_address, status, paired_at, last_seen_at)
-               VALUES ($1,$2,$3,$4,$5,'local_network',$6,$7,'active',$8,$8)`,
-              [cleanDeviceId, payload.deviceName || `${fullName} (${inferredType})`, inferredType, userId, fullName, payload.serverUrlUsed || '', meta.ipAddress || '', now]
-            );
+          if (cleanDeviceId) {
+            const devRes = await client.query(`SELECT device_id FROM paired_devices WHERE device_id = $1 LIMIT 1`, [cleanDeviceId]);
+            if (devRes.rows[0]) {
+              await client.query(
+                `UPDATE paired_devices SET linked_user_id = $1, linked_user_name = $2, last_seen_at = $3 WHERE device_id = $4`,
+                [userId, fullName, now, cleanDeviceId]
+              );
+            } else {
+              const inferredType =
+                payload.deviceType || (/iphone|ipad/i.test(meta.deviceInfo || '') ? 'ios' : /android/i.test(meta.deviceInfo || '') ? 'android' : 'web');
+              await client.query(
+                `INSERT INTO paired_devices (device_id, device_name, device_type, linked_user_id, linked_user_name, connection_mode, server_url_used, ip_address, status, paired_at, last_seen_at)
+                 VALUES ($1,$2,$3,$4,$5,'local_network',$6,$7,'active',$8,$8)`,
+                [cleanDeviceId, payload.deviceName || `${fullName} (${inferredType})`, inferredType, userId, fullName, payload.serverUrlUsed || '', meta.ipAddress || '', now]
+              );
+            }
           }
         }
 
@@ -1718,18 +1735,20 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         const mappedUser = mapPgUserRow(uRes.rows[0]);
         mappedUser.identityId = mappedUser.identityId || sharedIdentityId;
         const idCtx = await resolveIdentityContextForUserPg(client, mappedUser);
-        const accessToken = signJwt(
-          {
-            sub: mappedUser.id,
-            role: mappedUser.role,
-            sid: sessionId,
-            did: cleanDeviceId || null,
-            iid: installationId,
-            cid: customerProfile?.id || null,
-            rid: representativeProfile?.id || null,
-          },
-          ACCESS_TOKEN_TTL_SEC
-        );
+        const accessToken = isPendingCustomer
+          ? null
+          : signJwt(
+              {
+                sub: mappedUser.id,
+                role: mappedUser.role,
+                sid: sessionId,
+                did: cleanDeviceId || null,
+                iid: installationId,
+                cid: customerProfile?.id || null,
+                rid: representativeProfile?.id || null,
+              },
+              ACCESS_TOKEN_TTL_SEC
+            );
         const response = isPendingCustomer
           ? {
               installationId,
@@ -1741,9 +1760,9 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
                 whatsapp: sysRow.customer_service_whatsapp || '',
                 message: sysRow.customer_service_message || PENDING_ACTIVATION_MESSAGE,
               },
-              accessToken,
-              refreshToken,
-              expiresIn: ACCESS_TOKEN_TTL_SEC,
+              accessToken: null,
+              refreshToken: null,
+              expiresIn: 0,
               user: sanitizeUserForRole(mappedUser),
               identityId: idCtx.identityId,
               employeeId: idCtx.employeeId,
@@ -1847,7 +1866,6 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         actionRoute: 'customers',
         dedupKey: `cust-reg-${custP.id}`,
         metadata: { customerId: custP.id, phone: custP.phone || result.user.phone || '', accountStatus: 'pending_activation' },
-        alsoAdminNotification: true,
       }).catch(() => {});
       await emitCentralNotification({
         recipientRole: 'customer',
@@ -1933,7 +1951,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         role,
         jobTitle: role === 'representative' ? 'مندوب مبيعات' : 'عميل',
         department: role === 'representative' ? 'المندوبون' : 'العملاء',
-        isActive: true,
+        isActive: !isPendingCustomer,
         mustChangePassword: false,
         permissions: livePermissions,
         shortcuts: [],
@@ -2064,47 +2082,49 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
       }
     }
 
-    if (cleanDeviceId) {
-      db.pairedDevices = db.pairedDevices || [];
-      const existingDev = db.pairedDevices.find((d) => d.deviceId === cleanDeviceId);
-      if (existingDev) {
-        existingDev.linkedUserId = userId;
-        existingDev.linkedUserName = fullName;
-        existingDev.lastSeenAt = now;
-      } else {
-        const inferredType =
-          payload.deviceType || (/iphone|ipad/i.test(meta.deviceInfo || '') ? 'ios' : /android/i.test(meta.deviceInfo || '') ? 'android' : 'web');
-        db.pairedDevices.unshift({
-          deviceId: cleanDeviceId,
-          deviceName: payload.deviceName || `${fullName} (${inferredType})`,
-          deviceType: inferredType,
-          linkedUserId: userId,
-          linkedUserName: fullName,
-          connectionMode: 'local_network',
-          serverUrlUsed: payload.serverUrlUsed || '',
-          ipAddress: meta.ipAddress || '',
-          status: 'active',
-          configVersion: 1,
-          pairedAt: now,
-          lastSeenAt: now,
-        });
+    if (!isPendingCustomer) {
+      if (cleanDeviceId) {
+        db.pairedDevices = db.pairedDevices || [];
+        const existingDev = db.pairedDevices.find((d) => d.deviceId === cleanDeviceId);
+        if (existingDev) {
+          existingDev.linkedUserId = userId;
+          existingDev.linkedUserName = fullName;
+          existingDev.lastSeenAt = now;
+        } else {
+          const inferredType =
+            payload.deviceType || (/iphone|ipad/i.test(meta.deviceInfo || '') ? 'ios' : /android/i.test(meta.deviceInfo || '') ? 'android' : 'web');
+          db.pairedDevices.unshift({
+            deviceId: cleanDeviceId,
+            deviceName: payload.deviceName || `${fullName} (${inferredType})`,
+            deviceType: inferredType,
+            linkedUserId: userId,
+            linkedUserName: fullName,
+            connectionMode: 'local_network',
+            serverUrlUsed: payload.serverUrlUsed || '',
+            ipAddress: meta.ipAddress || '',
+            status: 'active',
+            configVersion: 1,
+            pairedAt: now,
+            lastSeenAt: now,
+          });
+        }
       }
-    }
 
-    const sessions = readJsonSessions().filter((s) => !s.revokedAt && new Date(s.expiresAt).getTime() > Date.now());
-    sessions.push({
-      id: sessionId,
-      userId: newUser.id,
-      installationId,
-      refreshTokenHash: refreshHash,
-      deviceInfo: meta.deviceInfo || '',
-      deviceId: cleanDeviceId || '',
-      ipAddress: meta.ipAddress || '',
-      expiresAt: expiresDate,
-      revokedAt: null,
-      createdAt: now,
-    });
-    writeJsonSessions(sessions);
+      const sessions = readJsonSessions().filter((s) => !s.revokedAt && new Date(s.expiresAt).getTime() > Date.now());
+      sessions.push({
+        id: sessionId,
+        userId: newUser.id,
+        installationId,
+        refreshTokenHash: refreshHash,
+        deviceInfo: meta.deviceInfo || '',
+        deviceId: cleanDeviceId || '',
+        ipAddress: meta.ipAddress || '',
+        expiresAt: expiresDate,
+        revokedAt: null,
+        createdAt: now,
+      });
+      writeJsonSessions(sessions);
+    }
 
     const sharedIdentityIdJson = attachRecordToIdentityJsonTx(db, {
       entityType: 'user',
@@ -2147,18 +2167,20 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
     }
     const idCtxJson = resolveIdentityContextForUserJson(db, newUser);
 
-    const accessToken = signJwt(
-      {
-        sub: newUser.id,
-        role: newUser.role,
-        sid: sessionId,
-        did: cleanDeviceId || null,
-        iid: installationId,
-        cid: customerProfile?.id || null,
-        rid: representativeProfile?.id || null,
-      },
-      ACCESS_TOKEN_TTL_SEC
-    );
+    const accessToken = isPendingCustomer
+      ? null
+      : signJwt(
+          {
+            sub: newUser.id,
+            role: newUser.role,
+            sid: sessionId,
+            did: cleanDeviceId || null,
+            iid: installationId,
+            cid: customerProfile?.id || null,
+            rid: representativeProfile?.id || null,
+          },
+          ACCESS_TOKEN_TTL_SEC
+        );
     const response = isPendingCustomer
       ? {
           installationId,
@@ -2170,9 +2192,9 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
             whatsapp: db.settings?.customerServiceWhatsapp || '',
             message: db.settings?.customerServiceMessage || PENDING_ACTIVATION_MESSAGE,
           },
-          accessToken,
-          refreshToken,
-          expiresIn: ACCESS_TOKEN_TTL_SEC,
+          accessToken: null,
+          refreshToken: null,
+          expiresIn: 0,
           user: sanitizeUserForRole(newUser),
           identityId: idCtxJson.identityId,
           employeeId: idCtxJson.employeeId,
@@ -2256,7 +2278,6 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
       actionRoute: 'customers',
       dedupKey: `cust-reg-${custP.id}`,
       metadata: { customerId: custP.id, phone: custP.phone || found.user.phone || '', accountStatus: 'pending_activation' },
-      alsoAdminNotification: true,
     }).catch(() => {});
     await emitCentralNotification({
       recipientRole: 'customer',
@@ -2306,7 +2327,30 @@ export async function refreshUserSession({ refreshToken, deviceId = '', deviceIn
 
       const uRes = await client.query(`SELECT * FROM users WHERE id = $1 LIMIT 1`, [ses.user_id]);
       const userRow = uRes.rows[0];
-      if (!userRow || !userRow.is_active) {
+      if (!userRow) {
+        throw new AppError(403, 'الحساب غير نشط', 'ACCOUNT_SUSPENDED');
+      }
+      if (userRow.role === 'customer') {
+        const cRes = await client.query(`SELECT account_status FROM customers WHERE user_id = $1 LIMIT 1`, [userRow.id]);
+        const accStatus = String(cRes.rows[0]?.account_status || '').trim();
+        if (accStatus === 'pending_activation' || accStatus === 'pending_review') {
+          throw new AppError(
+            403,
+            'حسابك بانتظار موافقة وتفعيل الإدارة، برجاء التواصل مع خدمة العملاء',
+            'ACCOUNT_PENDING_ACTIVATION'
+          );
+        }
+        if (accStatus === 'rejected') {
+          throw new AppError(
+            403,
+            'تم رفض طلب تفعيل هذا الحساب، برجاء التواصل مع خدمة العملاء',
+            'ACCOUNT_REJECTED'
+          );
+        }
+        if (accStatus === 'suspended' || !userRow.is_active) {
+          throw new AppError(403, 'الحساب غير نشط', 'ACCOUNT_SUSPENDED');
+        }
+      } else if (!userRow.is_active) {
         throw new AppError(403, 'الحساب غير نشط', 'ACCOUNT_SUSPENDED');
       }
 
@@ -2374,7 +2418,30 @@ export async function refreshUserSession({ refreshToken, deviceId = '', deviceIn
     }
     const db = readJsonDatabase();
     const user = db.users.find((u) => u.id === sessions[idx].userId);
-    if (!user || !user.isActive) {
+    if (!user) {
+      throw new AppError(403, 'الحساب غير نشط', 'ACCOUNT_SUSPENDED');
+    }
+    if (user.role === 'customer') {
+      const cust = (db.customers || []).find((c) => c && c.userId === user.id);
+      const accStatus = String(cust?.accountStatus || '').trim();
+      if (accStatus === 'pending_activation' || accStatus === 'pending_review') {
+        throw new AppError(
+          403,
+          'حسابك بانتظار موافقة وتفعيل الإدارة، برجاء التواصل مع خدمة العملاء',
+          'ACCOUNT_PENDING_ACTIVATION'
+        );
+      }
+      if (accStatus === 'rejected') {
+        throw new AppError(
+          403,
+          'تم رفض طلب تفعيل هذا الحساب، برجاء التواصل مع خدمة العملاء',
+          'ACCOUNT_REJECTED'
+        );
+      }
+      if (accStatus === 'suspended' || !user.isActive) {
+        throw new AppError(403, 'الحساب غير نشط', 'ACCOUNT_SUSPENDED');
+      }
+    } else if (!user.isActive) {
       throw new AppError(403, 'الحساب غير نشط', 'ACCOUNT_SUSPENDED');
     }
     sessions[idx].refreshTokenHash = newRefreshHash;
@@ -2477,6 +2544,14 @@ export async function validateActiveSession(sessionId, userId, tokenInstallation
     if (!row || !row.is_active) return null;
     const user = mapPgUserRow(row);
     const profiles = await resolveLinkedProfilesPg(pool, user);
+    if (
+      user.role === 'customer' &&
+      profiles.customerProfile &&
+      profiles.customerProfile.accountStatus &&
+      profiles.customerProfile.accountStatus !== 'active'
+    ) {
+      return null;
+    }
     const validatedUser = {
       ...user,
       identityId: user.identityId || profiles.identityId,
@@ -2510,6 +2585,14 @@ export async function validateActiveSession(sessionId, userId, tokenInstallation
   const user = db.users.find((u) => u.id === userId);
   if (!user || !user.isActive) return null;
   const profiles = resolveLinkedProfilesJson(db, user);
+  if (
+    user.role === 'customer' &&
+    profiles.customerProfile &&
+    profiles.customerProfile.accountStatus &&
+    profiles.customerProfile.accountStatus !== 'active'
+  ) {
+    return null;
+  }
   const validatedJsonUser = {
     ...user,
     identityId: user.identityId || profiles.identityId,

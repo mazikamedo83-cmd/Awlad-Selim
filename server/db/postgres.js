@@ -854,7 +854,8 @@ function extractPgErrorDiagnostics(err, stmt = '', fallbackStep = '') {
   const isMultiStatement = splitTopLevelSqlStatements(rawStmt).length > 1;
   const cleanStmt = isMultiStatement ? '' : rawStmt.replace(/\s+/g, ' ').trim();
   let failedTable = err?.table ? String(err.table).trim() : null;
-  let failedColumn = err?.column ? String(err.column).trim() : null;
+  const rawErrColumn = typeof err?.column === 'string' ? err.column.trim() : '';
+  let failedColumn = rawErrColumn && !/^\d+$/.test(rawErrColumn) ? rawErrColumn : null;
   const failedConstraint = err?.constraint ? String(err.constraint).trim() : null;
 
   if (!failedColumn) {

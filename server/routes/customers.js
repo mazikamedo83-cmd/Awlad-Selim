@@ -642,10 +642,10 @@ router.post(
       authUser
     );
 
-    // Keep linked user login active for pending/rejected/active so customer can view status & contact support.
-    // ONLY disable login + revoke sessions + disconnect SSE on explicit 'suspended'.
+    // Enable linked user login ONLY when accountStatus is 'active'.
+    // When moving to pending/rejected/suspended, disable login + revoke sessions + disconnect SSE.
     if (customer?.userId) {
-      const shouldAllowLogin = targetStatus !== 'suspended';
+      const shouldAllowLogin = targetStatus === 'active';
       await toggleCustomerLinkedUserStatus(customer.id, shouldAllowLogin, authUser).catch(() => {});
       if (!shouldAllowLogin) {
         await revokeAllUserSessions(customer.userId).catch(() => {});
