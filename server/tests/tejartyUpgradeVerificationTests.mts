@@ -131,6 +131,12 @@ async function runBackendSuite(modeLabel: string, usePg: boolean) {
       adminToken = adminLogin.json.accessToken;
       assert.ok(adminToken);
 
+      const minOrdSetup = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+        token: adminToken,
+        body: { defaultMinOrderAmount: 0 },
+      });
+      assert.equal(minOrdSetup.status, 200);
+
       const locs = await req(baseUrl, 'GET', '/api/auth/egypt-locations');
       assert.equal(locs.status, 200);
       assert.ok(Array.isArray(locs.json.governorates));

@@ -123,6 +123,11 @@ async function runModeSuite(modeLabel, pgPool = null) {
       token: adminToken,
       body: { mobileConfig: { allowCustomerPriceView: true, enableCustomerApp: true } },
     });
+    const minOrdSetup = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+      token: adminToken,
+      body: { defaultMinOrderAmount: 0 },
+    });
+    assert.equal(minOrdSetup.status, 200);
 
     // Empty database check: strictly no mock/dummy data!
     await test('1. Empty store returns zeroed KPIs, hasData=false, and empty rankings (zero mock data)', async () => {

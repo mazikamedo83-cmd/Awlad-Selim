@@ -271,6 +271,12 @@ async function runFullModeAudit(modeName) {
       adminToken = adminLogin.json.accessToken;
       assert.ok(adminToken);
 
+      const minOrdSetup = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+        token: adminToken,
+        body: { defaultMinOrderAmount: 0 },
+      });
+      assert.equal(minOrdSetup.status, 200);
+
       const whRes = await req(baseUrl, 'POST', '/api/inventory/warehouses', {
         token: adminToken,
         body: { name: 'مخزن التدقيق', code: 'AUD-WH', isDefault: true },

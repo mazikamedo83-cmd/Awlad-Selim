@@ -487,6 +487,11 @@ try {
 
     const bootInfoRes = await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken });
     const defaultWhId = bootInfoRes.json?.data?.warehouses?.[0]?.id || 'WH-1';
+    const minOrdSetup = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+      token: adminToken,
+      body: { defaultMinOrderAmount: 0 },
+    });
+    assert.equal(minOrdSetup.status, 200);
     const prodForOrderRes = await req(baseUrl, 'POST', '/api/products', {
       token: adminToken,
       body: {
