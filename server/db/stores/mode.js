@@ -270,6 +270,8 @@ export const REP_PRESET_ALLOWED_KEYS = new Set([
   'canApplyDiscount',
   'canViewCustomerPriceHistory',
   'canCancelInvoice',
+  'canCancelSalesInvoice',
+  'canAddSupplier',
 ]);
 
 export const ADMIN_ONLY_PERMISSION_KEYS = new Set([
@@ -344,13 +346,13 @@ export const GRANULAR_PERMISSION_SPEC = Object.freeze({
   canEditPurchaseItems: { fallbacks: [] },
   canDeletePurchaseDraft: { fallbacks: [] },
   canCancelPurchaseInvoice: { fallbacks: [] },
-  canCreateSalesReturn: { fallbacks: [] },
-  canCreatePurchaseReturn: { fallbacks: [] },
-  canApproveReturnRequests: { fallbacks: [] },
+  canCreateSalesReturn: { fallbacks: ['canManageSales'] },
+  canCreatePurchaseReturn: { fallbacks: ['canManagePurchases'] },
+  canApproveReturnRequests: { fallbacks: ['canApprove'] },
   canViewProducts: { fallbacks: ['canView', 'canManageInventory'] },
   canAddProduct: { fallbacks: ['canAdd', 'canManageInventory'] },
   canEditProduct: { fallbacks: ['canEdit', 'canManageInventory'] },
-  canEditProductPrice: { fallbacks: [] },
+  canEditProductPrice: { fallbacks: ['canManageInventory'] },
   canDeleteProduct: { fallbacks: ['canDelete'] },
   canViewCustomers: { fallbacks: ['canView'] },
   canAddCustomer: { fallbacks: ['canAdd'] },
@@ -359,19 +361,19 @@ export const GRANULAR_PERMISSION_SPEC = Object.freeze({
   canViewCustomerStatement: { fallbacks: ['canView'] },
   canCollectCustomerPayment: { fallbacks: ['canManageAccounts'] },
   canViewSuppliers: { fallbacks: ['canView', 'canManagePurchases'] },
-  canAddSupplier: { fallbacks: [] },
-  canEditSupplier: { fallbacks: [] },
-  canDeleteSupplier: { fallbacks: [] },
-  canViewSupplierStatement: { fallbacks: [] },
-  canPaySupplier: { fallbacks: [] },
-  canAdjustStock: { fallbacks: [] },
-  canRecordDamagedStock: { fallbacks: [] },
-  canDirectStockTransfer: { fallbacks: [] },
-  canAddWarehouse: { fallbacks: [] },
-  canEditWarehouse: { fallbacks: [] },
-  canDeleteWarehouse: { fallbacks: [] },
-  canAddExpense: { fallbacks: [] },
-  canAddCashOperation: { fallbacks: [] },
+  canAddSupplier: { fallbacks: ['canManagePurchases', 'canCreatePurchase'] },
+  canEditSupplier: { fallbacks: ['canManagePurchases'] },
+  canDeleteSupplier: { fallbacks: ['canManagePurchases', 'canDelete'] },
+  canViewSupplierStatement: { fallbacks: ['canManagePurchases', 'canManageAccounts', 'canViewReports'] },
+  canPaySupplier: { fallbacks: ['canManageCashboxes', 'canManageAccounts'] },
+  canAdjustStock: { fallbacks: ['canManageInventory'] },
+  canRecordDamagedStock: { fallbacks: ['canManageInventory'] },
+  canDirectStockTransfer: { fallbacks: ['canManageWarehouses', 'canManageTransfers', 'canCreateStockTransfer'] },
+  canAddWarehouse: { fallbacks: ['canManageWarehouses'] },
+  canEditWarehouse: { fallbacks: ['canManageWarehouses'] },
+  canDeleteWarehouse: { fallbacks: ['canManageWarehouses', 'canDelete'] },
+  canAddExpense: { fallbacks: ['canManageCashboxes', 'canManageAccounts', 'canManageExpenses'] },
+  canAddCashOperation: { fallbacks: ['canManageCashboxes', 'canManageAccounts'] },
   canViewRepStatement: { fallbacks: [] },
   canImportCustomers: { fallbacks: [] },
   canImportSuppliers: { fallbacks: [] },
@@ -415,7 +417,7 @@ export function sanitizeEffectivePermissionsForRole(role, rawPerms = {}) {
   if (cleanRole === 'representative') {
     const out = Object.fromEntries(Object.keys(FULL_ADMIN_PERMISSIONS).map((k) => [k, false]));
     for (const key of REP_PRESET_ALLOWED_KEYS) {
-      if (key === 'canCancelInvoice' && permsObj[key] === undefined) {
+      if ((key === 'canCancelInvoice' || key === 'canCancelSalesInvoice' || key === 'canAddSupplier') && permsObj[key] === undefined) {
         delete out[key];
         continue;
       }

@@ -31,7 +31,7 @@ import {
 import { getCustomerById, getCustomerStatementData, getRepresentativeByUserId, getSystemSettingsSafe } from '../db/stores/catalogStore.js';
 import { assertRepCanAccessCustomer } from '../db/stores/routesStore.js';
 import { listPurchaseReceivers } from '../db/stores/inventoryAdminStore.js';
-import { hasGranularPerm } from '../db/stores/mode.js';
+import { hasGranularPerm, hasGranularPermission } from '../db/stores/mode.js';
 import {
   requireAuth,
   requireStaff,
@@ -39,7 +39,6 @@ import {
   requireAnyPermission,
   asyncHandler,
 } from '../middleware/auth.js';
-import { hasGranularPermission } from '../db/stores/mode.js';
 import { AppError } from '../utils/errors.js';
 
 const router = Router();
@@ -307,11 +306,19 @@ router.post(
   '/quotes',
   requireStaff,
   asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    if (!hasGranularPerm(u, 'canCreateQuote')) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN_CREATE_QUOTE',
+        error: 'ليس لديك صلاحية إنشاء عروض أسعار',
+      });
+    }
     if (!req.body?.isRepPurchase) {
       await ensureRepCanAccessCustomerId(req, req.body?.customerId);
     }
     const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
-    const invoice = await createSalesQuote(req.body || {}, req.auth.user, idempotencyKey);
+    const invoice = await createSalesQuote(req.body || {}, u, idempotencyKey);
     res.status(201).json({ ok: true, invoice });
   })
 );
@@ -399,14 +406,25 @@ router.post(
   '/:id/cancel',
   requireStaff,
   asyncHandler(async (req, res) => {
-    if (!hasGranularPermission(req.auth.user, 'canCancelInvoice', 'canDelete')) {
+    const u = req.auth.user;
+    const existing = await getInvoiceById(req.params.id, u, {
+      customerProfile: req.auth.customerProfile || null,
+    });
+    const canCancel =
+      existing.type === 'purchase'
+        ? hasGranularPerm(u, 'canCancelPurchaseInvoice')
+        : hasGranularPerm(u, 'canCancelSalesInvoice') || hasGranularPermission(u, 'canCancelInvoice');
+    if (!canCancel) {
       return res.status(403).json({
         ok: false,
         code: 'FORBIDDEN_CANCEL_INVOICE',
-        error: 'ليس لديك صلاحية إلغاء الفواتير',
+        error:
+          existing.type === 'purchase'
+            ? 'ليس لديك صلاحية إلغاء فواتير المشتريات'
+            : 'ليس لديك صلاحية إلغاء فواتير المبيعات أو عروض الأسعار',
       });
     }
-    const invoice = await cancelInvoice(req.params.id, req.body?.reason, req.auth.user);
+    const invoice = await cancelInvoice(req.params.id, req.body?.reason, u);
     res.json({ ok: true, invoice });
   })
 );

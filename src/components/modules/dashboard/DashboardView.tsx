@@ -929,8 +929,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div dir={dir} className="space-y-2.5">
-      {/* Top Quick Operation Shortcuts Bar */}
-      {quickShortcuts.length > 0 && (
+      {/* Top Quick Operation Shortcuts Bar (Desktop/Windows only; hidden on Android/mobile shell) */}
+      {!isMobileShell && quickShortcuts.length > 0 && (
         <section
           data-testid="dashboard-quick-shortcuts"
           aria-label={t('شريط الاختصارات السريعة', 'Quick Operations Shortcuts')}

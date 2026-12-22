@@ -31,7 +31,7 @@ import {
   requirePermission,
   asyncHandler,
 } from '../middleware/auth.js';
-import { hasGranularPermission } from '../db/stores/mode.js';
+import { hasGranularPermission, hasGranularPerm } from '../db/stores/mode.js';
 import { sanitizeProductForRepresentative } from '../utils/errors.js';
 import { findStoredProductImageFile } from '../utils/productMedia.js';
 import { findStoredTaxonomyImageFile } from '../utils/taxonomyMedia.js';
@@ -384,6 +384,13 @@ router.post(
   requireStaff,
   requirePermission('canManageInventory'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canAddProduct')) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN_ADD_PRODUCT',
+        error: 'ليس لديك صلاحية إضافة أصناف جديدة',
+      });
+    }
     const idemKey = String(req.get('x-idempotency-key') || req.body?.idempotencyKey || '').trim();
     if (idemKey) {
       const cached = productCreateIdempotencyCache.get(idemKey);
@@ -411,6 +418,25 @@ router.put(
     const u = req.auth.user;
     const body = req.body || {};
     if (u.role !== 'admin') {
+      if (!hasGranularPerm(u, 'canEditProduct')) {
+        return res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN_EDIT_PRODUCT',
+          error: 'ليس لديك صلاحية تعديل بيانات الأصناف',
+        });
+      }
+      const touchesAnyPrice =
+        body.sellingPrice !== undefined ||
+        body.purchasePrice !== undefined ||
+        body.wholesaleSellingPrice !== undefined ||
+        body.retailSellingPrice !== undefined;
+      if (touchesAnyPrice && !hasGranularPerm(u, 'canEditProductPrice')) {
+        return res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN_EDIT_PRODUCT_PRICE',
+          error: 'ليس لديك صلاحية تعديل أسعار الأصناف',
+        });
+      }
       const touchesImage = body.image !== undefined || body.imageUrl !== undefined || body.clearImage === true;
       if (touchesImage && !hasGranularPermission(u, 'canChangeTaxonomyImages', 'canManageInventory')) {
         return res.status(403).json({
@@ -451,6 +477,13 @@ router.delete(
   requireStaff,
   requirePermission('canManageInventory'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canDeleteProduct')) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN_DELETE_PRODUCT',
+        error: 'ليس لديك صلاحية حذف الأصناف',
+      });
+    }
     await deleteProduct(req.params.id, req.auth.user);
     res.json({ ok: true });
   })

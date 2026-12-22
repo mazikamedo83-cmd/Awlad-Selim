@@ -28,7 +28,7 @@ import {
   setCustomerFavorites,
   toggleCustomerFavorite,
 } from '../db/stores/storefrontStore.js';
-import { hasGranularPermission as hasStoreGranularPermission } from '../db/stores/mode.js';
+import { hasGranularPermission as hasStoreGranularPermission, hasGranularPerm } from '../db/stores/mode.js';
 import { AppError } from '../utils/errors.js';
 import { EGYPT_GOVERNORATES } from '../utils/egyptLocations.js';
 import {
@@ -186,6 +186,9 @@ router.get(
   requireStaff,
   requirePermission('canView'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canViewCustomers')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_VIEW_CUSTOMERS', error: 'ليس لديك صلاحية عرض قائمة العملاء' });
+    }
     const customers = await listCustomers();
     if (req.auth.user.role === 'representative') {
       const rep = req.auth.representativeProfile || (await getRepresentativeByUserId(req.auth.user.id));
@@ -250,6 +253,9 @@ router.get(
   requireStaff,
   requirePermission('canView'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canViewCustomerStatement')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_CUSTOMER_STATEMENT', error: 'ليس لديك صلاحية عرض كشف حساب العميل' });
+    }
     const customer = await getCustomerById(req.params.id);
     if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
     if (req.auth.user.role === 'representative') {
@@ -269,6 +275,9 @@ router.get(
   requireStaff,
   requirePermission('canView'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canViewCustomers')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_VIEW_CUSTOMERS', error: 'ليس لديك صلاحية عرض بيانات العميل' });
+    }
     const customer = await getCustomerById(req.params.id);
     if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
     if (req.auth.user.role === 'representative') {
@@ -284,6 +293,9 @@ router.post(
   requireStaff,
   requirePermission('canAdd'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canAddCustomer')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_ADD_CUSTOMER', error: 'ليس لديك صلاحية إضافة عملاء' });
+    }
     const customer = await createCustomer(req.body || {}, req.auth.user);
     res.status(201).json({ ok: true, customer });
   })
@@ -294,6 +306,9 @@ router.put(
   requireStaff,
   requirePermission('canEdit'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canEditCustomer')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_EDIT_CUSTOMER', error: 'ليس لديك صلاحية تعديل بيانات العملاء' });
+    }
     const customer = await updateCustomer(req.params.id, req.body || {}, req.auth.user);
     res.json({ ok: true, customer });
   })
@@ -304,6 +319,9 @@ router.delete(
   requireStaff,
   requirePermission('canDelete'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canDeleteCustomer')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_DELETE_CUSTOMER', error: 'ليس لديك صلاحية حذف العملاء' });
+    }
     await deleteCustomer(req.params.id, req.auth.user);
     res.json({ ok: true });
   })
@@ -331,6 +349,9 @@ router.post(
   requireStaff,
   asyncHandler(async (req, res) => {
     const authUser = req.auth.user;
+    if (authUser.role !== 'admin' && authUser.permissions?.canCollectCustomerPayment === false) {
+      throw new AppError(403, 'ليس لديك صلاحية تسجيل تحصيل دفعات العملاء', 'FORBIDDEN_PERMISSION');
+    }
     const canCollectPayment =
       authUser.role === 'admin' ||
       Boolean(authUser.permissions?.canManageAccounts) ||

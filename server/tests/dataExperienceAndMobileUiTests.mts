@@ -88,16 +88,20 @@ await test('5. RepPortal reports and ExcelImportView preview have zero manual pa
   assert.ok(xlSrc.includes('InfiniteScrollSentinel'), 'ExcelImportView must render InfiniteScrollSentinel');
 });
 
-await test('6. Mobile shortcuts removed ONLY from Android/mobile UI while Windows desktop shortcuts & FontSizeControls remain intact', () => {
+await test('6. Android hides ONLY the 12 colored DashboardView quick-ops buttons while preserving original StaffMobileShell section shortcuts, Windows shortcuts & FontSizeControls', () => {
   const staffMobile = read('src/components/modules/mobile/StaffMobileShell.tsx');
+  const dashboardSrc = read('src/components/modules/dashboard/DashboardView.tsx');
   const customerHome = read('src/components/modules/mobile/CustomerStorefrontHome.tsx');
   const repPortal = read('src/components/modules/mobile/RepPortal.tsx');
   const headerDesktop = read('src/components/layout/Header.tsx');
   const shortcutsCtx = read('src/context/ShortcutsContext.tsx');
 
-  assert.equal(staffMobile.includes('mobileGridTiles'), false, 'StaffMobileShell must not render Quick Shortcuts tile grid');
-  assert.equal(staffMobile.includes('الاختصارات السريعة'), false, 'StaffMobileShell must not display Quick Shortcuts heading');
+  assert.ok(staffMobile.includes('mobileGridTiles'), 'StaffMobileShell must preserve original section shortcut tiles');
   assert.ok(staffMobile.includes('<FontSizeControls'), 'StaffMobileShell must keep FontSizeControls');
+  assert.ok(
+    dashboardSrc.includes('!isMobileShell && quickShortcuts.length > 0'),
+    'DashboardView must hide the 12 colored quick-ops buttons on mobile shell while keeping them on Windows'
+  );
 
   assert.equal(customerHome.includes('activeShortcuts'), false, 'CustomerStorefrontHome must not render shortcuts strip');
   assert.equal(customerHome.includes('getShortcutIcon'), false, 'CustomerStorefrontHome must remove unused shortcut helper');
