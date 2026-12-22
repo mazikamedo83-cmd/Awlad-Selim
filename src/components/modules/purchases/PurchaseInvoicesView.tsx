@@ -266,6 +266,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickAddInitialName, setQuickAddInitialName] = useState('');
   const [quickAddTarget, setQuickAddTarget] = useState<'new' | 'edit'>('new');
+  const [editingProductForModal, setEditingProductForModal] = useState<Product | null>(null);
   const [duplicateCheckState, setDuplicateCheckState] = useState<{
     checking: boolean;
     exactMatch: Product | null;
@@ -2018,7 +2019,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       compact
                       value={newProdImage}
                       productName={newProdName}
-                      onChange={setNewProdImage}
+                      onChange={(nextUrl, clearFlag) => setNewProdImage(clearFlag ? '' : nextUrl)}
                       onError={(msg) => setError(msg)}
                     />
                   </div>
@@ -2280,7 +2281,42 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
             allowQtyEdit
             allowPriceEdit
             allowDiscountEdit
+            allowTotalEdit
+            allowProductChange
             recalcPriceOnUnitChange
+            onReplaceRowProduct={(idx, nextProd) => {
+              setItems((prev) =>
+                prev.map((row, rIdx) => {
+                  if (rIdx !== idx) return row;
+                  const nextPrice = Math.max(0, Number(nextProd.purchasePrice ?? row.unitPrice ?? 0));
+                  const nextQty = Math.max(0.001, row.quantity);
+                  const nextDisc = Math.max(0, row.discount || 0);
+                  return {
+                    ...row,
+                    productId: nextProd.id,
+                    productName: nextProd.name,
+                    barcode: nextProd.barcode || nextProd.code || '',
+                    unit: nextProd.baseUnit,
+                    unitFactor: 1,
+                    unitPrice: nextPrice,
+                    purchasePriceAtTime: nextPrice,
+                    groupId: nextProd.groupId,
+                    groupName: nextProd.groupName,
+                    categoryId: nextProd.categoryId,
+                    categoryName: nextProd.category,
+                    newProduct: undefined,
+                    total: computeLineTotal(nextQty, nextPrice, nextDisc),
+                  };
+                })
+              );
+            }}
+            onEditProductCard={(row) => {
+              const target = row.productId ? products.find((p) => p.id === row.productId) : null;
+              if (!target) return;
+              setQuickAddTarget('new');
+              setEditingProductForModal(target);
+              setIsQuickAddOpen(true);
+            }}
             onUpdateRow={(idx, patch: Partial<EditableGridRow>) => {
               setItems((prev) =>
                 prev.map((row, rIdx) => {
@@ -2290,6 +2326,9 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   const nextQty = patch.quantity !== undefined ? Math.max(0.001, patch.quantity) : row.quantity;
                   const nextPrice = patch.unitPrice !== undefined ? Math.max(0, patch.unitPrice) : row.unitPrice;
                   const nextDisc = patch.discount !== undefined ? Math.max(0, patch.discount) : (row.discount || 0);
+                  const nextTotal = patch.total !== undefined && patch.quantity === undefined && patch.discount === undefined
+                    ? Math.max(0, patch.total)
+                    : computeLineTotal(nextQty, nextPrice, nextDisc);
                   return {
                     ...row,
                     unit: nextUnit,
@@ -2298,7 +2337,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                     unitPrice: nextPrice,
                     purchasePriceAtTime: nextPrice,
                     discount: nextDisc,
-                    total: computeLineTotal(nextQty, nextPrice, nextDisc),
+                    total: nextTotal,
                     newProduct: row.newProduct
                       ? { ...row.newProduct, baseUnit: nextUnit, purchasePrice: nextPrice }
                       : undefined,
@@ -3217,10 +3256,49 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 allowQtyEdit={canEditPurchaseQty}
                 allowPriceEdit={canEditPurchasePrice}
                 allowDiscountEdit={canEditPurchaseDiscount}
+                allowTotalEdit={canEditPurchasePrice}
+                allowProductChange={canEditPurchaseItems}
                 canDelete={canEditPurchaseItems && editItems.length > 1}
                 canDuplicate={canEditPurchaseItems}
                 canAddNew={canEditPurchaseItems}
                 recalcPriceOnUnitChange={canEditPurchasePrice}
+                onReplaceRowProduct={(idx, nextProd) => {
+                  if (!canEditPurchaseItems) return;
+                  if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
+                  setEditItems((prev) =>
+                    prev.map((it, i) => {
+                      if (i !== idx) return it;
+                      const nextPrice = canEditPurchasePrice
+                        ? Math.max(0, Number(nextProd.purchasePrice ?? it.unitPrice ?? 0))
+                        : it.unitPrice;
+                      const nextQty = Math.max(0.001, it.quantity);
+                      const nextDisc = Math.max(0, it.discount || 0);
+                      return {
+                        ...it,
+                        productId: nextProd.id,
+                        productName: nextProd.name,
+                        productCode: nextProd.code,
+                        barcode: nextProd.barcode || nextProd.code || '',
+                        unit: nextProd.baseUnit,
+                        unitFactor: 1,
+                        unitPrice: nextPrice,
+                        purchasePriceAtTime: nextPrice,
+                        groupId: nextProd.groupId,
+                        groupName: nextProd.groupName,
+                        categoryId: nextProd.categoryId,
+                        categoryName: nextProd.category,
+                        total: computeLineTotal(nextQty, nextPrice, nextDisc),
+                      };
+                    })
+                  );
+                }}
+                onEditProductCard={(row) => {
+                  const target = row.productId ? products.find((p) => p.id === row.productId) : null;
+                  if (!target) return;
+                  setQuickAddTarget('edit');
+                  setEditingProductForModal(target);
+                  setIsQuickAddOpen(true);
+                }}
                 onUpdateRow={(idx, patch) => {
                   if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
                   setEditItems((prev) =>
@@ -3231,6 +3309,9 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                       const nextQty = canEditPurchaseQty && patch.quantity !== undefined ? Math.max(0.001, patch.quantity) : it.quantity;
                       const nextPrice = canEditPurchasePrice && patch.unitPrice !== undefined ? Math.max(0, patch.unitPrice) : it.unitPrice;
                       const nextDisc = canEditPurchaseDiscount && patch.discount !== undefined ? Math.max(0, patch.discount) : (it.discount || 0);
+                      const nextTotal = canEditPurchasePrice && patch.total !== undefined && patch.quantity === undefined && patch.discount === undefined
+                        ? Math.max(0, patch.total)
+                        : computeLineTotal(nextQty, nextPrice, nextDisc);
                       return {
                         ...it,
                         unit: nextUnit,
@@ -3240,7 +3321,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                         purchasePriceAtTime:
                           nextFactor > 0 ? Number((nextPrice / nextFactor).toFixed(2)) : nextPrice,
                         discount: nextDisc,
-                        total: computeLineTotal(nextQty, nextPrice, nextDisc),
+                        total: nextTotal,
                       };
                     })
                   );
@@ -3436,10 +3517,54 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
         data={printData}
       />
 
-      {canAddProduct && (
+      {(canAddProduct || Boolean(editingProductForModal)) && (
         <QuickAddProductModal
           isOpen={isQuickAddOpen}
-          onClose={() => setIsQuickAddOpen(false)}
+          onClose={() => {
+            setIsQuickAddOpen(false);
+            setEditingProductForModal(null);
+          }}
+          editProduct={editingProductForModal}
+          onProductUpdated={(updatedProd) => {
+            setItems((prev) =>
+              prev.map((it) =>
+                it.productId === updatedProd.id
+                  ? {
+                      ...it,
+                      productName: updatedProd.name,
+                      barcode: updatedProd.barcode || updatedProd.code || it.barcode,
+                      groupId: updatedProd.groupId,
+                      groupName: updatedProd.groupName,
+                      categoryId: updatedProd.categoryId,
+                      categoryName: updatedProd.category,
+                    }
+                  : it
+              )
+            );
+            setEditItems((prev) =>
+              prev.map((it) =>
+                it.productId === updatedProd.id
+                  ? {
+                      ...it,
+                      productName: updatedProd.name,
+                      productCode: updatedProd.code,
+                      barcode: updatedProd.barcode || updatedProd.code || it.barcode,
+                      groupId: updatedProd.groupId,
+                      groupName: updatedProd.groupName,
+                      categoryId: updatedProd.categoryId,
+                      categoryName: updatedProd.category,
+                    }
+                  : it
+              )
+            );
+            setActionMessage({
+              type: 'success',
+              text: t(
+                `تم تحديث بيانات الصنف "${updatedProd.name}" دون تغيير أسعار الفواتير السابقة.`,
+                `Updated "${updatedProd.name}" without altering historical invoice prices.`
+              ),
+            });
+          }}
           initialName={quickAddInitialName}
           defaultWarehouseId={quickAddTarget === 'edit' ? editWarehouseId : selectedWarehouseId}
           allowOpeningStock={false}

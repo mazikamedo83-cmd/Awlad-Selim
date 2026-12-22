@@ -16,6 +16,8 @@ const {
 const {
   writeEncryptedOfflineFile: writeVaultEncryptedFile,
   readEncryptedOfflineFile: readVaultEncryptedFile,
+  inspectOfflineVaultHealth,
+  resolveClientVaultDir,
 } = require('./vaultCrypto.cjs');
 const {
   applyProtectedRuntimeToEnv,
@@ -46,6 +48,7 @@ let desktopState = {
   logsDir: '',
   programDataDir: '',
   offlineClientDir: '',
+  legacyOfflineClientDir: '',
   localSqlitePath: null,
   distDir: '',
   uiEntry: '',
@@ -660,9 +663,36 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.handle('awlad:secure-vault-health', () => {
+    try {
+      return inspectOfflineVaultHealth({
+        offlineClientDir: desktopState.offlineClientDir,
+        safeStorage,
+        userDataPath: app.getPath('userData'),
+        legacyOfflineClientDir: desktopState.legacyOfflineClientDir,
+        appReady: app.isReady(),
+      });
+    } catch (err) {
+      return {
+        ok: false,
+        code: err?.code || 'VAULT_HEALTH_CHECK_ERROR',
+        offlineClientDir: desktopState.offlineClientDir || null,
+        legacyOfflineClientDir: desktopState.legacyOfflineClientDir || null,
+        legacyOfflineClientExists: false,
+        keyExists: false,
+        keySize: 0,
+        hasLegacyKey: false,
+        hasEncryptedPayloadFiles: false,
+        message: err?.message || String(err),
+      };
+    }
+  });
+
   ipcMain.handle('awlad:secure-vault-get', (_event, key) => {
     try {
-      if (!desktopState.offlineClientDir) return { ok: false, value: null };
+      if (!desktopState.offlineClientDir) {
+        return { ok: false, value: null, code: 'VAULT_DIR_UNCONFIGURED' };
+      }
       const filePath = path.join(
         desktopState.offlineClientDir,
         'secure_vault',
@@ -671,13 +701,20 @@ function registerIpcHandlers() {
       const buf = readEncryptedOfflineFile(filePath);
       return { ok: true, value: buf ? buf.toString('utf8') : null };
     } catch (err) {
-      return { ok: false, value: null, error: err?.message || String(err) };
+      return {
+        ok: false,
+        value: null,
+        code: err?.code || 'ELECTRON_VAULT_ERROR',
+        error: err?.message || String(err),
+      };
     }
   });
 
   ipcMain.handle('awlad:secure-vault-set', (_event, key, value) => {
     try {
-      if (!desktopState.offlineClientDir) return { ok: false };
+      if (!desktopState.offlineClientDir) {
+        return { ok: false, code: 'VAULT_DIR_UNCONFIGURED' };
+      }
       const filePath = path.join(
         desktopState.offlineClientDir,
         'secure_vault',
@@ -686,13 +723,17 @@ function registerIpcHandlers() {
       writeEncryptedOfflineFile(filePath, Buffer.from(String(value || ''), 'utf8'));
       return { ok: true };
     } catch (err) {
-      return { ok: false, error: err?.message || String(err) };
+      return {
+        ok: false,
+        code: err?.code || 'ELECTRON_VAULT_ERROR',
+        error: err?.message || String(err),
+      };
     }
   });
 
   ipcMain.handle('awlad:secure-vault-delete', (_event, key) => {
     try {
-      if (!desktopState.offlineClientDir) return { ok: false };
+      if (!desktopState.offlineClientDir) return { ok: false, code: 'VAULT_DIR_UNCONFIGURED' };
       const filePath = path.join(
         desktopState.offlineClientDir,
         'secure_vault',
@@ -701,7 +742,11 @@ function registerIpcHandlers() {
       if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
       return { ok: true };
     } catch (err) {
-      return { ok: false, error: err?.message || String(err) };
+      return {
+        ok: false,
+        code: err?.code || 'ELECTRON_VAULT_ERROR',
+        error: err?.message || String(err),
+      };
     }
   });
 
@@ -1025,13 +1070,17 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
     envFilePath: prepResult.envFilePath,
   });
 
-  const offlineClientDir = path.join(path.dirname(prepResult.targetDataDir), 'offline_client');
+  const { offlineClientDir, legacyOfflineClientDir } = resolveClientVaultDir({
+    userDataPath: app.getPath('userData'),
+    targetDataDir: prepResult.targetDataDir,
+  });
 
   desktopState.dataDir = prepResult.targetDataDir;
   desktopState.backupsDir = prepResult.backupsDir;
   desktopState.logsDir = programDataPaths.logsDir;
   desktopState.programDataDir = programDataPaths.containerDir;
   desktopState.offlineClientDir = offlineClientDir;
+  desktopState.legacyOfflineClientDir = legacyOfflineClientDir;
   desktopState.envFilePath = prepResult.envFilePath || null;
   desktopState.databaseState = prepResult.databaseState;
   desktopState.offlineMode = false;

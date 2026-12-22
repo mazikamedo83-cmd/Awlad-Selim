@@ -23,6 +23,7 @@ import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentAc
 import { ImageUploadCropModal } from '../../common/ImageUploadCropModal';
 import { ProductImagePicker } from '../../common/ProductImagePicker';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
+import { QuickAddProductModal } from '../../common/QuickAddProductModal';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
 import { SearchableFilterSelect, normalizeArabicSearchText } from '../../common/SearchableFilterSelect';
 import { SearchableTaxonomySelect } from '../../common/SearchableTaxonomySelect';
@@ -230,6 +231,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   const [damageQty, setDamageQty] = useState<number | ''>('');
   const [damageReason, setDamageReason] = useState('');
   const [savedDamageDoc, setSavedDamageDoc] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
+  const [unifiedProductModal, setUnifiedProductModal] = useState<{ isOpen: boolean; editProduct: Product | null }>({
+    isOpen: false,
+    editProduct: null,
+  });
 
   // Product form
   const [formData, setFormData] = useState<{
@@ -547,16 +552,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
   };
 
   const handleOpenAdd = () => {
-    resetBlankProductForm(false);
-    setProductModalError(null);
-    setModalNoticeBanner(null);
-    setEditingProduct(null);
-    setSavedProductDoc(null);
-    setIsProductFormDirty(false);
-    setIsAddModalOpen(true);
+    setUnifiedProductModal({ isOpen: true, editProduct: null });
   };
 
   const handleOpenEdit = (p: Product) => {
+    setUnifiedProductModal({ isOpen: true, editProduct: p });
+  };
+
+  const openAdvancedEdit = (p: Product) => {
     const matchedCat = categoryList.find(
       (c) => (p.categoryId && c.id === p.categoryId) || (p.category && c.name === p.category && (!p.groupId || (c.groupId || '') === p.groupId))
     );
@@ -4914,6 +4917,29 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         </div>
       )}
       <PrintDocumentModal isOpen={!!printData} onClose={() => setPrintData(null)} data={printData} />
+      <QuickAddProductModal
+        isOpen={unifiedProductModal.isOpen}
+        editProduct={unifiedProductModal.editProduct}
+        mode="default"
+        allowOpeningStock
+        onClose={() => setUnifiedProductModal({ isOpen: false, editProduct: null })}
+        onOpenAdvancedEdit={(p) => openAdvancedEdit(p)}
+        onProductCreated={(created) => {
+          setStatusBanner({
+            type: 'success',
+            text: t(`تم إضافة الصنف "${created.name}" بنجاح.`, `Added product "${created.name}".`),
+          });
+        }}
+        onProductUpdated={(updated) => {
+          setStatusBanner({
+            type: 'success',
+            text: t(
+              `تم تحديث بيانات الصنف "${updated.name}" دون تغيير أسعار الفواتير السابقة.`,
+              `Updated "${updated.name}" without altering historical invoice prices.`
+            ),
+          });
+        }}
+      />
     </div>
   );
 };
