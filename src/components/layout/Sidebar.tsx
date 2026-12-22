@@ -83,6 +83,7 @@ export type NavItemKey =
   | 'shortcuts-settings'
   | 'storefront-manager'
   | 'services-settings'
+  | 'min-order-settings'
   | 'diagnostics-settings';
 
 interface SidebarProps {
@@ -326,6 +327,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           { key: 'printers-settings', label: t('الطابعات المتعددة', 'Multiple Printers') },
           { key: 'invoice-settings', label: t('تصميم وإعدادات الفاتورة', 'Invoice Design & Settings') },
           { key: 'mobile-settings', label: t('إعدادات تطبيق الهاتف', 'Mobile App Settings') },
+          { key: 'min-order-settings', label: t('الحد الأدنى للطلب', 'Minimum Order') },
           { key: 'online-sync-settings', label: t('مزامنة أونلاين', 'Online Sync') },
           { key: 'services-settings', label: t('الخدمات والتنبيهات', 'Services & Alerts') },
           { key: 'server-settings', label: t('إعدادات السيرفر والاتصال', 'Server & Connection') },

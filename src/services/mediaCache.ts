@@ -104,7 +104,7 @@ export async function warmProductMediaCache(
         mode: 'cors',
         credentials: 'include',
         headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'force-cache',
+        cache: 'default',
       });
       if (!res.ok) continue;
       const blob = await res.blob();
@@ -183,7 +183,7 @@ export async function warmMarketingMediaCache(
         mode: 'cors',
         credentials: 'include',
         headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-        cache: 'force-cache',
+        cache: 'default',
       });
       if (!res.ok) continue;
       const blob = await res.blob();

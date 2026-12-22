@@ -658,9 +658,30 @@ router.post(
 
     // Enable linked user login ONLY when accountStatus is 'active'.
     // When moving to pending/rejected/suspended, disable login + revoke sessions + disconnect SSE.
+    // Never silently swallow a linked-user sync failure (causes active customer with disabled login).
+    let userActive = null;
     if (customer?.userId) {
       const shouldAllowLogin = targetStatus === 'active';
-      await toggleCustomerLinkedUserStatus(customer.id, shouldAllowLogin, authUser).catch(() => {});
+      try {
+        const toggleRes = await toggleCustomerLinkedUserStatus(customer.id, shouldAllowLogin, authUser);
+        userActive = Boolean(toggleRes?.isActive);
+      } catch (toggleErr) {
+        // Best-effort rollback so customers.account_status and users.is_active never diverge
+        await updateCustomer(
+          req.params.id,
+          {
+            accountStatus: previousStatus,
+            activationNotes: existing.activationNotes || '',
+            activatedByUserId: existing.activatedByUserId || null,
+            activatedAt: existing.activatedAt || null,
+            rejectionReason: existing.rejectionReason || '',
+            rejectedByUserId: existing.rejectedByUserId || null,
+            rejectedAt: existing.rejectedAt || null,
+          },
+          authUser
+        ).catch(() => {});
+        throw toggleErr;
+      }
       if (!shouldAllowLogin) {
         await revokeAllUserSessions(customer.userId).catch(() => {});
         disconnectRealtimeClients({ userId: customer.userId });
@@ -743,7 +764,7 @@ router.post(
       targetCustomerId: customer.id,
     });
 
-    res.json({ ok: true, customer });
+    res.json({ ok: true, customer, userActive });
   })
 );
 

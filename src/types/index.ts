@@ -1454,7 +1454,19 @@ export interface CartPricingPreviewResult {
   minOrderCheck?: MinOrderCheckResult | null;
 }
 
-export type MinOrderSource = 'global_default' | 'customer_override';
+export type MinOrderScopeMode = 'all' | 'selected_only' | 'all_except_excluded';
+export type MinOrderSource =
+  | 'global_default'
+  | 'customer_override'
+  | 'customer_exempt'
+  | 'not_targeted'
+  | 'disabled';
+export type MinOrderReason =
+  | 'applied_global'
+  | 'applied_custom'
+  | 'system_disabled'
+  | 'customer_exempt'
+  | 'not_in_selected_scope';
 
 export interface MinOrderPolicy {
   effectiveMinAmount: number;
@@ -1462,10 +1474,22 @@ export interface MinOrderPolicy {
   customMinAmount: number | null;
   source: MinOrderSource;
   currency: string;
+  isEnabled?: boolean;
+  scopeMode?: MinOrderScopeMode;
+  applies?: boolean;
+  isExempt?: boolean;
+  isTargeted?: boolean;
+  reason?: MinOrderReason;
 }
 
 export interface MinOrderCheckResult {
   allowed: boolean;
+  applies?: boolean;
+  isEnabled?: boolean;
+  scopeMode?: MinOrderScopeMode;
+  isExempt?: boolean;
+  isTargeted?: boolean;
+  reason?: MinOrderReason;
   minOrderAmount: number;
   defaultMinOrderAmount: number;
   customMinOrderAmount: number | null;
@@ -1483,7 +1507,9 @@ export interface MinOrderOverrideItem {
   customerCode: string;
   customerPhone: string;
   customerGroup: string;
-  minOrderAmount: number;
+  minOrderAmount: number | null;
+  isExempt?: boolean;
+  isTargeted?: boolean;
   notes: string;
   updatedByUserId: string | null;
   updatedByName: string;
@@ -1500,6 +1526,10 @@ export interface MinOrderCustomerRow {
   customerGroup: string;
   status: string;
   customMinOrderAmount: number | null;
+  isExempt?: boolean;
+  isTargeted?: boolean;
+  applies?: boolean;
+  reason?: MinOrderReason;
   overrideNotes: string;
   effectiveMinOrderAmount: number;
   source: MinOrderSource;
@@ -1511,7 +1541,17 @@ export interface MinOrderAuditLogItem {
   scope: 'global' | 'customer_override' | 'bulk_override';
   customerId: string | null;
   customerName: string;
-  action: 'set_global' | 'set_override' | 'clear_override';
+  action:
+    | 'set_global'
+    | 'set_override'
+    | 'clear_override'
+    | 'set_enabled'
+    | 'set_scope_mode'
+    | 'set_exempt'
+    | 'set_targeted'
+    | 'bulk_exempt'
+    | 'bulk_targeted'
+    | 'bulk_clear';
   oldAmount: number | null;
   newAmount: number | null;
   changedByUserId: string | null;
@@ -1521,6 +1561,8 @@ export interface MinOrderAuditLogItem {
 
 export interface MinOrderAdminSettings {
   defaultMinOrderAmount: number;
+  isEnabled: boolean;
+  scopeMode: MinOrderScopeMode;
   updatedByName: string;
   updatedAt: string | null;
   currency: string;

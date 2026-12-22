@@ -152,6 +152,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   };
 
   useEffect(() => {
+    setFailedImageIds({});
     let active = true;
     getCachedProductImageMap(products).then((map) => {
       if (active && Object.keys(map).length > 0) {
@@ -167,6 +168,20 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
       active = false;
     };
   }, [products]);
+
+  useEffect(() => {
+    setFailedBannerIds({});
+  }, [marketingCatalog?.version, storefront?.version]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      setFailedImageIds({});
+      setFailedBannerIds({});
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, []);
 
   const marketingAssetUrls = useMemo(() => {
     const urls: string[] = [];

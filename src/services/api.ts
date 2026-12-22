@@ -1469,12 +1469,21 @@ export async function fetchAdminMinOrderApi(): Promise<{
   return apiRequest('/api/storefront/admin/min-order');
 }
 
-export async function updateGlobalMinOrderApi(defaultMinOrderAmount: number): Promise<{
+export async function updateGlobalMinOrderApi(
+  payload:
+    | number
+    | {
+        defaultMinOrderAmount?: number;
+        isEnabled?: boolean;
+        scopeMode?: import('../types').MinOrderScopeMode;
+      }
+): Promise<{
   ok: boolean;
 } & import('../types').MinOrderAdminSettings> {
+  const body = typeof payload === 'number' ? { defaultMinOrderAmount: payload } : payload;
   return apiRequest('/api/storefront/admin/min-order/global', {
     method: 'PUT',
-    body: { defaultMinOrderAmount },
+    body,
   });
 }
 
@@ -1491,6 +1500,22 @@ export async function setCustomerMinOrderApi(
   });
 }
 
+export async function setCustomerMinOrderFlagsApi(
+  customerId: string,
+  flags: {
+    isExempt?: boolean;
+    isTargeted?: boolean;
+    notes?: string;
+  }
+): Promise<{
+  ok: boolean;
+} & import('../types').MinOrderAdminSettings> {
+  return apiRequest(`/api/storefront/admin/min-order/customers/${encodeURIComponent(customerId)}/flags`, {
+    method: 'PUT',
+    body: flags,
+  });
+}
+
 export async function bulkSetCustomerMinOrderApi(
   customerIds: string[],
   minOrderAmount: number,
@@ -1502,6 +1527,24 @@ export async function bulkSetCustomerMinOrderApi(
   return apiRequest('/api/storefront/admin/min-order/customers/bulk', {
     method: 'POST',
     body: { customerIds, minOrderAmount, notes: notes || '' },
+  });
+}
+
+export async function bulkSetCustomerMinOrderFlagsApi(
+  customerIds: string[],
+  flags: {
+    isExempt?: boolean;
+    isTargeted?: boolean;
+    clearOverride?: boolean;
+    notes?: string;
+  }
+): Promise<{
+  ok: boolean;
+  updatedCount: number;
+} & import('../types').MinOrderAdminSettings> {
+  return apiRequest('/api/storefront/admin/min-order/customers/bulk-flags', {
+    method: 'POST',
+    body: { customerIds, ...flags },
   });
 }
 

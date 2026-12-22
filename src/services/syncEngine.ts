@@ -22,6 +22,7 @@ import { localDb } from './localDb';
 import { getOrCreatePersistentDeviceId } from './native';
 import { logDiagnostic } from './diagnostics';
 import { getActiveLanguage, tr } from '../i18n/translator';
+import { isManualDispatchOperation } from './autoSyncPolicy';
 
 export type SyncCycleMode = 'full' | 'send_only' | 'receive_only';
 
@@ -1948,15 +1949,21 @@ function extractCreatedServerId(result: any): string | null {
 
 async function executeTechnicalOutboxSync(params: {
   userId: string;
+  userRole?: string;
   forceRetryFailed?: boolean;
   pullDelta?: boolean;
+  forceFullPull?: boolean;
+  marketingVersion?: number;
   hasBaselineSnapshot?: boolean;
   onProgress?: (progress: SyncProgressUpdate) => void;
 }): Promise<TechnicalOutboxSyncOutcome> {
   const {
     userId,
+    userRole,
     forceRetryFailed = false,
     pullDelta = true,
+    forceFullPull = false,
+    marketingVersion,
     hasBaselineSnapshot = true,
     onProgress,
   } = params;
@@ -1991,8 +1998,8 @@ async function executeTechnicalOutboxSync(params: {
   const initialQueue = await localDb.listSyncQueue(userId);
   const technicalDueOps = initialQueue
     .filter((item) => {
-      // Strictly never touch held manual commercial Send/Receive batches
-      if (item.holdForDispatchBatch === true || Boolean(item.dispatchBatchId)) {
+      // Strictly never touch held manual commercial Send/Receive batches or dispatch handoff ops
+      if (isManualDispatchOperation(item, userRole)) {
         return false;
       }
       if (item.status === 'synced' || item.status === 'needs_review') {
@@ -2194,10 +2201,16 @@ async function executeTechnicalOutboxSync(params: {
   if (!authRevoked && serverReachable && pullDelta) {
     try {
       onProgress?.({ percent: 88, stage: tr('جاري سحب التحديثات التزايدية...', 'Pulling incremental updates...') });
-      const since = hasBaselineSnapshot
+      const since = !forceFullPull && hasBaselineSnapshot
         ? await localDb.getMeta<string>(`last_delta_sync_at:${userId}`)
         : null;
-      const pullUrl = since ? `/api/sync/pull?since=${encodeURIComponent(since)}` : '/api/sync/pull';
+      const pullParams = new URLSearchParams();
+      if (since) pullParams.set('since', since);
+      if (!forceFullPull && Number.isFinite(Number(marketingVersion)) && Number(marketingVersion) > 0) {
+        pullParams.set('marketingVersion', String(Number(marketingVersion)));
+      }
+      const qs = pullParams.toString();
+      const pullUrl = qs ? `/api/sync/pull?${qs}` : '/api/sync/pull';
       pullData = await apiRequest<any>(pullUrl);
     } catch (err: any) {
       if (isAuthRevokedError(err)) {
@@ -2246,8 +2259,11 @@ async function executeTechnicalOutboxSync(params: {
 
 export function runTechnicalOutboxSync(params: {
   userId: string;
+  userRole?: string;
   forceRetryFailed?: boolean;
   pullDelta?: boolean;
+  forceFullPull?: boolean;
+  marketingVersion?: number;
   hasBaselineSnapshot?: boolean;
   onProgress?: (progress: SyncProgressUpdate) => void;
 }): Promise<TechnicalOutboxSyncOutcome> {

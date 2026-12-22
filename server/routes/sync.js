@@ -52,6 +52,7 @@ import {
   toggleCustomerFavorite,
 } from '../db/stores/storefrontStore.js';
 import { getPublishedMarketingCatalogForActor } from '../db/stores/marketingStore.js';
+import { getEffectiveMinOrderForCustomer } from '../db/stores/minOrderStore.js';
 import {
   createAvailabilityRequest,
   listAvailabilityRequests,
@@ -1139,7 +1140,7 @@ router.get(
       if (settings.mobileConfig?.enableCustomerApp === false) {
         throw new AppError(403, 'تطبيق العملاء متوقف حاليًا من إعدادات الإدارة', 'CUSTOMER_APP_DISABLED');
       }
-      const allowPriceView = Boolean(settings.mobileConfig?.allowCustomerPriceView);
+      const allowPriceView = settings.mobileConfig?.allowCustomerPriceView !== false;
       const cust = req.auth.customerProfile || null;
       const sanitizedCustomer = cust
         ? {
@@ -1166,10 +1167,13 @@ router.get(
         getPublishedStorefront(),
         cust ? getCustomerFavorites(cust.id) : Promise.resolve([]),
       ]);
-      const publishedMarketing = await getPublishedMarketingCatalogForActor(req.auth, {
-        publishedStorefront,
-        sinceVersion: sinceMarketingVersion,
-      });
+      const [publishedMarketing, minOrderPolicy] = await Promise.all([
+        getPublishedMarketingCatalogForActor(req.auth, {
+          publishedStorefront,
+          sinceVersion: sinceMarketingVersion,
+        }),
+        getEffectiveMinOrderForCustomer(cust?.id || null).catch(() => null),
+      ]);
 
       const outProducts = deltaSince ? filterCollectionSince(products, deltaSince.ms) : products;
       const outOrders = deltaSince ? filterCollectionSince(customerItemOrders, deltaSince.ms) : customerItemOrders;
@@ -1198,6 +1202,7 @@ router.get(
         mobileConfig: settings.mobileConfig,
         publishedStorefront,
         publishedMarketing,
+        minOrderPolicy,
         customerFavorites,
         products: outProducts,
         productGroups,
