@@ -56,7 +56,15 @@ if ($PgService) {
   Write-Host "[WARN] لم يتم العثور على خدمة postgresql-x64-* محلياً." -ForegroundColor Yellow
 }
 
-# 3. إنشاء مهمة تشغيل تلقائي عند إقلاع الويندوز (Windows Task Scheduler)
+# 3. إزالة المهمة المجدولة القديمة إن وجدت لمنع تضارب المنفذ 3000 ثم تسجيل المهمة الجديدة
+$LegacyTaskName = "AWLAD_SELIM_Central_Server"
+$ExistingLegacyTask = Get-ScheduledTask -TaskName $LegacyTaskName -ErrorAction SilentlyContinue
+if ($ExistingLegacyTask) {
+  Stop-ScheduledTask -TaskName $LegacyTaskName -ErrorAction SilentlyContinue | Out-Null
+  Unregister-ScheduledTask -TaskName $LegacyTaskName -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+  Write-Host "[OK] تم إيقاف وإزالة المهمة القديمة ($LegacyTaskName) لمنع التكرار." -ForegroundColor Yellow
+}
+
 $TaskName = "TEJARTY_STORE_Central_Server"
 $BatPath = Join-Path $ProjectRoot "scripts\start-central-server.bat"
 

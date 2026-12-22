@@ -21,27 +21,28 @@ function test(name: string, fn: () => void) {
 
 console.log('\n=== Manual-Only Sync Guard Verification Suite ===');
 
-test('1. DataContext has zero automatic sync triggers (startup/login/reconnect/foreground/20s timer)', () => {
+test('1. DataContext uses 30s delta auto-sync for general data while keeping manual dispatch/send strictly disabled', () => {
   const ctx = read('src/context/DataContext.tsx');
-  assert.ok(!/startupAutoSyncUserRef\.current\s*=\s*currentUser\.id/.test(ctx), 'Startup/login auto-sync must stay disabled');
-  assert.ok(!/subscribeAppForeground\s*\(/.test(ctx), 'Foreground auto-sync listener must not exist in DataContext');
-  assert.ok(!/subscribeNetworkStatus\([\s\S]{0,400}triggerTechnicalOutboxSync/.test(ctx), 'Reconnect listener must never call triggerTechnicalOutboxSync');
-  assert.ok(!/setInterval\([\s\S]{0,450}triggerTechnicalOutboxSync/.test(ctx), 'Periodic interval must never call triggerTechnicalOutboxSync');
-  assert.ok(!/runTechnicalOutboxSync\([\s\S]{0,200}pullDelta/.test(ctx.split('const triggerTechnicalOutboxSync')[0] || ''), 'No stray auto runTechnicalOutboxSync before manual callback');
+  const policy = read('src/services/autoSyncPolicy.ts');
+  assert.ok(/AUTO_SYNC_INTERVAL_MS\s*=\s*30_000\b/.test(policy), 'General delta auto-sync interval must be exactly 30s');
+  assert.ok(ctx.includes('AUTO_SYNC_INTERVAL_MS'), 'DataContext must schedule auto-sync with AUTO_SYNC_INTERVAL_MS');
+  assert.ok(ctx.includes('pullDelta: true'), 'Auto-sync scheduler must pull incremental delta updates');
+  assert.ok(ctx.includes('forceRetryFailed: false'), 'Auto-sync scheduler must not aggressively force-retry failed manual ops');
   assert.ok(ctx.includes('الإرسال التلقائي ملغى'), 'triggerMandatorySendNow must remain explicitly disabled');
+  assert.ok(!/executeManualSend\s*\(/.test(ctx.slice(ctx.indexOf('runAutoDeltaTick'), ctx.indexOf('triggerMandatorySendNow'))), 'Auto-sync scheduler must never invoke executeManualSend');
+  assert.ok(!/executeManualReceiveConfirm\s*\(/.test(ctx.slice(ctx.indexOf('runAutoDeltaTick'), ctx.indexOf('triggerMandatorySendNow'))), 'Auto-sync scheduler must never invoke executeManualReceiveConfirm');
 });
 
-test('2. DataContext SSE listener is notification-only (sets hasServerUpdatesAvailable, never pulls data)', () => {
+test('2. DataContext SSE listener notifies and triggers debounced delta sync ONLY (never confirms manual receipt/dispatch)', () => {
   const ctx = read('src/context/DataContext.tsx');
   const sseStart = ctx.indexOf('const streamUrl = buildRealtimeStreamUrl();');
   assert.ok(sseStart !== -1, 'SSE block must exist');
-  const sseBlock = ctx.slice(sseStart, sseStart + 1100);
+  const sseBlock = ctx.slice(sseStart, sseStart + 1800);
   assert.ok(sseBlock.includes('setHasServerUpdatesAvailable(true)'), 'SSE must notify available updates');
-  assert.ok(!sseBlock.includes('loadRoleScopedDataRef'), 'SSE must NOT call loadRoleScopedDataRef automatically');
-  assert.ok(!sseBlock.includes('refreshCustomerStatement'), 'SSE must NOT call refreshCustomerStatement automatically');
-  assert.ok(!sseBlock.includes('triggerTechnicalOutboxSync'), 'SSE must NOT trigger outbox push/pull');
-  assert.ok(!sseBlock.includes('runTechnicalOutboxSync'), 'SSE must NOT run technical outbox sync');
-  assert.ok(!sseBlock.includes('refreshData('), 'SSE must NOT call refreshData');
+  assert.ok(sseBlock.includes('AUTO_SYNC_SSE_DEBOUNCE_MS'), 'SSE delta sync must be debounced');
+  assert.ok(!sseBlock.includes('executeManualSend'), 'SSE must NEVER invoke executeManualSend');
+  assert.ok(!sseBlock.includes('executeManualReceiveConfirm'), 'SSE must NEVER invoke executeManualReceiveConfirm');
+  assert.ok(!sseBlock.includes('confirm_dispatch_batch_receipt'), 'SSE must NEVER auto-confirm dispatch batch receipt');
 });
 
 test('3. App.tsx attemptAutoReconnect checks reachability/auth ONLY (never calls refreshData automatically)', () => {

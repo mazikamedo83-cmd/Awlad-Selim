@@ -4555,8 +4555,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [isAuthenticated, currentUser?.role]);
 
-  // Real-time read-only SSE notification across devices (strict manual Send/Receive policy).
-  // Marks server updates available ONLY — never auto-pulls data, pushes outbox ops, or confirms receipt.
+  // Real-time SSE listener across devices (strict manual Send/Receive policy).
+  // Triggers debounced general delta sync & live activation refreshes ONLY — NEVER dispatches/confirms manual handoffs or custody receipts.
   useEffect(() => {
     if (
       !isAuthenticated ||
