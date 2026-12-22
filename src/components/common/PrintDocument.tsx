@@ -1,20 +1,23 @@
-import React, { useState, useEffect } from 'react';
-import { Printer, X, FileDown } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Printer, X, FileDown, Loader2 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useOptionalShortcuts } from '../../context/ShortcutsContext';
 import { usePreferences } from '../../context/PreferencesContext';
 import { translateSystemEntityName } from '../../i18n/translator';
 import {
-  exportHtmlToPdf,
   formatCustomPrintFieldValue,
   getApplicableCustomPrintFields,
 } from './PdfExporter';
-import { isNativeCapacitor } from '../../services/native';
+import { isNativeCapacitor, saveAndShareDocument } from '../../services/native';
 import {
   OFFICIAL_LOGO_PATH,
   COMPANY_NAME_EN,
   resolveDisplayCompanyName,
 } from '../../utils/branding';
+import {
+  captureElementAsStandaloneHtml,
+  dispatchStandaloneHtmlPrint,
+} from '../../utils/wysiwygPrint';
 
 export interface PrintData {
   title: string;
@@ -65,6 +68,10 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   const registerHandler = shortcutsCtx?.registerHandler ?? noopRegisterHandler;
   const { t, dir, locale } = usePreferences();
   const [printFormat, setPrintFormat] = useState<'a4' | 'thermal80' | 'thermal58'>(settings.defaultPrintMode || 'a4');
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [printError, setPrintError] = useState<string | null>(null);
+  const previewSheetRef = useRef<HTMLDivElement | null>(null);
+  const printLockRef = useRef(false);
   const displayCurrency = settings.currency === 'ج.م' ? t('ج.م', 'EGP') : settings.currency;
 
   const tpl = settings.extraSettings?.invoiceTemplate;
@@ -119,146 +126,104 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   useEffect(() => {
     if (isOpen) {
       setPrintFormat(settings.defaultPrintMode || 'a4');
+      setPrintError(null);
+      setIsPrinting(false);
+      printLockRef.current = false;
     }
   }, [isOpen, settings.defaultPrintMode]);
 
-  const buildPdfPayload = () => {
-    if (!data) return null;
-    const summaryPairs = [
-      ...(data.subtotal !== undefined ? [{ label: t('المجموع الفرعي', 'Subtotal'), value: `${data.subtotal.toFixed(2)} ${displayCurrency}` }] : []),
-      ...(data.discountTotal ? [{ label: t('الخصم', 'Discount'), value: `-${data.discountTotal.toFixed(2)} ${displayCurrency}` }] : []),
-      { label: t('الصافي الإجمالي', 'Grand Total'), value: `${data.grandTotal.toFixed(2)} ${displayCurrency}`, highlight: true },
-      ...(data.paidAmount !== undefined ? [{ label: t('المدفوع', 'Paid'), value: `${data.paidAmount.toFixed(2)} ${displayCurrency}` }] : []),
-      ...(showRemainingBalance && data.remainingAmount !== undefined ? [{ label: t('المتبقي', 'Remaining'), value: `${data.remainingAmount.toFixed(2)} ${displayCurrency}` }] : []),
-      ...(showPreviousBalance && data.previousBalance !== undefined ? [{ label: t('الرصيد السابق', 'Previous Balance'), value: `${data.previousBalance.toFixed(2)} ${displayCurrency}` }] : []),
-    ];
-
-    return {
-      title: t(data.docType),
-      docTypeCategory: data.docType,
-      subtitle: settings.companySubtitle,
-      companyName: displayCompanyName,
-      address: resolvedAddressStr || undefined,
-      phone1: settings.phone1?.trim() || undefined,
-      phone2: settings.phone2?.trim() || undefined,
-      branchName: resolvedBranchName || undefined,
-      branchNumber: resolvedBranchNumber || undefined,
-      representativeName: data.representativeName?.trim() || undefined,
-      representativePhone: showRepPhone ? (resolvedRepPhone || undefined) : undefined,
-      repPhoneConfig,
-      customPrintFields: tpl?.customPrintFields,
-      commercialRegistration: settings.commercialRegistration?.trim() || undefined,
-      taxNumber: settings.taxNumber?.trim() || undefined,
-      docNumber: data.docNumber,
-      dateRangeText: data.date,
-      meta: [
-        ...(data.partyName ? [{ label: t('العميل / الطرف', 'Customer / Party'), value: translateSystemEntityName(data.partyName) }] : []),
-        ...(data.partyPhone ? [{ label: t('الهاتف', 'Phone'), value: data.partyPhone }] : []),
-        ...(data.partyAddress ? [{ label: t('العنوان', 'Address'), value: data.partyAddress }] : []),
-        ...(data.warehouseName ? [{ label: t('المستودع', 'Warehouse'), value: translateSystemEntityName(data.warehouseName) }] : []),
-        ...(branchLabelStr ? [{ label: t('الفرع', 'Branch'), value: branchLabelStr }] : []),
-        ...(data.representativeName ? [{ label: t('المندوب', 'Representative'), value: data.representativeName }] : []),
-        ...(showRepPhone && repPhonePlacement === 'party_box' && resolvedRepPhone
-          ? [{ label: repPhoneLabel, value: resolvedRepPhone }]
-          : []),
-        ...(data.paymentType ? [{ label: t('طريقة السداد', 'Payment Method'), value: t(data.paymentType) }] : []),
-      ],
-      tableHeaders: data.items && data.items.length > 0
-        ? (data.tableHeaders || [
-            t('م', '#'),
-            t('البيان / الصنف', 'Item Description'),
-            t('الوحدة', 'Unit'),
-            t('الكمية', 'Qty'),
-            t('السعر', 'Price'),
-            t('الخصم', 'Discount'),
-            t('الإجمالي', 'Total'),
-          ])
-        : undefined,
-      tableRows: data.items && data.items.length > 0
-        ? data.items.map((it, idx) => [
-            idx + 1,
-            it.name,
-            t(it.unit),
-            it.quantity,
-            it.price.toFixed(2),
-            it.discount ? it.discount.toFixed(2) : '-',
-            it.total.toFixed(2),
-          ])
-        : undefined,
-      summaryPairs,
-      notes: data.notes || settings.invoiceNotes,
-      footerText: resolvedFooterText,
-      isDraft: Boolean(data.isDraft),
-    };
+  const capturePreviewHtml = async (): Promise<string> => {
+    const sheetEl = previewSheetRef.current;
+    if (!sheetEl || !data) {
+      throw new Error(t('معاينة الفاتورة غير جاهزة للطباعة بعد', 'Invoice preview is not ready to print yet'));
+    }
+    return captureElementAsStandaloneHtml(sheetEl, {
+      format: printFormat,
+      dir,
+      lang: brandLang,
+      title: `${t(data.docType)} - ${data.docNumber}`,
+    });
   };
 
-  const triggerIsolatedPrint = async () => {
+  const triggerWysiwygPrint = async () => {
+    if (!data || printLockRef.current) return;
+    printLockRef.current = true;
+    setIsPrinting(true);
+    setPrintError(null);
     try {
-      document.body.classList.add('tejarty-printing-doc');
-      // Wait for fonts to finish loading so Arabic glyphs render cleanly
-      if (document.fonts && typeof document.fonts.ready?.then === 'function') {
-        await Promise.race([
-          document.fonts.ready,
-          new Promise((resolve) => setTimeout(resolve, 600)),
-        ]);
+      const html = await capturePreviewHtml();
+      const jobName = `TEJARTY-${data.docNumber || 'DOC'}`;
+      const result = await dispatchStandaloneHtmlPrint({
+        html,
+        jobName,
+        format: printFormat,
+        silent: false,
+      });
+      if (!result.ok) {
+        setPrintError(result.error || t('فشل إرسال المستند إلى الطابعة', 'Failed to send document to printer'));
       }
-      // Wait for images inside the print container to finish loading
-      const imgs = Array.from(document.querySelectorAll('.print-isolation-root img')) as HTMLImageElement[];
-      if (imgs.length > 0) {
-        await Promise.race([
-          Promise.all(
-            imgs.map((img) =>
-              img.complete
-                ? Promise.resolve()
-                : new Promise<void>((res) => {
-                    img.addEventListener('load', () => res(), { once: true });
-                    img.addEventListener('error', () => res(), { once: true });
-                  })
-            )
-          ),
-          new Promise((resolve) => setTimeout(resolve, 900)),
-        ]);
-      }
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const cleanup = () => {
-        document.body.classList.remove('tejarty-printing-doc');
-        window.removeEventListener('afterprint', cleanup);
-      };
-      window.addEventListener('afterprint', cleanup);
-      window.print();
-      setTimeout(cleanup, 1500);
-    } catch {
-      document.body.classList.remove('tejarty-printing-doc');
-      window.print();
+    } catch (err: any) {
+      setPrintError(err?.message || t('تعذر تجهيز المستند للطباعة', 'Unable to prepare document for printing'));
+    } finally {
+      setIsPrinting(false);
+      printLockRef.current = false;
     }
   };
 
   const handlePrint = () => {
-    if (isNativeCapacitor()) {
-      handleExportPdf();
-      return;
+    void triggerWysiwygPrint();
+  };
+
+  const handleExportPdf = async () => {
+    if (!data || printLockRef.current) return;
+    printLockRef.current = true;
+    setIsPrinting(true);
+    setPrintError(null);
+    try {
+      const html = await capturePreviewHtml();
+      if (isNativeCapacitor()) {
+        const fileLabel = data.docNumber || data.docType || 'document';
+        await saveAndShareDocument({
+          filename: `TEJARTY_STORE_${fileLabel}_${Date.now()}.html`,
+          content: html,
+          mimeType: 'text/html;charset=utf-8',
+          title: `${t(data.docType)} - ${data.docNumber}`,
+        });
+      } else {
+        const result = await dispatchStandaloneHtmlPrint({
+          html,
+          jobName: `TEJARTY-PDF-${data.docNumber || 'DOC'}`,
+          format: printFormat,
+          silent: false,
+        });
+        if (!result.ok) {
+          setPrintError(result.error || t('تعذر تصدير المستند', 'Failed to export document'));
+        }
+      }
+    } catch (err: any) {
+      setPrintError(err?.message || t('تعذر تجهيز ملف PDF', 'Unable to prepare PDF output'));
+    } finally {
+      setIsPrinting(false);
+      printLockRef.current = false;
     }
-    void triggerIsolatedPrint();
   };
 
   useEffect(() => {
     if (!isOpen || !data) return;
-    return registerHandler('action:print_document', () => {
-      if (isNativeCapacitor()) {
-        const payload = buildPdfPayload();
-        if (payload) exportHtmlToPdf(payload);
-      } else {
-        void triggerIsolatedPrint();
-      }
+    const unregister = registerHandler('action:print_document', () => {
+      void triggerWysiwygPrint();
     });
-  }, [isOpen, data, registerHandler, settings, resolvedBranchName, resolvedBranchNumber, resolvedRepPhone]);
+    const onGlobalPrint = () => {
+      void triggerWysiwygPrint();
+    };
+    window.addEventListener('tejarty:print-active-document', onGlobalPrint);
+    return () => {
+      unregister();
+      window.removeEventListener('tejarty:print-active-document', onGlobalPrint);
+    };
+  }, [isOpen, data, printFormat, dir, brandLang, registerHandler, settings, resolvedBranchName, resolvedBranchNumber, resolvedRepPhone]);
 
   if (!isOpen || !data) return null;
-
-  const handleExportPdf = () => {
-    const payload = buildPdfPayload();
-    if (payload) exportHtmlToPdf(payload);
-  };
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto print-isolation-root">
@@ -305,19 +270,21 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
             <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-end">
               <button
                 type="button"
-                onClick={handleExportPdf}
-                className="flex items-center gap-1.5 bg-[#002888] hover:bg-[#0038A0] text-white text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer"
+                disabled={isPrinting}
+                onClick={() => void handleExportPdf()}
+                className="flex items-center gap-1.5 bg-[#002888] hover:bg-[#0038A0] text-white text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer disabled:opacity-60"
               >
                 <FileDown className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('تصدير / حفظ PDF', 'Export / Save PDF')}</span>
               </button>
               <button
                 type="button"
+                disabled={isPrinting}
                 onClick={handlePrint}
-                className="flex items-center gap-1.5 bg-white text-[#001868] hover:bg-[#EEF3FA] text-[11px] sm:text-xs font-black px-2.5 sm:px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer"
+                className="flex items-center gap-1.5 bg-white text-[#001868] hover:bg-[#EEF3FA] text-[11px] sm:text-xs font-black px-2.5 sm:px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer disabled:opacity-60"
               >
-                <Printer className="w-3.5 h-3.5 shrink-0" />
-                <span>{isNativeCapacitor() ? t('مشاركة / حفظ المستند', 'Share / Save Document') : t('طباعة المستند الآن', 'Print Document Now')}</span>
+                {isPrinting ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" /> : <Printer className="w-3.5 h-3.5 shrink-0" />}
+                <span>{isPrinting ? t('جاري تجهيز الطباعة...', 'Preparing print...') : t('طباعة المستند الآن', 'Print Document Now')}</span>
               </button>
               <button
                 type="button"
@@ -330,11 +297,20 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
             </div>
           </div>
 
+          {printError && (
+            <div className="shrink-0 bg-rose-50 border-b border-rose-200 text-rose-800 px-3 py-1.5 text-xs font-bold flex items-center justify-between gap-2 no-print">
+              <span>{printError}</span>
+              <button type="button" onClick={() => setPrintError(null)} className="underline text-[11px] cursor-pointer">
+                {t('إخفاء', 'Dismiss')}
+              </button>
+            </div>
+          )}
+
           {/* Printable Document Body */}
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto p-2 sm:p-5 bg-slate-100 flex flex-col items-start sm:items-center print-container">
             {/* A4 FORMAT */}
             {printFormat === 'a4' && (
-              <div className="w-[210mm] max-w-none shrink-0 mx-auto min-h-[297mm] bg-white p-5 sm:p-8 shadow-md border border-slate-300 text-slate-900 rounded-sm text-sm print:p-0 print:border-none print:shadow-none print:w-full">
+              <div ref={previewSheetRef} className="print-sheet w-[210mm] max-w-none shrink-0 mx-auto min-h-[297mm] bg-white p-5 sm:p-8 shadow-md border border-slate-300 text-slate-900 rounded-sm text-sm print:p-0 print:border-none print:shadow-none print:w-full">
                 {data.isDraft && (
                   <div className="mb-3 px-3 py-1.5 rounded-lg border-2 border-dashed border-amber-500 bg-amber-50 text-amber-900 text-center text-xs font-black">
                     {t('مسودة غير معتمدة — للمراجعة فقط ولا يُعتد بها كفاتورة أو سند نهائي', 'UNAPPROVED DRAFT — FOR REVIEW ONLY, NOT A FINAL DOCUMENT')}
@@ -536,7 +512,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
             {/* THERMAL 80MM FORMAT */}
             {printFormat === 'thermal80' && (
-              <div className="thermal-80 mx-auto shrink-0 bg-white p-3 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-xs">
+              <div ref={previewSheetRef} className="print-sheet thermal-80 mx-auto shrink-0 bg-white p-3 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-xs">
                 {data.isDraft && (
                   <div className="mb-1.5 px-1.5 py-1 border border-dashed border-amber-600 bg-amber-50 text-amber-900 text-center text-[10px] font-black">
                     {t('مسودة غير معتمدة', 'UNAPPROVED DRAFT')}
@@ -670,7 +646,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
             {/* THERMAL 58MM FORMAT */}
             {printFormat === 'thermal58' && (
-              <div className="thermal-58 mx-auto shrink-0 bg-white p-2 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-[10px]">
+              <div ref={previewSheetRef} className="print-sheet thermal-58 mx-auto shrink-0 bg-white p-2 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-[10px]">
                 {data.isDraft && (
                   <div className="mb-1 px-1 py-0.5 border border-dashed border-amber-600 bg-amber-50 text-amber-900 text-center text-[9px] font-black">
                     {t('مسودة غير معتمدة', 'UNAPPROVED DRAFT')}

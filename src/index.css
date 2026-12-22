@@ -130,16 +130,29 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 
 /* Print specific styles */
 @media print {
-  body {
+  html,
+  body,
+  #root {
     background-color: #ffffff !important;
     color: #000000 !important;
-    font-size: 12pt;
-    margin: 0;
-    padding: 0;
+    color-scheme: light !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
-  .no-print {
-    display: none !important;
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body {
+    font-size: 12pt;
   }
 
   .print-only {
@@ -148,30 +161,48 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 
   .print-container {
     width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
     margin: 0 !important;
     padding: 0 !important;
     box-shadow: none !important;
     border: none !important;
+    background: #ffffff !important;
   }
 
-  /* Isolated print mode: hide unrelated app UI completely during document print */
-  body.tejarty-printing-doc > * {
-    visibility: hidden !important;
+  .print-sheet {
+    min-height: 0 !important;
+    height: auto !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
   }
-  body.tejarty-printing-doc .print-isolation-root,
-  body.tejarty-printing-doc .print-isolation-root * {
-    visibility: visible !important;
+
+  thead {
+    display: table-header-group;
   }
-  body.tejarty-printing-doc .print-isolation-root {
-    position: absolute !important;
-    inset: 0 !important;
+
+  tr,
+  img {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  /* Ensure isolated print wrappers never clip multi-page documents */
+  .print-isolation-root {
+    position: static !important;
+    inset: auto !important;
     width: 100% !important;
     height: auto !important;
+    max-height: none !important;
     overflow: visible !important;
     background: #ffffff !important;
-    z-index: 99999 !important;
   }
-  body.tejarty-printing-doc .no-print-wrapper {
+
+  .no-print-wrapper {
     position: static !important;
     max-width: 100% !important;
     max-height: none !important;
@@ -181,8 +212,15 @@ html.dark ::-webkit-scrollbar-thumb:hover {
     border-radius: 0 !important;
   }
 
+  /* Keep .no-print always hidden even inside print-isolation-root */
+  .no-print,
+  body.tejarty-printing-doc .no-print {
+    display: none !important;
+  }
+
   /* Thermal 80mm print */
   .thermal-80 {
+    page: thermal80;
     width: 76mm !important;
     max-width: 76mm !important;
     font-size: 10pt !important;
@@ -193,6 +231,7 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 
   /* Thermal 58mm print */
   .thermal-58 {
+    page: thermal58;
     width: 54mm !important;
     max-width: 54mm !important;
     font-size: 8.5pt !important;
@@ -202,6 +241,7 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   }
 
   @page {
+    size: A4;
     margin: 8mm;
   }
 

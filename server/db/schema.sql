@@ -788,6 +788,7 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS supplier_id VARCHAR(64);
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS cashbox_id VARCHAR(64);
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS status VARCHAR(24) NOT NULL DEFAULT 'confirmed';
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_customer_order_id VARCHAR(64);
 
 -- ==============================================================================

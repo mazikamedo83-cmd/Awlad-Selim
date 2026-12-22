@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getPool, withTransaction } from '../postgres.js';
@@ -111,6 +112,76 @@ function parseFiniteNonNegativeQty(val, msg = 'الكمية يجب أن تكون
   if (!Number.isFinite(raw) || raw < 0) throw new AppError(400, msg, code);
   return round3(raw);
 }
+
+function safeStockMap(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { ...parsed } : {};
+    } catch {
+      return {};
+    }
+  }
+  return typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
+}
+
+function safeNonNegativeMeta(val) {
+  if (val === undefined || val === null || val === '') return 0;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? round3(n) : 0;
+}
+
+function safeOptionalNonNegativeMeta(val) {
+  if (val === undefined || val === null || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? round3(n) : null;
+}
+
+function buildUniqueVanWarehouseCode() {
+  const ts = Date.now().toString(36).slice(-5).toUpperCase();
+  const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `VAN-${ts}-${rand}`.slice(0, 32);
+}
+
+async function resyncRepItemTransferSequencePg() {
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    await pool.query('CREATE SEQUENCE IF NOT EXISTS seq_rep_item_transfer_no');
+    const numRows = await pool.query(
+      'SELECT request_number AS num FROM rep_item_transfers WHERE request_number IS NOT NULL'
+    );
+    let maxVal = 0;
+    for (const nr of numRows.rows || []) {
+      const m = String(nr.num || '').match(/(\d+)$/);
+      if (m) {
+        const parsed = Number.parseInt(m[1], 10);
+        if (Number.isFinite(parsed) && parsed > maxVal) maxVal = parsed;
+      }
+    }
+    if (maxVal > 0) {
+      await pool.query('SELECT setval($1, $2, true)', ['seq_rep_item_transfer_no', maxVal]);
+    }
+  } catch {
+    // Non-fatal on engines with differing sequence introspection (e.g., pg-mem)
+  }
+}
+
+function isRepItemTransferSeqError(err) {
+  const code = String(err?.code || '');
+  const constraint = String(err?.constraint || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  if (code === '23505' && (constraint.includes('request_number') || msg.includes('request_number'))) {
+    return true;
+  }
+  if (code === '42P01' && msg.includes('seq_rep_item_transfer_no')) {
+    return true;
+  }
+  return false;
+}
+
+const MAX_INT4_MS = 2147483647;
 import { recordAuditLog, listAuditLogs, revokeAllUserSessions } from './authStore.js';
 import { disconnectRealtimeClients } from '../../realtime/hub.js';
 import { exportProductMediaBundle, restoreProductMediaBundle } from '../../utils/productMedia.js';
@@ -1131,7 +1202,7 @@ export async function transferStock({ productId, fromWarehouseId, toWarehouseId,
       const toWh = (await client.query('SELECT id, name FROM warehouses WHERE id = $1', [toWarehouseId])).rows[0];
       if (!fromWh || !toWh) throw new AppError(404, 'المستودع غير موجود', 'WAREHOUSE_NOT_FOUND');
 
-      const stockMap = { ...(prod.stock_per_warehouse || {}) };
+      const stockMap = safeStockMap(prod.stock_per_warehouse);
       const curFrom = Number(stockMap[fromWarehouseId] || 0);
       const curTo = Number(stockMap[toWarehouseId] || 0);
       if (curFrom < qty) throw new AppError(409, `الرصيد المتاح (${curFrom}) أقل من المطلوب للتحويل (${qty})`, 'INSUFFICIENT_STOCK');
@@ -1185,7 +1256,7 @@ export async function transferStock({ productId, fromWarehouseId, toWarehouseId,
     const toWh = db.warehouses.find((w) => w.id === toWarehouseId);
     if (!fromWh || !toWh) throw new AppError(404, 'المستودع غير موجود', 'WAREHOUSE_NOT_FOUND');
 
-    prod.stockPerWarehouse = { ...(prod.stockPerWarehouse || {}) };
+    prod.stockPerWarehouse = safeStockMap(prod.stockPerWarehouse);
     const curFrom = Number(prod.stockPerWarehouse[fromWarehouseId] || 0);
     const curTo = Number(prod.stockPerWarehouse[toWarehouseId] || 0);
     if (curFrom < qty) throw new AppError(409, `الرصيد المتاح (${curFrom}) أقل من المطلوب للتحويل (${qty})`, 'INSUFFICIENT_STOCK');
@@ -1988,7 +2059,7 @@ export async function ensureRepVanWarehousePgTx(client, repName, actor, repId = 
     wh = { id: w.id, name: w.name, code: w.code, location: w.location || '', isDefault: false, status: w.status };
   } else {
     const id = generateServerId('WH');
-    const code = `VAN-${Date.now().toString().slice(-4)}-${Math.floor(Math.random() * 90 + 10)}`;
+    const code = buildUniqueVanWarehouseCode();
     const now = nowIso();
     await client.query(
       `INSERT INTO warehouses (id, name, code, location, manager_name, phone, is_default, status, created_at)
@@ -2013,7 +2084,7 @@ export function ensureRepVanWarehouseJsonTx(db, repName, actor, repId = null) {
   let created = false;
   if (!wh) {
     const id = generateServerId('WH');
-    const code = `VAN-${Date.now().toString().slice(-4)}-${Math.floor(Math.random() * 90 + 10)}`;
+    const code = buildUniqueVanWarehouseCode();
     wh = {
       id,
       name,
@@ -2172,7 +2243,7 @@ async function applyRepItemTransferStatusPgTx(
     for (const pid of uniqueProductIds) {
       const prod = (await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [pid])).rows[0];
       if (!prod) throw new AppError(404, `الصنف (${pid}) غير موجود`, 'PRODUCT_NOT_FOUND');
-      prodMap.set(pid, { prod, stockMap: { ...(prod.stock_per_warehouse || {}) } });
+      prodMap.set(pid, { prod, stockMap: safeStockMap(prod.stock_per_warehouse) });
       const uRes = await client.query('SELECT * FROM product_units WHERE product_id = $1', [pid]);
       unitsMap.set(pid, uRes.rows);
     }
@@ -2298,7 +2369,7 @@ async function applyRepItemTransferStatusPgTx(
     for (const pid of uniqueProductIds) {
       const prod = (await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [pid])).rows[0];
       if (!prod) throw new AppError(404, `الصنف (${pid}) غير موجود`, 'PRODUCT_NOT_FOUND');
-      prodMap.set(pid, { prod, stockMap: { ...(prod.stock_per_warehouse || {}) } });
+      prodMap.set(pid, { prod, stockMap: safeStockMap(prod.stock_per_warehouse) });
       unitsMap.set(pid, (await client.query('SELECT * FROM product_units WHERE product_id = $1', [pid])).rows);
     }
     for (const r of itemsRes.rows) {
@@ -2360,7 +2431,7 @@ async function applyRepItemTransferStatusPgTx(
       for (const pid of uniquePids) {
         const prod = (await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [pid])).rows[0];
         if (!prod) throw new AppError(404, `الصنف (${pid}) غير موجود`, 'PRODUCT_NOT_FOUND');
-        prodCache.set(pid, { prod, stockMap: { ...(prod.stock_per_warehouse || {}) } });
+        prodCache.set(pid, { prod, stockMap: safeStockMap(prod.stock_per_warehouse) });
         unitsCache.set(pid, (await client.query('SELECT * FROM product_units WHERE product_id = $1', [pid])).rows);
       }
     }
@@ -2497,10 +2568,13 @@ async function applyRepItemTransferStatusPgTx(
       [confirmNotes, actorName, now, actor.id, requestId]
     );
   } else {
-    const calcDuration =
-      status === 'executed'
-        ? Math.max(0, new Date(now).getTime() - new Date(req.created_at || now).getTime())
-        : null;
+    let calcDuration = null;
+    if (status === 'executed') {
+      const nowMs = new Date(now).getTime();
+      const createdMs = new Date(req.created_at || now).getTime();
+      const rawDiff = Number.isFinite(nowMs) && Number.isFinite(createdMs) ? nowMs - createdMs : 0;
+      calcDuration = Math.min(MAX_INT4_MS, Math.max(0, Math.round(rawDiff)));
+    }
     await client.query(
       `UPDATE rep_item_transfers
        SET status = $1,
@@ -2976,224 +3050,242 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
   const isAutoDisp = (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') && payload.autoDispatch === true;
 
   if (await isPgMode()) {
-    const txOut = await withTransaction(async (client) => {
-      const existingDup = await findPgIdempotency(client, scopedIdem);
-      if (existingDup) return { deduplicated: true, ...existingDup };
+    const cleanInvoiceId = payload.invoiceId ? String(payload.invoiceId).trim().slice(0, 64) : '';
+    const cleanInvoiceNumber = payload.invoiceNumber ? String(payload.invoiceNumber).trim().slice(0, 64) : '';
 
-      let representativeId = String(payload.representativeId || '').trim();
-      let representativeName = String(payload.representativeName || '').trim();
-      let senderRepresentativeId = payload.senderRepresentativeId ? String(payload.senderRepresentativeId).trim() : undefined;
-      let senderRepresentativeName = payload.senderRepresentativeName ? String(payload.senderRepresentativeName).trim() : undefined;
-      let repTargetWhId = String(payload.targetWarehouseId || '').trim();
-      let repTargetWhName = String(payload.targetWarehouseName || '').trim();
-      let srcWhId = String(payload.sourceWarehouseId || '').trim();
-      let srcWhName = String(payload.sourceWarehouseName || '').trim();
+    let txOut;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        txOut = await withTransaction(async (client) => {
+          const existingDup = await findPgIdempotency(client, scopedIdem);
+          if (existingDup) return { deduplicated: true, ...existingDup };
 
-      if (srcWhId.startsWith('VAN-')) {
-        const wExists = (await client.query('SELECT id FROM warehouses WHERE id = $1 LIMIT 1', [srcWhId])).rows[0];
-        if (!wExists) srcWhId = '';
-      }
-      if (repTargetWhId.startsWith('VAN-')) {
-        const wExists = (await client.query('SELECT id FROM warehouses WHERE id = $1 LIMIT 1', [repTargetWhId])).rows[0];
-        if (!wExists) repTargetWhId = '';
-      }
+          let representativeId = String(payload.representativeId || '').trim();
+          let representativeName = String(payload.representativeName || '').trim();
+          let senderRepresentativeId = payload.senderRepresentativeId ? String(payload.senderRepresentativeId).trim() : undefined;
+          let senderRepresentativeName = payload.senderRepresentativeName ? String(payload.senderRepresentativeName).trim() : undefined;
+          let repTargetWhId = String(payload.targetWarehouseId || '').trim();
+          let repTargetWhName = String(payload.targetWarehouseName || '').trim();
+          let srcWhId = String(payload.sourceWarehouseId || '').trim();
+          let srcWhName = String(payload.sourceWarehouseName || '').trim();
 
-      if (actor.role === 'representative') {
-        if (transferMode === 'rep_to_rep') {
-          senderRepresentativeId = repProfile.id;
-          senderRepresentativeName = repProfile.name;
-          if (!srcWhId) {
-            if (repProfile.warehouseId) {
-              srcWhId = repProfile.warehouseId;
+          if (srcWhId.startsWith('VAN-')) {
+            const wExists = (await client.query('SELECT id FROM warehouses WHERE id = $1 LIMIT 1', [srcWhId])).rows[0];
+            if (!wExists) srcWhId = '';
+          }
+          if (repTargetWhId.startsWith('VAN-')) {
+            const wExists = (await client.query('SELECT id FROM warehouses WHERE id = $1 LIMIT 1', [repTargetWhId])).rows[0];
+            if (!wExists) repTargetWhId = '';
+          }
+
+          if (actor.role === 'representative') {
+            if (transferMode === 'rep_to_rep') {
+              senderRepresentativeId = repProfile.id;
+              senderRepresentativeName = repProfile.name;
+              if (!srcWhId) {
+                if (repProfile.warehouseId) {
+                  srcWhId = repProfile.warehouseId;
+                } else {
+                  const sVan = await ensureRepVanWarehousePgTx(client, repProfile.name, actor, repProfile.id);
+                  srcWhId = sVan.warehouse.id;
+                  srcWhName = sVan.warehouse.name;
+                }
+              }
             } else {
-              const sVan = await ensureRepVanWarehousePgTx(client, repProfile.name, actor, repProfile.id);
+              representativeId = repProfile.id;
+              representativeName = repProfile.name;
+            }
+          }
+
+          if (!representativeId) {
+            throw new AppError(400, 'يجب تحديد المندوب للتحويل', 'REP_REQUIRED');
+          }
+          const rRow = (await client.query('SELECT * FROM representatives WHERE id = $1 LIMIT 1', [representativeId])).rows[0];
+          if (!rRow) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
+          representativeName = representativeName || rRow.name || '';
+          if (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep' || !repTargetWhId) {
+            repTargetWhId = repTargetWhId || rRow.warehouse_id || '';
+            if (!repTargetWhId) {
+              const van = await ensureRepVanWarehousePgTx(client, representativeName, actor, representativeId);
+              repTargetWhId = van.warehouse.id;
+              repTargetWhName = van.warehouse.name;
+            }
+          }
+
+          if (transferMode === 'rep_to_rep') {
+            if (!senderRepresentativeId) {
+              throw new AppError(400, 'يجب تحديد المندوب المرسل للتحويل', 'SENDER_REP_REQUIRED');
+            }
+            if (senderRepresentativeId === representativeId) {
+              throw new AppError(400, 'لا يمكن تحويل العهدة لنفس المندوب', 'SAME_REP_TRANSFER');
+            }
+            const sRow = (await client.query('SELECT * FROM representatives WHERE id = $1 LIMIT 1', [senderRepresentativeId])).rows[0];
+            if (!sRow) throw new AppError(404, 'المندوب المرسل غير موجود', 'REP_NOT_FOUND');
+            senderRepresentativeName = senderRepresentativeName || sRow.name;
+            srcWhId = srcWhId || sRow.warehouse_id || '';
+            if (!srcWhId) {
+              const sVan = await ensureRepVanWarehousePgTx(client, senderRepresentativeName, actor, senderRepresentativeId);
               srcWhId = sVan.warehouse.id;
               srcWhName = sVan.warehouse.name;
             }
+            if (srcWhId === repTargetWhId) {
+              throw new AppError(400, 'مخزن المصدر ومخزن الوجهة متطابقان', 'SAME_WAREHOUSE');
+            }
           }
-        } else {
-          representativeId = repProfile.id;
-          representativeName = repProfile.name;
-        }
-      }
 
-      if (!representativeId) {
-        throw new AppError(400, 'يجب تحديد المندوب للتحويل', 'REP_REQUIRED');
-      }
-      const rRow = (await client.query('SELECT * FROM representatives WHERE id = $1 LIMIT 1', [representativeId])).rows[0];
-      if (!rRow) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
-      representativeName = representativeName || rRow.name || '';
-      if (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep' || !repTargetWhId) {
-        repTargetWhId = repTargetWhId || rRow.warehouse_id || '';
-        if (!repTargetWhId) {
-          const van = await ensureRepVanWarehousePgTx(client, representativeName, actor, representativeId);
-          repTargetWhId = van.warehouse.id;
-          repTargetWhName = van.warehouse.name;
-        }
-      }
+          if (!srcWhId || !repTargetWhId) {
+            throw new AppError(400, 'يجب تحديد مخزن المصدر ومخزن الوجهة للتحويل', 'INVALID_WAREHOUSES');
+          }
+          if (srcWhId === repTargetWhId) {
+            throw new AppError(400, 'مخزن المصدر ومخزن الوجهة متطابقان', 'SAME_WAREHOUSE');
+          }
+          const srcWhRow = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [srcWhId])).rows[0];
+          if (!srcWhRow) throw new AppError(404, 'المستودع المصدر غير موجود', 'WAREHOUSE_NOT_FOUND');
+          const dstWhRow = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [repTargetWhId])).rows[0];
+          if (!dstWhRow) throw new AppError(404, 'المستودع الوجهة غير موجود', 'WAREHOUSE_NOT_FOUND');
+          if (!srcWhName) srcWhName = srcWhRow.name;
+          if (!repTargetWhName) repTargetWhName = dstWhRow.name;
 
-      if (transferMode === 'rep_to_rep') {
-        if (!senderRepresentativeId) {
-          throw new AppError(400, 'يجب تحديد المندوب المرسل للتحويل', 'SENDER_REP_REQUIRED');
-        }
-        if (senderRepresentativeId === representativeId) {
-          throw new AppError(400, 'لا يمكن تحويل العهدة لنفس المندوب', 'SAME_REP_TRANSFER');
-        }
-        const sRow = (await client.query('SELECT * FROM representatives WHERE id = $1 LIMIT 1', [senderRepresentativeId])).rows[0];
-        if (!sRow) throw new AppError(404, 'المندوب المرسل غير موجود', 'REP_NOT_FOUND');
-        senderRepresentativeName = senderRepresentativeName || sRow.name;
-        srcWhId = srcWhId || sRow.warehouse_id || '';
-        if (!srcWhId) {
-          const sVan = await ensureRepVanWarehousePgTx(client, senderRepresentativeName, actor, senderRepresentativeId);
-          srcWhId = sVan.warehouse.id;
-          srcWhName = sVan.warehouse.name;
-        }
-        if (srcWhId === repTargetWhId) {
-          throw new AppError(400, 'مخزن المصدر ومخزن الوجهة متطابقان', 'SAME_WAREHOUSE');
-        }
-      }
+          const resolvedItems = [];
+          for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            const reqQty = parseFinitePositiveQty(it.requestedQty, 'بيانات الصنف أو الكمية المطلوبة غير صالحة', 'INVALID_TRANSFER_ITEM');
+            const prodRow = (
+              await client.query('SELECT id, name, barcode, base_unit FROM products WHERE id = $1 LIMIT 1', [it.productId])
+            ).rows[0];
+            if (!prodRow) {
+              throw new AppError(404, `الصنف (${it.productId}) غير موجود`, 'PRODUCT_NOT_FOUND');
+            }
+            resolvedItems.push({
+              id: `${id}-RITI-${i + 1}`,
+              productId: it.productId,
+              productName: String(it.productName || prodRow.name || it.productId).trim(),
+              barcode: String(it.barcode ?? prodRow.barcode ?? '').slice(0, 64),
+              unit: String(it.unit || prodRow.base_unit || 'قطعة').slice(0, 32),
+              requestedQty: reqQty,
+              availableInVanQty: safeNonNegativeMeta(it.availableInVanQty),
+              shortageQty: safeNonNegativeMeta(it.shortageQty),
+              approvedQty: safeOptionalNonNegativeMeta(it.approvedQty),
+              executedQty: isAutoDisp ? reqQty : safeOptionalNonNegativeMeta(it.executedQty),
+            });
+          }
 
-      if (!srcWhId || !repTargetWhId) {
-        throw new AppError(400, 'يجب تحديد مخزن المصدر ومخزن الوجهة للتحويل', 'INVALID_WAREHOUSES');
-      }
-      if (srcWhId === repTargetWhId) {
-        throw new AppError(400, 'مخزن المصدر ومخزن الوجهة متطابقان', 'SAME_WAREHOUSE');
-      }
-      const srcWhRow = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [srcWhId])).rows[0];
-      if (!srcWhRow) throw new AppError(404, 'المستودع المصدر غير موجود', 'WAREHOUSE_NOT_FOUND');
-      const dstWhRow = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [repTargetWhId])).rows[0];
-      if (!dstWhRow) throw new AppError(404, 'المستودع الوجهة غير موجود', 'WAREHOUSE_NOT_FOUND');
-      if (!srcWhName) srcWhName = srcWhRow.name;
-      if (!repTargetWhName) repTargetWhName = dstWhRow.name;
+          const rtrSeqRes = await client.query(`SELECT nextval('seq_rep_item_transfer_no') AS n`);
+          const requestNumber = `RTR-${String(rtrSeqRes.rows[0].n).padStart(5, '0')}`;
+          const actorCtx = await resolveActorIdentityPgTx(client, actor);
+          await client.query(
+            `INSERT INTO rep_item_transfers (id, request_number, date, representative_id, representative_name, sender_representative_id, sender_representative_name, invoice_id, invoice_number, source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name, transfer_mode, status, notes, idempotency_key, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pending',$15,$16,$17,$18,$19,$20,$21)`,
+            [
+              id,
+              requestNumber,
+              dateStr,
+              representativeId,
+              representativeName,
+              senderRepresentativeId || null,
+              senderRepresentativeName || '',
+              cleanInvoiceId || null,
+              cleanInvoiceNumber || null,
+              srcWhId,
+              srcWhName || '',
+              repTargetWhId,
+              repTargetWhName || '',
+              transferMode,
+              String(payload.notes || ''),
+              cleanIdem ? (cleanIdem.length <= 128 ? cleanIdem : scopedIdem) : null,
+              actorName,
+              actorCtx.actorIdentityId || null,
+              actorCtx.actorEmployeeId || null,
+              actorCtx.actingRole || actor.role || null,
+              now,
+            ]
+          );
+          for (const rItem of resolvedItems) {
+            await client.query(
+              `INSERT INTO rep_item_transfer_items (id, transfer_id, product_id, product_name, barcode, unit, requested_qty, available_in_van_qty, shortage_qty, approved_qty, executed_qty)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+              [
+                rItem.id,
+                id,
+                rItem.productId,
+                rItem.productName,
+                rItem.barcode,
+                rItem.unit,
+                rItem.requestedQty,
+                rItem.availableInVanQty,
+                rItem.shortageQty,
+                rItem.approvedQty,
+                null,
+              ]
+            );
+          }
+          if (cleanInvoiceId) {
+            await client.query(
+              `UPDATE invoices SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2, updated_at = $3 WHERE id = $4`,
+              [id, requestNumber, now, cleanInvoiceId]
+            );
+          }
 
-      const resolvedItems = [];
-      for (let i = 0; i < items.length; i++) {
-        const it = items[i];
-        const reqQty = parseFinitePositiveQty(it.requestedQty, 'بيانات الصنف أو الكمية المطلوبة غير صالحة', 'INVALID_TRANSFER_ITEM');
-        const prodRow = (
-          await client.query('SELECT id, name, barcode, base_unit FROM products WHERE id = $1 LIMIT 1', [it.productId])
-        ).rows[0];
-        if (!prodRow) {
-          throw new AppError(404, `الصنف (${it.productId}) غير موجود`, 'PRODUCT_NOT_FOUND');
-        }
-        resolvedItems.push({
-          id: `${id}-RITI-${i + 1}`,
-          productId: it.productId,
-          productName: String(it.productName || prodRow.name || it.productId).trim(),
-          barcode: String(it.barcode ?? prodRow.barcode ?? ''),
-          unit: String(it.unit || prodRow.base_unit || 'قطعة'),
-          requestedQty: reqQty,
-          availableInVanQty: Number(it.availableInVanQty || 0),
-          shortageQty: Number(it.shortageQty || 0),
-          approvedQty: it.approvedQty ?? null,
-          executedQty: isAutoDisp ? reqQty : it.executedQty ?? null,
-        });
-      }
+          let dispatchDurationMs = undefined;
+          let dispatchedAtIso = undefined;
+          if (isAutoDisp) {
+            dispatchedAtIso = nowIso();
+            await applyRepItemTransferStatusPgTx(
+              client,
+              id,
+              { status: 'executed', notes: payload.notes || '' },
+              actor,
+              {
+                isRepActor: actor.role === 'representative',
+                repActorProfile: repProfile,
+                now: dispatchedAtIso,
+                dateStr,
+              }
+            );
+            dispatchDurationMs = Math.min(
+              MAX_INT4_MS,
+              Math.max(0, new Date(dispatchedAtIso).getTime() - new Date(now).getTime())
+            );
+          }
 
-      const rtrSeqRes = await client.query(`SELECT nextval('seq_rep_item_transfer_no') AS n`);
-      const requestNumber = `RTR-${String(rtrSeqRes.rows[0].n).padStart(5, '0')}`;
-      const actorCtx = await resolveActorIdentityPgTx(client, actor);
-      await client.query(
-        `INSERT INTO rep_item_transfers (id, request_number, date, representative_id, representative_name, sender_representative_id, sender_representative_name, invoice_id, invoice_number, source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name, transfer_mode, status, notes, idempotency_key, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pending',$15,$16,$17,$18,$19,$20,$21)`,
-        [
-          id,
-          requestNumber,
-          dateStr,
-          representativeId,
-          representativeName,
-          senderRepresentativeId || null,
-          senderRepresentativeName || '',
-          payload.invoiceId || null,
-          payload.invoiceNumber || null,
-          srcWhId,
-          srcWhName || '',
-          repTargetWhId,
-          repTargetWhName || '',
-          transferMode,
-          String(payload.notes || ''),
-          cleanIdem ? (cleanIdem.length <= 128 ? cleanIdem : scopedIdem) : null,
-          actorName,
-          actorCtx.actorIdentityId || null,
-          actorCtx.actorEmployeeId || null,
-          actorCtx.actingRole || actor.role || null,
-          now,
-        ]
-      );
-      for (const rItem of resolvedItems) {
-        await client.query(
-          `INSERT INTO rep_item_transfer_items (id, transfer_id, product_id, product_name, barcode, unit, requested_qty, available_in_van_qty, shortage_qty, approved_qty, executed_qty)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-          [
-            rItem.id,
+          const outObj = {
+            ...payload,
+            items: resolvedItems,
+            representativeId,
+            representativeName,
+            senderRepresentativeId,
+            senderRepresentativeName,
+            sourceWarehouseId: srcWhId,
+            sourceWarehouseName: srcWhName || '',
+            targetWarehouseId: repTargetWhId,
+            targetWarehouseName: repTargetWhName || '',
+            transferMode,
             id,
-            rItem.productId,
-            rItem.productName,
-            rItem.barcode,
-            rItem.unit,
-            rItem.requestedQty,
-            rItem.availableInVanQty,
-            rItem.shortageQty,
-            rItem.approvedQty,
-            null,
-          ]
-        );
-      }
-      if (payload.invoiceId) {
-        await client.query(
-          `UPDATE invoices SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2, updated_at = $3 WHERE id = $4`,
-          [id, requestNumber, now, payload.invoiceId]
-        );
-      }
-
-      let dispatchDurationMs = undefined;
-      let dispatchedAtIso = undefined;
-      if (isAutoDisp) {
-        dispatchedAtIso = nowIso();
-        await applyRepItemTransferStatusPgTx(
-          client,
-          id,
-          { status: 'executed', notes: payload.notes || '' },
-          actor,
-          {
-            isRepActor: actor.role === 'representative',
-            repActorProfile: repProfile,
-            now: dispatchedAtIso,
-            dateStr,
+            requestNumber,
+            date: dateStr,
+            status: isAutoDisp ? 'executed' : 'pending',
+            dispatchedBy: isAutoDisp ? actorName : undefined,
+            dispatchedAt: isAutoDisp ? dispatchedAtIso : undefined,
+            sentBy: isAutoDisp ? actorName : undefined,
+            sentAt: isAutoDisp ? dispatchedAtIso : undefined,
+            durationMs: isAutoDisp ? dispatchDurationMs : undefined,
+            createdBy: actorName,
+            createdAt: now,
+          };
+          if (scopedIdem) {
+            await savePgIdempotency(client, scopedIdem, actor, endpoint, outObj);
           }
-        );
-        dispatchDurationMs = Math.max(0, new Date(dispatchedAtIso).getTime() - new Date(now).getTime());
+          return { deduplicated: false, ...outObj };
+        });
+        break;
+      } catch (err) {
+        if (attempt < 3 && isRepItemTransferSeqError(err)) {
+          await resyncRepItemTransferSequencePg();
+          continue;
+        }
+        throw err;
       }
-
-      const outObj = {
-        ...payload,
-        items: resolvedItems,
-        representativeId,
-        representativeName,
-        senderRepresentativeId,
-        senderRepresentativeName,
-        sourceWarehouseId: srcWhId,
-        sourceWarehouseName: srcWhName || '',
-        targetWarehouseId: repTargetWhId,
-        targetWarehouseName: repTargetWhName || '',
-        transferMode,
-        id,
-        requestNumber,
-        date: dateStr,
-        status: isAutoDisp ? 'executed' : 'pending',
-        dispatchedBy: isAutoDisp ? actorName : undefined,
-        dispatchedAt: isAutoDisp ? dispatchedAtIso : undefined,
-        sentBy: isAutoDisp ? actorName : undefined,
-        sentAt: isAutoDisp ? dispatchedAtIso : undefined,
-        durationMs: isAutoDisp ? dispatchDurationMs : undefined,
-        createdBy: actorName,
-        createdAt: now,
-      };
-      if (scopedIdem) {
-        await savePgIdempotency(client, scopedIdem, actor, endpoint, outObj);
-      }
-      return { deduplicated: false, ...outObj };
-    });
+    }
 
     if (!txOut.deduplicated) {
       await recordAuditLog({

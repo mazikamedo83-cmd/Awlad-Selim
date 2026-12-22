@@ -186,7 +186,28 @@ function buildApplicationMenu(lang = desktopLang) {
           accelerator: 'CmdOrCtrl+P',
           click: () => {
             if (mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.webContents.print();
+              mainWindow.webContents
+                .executeJavaScript(
+                  `(() => {
+                    const hasPreview = Boolean(document.querySelector('.print-sheet') || document.querySelector('[data-testid="dual-invoice-print-btn"]'));
+                    if (hasPreview) {
+                      window.dispatchEvent(new CustomEvent('tejarty:print-active-document'));
+                      return true;
+                    }
+                    return false;
+                  })()`,
+                  true
+                )
+                .then((handled) => {
+                  if (!handled && mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.print({ printBackground: true });
+                  }
+                })
+                .catch(() => {
+                  if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.print({ printBackground: true });
+                  }
+                });
             }
           },
         },
@@ -783,6 +804,16 @@ function registerIpcHandlers() {
     if (Buffer.byteLength(html, 'utf8') > 20 * 1024 * 1024) {
       return { ok: false, error: 'Printable document exceeds 20MB limit' };
     }
+    const bodyCheck = html
+      .replace(/<head[\s\S]*?<\/head>/gi, '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<!--[\s\S]*?-->/g, '');
+    const hasImg = /<img\b[^>]*\bsrc\s*=\s*["'][^"']+["']/i.test(bodyCheck);
+    const hasText = bodyCheck.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').trim().length > 0;
+    if (!hasImg && !hasText) {
+      return { ok: false, error: 'Printable HTML contains no visible content' };
+    }
 
     const tmpFileName = `tejarty-print-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.html`;
     const tmpFilePath = path.join(app.getPath('temp'), tmpFileName);
@@ -794,6 +825,8 @@ function registerIpcHandlers() {
 
       printWin = new BrowserWindow({
         show: false,
+        paintWhenInitiallyHidden: true,
+        backgroundColor: '#ffffff',
         width: format === 'thermal58' ? 320 : format === 'thermal80' ? 420 : 900,
         height: 1100,
         webPreferences: {
@@ -806,10 +839,24 @@ function registerIpcHandlers() {
       });
 
       const loadPromise = new Promise((resolve, reject) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          // Allow Chromium compositor to paint styles/fonts/decoded images before spooling
+          setTimeout(resolve, 250);
+        };
         printWin.webContents.once('did-finish-load', () => {
-          setTimeout(resolve, 150);
+          if (!printWin || printWin.isDestroyed()) return done();
+          if (printWin.webContents.isLoading()) {
+            printWin.webContents.once('did-stop-loading', done);
+          } else {
+            done();
+          }
         });
         printWin.webContents.once('did-fail-load', (_e, code, desc) => {
+          if (settled) return;
+          settled = true;
           reject(new Error(`Print frame failed to load (${code}): ${desc || 'unknown'}`));
         });
       });
@@ -826,40 +873,59 @@ function registerIpcHandlers() {
         timeoutId = null;
       }
 
-      const printResult = await new Promise((resolve) => {
-        let settled = false;
-        const finish = (res) => {
-          if (settled) return;
-          settled = true;
-          resolve(res);
-        };
+      const targetPageSize =
+        format === 'thermal58'
+          ? { width: 58000, height: 297000 }
+          : format === 'thermal80'
+          ? { width: 80000, height: 297000 }
+          : 'A4';
 
-        const printTimeout = setTimeout(() => {
-          finish({ ok: false, error: 'Print spooler confirmation timed out' });
-        }, 45000);
+      const invokePrint = (withPageSize) =>
+        new Promise((resolve) => {
+          let settled = false;
+          const finish = (res) => {
+            if (settled) return;
+            settled = true;
+            resolve(res);
+          };
 
-        try {
-          printWin.webContents.print(
-            {
+          const printTimeout = setTimeout(() => {
+            finish({ ok: false, error: 'Print spooler confirmation timed out' });
+          }, 45000);
+
+          try {
+            const printOptions = {
               silent,
               deviceName,
               printBackground: true,
-              margins: { marginType: format === 'a4' ? 'default' : 'none' },
-            },
-            (success, failureReason) => {
+              margins: { marginType: 'none' },
+            };
+            if (withPageSize) {
+              printOptions.pageSize = targetPageSize;
+            }
+            printWin.webContents.print(printOptions, (success, failureReason) => {
               clearTimeout(printTimeout);
               if (success) {
                 finish({ ok: true });
               } else {
                 finish({ ok: false, error: failureReason || 'Printer rejected or cancelled the job' });
               }
-            }
-          );
-        } catch (err) {
-          clearTimeout(printTimeout);
-          finish({ ok: false, error: err?.message || String(err) });
-        }
-      });
+            });
+          } catch (err) {
+            clearTimeout(printTimeout);
+            finish({ ok: false, error: err?.message || String(err) });
+          }
+        });
+
+      let printResult = await invokePrint(true);
+      if (
+        !printResult.ok &&
+        format !== 'a4' &&
+        /page\s*size|invalid|unsupported/i.test(String(printResult.error || ''))
+      ) {
+        // Fallback for thermal drivers that reject explicit micron pageSize objects
+        printResult = await invokePrint(false);
+      }
 
       return printResult;
     } catch (err) {

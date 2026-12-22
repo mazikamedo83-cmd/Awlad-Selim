@@ -672,7 +672,8 @@ function basePrintCss(dir: 'rtl' | 'ltr', format: DualPrintFormat): string {
   return `
     @page { size: ${pageSize}; margin: ${pageMargin}; }
     * { box-sizing: border-box; font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; }
-    html, body { margin: 0; padding: 0; background: #fff; color: #0f172a; direction: ${dir}; }
+    html, body { margin: 0; padding: 0; background: #fff; color: #0f172a; color-scheme: light; direction: ${dir}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body { width: ${bodyWidth}; margin: 0 auto; padding: ${isThermal ? '4px' : '6px'}; font-size: ${fontSize}; line-height: 1.45; }
     .doc-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 2.5px solid #001868; padding-bottom: 8px; margin-bottom: 10px; ${isThermal ? 'flex-direction: column; text-align: center;' : ''} }
     .brand-block { display: flex; align-items: center; gap: 8px; ${isThermal ? 'justify-content: center;' : ''} }
@@ -714,6 +715,8 @@ function basePrintCss(dir: 'rtl' | 'ltr', format: DualPrintFormat): string {
     .sigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; text-align: center; margin-top: 22px; font-size: 10.5px; page-break-inside: avoid; break-inside: avoid; }
     .sig-line { border-top: 1px solid #64748b; margin-top: 24px; padding-top: 3px; color: #475569; }
     @media print {
+      html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+      body { width: ${bodyWidth} !important; margin: 0 auto !important; }
       .no-print { display: none !important; }
     }
   `;

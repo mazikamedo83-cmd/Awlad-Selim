@@ -1234,6 +1234,8 @@ export async function initializeSchema(customPool = null, options = {}) {
       "ALTER TABLE products ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1",
       "ALTER TABLE products ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
       "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS applied_advance_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00",
+      "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64)",
+      "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64)",
       "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_customer_order_id VARCHAR(64)",
       "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS returned_quantity_by_item JSONB NOT NULL DEFAULT '{}'::jsonb",
       "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
@@ -3118,6 +3120,10 @@ export async function initializeSchema(customPool = null, options = {}) {
           ['rep_transfers', 'actor_identity_id', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)`],
           ['rep_transfers', 'actor_employee_id', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)`],
           ['rep_transfers', 'acting_role', `ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)`],
+          ['invoices', 'linked_rep_transfer_id', `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64)`],
+          ['invoices', 'linked_rep_transfer_number', `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64)`],
+          ['rep_item_transfers', 'invoice_id', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS invoice_id VARCHAR(64)`],
+          ['rep_item_transfers', 'invoice_number', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(64)`],
           ['rep_item_transfers', 'sender_representative_id', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sender_representative_id VARCHAR(64)`],
           ['rep_item_transfers', 'sender_representative_name', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sender_representative_name TEXT DEFAULT ''`],
           ['rep_item_transfers', 'transfer_mode', `ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS transfer_mode VARCHAR(32) NOT NULL DEFAULT 'transfer'`],
@@ -3657,6 +3663,33 @@ export async function initializeSchema(customPool = null, options = {}) {
       `;
       await execSchemaSqlFragment(v30FkBlock, '09h_v30_min_order_limits');
     });
+
+    // Idempotent runtime safety check for critical transfer/invoice link columns & sequences on already-migrated legacy DBs
+    const runtimeTransferRepairStmts = [
+      "CREATE SEQUENCE IF NOT EXISTS seq_stock_transfer_no",
+      "CREATE SEQUENCE IF NOT EXISTS seq_rep_transfer_no",
+      "CREATE SEQUENCE IF NOT EXISTS seq_rep_item_transfer_no",
+      "CREATE SEQUENCE IF NOT EXISTS seq_rep_custody_op_no",
+      "CREATE SEQUENCE IF NOT EXISTS seq_rep_custody_return_req_no",
+      "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64)",
+      "ALTER TABLE invoices ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64)",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS invoice_id VARCHAR(64)",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(64)",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sender_representative_id VARCHAR(64)",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sender_representative_name TEXT DEFAULT ''",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS transfer_mode VARCHAR(32) NOT NULL DEFAULT 'transfer'",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
+    ];
+    for (const stmt of runtimeTransferRepairStmts) {
+      try {
+        await currentPool.query(stmt);
+      } catch (repairErr) {
+        if (!isIdempotentDdlError(repairErr, stmt)) {
+          throw attachPgErrorDiagnostics(repairErr, stmt, '10_pre_verify_transfer_safety');
+        }
+      }
+    }
 
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
       const tableSet = await listSchemaTables(currentPool, activeSchema);
