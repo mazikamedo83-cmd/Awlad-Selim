@@ -394,8 +394,40 @@ function formatRuntimeEnvContent(config = {}) {
     `PGPORT=${resolved.pgPort}`,
     `PGDATABASE=${resolved.pgDatabase}`,
     `PGUSER=${resolved.pgUser}`,
-    `AWLAD_INSTALL_VERSION=${String(config.appVersion || '3.0.0').trim()}`,
+  `AWLAD_INSTALL_VERSION=${String(config.appVersion || '3.0.0').trim()}`,
   ];
+  const managedKeys = new Set([
+    'NODE_ENV',
+    'TEJARTY_REQUIRE_POSTGRES',
+    'AWLAD_REQUIRE_POSTGRES',
+    'ALLOW_MOBILE_LAN_HTTP',
+    'PORT',
+    'API_PORT',
+    'HOST',
+    'PGHOST',
+    'PGPORT',
+    'PGDATABASE',
+    'PGUSER',
+    'AWLAD_INSTALL_VERSION',
+  ]);
+  const existingExtras = [];
+  if (config.existingEnvText && typeof config.existingEnvText === 'string') {
+    for (const rawLine of config.existingEnvText.split(/\r?\n/)) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      if (!key || managedKeys.has(key.toUpperCase())) continue;
+      if (RUNTIME_ENV_BLOCKED_SECRET_RE.test(key)) continue;
+      if (/^(DATABASE_URL|POSTGRES_URL)$/i.test(key)) continue;
+      existingExtras.push(trimmed);
+    }
+  }
+  if (existingExtras.length > 0) {
+    lines.push('# Preserved non-secret custom settings');
+    lines.push(...existingExtras);
+  }
   return lines.join('\n') + '\n';
 }
 
@@ -472,7 +504,15 @@ function saveProtectedDatabaseConfig({
     throw new Error('DPAPI roundtrip verification mismatch.');
   }
 
-  // Write non-secret runtime.env and explicitly grant standard Users read access
+  // Write non-secret runtime.env (preserving any non-secret custom keys) and explicitly grant standard Users read access
+  let existingEnvText = '';
+  try {
+    if (paths.runtimeEnvPath && fs.existsSync(paths.runtimeEnvPath)) {
+      existingEnvText = fs.readFileSync(paths.runtimeEnvPath, 'utf8');
+    }
+  } catch {
+    existingEnvText = '';
+  }
   const envText = formatRuntimeEnvContent({
     port,
     pgHost: unified.pgHost,
@@ -481,6 +521,7 @@ function saveProtectedDatabaseConfig({
     pgUser: unified.pgUser,
     appVersion,
     allowMobileLanHttp,
+    existingEnvText,
   });
   atomicWriteBuffer(paths.runtimeEnvPath, Buffer.from(envText, 'utf8'), 0o644);
   hardenConfigDirectoryWindows(paths.configDir, paths.runtimeEnvPath);
@@ -804,6 +845,7 @@ module.exports = {
   hardenConfigDirectoryWindows,
   defaultWindowsDpapiProtect,
   defaultWindowsDpapiUnprotect,
+  formatRuntimeEnvContent,
   saveProtectedDatabaseConfig,
   readProtectedDatabaseSecrets,
   readEnvFileIntoEnv,

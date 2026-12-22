@@ -47,6 +47,7 @@ export function loadEnvCandidates(extraEnvFiles = [], options = {}) {
   const seenPaths = new Set();
   const candidates = [
     ...extraEnvFiles,
+    env.TEJARTY_ENV_FILE || '',
     env.AWLAD_ENV_FILE || '',
     path.join(rootDir, '.env'),
     programDataPaths?.runtimeEnvPath || '',

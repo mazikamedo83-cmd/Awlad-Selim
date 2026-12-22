@@ -2,6 +2,7 @@ const { BrowserWindow, ipcMain, shell, clipboard } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createStageRunner } = require('./orchestrator.cjs');
+const { generateDiagnosticReport } = require('./logger.cjs');
 
 function loadLogoDataUrl(appRoot) {
   const candidates = [
@@ -116,6 +117,7 @@ async function openSmartSetupWindow({
       'awlad-setup:get-state',
       'awlad-setup:retry',
       'awlad-setup:open-logs',
+      'awlad-setup:export-diagnostics',
       'awlad-setup:copy-text',
       'awlad-setup:launch-app',
       'awlad-setup:close',
@@ -138,6 +140,38 @@ async function openSmartSetupWindow({
   ipcMain.handle('awlad-setup:open-logs', async () => {
     const err = await shell.openPath(runner.paths.logsDir);
     return { ok: !err, error: err || null };
+  });
+
+  ipcMain.handle('awlad-setup:export-diagnostics', async () => {
+    try {
+      const report = generateDiagnosticReport({
+        paths: runner.paths,
+        port,
+        extra: {
+          failedStageId: latestState?.failedStageId || null,
+          errorCode: latestState?.errorCode || null,
+          errorMessage: latestState?.errorMessage || null,
+          appVersion,
+        },
+      });
+      if (report?.reportPath) {
+        clipboard.writeText(report.reportPath);
+        try {
+          shell.showItemInFolder(report.reportPath);
+        } catch {
+          // ignore if shell cannot highlight file
+        }
+      }
+      return {
+        ok: true,
+        reportPath: report.reportPath,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err && err.message ? err.message : String(err),
+      };
+    }
   });
 
   ipcMain.handle('awlad-setup:copy-text', (_event, text) => {
