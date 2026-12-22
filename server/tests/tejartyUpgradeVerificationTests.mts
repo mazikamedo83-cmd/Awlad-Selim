@@ -740,12 +740,43 @@ async function runStaticAndHelperChecks() {
     );
   });
 
-  await runCheck('7-section granular RBAC registry & fallback resolution', () => {
-    assert.equal(PERMISSION_SECTIONS.length, 7);
+  await runCheck('Authoritative granular RBAC registry & fallback resolution', () => {
+    const expectedSectionIds = [
+      'invoices',
+      'customers',
+      'products',
+      'routes_reps',
+      'accounts_reports',
+      'offers_orders',
+      'treasury_custody',
+      'system_admin',
+    ];
+    const actualSectionIds = PERMISSION_SECTIONS.map((s) => s.id);
+    assert.deepEqual(actualSectionIds, expectedSectionIds, 'PERMISSION_SECTIONS must match the authoritative 8-section RBAC registry');
+    assert.equal(new Set(actualSectionIds).size, actualSectionIds.length, 'Section IDs must be unique');
+
+    const seenKeys = new Set<string>();
+    for (const sec of PERMISSION_SECTIONS) {
+      assert.ok(sec.items.length > 0, `RBAC section "${sec.id}" must not be empty`);
+      for (const item of sec.items) {
+        assert.equal(seenKeys.has(item.key), false, `Duplicate RBAC key detected: ${item.key}`);
+        seenKeys.add(item.key);
+        assert.ok(item.labelAr.trim().length > 0, `Missing Arabic label for RBAC key: ${item.key}`);
+        assert.ok(item.labelEn.trim().length > 0, `Missing English label for RBAC key: ${item.key}`);
+      }
+    }
+
     const invSec = PERMISSION_SECTIONS.find((s) => s.id === 'invoices')!;
     const createItem = invSec.items.find((i) => i.key === 'canCreateInvoice')!;
+    assert.equal(resolveEffectiveGranularPermission({}, createItem), false);
     assert.equal(resolveEffectiveGranularPermission({ canManageSales: true }, createItem), true);
     assert.equal(resolveEffectiveGranularPermission({ canManageSales: true, canCreateInvoice: false }, createItem), false);
+
+    const treasurySec = PERMISSION_SECTIONS.find((s) => s.id === 'treasury_custody')!;
+    const cancelTxItem = treasurySec.items.find((i) => i.key === 'canCancelFinancialTx')!;
+    assert.deepEqual(cancelTxItem.legacyFallback, [], 'canCancelFinancialTx must have no legacy fallback');
+    assert.equal(resolveEffectiveGranularPermission({ canManageCashboxes: true, canApprove: true }, cancelTxItem), false);
+    assert.equal(resolveEffectiveGranularPermission({ canCancelFinancialTx: true }, cancelTxItem), true);
   });
 
   await runCheck('Android applicationId preserved as com.awladselim.erp & print isolation rules present', () => {

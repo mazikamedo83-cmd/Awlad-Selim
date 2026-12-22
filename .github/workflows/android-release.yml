@@ -126,7 +126,7 @@ jobs:
           TEJARTY_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           TEJARTY_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           TEJARTY_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          AWLAD_APP_LINK_HOST: ${{ vars.TEJARTY_APP_LINK_HOST || vars.AWLAD_APP_LINK_HOST || '' }}
+          TEJARTY_APP_LINK_HOST: ${{ vars.TEJARTY_APP_LINK_HOST || vars.AWLAD_APP_LINK_HOST || '' }}
         run: bash ../scripts/gradle-with-retry.sh assembleRelease bundleRelease
 
       - name: Verify Signed Release APK, AAB, Non-Debug & SHA-256
