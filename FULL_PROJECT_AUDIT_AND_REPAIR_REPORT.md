@@ -12,7 +12,7 @@
 |---|---|
 | إجمالي ملفات الشيفرة والإعدادات المفحوصة (`src`, `server`, `electron`, `android`, `ios`, `scripts`, `build`, `.github`) | **539 ملفًا** (`src: 133`, `server: 148`, `electron: 15`, `android: 136`, `ios: 82`, `scripts: 16`, `build: 1`, `.github: 8`) |
 | إجمالي حزم الاختبارات المنفذة في `server/tests/` | **78 حزمة اختبار** (بما فيها حزمة اختبارات الانحدار الجديدة) |
-| إجمالي الأخطاء والمشكلات الحقيقية المكتشفة والمُصلحة | **6 مشكلات جذرية** (1 عالية، 4 متوسطة، 1 منخفضة) |
+| إجمالي الأخطاء والمشكلات الحقيقية المكتشفة والمُصلحة | **9 مشكلات جذرية** (2 عالية، 6 متوسطة، 1 منخفضة) |
 | مشكلات متبقية تحتاج متابعة خارجية | **4 بنود** (موضحة بالتفصيل في `REMAINING_ISSUES.md`) |
 | نتيجة `tsc --noEmit` | **ناجح (0 أخطاء)** |
 | نتيجة `npm run build` | **ناجح (0 أخطاء)** |
@@ -31,6 +31,9 @@
 | 4 | **متوسطة** | عدم تطابق اختبار ترحيل PostgreSQL | `server/tests/migratePgVerifyTests.mjs:366-388` | كان الاختبار يتوقع `75` جدولًا بينما توسع المخطط الفعلي في `postgresSchemaSpec.js` إلى `79` جدولًا بعد إضافات المناطق وخطوط السير (`geo_governorates`, `geo_cities`, `geo_neighborhoods`, `sales_route_neighborhoods`) ونظام الحد الأدنى للطلب. | تحديث الاختبار ليتحقق من العدد الفعلي (`79` جدولًا و`21` sequence) مع التحقق الصريح من وجود الجداول الأربعة الجديدة الخاصة بالمناطق وخطوط السير. | **تم الإصلاح والتحقق** |
 | 5 | **متوسطة** | تعارض اختبار سياسة المزامنة القديمة | `server/tests/manualSyncOnlyGuardTests.mts:24-45` و`src/context/DataContext.tsx:4558-4559` | كان الاختبار يرفض أي مزامنة تلقائية عامة (سياسة ما قبل v3.0.0)، بينما متطلب الإصدار v3.0.0 يفرض مزامنة البيانات العامة تلقائيًا كل `30` ثانية مع إبقاء الإرسال والاستلام اليدوي بين الفرع والمندوب يدويًا بالكامل. | تحديث الاختبار للتحقق الصارم من السياستين معًا: (أ) عمل المزامنة التفاضلية كل `30` ثانية للبيانات العامة، (ب) حظر تام لأي إرسال/استلام/تسليم عهدة تلقائي. وتحديث التعليق القديم في `DataContext.tsx`. | **تم الإصلاح والتحقق** |
 | 6 | **منخفضة** | أصول بناء Windows المولدة | `build/icon.ico`, `build/icon.png` (اختبار `criticalAuditRepairTests.mts:685`) | الملفان مستثنيان من Git (`.gitignore`) ويتم توليدهـما أثناء البناء عبر `npm run electron:icons`، لذا فشل اختبار `criticalAuditRepairTests.mts` في النسخة النظيفة قبل توليد الأيقونات. | تم تشغيل `npm run electron:icons` والتحقق من توليد `build/icon.png` (`514,909` بايت) و`build/icon.ico` (`285,478` بايت) ونجاح الاختبار و`ci-preflight --require-icons`. | **تم الإصلاح والتحقق** |
+| 7 | **عالية** | عزل بيانات العملاء | `server/routes/invoices.js:73-76` | مسار `GET /api/invoices/my` كان يستدعي `getCustomerStatementData` دون تمرير `actor: req.auth.user` مما يعطّل شرط `hideCashboxMeta` ويكشف حقل `cashboxId` الداخلي في المرتجعات/الفواتير للعميل. | تمرير `actor: req.auth.user` داخل `GET /api/invoices/my` ليطابق سلوك `GET /api/customers/me/statement` ويخفي بيانات الخزينة الداخلية عن العميل. | **تم الإصلاح والتحقق** |
+| 8 | **متوسطة** | تطابق PG / JSON | `server/routes/customers.js:199-212` | عند إرسال `POST /api/customers/me/contact-request` كان وضع JSON يحفظ `status: 'open'` بدون `customerName`/`customerPhone` بينما PostgreSQL يحفظ `status: 'pending'` مع الاسمين وفق قيد `CHECK`. | توحيد وضع JSON ليحفظ `status: 'pending'` مع `customerName` و`customerPhone` لضمان التكافؤ الكامل بين الوضعين. | **تم الإصلاح والتحقق** |
+| 9 | **متوسطة** | أمان استيراد Excel | `src/utils/excelImportEngine.ts:652-660` | كان يتم فهرسة أوراق العمل في `sheets[name]` داخل كائن عادي `{}` باستخدام أسماء أوراق قادمة من ملف خارجي دون استبعاد مفاتيح النموذج الأولي (`__proto__`, `constructor`, `prototype`). | استخدام `Object.create(null)` وتجاهل أي ورقة باسم `__proto__` أو `constructor` أو `prototype`. | **تم الإصلاح والتحقق** |
 
 *(ملاحظة: في الخطوة السابقة مباشرة داخل نفس دورة التطوير، تم أيضًا إصلاح قيد `CHECK` على `min_order_audit_logs.action` في `server/db/schema.sql` و`server/db/postgres.js` باستخدام اسم صريح `chk_min_order_audit_action` وحلقة `pg_constraint` ديناميكية لدعم قواعد البيانات الجديدة والمترقية و`pg-mem`، مع نجاح `14/14` في `minOrderModesComprehensiveTests.mjs` و`14/14` في `minOrderValueTests.mjs`.)*
 
@@ -54,14 +57,17 @@
 ## 4. ملفات تم تعديلها أو إنشاؤها في هذه المراجعة
 
 1. `server/routes/maps.js` (تعديل أمني: عزل مفتاح الخادم + تحديد معدل الطلبات)
-2. `src/utils/wysiwygPrint.ts` (تعديل أمني: تعقيم HTML المستنسخ للطباعة)
-3. `scripts/install-windows-server-task.ps1` (تعديل تشغيلي: إزالة المهمة المجدولة القديمة قبل تسجيل الجديدة)
-4. `src/context/DataContext.tsx` (تحديث تعليق SSE ليطابق السلوك الفعلي)
-5. `server/tests/migratePgVerifyTests.mjs` (تحديث عدد الجداول المتوقع من 75 إلى 79 والتحقق من جداول خطوط السير)
-6. `server/tests/manualSyncOnlyGuardTests.mts` (تحديث الاختبار ليطابق سياسة المزامنة المزدوجة v3.0.0)
-7. `server/tests/forensicAuditFixesTests.mjs` (جديد — 5 اختبارات انحدار تغطي الإصلاحات)
-8. `FULL_PROJECT_AUDIT_AND_REPAIR_REPORT.md` (هذا التقرير)
-9. `REMAINING_ISSUES.md` (تقرير البنود المتبقية والمخاطر الخارجية)
+2. `server/routes/invoices.js` (تعديل أمني: تمرير `actor` لإخفاء `cashboxId` في `GET /api/invoices/my`)
+3. `server/routes/customers.js` (تعديل تكافؤ: توحيد `status: 'pending'` وبيانات العميل في `contact-request`)
+4. `src/utils/wysiwygPrint.ts` (تعديل أمني: تعقيم HTML المستنسخ للطباعة)
+5. `src/utils/excelImportEngine.ts` (تعديل أمني: منع مفاتيح النموذج الأولي في أسماء أوراق Excel)
+6. `scripts/install-windows-server-task.ps1` (تعديل تشغيلي: إزالة المهمة المجدولة القديمة قبل تسجيل الجديدة)
+7. `src/context/DataContext.tsx` (تحديث تعليق SSE ليطابق السلوك الفعلي)
+8. `server/tests/migratePgVerifyTests.mjs` (تحديث عدد الجداول المتوقع من 75 إلى 79 والتحقق من جداول خطوط السير)
+9. `server/tests/manualSyncOnlyGuardTests.mts` (تحديث الاختبار ليطابق سياسة المزامنة المزدوجة v3.0.0)
+10. `server/tests/forensicAuditFixesTests.mjs` (جديد — 8 اختبارات انحدار تغطي الإصلاحات)
+11. `FULL_PROJECT_AUDIT_AND_REPAIR_REPORT.md` (هذا التقرير)
+12. `REMAINING_ISSUES.md` (تقرير البنود المتبقية والمخاطر الخارجية)
 
 *(إضافةً إلى توليد `build/icon.png` و`build/icon.ico` عبر `npm run electron:icons` — ملفان محليان متجاهلان في `.gitignore`.)*
 
@@ -90,7 +96,7 @@
 
 ## 6. نتائج الاختبارات النهائية
 
-- `node server/tests/forensicAuditFixesTests.mjs`: **نجاح 5/5**
+- `node server/tests/forensicAuditFixesTests.mjs`: **نجاح 8/8**
 - `node server/tests/migratePgVerifyTests.mjs`: **نجاح كامل (79 جدولًا، 21 sequence)**
 - `npx tsx server/tests/manualSyncOnlyGuardTests.mts`: **نجاح 6/6**
 - `npx tsx server/tests/criticalAuditRepairTests.mts`: **نجاح 18/18**
