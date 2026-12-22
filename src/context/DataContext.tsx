@@ -7529,16 +7529,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const createRepItemTransfer = async (transferData: Omit<RepItemTransferRequest, 'id' | 'requestNumber' | 'createdAt' | 'status' | 'createdBy'> & { autoDispatch?: boolean }) => {
     const idempotencyKey = generateId('RITF');
-    if (isCurrentlyOffline() && currentUser) {
+    const queueLocalRepItemTransfer = async () => {
       const localId = generateId('RIT-LOC');
       await queueOfflineOp({
         operationType: 'create_rep_item_transfer',
         entityType: 'rep_item_transfer',
         localId,
         summaryAr: `طلب تحويل أصناف محلي (${transferData.representativeName || transferData.representativeId})`,
-        payload: { ...transferData },
+        payload: { ...transferData, localId, idempotencyKey },
       });
       return { success: true, queuedOffline: true };
+    };
+    if (isCurrentlyOffline() && currentUser) {
+      return queueLocalRepItemTransfer();
     }
     try {
       const res = await apiRequest<{ ok: boolean; request: RepItemTransferRequest }>('/api/inventory/rep-item-transfers', {
@@ -7550,15 +7553,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, request: res.request };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
-        const localId = generateId('RIT-LOC');
-        await queueOfflineOp({
-          operationType: 'create_rep_item_transfer',
-          entityType: 'rep_item_transfer',
-          localId,
-          summaryAr: `طلب تحويل أصناف محلي (${transferData.representativeName || transferData.representativeId})`,
-          payload: { ...transferData },
-        });
-        return { success: true, queuedOffline: true };
+        return queueLocalRepItemTransfer();
       }
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إرسال طلب تحويل الأصناف', 'Could not send item transfer request') };
     }

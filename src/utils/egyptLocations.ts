@@ -4,6 +4,30 @@ export interface EgyptGovernorate {
   districts: string[];
 }
 
+export interface GeoGovernorate {
+  id: string;
+  code: string;
+  name: string;
+  sortOrder?: number;
+}
+
+export interface GeoCity {
+  id: string;
+  governorateId: string;
+  name: string;
+}
+
+export interface GeoNeighborhood {
+  id: string;
+  cityId: string;
+  governorateId: string;
+  name: string;
+  isCustom?: boolean;
+  hasAssignedRoute?: boolean;
+  boundRouteId?: string | null;
+  boundRouteName?: string | null;
+}
+
 /**
  * Structured database of all 27 Egyptian governorates and their centers/districts/cities.
  * Completely independent from Sales Routes (خطوط السير).
@@ -42,7 +66,7 @@ export function getDistrictsForGovernorate(governorateName?: string): string[] {
   const clean = String(governorateName || '').trim();
   if (!clean) return [];
   const found = EGYPT_GOVERNORATES.find(
-    (g) => g.name === clean || g.id === clean.toLowerCase()
+    (g) => g.name === clean || g.id === clean.toLowerCase() || `gov_${g.id}` === clean
   );
   return found ? found.districts : [];
 }

@@ -28,9 +28,14 @@ import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../commo
 import { SavedDeviceAccount } from '../../../services/accountVault';
 import { MapPin } from 'lucide-react';
 import { isZeroZeroLocation } from '../../../utils/storefront';
-import { EGYPT_GOVERNORATES, getDistrictsForGovernorate } from '../../../utils/egyptLocations';
-import { fetchPublicSalesRoutesApi } from '../../../services/api';
-import type { SalesRoute } from '../../../types';
+import { EGYPT_GOVERNORATES } from '../../../utils/egyptLocations';
+import type { GeoGovernorate, GeoCity, GeoNeighborhood } from '../../../utils/egyptLocations';
+import {
+  fetchGeoGovernoratesApi,
+  fetchGeoCitiesApi,
+  fetchGeoNeighborhoodsApi,
+  resolveSalesRouteByGeoApi,
+} from '../../../services/api';
 
 function getRoleBadgeText(role: string, t: (ar: string, en?: string) => string): string {
   switch (role) {
@@ -85,17 +90,31 @@ export const LoginView: React.FC = () => {
   const [address, setAddress] = useState('');
   const [shopName, setShopName] = useState('');
   const [governorate, setGovernorate] = useState('');
+  const [governorateId, setGovernorateId] = useState('');
   const [area, setArea] = useState('');
   const [city, setCity] = useState('');
+  const [cityId, setCityId] = useState('');
+  const [neighborhoodId, setNeighborhoodId] = useState('');
+  const [neighborhoodName, setNeighborhoodName] = useState('');
+  const [geoGovernorates, setGeoGovernorates] = useState<GeoGovernorate[]>([]);
+  const [geoCities, setGeoCities] = useState<GeoCity[]>([]);
+  const [geoNeighborhoods, setGeoNeighborhoods] = useState<GeoNeighborhood[]>([]);
+  const [geoLoadingCities, setGeoLoadingCities] = useState(false);
+  const [geoLoadingNbs, setGeoLoadingNbs] = useState(false);
+  const [resolvedRouteInfo, setResolvedRouteInfo] = useState<{
+    loading: boolean;
+    assigned: boolean;
+    routeName: string;
+    message: string;
+  } | null>(null);
   const [latitude, setLatitude] = useState<number | undefined>(undefined);
   const [longitude, setLongitude] = useState<number | undefined>(undefined);
   const [locationCapturedAt, setLocationCapturedAt] = useState<string | undefined>(undefined);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [nationalId, setNationalId] = useState('');
-  const [proposedRouteId, setProposedRouteId] = useState('');
-  const [publicRoutes, setPublicRoutes] = useState<SalesRoute[]>([]);
   const [pendingActivationInfo, setPendingActivationInfo] = useState<{
     message: string;
+    routeMessage?: string;
     phone?: string;
     whatsapp?: string;
   } | null>(null);
@@ -119,19 +138,94 @@ export const LoginView: React.FC = () => {
   React.useEffect(() => {
     if (authMode !== 'register_customer') return;
     let active = true;
-    fetchPublicSalesRoutesApi()
+    fetchGeoGovernoratesApi()
       .then((res) => {
-        if (active && Array.isArray(res.routes)) {
-          setPublicRoutes(res.routes);
+        if (active && Array.isArray(res.governorates)) {
+          setGeoGovernorates(res.governorates);
         }
       })
       .catch(() => {
-        // Non-fatal: routes dropdown simply stays empty if offline
+        // Fallback silently to static list names if offline
       });
     return () => {
       active = false;
     };
   }, [authMode]);
+
+  React.useEffect(() => {
+    if (authMode !== 'register_customer' || !governorateId) {
+      setGeoCities([]);
+      return;
+    }
+    let active = true;
+    setGeoLoadingCities(true);
+    fetchGeoCitiesApi(governorateId)
+      .then((res) => {
+        if (active) setGeoCities(Array.isArray(res.cities) ? res.cities : []);
+      })
+      .catch(() => {
+        if (active) setGeoCities([]);
+      })
+      .finally(() => {
+        if (active) setGeoLoadingCities(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authMode, governorateId]);
+
+  React.useEffect(() => {
+    if (authMode !== 'register_customer' || !cityId) {
+      setGeoNeighborhoods([]);
+      return;
+    }
+    let active = true;
+    setGeoLoadingNbs(true);
+    fetchGeoNeighborhoodsApi(cityId, governorateId)
+      .then((res) => {
+        if (active) setGeoNeighborhoods(Array.isArray(res.neighborhoods) ? res.neighborhoods : []);
+      })
+      .catch(() => {
+        if (active) setGeoNeighborhoods([]);
+      })
+      .finally(() => {
+        if (active) setGeoLoadingNbs(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authMode, cityId, governorateId]);
+
+  React.useEffect(() => {
+    if (authMode !== 'register_customer' || !neighborhoodId) {
+      setResolvedRouteInfo(null);
+      return;
+    }
+    let active = true;
+    setResolvedRouteInfo({ loading: true, assigned: false, routeName: '', message: '' });
+    resolveSalesRouteByGeoApi({ governorateId, cityId, neighborhoodId })
+      .then((res) => {
+        if (!active) return;
+        setResolvedRouteInfo({
+          loading: false,
+          assigned: Boolean(res.assigned && res.route),
+          routeName: res.route?.name || '',
+          message: res.message || (res.assigned ? '' : 'لم يتم تحديد خط سير لهذه المنطقة حاليًا'),
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setResolvedRouteInfo({
+          loading: false,
+          assigned: false,
+          routeName: '',
+          message: t('تعذر التحقق من خط السير حاليًا؛ يمكنك استكمال التسجيل وستتولى الإدارة التعيين.', 'Unable to resolve route right now; admin will assign after registration.'),
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [authMode, governorateId, cityId, neighborhoodId, t]);
 
   const handleResumeSavedAccount = async (acc: SavedDeviceAccount) => {
     setError(null);
@@ -339,13 +433,16 @@ export const LoginView: React.FC = () => {
         address: address.trim(),
         shopName: authMode === 'register_customer' ? shopName.trim() : undefined,
         governorate: authMode === 'register_customer' ? governorate.trim() : undefined,
-        area: authMode === 'register_customer' ? area.trim() : undefined,
+        governorateId: authMode === 'register_customer' && governorateId ? governorateId : undefined,
+        area: authMode === 'register_customer' ? (neighborhoodName.trim() || area.trim()) : undefined,
         city: authMode === 'register_customer' ? (city.trim() || area.trim() || undefined) : undefined,
+        cityId: authMode === 'register_customer' && cityId ? cityId : undefined,
+        neighborhoodId: authMode === 'register_customer' && neighborhoodId ? neighborhoodId : undefined,
+        neighborhoodName: authMode === 'register_customer' && neighborhoodName ? neighborhoodName : undefined,
         latitude: authMode === 'register_customer' ? latitude : undefined,
         longitude: authMode === 'register_customer' ? longitude : undefined,
         locationCapturedAt: authMode === 'register_customer' ? locationCapturedAt : undefined,
         nationalId: authMode === 'register_customer' && nationalId.trim() ? nationalId.trim() : undefined,
-        proposedRouteId: authMode === 'register_customer' && proposedRouteId ? proposedRouteId : undefined,
         vehicleNumber: authMode === 'register_rep' ? vehicleNumber.trim() : undefined,
       });
       setIsLoading(false);
@@ -356,6 +453,7 @@ export const LoginView: React.FC = () => {
           message:
             res.message ||
             t('تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.'),
+          routeMessage: res.routeInfo?.message || undefined,
           phone: res.customerService?.phone,
           whatsapp: res.customerService?.whatsapp,
         });
@@ -562,6 +660,11 @@ export const LoginView: React.FC = () => {
               <div className="flex items-start gap-2 font-bold">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                 <span>{pendingActivationInfo.message}</span>
+                {pendingActivationInfo.routeMessage && (
+                  <div className="mt-1 px-2 py-1 rounded bg-white/70 dark:bg-slate-900/50 text-[11px] font-bold">
+                    {pendingActivationInfo.routeMessage}
+                  </div>
+                )}
               </div>
               <div className="flex flex-wrap gap-2">
                 {pendingActivationInfo.phone && (
@@ -840,45 +943,85 @@ export const LoginView: React.FC = () => {
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('المحافظة', 'Governorate')}</label>
                         <select
-                          value={governorate}
+                          value={governorateId || governorate}
                           onChange={(e) => {
-                            setGovernorate(e.target.value);
-                            setArea('');
+                            const val = e.target.value;
+                            const found = geoGovernorates.find((g) => g.id === val || g.name === val);
+                            setGovernorateId(found?.id || '');
+                            setGovernorate(found?.name || val);
+                            setCityId('');
                             setCity('');
+                            setNeighborhoodId('');
+                            setNeighborhoodName('');
+                            setArea('');
+                            setResolvedRouteInfo(null);
                           }}
                           className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 focus:border-blue-600 outline-hidden text-start"
                         >
                           <option value="">{t('-- اختر المحافظة --', '-- Select Governorate --')}</option>
-                          {EGYPT_GOVERNORATES.map((g) => (
-                            <option key={g.name} value={g.name}>{g.name}</option>
+                          {geoGovernorates.length > 0
+                            ? geoGovernorates.map((g) => (
+                                <option key={g.id} value={g.id}>{g.name}</option>
+                              ))
+                            : EGYPT_GOVERNORATES.map((g) => (
+                                <option key={g.name} value={g.name}>{g.name}</option>
+                              ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('المدينة / المركز', 'City / Center')}</label>
+                        <select
+                          value={cityId}
+                          disabled={!governorateId || geoLoadingCities}
+                          onChange={(e) => {
+                            const cid = e.target.value;
+                            const found = geoCities.find((c) => c.id === cid);
+                            setCityId(cid);
+                            setCity(found?.name || '');
+                            setNeighborhoodId('');
+                            setNeighborhoodName('');
+                            setArea(found?.name || '');
+                            setResolvedRouteInfo(null);
+                          }}
+                          className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 focus:border-blue-600 outline-hidden text-start disabled:opacity-50"
+                        >
+                          <option value="">
+                            {geoLoadingCities
+                              ? t('جاري تحميل المدن...', 'Loading cities...')
+                              : !governorateId
+                              ? t('اختر المحافظة أولًا', 'Select governorate first')
+                              : t('-- اختر المدينة / المركز --', '-- Select City / Center --')}
+                          </option>
+                          {geoCities.map((c) => (
+                            <option key={c.id} value={c.id}>{c.name}</option>
                           ))}
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('المدينة / المركز / المنطقة', 'City / District')}</label>
-                        {governorate ? (
-                          <select
-                            value={area}
-                            onChange={(e) => {
-                              setArea(e.target.value);
-                              setCity(e.target.value);
-                            }}
-                            className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 focus:border-blue-600 outline-hidden text-start"
-                          >
-                            <option value="">{t('-- اختر المدينة / المركز --', '-- Select District --')}</option>
-                            {getDistrictsForGovernorate(governorate).map((d) => (
-                              <option key={d} value={d}>{d}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input
-                            type="text"
-                            value={area}
-                            onChange={(e) => setArea(e.target.value)}
-                            placeholder={t('اختر المحافظة أولًا', 'Select governorate first')}
-                            className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-blue-600 outline-hidden text-start"
-                          />
-                        )}
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('الحي / المنطقة', 'Neighborhood / Area')}</label>
+                        <select
+                          value={neighborhoodId}
+                          disabled={!cityId || geoLoadingNbs}
+                          onChange={(e) => {
+                            const nid = e.target.value;
+                            const found = geoNeighborhoods.find((n) => n.id === nid);
+                            setNeighborhoodId(nid);
+                            setNeighborhoodName(found?.name || '');
+                            if (found?.name) setArea(found.name);
+                          }}
+                          className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 focus:border-blue-600 outline-hidden text-start disabled:opacity-50"
+                        >
+                          <option value="">
+                            {geoLoadingNbs
+                              ? t('جاري تحميل الأحياء...', 'Loading areas...')
+                              : !cityId
+                              ? t('اختر المدينة أولًا', 'Select city first')
+                              : t('-- اختر الحي / المنطقة --', '-- Select Neighborhood --')}
+                          </option>
+                          {geoNeighborhoods.map((n) => (
+                            <option key={n.id} value={n.id}>{n.name}</option>
+                          ))}
+                        </select>
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('الرقم القومي (اختياري)', 'National ID (optional)')}</label>
@@ -890,19 +1033,33 @@ export const LoginView: React.FC = () => {
                           className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-blue-600 outline-hidden text-start"
                         />
                       </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('خط السير (اختياري — يُعتمد من الإدارة)', 'Sales Route (optional)')}</label>
-                        <select
-                          value={proposedRouteId}
-                          onChange={(e) => setProposedRouteId(e.target.value)}
-                          className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 focus:border-blue-600 outline-hidden text-start"
-                        >
-                          <option value="">{t('-- اختر خط سير واحد --', '-- Select one route --')}</option>
-                          {publicRoutes.map((r) => (
-                            <option key={r.id} value={r.id}>{r.name}</option>
-                          ))}
-                        </select>
-                      </div>
+                      {neighborhoodId && resolvedRouteInfo && (
+                        <div className="sm:col-span-2">
+                          <div
+                            className={`rounded-md border px-2.5 py-2 text-xs font-bold flex items-center justify-between gap-2 ${
+                              resolvedRouteInfo.loading
+                                ? 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                : resolvedRouteInfo.assigned
+                                ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200'
+                                : 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200'
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5">
+                              <MapPin className="w-3.5 h-3.5 shrink-0" />
+                              {resolvedRouteInfo.loading
+                                ? t('جاري تحديد خط السير المناسب لمنطقتك...', 'Detecting sales route...')
+                                : resolvedRouteInfo.assigned
+                                ? t(`خط السير: ${resolvedRouteInfo.routeName}`, `Sales Route: ${resolvedRouteInfo.routeName}`)
+                                : resolvedRouteInfo.message || t('لم يتم تحديد خط سير لهذه المنطقة حاليًا', 'No sales route assigned to this area yet')}
+                            </span>
+                            {resolvedRouteInfo.assigned && !resolvedRouteInfo.loading && (
+                              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-200/70 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 shrink-0">
+                                {t('تلقائي', 'Auto')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </>
                   ) : (
                     <div>
@@ -1096,7 +1253,16 @@ export const LoginView: React.FC = () => {
           if (picked.address) setAddress(picked.address);
           if (picked.city) setCity(picked.city);
           if (picked.area) setArea(picked.area);
-          if (picked.governorate) setGovernorate(picked.governorate);
+          if (picked.governorate) {
+            setGovernorate(picked.governorate);
+            const matchedGov = geoGovernorates.find((g) => g.name === picked.governorate);
+            if (matchedGov && matchedGov.id !== governorateId) {
+              setGovernorateId(matchedGov.id);
+              setCityId('');
+              setNeighborhoodId('');
+              setNeighborhoodName('');
+            }
+          }
           setLocationCapturedAt(picked.locationCapturedAt);
         }}
       />

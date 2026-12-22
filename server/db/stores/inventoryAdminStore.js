@@ -181,6 +181,51 @@ function isRepItemTransferSeqError(err) {
   return false;
 }
 
+async function resyncRepCustodyReturnSequencePg() {
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    await pool.query('CREATE SEQUENCE IF NOT EXISTS seq_rep_custody_return_req_no START 1');
+  } catch {
+    // Sequence may already exist or engine may differ
+  }
+  try {
+    const numRows = await pool.query(
+      'SELECT request_number AS num FROM rep_custody_return_requests WHERE request_number IS NOT NULL'
+    );
+    let maxVal = 0;
+    for (const nr of numRows.rows || []) {
+      const m = String(nr.num || '').match(/(\d+)$/);
+      if (m) {
+        const parsed = Number.parseInt(m[1], 10);
+        if (Number.isFinite(parsed) && parsed > maxVal) maxVal = parsed;
+      }
+    }
+    if (maxVal > 0) {
+      await pool.query('SELECT setval($1, $2, true)', ['seq_rep_custody_return_req_no', maxVal]);
+    }
+  } catch {
+    // Non-fatal on engines with differing sequence introspection
+  }
+}
+
+function isRepCustodyReturnSeqError(err) {
+  const code = String(err?.code || '');
+  const constraint = String(err?.constraint || '').toLowerCase();
+  const detail = String(err?.detail || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  if (
+    code === '23505' &&
+    (constraint.includes('request_number') || detail.includes('request_number') || msg.includes('request_number'))
+  ) {
+    return true;
+  }
+  if (code === '42P01' && msg.includes('seq_rep_custody_return_req_no')) {
+    return true;
+  }
+  return false;
+}
+
 const MAX_INT4_MS = 2147483647;
 import { recordAuditLog, listAuditLogs, revokeAllUserSessions } from './authStore.js';
 import { disconnectRealtimeClients } from '../../realtime/hub.js';
@@ -2251,7 +2296,7 @@ async function applyRepItemTransferStatusPgTx(
     const totalBaseByProduct = new Map();
     for (const line of resolvedLines) {
       const entry = prodMap.get(line.productId);
-      const unitName = String(line.unit || entry.prod.base_unit || 'قطعة');
+      const unitName = String(line.unit || entry.prod.base_unit || 'قطعة').slice(0, 32);
       const unitObj = (unitsMap.get(line.productId) || []).find((u) => u.name === unitName);
       const factor = unitObj ? Math.max(0.001, Number(unitObj.conversion_factor || 1)) : 1;
       line.unitName = unitName;
@@ -2317,7 +2362,7 @@ async function applyRepItemTransferStatusPgTx(
           actorName,
           actorCtx.actorIdentityId || null,
           actorCtx.actorEmployeeId || null,
-          actorCtx.actingRole || actor.role || null,
+          String(actorCtx.actingRole || actor.role || '').slice(0, 32) || null,
           now,
         ]
       );
@@ -2350,7 +2395,7 @@ async function applyRepItemTransferStatusPgTx(
             actorName,
             actorCtx.actorIdentityId || null,
             actorCtx.actorEmployeeId || null,
-            actorCtx.actingRole || actor.role || null,
+            String(actorCtx.actingRole || actor.role || '').slice(0, 32) || null,
             now,
           ]
         );
@@ -2377,7 +2422,7 @@ async function applyRepItemTransferStatusPgTx(
       if (!Number.isFinite(qty) || qty <= 0) continue;
       const entry = prodMap.get(r.product_id);
       const { prod, stockMap } = entry;
-      const unitName = String(r.unit || prod.base_unit || 'قطعة');
+      const unitName = String(r.unit || prod.base_unit || 'قطعة').slice(0, 32);
       const unitObj = (unitsMap.get(prod.id) || []).find((u) => u.name === unitName);
       const factor = unitObj ? Math.max(0.001, Number(unitObj.conversion_factor || 1)) : 1;
       const baseQty = round3(qty * factor);
@@ -2412,7 +2457,7 @@ async function applyRepItemTransferStatusPgTx(
           actorName,
           actorCtx.actorIdentityId || null,
           actorCtx.actorEmployeeId || null,
-          actorCtx.actingRole || actor.role || null,
+          String(actorCtx.actingRole || actor.role || '').slice(0, 32) || null,
           now,
         ]
       );
@@ -2463,7 +2508,7 @@ async function applyRepItemTransferStatusPgTx(
       if (isTwoStageDispatch) {
         const pEntry = prodCache.get(r.product_id);
         const { prod, stockMap } = pEntry;
-        const unitName = String(r.unit || prod.base_unit || 'قطعة');
+        const unitName = String(r.unit || prod.base_unit || 'قطعة').slice(0, 32);
         const unitObj = (unitsCache.get(prod.id) || []).find((u) => u.name === unitName);
         const factor = unitObj ? Math.max(0.001, Number(unitObj.conversion_factor || 1)) : 1;
         const actualBaseQty = round3(actualQty * factor);
@@ -2500,7 +2545,7 @@ async function applyRepItemTransferStatusPgTx(
               actorName,
               actorCtx.actorIdentityId || null,
               actorCtx.actorEmployeeId || null,
-              actorCtx.actingRole || actor.role || null,
+              String(actorCtx.actingRole || actor.role || '').slice(0, 32) || null,
               now,
             ]
           );
@@ -2536,7 +2581,7 @@ async function applyRepItemTransferStatusPgTx(
               actorName,
               actorCtx.actorIdentityId || null,
               actorCtx.actorEmployeeId || null,
-              actorCtx.actingRole || actor.role || null,
+              String(actorCtx.actingRole || actor.role || '').slice(0, 32) || null,
               now,
             ]
           );
@@ -3002,7 +3047,10 @@ function applyRepItemTransferStatusJsonTx(
 }
 
 export async function createRepItemTransfer(payload, actor, idempotencyKey = '') {
-  const cleanIdem = String(idempotencyKey || payload?.idempotencyKey || '').trim();
+  const rawIdem = typeof idempotencyKey === 'string' && idempotencyKey.trim()
+    ? idempotencyKey
+    : (typeof payload?.idempotencyKey === 'string' ? payload.idempotencyKey : '');
+  const cleanIdem = rawIdem.trim();
   const endpoint = 'POST /api/inventory/rep-item-transfers';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, cleanIdem);
 
@@ -3010,7 +3058,8 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
   if (!items.length) throw new AppError(400, 'يجب تحديد صنف واحد على الأقل للتحويل', 'EMPTY_ITEMS');
   for (const it of items) {
     const reqQty = Number(it?.requestedQty);
-    if (!it?.productId || !Number.isFinite(reqQty) || reqQty <= 0 || round3(reqQty) <= 0) {
+    const prodId = typeof it?.productId === 'string' ? it.productId.trim() : '';
+    if (!prodId || prodId.length > 64 || !Number.isFinite(reqQty) || reqQty <= 0 || round3(reqQty) <= 0) {
       throw new AppError(400, 'بيانات الصنف أو الكمية المطلوبة غير صالحة', 'INVALID_TRANSFER_ITEM');
     }
   }
@@ -3150,16 +3199,17 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
           for (let i = 0; i < items.length; i++) {
             const it = items[i];
             const reqQty = parseFinitePositiveQty(it.requestedQty, 'بيانات الصنف أو الكمية المطلوبة غير صالحة', 'INVALID_TRANSFER_ITEM');
+            const prodId = String(it.productId).trim();
             const prodRow = (
-              await client.query('SELECT id, name, barcode, base_unit FROM products WHERE id = $1 LIMIT 1', [it.productId])
+              await client.query('SELECT id, name, barcode, base_unit FROM products WHERE id = $1 LIMIT 1', [prodId])
             ).rows[0];
             if (!prodRow) {
-              throw new AppError(404, `الصنف (${it.productId}) غير موجود`, 'PRODUCT_NOT_FOUND');
+              throw new AppError(404, `الصنف (${prodId}) غير موجود`, 'PRODUCT_NOT_FOUND');
             }
             resolvedItems.push({
               id: `${id}-RITI-${i + 1}`,
-              productId: it.productId,
-              productName: String(it.productName || prodRow.name || it.productId).trim(),
+              productId: prodId,
+              productName: String(it.productName || prodRow.name || prodId).trim(),
               barcode: String(it.barcode ?? prodRow.barcode ?? '').slice(0, 64),
               unit: String(it.unit || prodRow.base_unit || 'قطعة').slice(0, 32),
               requestedQty: reqQty,
@@ -3196,7 +3246,7 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
               actorName,
               actorCtx.actorIdentityId || null,
               actorCtx.actorEmployeeId || null,
-              actorCtx.actingRole || actor.role || null,
+              String(actorCtx.actingRole || actor.role || '').slice(0, 32) || null,
               now,
             ]
           );
@@ -10563,116 +10613,127 @@ export async function createRepCustodyReturnRequest(payload, actor, idempotencyK
 
   let out;
   if (await isPgMode()) {
-    out = await withTransaction(async (client) => {
-      if (scopedIdem) {
-        const dup = await findPgIdempotency(client, scopedIdem);
-        if (dup?.request) return { request: dup.request, deduplicated: true };
-      }
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        out = await withTransaction(async (client) => {
+          if (scopedIdem) {
+            const dup = await findPgIdempotency(client, scopedIdem);
+            if (dup?.request) return { request: dup.request, deduplicated: true };
+          }
 
-      const vanWh = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [rep.warehouseId])).rows[0];
-      const targetWh = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [targetWarehouseId])).rows[0];
-      if (!vanWh || !targetWh) throw new AppError(404, 'مخزن المندوب أو المخزن المستهدف غير موجود', 'WAREHOUSE_NOT_FOUND');
+          const vanWh = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [rep.warehouseId])).rows[0];
+          const targetWh = (await client.query('SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1', [targetWarehouseId])).rows[0];
+          if (!vanWh || !targetWh) throw new AppError(404, 'مخزن المندوب أو المخزن المستهدف غير موجود', 'WAREHOUSE_NOT_FOUND');
 
-      const uniqueProdIds = Array.from(new Set(validatedItems.map((it) => it.productId))).sort();
-      const prodMap = new Map();
-      for (const pid of uniqueProdIds) {
-        const pRow = (await client.query('SELECT * FROM products WHERE id = $1 LIMIT 1', [pid])).rows[0];
-        if (!pRow) throw new AppError(404, `الصنف غير موجود (${pid})`, 'PRODUCT_NOT_FOUND');
-        const uRes = await client.query('SELECT * FROM product_units WHERE product_id = $1', [pRow.id]);
-        prodMap.set(pid, mapPgProductRow(pRow, uRes.rows));
-      }
+          const uniqueProdIds = Array.from(new Set(validatedItems.map((it) => it.productId))).sort();
+          const prodMap = new Map();
+          for (const pid of uniqueProdIds) {
+            const pRow = (await client.query('SELECT * FROM products WHERE id = $1 LIMIT 1', [pid])).rows[0];
+            if (!pRow) throw new AppError(404, `الصنف غير موجود (${pid})`, 'PRODUCT_NOT_FOUND');
+            const uRes = await client.query('SELECT * FROM product_units WHERE product_id = $1', [pRow.id]);
+            prodMap.set(pid, mapPgProductRow(pRow, uRes.rows));
+          }
 
-      const reqId = generateServerId('RCR');
-      const requiredByProd = new Map();
-      const resolvedItems = validatedItems.map((it, i) => {
-        const prod = prodMap.get(it.productId);
-        const unitName = String(it.unit || prod.baseUnit || 'قطعة');
-        const unitObj = (prod.units || []).find((u) => u.name === unitName);
-        const factor = unitObj
-          ? Math.max(0.001, Number(unitObj.conversionFactor || 1))
-          : Math.max(0.001, Number(it.unitFactor || 1));
-        const baseQty = round3(it.qty * factor);
-        const availInVan = round3(Number(prod.stockPerWarehouse?.[vanWh.id] || 0));
-        requiredByProd.set(prod.id, round3((requiredByProd.get(prod.id) || 0) + baseQty));
-        return {
-          id: `${reqId}-RI-${i + 1}`,
-          productId: prod.id,
-          productName: prod.name,
-          barcode: prod.barcode || '',
-          unit: unitName,
-          unitFactor: factor,
-          requestedQty: it.qty,
-          remainingCustodyQty: round3(availInVan / factor),
-          notes: it.notes,
-        };
-      });
+          const reqId = generateServerId('RCR');
+          const requiredByProd = new Map();
+          const resolvedItems = validatedItems.map((it, i) => {
+            const prod = prodMap.get(it.productId);
+            const unitName = String(it.unit || prod.baseUnit || 'قطعة').slice(0, 32);
+            const unitObj = (prod.units || []).find((u) => u.name === unitName);
+            const factor = unitObj
+              ? Math.max(0.001, Number(unitObj.conversionFactor || 1))
+              : Math.max(0.001, Number(it.unitFactor || 1));
+            const baseQty = round3(it.qty * factor);
+            const availInVan = round3(Number(prod.stockPerWarehouse?.[vanWh.id] || 0));
+            requiredByProd.set(prod.id, round3((requiredByProd.get(prod.id) || 0) + baseQty));
+            return {
+              id: `${reqId}-RI-${i + 1}`,
+              productId: prod.id,
+              productName: prod.name,
+              barcode: String(prod.barcode || '').slice(0, 64),
+              unit: unitName,
+              unitFactor: factor,
+              requestedQty: it.qty,
+              remainingCustodyQty: round3(availInVan / factor),
+              notes: it.notes,
+            };
+          });
 
-      for (const [pid, totalBase] of requiredByProd.entries()) {
-        const prod = prodMap.get(pid);
-        const availInVan = round3(Number(prod.stockPerWarehouse?.[vanWh.id] || 0));
-        if (availInVan < totalBase) {
-          throw new AppError(
-            409,
-            `الرصيد المتاح بعهدة المندوب للصنف (${prod.name}) هو ${availInVan} وأقل من المطلوب إرجاعه (${totalBase})`,
-            'INSUFFICIENT_CUSTODY_STOCK'
+          for (const [pid, totalBase] of requiredByProd.entries()) {
+            const prod = prodMap.get(pid);
+            const availInVan = round3(Number(prod.stockPerWarehouse?.[vanWh.id] || 0));
+            if (availInVan < totalBase) {
+              throw new AppError(
+                409,
+                `الرصيد المتاح بعهدة المندوب للصنف (${prod.name}) هو ${availInVan} وأقل من المطلوب إرجاعه (${totalBase})`,
+                'INSUFFICIENT_CUSTODY_STOCK'
+              );
+            }
+          }
+
+          const seqRes = await client.query(`SELECT nextval('seq_rep_custody_return_req_no') AS n`);
+          const requestNumber = `RCR-${String(seqRes.rows[0]?.n || 1).padStart(5, '0')}`;
+
+          await client.query(
+            `INSERT INTO rep_custody_return_requests (
+              id, request_number, date, representative_id, representative_name,
+              van_warehouse_id, van_warehouse_name, target_warehouse_id, target_warehouse_name,
+              requested_by_user_id, requested_by_name, notes, status, sent_at, created_at, updated_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13,$13,$13)`,
+            [
+              reqId,
+              requestNumber,
+              dateStr,
+              rep.id,
+              rep.name,
+              vanWh.id,
+              vanWh.name,
+              targetWh.id,
+              targetWh.name,
+              actor.id,
+              actorName,
+              String(payload.notes || '').trim(),
+              now,
+            ]
           );
+
+          for (const item of resolvedItems) {
+            await client.query(
+              `INSERT INTO rep_custody_return_request_items (
+                id, request_id, product_id, product_name, barcode, unit, unit_factor, requested_qty, remaining_custody_qty, notes
+              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+              [
+                item.id,
+                reqId,
+                item.productId,
+                item.productName,
+                item.barcode,
+                item.unit,
+                item.unitFactor,
+                item.requestedQty,
+                item.remainingCustodyQty,
+                item.notes,
+              ]
+            );
+          }
+
+          const hRow = (await client.query('SELECT * FROM rep_custody_return_requests WHERE id = $1', [reqId])).rows[0];
+          const iRows = (await client.query('SELECT * FROM rep_custody_return_request_items WHERE request_id = $1', [reqId])).rows;
+          const request = mapPgRepCustodyReturnRequestRow(hRow, iRows);
+          if (scopedIdem) {
+            await savePgIdempotency(client, scopedIdem, actor, endpoint, { request });
+          }
+          return { request, deduplicated: false };
+        });
+        break;
+      } catch (err) {
+        if (attempt < 3 && isRepCustodyReturnSeqError(err)) {
+          await resyncRepCustodyReturnSequencePg();
+          continue;
         }
+        throw err;
       }
-
-      const seqRes = await client.query(`SELECT nextval('seq_rep_custody_return_req_no') AS n`);
-      const requestNumber = `RCR-${String(seqRes.rows[0]?.n || 1).padStart(5, '0')}`;
-
-      await client.query(
-        `INSERT INTO rep_custody_return_requests (
-          id, request_number, date, representative_id, representative_name,
-          van_warehouse_id, van_warehouse_name, target_warehouse_id, target_warehouse_name,
-          requested_by_user_id, requested_by_name, notes, status, sent_at, created_at, updated_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13,$13,$13)`,
-        [
-          reqId,
-          requestNumber,
-          dateStr,
-          rep.id,
-          rep.name,
-          vanWh.id,
-          vanWh.name,
-          targetWh.id,
-          targetWh.name,
-          actor.id,
-          actorName,
-          String(payload.notes || '').trim(),
-          now,
-        ]
-      );
-
-      for (const item of resolvedItems) {
-        await client.query(
-          `INSERT INTO rep_custody_return_request_items (
-            id, request_id, product_id, product_name, barcode, unit, unit_factor, requested_qty, remaining_custody_qty, notes
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-          [
-            item.id,
-            reqId,
-            item.productId,
-            item.productName,
-            item.barcode,
-            item.unit,
-            item.unitFactor,
-            item.requestedQty,
-            item.remainingCustodyQty,
-            item.notes,
-          ]
-        );
-      }
-
-      const hRow = (await client.query('SELECT * FROM rep_custody_return_requests WHERE id = $1', [reqId])).rows[0];
-      const iRows = (await client.query('SELECT * FROM rep_custody_return_request_items WHERE request_id = $1', [reqId])).rows;
-      const request = mapPgRepCustodyReturnRequestRow(hRow, iRows);
-      if (scopedIdem) {
-        await savePgIdempotency(client, scopedIdem, actor, endpoint, { request });
-      }
-      return { request, deduplicated: false };
-    });
+    }
   } else {
     out = await withJsonTransaction((db) => {
       if (scopedIdem) {
@@ -10820,7 +10881,7 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
         if (!prod) throw new AppError(404, `الصنف غير موجود (${pid})`, 'PRODUCT_NOT_FOUND');
         prodCache.set(pid, {
           prod,
-          stockMap: { ...(prod.stock_per_warehouse || {}) },
+          stockMap: safeStockMap(prod.stock_per_warehouse),
         });
       }
 
@@ -10972,10 +11033,10 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
          SET status = $1,
              reviewed_by_user_id = $2,
              reviewed_by_name = $3,
-             reviewed_at = $4,
-             approved_at = CASE WHEN $1 IN ('approved', 'partially_approved') THEN $4 ELSE approved_at END,
+             reviewed_at = $4::timestamptz,
+             approved_at = CASE WHEN $1 IN ('approved', 'partially_approved') THEN $4::timestamptz ELSE approved_at END,
              review_notes = $5,
-             updated_at = $4
+             updated_at = $4::timestamptz
          WHERE id = $6`,
         [finalStatus, actor.id, actorName, now, reviewNotes, requestId]
       );

@@ -1310,10 +1310,19 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
   }
 
   let customerName = payload.customerName || '';
+  let snapshotSalesRouteId = payload.salesRouteId || null;
+  let snapshotSalesRouteName = payload.salesRouteName || null;
   if (type === 'sales' && payload.customerId) {
-    const cRow = (await client.query(`SELECT name FROM customers WHERE id = $1 LIMIT 1`, [payload.customerId])).rows[0];
+    const cRow = (await client.query(`SELECT name, sales_route_id FROM customers WHERE id = $1 LIMIT 1`, [payload.customerId])).rows[0];
     if (!cRow) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
     customerName = cRow.name;
+    if (!snapshotSalesRouteId && cRow.sales_route_id) {
+      snapshotSalesRouteId = cRow.sales_route_id;
+    }
+    if (snapshotSalesRouteId && !snapshotSalesRouteName) {
+      const srRow = (await client.query(`SELECT name FROM sales_routes WHERE id = $1 LIMIT 1`, [snapshotSalesRouteId])).rows[0];
+      snapshotSalesRouteName = srRow?.name || null;
+    }
   }
   let supplierName = payload.supplierName || '';
   if (type === 'purchase' && payload.supplierId) {
@@ -1381,8 +1390,8 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
 
   const actorIdCtx = await resolveActorIdentityPgTx(client, actor);
   await client.query(
-    `INSERT INTO invoices (id, invoice_number, type, date, customer_id, customer_name, supplier_id, supplier_name, representative_id, representative_name, warehouse_id, warehouse_name, subtotal, discount_total, tax_total, grand_total, paid_amount, applied_advance_amount, remaining_amount, payment_type, payment_method, cashbox_id, status, notes, linked_rep_transfer_id, linked_rep_transfer_number, linked_customer_order_id, returned_quantity_by_item, idempotency_key, origin_device_id, sync_status, review_status, dispatch_status, sent_by, sent_by_user_id, sent_at, recipient_user_id, recipient_name, dispatch_history, version, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at, sale_channel, offer_discount_total, cart_offer_id, cart_offer_discount, applied_offer_ids, applied_offers_snapshot)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,'{}'::jsonb,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,1,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50)`,
+    `INSERT INTO invoices (id, invoice_number, type, date, customer_id, customer_name, sales_route_id, sales_route_name, supplier_id, supplier_name, representative_id, representative_name, warehouse_id, warehouse_name, subtotal, discount_total, tax_total, grand_total, paid_amount, applied_advance_amount, remaining_amount, payment_type, payment_method, cashbox_id, status, notes, linked_rep_transfer_id, linked_rep_transfer_number, linked_customer_order_id, returned_quantity_by_item, idempotency_key, origin_device_id, sync_status, review_status, dispatch_status, sent_by, sent_by_user_id, sent_at, recipient_user_id, recipient_name, dispatch_history, version, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at, sale_channel, offer_discount_total, cart_offer_id, cart_offer_discount, applied_offer_ids, applied_offers_snapshot)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,'{}'::jsonb,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,1,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52)`,
     [
       invoiceId,
       invoiceNumber,
@@ -1390,6 +1399,8 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
       invDate,
       payload.customerId || null,
       customerName || null,
+      snapshotSalesRouteId || null,
+      snapshotSalesRouteName || '',
       payload.supplierId || null,
       supplierName || null,
       payload.representativeId || null,
@@ -1488,6 +1499,8 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
     date: invDate,
     customerId: payload.customerId || undefined,
     customerName: customerName || undefined,
+    salesRouteId: snapshotSalesRouteId || undefined,
+    salesRouteName: snapshotSalesRouteName || undefined,
     supplierId: payload.supplierId || undefined,
     supplierName: supplierName || undefined,
     representativeId: payload.representativeId || undefined,
@@ -1597,10 +1610,18 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
   }
 
   let customerName = payload.customerName || '';
+  let snapshotSalesRouteIdJson = payload.salesRouteId || undefined;
+  let snapshotSalesRouteNameJson = payload.salesRouteName || undefined;
   if (type === 'sales' && payload.customerId) {
     const cust = db.customers.find((c) => c.id === payload.customerId);
     if (!cust) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
     customerName = cust.name;
+    if (!snapshotSalesRouteIdJson && cust.salesRouteId) {
+      snapshotSalesRouteIdJson = cust.salesRouteId;
+    }
+    if (snapshotSalesRouteIdJson && !snapshotSalesRouteNameJson) {
+      snapshotSalesRouteNameJson = (db.salesRoutes || []).find((r) => r && r.id === snapshotSalesRouteIdJson)?.name || undefined;
+    }
   }
   let supplierName = payload.supplierName || '';
   if (type === 'purchase' && payload.supplierId) {
@@ -1691,6 +1712,8 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
     date: payload.date || todayIso(),
     customerId: payload.customerId || undefined,
     customerName: customerName || undefined,
+    salesRouteId: snapshotSalesRouteIdJson,
+    salesRouteName: snapshotSalesRouteNameJson,
     supplierId: payload.supplierId || undefined,
     supplierName: supplierName || undefined,
     representativeId: payload.representativeId || undefined,

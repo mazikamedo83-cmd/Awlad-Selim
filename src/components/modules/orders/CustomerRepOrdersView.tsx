@@ -89,6 +89,7 @@ export const CustomerRepOrdersView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [requesterFilter, setRequesterFilter] = useState<'all' | 'customer' | 'representative'>('all');
+  const [routeFilter, setRouteFilter] = useState<string>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -132,6 +133,16 @@ export const CustomerRepOrdersView: React.FC = () => {
   const [savedAdvanceSnap, setSavedAdvanceSnap] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
   const [savedConvertSnap, setSavedConvertSnap] = useState<{ meta: SavedDocumentMeta; printData: PrintData } | null>(null);
 
+  const availableOrderRoutes = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const o of customerItemOrders) {
+      if (o.salesRouteId) {
+        map.set(o.salesRouteId, o.salesRouteName || o.salesRouteId);
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [customerItemOrders]);
+
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return customerItemOrders
@@ -139,12 +150,15 @@ export const CustomerRepOrdersView: React.FC = () => {
         if (statusFilter !== 'all' && o.status !== statusFilter) return false;
         const reqType = o.requesterType || (o.representativeId ? 'representative' : 'customer');
         if (requesterFilter !== 'all' && reqType !== requesterFilter) return false;
+        if (routeFilter === '__unassigned__' && o.salesRouteId) return false;
+        if (routeFilter !== 'all' && routeFilter !== '__unassigned__' && o.salesRouteId !== routeFilter) return false;
         if (!q) return true;
         return [
           o.requestNumber,
           o.customerName,
           o.shopName,
           o.customerPhone,
+          o.salesRouteName,
           o.submittedByName,
           o.representativeName,
           o.deliveryRepName,
@@ -153,7 +167,7 @@ export const CustomerRepOrdersView: React.FC = () => {
           .some((val) => String(val).toLowerCase().includes(q));
       })
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  }, [customerItemOrders, search, statusFilter, requesterFilter]);
+  }, [customerItemOrders, search, statusFilter, requesterFilter, routeFilter]);
 
   const selectedOrder = useMemo(
     () => customerItemOrders.find((o) => o.id === selectedOrderId) || null,
@@ -452,6 +466,17 @@ export const CustomerRepOrdersView: React.FC = () => {
               <option value="customer">{t('طلبات العملاء', 'Customer Orders')}</option>
               <option value="representative">{t('طلبات المناديب', 'Representative Orders')}</option>
             </select>
+            <select
+              value={routeFilter}
+              onChange={(e) => setRouteFilter(e.target.value)}
+              className="h-7 flex-1 min-w-[135px] lg:min-w-0 px-1.5 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
+            >
+              <option value="all">{t('كل خطوط السير', 'All Routes')}</option>
+              <option value="__unassigned__">{t('بدون خط سير', 'No Route')}</option>
+              {availableOrderRoutes.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </select>
           </div>
         }
         columns={[
@@ -480,6 +505,11 @@ export const CustomerRepOrdersView: React.FC = () => {
                 {(ord.shopName || ord.customerPhone) && (
                   <span className="text-[10.5px] text-slate-500">
                     · {[ord.shopName, ord.customerPhone].filter(Boolean).join(' · ')}
+                  </span>
+                )}
+                {ord.salesRouteName && (
+                  <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-[#001868] border border-blue-200 shrink-0">
+                    {ord.salesRouteName}
                   </span>
                 )}
               </span>
