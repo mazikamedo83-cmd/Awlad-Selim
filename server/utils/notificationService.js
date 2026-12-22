@@ -307,7 +307,7 @@ export async function emitCentralNotification({
     }
     createdNotif = mapPgUserNotificationRow(res.rows[0]);
 
-    if (alsoAdminNotification || recipientRole === 'admin') {
+    if (alsoAdminNotification) {
       await pool.query(
         `INSERT INTO admin_notifications (id, type, title, message, entity_type, entity_id, dedup_key, metadata, is_read, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, FALSE, $9, $9)
@@ -370,7 +370,7 @@ export async function emitCentralNotification({
       };
       db.userNotifications.unshift(nObj);
 
-      if (alsoAdminNotification || recipientRole === 'admin') {
+      if (alsoAdminNotification) {
         if (!Array.isArray(db.adminNotifications)) db.adminNotifications = [];
         const adminDedup = safeDedup.slice(0, 160);
         if (!db.adminNotifications.some((a) => a.dedupKey === adminDedup)) {
