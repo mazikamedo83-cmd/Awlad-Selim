@@ -710,7 +710,7 @@ router.post(
         entityType: 'customer',
         entityId: customer.id,
         actionRoute: 'account',
-        dedupKey: `cust-status-${customer.id}-${targetStatus}-${now.slice(0, 19)}`,
+        dedupKey: `cust-status-${customer.id}-${previousStatus}-${targetStatus}-${now}`.slice(0, 180),
         metadata: {
           accountStatus: targetStatus,
           previousStatus,

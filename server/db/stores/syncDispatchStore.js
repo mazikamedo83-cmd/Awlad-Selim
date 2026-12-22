@@ -64,7 +64,7 @@ export function classifyAndLogSyncError({
     operationType: operationType || null,
     code: pgCode || err?.code || err?.name || fallbackCode,
     constraint: err?.constraint || undefined,
-    column: err?.column || undefined,
+    column: typeof err?.column === 'string' && !/^\d+$/.test(err.column.trim()) ? err.column.trim() : undefined,
     message: safeMsg,
     stack: err?.stack,
   });

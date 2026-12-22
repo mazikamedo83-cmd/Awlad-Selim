@@ -27,8 +27,11 @@ for (const pgEnvKey of [
 }
 
 const { createApiApp } = await import('../app.js');
-const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
+const { setInjectedPool, initializeSchema, getPool } = await import('../db/postgres.js');
 const { resetPgModeCache, isPgMode } = await import('../db/stores/mode.js');
+const { readJsonDatabase, writeJsonDatabase, readJsonSessions, writeJsonSessions } = await import('../db/jsonLedger.js');
+const { signJwt, sha256Hex } = await import('../utils/crypto.js');
+const { ensureInstallationId } = await import('../db/stores/authStore.js');
 const { shouldDeliverRealtimeEvent } = await import('../realtime/hub.js');
 
 let passed = 0;
@@ -55,7 +58,7 @@ async function req(baseUrl, method, urlPath, { token, body, headers = {} } = {})
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const json = await res.json().catch(() => null);
-  return { status: res.status, json };
+  return { status: res.status, json, setCookie: res.headers.getSetCookie?.() || [] };
 }
 
 function createPgMemPool() {
@@ -115,6 +118,7 @@ function startMockFcmServer() {
 
 async function runModeSuite(label) {
   console.log(`\n=== ${label} ===`);
+  const usePg = await isPgMode();
   const app = createApiApp();
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -175,7 +179,7 @@ async function runModeSuite(label) {
       prodId = prod.json.product.id;
     });
 
-    await test(`[${label}] 1. Customer registers -> pending_activation + immediate accessToken + duplicate phone rejected`, async () => {
+    await test(`[${label}] 1. Customer registers -> pending_activation, NO tokens/cookies/sessions, duplicate phone rejected`, async () => {
       delete process.env.FCM_SERVER_KEY;
       const reg = await req(baseUrl, 'POST', '/api/auth/register', {
         body: {
@@ -191,11 +195,27 @@ async function runModeSuite(label) {
       assert.equal(reg.status, 201, JSON.stringify(reg.json));
       assert.equal(reg.json.pendingActivation, true);
       assert.equal(reg.json.accountStatus, 'pending_activation');
-      assert.ok(reg.json.accessToken, 'Customer MUST receive accessToken immediately on registration');
-      assert.ok(reg.json.refreshToken, 'Customer MUST receive refreshToken immediately on registration');
-      custAToken = reg.json.accessToken;
+      assert.equal(reg.json.accessToken, null, 'Pending customer MUST NOT receive accessToken');
+      assert.equal(reg.json.refreshToken, null, 'Pending customer MUST NOT receive refreshToken');
+      assert.equal(reg.json.expiresIn, 0);
+      assert.equal(
+        reg.setCookie.some((c) => /access_token|refresh_token/i.test(c)),
+        false,
+        'Pending customer registration MUST NOT set auth cookies'
+      );
       custAUserId = reg.json.user.id;
       custAId = reg.json.customerProfile.id;
+
+      if (usePg) {
+        const uRes = await getPool().query(`SELECT is_active FROM users WHERE id = $1`, [custAUserId]);
+        assert.equal(uRes.rows[0]?.is_active, false);
+        const sRes = await getPool().query(`SELECT COUNT(*)::int AS cnt FROM user_sessions WHERE user_id = $1`, [custAUserId]);
+        assert.equal(sRes.rows[0]?.cnt, 0);
+      } else {
+        const db = readJsonDatabase();
+        assert.equal(db.users.find((u) => u.id === custAUserId)?.isActive, false);
+        assert.equal(readJsonSessions().filter((s) => s.userId === custAUserId).length, 0);
+      }
 
       // Duplicate phone rejected 409
       const dup = await req(baseUrl, 'POST', '/api/auth/register', {
@@ -209,7 +229,7 @@ async function runModeSuite(label) {
       });
       assert.equal(dup.status, 409);
 
-      // Register second customer B for isolation checks
+      // Register second customer B for isolation checks (also strictly pending with no tokens)
       const regB = await req(baseUrl, 'POST', '/api/auth/register', {
         body: {
           role: 'customer',
@@ -220,40 +240,78 @@ async function runModeSuite(label) {
         },
       });
       assert.equal(regB.status, 201);
-      custBToken = regB.json.accessToken;
+      assert.equal(regB.json.accessToken, null);
+      assert.equal(regB.json.refreshToken, null);
       custBUserId = regB.json.user.id;
       custBId = regB.json.customerProfile.id;
     });
 
-    await test(`[${label}] 2. Pending customer can log in immediately and browse catalog`, async () => {
+    await test(`[${label}] 2. Pending customer cannot bypass via direct login, refresh, or stale session`, async () => {
       const login = await req(baseUrl, 'POST', '/api/auth/login', {
         body: { username: 'cust_act_a', password: 'CustomerPassword!123' },
       });
-      assert.equal(login.status, 200, JSON.stringify(login.json));
-      assert.ok(login.json.accessToken);
-      custAToken = login.json.accessToken;
+      assert.equal(login.status, 403, JSON.stringify(login.json));
+      assert.equal(login.json.code, 'ACCOUNT_PENDING_ACTIVATION');
+      assert.equal(Boolean(login.json.accessToken), false);
 
-      const me = await req(baseUrl, 'GET', '/api/customers/me', { token: custAToken });
-      assert.equal(me.status, 200);
-      assert.equal(me.json.customer.accountStatus, 'pending_activation');
+      // Simulate legacy DB row where is_active=true while account_status is still pending_activation
+      const iid = await ensureInstallationId();
+      const staleSid = `SES-ACT-STALE-${usePg ? 'PG' : 'JS'}`;
+      const staleRefresh = `rft_act_stale_${Date.now()}`;
+      const staleHash = sha256Hex(staleRefresh);
+      const expiresAt = new Date(Date.now() + 86400_000).toISOString();
 
-      const prods = await req(baseUrl, 'GET', '/api/products', { token: custAToken });
-      assert.equal(prods.status, 200);
-      assert.ok(Array.isArray(prods.json.products) && prods.json.products.length > 0);
-    });
+      if (usePg) {
+        await getPool().query(`UPDATE users SET is_active = TRUE WHERE id = $1`, [custAUserId]);
+        await getPool().query(
+          `INSERT INTO user_sessions (id, user_id, refresh_token_hash, device_info, ip_address, expires_at, created_at)
+           VALUES ($1, $2, $3, 'legacy', '127.0.0.1', $4, NOW())`,
+          [staleSid, custAUserId, staleHash, expiresAt]
+        );
+      } else {
+        const db = readJsonDatabase();
+        db.users.find((u) => u.id === custAUserId).isActive = true;
+        writeJsonDatabase(db);
+        const sessions = readJsonSessions();
+        sessions.push({
+          id: staleSid,
+          userId: custAUserId,
+          installationId: iid,
+          refreshTokenHash: staleHash,
+          deviceInfo: 'legacy',
+          ipAddress: '127.0.0.1',
+          expiresAt,
+          revokedAt: null,
+          createdAt: new Date().toISOString(),
+        });
+        writeJsonSessions(sessions);
+      }
 
-    await test(`[${label}] 3. Pending customer is strictly blocked from placing orders via direct API call`, async () => {
-      const blocked = await req(baseUrl, 'POST', '/api/orders', {
-        token: custAToken,
-        body: {
-          items: [{ productId: prodId, unit: 'كرتونة', unitFactor: 1, quantity: 2 }],
-        },
+      const staleAccess = signJwt({ sub: custAUserId, role: 'customer', sid: staleSid, iid, cid: custAId }, 900);
+      assert.equal((await req(baseUrl, 'GET', '/api/customers/me', { token: staleAccess })).status, 401);
+      assert.equal((await req(baseUrl, 'GET', '/api/products', { token: staleAccess })).status, 401);
+      assert.equal(
+        (
+          await req(baseUrl, 'POST', '/api/orders', {
+            token: staleAccess,
+            body: { items: [{ productId: prodId, unit: 'كرتونة', unitFactor: 1, quantity: 2 }] },
+          })
+        ).status,
+        401
+      );
+
+      const refBlocked = await req(baseUrl, 'POST', '/api/auth/refresh', { body: { refreshToken: staleRefresh } });
+      assert.equal(refBlocked.status, 403);
+      assert.equal(refBlocked.json.code, 'ACCOUNT_PENDING_ACTIVATION');
+
+      const loginLegacy = await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'cust_act_a', password: 'CustomerPassword!123' },
       });
-      assert.equal(blocked.status, 403, JSON.stringify(blocked.json));
-      assert.equal(blocked.json.code, 'ACCOUNT_PENDING_ACTIVATION');
+      assert.equal(loginLegacy.status, 403);
+      assert.equal(loginLegacy.json.code, 'ACCOUNT_PENDING_ACTIVATION');
     });
 
-    await test(`[${label}] 4. Admin receives persistent customer_registered notification`, async () => {
+    await test(`[${label}] 3. Admin receives persistent customer_registered notification (not in admin_notifications)`, async () => {
       const notifs = await req(baseUrl, 'GET', '/api/notifications', { token: adminToken });
       assert.equal(notifs.status, 200);
       const regAlert = (notifs.json.notifications || []).find(
@@ -262,11 +320,56 @@ async function runModeSuite(label) {
       assert.ok(regAlert, 'Admin should receive customer_registered alert');
       custARegNotifId = regAlert.id;
 
-      // Customer A received registration_received alert
+      const admStockNotifs = await req(baseUrl, 'GET', '/api/admin/notifications', { token: adminToken });
+      assert.equal(admStockNotifs.status, 200);
+      assert.equal(
+        (admStockNotifs.json.notifications || []).filter((n) => n.type === 'customer_registered').length,
+        0
+      );
+    });
+
+    await test(`[${label}] 4. Admin approval enables customer login, catalog access, and welcome notifications`, async () => {
+      const actA = await req(baseUrl, 'POST', `/api/customers/${custAId}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active', notes: 'تفعيل أولي' },
+      });
+      assert.equal(actA.status, 200);
+
+      const loginA = await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'cust_act_a', password: 'CustomerPassword!123' },
+      });
+      assert.equal(loginA.status, 200, JSON.stringify(loginA.json));
+      assert.ok(loginA.json.accessToken);
+      custAToken = loginA.json.accessToken;
+
+      const actB = await req(baseUrl, 'POST', `/api/customers/${custBId}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active', notes: 'تفعيل للاختبار المعزول' },
+      });
+      assert.equal(actB.status, 200);
+      custBToken = (
+        await req(baseUrl, 'POST', '/api/auth/login', {
+          body: { username: 'cust_act_b', password: 'CustomerPassword!123' },
+        })
+      ).json.accessToken;
+      assert.ok(custBToken);
+
+      const me = await req(baseUrl, 'GET', '/api/customers/me', { token: custAToken });
+      assert.equal(me.status, 200);
+      assert.equal(me.json.customer.accountStatus, 'active');
+
+      const prods = await req(baseUrl, 'GET', '/api/products', { token: custAToken });
+      assert.equal(prods.status, 200);
+      assert.ok(Array.isArray(prods.json.products) && prods.json.products.length > 0);
+
       const custNotifs = await req(baseUrl, 'GET', '/api/notifications', { token: custAToken });
       assert.ok(
         (custNotifs.json.notifications || []).some((n) => n.type === 'registration_received'),
         'Customer should receive registration_received alert'
+      );
+      assert.ok(
+        (custNotifs.json.notifications || []).some((n) => n.type === 'account_activated'),
+        'Customer should receive account_activated alert'
       );
     });
 
@@ -278,7 +381,7 @@ async function runModeSuite(label) {
       assert.equal(cr.status, 201, JSON.stringify(cr.json));
       assert.equal(cr.json.contactRequestCount, 1);
 
-      const actList = await req(baseUrl, 'GET', '/api/customers/activation-requests?status=pending', {
+      const actList = await req(baseUrl, 'GET', '/api/customers/activation-requests', {
         token: adminToken,
       });
       assert.equal(actList.status, 200);
@@ -326,7 +429,7 @@ async function runModeSuite(label) {
       assert.equal(crossRead.status, 403);
     });
 
-    await test(`[${label}] 7. Push device registry masks token & logs honest skipped_not_configured / sent`, async () => {
+    await test(`[${label}] 7. Push device registry masks token, rejection revokes session & blocks login/orders, reactivation restores access & sends FCM`, async () => {
       const devReg = await req(baseUrl, 'POST', '/api/notifications/devices', {
         token: custAToken,
         body: {
@@ -353,7 +456,7 @@ async function runModeSuite(label) {
       });
       assert.equal(badRej.status, 400);
 
-      // Reject WITH reason while FCM_SERVER_KEY is unset -> skipped_not_configured logged honestly
+      // Reject WITH reason while FCM_SERVER_KEY is unset -> skipped_not_configured logged AND session revoked immediately
       delete process.env.FCM_SERVER_KEY;
       const rej = await req(baseUrl, 'POST', `/api/customers/${custAId}/account-status`, {
         token: adminToken,
@@ -363,9 +466,39 @@ async function runModeSuite(label) {
       assert.equal(rej.json.customer.accountStatus, 'rejected');
       assert.equal(rej.json.customer.rejectionReason, 'البيانات غير مكتملة');
 
+      // Existing session revoked immediately -> 401 on protected API, 403 ACCOUNT_REJECTED on login
+      const rejOrd = await req(baseUrl, 'POST', '/api/orders', {
+        token: custAToken,
+        body: { items: [{ productId: prodId, unit: 'كرتونة', unitFactor: 1, quantity: 1 }] },
+      });
+      assert.equal(rejOrd.status, 401);
+
+      const rejLogin = await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'cust_act_a', password: 'CustomerPassword!123' },
+      });
+      assert.equal(rejLogin.status, 403);
+      assert.equal(rejLogin.json.code, 'ACCOUNT_REJECTED');
+
+      // Now configure mock FCM endpoint & re-activate customer -> push status MUST be 'sent'
+      process.env.FCM_SERVER_KEY = 'mock_fcm_key_for_test';
+      process.env.FCM_LEGACY_ENDPOINT = mockFcm.url;
+      const act = await req(baseUrl, 'POST', `/api/customers/${custAId}/account-status`, {
+        token: adminToken,
+        body: { accountStatus: 'active', notes: 'تم التحقق والتفعيل' },
+      });
+      assert.equal(act.status, 200);
+      assert.equal(act.json.customer.accountStatus, 'active');
+
+      // Log in again after reactivation
+      const reLogin = await req(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: 'cust_act_a', password: 'CustomerPassword!123' },
+      });
+      assert.equal(reLogin.status, 200);
+      custAToken = reLogin.json.accessToken;
+
       const custNotifsRej = await req(baseUrl, 'GET', '/api/notifications', { token: custAToken });
       const rejNotif = custNotifsRej.json.notifications.find((n) => n.type === 'account_rejected');
-      assert.ok(rejNotif, 'Customer should receive account_rejected alert');
+      assert.ok(rejNotif, 'Customer should keep account_rejected history alert');
       assert.ok(rejNotif.body.includes('البيانات غير مكتملة'));
 
       const dlvUnconf = await req(baseUrl, 'GET', `/api/notifications/deliveries/${rejNotif.id}`, {
@@ -377,28 +510,9 @@ async function runModeSuite(label) {
         `Expected skipped_not_configured delivery log, got ${JSON.stringify(dlvUnconf.json.deliveries)}`
       );
 
-      // Rejected customer STILL cannot order
-      const rejOrd = await req(baseUrl, 'POST', '/api/orders', {
-        token: custAToken,
-        body: { items: [{ productId: prodId, unit: 'كرتونة', unitFactor: 1, quantity: 1 }] },
-      });
-      assert.equal(rejOrd.status, 403);
-      assert.equal(rejOrd.json.code, 'ACCOUNT_REJECTED');
-
-      // Now configure mock FCM endpoint & activate customer -> push status MUST be 'sent'
-      process.env.FCM_SERVER_KEY = 'mock_fcm_key_for_test';
-      process.env.FCM_LEGACY_ENDPOINT = mockFcm.url;
-      const act = await req(baseUrl, 'POST', `/api/customers/${custAId}/account-status`, {
-        token: adminToken,
-        body: { accountStatus: 'active', notes: 'تم التحقق والتفعيل' },
-      });
-      assert.equal(act.status, 200);
-      assert.equal(act.json.customer.accountStatus, 'active');
-
-      const custNotifsAct = await req(baseUrl, 'GET', '/api/notifications', { token: custAToken });
-      const actNotif = custNotifsAct.json.notifications.find((n) => n.type === 'account_activated');
+      const actNotif = custNotifsRej.json.notifications.find((n) => n.type === 'account_activated');
       assert.ok(actNotif, 'Customer should receive account_activated alert');
-      assert.equal(mockFcm.received.length, 1, 'Mock FCM server should receive 1 push payload');
+      assert.ok(mockFcm.received.length >= 1, 'Mock FCM server should receive push payload on reactivation');
 
       const dlvSent = await req(baseUrl, 'GET', `/api/notifications/deliveries/${actNotif.id}`, {
         token: adminToken,
@@ -443,7 +557,7 @@ async function runModeSuite(label) {
       );
     });
 
-    await test(`[${label}] 11. Read/read-all persistence & suspended customer login block`, async () => {
+    await test(`[${label}] 11. Read/read-all persistence & suspended customer revokes active session + blocks login`, async () => {
       const before = await req(baseUrl, 'GET', '/api/notifications', { token: custAToken });
       assert.ok(before.json.unreadCount > 0);
       const oneId = before.json.notifications[0].id;
@@ -458,12 +572,15 @@ async function runModeSuite(label) {
       const after = await req(baseUrl, 'GET', '/api/notifications', { token: custAToken });
       assert.equal(after.json.unreadCount, 0);
 
-      // Suspend customer B -> login blocked 403 ACCOUNT_SUSPENDED
+      // Suspend customer B -> existing token revoked immediately (401) & login blocked (403 ACCOUNT_SUSPENDED)
       const susp = await req(baseUrl, 'POST', `/api/customers/${custBId}/account-status`, {
         token: adminToken,
         body: { accountStatus: 'suspended', reason: 'مخالفة الشروط' },
       });
       assert.equal(susp.status, 200);
+
+      const apiSusp = await req(baseUrl, 'GET', '/api/products', { token: custBToken });
+      assert.equal(apiSusp.status, 401);
 
       const loginSusp = await req(baseUrl, 'POST', '/api/auth/login', {
         body: { username: 'cust_act_b', password: 'CustomerPassword!123' },

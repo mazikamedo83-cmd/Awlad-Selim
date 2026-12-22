@@ -656,7 +656,7 @@ export async function bootstrapAdmin(
           code: err?.code || 'INTERNAL_ERROR',
           pgConstraint: err?.constraint || null,
           pgTable: err?.table || null,
-          pgColumn: err?.column || null,
+          pgColumn: typeof err?.column === 'string' && !/^\d+$/.test(err.column.trim()) ? err.column.trim() : null,
           source: meta.source || 'direct',
           message: sanitizePgErrorMessage(err?.message || ''),
           stack: err?.stack,

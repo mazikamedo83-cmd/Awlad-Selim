@@ -580,7 +580,7 @@ export function errorMiddleware(err, req, res, _next) {
       userId: req?.auth?.user?.id || null,
       pgCode,
       constraint: err?.constraint || undefined,
-      column: err?.column || undefined,
+      column: typeof err?.column === 'string' && !/^\d+$/.test(err.column.trim()) ? err.column.trim() : undefined,
       message: sanitizePgErrorMessage(err?.message) || 'Constraint violation',
     });
     return res.status(400).json({
