@@ -25,6 +25,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: windows-and-android-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-windows:
     name: Windows x64 Release (Setup & Portable EXE)

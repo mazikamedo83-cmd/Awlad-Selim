@@ -59,6 +59,11 @@ export type NavItemKey =
   | 'supplier-accounts'
   | 'cashboxes'
   | 'cashbox-transfer'
+  | 'treasury-hub'
+  | 'financial-transfers'
+  | 'rep-financial-custody'
+  | 'money-movements'
+  | 'treasury-reports'
   | 'expenses'
   | 'personal-accounts'
   | 'cheques'
@@ -235,6 +240,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           },
           { key: 'cashboxes', label: t('الخزائن والبنوك', 'Cashboxes & Banks'), permission: 'canManageCashboxes' },
           { key: 'cashbox-transfer', label: t('تحويل بين الخزائن', 'Cashbox Transfer'), permission: 'canManageCashboxes' },
+          { key: 'treasury-hub', label: t('إدارة الخزائن والبنوك (مطور)', 'Advanced Treasury & Banks'), permission: ['canManageCashboxes', 'canViewCashboxes'] },
+          { key: 'financial-transfers', label: t('التحويلات المالية وأموال بالطريق', 'Financial Transfers & In-Transit'), permission: ['canManageCashboxes', 'canCreateTreasuryTransfer'] },
+          { key: 'money-movements', label: t('حركة الأموال المركزية', 'Central Money Movements'), permission: ['canManageCashboxes', 'canViewCashboxes', 'canManageAccounts'] },
           { key: 'expenses', label: t('المصروفات والإيرادات', 'Expenses & Revenues'), permission: 'canManageCashboxes' },
           {
             key: 'personal-accounts',
@@ -267,6 +275,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           },
           { key: 'reps', label: t('قائمة المناديب والعهد', 'Representatives & Custody'), permission: 'canManageReps' },
           { key: 'rep-transfers', label: t('التحويلات النقدية للمناديب', 'Rep Cash Transfers'), permission: 'canManageTransfers' },
+          { key: 'rep-financial-custody', label: t('العهد المالية وكشف الحساب', 'Rep Financial Custody'), permission: ['canManageReps', 'canManageCashboxes', 'canDeliverCustody', 'canReceiveCustody'] },
         ],
       },
       {
@@ -289,6 +298,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             key: 'item-movement-report',
             label: t('تقرير حركة الصنف المفصل', 'Detailed Item Movement Report'),
             permission: ['canViewReports', 'canManageInventory'],
+          },
+          {
+            key: 'treasury-reports',
+            label: t('تقارير الخزائن والعهد والمطابقة', 'Treasury & Custody Reports'),
+            permission: ['canViewReports', 'canViewTreasuryReports', 'canManageCashboxes'],
           },
         ],
       },

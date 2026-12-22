@@ -1026,18 +1026,33 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
   // Print Statement
   const handlePrintStatement = () => {
     if (!selectedCustomer) return;
+    const periodStr =
+      chronologicalStatement.length > 0
+        ? `${chronologicalStatement[0].date} → ${chronologicalStatement[chronologicalStatement.length - 1].date}`
+        : new Date().toISOString().split('T')[0];
     setPrintData({
       title: t('كشف حساب عميل مفصل ومعتمد', 'Detailed Verified Customer Statement'),
       docNumber: selectedCustomer.code,
       docType: 'كشف حساب',
       date: new Date().toISOString().split('T')[0],
+      statementPeriod: periodStr,
       partyName: selectedCustomer.name,
       partyPhone: selectedCustomer.phone,
       partyAddress: selectedCustomer.address,
+      previousBalance: selectedCustomer.openingBalance,
       grandTotal: selectedCustomer.currentBalance,
       currentBalance: selectedCustomer.currentBalance,
       tableHeaders: [t('م', '#'), t('نوع الحركة والبيان', 'Type & Details'), t('التاريخ', 'Date'), t('العدد', 'Qty'), t('مدين (+)', 'Debit (+)'), t('دائن (-)', 'Credit (-)'), t('الرصيد التراكمي', 'Running Balance')],
       notes: `${t('رصيد أول المدة:', 'Opening balance:')} ${formatLocaleNumber(selectedCustomer.openingBalance)} ${t(settings.currency)} | ${t('إجمالي عدد الحركات:', 'Total entries:')} ${chronologicalStatement.length}`,
+      statementRows: chronologicalStatement.map(row => ({
+        date: row.date,
+        docNumber: row.docNumber,
+        type: t(row.type, row.type === 'رصيد أول المدة' ? 'Opening Balance' : row.type === 'دفعة مقدمة على طلب' ? 'Order Advance' : row.type === 'فاتورة مبيعات' ? 'Sales Invoice' : row.type === 'سند قبض نقدية' ? 'Cash Receipt' : 'Sales Return'),
+        description: row.description,
+        debit: row.debit,
+        credit: row.credit,
+        balanceAfter: row.runningBalance,
+      })),
       items: chronologicalStatement.map(row => ({
         name: `${t(row.type, row.type === 'رصيد أول المدة' ? 'Opening Balance' : row.type === 'دفعة مقدمة على طلب' ? 'Order Advance' : row.type === 'فاتورة مبيعات' ? 'Sales Invoice' : row.type === 'سند قبض نقدية' ? 'Cash Receipt' : 'Sales Return')} (${row.docNumber}) - ${row.description}`,
         unit: row.date,

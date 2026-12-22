@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ios-production-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   ios-release:
     name: Build, Sign & Export iOS Production IPA (macOS)

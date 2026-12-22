@@ -1,0 +1,427 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { newDb } from 'pg-mem';
+
+// Isolate JSON ledger data dir before importing jsonLedger / stores
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty-treasury-test-'));
+process.env.TEJARTY_DATA_DIR = tmpDir;
+process.env.AWLAD_DATA_DIR = tmpDir;
+delete process.env.TEJARTY_STRICT_PG;
+delete process.env.AWLAD_STRICT_PG;
+
+const { initializeSchema, setInjectedPool, getPool } = await import('../db/postgres.js');
+const { setPgActive, resetPgModeCache } = await import('../db/stores/mode.js');
+const { readJsonDatabase, writeJsonDatabase, createEmptyDatabaseState } = await import('../db/jsonLedger.js');
+const {
+  IN_TRANSIT_ACCOUNT_ID,
+  listTreasuryAccounts,
+  createTreasuryAccount,
+  setTreasuryAccountStatus,
+  createTreasuryTransfer,
+  confirmTreasuryTransferReceipt,
+  rejectTreasuryTransfer,
+  cancelTreasuryTransfer,
+  recordCustodyHandover,
+  recordCustodyCustomerCollection,
+  recordCustodyDeposit,
+  createCustodyExpense,
+  approveCustodyExpense,
+  rejectCustodyExpense,
+  createCustodySettlement,
+  approveCustodySettlement,
+  getRepFinancialCustodyStatement,
+  listMoneyMovements,
+  createReconciliation,
+  getTreasuryReports,
+  syncTreasuryBatchOperations,
+} = await import('../db/stores/treasuryStore.js');
+
+const ADMIN = {
+  id: 'u-admin',
+  username: 'admin',
+  fullName: 'المدير العام',
+  role: 'admin',
+  permissions: {},
+};
+
+const ACCOUNTANT_NO_CANCEL = {
+  id: 'u-acc',
+  username: 'accountant',
+  fullName: 'محاسب الخزينة',
+  role: 'accountant',
+  permissions: {
+    canViewCashboxes: true,
+    canCreateCashbox: true,
+    canDeliverCustody: true,
+    canReceiveCustody: true,
+    canCreateTreasuryTransfer: true,
+    canApproveTreasuryTransfer: true,
+    canConfirmTreasuryReceipt: true,
+    canApproveCustodyExpense: true,
+    canApproveCustodySettlement: true,
+    canViewTreasuryReports: true,
+    canViewAllCashboxes: true,
+    // Intentionally NO canCancelFinancialTx
+  },
+};
+
+const REP_USER = {
+  id: 'u-rep-1',
+  username: 'rep1',
+  fullName: 'أحمد المندوب',
+  role: 'representative',
+  permissions: {
+    canManageSales: true,
+    canSend: true,
+    canReceive: true,
+  },
+};
+
+const VIEWER_DENIED = {
+  id: 'u-viewer',
+  username: 'viewer',
+  fullName: 'مستخدم مقيد',
+  role: 'sales',
+  permissions: {
+    canManageCashboxes: true,
+    canViewCashboxes: false, // explicit false MUST override legacy fallback
+    canCreateTreasuryTransfer: false,
+  },
+};
+
+async function seedMode(mode) {
+  resetPgModeCache();
+  if (mode === 'json') {
+    setInjectedPool(null);
+    setPgActive(false);
+    const db = createEmptyDatabaseState();
+    db.representatives.push(
+      { id: 'rep-1', name: 'أحمد المندوب', userId: 'u-rep-1', phone: '01000000001' },
+      { id: 'rep-2', name: 'محمود المندوب', userId: 'u-rep-2', phone: '01000000002' }
+    );
+    db.customers.push({
+      id: 'cust-1',
+      code: 'C-0001',
+      name: 'عميل النور',
+      phone: '01011111111',
+      openingBalance: 12000,
+      currentBalance: 12000,
+      status: 'active',
+    });
+    db.invoices.push({
+      id: 'inv-1',
+      invoiceNumber: 'INV-2026-00001',
+      type: 'sale',
+      customerId: 'cust-1',
+      grandTotal: 12000,
+      paidAmount: 0,
+      remainingAmount: 12000,
+      payments: [],
+    });
+    writeJsonDatabase(db);
+    return;
+  }
+
+  const mem = newDb({ autoCreateForeignKeyIndices: true });
+  const pool = new (mem.adapters.createPg().Pool)();
+  setInjectedPool(pool);
+  const res = await initializeSchema(pool);
+  assert.equal(res.success, true, `pg-mem initializeSchema failed: ${res.error}`);
+  setPgActive(true);
+
+  await pool.query(
+    `INSERT INTO cashboxes (id, name, type, account_code, subtype, opening_balance, current_balance, is_default, is_system, status)
+     VALUES ('cb-main', 'الخزينة الرئيسية', 'cashbox', 'CB-0001', 'main_cashbox', 0, 0, TRUE, FALSE, 'active')
+     ON CONFLICT (id) DO NOTHING`
+  );
+  await pool.query(
+    `INSERT INTO users (id, username, full_name, password_hash, role, is_active)
+     VALUES ('u-admin', 'admin', 'المدير العام', 'x', 'admin', TRUE),
+            ('u-acc', 'accountant', 'محاسب الخزينة', 'x', 'accountant', TRUE),
+            ('u-rep-1', 'rep1', 'أحمد المندوب', 'x', 'representative', TRUE),
+            ('u-rep-2', 'rep2', 'محمود المندوب', 'x', 'representative', TRUE),
+            ('u-viewer', 'viewer', 'مستخدم مقيد', 'x', 'sales', TRUE)`
+  );
+  await pool.query(
+    `INSERT INTO representatives (id, name, user_id, phone) VALUES ('rep-1', 'أحمد المندوب', 'u-rep-1', '01000000001'), ('rep-2', 'محمود المندوب', 'u-rep-2', '01000000002')`
+  );
+  await pool.query(
+    `INSERT INTO customers (id, code, name, phone, opening_balance, current_balance, status)
+     VALUES ('cust-1', 'C-0001', 'عميل النور', '01011111111', 12000, 12000, 'active')`
+  );
+  await pool.query(
+    `INSERT INTO warehouses (id, name, code, is_default, status) VALUES ('wh-main', 'المستودع الرئيسي', 'WH-01', TRUE, 'active')`
+  );
+  await pool.query(
+    `INSERT INTO invoices (id, invoice_number, type, date, customer_id, customer_name, warehouse_id, warehouse_name, subtotal, grand_total, paid_amount, remaining_amount, payment_type, payment_method, cashbox_id, status, created_by)
+     VALUES ('inv-1', 'INV-2026-00001', 'sale', '2026-12-22', 'cust-1', 'عميل النور', 'wh-main', 'المستودع الرئيسي', 12000, 12000, 0, 12000, 'credit', 'cash', 'cb-main', 'confirmed', 'admin')`
+  );
+}
+
+async function getAccountBal(mode, id) {
+  const accounts = await listTreasuryAccounts(ADMIN, { includeSystem: true, includeSuspended: true });
+  return accounts.find((a) => a.id === id)?.currentBalance ?? null;
+}
+
+async function getCustBal(mode, custId) {
+  if (mode === 'json') {
+    return readJsonDatabase().customers.find((c) => c.id === custId)?.currentBalance;
+  }
+  const r = await getPool().query(`SELECT current_balance FROM customers WHERE id = $1`, [custId]);
+  return Number(r.rows[0]?.current_balance ?? 0);
+}
+
+async function countExpensesIncomes(mode) {
+  if (mode === 'json') return readJsonDatabase().expenseIncomes.length;
+  const r = await getPool().query(`SELECT COUNT(*)::int AS cnt FROM expenses_incomes`);
+  return Number(r.rows[0]?.cnt ?? 0);
+}
+
+async function runSuiteForMode(mode) {
+  console.log(`\n=== Treasury & Custody 15-Scenario Verification [${mode.toUpperCase()}] ===`);
+  await seedMode(mode);
+
+  // Create CB-A (50,000), CB-B (0), Bank-1 (5,000)
+  const cbA = await createTreasuryAccount({ name: 'خزينة رئيسية اختبار', subtype: 'main_cashbox', openingBalance: 50000 }, ADMIN);
+  const cbB = await createTreasuryAccount({ name: 'خزينة فرعية اختبار', subtype: 'sub_cashbox', openingBalance: 0 }, ADMIN);
+  const bank1 = await createTreasuryAccount({ name: 'بنك مصر', subtype: 'bank', accountNumber: '123456789', openingBalance: 5000 }, ADMIN);
+  assert.ok(cbA.accountCode.startsWith('CB-'));
+  assert.ok(bank1.accountCode.startsWith('BNK-'));
+
+  const initialTotal = (await getTreasuryReports(ADMIN)).totalFundsBreakdown.totalCompanyFunds;
+  assert.equal(initialTotal, 55000);
+
+  // TEST 1 & 2: Transfer 10,000 EGP between 2 cashboxes — unreceived shows in SYS-IN-TRANSIT & preserves company total
+  const trf1 = await createTreasuryTransfer(
+    {
+      transferType: 'cashbox_to_cashbox',
+      sourceCashboxId: cbA.id,
+      targetCashboxId: cbB.id,
+      amount: 10000,
+      sendNow: true,
+      confirmImmediately: false,
+      clientUuid: 'uuid-trf-1',
+    },
+    ADMIN
+  );
+  assert.equal(trf1.status, 'pending_receipt');
+  assert.equal(trf1.inTransitAmount, 10000);
+  assert.equal(trf1.affectsPnl, false);
+  assert.equal(await getAccountBal(mode, cbA.id), 40000);
+  assert.equal(await getAccountBal(mode, cbB.id), 0);
+  assert.equal(await getAccountBal(mode, IN_TRANSIT_ACCOUNT_ID), 10000);
+  const midReport = await getTreasuryReports(ADMIN);
+  assert.equal(midReport.totalFundsBreakdown.totalCompanyFunds, 55000, 'In-transit must preserve total company funds');
+  assert.equal(midReport.totalFundsBreakdown.inTransitBalance, 10000);
+  console.log('  [PASS] 1 & 2. Transfer 10,000 EGP in-transit preserves total company funds');
+
+  // Confirm receipt of trf1
+  const trf1Done = await confirmTreasuryTransferReceipt(trf1.id, ADMIN, 'تم الاستلام');
+  assert.equal(trf1Done.status, 'completed');
+  assert.equal(await getAccountBal(mode, cbB.id), 10000);
+  assert.equal(await getAccountBal(mode, IN_TRANSIT_ACCOUNT_ID), 0);
+  // Double-confirm is idempotent
+  await confirmTreasuryTransferReceipt(trf1.id, ADMIN, 'مكرر');
+  assert.equal(await getAccountBal(mode, cbB.id), 10000);
+
+  // TEST 3: Handover 10,000 EGP to rep as custody (NOT an expense)
+  const expCountBefore = await countExpensesIncomes(mode);
+  const handover = await recordCustodyHandover(
+    { sourceCashboxId: cbA.id, targetRepId: 'rep-1', amount: 10000, notes: 'عهدة افتتاحية', clientUuid: 'uuid-handover-1' },
+    ADMIN
+  );
+  assert.equal(handover.status, 'completed');
+  assert.equal(handover.affectsPnl, false);
+  assert.equal(await getAccountBal(mode, cbA.id), 30000);
+  assert.equal(await countExpensesIncomes(mode), expCountBefore, 'Custody handover must NOT be an expense');
+  console.log('  [PASS] 3. Handover 10,000 EGP to rep custody (NOT expense)');
+
+  // TEST 4: Collect 5,000 EGP from customer -> custody +5,000, customer debt -5,000, NOT new revenue
+  const colRes = await recordCustodyCustomerCollection(
+    {
+      representativeId: 'rep-1',
+      customerId: 'cust-1',
+      invoiceId: 'inv-1',
+      amount: 5000,
+      clientUuid: 'uuid-col-1',
+    },
+    REP_USER
+  );
+  assert.equal(colRes.affectsPnl, false);
+  assert.equal(colRes.custodyBalanceAfter, 15000);
+  assert.equal(colRes.customerBalanceAfter, 7000);
+  assert.equal(await getCustBal(mode, 'cust-1'), 7000);
+  console.log('  [PASS] 4. Customer collection +5,000 EGP updates debt & custody without new revenue');
+
+  // TEST 8: Duplicate collection / handover with same idempotency key does NOT double-post
+  await recordCustodyCustomerCollection(
+    { representativeId: 'rep-1', customerId: 'cust-1', invoiceId: 'inv-1', amount: 5000, clientUuid: 'uuid-col-1' },
+    REP_USER
+  );
+  await recordCustodyHandover(
+    { sourceCashboxId: cbA.id, targetRepId: 'rep-1', amount: 10000, clientUuid: 'uuid-handover-1' },
+    ADMIN
+  );
+  assert.equal(await getCustBal(mode, 'cust-1'), 7000, 'Duplicate collection must NOT double-post');
+  assert.equal(await getAccountBal(mode, cbA.id), 30000, 'Duplicate handover must NOT double-post');
+  console.log('  [PASS] 8. Duplicate idempotency keys blocked double-posting');
+
+  // TEST 9: Rejected expense leaves custody & cashbox balances untouched
+  const rejExp = await createCustodyExpense(
+    { representativeId: 'rep-1', category: 'ضيافة', amount: 750, description: 'مصروف بدون إيصال' },
+    REP_USER
+  );
+  assert.equal(rejExp.status, 'pending');
+  await rejectCustodyExpense(rejExp.id, ADMIN, 'لا يوجد مستند');
+  const stmtBeforeExp = await getRepFinancialCustodyStatement(ADMIN, { representativeId: 'rep-1' });
+  assert.equal(stmtBeforeExp.summary.closingBalance, 15000);
+  assert.equal(await countExpensesIncomes(mode), expCountBefore, 'Rejected expense must NOT enter expenses_incomes');
+  console.log('  [PASS] 9. Rejected expense leaves custody and expenses_incomes untouched');
+
+  // TEST 5: Approve 1,000 EGP expense from custody -> custody drops -1,000, logged once in expenses_incomes
+  const exp1 = await createCustodyExpense(
+    { representativeId: 'rep-1', category: 'مواصلات', amount: 1000, description: 'وقود سيارة التوزيع' },
+    REP_USER
+  );
+  const exp1Approved = await approveCustodyExpense(exp1.id, ADMIN);
+  assert.equal(exp1Approved.status, 'approved');
+  assert.ok(exp1Approved.linkedExpenseIncomeId);
+  // Idempotent re-approve
+  await approveCustodyExpense(exp1.id, ADMIN);
+  assert.equal(await countExpensesIncomes(mode), expCountBefore + 1, 'Approved expense logged EXACTLY once');
+  console.log('  [PASS] 5. Approved 1,000 EGP expense deducts custody and logs once in expenses_incomes');
+
+  // TEST 6: Deposit 8,000 EGP to cashbox -> custody drops -8,000, cashbox increases +8,000
+  const dep1 = await recordCustodyDeposit(
+    { sourceRepId: 'rep-1', targetCashboxId: cbA.id, amount: 8000, notes: 'توريد يومي' },
+    REP_USER
+  );
+  assert.equal(dep1.status, 'pending_receipt');
+  await confirmTreasuryTransferReceipt(dep1.id, ADMIN, 'تم استلام التوريد');
+  assert.equal(await getAccountBal(mode, cbA.id), 38000);
+  console.log('  [PASS] 6. Deposit 8,000 EGP drops custody and increases cashbox');
+
+  // TEST 7: Final remaining custody = 6,000 EGP (10,000 + 5,000 - 1,000 - 8,000)
+  const finalStmt = await getRepFinancialCustodyStatement(ADMIN, { representativeId: 'rep-1' });
+  assert.equal(finalStmt.summary.handoversIn, 10000);
+  assert.equal(finalStmt.summary.collectionsIn, 5000);
+  assert.equal(finalStmt.summary.expensesOut, 1000);
+  assert.equal(finalStmt.summary.depositsOut, 8000);
+  assert.equal(finalStmt.summary.closingBalance, 6000);
+  assert.equal(finalStmt.currentCashboxBalance, 6000);
+  console.log('  [PASS] 7. Final remaining rep custody equals EXACTLY 6,000 EGP');
+
+  // TEST 10: Cancel completed transfer posts documented reversal journal entries
+  const trfRev = await cancelTreasuryTransfer(trf1.id, ADMIN, 'خطأ في رقم الخزينة');
+  assert.equal(trfRev.status, 'cancelled');
+  assert.equal(await getAccountBal(mode, cbB.id), 0);
+  assert.equal(await getAccountBal(mode, cbA.id), 48000);
+  const moves = await listMoneyMovements(ADMIN, { cashboxId: cbB.id });
+  assert.ok(moves.some((m) => m.isReversal === true), 'Reversal journal entry must exist');
+  console.log('  [PASS] 10. Cancel completed transfer posts documented reversal journal entries');
+
+  // TEST 11: RBAC permissions matrix (including special canCancelFinancialTx & rep isolation & explicit false)
+  // Rep cannot see company cashboxes or rep-2 statement
+  const repAccounts = await listTreasuryAccounts(REP_USER);
+  assert.equal(repAccounts.every((a) => a.subtype === 'rep_cashbox' && a.representativeId === 'rep-1'), true);
+  await assert.rejects(() => getRepFinancialCustodyStatement(REP_USER, { representativeId: 'rep-2' }), (e) => e.status === 403);
+  // Accountant without canCancelFinancialTx CANNOT cancel completed transfer
+  await assert.rejects(() => cancelTreasuryTransfer(handover.id, ACCOUNTANT_NO_CANCEL, 'محاولة غير مصرح بها'), (e) => e.status === 403);
+  // Explicit false overrides legacyFallback
+  await assert.rejects(
+    () => createTreasuryTransfer({ transferType: 'cashbox_to_cashbox', sourceCashboxId: cbA.id, targetCashboxId: bank1.id, amount: 100 }, VIEWER_DENIED),
+    (e) => e.status === 403
+  );
+  console.log('  [PASS] 11. RBAC matrix enforces rep isolation, explicit false, and canCancelFinancialTx special gate');
+
+  // TEST 12: Sync batch ordered idempotent replay
+  const batchRes = await syncTreasuryBatchOperations(
+    [
+      {
+        type: 'custody_collection',
+        clientUuid: 'sync-col-100',
+        clientTimestamp: '2026-12-22T10:00:00Z',
+        payload: { representativeId: 'rep-1', customerId: 'cust-1', amount: 1000 },
+      },
+      {
+        type: 'custody_expense',
+        clientUuid: 'sync-exp-100',
+        clientTimestamp: '2026-12-22T10:05:00Z',
+        payload: { representativeId: 'rep-1', category: 'شحن', amount: 200 },
+      },
+    ],
+    ADMIN
+  );
+  assert.equal(batchRes.succeeded, 2);
+  // Replay same batch -> still no double posting!
+  await syncTreasuryBatchOperations(
+    [
+      {
+        type: 'custody_collection',
+        clientUuid: 'sync-col-100',
+        clientTimestamp: '2026-12-22T10:00:00Z',
+        payload: { representativeId: 'rep-1', customerId: 'cust-1', amount: 1000 },
+      },
+    ],
+    ADMIN
+  );
+  assert.equal(await getCustBal(mode, 'cust-1'), 6000);
+  console.log('  [PASS] 12. Ordered sync batch & idempotent clientUuid replay verified');
+
+  // TEST 13: Overdraft protection, suspended account block, & non-mutating reconciliation
+  await assert.rejects(
+    () =>
+      createTreasuryTransfer(
+        { transferType: 'cashbox_to_bank', sourceCashboxId: cbB.id, targetCashboxId: bank1.id, amount: 999999, sendNow: true },
+        ADMIN
+      ),
+    (e) => e.code === 'INSUFFICIENT_FUNDS'
+  );
+  const cbBalBeforeRecon = await getAccountBal(mode, cbA.id);
+  const rec = await createReconciliation({ cashboxId: cbA.id, physicalBalance: cbBalBeforeRecon - 150, notes: 'عجز تجريبي' }, ADMIN);
+  assert.equal(rec.varianceAmount, -150);
+  assert.equal(rec.varianceType, 'shortage');
+  assert.equal(await getAccountBal(mode, cbA.id), cbBalBeforeRecon, 'Reconciliation MUST NEVER mutate cashbox balance');
+  // Suspend cbB (never delete)
+  const suspended = await setTreasuryAccountStatus(cbB.id, 'suspended', ADMIN);
+  assert.equal(suspended.status, 'suspended');
+  await assert.rejects(
+    () => createTreasuryTransfer({ transferType: 'cashbox_to_cashbox', sourceCashboxId: cbA.id, targetCashboxId: cbB.id, amount: 100, sendNow: true }, ADMIN),
+    (e) => e.code === 'ACCOUNT_SUSPENDED'
+  );
+  console.log('  [PASS] 13. Overdraft, suspended account, and non-mutating reconciliation safeguards verified');
+
+  // TEST 14: Transfers/handovers/deposits/collections do NOT affect P&L
+  const allMoves = await listMoneyMovements(ADMIN);
+  const nonExpenseTransfers = allMoves.filter((m) => ['transfer_send', 'transfer_receive', 'transfer_cancel_reversal', 'customer_collection'].includes(m.entryType));
+  assert.ok(nonExpenseTransfers.length > 0);
+  assert.equal(nonExpenseTransfers.every((m) => m.affectsPnl === false), true, 'Transfers & collections MUST have affectsPnl = false');
+  console.log('  [PASS] 14. Zero P&L impact confirmed across all transfers, handovers, deposits & collections');
+
+  // TEST 15: Legacy invoice/customer/settlement integrity + all 10 reports returned cleanly
+  const stl = await createCustodySettlement({ representativeId: 'rep-1', settlementType: 'adjustment_out', amount: 500, reason: 'تسوية نهاية اليوم' }, ADMIN);
+  await approveCustodySettlement(stl.id, ADMIN);
+  const rpts = await getTreasuryReports(ADMIN);
+  assert.ok(Array.isArray(rpts.allCashboxesBalances));
+  assert.ok(rpts.totalFundsBreakdown.totalCompanyFunds > 0);
+  assert.ok(Array.isArray(rpts.cashboxTransfers));
+  assert.ok(Array.isArray(rpts.openRepCustody));
+  assert.ok(Array.isArray(rpts.repCustodyMovement));
+  assert.ok(Array.isArray(rpts.dailyDeposits));
+  assert.ok(Array.isArray(rpts.bankOperations));
+  assert.ok(Array.isArray(rpts.pendingInTransit));
+  assert.ok(Array.isArray(rpts.reconciliationVariances));
+  assert.ok(Array.isArray(rpts.auditLogs));
+  console.log('  [PASS] 15. Settlements, legacy records & all 10 treasury reports verified cleanly');
+}
+
+try {
+  await runSuiteForMode('json');
+  await runSuiteForMode('pg');
+  console.log('\nALL 15 TREASURY & CUSTODY SCENARIOS PASSED IN BOTH JSON AND PG-MEM MODES!');
+} finally {
+  setInjectedPool(null);
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}

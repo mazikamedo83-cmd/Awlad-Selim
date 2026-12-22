@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { openLocalSqlite } = require('./localSqlite.cjs');
 const {
@@ -771,22 +772,226 @@ function registerIpcHandlers() {
     }
   });
 
+  function readWindowsPrinterMetaMap() {
+    return new Promise((resolve) => {
+      if (process.platform !== 'win32') return resolve(new Map());
+      try {
+        execFile(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-Command',
+            'Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus | ConvertTo-Json -Compress',
+          ],
+          { timeout: 3500, windowsHide: true, maxBuffer: 1024 * 1024 },
+          (err, stdout) => {
+            if (err || !stdout || !String(stdout).trim()) return resolve(new Map());
+            try {
+              const parsed = JSON.parse(String(stdout).trim());
+              const list = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+              const map = new Map();
+              for (const item of list) {
+                if (item && item.Name) {
+                  map.set(String(item.Name).toLowerCase(), {
+                    driverName: String(item.DriverName || ''),
+                    portName: String(item.PortName || ''),
+                    status: String(item.PrinterStatus || ''),
+                  });
+                }
+              }
+              resolve(map);
+            } catch {
+              resolve(new Map());
+            }
+          }
+        );
+      } catch {
+        resolve(new Map());
+      }
+    });
+  }
+
+  function classifyWinPrinter(name, displayName, meta) {
+    const portName = String(meta?.portName || '');
+    const driverName = String(meta?.driverName || '');
+    const combined = `${name} ${displayName} ${driverName}`.toLowerCase();
+    const portLower = portName.toLowerCase();
+    const isXpQ805k = /xp[-_\s]?q?805k|q805k/i.test(combined);
+    const isXprinter = isXpQ805k || /xprinter|xp[-_\s]?80|xp[-_\s]?58|pos[-_\s]?80|thermal/i.test(combined);
+    const isVirtual = /microsoft print to pdf|xps document writer|onenote|fax|anydesk|foxit|pdf/i.test(`${combined} ${portLower}`);
+    let connectionType = 'unknown';
+    let isUsb = false;
+    if (isVirtual) {
+      connectionType = 'virtual';
+    } else if (/^usb\d*|dot4|cnusb/i.test(portLower) || /usb/i.test(portLower)) {
+      connectionType = 'usb';
+      isUsb = true;
+    } else if (/^\d{1,3}(\.\d{1,3}){3}|^ip_|^tcp|^wsd|http/i.test(portLower)) {
+      connectionType = 'lan';
+    } else if (/bth|bluetooth|rfcomm/i.test(portLower)) {
+      connectionType = 'bluetooth';
+    } else if (portName) {
+      connectionType = 'system';
+    }
+    return {
+      isXpQ805k,
+      isXprinter,
+      isUsb,
+      isVirtual,
+      connectionType,
+      portName: portName || undefined,
+      driverName: driverName || undefined,
+      status: meta?.status || undefined,
+    };
+  }
+
   ipcMain.handle('awlad:get-printers', async () => {
     try {
       if (!mainWindow || mainWindow.isDestroyed()) {
         return { ok: false, printers: [], error: 'Main window unavailable' };
       }
-      const rawPrinters = await mainWindow.webContents.getPrintersAsync();
+      const [rawPrinters, winMetaMap] = await Promise.all([
+        mainWindow.webContents.getPrintersAsync(),
+        readWindowsPrinterMetaMap(),
+      ]);
       const printers = Array.isArray(rawPrinters)
-        ? rawPrinters.map((p) => ({
-            name: String(p.name || ''),
-            displayName: String(p.displayName || p.name || ''),
-            isDefault: Boolean(p.isDefault),
-          }))
+        ? rawPrinters.map((p) => {
+            const name = String(p.name || '');
+            const displayName = String(p.displayName || p.name || '');
+            const meta = winMetaMap.get(name.toLowerCase()) || winMetaMap.get(displayName.toLowerCase());
+            const info = classifyWinPrinter(name, displayName, meta);
+            return {
+              name,
+              displayName,
+              isDefault: Boolean(p.isDefault),
+              ...info,
+            };
+          })
         : [];
       return { ok: true, printers };
     } catch (err) {
       return { ok: false, printers: [], error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('awlad:print-raw-escpos', async (_event, payload = {}) => {
+    if (process.platform !== 'win32') {
+      return { ok: false, error: 'Direct Windows RAW spooler is only supported on Windows' };
+    }
+    const deviceName = typeof payload?.deviceName === 'string' ? payload.deviceName.trim() : '';
+    const bytesBase64 = typeof payload?.bytesBase64 === 'string' ? payload.bytesBase64.trim() : '';
+    if (!deviceName) {
+      return { ok: false, error: 'Target printer name is required for RAW ESC/POS printing' };
+    }
+    if (!bytesBase64 || bytesBase64.length > 16 * 1024 * 1024) {
+      return { ok: false, error: 'Invalid or oversized ESC/POS payload' };
+    }
+    let rawBuffer;
+    try {
+      rawBuffer = Buffer.from(bytesBase64, 'base64');
+      if (!rawBuffer.length || rawBuffer.length > 12 * 1024 * 1024) {
+        return { ok: false, error: 'Invalid ESC/POS buffer length' };
+      }
+    } catch {
+      return { ok: false, error: 'Malformed base64 ESC/POS payload' };
+    }
+
+    // Verify target printer actually exists in OS spooler and is not a virtual PDF writer
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        const osPrinters = await mainWindow.webContents.getPrintersAsync();
+        const found = (osPrinters || []).find((p) => String(p.name || '').toLowerCase() === deviceName.toLowerCase());
+        if (!found) {
+          return { ok: false, error: `Selected printer not connected: ${deviceName}` };
+        }
+        if (/microsoft print to pdf|xps document writer|onenote|fax/i.test(String(found.name || ''))) {
+          return { ok: false, error: 'Cannot send raw ESC/POS commands to a virtual document printer' };
+        }
+      }
+    } catch {
+      // Proceed to Win32 spooler check which will return error if printer missing
+    }
+
+    const tmpRawPath = path.join(
+      app.getPath('temp'),
+      `tejarty-escpos-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.bin`
+    );
+    try {
+      fs.writeFileSync(tmpRawPath, rawBuffer);
+      const psScript = [
+        '$ErrorActionPreference = "Stop"',
+        '$printer = $env:TEJARTY_PRINTER_NAME',
+        '$file = $env:TEJARTY_RAW_FILE',
+        'Add-Type -TypeDefinition @"',
+        'using System;',
+        'using System.IO;',
+        'using System.Runtime.InteropServices;',
+        'public class RawPrinterHelper {',
+        '  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)]',
+        '  public class DOCINFOA { [MarshalAs(UnmanagedType.LPStr)] public string pDocName; [MarshalAs(UnmanagedType.LPStr)] public string pOutputFile; [MarshalAs(UnmanagedType.LPStr)] public string pDataType; }',
+        '  [DllImport("winspool.Drv", EntryPoint="OpenPrinterA", SetLastError=true, CharSet=CharSet.Ansi)] public static extern bool OpenPrinter(string szPrinter, out IntPtr hPrinter, IntPtr pd);',
+        '  [DllImport("winspool.Drv", EntryPoint="ClosePrinter", SetLastError=true)] public static extern bool ClosePrinter(IntPtr hPrinter);',
+        '  [DllImport("winspool.Drv", EntryPoint="StartDocPrinterA", SetLastError=true, CharSet=CharSet.Ansi)] public static extern bool StartDocPrinter(IntPtr hPrinter, Int32 level, [In, MarshalAs(UnmanagedType.LPStruct)] DOCINFOA di);',
+        '  [DllImport("winspool.Drv", EntryPoint="EndDocPrinter", SetLastError=true)] public static extern bool EndDocPrinter(IntPtr hPrinter);',
+        '  [DllImport("winspool.Drv", EntryPoint="StartPagePrinter", SetLastError=true)] public static extern bool StartPagePrinter(IntPtr hPrinter);',
+        '  [DllImport("winspool.Drv", EntryPoint="EndPagePrinter", SetLastError=true)] public static extern bool EndPagePrinter(IntPtr hPrinter);',
+        '  [DllImport("winspool.Drv", EntryPoint="WritePrinter", SetLastError=true)] public static extern bool WritePrinter(IntPtr hPrinter, IntPtr pBytes, Int32 dwCount, out Int32 dwWritten);',
+        '  public static bool SendFile(string szPrinterName, string szFileName) {',
+        '    byte[] bytes = File.ReadAllBytes(szFileName);',
+        '    IntPtr hPrinter = IntPtr.Zero;',
+        '    if (!OpenPrinter(szPrinterName, out hPrinter, IntPtr.Zero)) return false;',
+        '    try {',
+        '      DOCINFOA di = new DOCINFOA(); di.pDocName = "TEJARTY ESC/POS"; di.pDataType = "RAW";',
+        '      if (!StartDocPrinter(hPrinter, 1, di)) return false;',
+        '      try {',
+        '        if (!StartPagePrinter(hPrinter)) return false;',
+        '        IntPtr pBytes = Marshal.AllocCoTaskMem(bytes.Length);',
+        '        try {',
+        '          Marshal.Copy(bytes, 0, pBytes, bytes.Length);',
+        '          int written = 0;',
+        '          return WritePrinter(hPrinter, pBytes, bytes.Length, out written) && written == bytes.Length;',
+        '        } finally { Marshal.FreeCoTaskMem(pBytes); EndPagePrinter(hPrinter); }',
+        '      } finally { EndDocPrinter(hPrinter); }',
+        '    } finally { ClosePrinter(hPrinter); }',
+        '  }',
+        '}',
+        '"@',
+        '$ok = [RawPrinterHelper]::SendFile($printer, $file)',
+        'if (-not $ok) { throw "Win32 RAW spooler rejected print job" }',
+      ].join('\n');
+
+      const result = await new Promise((resolve) => {
+        execFile(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+          {
+            timeout: 15000,
+            windowsHide: true,
+            env: {
+              ...process.env,
+              TEJARTY_PRINTER_NAME: deviceName,
+              TEJARTY_RAW_FILE: tmpRawPath,
+            },
+          },
+          (err, _stdout, stderr) => {
+            if (err) {
+              resolve({ ok: false, error: (stderr && String(stderr).trim()) || err.message || 'RAW spooler failed' });
+            } else {
+              resolve({ ok: true });
+            }
+          }
+        );
+      });
+      return result;
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    } finally {
+      try {
+        if (fs.existsSync(tmpRawPath)) fs.unlinkSync(tmpRawPath);
+      } catch {}
     }
   });
 
@@ -797,6 +1002,11 @@ function registerIpcHandlers() {
       ? payload.deviceName.trim()
       : undefined;
     const silent = Boolean(payload?.silent);
+    const copies = Math.max(1, Math.min(5, Math.floor(Number(payload?.copies || 1))));
+    const requestedHeightMm = Number(payload?.contentHeightMm);
+    const dynamicHeightMm = Number.isFinite(requestedHeightMm) && requestedHeightMm >= 40
+      ? Math.min(3000, Math.ceil(requestedHeightMm))
+      : 297;
 
     if (!html.trim()) {
       return { ok: false, error: 'Empty HTML document' };
@@ -873,11 +1083,26 @@ function registerIpcHandlers() {
         timeoutId = null;
       }
 
+      // Verify explicit deviceName exists instead of silently redirecting to a wrong printer
+      if (deviceName && mainWindow && !mainWindow.isDestroyed()) {
+        try {
+          const osPrinters = await mainWindow.webContents.getPrintersAsync();
+          const exists = (osPrinters || []).some(
+            (p) =>
+              String(p.name || '').toLowerCase() === deviceName.toLowerCase() ||
+              String(p.displayName || '').toLowerCase() === deviceName.toLowerCase()
+          );
+          if (!exists) {
+            return { ok: false, error: `الطابعة المحددة غير متصلة أو غير مثبتة: ${deviceName}` };
+          }
+        } catch {}
+      }
+
       const targetPageSize =
         format === 'thermal58'
-          ? { width: 58000, height: 297000 }
+          ? { width: 58000, height: dynamicHeightMm * 1000 }
           : format === 'thermal80'
-          ? { width: 80000, height: 297000 }
+          ? { width: 80000, height: dynamicHeightMm * 1000 }
           : 'A4';
 
       const invokePrint = (withPageSize) =>
@@ -897,6 +1122,7 @@ function registerIpcHandlers() {
             const printOptions = {
               silent,
               deviceName,
+              copies,
               printBackground: true,
               margins: { marginType: 'none' },
             };

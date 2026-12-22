@@ -4021,6 +4021,301 @@ export async function initializeSchema(customPool = null, options = {}) {
       }
     });
 
+    await runTrackedMigrationStep('09k_v33_treasury_custody_system', 'v33', async () => {
+      const v33Statements = [
+        `CREATE SEQUENCE IF NOT EXISTS seq_treasury_account_code START 1`,
+        `CREATE SEQUENCE IF NOT EXISTS seq_treasury_transfer_no START 1`,
+        `CREATE SEQUENCE IF NOT EXISTS seq_custody_entry_no START 1`,
+        `CREATE SEQUENCE IF NOT EXISTS seq_custody_expense_no START 1`,
+        `CREATE SEQUENCE IF NOT EXISTS seq_custody_settlement_no START 1`,
+        `CREATE SEQUENCE IF NOT EXISTS seq_treasury_reconciliation_no START 1`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS type VARCHAR(16) NOT NULL DEFAULT 'cashbox'`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS opening_balance NUMERIC(14, 2) NOT NULL DEFAULT 0.00`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS account_code VARCHAR(64)`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS subtype VARCHAR(32) NOT NULL DEFAULT 'main_cashbox'`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS account_number VARCHAR(128) DEFAULT ''`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS branch_id VARCHAR(64)`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS representative_id VARCHAR(64)`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS responsible_user_id VARCHAR(64)`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS responsible_user_name TEXT DEFAULT ''`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS status VARCHAR(24) NOT NULL DEFAULT 'active'`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS allowed_user_ids JSONB NOT NULL DEFAULT '[]'::jsonb`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT ''`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_system BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_account_code_unique ON cashboxes(account_code)`,
+        `CREATE INDEX IF NOT EXISTS idx_cashboxes_subtype_status ON cashboxes(subtype, status)`,
+        `CREATE INDEX IF NOT EXISTS idx_cashboxes_rep ON cashboxes(representative_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_cashboxes_branch ON cashboxes(branch_id)`,
+        `INSERT INTO cashboxes (id, name, type, account_code, subtype, opening_balance, current_balance, is_default, is_system, status, notes)
+         VALUES ('cb-in-transit', 'أموال بالطريق', 'cashbox', 'INTRANSIT-0001', 'in_transit', 0.00, 0.00, FALSE, TRUE, 'active', 'حساب وسيط لحفظ الأموال المحولة قبل تأكيد الاستلام')
+         ON CONFLICT (id) DO NOTHING`,
+        `UPDATE cashboxes SET subtype = 'bank' WHERE type = 'bank' AND (subtype IS NULL OR subtype = '' OR subtype = 'main_cashbox')`,
+        `UPDATE cashboxes SET subtype = 'in_transit', is_system = TRUE WHERE id = 'cb-in-transit'`,
+        `CREATE TABLE IF NOT EXISTS treasury_transfers (
+          id VARCHAR(64) PRIMARY KEY,
+          transfer_number VARCHAR(64) UNIQUE NOT NULL,
+          client_uuid VARCHAR(128) UNIQUE,
+          idempotency_key VARCHAR(128) UNIQUE,
+          transfer_type VARCHAR(32) NOT NULL CHECK (transfer_type IN ('cashbox_to_cashbox','cashbox_to_bank','bank_to_cashbox','custody_handover','custody_return','rep_to_rep','branch_to_branch')),
+          source_cashbox_id VARCHAR(64) NOT NULL REFERENCES cashboxes(id) ON DELETE RESTRICT,
+          source_cashbox_name TEXT NOT NULL DEFAULT '',
+          target_cashbox_id VARCHAR(64) NOT NULL REFERENCES cashboxes(id) ON DELETE RESTRICT,
+          target_cashbox_name TEXT NOT NULL DEFAULT '',
+          source_rep_id VARCHAR(64),
+          source_rep_name TEXT DEFAULT '',
+          target_rep_id VARCHAR(64),
+          target_rep_name TEXT DEFAULT '',
+          branch_from_id VARCHAR(64),
+          branch_to_id VARCHAR(64),
+          amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+          fee_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00 CHECK (fee_amount >= 0),
+          in_transit_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00 CHECK (in_transit_amount >= 0),
+          transfer_date DATE NOT NULL,
+          status VARCHAR(24) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','pending_send','sent','pending_receipt','completed','rejected','cancelled')),
+          executed_by_user_id VARCHAR(64),
+          executed_by_name TEXT NOT NULL DEFAULT '',
+          receiver_user_id VARCHAR(64),
+          receiver_name TEXT DEFAULT '',
+          approved_by_user_id VARCHAR(64),
+          approved_by_name TEXT DEFAULT '',
+          sent_at TIMESTAMPTZ,
+          approved_at TIMESTAMPTZ,
+          received_at TIMESTAMPTZ,
+          rejected_by_user_id VARCHAR(64),
+          rejected_by_name TEXT DEFAULT '',
+          rejected_at TIMESTAMPTZ,
+          rejection_reason TEXT DEFAULT '',
+          cancelled_by_user_id VARCHAR(64),
+          cancelled_by_name TEXT DEFAULT '',
+          cancelled_at TIMESTAMPTZ,
+          cancel_reason TEXT DEFAULT '',
+          reversal_of_transfer_id VARCHAR(64),
+          is_reversal BOOLEAN NOT NULL DEFAULT FALSE,
+          affects_pnl BOOLEAN NOT NULL DEFAULT FALSE,
+          notes TEXT DEFAULT '',
+          attachment_name TEXT DEFAULT '',
+          attachment_data_ref TEXT DEFAULT '',
+          audit_trail JSONB NOT NULL DEFAULT '[]'::jsonb,
+          origin_device_id VARCHAR(64),
+          sync_status VARCHAR(24) NOT NULL DEFAULT 'synced',
+          version INT NOT NULL DEFAULT 1,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_transfers_status ON treasury_transfers(status, created_at DESC)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_transfers_type ON treasury_transfers(transfer_type, transfer_date DESC)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_transfers_source ON treasury_transfers(source_cashbox_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_transfers_target ON treasury_transfers(target_cashbox_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_transfers_source_rep ON treasury_transfers(source_rep_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_transfers_target_rep ON treasury_transfers(target_rep_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_transfers_date ON treasury_transfers(transfer_date DESC)`,
+        `CREATE TABLE IF NOT EXISTS treasury_ledger_entries (
+          id VARCHAR(64) PRIMARY KEY,
+          entry_number VARCHAR(64) NOT NULL,
+          journal_group_id VARCHAR(64) NOT NULL,
+          source_key VARCHAR(160) UNIQUE,
+          cashbox_id VARCHAR(64) NOT NULL REFERENCES cashboxes(id) ON DELETE RESTRICT,
+          cashbox_name TEXT NOT NULL DEFAULT '',
+          debit NUMERIC(14, 2) NOT NULL DEFAULT 0.00 CHECK (debit >= 0),
+          credit NUMERIC(14, 2) NOT NULL DEFAULT 0.00 CHECK (credit >= 0),
+          balance_after NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          entry_type VARCHAR(48) NOT NULL,
+          affects_pnl BOOLEAN NOT NULL DEFAULT FALSE,
+          related_doc_type VARCHAR(48) DEFAULT '',
+          related_doc_id VARCHAR(64) DEFAULT '',
+          related_doc_number VARCHAR(64) DEFAULT '',
+          representative_id VARCHAR(64),
+          is_reversal BOOLEAN NOT NULL DEFAULT FALSE,
+          reversal_of_entry_id VARCHAR(64),
+          description TEXT NOT NULL DEFAULT '',
+          created_by_user_id VARCHAR(64),
+          created_by_name TEXT NOT NULL DEFAULT '',
+          entry_date DATE NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_ledger_cashbox ON treasury_ledger_entries(cashbox_id, created_at DESC)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_ledger_journal ON treasury_ledger_entries(journal_group_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_ledger_doc ON treasury_ledger_entries(related_doc_type, related_doc_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_ledger_date ON treasury_ledger_entries(entry_date DESC)`,
+        `CREATE TABLE IF NOT EXISTS rep_custody_ledger (
+          id VARCHAR(64) PRIMARY KEY,
+          entry_number VARCHAR(64) UNIQUE NOT NULL,
+          source_key VARCHAR(160) UNIQUE,
+          client_uuid VARCHAR(128) UNIQUE,
+          representative_id VARCHAR(64) NOT NULL,
+          representative_name TEXT NOT NULL DEFAULT '',
+          custody_cashbox_id VARCHAR(64) NOT NULL REFERENCES cashboxes(id) ON DELETE RESTRICT,
+          entry_type VARCHAR(40) NOT NULL CHECK (entry_type IN ('opening_balance','handover_in','collection_in','transfer_in','deposit_out','transfer_out','expense_out','settlement_in','settlement_out','return_out','reversal')),
+          direction VARCHAR(8) NOT NULL CHECK (direction IN ('in','out')),
+          amount NUMERIC(14, 2) NOT NULL CHECK (amount >= 0),
+          balance_after NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          status VARCHAR(24) NOT NULL DEFAULT 'posted',
+          affects_pnl BOOLEAN NOT NULL DEFAULT FALSE,
+          related_transfer_id VARCHAR(64),
+          related_transfer_number VARCHAR(64) DEFAULT '',
+          related_invoice_id VARCHAR(64),
+          related_invoice_number VARCHAR(64) DEFAULT '',
+          related_customer_id VARCHAR(64),
+          related_customer_name TEXT DEFAULT '',
+          related_expense_id VARCHAR(64),
+          related_settlement_id VARCHAR(64),
+          entry_date DATE NOT NULL,
+          notes TEXT DEFAULT '',
+          created_by_user_id VARCHAR(64),
+          created_by_name TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_rep_custody_ledger_rep ON rep_custody_ledger(representative_id, entry_date, created_at)`,
+        `CREATE INDEX IF NOT EXISTS idx_rep_custody_ledger_cashbox ON rep_custody_ledger(custody_cashbox_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_rep_custody_ledger_type ON rep_custody_ledger(entry_type, status)`,
+        `CREATE TABLE IF NOT EXISTS rep_custody_expenses (
+          id VARCHAR(64) PRIMARY KEY,
+          expense_number VARCHAR(64) UNIQUE NOT NULL,
+          client_uuid VARCHAR(128) UNIQUE,
+          idempotency_key VARCHAR(128) UNIQUE,
+          representative_id VARCHAR(64) NOT NULL,
+          representative_name TEXT NOT NULL DEFAULT '',
+          custody_cashbox_id VARCHAR(64) NOT NULL REFERENCES cashboxes(id) ON DELETE RESTRICT,
+          category TEXT NOT NULL DEFAULT 'مصروف ميداني',
+          amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+          expense_date DATE NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          attachment_name TEXT DEFAULT '',
+          attachment_data_ref TEXT DEFAULT '',
+          status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','cancelled')),
+          linked_expense_income_id VARCHAR(64),
+          requested_by_user_id VARCHAR(64),
+          requested_by_name TEXT NOT NULL DEFAULT '',
+          reviewed_by_user_id VARCHAR(64),
+          reviewed_by_name TEXT DEFAULT '',
+          reviewed_at TIMESTAMPTZ,
+          rejection_reason TEXT DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_rep_custody_expenses_rep ON rep_custody_expenses(representative_id, status)`,
+        `CREATE INDEX IF NOT EXISTS idx_rep_custody_expenses_status ON rep_custody_expenses(status, created_at DESC)`,
+        `CREATE TABLE IF NOT EXISTS rep_custody_settlements (
+          id VARCHAR(64) PRIMARY KEY,
+          settlement_number VARCHAR(64) UNIQUE NOT NULL,
+          client_uuid VARCHAR(128) UNIQUE,
+          idempotency_key VARCHAR(128) UNIQUE,
+          representative_id VARCHAR(64) NOT NULL,
+          representative_name TEXT NOT NULL DEFAULT '',
+          custody_cashbox_id VARCHAR(64) NOT NULL REFERENCES cashboxes(id) ON DELETE RESTRICT,
+          counterparty_cashbox_id VARCHAR(64),
+          settlement_type VARCHAR(24) NOT NULL CHECK (settlement_type IN ('return_to_cashbox','adjustment_in','adjustment_out','shortage_settlement')),
+          amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+          settlement_date DATE NOT NULL,
+          related_doc_type VARCHAR(48) DEFAULT '',
+          related_doc_id VARCHAR(64) DEFAULT '',
+          related_doc_number VARCHAR(64) DEFAULT '',
+          reason TEXT NOT NULL DEFAULT '',
+          notes TEXT DEFAULT '',
+          status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','cancelled')),
+          requested_by_user_id VARCHAR(64),
+          requested_by_name TEXT NOT NULL DEFAULT '',
+          reviewed_by_user_id VARCHAR(64),
+          reviewed_by_name TEXT DEFAULT '',
+          reviewed_at TIMESTAMPTZ,
+          rejection_reason TEXT DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_rep_custody_settlements_rep ON rep_custody_settlements(representative_id, status)`,
+        `CREATE INDEX IF NOT EXISTS idx_rep_custody_settlements_status ON rep_custody_settlements(status, created_at DESC)`,
+        `CREATE TABLE IF NOT EXISTS treasury_reconciliations (
+          id VARCHAR(64) PRIMARY KEY,
+          reconciliation_number VARCHAR(64) UNIQUE NOT NULL,
+          cashbox_id VARCHAR(64) NOT NULL REFERENCES cashboxes(id) ON DELETE RESTRICT,
+          cashbox_name TEXT NOT NULL DEFAULT '',
+          book_balance NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          physical_balance NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          variance_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+          variance_type VARCHAR(16) NOT NULL CHECK (variance_type IN ('matched','surplus','shortage')),
+          reconciliation_date DATE NOT NULL,
+          status VARCHAR(24) NOT NULL DEFAULT 'recorded' CHECK (status IN ('recorded','reviewed','resolved')),
+          notes TEXT DEFAULT '',
+          counted_by_user_id VARCHAR(64),
+          counted_by_name TEXT NOT NULL DEFAULT '',
+          reviewed_by_user_id VARCHAR(64),
+          reviewed_by_name TEXT DEFAULT '',
+          reviewed_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_recon_cashbox ON treasury_reconciliations(cashbox_id, reconciliation_date DESC)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_recon_status ON treasury_reconciliations(status)`,
+      ];
+      for (const stmt of v33Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            throw attachPgErrorDiagnostics(err, stmt, '09k_v33_treasury_custody_system');
+          }
+        }
+      }
+      // Safe deterministic backfill for legacy cashboxes lacking account_code
+      const allCbRows = await currentPool.query(
+        `SELECT id, type, subtype, account_code FROM cashboxes ORDER BY created_at ASC, id ASC`
+      );
+      const usedCodes = new Set();
+      let maxSeqNum = 0;
+      for (const r of allCbRows.rows || []) {
+        const existingCode = String(r.account_code || '').trim();
+        if (existingCode) {
+          usedCodes.add(existingCode);
+          const m = existingCode.match(/-(\d+)$/);
+          if (m) {
+            const num = Number(m[1]);
+            if (Number.isFinite(num) && num > maxSeqNum) maxSeqNum = num;
+          }
+        }
+      }
+      const missingCodeRows = (allCbRows.rows || []).filter((r) => !String(r.account_code || '').trim());
+      let backfillIdx = maxSeqNum + 1;
+      for (const row of missingCodeRows) {
+        const prefix = row.id === 'cb-in-transit'
+          ? 'INTRANSIT'
+          : row.type === 'bank' || row.subtype === 'bank'
+          ? 'BNK'
+          : row.subtype === 'ewallet'
+          ? 'EW'
+          : row.subtype === 'rep_cashbox'
+          ? 'REP'
+          : 'CB';
+        let candidate = `${prefix}-${String(backfillIdx++).padStart(4, '0')}`;
+        while (usedCodes.has(candidate)) {
+          candidate = `${prefix}-${String(backfillIdx++).padStart(4, '0')}`;
+        }
+        try {
+          await currentPool.query(
+            `UPDATE cashboxes SET account_code = $1 WHERE id = $2 AND (account_code IS NULL OR account_code = '')`,
+            [candidate, row.id]
+          );
+          usedCodes.add(candidate);
+          maxSeqNum = Math.max(maxSeqNum, backfillIdx - 1);
+        } catch {
+          const fallbackCode = `${prefix}-${String(row.id).slice(-6).toUpperCase()}`;
+          await currentPool.query(
+            `UPDATE cashboxes SET account_code = $1 WHERE id = $2 AND (account_code IS NULL OR account_code = '')`,
+            [fallbackCode, row.id]
+          );
+          usedCodes.add(fallbackCode);
+        }
+      }
+      if (maxSeqNum > 0) {
+        await currentPool.query(
+          `SELECT setval('seq_treasury_account_code', $1, true)`,
+          [maxSeqNum]
+        );
+      }
+    });
+
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
       const tableSet = await listSchemaTables(currentPool, activeSchema);
       const missingTables = CORE_REQUIRED_TABLES.filter((t) => !tableSet.has(t));

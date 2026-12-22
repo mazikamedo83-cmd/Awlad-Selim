@@ -30,6 +30,7 @@ import { Modal } from '../../common/Modal';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { PairingAndDevicesPanel } from './PairingAndDevicesPanel';
 import { DiagnosticLogsPanel } from './DiagnosticLogsPanel';
+import { ThermalPrinterSettingsPanel } from './ThermalPrinterSettingsPanel';
 import { SalesRoutesModal } from '../customers/SalesRoutesModal';
 import {
   OFFICIAL_LOGO_PATH,
@@ -1383,6 +1384,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 </button>
               </div>
             </div>
+
+            <ThermalPrinterSettingsPanel
+              formData={formData}
+              onChangeFormData={setFormData}
+            />
 
             <div>
               <label className="block text-[11px] font-bold mb-0.5">{t('الشروط والملاحظات المطبوعة أسفل الفاتورة:', 'Terms & Notes Printed at Invoice Footer:')}</label>

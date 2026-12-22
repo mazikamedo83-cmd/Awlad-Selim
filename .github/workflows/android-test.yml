@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-test-debug-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   android-test-debug:
     name: Build Experimental Test Debug APK

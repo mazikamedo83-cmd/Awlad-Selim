@@ -144,7 +144,7 @@ export function getEmptyClientDatabaseState(): DatabaseState {
       commercialRegistration: '',
       taxNumber: '',
       currency: 'ج.م',
-      defaultPrintMode: 'a4',
+      defaultPrintMode: 'thermal80',
       invoiceNotes: '',
       allowNegativeStock: false,
     },

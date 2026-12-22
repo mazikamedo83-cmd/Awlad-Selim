@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-production-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   android-release:
     name: Build Signed Android Production Release (APK & AAB)

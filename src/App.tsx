@@ -29,6 +29,7 @@ import { ReturnsView } from './components/modules/returns/ReturnsView';
 import { InventoryView } from './components/modules/inventory/InventoryView';
 import { StockAvailabilityRequestsView } from './components/modules/inventory/StockAvailabilityRequestsView';
 import { FinanceView } from './components/modules/finance/FinanceView';
+import { TreasuryHubView } from './components/modules/treasury/TreasuryHubView';
 import { CashOperationModal } from './components/modules/finance/CashOperationModal';
 import { PersonalAccountsView } from './components/modules/personal/PersonalAccountsView';
 import { ChequesView } from './components/modules/cheques/ChequesView';
@@ -679,6 +680,16 @@ const MainAppContent: React.FC = () => {
         return <FinanceView initialTab="cashboxes" />;
       case 'cashbox-transfer':
         return <FinanceView initialTab="transfer" />;
+      case 'treasury-hub':
+        return <TreasuryHubView initialTab="accounts" />;
+      case 'financial-transfers':
+        return <TreasuryHubView initialTab="transfers" />;
+      case 'rep-financial-custody':
+        return <TreasuryHubView initialTab="custody" />;
+      case 'money-movements':
+        return <TreasuryHubView initialTab="movements" />;
+      case 'treasury-reports':
+        return <TreasuryHubView initialTab="reports" />;
       case 'expenses':
         return <FinanceView initialTab="expenses" />;
 

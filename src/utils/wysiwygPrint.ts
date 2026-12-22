@@ -8,14 +8,22 @@ interface NativePrintPluginInterface {
     html: string;
     jobName: string;
     format?: UnifiedPrintFormat;
+    copies?: number;
+    printableWidthMm?: number;
+    contentHeightMm?: number;
+    autoCut?: boolean;
   }): Promise<{ ok: boolean; status?: string; error?: string }>;
+  listPrinters?(): Promise<{ ok: boolean; printers?: any[]; error?: string }>;
+  requestUsbPermission?(options: { deviceName: string }): Promise<{ ok: boolean; granted?: boolean; error?: string }>;
+  printRawEscPos?(options: { deviceName: string; bytesBase64: string }): Promise<{ ok: boolean; error?: string }>;
 }
 
 export const NativePrint = registerPlugin<NativePrintPluginInterface>('NativePrint');
 
 export interface DispatchPrintResult {
   ok: boolean;
-  confirmationLevel: 'spooler_accepted' | 'os_dialog_dispatched' | 'share_sheet_opened' | 'failed';
+  confirmationLevel: 'spooler_accepted' | 'os_dialog_dispatched' | 'share_sheet_opened' | 'raw_usb_sent' | 'failed';
+  usedFallback?: boolean;
   error?: string;
 }
 
@@ -247,13 +255,26 @@ function escapeHtmlAttr(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function buildPageSizeCss(format: UnifiedPrintFormat, dir: 'rtl' | 'ltr'): string {
+function buildPageSizeCss(
+  format: UnifiedPrintFormat,
+  dir: 'rtl' | 'ltr',
+  opts: { printableWidthMm?: number; bottomFeedMm?: number; fontScale?: number } = {}
+): string {
   const isThermal = format === 'thermal80' || format === 'thermal58';
+  const paperMm = format === 'thermal58' ? 58 : 80;
+  const defaultInnerMm = format === 'thermal58' ? 48 : 72; // XP-Q805K: 72mm / 576 dots @ 203 DPI
+  const sheetMm = isThermal
+    ? Math.max(42, Math.min(paperMm - 2, Number(opts.printableWidthMm || defaultInnerMm)))
+    : 210;
+  const sideMarginMm = isThermal ? Math.max(0, Math.round(((paperMm - sheetMm) / 2) * 10) / 10) : 8;
+  const bottomFeedMm = isThermal ? Math.max(4, Math.min(25, Number(opts.bottomFeedMm ?? 8))) : 0;
+  const fontScale = Number.isFinite(Number(opts.fontScale))
+    ? Math.max(0.85, Math.min(1.35, Number(opts.fontScale)))
+    : 1;
   const pageSize =
     format === 'thermal80' ? '80mm auto' : format === 'thermal58' ? '58mm auto' : 'A4';
-  const pageMargin = format === 'thermal58' ? '1mm' : format === 'thermal80' ? '2mm' : '8mm';
-  const sheetWidth =
-    format === 'thermal80' ? '76mm' : format === 'thermal58' ? '54mm' : '100%';
+  const pageMargin = isThermal ? `0mm ${sideMarginMm}mm` : '8mm';
+  const sheetWidth = isThermal ? `${sheetMm}mm` : '100%';
 
   return `
     @page {
@@ -295,13 +316,14 @@ function buildPageSizeCss(format: UnifiedPrintFormat, dir: 'rtl' | 'ltr'): strin
       min-height: 0 !important;
       height: auto !important;
       margin: ${isThermal ? '0 auto' : '0'} !important;
-      padding: ${isThermal ? (format === 'thermal58' ? '1.5mm' : '2mm') : '0'} !important;
+      padding: ${isThermal ? `1.5mm 1mm ${bottomFeedMm}mm 1mm` : '0'} !important;
       border: none !important;
       border-radius: 0 !important;
       box-shadow: none !important;
       overflow: visible !important;
       background: #ffffff !important;
-      color: #0f172a !important;
+      color: #000000 !important;
+      font-size: ${isThermal ? `${Math.round(fontScale * 100)}%` : 'inherit'};
       visibility: visible !important;
       opacity: 1 !important;
     }
@@ -401,6 +423,9 @@ export interface CapturePreviewOptions {
   dir: 'rtl' | 'ltr';
   lang: string;
   title: string;
+  printableWidthMm?: number;
+  bottomFeedMm?: number;
+  fontScale?: number;
 }
 
 /**
@@ -460,7 +485,11 @@ export async function captureElementAsStandaloneHtml(
   // Preserve computed font-family on body in case Tailwind layers rely on CSS vars
   const stylesCss = collectActiveStylesCss();
   const externalLinks = collectExternalStylesheetLinks();
-  const pageCss = buildPageSizeCss(options.format, options.dir);
+  const pageCss = buildPageSizeCss(options.format, options.dir, {
+    printableWidthMm: options.printableWidthMm,
+    bottomFeedMm: options.bottomFeedMm,
+    fontScale: options.fontScale,
+  });
   const safeTitle = escapeHtmlAttr(options.title || 'TEJARTY STORE');
   const safeLang = escapeHtmlAttr(options.lang || 'ar');
   const origin =
@@ -656,11 +685,17 @@ export async function dispatchStandaloneHtmlPrint(params: {
   format: UnifiedPrintFormat;
   deviceName?: string;
   silent?: boolean;
+  copies?: number;
+  printableWidthMm?: number;
+  contentHeightMm?: number;
+  autoCut?: boolean;
+  bottomFeedMm?: number;
 }): Promise<DispatchPrintResult> {
   if (!hasPrintableContent(params.html)) {
     return { ok: false, confirmationLevel: 'failed', error: 'Printable document is empty' };
   }
 
+  const copies = Math.max(1, Math.min(5, Math.floor(Number(params.copies || 1))));
   // Inline logo and same-origin images so Electron temp HTML and Android WebView never drop them
   const readyHtml = await inlineHtmlImages(params.html);
 
@@ -671,6 +706,10 @@ export async function dispatchStandaloneHtmlPrint(params: {
           html: readyHtml,
           jobName: params.jobName,
           format: params.format,
+          copies,
+          printableWidthMm: params.printableWidthMm,
+          contentHeightMm: params.contentHeightMm,
+          autoCut: params.autoCut,
         });
         if (res && res.ok) {
           return { ok: true, confirmationLevel: 'os_dialog_dispatched' };
@@ -712,6 +751,11 @@ export async function dispatchStandaloneHtmlPrint(params: {
           format: params.format,
           deviceName: params.deviceName || undefined,
           silent: Boolean(params.silent),
+          copies,
+          printableWidthMm: params.printableWidthMm,
+          contentHeightMm: params.contentHeightMm,
+          autoCut: params.autoCut,
+          bottomFeedMm: params.bottomFeedMm,
         });
         if (res && res.ok) {
           return { ok: true, confirmationLevel: 'spooler_accepted' };
