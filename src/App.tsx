@@ -38,6 +38,7 @@ import { ReportsView } from './components/modules/reports/ReportsView';
 import { UsersManagementView } from './components/modules/users/UsersManagementView';
 import { SettingsView } from './components/modules/settings/SettingsView';
 import { StorefrontManagerView } from './components/modules/settings/StorefrontManagerView';
+import { MinOrderSettingsView } from './components/modules/settings/MinOrderSettingsView';
 import { MobilePortal } from './components/modules/mobile/MobilePortal';
 import { StaffMobileShell } from './components/modules/mobile/StaffMobileShell';
 import { SendReceiveView } from './components/modules/sync/SendReceiveView';
@@ -124,6 +125,7 @@ const PAGE_PERMISSIONS: Partial<Record<NavItemKey, keyof UserPermissions | Array
   'mobile-settings': 'canManageSettings',
   'online-sync-settings': 'canManageSettings',
   'services-settings': 'canManageSettings',
+  'min-order-settings': 'canManageSettings',
   'diagnostics-settings': 'canManageSettings',
   'storefront-manager': 'canManageMarketing',
 };
@@ -755,6 +757,9 @@ const MainAppContent: React.FC = () => {
 
       case 'storefront-manager':
         return <StorefrontManagerView />;
+
+      case 'min-order-settings':
+        return <MinOrderSettingsView />;
 
       default:
         return (

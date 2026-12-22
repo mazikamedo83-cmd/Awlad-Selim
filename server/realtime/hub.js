@@ -44,7 +44,7 @@ function closeSubscriber(client, reason = 'closed') {
   }
 }
 
-const CUSTOMER_ALLOWED_ENTITIES = new Set(['products', 'storefront', 'marketing', 'orders', 'notifications', 'account_status']);
+const CUSTOMER_ALLOWED_ENTITIES = new Set(['products', 'storefront', 'marketing', 'orders', 'notifications', 'account_status', 'min_order_settings']);
 const REP_ALLOWED_ENTITIES = new Set([
   'products',
   'storefront',
@@ -123,6 +123,12 @@ export function shouldDeliverRealtimeEvent(client, event = {}) {
       const matchesUser = Boolean(targetUserId && client.userId && targetUserId === client.userId);
       const matchesCustomer = Boolean(targetCustomerId && client.customerId && targetCustomerId === client.customerId);
       if (!matchesUser && !matchesCustomer) {
+        return false;
+      }
+    }
+    if (entity === 'min_order_settings') {
+      const targetCustomerId = String(event.targetCustomerId || '').trim();
+      if (targetCustomerId && (!client.customerId || targetCustomerId !== client.customerId)) {
         return false;
       }
     }

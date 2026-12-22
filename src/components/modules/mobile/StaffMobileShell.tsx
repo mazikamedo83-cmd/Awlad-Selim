@@ -55,6 +55,7 @@ import { SendReceiveView } from '../sync/SendReceiveView';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { PullToRefreshContainer } from '../../common/PullToRefreshContainer';
 import { CloudSyncButton } from '../../common/CloudSyncButton';
+import { SyncStatusIndicator } from '../../common/SyncStatusIndicator';
 import { canUserAccessSync } from '../../../utils/syncPermissions';
 import {
   SalesInvoiceIcon,
@@ -345,6 +346,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
           { key: 'printers-settings', label: t('الطابعات المتعددة', 'Multiple Printers'), permission: 'canManageSettings' },
           { key: 'invoice-settings', label: t('تصميم الفاتورة', 'Invoice Design'), permission: 'canManageSettings' },
           { key: 'storefront-manager', label: t('العروض والتسويق والمتجر', 'Offers, Marketing & Storefront'), permission: ['canManageMarketing', 'canManageSettings'] },
+          { key: 'min-order-settings', label: t('الحد الأدنى للطلب', 'Minimum Order'), permission: 'canManageSettings' },
           { key: 'mobile-settings', label: t('إعدادات تطبيق العملاء والمناديب', 'Customer & Rep App Settings'), permission: 'canManageSettings' },
           { key: 'online-sync-settings', label: t('المزامنة أونلاين', 'Online Sync'), permission: 'canManageSettings' },
           { key: 'services-settings', label: t('الخدمات والتنبيهات', 'Services & Alerts'), permission: 'canManageSettings' },
@@ -835,6 +837,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
           </div>
 
           <div className="flex items-center gap-0.5 min-w-0 max-w-[65vw] sm:max-w-none overflow-x-auto no-scrollbar shrink-0">
+            <SyncStatusIndicator variant="compact" className="me-0.5" />
             <button
               type="button"
               onClick={() => {

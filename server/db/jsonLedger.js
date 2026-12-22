@@ -123,6 +123,8 @@ export function createEmptyDatabaseState() {
     storeOrderSettings: {
       id: 'default',
       defaultMinOrderAmount: 1500,
+      isEnabled: true,
+      scopeMode: 'all',
       updatedByUserId: null,
       updatedByName: 'system',
       updatedAt: new Date().toISOString(),

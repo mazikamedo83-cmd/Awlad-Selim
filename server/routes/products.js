@@ -105,7 +105,7 @@ router.get(
     const isCustomer = req.auth.user.role === 'customer';
     const isRep = req.auth.user.role === 'representative';
     const settings = await getSystemSettingsSafe();
-    const allowCustomerPriceView = Boolean(settings.mobileConfig?.allowCustomerPriceView);
+    const allowCustomerPriceView = settings.mobileConfig?.allowCustomerPriceView !== false;
     if (isCustomer && settings.mobileConfig?.enableCustomerApp === false) {
       return res.status(403).json({
         ok: false,

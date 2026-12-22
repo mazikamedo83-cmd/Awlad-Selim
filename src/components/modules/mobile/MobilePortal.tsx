@@ -58,6 +58,7 @@ import { SendReceiveView } from '../sync/SendReceiveView';
 import { Modal } from '../../common/Modal';
 import { PullToRefreshContainer } from '../../common/PullToRefreshContainer';
 import { CloudSyncButton } from '../../common/CloudSyncButton';
+import { SyncStatusIndicator } from '../../common/SyncStatusIndicator';
 import { canUserAccessSync } from '../../../utils/syncPermissions';
 
 export const MobilePortal: React.FC = () => {
@@ -363,6 +364,7 @@ export const MobilePortal: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-1 min-w-0 max-w-[65vw] sm:max-w-none overflow-x-auto no-scrollbar shrink-0">
+                <SyncStatusIndicator variant="compact" />
                 {canSync && (
                   <CloudSyncButton
                     variant="header-dark"
@@ -493,8 +495,9 @@ export const MobilePortal: React.FC = () => {
                 </div>
               </button>
 
-              {/* End Slot: Refresh + Notification Bell with Red Unread Badge */}
+              {/* End Slot: Sync Status + Refresh + Notification Bell with Red Unread Badge */}
               <div className="flex items-center gap-1.5 shrink-0">
+                <SyncStatusIndicator variant="compact" className="rounded-full" />
                 <button
                   type="button"
                   onClick={() => void data.refreshScreenData()}

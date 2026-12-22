@@ -3627,7 +3627,7 @@ export async function initializeSchema(customPool = null, options = {}) {
           scope VARCHAR(24) NOT NULL CHECK (scope IN ('global', 'customer_override', 'bulk_override')),
           customer_id VARCHAR(64),
           customer_name TEXT NOT NULL DEFAULT '',
-          action VARCHAR(32) NOT NULL CHECK (action IN ('set_global', 'set_override', 'clear_override')),
+          action VARCHAR(32) NOT NULL CONSTRAINT chk_min_order_audit_action CHECK (action IN ('set_global', 'set_override', 'clear_override', 'set_enabled', 'set_scope_mode', 'set_exempt', 'set_targeted', 'bulk_exempt', 'bulk_targeted', 'bulk_clear')),
           old_amount NUMERIC(14, 2),
           new_amount NUMERIC(14, 2),
           changed_by_user_id VARCHAR(64),
@@ -3885,6 +3885,141 @@ export async function initializeSchema(customPool = null, options = {}) {
         }
       }
     }
+
+    await runTrackedMigrationStep('09j_v32_min_order_modes', 'v32', async () => {
+      const v32Statements = [
+        `ALTER TABLE store_order_settings ADD COLUMN IF NOT EXISTS is_enabled BOOLEAN NOT NULL DEFAULT TRUE`,
+        `ALTER TABLE store_order_settings ADD COLUMN IF NOT EXISTS scope_mode VARCHAR(32) NOT NULL DEFAULT 'all'`,
+        `ALTER TABLE customer_min_order_overrides ADD COLUMN IF NOT EXISTS is_exempt BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE customer_min_order_overrides ADD COLUMN IF NOT EXISTS is_targeted BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE customer_min_order_overrides ALTER COLUMN min_order_amount DROP NOT NULL`,
+      ];
+      for (const stmt of v32Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            throw attachPgErrorDiagnostics(err, stmt, '09j_v32_min_order_modes');
+          }
+        }
+      }
+      try {
+        const scopeChecks = await currentPool.query(`
+          SELECT c.conname AS name
+          FROM pg_constraint c
+          JOIN pg_class t ON t.oid = c.conrelid
+          JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = current_schema()
+            AND t.relname = 'store_order_settings'
+            AND c.contype = 'c'
+            AND c.conname = 'chk_store_order_settings_scope_mode'
+        `);
+        if (!scopeChecks.rows || scopeChecks.rows.length === 0) {
+          await currentPool.query(
+            `ALTER TABLE store_order_settings ADD CONSTRAINT chk_store_order_settings_scope_mode CHECK (scope_mode IN ('all', 'selected_only', 'all_except_excluded'))`
+          );
+        }
+      } catch (err) {
+        if (!isIdempotentDdlError(err, 'chk_store_order_settings_scope_mode')) {
+          const v32ConstraintBlock = `
+            DO $$
+            BEGIN
+              IF NOT EXISTS (
+                SELECT 1 FROM information_schema.table_constraints
+                WHERE constraint_schema = current_schema()
+                  AND table_name = 'store_order_settings'
+                  AND constraint_name = 'chk_store_order_settings_scope_mode'
+              ) THEN
+                EXECUTE 'ALTER TABLE store_order_settings ADD CONSTRAINT chk_store_order_settings_scope_mode CHECK (scope_mode IN (''all'', ''selected_only'', ''all_except_excluded''))';
+              END IF;
+            EXCEPTION WHEN duplicate_object THEN
+              NULL;
+            END
+            $$;
+          `;
+          await execSchemaSqlFragment(v32ConstraintBlock, '09j_v32_min_order_modes');
+        }
+      }
+
+      try {
+        const auditChecks = await currentPool.query(`
+          SELECT c.conname AS name, pg_get_constraintdef(c.oid) AS def
+          FROM pg_constraint c
+          JOIN pg_class t ON t.oid = c.conrelid
+          JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = current_schema()
+            AND t.relname = 'min_order_audit_logs'
+            AND c.contype = 'c'
+        `);
+        let hasValidAuditCheck = false;
+        for (const r of auditChecks.rows || []) {
+          const def = String(r.def || '');
+          const name = String(r.name || '');
+          if (def.toLowerCase().includes('action')) {
+            if (
+              name === 'chk_min_order_audit_action' &&
+              def.includes('set_enabled') &&
+              def.includes('set_scope_mode') &&
+              def.includes('set_exempt') &&
+              def.includes('bulk_clear')
+            ) {
+              hasValidAuditCheck = true;
+            } else if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) {
+              await currentPool.query(`ALTER TABLE min_order_audit_logs DROP CONSTRAINT IF EXISTS "${name}"`);
+            }
+          }
+        }
+        if (!hasValidAuditCheck) {
+          await currentPool.query(`ALTER TABLE min_order_audit_logs DROP CONSTRAINT IF EXISTS min_order_audit_logs_action_check`);
+          await currentPool.query(`ALTER TABLE min_order_audit_logs DROP CONSTRAINT IF EXISTS chk_min_order_audit_action`);
+          await currentPool.query(
+            `ALTER TABLE min_order_audit_logs ADD CONSTRAINT chk_min_order_audit_action CHECK (action IN ('set_global', 'set_override', 'clear_override', 'set_enabled', 'set_scope_mode', 'set_exempt', 'set_targeted', 'bulk_exempt', 'bulk_targeted', 'bulk_clear'))`
+          );
+        }
+      } catch (err) {
+        if (!isIdempotentDdlError(err, 'chk_min_order_audit_action')) {
+          const v32AuditBlock = `
+            DO $$
+            DECLARE
+              r RECORD;
+              has_valid_check BOOLEAN := FALSE;
+            BEGIN
+              FOR r IN
+                SELECT c.conname AS name, pg_get_constraintdef(c.oid) AS def
+                FROM pg_constraint c
+                JOIN pg_class t ON t.oid = c.conrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                WHERE n.nspname = current_schema()
+                  AND t.relname = 'min_order_audit_logs'
+                  AND c.contype = 'c'
+              LOOP
+                IF r.def ILIKE '%action%' THEN
+                  IF r.name = 'chk_min_order_audit_action'
+                    AND r.def ILIKE '%set_enabled%'
+                    AND r.def ILIKE '%set_scope_mode%'
+                    AND r.def ILIKE '%set_exempt%'
+                    AND r.def ILIKE '%bulk_clear%'
+                  THEN
+                    has_valid_check := TRUE;
+                  ELSE
+                    EXECUTE format('ALTER TABLE min_order_audit_logs DROP CONSTRAINT IF EXISTS %I', r.name);
+                  END IF;
+                END IF;
+              END LOOP;
+              IF NOT has_valid_check THEN
+                EXECUTE 'ALTER TABLE min_order_audit_logs DROP CONSTRAINT IF EXISTS min_order_audit_logs_action_check';
+                EXECUTE 'ALTER TABLE min_order_audit_logs DROP CONSTRAINT IF EXISTS chk_min_order_audit_action';
+                EXECUTE 'ALTER TABLE min_order_audit_logs ADD CONSTRAINT chk_min_order_audit_action CHECK (action IN (''set_global'', ''set_override'', ''clear_override'', ''set_enabled'', ''set_scope_mode'', ''set_exempt'', ''set_targeted'', ''bulk_exempt'', ''bulk_targeted'', ''bulk_clear''))';
+              END IF;
+            EXCEPTION WHEN duplicate_object OR undefined_object THEN
+              NULL;
+            END
+            $$;
+          `;
+          await execSchemaSqlFragment(v32AuditBlock, '09j_v32_min_order_modes');
+        }
+      }
+    });
 
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
       const tableSet = await listSchemaTables(currentPool, activeSchema);

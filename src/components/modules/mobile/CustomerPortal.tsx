@@ -255,6 +255,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
+    setFailedImageIds({});
     let active = true;
     getCachedProductImageMap(data.products).then((map) => {
       if (active && Object.keys(map).length > 0) {
@@ -270,6 +271,20 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       active = false;
     };
   }, [data.products]);
+
+  useEffect(() => {
+    setFailedTaxonomyImages({});
+  }, [data.categories, data.productGroups, marketingCatalog?.version]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      setFailedImageIds({});
+      setFailedTaxonomyImages({});
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, []);
 
   const marketingAssetUrls = useMemo(() => {
     const urls: string[] = [];
@@ -332,22 +347,40 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     onCartCountChange?.(cartItems.length);
   }, [cartItems.length, onCartCountChange]);
 
-  // Fetch authoritative minimum order policy from server (no hardcoded defaults)
+  // Fetch authoritative minimum order policy from server with offline cache fallback
   useEffect(() => {
+    const cacheKey = `tejarty_min_order_policy_${customer?.id || 'me'}`;
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as MinOrderPolicy;
+        if (parsed && typeof parsed === 'object') {
+          setMinOrderPolicy((prev) => prev || parsed);
+        }
+      }
+    } catch {
+      // ignore invalid cache
+    }
+
     let active = true;
     fetchMyMinOrderApi(customer?.id)
       .then((res) => {
         if (active && res?.ok && res.policy) {
           setMinOrderPolicy(res.policy);
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(res.policy));
+          } catch {
+            // ignore storage quota errors
+          }
         }
       })
       .catch(() => {
-        // Offline or unreachable — backend still enforces on submit
+        // Offline or unreachable — cached policy stays active; backend enforces on submit
       });
     return () => {
       active = false;
     };
-  }, [customer?.id, activeTab]);
+  }, [customer?.id, activeTab, data.lastSuccessfulSyncAt]);
 
   // Live sync cart pricing, bundles, free gifts, and cart-total discounts from server engine
   useEffect(() => {
@@ -1201,11 +1234,38 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
     if (!minOrderPolicy) return null;
     const currentTotal = Math.round(Math.max(0, cartPreview ? cartPreview.grandTotal : cartEstimatedTotal) * 100) / 100;
+    const isEnabled = minOrderPolicy.isEnabled !== false;
+    const applies = minOrderPolicy.applies !== false && isEnabled;
+    if (!applies) {
+      return {
+        allowed: true,
+        applies: false,
+        isEnabled,
+        scopeMode: minOrderPolicy.scopeMode,
+        isExempt: Boolean(minOrderPolicy.isExempt),
+        isTargeted: Boolean(minOrderPolicy.isTargeted),
+        reason: minOrderPolicy.reason || (isEnabled ? 'customer_exempt' : 'system_disabled'),
+        minOrderAmount: 0,
+        defaultMinOrderAmount: minOrderPolicy.defaultMinAmount,
+        customMinOrderAmount: minOrderPolicy.customMinAmount,
+        source: minOrderPolicy.source,
+        currentOrderTotal: currentTotal,
+        remainingAmount: 0,
+        currency: minOrderPolicy.currency || 'ج.م',
+        messageAr: '',
+      };
+    }
     const minAmount = Math.round(Math.max(0, Number(minOrderPolicy.effectiveMinAmount || 0)) * 100) / 100;
     const allowed = currentTotal + 1e-9 >= minAmount;
     const remainingAmount = allowed ? 0 : Math.round(Math.max(0, minAmount - currentTotal) * 100) / 100;
     return {
       allowed,
+      applies: true,
+      isEnabled: true,
+      scopeMode: minOrderPolicy.scopeMode,
+      isExempt: false,
+      isTargeted: Boolean(minOrderPolicy.isTargeted),
+      reason: minOrderPolicy.reason,
       minOrderAmount: minAmount,
       defaultMinOrderAmount: minOrderPolicy.defaultMinAmount,
       customMinOrderAmount: minOrderPolicy.customMinAmount,

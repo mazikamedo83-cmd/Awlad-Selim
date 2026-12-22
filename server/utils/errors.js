@@ -149,6 +149,8 @@ export function sanitizeProductForCustomer(product, allowPriceView = true, wareh
     status: product.status || 'active',
     notes: product.notes || '',
     createdAt: product.createdAt,
+    updatedAt: product.updatedAt || product.createdAt,
+    ...(product.version !== undefined && product.version !== null ? { version: Number(product.version) } : {}),
   };
 }
 

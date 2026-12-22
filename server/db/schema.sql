@@ -2208,7 +2208,7 @@ CREATE TABLE IF NOT EXISTS min_order_audit_logs (
   scope VARCHAR(24) NOT NULL CHECK (scope IN ('global', 'customer_override', 'bulk_override')),
   customer_id VARCHAR(64),
   customer_name TEXT NOT NULL DEFAULT '',
-  action VARCHAR(32) NOT NULL CHECK (action IN ('set_global', 'set_override', 'clear_override')),
+  action VARCHAR(32) NOT NULL CONSTRAINT chk_min_order_audit_action CHECK (action IN ('set_global', 'set_override', 'clear_override', 'set_enabled', 'set_scope_mode', 'set_exempt', 'set_targeted', 'bulk_exempt', 'bulk_targeted', 'bulk_clear')),
   old_amount NUMERIC(14, 2),
   new_amount NUMERIC(14, 2),
   changed_by_user_id VARCHAR(64),
@@ -2420,4 +2420,65 @@ CREATE INDEX IF NOT EXISTS idx_customers_geo_ids ON customers(governorate_id, ci
 CREATE INDEX IF NOT EXISTS idx_orders_sales_route ON customer_item_orders(sales_route_id);
 CREATE INDEX IF NOT EXISTS idx_invoices_sales_route ON invoices(sales_route_id);
 
+-- 69. تطوير نظام الحد الأدنى للطلب: التفعيل/التعطيل وطرق تحديد العملاء والإعفاء والتخصيص الفردي (v32 - آمن وقابل لإعادة التنفيذ)
+ALTER TABLE store_order_settings ADD COLUMN IF NOT EXISTS is_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE store_order_settings ADD COLUMN IF NOT EXISTS scope_mode VARCHAR(32) NOT NULL DEFAULT 'all';
 
+ALTER TABLE customer_min_order_overrides ADD COLUMN IF NOT EXISTS is_exempt BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE customer_min_order_overrides ADD COLUMN IF NOT EXISTS is_targeted BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE customer_min_order_overrides ALTER COLUMN min_order_amount DROP NOT NULL;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_schema = current_schema()
+      AND table_name = 'store_order_settings'
+      AND constraint_name = 'chk_store_order_settings_scope_mode'
+  ) THEN
+    NULL;
+  ELSE
+    EXECUTE 'ALTER TABLE store_order_settings ADD CONSTRAINT chk_store_order_settings_scope_mode CHECK (scope_mode IN (''all'', ''selected_only'', ''all_except_excluded''))';
+  END IF;
+EXCEPTION WHEN duplicate_object THEN
+  NULL;
+END
+$$;
+
+DO $$
+DECLARE
+  r RECORD;
+  has_valid_check BOOLEAN := FALSE;
+BEGIN
+  FOR r IN
+    SELECT c.conname AS name, pg_get_constraintdef(c.oid) AS def
+    FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = current_schema()
+      AND t.relname = 'min_order_audit_logs'
+      AND c.contype = 'c'
+  LOOP
+    IF r.def ILIKE '%action%' THEN
+      IF r.name = 'chk_min_order_audit_action'
+        AND r.def ILIKE '%set_enabled%'
+        AND r.def ILIKE '%set_scope_mode%'
+        AND r.def ILIKE '%set_exempt%'
+        AND r.def ILIKE '%bulk_clear%'
+      THEN
+        has_valid_check := TRUE;
+      ELSE
+        EXECUTE format('ALTER TABLE min_order_audit_logs DROP CONSTRAINT IF EXISTS %I', r.name);
+      END IF;
+    END IF;
+  END LOOP;
+
+  IF NOT has_valid_check THEN
+    EXECUTE 'ALTER TABLE min_order_audit_logs DROP CONSTRAINT IF EXISTS min_order_audit_logs_action_check';
+    EXECUTE 'ALTER TABLE min_order_audit_logs DROP CONSTRAINT IF EXISTS chk_min_order_audit_action';
+    EXECUTE 'ALTER TABLE min_order_audit_logs ADD CONSTRAINT chk_min_order_audit_action CHECK (action IN (''set_global'', ''set_override'', ''clear_override'', ''set_enabled'', ''set_scope_mode'', ''set_exempt'', ''set_targeted'', ''bulk_exempt'', ''bulk_targeted'', ''bulk_clear''))';
+  END IF;
+EXCEPTION WHEN duplicate_object OR undefined_object THEN
+  NULL;
+END
+$$;

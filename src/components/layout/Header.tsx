@@ -31,6 +31,7 @@ import { MobileNotificationItem, UserPermissions } from '../../types';
 import { MobileNotificationsSheet } from '../modules/mobile/MobileNotificationsSheet';
 import { MobileServerModal } from '../modules/mobile/MobileServerModal';
 import { CloudSyncButton } from '../common/CloudSyncButton';
+import { SyncStatusIndicator } from '../common/SyncStatusIndicator';
 import { canUserAccessSync } from '../../utils/syncPermissions';
 
 interface HeaderProps {
@@ -294,6 +295,7 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Utility Controls: Alerts, Status, Cloud Sync, Notifications, Server, Language, Theme, Fullscreen, Logout */}
             <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 max-w-[66vw] sm:max-w-none overflow-x-auto no-scrollbar shrink-0">
+              <SyncStatusIndicator variant="dark" />
               <OfflineIndicator variant="dark" onOpenSendReceive={canSync ? () => onNavigate('refresh-sync') : undefined} />
 
               {canSync && (
