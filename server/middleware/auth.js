@@ -613,6 +613,9 @@ export function errorMiddleware(err, req, res, _next) {
     : pgCode === '25P02'
     ? 'TX_ABORTED'
     : 'INTERNAL_ERROR';
+  const safePgIdent = (v) =>
+    typeof v === 'string' && v.trim() && !/^\d+$/.test(v.trim()) ? v.trim().slice(0, 128) : undefined;
+  const safeDetail = err?.detail ? sanitizePgErrorMessage(String(err.detail)).slice(0, 240) : undefined;
   console.error('[API Error]:', {
     errorRef,
     stage: 'express_global_error_handler',
@@ -625,7 +628,13 @@ export function errorMiddleware(err, req, res, _next) {
     recordId: reqRecordId || null,
     requestedStage: typeof requestedStage === 'string' ? requestedStage.slice(0, 64) : null,
     code: pgCode || err?.code || err?.name || 'INTERNAL_ERROR',
-    constraint: err?.constraint || undefined,
+    schema: safePgIdent(err?.schema),
+    table: safePgIdent(err?.table),
+    column: safePgIdent(err?.column),
+    constraint: safePgIdent(err?.constraint),
+    routine: safePgIdent(err?.routine),
+    hint: err?.hint ? sanitizePgErrorMessage(String(err.hint)).slice(0, 240) : undefined,
+    detail: safeDetail || undefined,
     message: safeMsg || 'Unknown error',
     stack: err?.stack,
   });

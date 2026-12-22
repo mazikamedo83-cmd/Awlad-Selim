@@ -272,7 +272,7 @@ await test('5. Multi-page invoice (90 items) includes complete data and unclippe
   assert.ok(repHtml.includes('height: auto !important; overflow: visible !important;'));
   assert.ok(repHtml.includes('print-color-adjust: exact'));
 
-  const indexCss = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+  const indexCss = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(indexCss.includes('html,\n  body,\n  #root'));
   assert.ok(indexCss.includes('overflow: visible !important;'));
   assert.ok(indexCss.includes('min-height: 0 !important;'));
