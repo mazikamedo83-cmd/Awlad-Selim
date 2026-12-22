@@ -2277,11 +2277,97 @@ export async function updateCustomerAccountStatusApi(
     accountStatus: import('../types').CustomerAccountStatus;
     salesRouteId?: string;
     notes?: string;
+    reason?: string;
+    rejectionReason?: string;
   }
 ): Promise<{ ok: boolean; customer: import('../types').Customer }> {
   return apiRequest(`/api/customers/${encodeURIComponent(customerId)}/account-status`, {
     method: 'POST',
     body: payload,
+  });
+}
+
+export async function getActivationRequestsApi(params?: {
+  status?: 'all' | 'pending' | 'active' | 'rejected' | 'suspended';
+  search?: string;
+}): Promise<{
+  ok: boolean;
+  requests: import('../types').Customer[];
+  counts: { all: number; pending: number; active: number; rejected: number; suspended: number };
+}> {
+  const q = new URLSearchParams();
+  if (params?.status) q.set('status', params.status);
+  if (params?.search) q.set('search', params.search);
+  const qs = q.toString();
+  return apiRequest(`/api/customers/activation-requests${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+  });
+}
+
+export async function requestCustomerSupportContactApi(payload?: {
+  message?: string;
+  channel?: string;
+}): Promise<{
+  ok: boolean;
+  requestId: string;
+  contactRequestCount: number;
+  lastContactRequestedAt: string;
+  message: string;
+}> {
+  return apiRequest('/api/customers/me/contact-request', {
+    method: 'POST',
+    body: payload || {},
+  });
+}
+
+export async function getUnifiedNotificationsApi(params?: {
+  unreadOnly?: boolean;
+  limit?: number;
+}): Promise<{
+  ok: boolean;
+  notifications: import('../types').MobileNotificationItem[];
+  unreadCount: number;
+}> {
+  const q = new URLSearchParams();
+  if (params?.unreadOnly) q.set('unreadOnly', 'true');
+  if (params?.limit) q.set('limit', String(params.limit));
+  const qs = q.toString();
+  return apiRequest(`/api/notifications${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+  });
+}
+
+export async function markNotificationReadApi(
+  notificationId: string
+): Promise<{ ok: boolean; notification: import('../types').MobileNotificationItem }> {
+  return apiRequest(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {
+    method: 'POST',
+  });
+}
+
+export async function markAllNotificationsReadApi(): Promise<{ ok: boolean }> {
+  return apiRequest('/api/notifications/read-all', {
+    method: 'POST',
+  });
+}
+
+export async function registerPushDeviceApi(payload: {
+  deviceId: string;
+  pushToken: string;
+  platform: 'android' | 'ios' | 'web' | 'windows';
+  pushProvider?: 'fcm' | 'webpush' | 'local';
+  deviceName?: string;
+  appVersion?: string;
+}): Promise<{ ok: boolean; device: Record<string, any> }> {
+  return apiRequest('/api/notifications/devices', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function deactivatePushDeviceApi(deviceId: string): Promise<{ ok: boolean }> {
+  return apiRequest(`/api/notifications/devices/${encodeURIComponent(deviceId)}`, {
+    method: 'DELETE',
   });
 }
 

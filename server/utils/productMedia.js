@@ -200,6 +200,13 @@ export function resolveProductImageInput(productId, input = {}, existingImage = 
         'PRODUCT_IMAGE_TOO_LARGE'
       );
     }
+    if (!validateImageMagicBytes(buffer, ext)) {
+      throw new AppError(
+        400,
+        'محتوى ملف صورة الصنف لا يطابق الصيغة المعلنة.',
+        'INVALID_PRODUCT_IMAGE'
+      );
+    }
 
     const stem = getProductMediaStorageStem(productId);
     if (!stem) {

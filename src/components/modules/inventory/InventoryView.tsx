@@ -76,6 +76,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       (hasPermission('canChangeTaxonomyImages') || hasPermission('canManageInventory')));
   const canAddProduct = currentUser?.role === 'admin' || (canManageInv && hasPermission('canAdd'));
   const canEditProduct = currentUser?.role === 'admin' || (canManageInv && hasPermission('canEdit'));
+  const canDeleteProduct =
+    currentUser?.role === 'admin' ||
+    (typeof currentUser?.permissions?.canDeleteProduct === 'boolean'
+      ? currentUser.permissions.canDeleteProduct
+      : hasPermission('canDelete'));
   const canEditBuyPrice =
     currentUser?.role === 'admin' ||
     (canViewPurchaseCost && currentUser?.permissions?.canEditPurchasePrice !== false);
@@ -3396,7 +3401,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 >
                   <Power className="w-4 h-4" />
                 </button>
-                {hasPermission('canDelete') && (
+                {canDeleteProduct && (
                   <button
                     type="button"
                     onClick={() => {

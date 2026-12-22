@@ -58,6 +58,7 @@ export const Header: React.FC<HeaderProps> = ({
     adminNotificationsUnreadCount = 0,
     pendingSendReceiveCount = 0,
     markNotificationsRead,
+    markSingleNotificationRead,
     markAdminNotificationRead,
     markAllAdminNotificationsRead,
     refreshData,
@@ -196,7 +197,11 @@ export const Header: React.FC<HeaderProps> = ({
   const handleSelectNotification = (item: MobileNotificationItem) => {
     if (item.id.startsWith('admin-db-') && item.relatedId) {
       void markAdminNotificationRead(item.relatedId);
+    } else if (item.isPersistent || item.id.startsWith('NTF-')) {
+      markSingleNotificationRead?.(item.id);
     }
+    const rawTarget = String(item.targetTab || item.actionRoute || '').trim();
+    const mappedTarget = rawTarget === 'orders' ? 'customer-orders' : rawTarget;
     const allowedTargets: NavItemKey[] = [
       'customer-orders',
       'customers',
@@ -210,12 +215,16 @@ export const Header: React.FC<HeaderProps> = ({
       'cashboxes',
       'refresh-sync',
     ];
-    if (item.targetTab && allowedTargets.includes(item.targetTab as NavItemKey)) {
-      if (item.targetTab === 'refresh-sync' && !canSync) {
+    if (mappedTarget && allowedTargets.includes(mappedTarget as NavItemKey)) {
+      if (mappedTarget === 'refresh-sync' && !canSync) {
         onNavigate('dashboard');
       } else {
-        onNavigate(item.targetTab as NavItemKey);
+        onNavigate(mappedTarget as NavItemKey);
       }
+    } else if (item.type === 'customer_registered' || item.type === 'customer_contact_request') {
+      onNavigate('customers');
+    } else if (item.type === 'new_customer_order') {
+      onNavigate('customer-orders');
     } else {
       onNavigate('dashboard');
     }

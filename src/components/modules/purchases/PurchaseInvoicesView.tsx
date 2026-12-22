@@ -1063,11 +1063,22 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     const u2 = registerHandler('action:focus_product_search', () => {
       productSearchRef.current?.focus();
     });
+    const onPurchaseKeyDown = (e: KeyboardEvent) => {
+      if (!canAddProduct || isQuickAddOpen) return;
+      if (e.key === 'F4' || (e.altKey && (e.key === 'n' || e.key === 'N'))) {
+        e.preventDefault();
+        setQuickAddTarget('new');
+        setQuickAddInitialName('');
+        setIsQuickAddOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onPurchaseKeyDown);
     return () => {
       u1();
       u2();
+      window.removeEventListener('keydown', onPurchaseKeyDown);
     };
-  }, [isNewModalOpen, registerHandler]);
+  }, [isNewModalOpen, canAddProduct, isQuickAddOpen, registerHandler]);
 
   const handleConfirmCancelPurchase = async (reason?: string) => {
     if (!cancelTarget || !reason || isCancelling) return;
@@ -1702,6 +1713,22 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 <PackagePlus className="w-3.5 h-3.5" />
                 <span>{showInlineNewProduct ? t('الرجوع للبحث', 'Back to Search') : t('+ صنف جديد', '+ New Product')}</span>
               </button>
+              {canAddProduct && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickAddTarget('new');
+                    setQuickAddInitialName('');
+                    setIsQuickAddOpen(true);
+                  }}
+                  title={t('فتح نافذة تعريف صنف جديد مع صور القسم والمجموعة والصنف (F4 / Alt+N)', 'Open full new product modal with department, group & product images (F4 / Alt+N)')}
+                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-xs font-bold border bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100 transition-colors cursor-pointer"
+                >
+                  <PackagePlus className="w-3.5 h-3.5" />
+                  <span>{t('نافذة صنف + صور', 'Product + Images')}</span>
+                  <span className="hidden lg:inline text-[10px] font-mono text-emerald-700">(F4)</span>
+                </button>
+              )}
             </div>
 
             {showInlineNewProduct ? (

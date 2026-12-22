@@ -94,7 +94,35 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
           ) : (
             notifications.map((item) => {
               const isBackInStock = item.type === 'product_back_in_stock';
-              const isUnreadSuccess = item.severity === 'success' && isBackInStock;
+              const isUnreadItem = item.isPersistent ? item.isRead === false : item.severity === 'success' && isBackInStock;
+              const badgeLabel =
+                item.type === 'product_back_in_stock'
+                  ? t('توفر بالمخزون', 'Back in Stock')
+                  : item.type === 'customer_registered'
+                  ? t('تسجيل عميل جديد', 'New Registration')
+                  : item.type === 'customer_contact_request'
+                  ? t('طلب تواصل', 'Support Request')
+                  : item.type === 'account_activated'
+                  ? t('تفعيل الحساب', 'Account Activated')
+                  : item.type === 'account_rejected'
+                  ? t('رفض التفعيل', 'Activation Rejected')
+                  : item.type === 'account_suspended'
+                  ? t('إيقاف الحساب', 'Account Suspended')
+                  : item.type === 'new_customer_order' || item.type === 'order_received'
+                  ? t('طلب شراء', 'Order')
+                  : item.type === 'order_approved'
+                  ? t('قبول الطلب', 'Order Approved')
+                  : item.type === 'order_rejected'
+                  ? t('رفض الطلب', 'Order Rejected')
+                  : null;
+              const badgeClass =
+                item.type === 'account_rejected' || item.type === 'account_suspended' || item.type === 'order_rejected'
+                  ? 'bg-red-600 text-white border border-red-400/50'
+                  : item.type === 'account_activated' || item.type === 'order_approved' || item.type === 'order_received'
+                  ? 'bg-emerald-600 text-white border border-emerald-400/50'
+                  : item.type === 'customer_contact_request' || item.type === 'customer_registered'
+                  ? 'bg-amber-600 text-white border border-amber-400/50'
+                  : 'bg-[#002888] text-white border border-[#FFB800]/60';
               return (
                 <button
                   key={item.id}
@@ -104,14 +132,17 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
                     onClose();
                   }}
                   className={`w-full text-start px-2.5 py-2 hover:bg-slate-50 dark:hover:bg-[#1A3461] active:bg-slate-100 transition-colors flex items-start justify-between gap-2 cursor-pointer ${
-                    isUnreadSuccess ? 'bg-[#EEF3FA] dark:bg-[#143682]/35' : ''
+                    isUnreadItem ? 'bg-[#EEF3FA] dark:bg-[#143682]/35' : ''
                   }`}
                 >
                   <div className="space-y-0.5 flex-1 min-w-0">
                     <div className="flex items-center flex-wrap gap-1.5 text-xs">
-                      {isBackInStock && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#002888] text-white border border-[#FFB800]/60 text-[9.5px] font-black shrink-0">
-                          {t('توفر بالمخزون', 'Back in Stock')}
+                      {isUnreadItem && (
+                        <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-[#FFB800] shrink-0" aria-hidden="true" />
+                      )}
+                      {badgeLabel && (
+                        <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-black shrink-0 ${badgeClass}`}>
+                          {badgeLabel}
                         </span>
                       )}
                       <span className="font-black text-slate-900 dark:text-[#F3F7FC]">{t(item.title)}</span>

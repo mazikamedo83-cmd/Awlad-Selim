@@ -4,7 +4,7 @@ import {
   ArrowDownLeft, Printer, Download, Eye, Edit, Trash2, CheckCircle2, 
   Store, Camera, Upload, X, ArrowRight, ArrowLeft, 
   Wifi, WifiOff, RefreshCw, ShoppingCart, RotateCcw, 
-  Receipt, AlertCircle, ShieldAlert, Sparkles, Link2, Wallet, CloudOff, FileSpreadsheet
+  Receipt, AlertCircle, ShieldAlert, Sparkles, Link2, Wallet, CloudOff, FileSpreadsheet, UserCheck
 } from 'lucide-react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -34,6 +34,7 @@ import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { isZeroZeroLocation } from '../../../utils/storefront';
 import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import { SalesRoutesModal } from './SalesRoutesModal';
+import { CustomerActivationRequestsModal } from './CustomerActivationRequestsModal';
 import type { NavItemKey } from '../../layout/Sidebar';
 
 interface StatementRow {
@@ -131,6 +132,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
   const [printData, setPrintData] = useState<PrintData | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isRoutesModalOpen, setIsRoutesModalOpen] = useState(false);
+  const [isActivationModalOpen, setIsActivationModalOpen] = useState(false);
+  const pendingActivationCount = useMemo(
+    () => customers.filter((c) => c.accountStatus === 'pending_activation' || c.accountStatus === 'pending_review').length,
+    [customers]
+  );
 
   // Customer-User 1:1 Linking & Inline Creation State
   const [linkingCustomer, setLinkingCustomer] = useState<Customer | null>(null);
@@ -2538,6 +2544,21 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
           {!isRepRole && (currentUser?.role === 'admin' || hasPermission('canManageReps') || hasPermission('canView')) && (
             <button
               type="button"
+              onClick={() => setIsActivationModalOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-500/40 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-colors cursor-pointer shrink-0"
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>{t('طلبات التفعيل', 'Activation Requests')}</span>
+              {pendingActivationCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[10px] font-black font-mono">
+                  {formatLocaleNumber(pendingActivationCount)}
+                </span>
+              )}
+            </button>
+          )}
+          {!isRepRole && (currentUser?.role === 'admin' || hasPermission('canManageReps') || hasPermission('canView')) && (
+            <button
+              type="button"
               onClick={() => setIsRoutesModalOpen(true)}
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#003589]/30 bg-blue-50 hover:bg-blue-100 text-[#003589] text-xs font-bold transition-colors cursor-pointer shrink-0"
             >
@@ -3993,6 +4014,12 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
         onClose={() => setIsRoutesModalOpen(false)}
         representatives={representatives}
         customers={customers}
+      />
+
+      <CustomerActivationRequestsModal
+        isOpen={isActivationModalOpen}
+        onClose={() => setIsActivationModalOpen(false)}
+        onViewCustomerDetails={(customerId) => setSelectedCustomerId(customerId)}
       />
     </div>
   );

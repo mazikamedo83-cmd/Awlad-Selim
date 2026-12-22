@@ -37,6 +37,13 @@ import {
   assertRepCanAccessCustomer,
 } from '../db/stores/routesStore.js';
 import { hasGranularPermission } from '../utils/permissions.js';
+import { getPool } from '../db/postgres.js';
+import { readJsonDatabase, withJsonTransaction } from '../db/jsonLedger.js';
+import { isPgMode, mapPgCustomerRow } from '../db/stores/mode.js';
+import { generateServerId } from '../utils/crypto.js';
+import { revokeAllUserSessions } from '../db/stores/authStore.js';
+import { broadcastRealtimeEvent, disconnectRealtimeClients } from '../realtime/hub.js';
+import { emitCentralNotification, recordCustomerActivationLog } from '../utils/notificationService.js';
 
 const router = Router();
 
@@ -150,6 +157,199 @@ router.post(
     }
     const result = await toggleCustomerFavorite(req.auth.customerProfile.id, req.body?.productId);
     res.json({ ok: true, ...result });
+  })
+);
+
+// Customer Service contact request (allowed for pending_activation, pending_review, rejected, and active customers)
+router.post(
+  '/me/contact-request',
+  asyncHandler(async (req, res) => {
+    if (req.auth.user.role !== 'customer') {
+      throw new AppError(403, 'هذه النقطة مخصصة لحسابات العملاء فقط', 'CUSTOMER_ONLY');
+    }
+    const cust = req.auth.customerProfile;
+    if (!cust) {
+      throw new AppError(404, req.auth.linkWarning || 'حسابك غير مربوط بملف عميل', 'CUSTOMER_PROFILE_REQUIRED');
+    }
+    const message = String(req.body?.message || req.body?.notes || 'طلب تواصل مع خدمة العملاء لتفعيل الحساب').trim().slice(0, 500);
+    const channel = String(req.body?.channel || 'in_app').trim().slice(0, 32);
+    const now = new Date().toISOString();
+    const requestId = generateServerId('CCR');
+    let nextCount = 1;
+
+    if (await isPgMode()) {
+      const pool = getPool();
+      await pool.query(
+        `INSERT INTO customer_contact_requests (id, customer_id, user_id, customer_name, customer_phone, channel, message, status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8)`,
+        [requestId, cust.id, req.auth.user.id, cust.name || '', cust.phone || '', channel, message, now]
+      );
+      const updRes = await pool.query(
+        `UPDATE customers
+         SET contact_request_count = COALESCE(contact_request_count, 0) + 1,
+             last_contact_requested_at = $1,
+             updated_at = $1
+         WHERE id = $2
+         RETURNING contact_request_count`,
+        [now, cust.id]
+      );
+      nextCount = Number(updRes.rows[0]?.contact_request_count || 1);
+    } else {
+      await withJsonTransaction((db) => {
+        if (!Array.isArray(db.customerContactRequests)) db.customerContactRequests = [];
+        db.customerContactRequests.unshift({
+          id: requestId,
+          customerId: cust.id,
+          userId: req.auth.user.id,
+          channel,
+          message,
+          status: 'open',
+          createdAt: now,
+          updatedAt: now,
+        });
+        const target = (db.customers || []).find((c) => c.id === cust.id);
+        if (target) {
+          target.contactRequestCount = Number(target.contactRequestCount || 0) + 1;
+          target.lastContactRequestedAt = now;
+          target.updatedAt = now;
+          nextCount = target.contactRequestCount;
+        }
+      });
+    }
+
+    await recordCustomerActivationLog({
+      customerId: cust.id,
+      userId: req.auth.user.id,
+      action: 'contact_requested',
+      previousStatus: cust.accountStatus || 'pending_activation',
+      newStatus: cust.accountStatus || 'pending_activation',
+      reason: message,
+      actorUserId: req.auth.user.id,
+      actorName: req.auth.user.fullName || cust.name,
+      metadata: { requestId, channel, contactRequestCount: nextCount },
+    }).catch(() => {});
+
+    await emitCentralNotification({
+      recipientRole: 'admin',
+      type: 'customer_contact_request',
+      severity: 'warning',
+      title: `طلب تواصل من عميل لتفعيل الحساب (${cust.name})`,
+      body: `الهاتف: ${cust.phone || '-'} · عدد الطلبات: ${nextCount}${message ? ` · ${message}` : ''}`,
+      entityType: 'customer',
+      entityId: cust.id,
+      actionRoute: 'customers',
+      dedupKey: `cust-contact-${requestId}`,
+      metadata: {
+        customerId: cust.id,
+        customerName: cust.name,
+        phone: cust.phone,
+        contactRequestCount: nextCount,
+        requestId,
+        channel,
+      },
+      alsoAdminNotification: true,
+    }).catch(() => {});
+
+    res.status(201).json({
+      ok: true,
+      requestId,
+      contactRequestCount: nextCount,
+      lastContactRequestedAt: now,
+      message: 'تم إرسال طلب التواصل إلى خدمة العملاء والإدارة بنجاح.',
+    });
+  })
+);
+
+// Admin activation requests list (MUST be defined before /:id routes)
+router.get(
+  '/activation-requests',
+  requireStaff,
+  asyncHandler(async (req, res) => {
+    const authUser = req.auth.user;
+    const canViewActivations =
+      authUser.role === 'admin' ||
+      authUser.role === 'manager' ||
+      hasGranularPermission(authUser, 'canActivateCustomerAccount') ||
+      hasGranularPermission(authUser, 'canSuspendCustomerAccount') ||
+      Boolean(authUser.permissions?.canManageUsers) ||
+      hasGranularPerm(authUser, 'canViewCustomers');
+    if (!canViewActivations || authUser.role === 'representative') {
+      throw new AppError(403, 'ليس لديك صلاحية عرض طلبات تفعيل العملاء', 'FORBIDDEN_PERMISSION');
+    }
+
+    const filterStatus = String(req.query.status || 'all').trim().toLowerCase();
+    const search = String(req.query.search || '').trim().toLowerCase();
+    let customersList = [];
+    let logsByCustomer = new Map();
+
+    if (await isPgMode()) {
+      const pool = getPool();
+      const cRes = await pool.query(`SELECT * FROM customers ORDER BY created_at DESC LIMIT 500`);
+      customersList = cRes.rows.map(mapPgCustomerRow);
+      const lRes = await pool.query(`SELECT * FROM customer_activation_logs ORDER BY created_at DESC LIMIT 500`);
+      for (const l of lRes.rows || []) {
+        const cid = l.customer_id;
+        if (!logsByCustomer.has(cid)) logsByCustomer.set(cid, []);
+        if (logsByCustomer.get(cid).length < 5) {
+          logsByCustomer.get(cid).push({
+            id: l.id,
+            action: l.action,
+            previousStatus: l.previous_status,
+            newStatus: l.new_status,
+            reason: l.reason || '',
+            actorName: l.actor_name || '',
+            createdAt: l.created_at ? new Date(l.created_at).toISOString() : null,
+          });
+        }
+      }
+    } else {
+      const db = readJsonDatabase();
+      customersList = [...(db.customers || [])].sort((a, b) =>
+        String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+      );
+      for (const l of db.customerActivationLogs || []) {
+        const cid = l.customerId;
+        if (!logsByCustomer.has(cid)) logsByCustomer.set(cid, []);
+        if (logsByCustomer.get(cid).length < 5) {
+          logsByCustomer.get(cid).push(l);
+        }
+      }
+    }
+
+    const normalized = customersList.map((c) => {
+      const acc = String(c.accountStatus || 'active');
+      return {
+        ...c,
+        accountStatus: acc,
+        contactRequestCount: Number(c.contactRequestCount || 0),
+        lastContactRequestedAt: c.lastContactRequestedAt || null,
+        rejectionReason: c.rejectionReason || '',
+        activationLogs: logsByCustomer.get(c.id) || [],
+      };
+    });
+
+    const counts = {
+      all: normalized.length,
+      pending: normalized.filter((c) => c.accountStatus === 'pending_activation' || c.accountStatus === 'pending_review').length,
+      active: normalized.filter((c) => c.accountStatus === 'active').length,
+      rejected: normalized.filter((c) => c.accountStatus === 'rejected').length,
+      suspended: normalized.filter((c) => c.accountStatus === 'suspended').length,
+    };
+
+    const filtered = normalized.filter((c) => {
+      if (filterStatus === 'pending') {
+        if (c.accountStatus !== 'pending_activation' && c.accountStatus !== 'pending_review') return false;
+      } else if (filterStatus !== 'all' && filterStatus) {
+        if (c.accountStatus !== filterStatus) return false;
+      }
+      if (search) {
+        const hay = `${c.name || ''} ${c.phone || ''} ${c.shopName || ''} ${c.code || ''}`.toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+      return true;
+    });
+
+    res.json({ ok: true, requests: filtered, counts });
   })
 );
 
@@ -417,21 +617,118 @@ router.post(
     ) {
       throw new AppError(403, 'ليس لديك صلاحية تغيير حالة تفعيل حساب العميل', 'FORBIDDEN_PERMISSION');
     }
+
+    const existing = await getCustomerById(req.params.id);
+    if (!existing) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
+    const previousStatus = String(existing.accountStatus || 'active');
+    const reason = String(req.body?.reason || req.body?.rejectionReason || req.body?.notes || req.body?.activationNotes || '').trim();
+    if (targetStatus === 'rejected' && !reason) {
+      throw new AppError(400, 'يرجى إدخال سبب رفض التفعيل لإبلاغ العميل به', 'REJECTION_REASON_REQUIRED');
+    }
+    const now = new Date().toISOString();
+
     const customer = await updateCustomer(
       req.params.id,
       {
         accountStatus: targetStatus,
-        activationNotes: req.body?.notes || req.body?.activationNotes || '',
+        activationNotes: reason || existing.activationNotes || '',
         salesRouteId: req.body?.salesRouteId,
-        activatedByUserId: isActivating ? authUser.id : undefined,
-        activatedAt: isActivating ? new Date().toISOString() : undefined,
+        activatedByUserId: isActivating ? authUser.id : existing.activatedByUserId,
+        activatedAt: isActivating ? now : existing.activatedAt,
+        rejectionReason: targetStatus === 'rejected' ? reason : (isActivating ? '' : existing.rejectionReason || ''),
+        rejectedByUserId: targetStatus === 'rejected' ? authUser.id : (isActivating ? null : existing.rejectedByUserId),
+        rejectedAt: targetStatus === 'rejected' ? now : (isActivating ? null : existing.rejectedAt),
       },
       authUser
     );
-    // Sync linked user active flag safely
+
+    // Keep linked user login active for pending/rejected/active so customer can view status & contact support.
+    // ONLY disable login + revoke sessions + disconnect SSE on explicit 'suspended'.
     if (customer?.userId) {
-      await toggleCustomerLinkedUserStatus(customer.id, targetStatus === 'active', authUser).catch(() => {});
+      const shouldAllowLogin = targetStatus !== 'suspended';
+      await toggleCustomerLinkedUserStatus(customer.id, shouldAllowLogin, authUser).catch(() => {});
+      if (!shouldAllowLogin) {
+        await revokeAllUserSessions(customer.userId).catch(() => {});
+        disconnectRealtimeClients({ userId: customer.userId });
+      }
     }
+
+    await recordCustomerActivationLog({
+      customerId: customer.id,
+      userId: customer.userId || null,
+      action:
+        targetStatus === 'active'
+          ? previousStatus === 'suspended' || previousStatus === 'rejected'
+            ? 'reactivated'
+            : 'activated'
+          : targetStatus === 'rejected'
+          ? 'rejected'
+          : targetStatus === 'suspended'
+          ? 'suspended'
+          : 'registered',
+      previousStatus,
+      newStatus: targetStatus,
+      reason,
+      actorUserId: authUser.id,
+      actorName: authUser.fullName || authUser.username,
+    }).catch(() => {});
+
+    // Notify the customer persistently + SSE + Push
+    const notifMeta =
+      targetStatus === 'active'
+        ? {
+            type: 'account_activated',
+            severity: 'success',
+            title: 'تم تفعيل حسابك بنجاح',
+            body: 'يمكنك الآن إرسال طلبات الشراء والاستفادة من جميع خدمات تجارتي ستور.',
+          }
+        : targetStatus === 'rejected'
+        ? {
+            type: 'account_rejected',
+            severity: 'error',
+            title: 'تم رفض طلب تفعيل حسابك',
+            body: reason ? `السبب: ${reason} — يمكنك التواصل مع خدمة العملاء للمساعدة.` : 'يرجى التواصل مع خدمة العملاء للمساعدة.',
+          }
+        : targetStatus === 'suspended'
+        ? {
+            type: 'account_suspended',
+            severity: 'error',
+            title: 'تم إيقاف حسابك مؤقتًا',
+            body: reason ? `السبب: ${reason}` : 'يرجى التواصل مع الإدارة للمزيد من التفاصيل.',
+          }
+        : null;
+
+    if (notifMeta && (customer.userId || customer.id)) {
+      await emitCentralNotification({
+        recipientRole: 'customer',
+        recipientUserId: customer.userId || null,
+        recipientCustomerId: customer.id,
+        type: notifMeta.type,
+        severity: notifMeta.severity,
+        title: notifMeta.title,
+        body: notifMeta.body,
+        entityType: 'customer',
+        entityId: customer.id,
+        actionRoute: 'account',
+        dedupKey: `cust-status-${customer.id}-${targetStatus}-${now.slice(0, 19)}`,
+        metadata: {
+          accountStatus: targetStatus,
+          previousStatus,
+          reason,
+        },
+      }).catch(() => {});
+    }
+
+    // Scoped SSE account_status push strictly to this customer
+    broadcastRealtimeEvent({
+      type: 'account_status_changed',
+      entity: 'account_status',
+      method: 'POST',
+      path: '/api/customers/me',
+      targetUserId: customer.userId || '',
+      targetCustomerId: customer.id,
+    });
+
     res.json({ ok: true, customer });
   })
 );

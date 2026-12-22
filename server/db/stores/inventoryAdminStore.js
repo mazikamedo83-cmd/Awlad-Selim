@@ -60,6 +60,7 @@ import {
   isoDateOnly,
   isoTimestamp,
 } from './mode.js';
+import { listUserNotifications } from '../../utils/notificationService.js';
 
 const GRANULAR_INHERITED_KEYS = new Set([
   'canEditSalePrice',
@@ -4088,8 +4089,43 @@ export async function getMobileNotifications(authContext) {
     }
   }
 
+  // Merge persistent central user_notifications ahead of derived items (preserving read state & click route)
+  let persistentUnreadCount = 0;
+  try {
+    const persisted = await listUserNotifications(authContext, { limit: 40 });
+    persistentUnreadCount = Number(persisted?.unreadCount || 0);
+    const seenIds = new Set(notifications.map((n) => n.id));
+    for (const pn of persisted?.notifications || []) {
+      if (seenIds.has(pn.id)) continue;
+      notifications.unshift({
+        id: pn.id,
+        type: pn.type,
+        severity: pn.severity || 'info',
+        title: pn.title,
+        body: pn.body || '',
+        relatedId: pn.entityId || pn.relatedId || '',
+        entityType: pn.entityType || '',
+        entityId: pn.entityId || '',
+        actionRoute: pn.actionRoute || '',
+        targetTab: pn.actionRoute || undefined,
+        isRead: Boolean(pn.isRead),
+        readAt: pn.readAt || null,
+        pushStatus: pn.pushStatus || 'pending',
+        metadata: pn.metadata || {},
+        isPersistent: true,
+        createdAt: pn.createdAt,
+      });
+    }
+  } catch {
+    // Non-fatal fallback to derived notifications
+  }
+
   notifications.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  return { notifications: notifications.slice(0, 40), mobileConfig };
+  return {
+    notifications: notifications.slice(0, 50),
+    unreadCount: persistentUnreadCount,
+    mobileConfig,
+  };
 }
 
 // ==============================================================================
