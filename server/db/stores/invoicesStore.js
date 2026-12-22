@@ -2338,8 +2338,8 @@ export async function convertQuoteToInvoice(quoteId, overrides = {}, actor, idem
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للعملاء بتحويل عروض الأسعار إلى فواتير', 'FORBIDDEN');
   }
-  if (actor.role !== 'admin' && !actor.permissions?.canManageSales) {
-    throw new AppError(403, 'ليس لديك صلاحية تحويل عروض الأسعار إلى فواتير مبيعات', 'FORBIDDEN_PERMISSION');
+  if (!hasGranularPerm(actor, 'canConvertQuote')) {
+    throw new AppError(403, 'ليس لديك صلاحية تحويل عروض الأسعار إلى فواتير مبيعات', 'FORBIDDEN_CONVERT_QUOTE');
   }
   const safeOverrides = overrides && typeof overrides === 'object' ? { ...overrides } : {};
   delete safeOverrides.createdBy;
@@ -2904,8 +2904,108 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
   return actor?.role === 'representative' ? sanitizeInvoiceForRepresentative(cleanConfirmedInvoice) : cleanConfirmedInvoice;
 }
 
+const SALES_EDIT_GRANULAR_KEYS = [
+  'canEditInvoiceQty',
+  'canEditInvoicePrice',
+  'canEditInvoiceDiscount',
+  'canEditInvoiceNotes',
+  'canEditInvoiceItems',
+];
+
+const PURCHASE_EDIT_GRANULAR_KEYS = [
+  'canEditPurchaseQty',
+  'canEditPurchasePrice',
+  'canEditPurchaseDiscount',
+  'canEditPurchaseNotes',
+  'canEditPurchaseItems',
+];
+
+function hasAnyGranularInvoiceEdit(actor, isPurchase = false) {
+  if (!actor || actor.role === 'customer') return false;
+  if (actor.role === 'admin') return true;
+  const p = actor.permissions || {};
+  const keys = isPurchase ? PURCHASE_EDIT_GRANULAR_KEYS : SALES_EDIT_GRANULAR_KEYS;
+  return keys.some((k) => p[k] === true);
+}
+
+function canEditInvoiceField(actor, permKey, isPurchase = false) {
+  if (!actor || actor.role === 'customer') return false;
+  if (actor.role === 'admin') return true;
+  const p = actor.permissions || {};
+  if (typeof p[permKey] === 'boolean') return p[permKey];
+  if (isPurchase) {
+    return Boolean(p.canEdit) && (Boolean(p.canManagePurchases) || Boolean(p.canCreatePurchase) || actor.role === 'representative');
+  }
+  return Boolean(p.canEdit) && Boolean(p.canManageSales);
+}
+
+function assertGranularInvoiceEditPermissions(actor, inv, totals, updates, isPurchase = false) {
+  if (!actor || actor.role === 'admin') return;
+  if (
+    isPurchase &&
+    actor.role === 'representative' &&
+    inv?.status === 'draft' &&
+    ['draft', 'rejected'].includes(inv?.dispatchStatus) &&
+    Boolean(actor.permissions?.canCreatePurchase) &&
+    Boolean(actor.permissions?.canEdit)
+  ) {
+    return;
+  }
+  const oldItems = Array.isArray(inv?.items) ? inv.items : [];
+  const newItems = Array.isArray(totals?.items) ? totals.items : [];
+
+  let itemsChanged = oldItems.length !== newItems.length;
+  let qtyChanged = false;
+  let priceChanged = false;
+  let discountChanged = Math.abs(Number(totals?.discountTotal || 0) - Number(inv?.discountTotal || 0)) > 0.0001;
+  const notesChanged =
+    updates?.notes !== undefined &&
+    String(updates.notes ?? '').trim() !== String(inv?.notes ?? '').trim();
+
+  if (!itemsChanged) {
+    for (let i = 0; i < oldItems.length; i++) {
+      const o = oldItems[i];
+      const n = newItems[i];
+      if (
+        String(o.productId || '') !== String(n.productId || '') ||
+        String(o.unit || '') !== String(n.unit || '') ||
+        Math.abs(Number(o.unitFactor || 1) - Number(n.unitFactor || 1)) > 0.0001
+      ) {
+        itemsChanged = true;
+        break;
+      }
+      if (Math.abs(Number(o.quantity || 0) - Number(n.quantity || 0)) > 0.0001) qtyChanged = true;
+      if (Math.abs(Number(o.unitPrice || 0) - Number(n.unitPrice || 0)) > 0.0001) priceChanged = true;
+      if (Math.abs(Number(o.discount || 0) - Number(n.discount || 0)) > 0.0001) discountChanged = true;
+    }
+  }
+
+  const itemsKey = isPurchase ? 'canEditPurchaseItems' : 'canEditInvoiceItems';
+  const priceKey = isPurchase ? 'canEditPurchasePrice' : 'canEditInvoicePrice';
+  const discountKey = isPurchase ? 'canEditPurchaseDiscount' : 'canEditInvoiceDiscount';
+  const notesKey = isPurchase ? 'canEditPurchaseNotes' : 'canEditInvoiceNotes';
+  const qtyKey = isPurchase ? 'canEditPurchaseQty' : 'canEditInvoiceQty';
+
+  if (itemsChanged && !canEditInvoiceField(actor, itemsKey, isPurchase)) {
+    throw new AppError(403, 'ليس لديك صلاحية إضافة أو حذف أو تغيير أصناف الفاتورة', 'FORBIDDEN_EDIT_ITEMS');
+  }
+  if (priceChanged && !canEditInvoiceField(actor, priceKey, isPurchase)) {
+    throw new AppError(403, 'ليس لديك صلاحية تعديل أسعار الفاتورة', 'FORBIDDEN_EDIT_PRICE');
+  }
+  if (discountChanged && !canEditInvoiceField(actor, discountKey, isPurchase)) {
+    throw new AppError(403, 'ليس لديك صلاحية تعديل خصومات الفاتورة', 'FORBIDDEN_EDIT_DISCOUNT');
+  }
+  if (notesChanged && !canEditInvoiceField(actor, notesKey, isPurchase)) {
+    throw new AppError(403, 'ليس لديك صلاحية تعديل ملاحظات الفاتورة', 'FORBIDDEN_EDIT_NOTES');
+  }
+  if (qtyChanged && !canEditInvoiceField(actor, qtyKey, isPurchase)) {
+    throw new AppError(403, 'ليس لديك صلاحية تعديل كميات الفاتورة', 'FORBIDDEN_EDIT_QTY');
+  }
+}
+
 export async function editSalesInvoice(invoiceId, updates, actor) {
-  if (actor?.role !== 'admin' && (!actor?.permissions?.canManageSales || !actor?.permissions?.canEdit)) {
+  const canLegacySalesEdit = Boolean(actor?.permissions?.canManageSales) && Boolean(actor?.permissions?.canEdit);
+  if (actor?.role !== 'admin' && !canLegacySalesEdit && !hasAnyGranularInvoiceEdit(actor, false)) {
     throw new AppError(403, 'ليس لديك صلاحية تعديل فواتير المبيعات', 'FORBIDDEN_PERMISSION');
   }
   const now = nowIso();
@@ -2963,6 +3063,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
         },
         inv.items
       );
+      assertGranularInvoiceEditPermissions(actor, inv, totals, updates, false);
       if (inv.type === 'sales') {
         await assertSalesPricingPermissionsPgTx(client, actor, inv.saleChannel || updates.saleChannel, totals);
       }
@@ -3283,6 +3384,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
       },
       inv.items
     );
+    assertGranularInvoiceEditPermissions(actor, inv, totals, updates, false);
     const oldCostByProd = new Map((inv.items || []).map((o) => [o.productId, Number(o.purchasePriceAtTime || 0)]));
     for (const it of totals.items) {
       const prod = (db.products || []).find((p) => p.id === it.productId);
@@ -3523,10 +3625,13 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
 
 export async function editPurchaseInvoice(invoiceId, updates, actor) {
   const canFullPurchaseEdit =
-    actor?.role === 'admin' || (Boolean(actor?.permissions?.canManagePurchases) && Boolean(actor?.permissions?.canEdit));
+    actor?.role === 'admin' ||
+    (Boolean(actor?.permissions?.canManagePurchases) &&
+      (Boolean(actor?.permissions?.canEdit) || hasAnyGranularInvoiceEdit(actor, true))) ||
+    hasAnyGranularInvoiceEdit(actor, true);
   const canRepDraftEdit =
     (actor?.role === 'representative' || Boolean(actor?.permissions?.canCreatePurchase)) &&
-    Boolean(actor?.permissions?.canEdit);
+    (Boolean(actor?.permissions?.canEdit) || hasAnyGranularInvoiceEdit(actor, true));
   if (!canFullPurchaseEdit && !canRepDraftEdit) {
     throw new AppError(403, 'ليس لديك صلاحية تعديل فواتير المشتريات', 'FORBIDDEN_PERMISSION');
   }
@@ -3614,6 +3719,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
         },
         inv.items
       );
+      assertGranularInvoiceEditPermissions(actor, inv, totals, updates, true);
 
       if (totals.grandTotal < nextDraftPaidAmount - 0.01) {
         throw new AppError(
@@ -4054,6 +4160,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
       },
       inv.items
     );
+    assertGranularInvoiceEditPermissions(actor, inv, totals, updates, true);
 
     if (totals.grandTotal < nextDraftPaidAmount - 0.01) {
       throw new AppError(

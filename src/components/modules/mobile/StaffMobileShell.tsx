@@ -302,7 +302,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         items: [
           {
             key: 'refresh-sync',
-            label: t('سجل الإرسال والاستلام', 'Send & Receive Log'),
+            label: t('إرسال واستلام', 'Send & Receive'),
             badge: data.pendingSendReceiveCount > 0 ? `${data.pendingSendReceiveCount}` : undefined,
             permission: ['canManageReps', 'canManageTransfers', 'canManageSales', 'canManageAccounts', 'canApprove'],
           },
@@ -569,6 +569,251 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
 
     return tabs;
   }, [currentPage, currentUser, isMoreViewOpen, onNavigate, t]);
+
+  // Restored original 3-column section shortcuts grid using the original AppIcons
+  const mobileGridTiles = useMemo(
+    () =>
+      [
+        {
+          key: 'new-sale',
+          label: t('فاتورة بيع', 'Sales Invoice'),
+          icon: SalesInvoiceIcon,
+          allowed: checkPerm('canManageSales'),
+          onClick: () => onNavigate('new-sale'),
+        },
+        {
+          key: 'sales-invoices',
+          label: t('فواتير البيع', 'Sales Invoices'),
+          icon: SalesInvoicesListIcon,
+          allowed: checkPerm('canManageSales'),
+          onClick: () => onNavigate('sales-invoices'),
+        },
+        {
+          key: 'customer-orders',
+          label: t('الطلبات', 'Orders'),
+          icon: OrdersClipboardIcon,
+          allowed: checkPerm('canManageSales'),
+          onClick: () => onNavigate('customer-orders'),
+        },
+        {
+          key: 'quotes',
+          label: t('عروض الأسعار', 'Price Quotes'),
+          icon: PriceQuoteIcon,
+          allowed: checkPerm('canManageSales'),
+          onClick: () => onNavigate('quotes'),
+        },
+        {
+          key: 'customers',
+          label: t('العملاء', 'Customers'),
+          icon: CustomersGroupIcon,
+          allowed: checkPerm('canManageSales'),
+          onClick: () => onNavigate('customers'),
+        },
+        {
+          key: 'sales-returns',
+          label: t('مرتجع بيع', 'Sales Returns'),
+          icon: SalesReturnIcon,
+          allowed: checkPerm('canManageSales'),
+          onClick: () => onNavigate('sales-returns'),
+        },
+        {
+          key: 'new-purchase',
+          label: t('فاتورة شراء', 'Purchase Invoice'),
+          icon: PurchaseInvoiceIcon,
+          allowed: checkPerm(['canManagePurchases', 'canCreatePurchase']),
+          onClick: () => onNavigate('new-purchase'),
+        },
+        {
+          key: 'purchase-invoices',
+          label: t('فواتير الشراء', 'Purchase Invoices'),
+          icon: PurchaseInvoicesListIcon,
+          allowed: checkPerm(['canManagePurchases', 'canCreatePurchase']),
+          onClick: () => onNavigate('purchase-invoices'),
+        },
+        {
+          key: 'suppliers',
+          label: t('الموردون', 'Suppliers'),
+          icon: SuppliersTruckIcon,
+          allowed: checkPerm(['canManagePurchases', 'canCreatePurchase']),
+          onClick: () => onNavigate('suppliers'),
+        },
+        {
+          key: 'purchase-returns',
+          label: t('مرتجع شراء', 'Purchase Returns'),
+          icon: PurchaseReturnIcon,
+          allowed: checkPerm('canManagePurchases'),
+          onClick: () => onNavigate('purchase-returns'),
+        },
+        {
+          key: 'products',
+          label: t('الأصناف والمخزن', 'Products & Stock'),
+          icon: WarehouseBoxesIcon,
+          allowed: checkPerm('canManageInventory'),
+          onClick: () => onNavigate('products'),
+        },
+        {
+          key: 'add-product',
+          label: t('إضافة صنف', 'Add Product'),
+          icon: ProductAddIcon,
+          allowed: canMobileAddProduct,
+          onClick: () => setIsAddProductModalOpen(true),
+        },
+        {
+          key: 'stock-transfers-orders',
+          label: t('أوامر التحويل', 'Transfer Orders'),
+          icon: StockTransfersIcon,
+          allowed: checkPerm([
+            'canCreateStockTransfer',
+            'canApproveStockTransfer',
+            'canExecuteStockTransfer',
+            'canManageInventory',
+          ]),
+          onClick: () => onNavigate('stock-transfers-orders'),
+        },
+        {
+          key: 'stock-counts',
+          label: t('جرد المخزن', 'Stock Counts'),
+          icon: StockCountIcon,
+          allowed: checkPerm(['canCreateStockCount', 'canApproveStockCount', 'canManageInventory']),
+          onClick: () => onNavigate('stock-counts'),
+        },
+        {
+          key: 'damaged-stock',
+          label: t('البضاعة التالفة', 'Damaged Stock'),
+          icon: DamagedStockIcon,
+          allowed: checkPerm('canManageInventory'),
+          onClick: () => onNavigate('damaged-stock'),
+        },
+        {
+          key: 'customer-accounts',
+          label: t('الحسابات', 'Accounts'),
+          icon: AccountsLedgerIcon,
+          allowed: checkPerm(['canManageAccounts', 'canManageCashboxes']),
+          onClick: () => onNavigate('customer-accounts'),
+        },
+        {
+          key: 'cashboxes',
+          label: t('الخزائن', 'Cashboxes'),
+          icon: SafeVaultIcon,
+          allowed: checkPerm('canManageCashboxes'),
+          onClick: () => onNavigate('cashboxes'),
+        },
+        {
+          key: 'cashbox-transfer',
+          label: t('تحويل خزائن', 'Cash Transfer'),
+          icon: CashTransferIcon,
+          allowed: checkPerm('canManageCashboxes'),
+          onClick: () => onNavigate('cashbox-transfer'),
+        },
+        {
+          key: 'expenses',
+          label: t('المصروفات', 'Expenses'),
+          icon: ExpensesCashIcon,
+          allowed: checkPerm('canManageCashboxes'),
+          onClick: () => onNavigate('expenses'),
+        },
+        {
+          key: 'personal-accounts',
+          label: t('حسابات الملاك', 'Personal Accounts'),
+          icon: PersonalAccountsIcon,
+          allowed: checkPerm('canViewPersonalAccounts'),
+          onClick: () => onNavigate('personal-accounts'),
+        },
+        {
+          key: 'cheques',
+          label: t('الشيكات', 'Cheques'),
+          icon: ChequesIcon,
+          allowed: checkPerm('canManageAccounts'),
+          onClick: () => onNavigate('cheques'),
+        },
+        {
+          key: 'installments',
+          label: t('الأقساط', 'Installments'),
+          icon: InstallmentsIcon,
+          allowed: checkPerm('canManageAccounts'),
+          onClick: () => onNavigate('installments'),
+        },
+        {
+          key: 'reps',
+          label: t('المندوبون', 'Reps'),
+          icon: RepsFleetIcon,
+          allowed: checkPerm('canManageReps'),
+          onClick: () => onNavigate('reps'),
+        },
+        {
+          key: 'refresh-sync',
+          label: t('إرسال واستلام', 'Send & Receive'),
+          icon: RefreshCloudIcon,
+          allowed: canSync,
+          badgeCount: data.pendingSendReceiveCount > 0 ? data.pendingSendReceiveCount : undefined,
+          onClick: () => onNavigate('refresh-sync'),
+        },
+        {
+          key: 'employees',
+          label: t('الموظفون', 'Employees'),
+          icon: EmployeesHrIcon,
+          allowed: checkPerm('canManageEmployees'),
+          onClick: () => onNavigate('employees'),
+        },
+        {
+          key: 'reports',
+          label: t('التقارير', 'Reports'),
+          icon: ReportsChartIcon,
+          allowed: checkPerm('canViewReports'),
+          onClick: () => onNavigate('reports'),
+        },
+        {
+          key: 'users',
+          label: t('المستخدمون', 'Users'),
+          icon: UsersShieldIcon,
+          allowed: checkPerm('canManageUsers'),
+          onClick: () => onNavigate('users'),
+        },
+        {
+          key: 'audit-log',
+          label: t('سجل العمليات', 'Audit Log'),
+          icon: AuditShieldIcon,
+          allowed: checkPerm('canManageUsers'),
+          onClick: () => onNavigate('audit-log'),
+        },
+        {
+          key: 'deleted-invoices',
+          label: t('المحذوفات', 'Voided Invoices'),
+          icon: DeletedInvoicesIcon,
+          allowed: checkPerm('canViewDeletedInvoices'),
+          onClick: () => onNavigate('deleted-invoices'),
+        },
+        {
+          key: 'branches-settings',
+          label: t('الفروع', 'Branches'),
+          icon: BranchesBuildingIcon,
+          allowed: checkPerm('canManageSettings'),
+          onClick: () => onNavigate('branches-settings'),
+        },
+        {
+          key: 'backup',
+          label: t('النسخ الاحتياطي', 'Backup'),
+          icon: BackupCloudIcon,
+          allowed: checkPerm('canManageSettings'),
+          onClick: () => onNavigate('backup'),
+        },
+        {
+          key: 'system-settings',
+          label: t('الإعدادات', 'Settings'),
+          icon: SettingsTwinGearsIcon,
+          allowed: true,
+          onClick: () => onNavigate('system-settings'),
+        },
+        {
+          key: 'logout',
+          label: t('خروج', 'Logout'),
+          icon: LogoutDoorIcon,
+          allowed: true,
+          onClick: () => setShowLogoutConfirm(true),
+        },
+      ].filter((tile) => tile.allowed),
+    [currentUser, canSync, canMobileAddProduct, data.pendingSendReceiveCount, onNavigate, t]
+  );
 
   return (
     <div dir={dir} className="h-[100dvh] overflow-hidden print:h-auto print:overflow-visible bg-[var(--tejarty-surface-page)] dark:bg-[#081326] text-slate-800 dark:text-[#DCE6F5] font-['Cairo'] antialiased flex flex-col">
@@ -927,6 +1172,34 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                     </button>
                   )}
                 </div>
+                {mobileGridTiles.length > 0 && (
+                  <div
+                    data-testid="mobile-section-shortcuts-grid"
+                    className="grid grid-cols-3 gap-2"
+                  >
+                    {mobileGridTiles.map((tile) => {
+                      const TileIcon = tile.icon;
+                      return (
+                        <button
+                          key={tile.key}
+                          type="button"
+                          onClick={tile.onClick}
+                          className="relative bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] hover:border-[var(--tejarty-royal-500)] dark:hover:border-[#60A5FA] rounded-xl px-1.5 py-2.5 flex flex-col items-center justify-center gap-1.5 text-center shadow-2xs active:scale-[0.98] transition-all cursor-pointer min-h-[82px]"
+                        >
+                          {typeof tile.badgeCount === 'number' && tile.badgeCount > 0 && (
+                            <span className="absolute top-1.5 end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center tabular-nums">
+                              {formatLocaleNumber(tile.badgeCount)}
+                            </span>
+                          )}
+                          <TileIcon className="w-10 h-10 shrink-0" />
+                          <span className="text-[11px] font-extrabold text-slate-800 dark:text-[#DCE6F5] leading-tight line-clamp-2">
+                            {tile.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <FontSizeControls />
               </section>
             )}
