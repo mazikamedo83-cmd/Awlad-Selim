@@ -216,17 +216,17 @@ async function persistDeliveries(deliveries, notificationId, overallStatus) {
     for (const d of deliveries) {
       await pool.query(
         `INSERT INTO notification_deliveries (id, notification_id, recipient_user_id, device_id, channel, status, error_message, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::varchar, $6::varchar, $7::text, $8::timestamptz)`,
         [d.id, d.notificationId, d.recipientUserId, d.deviceId || '', d.channel, d.status, d.errorMessage || '', d.createdAt || now]
       );
     }
     const sentAt = overallStatus === 'sent' ? now : null;
     await pool.query(
       `UPDATE user_notifications
-       SET push_status = $1,
+       SET push_status = $1::varchar,
            push_sent_at = COALESCE($2::timestamptz, push_sent_at),
            updated_at = $3::timestamptz
-       WHERE id = $4`,
+       WHERE id = $4::varchar`,
       [overallStatus, sentAt, now, notificationId]
     );
     return;
@@ -284,7 +284,7 @@ export async function emitCentralNotification({
     const res = await pool.query(
       `INSERT INTO user_notifications
          (id, recipient_user_id, recipient_customer_id, recipient_role, type, severity, title, body, entity_type, entity_id, action_route, dedup_key, metadata, is_read, push_status, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, FALSE, 'pending', $14, $14)
+       VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::varchar, $6::varchar, $7::text, $8::text, $9::varchar, $10::varchar, $11::varchar, $12::varchar, $13::jsonb, FALSE, 'pending', $14::timestamptz, $14::timestamptz)
        ON CONFLICT (dedup_key) DO NOTHING
        RETURNING *`,
       [
@@ -305,7 +305,7 @@ export async function emitCentralNotification({
       ]
     );
     if (!res.rows[0]) {
-      const existing = await pool.query(`SELECT * FROM user_notifications WHERE dedup_key = $1 LIMIT 1`, [safeDedup]);
+      const existing = await pool.query(`SELECT * FROM user_notifications WHERE dedup_key = $1::varchar LIMIT 1`, [safeDedup]);
       return { notification: mapPgUserNotificationRow(existing.rows[0]), deduplicated: true };
     }
     createdNotif = mapPgUserNotificationRow(res.rows[0]);
@@ -313,7 +313,7 @@ export async function emitCentralNotification({
     if (alsoAdminNotification) {
       await pool.query(
         `INSERT INTO admin_notifications (id, type, title, message, entity_type, entity_id, dedup_key, metadata, is_read, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, FALSE, $9, $9)
+         VALUES ($1::varchar, $2::varchar, $3::text, $4::text, $5::varchar, $6::varchar, $7::varchar, $8::jsonb, FALSE, $9::timestamptz, $9::timestamptz)
          ON CONFLICT DO NOTHING`,
         [
           generateServerId('ANF'),
@@ -619,7 +619,7 @@ export async function registerPushDevice(payload = {}, actor = null) {
     const pool = getPool();
     const res = await pool.query(
       `INSERT INTO push_devices (id, user_id, role, device_id, platform, push_provider, push_token, device_name, app_version, is_active, last_seen_at, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE, $10, $10, $10)
+       VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::varchar, $6::varchar, $7::text, $8::text, $9::varchar, TRUE, $10::timestamptz, $10::timestamptz, $10::timestamptz)
        ON CONFLICT (user_id, device_id, platform)
        DO UPDATE SET role = EXCLUDED.role, push_provider = EXCLUDED.push_provider, push_token = EXCLUDED.push_token, device_name = EXCLUDED.device_name, app_version = EXCLUDED.app_version, is_active = TRUE, last_seen_at = EXCLUDED.last_seen_at, updated_at = EXCLUDED.updated_at
        RETURNING *`,
@@ -749,7 +749,7 @@ export async function recordCustomerActivationLog({
     const pool = getPool();
     await pool.query(
       `INSERT INTO customer_activation_logs (id, customer_id, user_id, action, previous_status, new_status, reason, actor_user_id, actor_name, metadata, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11)`,
+       VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::varchar, $6::varchar, $7::text, $8::varchar, $9::text, $10::jsonb, $11::timestamptz)`,
       [id, customerId, userId, action, previousStatus, newStatus, reason || '', actorUserId, actorName || '', JSON.stringify(metadata || {}), now]
     );
     return;
