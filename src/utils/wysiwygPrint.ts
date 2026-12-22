@@ -421,8 +421,25 @@ export async function captureElementAsStandaloneHtml(
   const liveImgs = Array.from(element.querySelectorAll('img')) as HTMLImageElement[];
   const clone = element.cloneNode(true) as HTMLElement;
 
-  // Strip any scripts and non-print controls from the cloned node
-  clone.querySelectorAll('script, .no-print').forEach((n) => n.remove());
+  // Strip any scripts, active embeds, inline event handlers, unsafe URLs, and non-print controls
+  clone.querySelectorAll('script, iframe, object, embed, applet, .no-print').forEach((n) => n.remove());
+  for (const el of Array.from(clone.querySelectorAll('*'))) {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      const val = String(attr.value || '').trim();
+      if (name.startsWith('on') || name === 'srcdoc') {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if ((name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action' || name === 'formaction') && val) {
+        const lower = val.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+        const isSafeDataImage = name === 'src' && /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(lower);
+        if (lower.startsWith('javascript:') || lower.startsWith('vbscript:') || (lower.startsWith('data:') && !isSafeDataImage)) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    }
+  }
   clone.classList.add('tejarty-wysiwyg-sheet');
 
   // Inline all images from the exact rendered preview so Electron/Android always show them

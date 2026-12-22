@@ -5,6 +5,34 @@ import { AppError } from '../utils/errors.js';
 const router = Router();
 const SOLUTION_ATTRIBUTION_ID = 'gmp_mcp_codeassist_v1_aistudio';
 
+const MAPS_RATE_WINDOW_MS = 5 * 60 * 1000;
+const MAX_MAPS_REQUESTS_PER_WINDOW = 60;
+const mapsRateMap = new Map();
+
+function checkMapsRateLimit(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const entry = mapsRateMap.get(ip);
+  if (!entry || now - entry.windowStart >= MAPS_RATE_WINDOW_MS) {
+    mapsRateMap.set(ip, { count: 1, windowStart: now });
+    return next();
+  }
+  entry.count += 1;
+  mapsRateMap.set(ip, entry);
+  if (entry.count > MAX_MAPS_REQUESTS_PER_WINDOW) {
+    return res.status(429).json({
+      ok: false,
+      code: 'MAPS_RATE_LIMITED',
+      error: 'تم تجاوز الحد المسموح لطلبات خدمة الخرائط. يرجى المحاولة بعد قليل.',
+    });
+  }
+  return next();
+}
+
+export function resetMapsRateLimitForTests() {
+  mapsRateMap.clear();
+}
+
 function resolveServerMapsApiKey() {
   return String(
     process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || ''
@@ -12,9 +40,8 @@ function resolveServerMapsApiKey() {
 }
 
 function resolveBrowserMapsApiKey() {
-  return String(
-    process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY || ''
-  ).trim();
+  // Never expose server-only GOOGLE_MAPS_API_KEY to unauthenticated browser clients.
+  return String(process.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
 }
 
 function isZeroZero(lat, lng) {
@@ -65,6 +92,7 @@ router.get(
 
 router.get(
   '/geocode',
+  checkMapsRateLimit,
   asyncHandler(async (req, res) => {
     const address = String(req.query.address || '').trim();
     if (!address || address.length < 2) {
@@ -127,6 +155,7 @@ router.get(
 
 router.get(
   '/reverse-geocode',
+  checkMapsRateLimit,
   asyncHandler(async (req, res) => {
     const lat = Number(req.query.lat);
     const lng = Number(req.query.lng);
