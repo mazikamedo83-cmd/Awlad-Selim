@@ -675,6 +675,18 @@ export async function updateCustomer(customerId, updates, actor) {
         !isRepActor && updates.activatedAt !== undefined
           ? (updates.activatedAt || null)
           : (cur.activatedAt || null);
+      const nextRejectionReason =
+        !isRepActor && updates.rejectionReason !== undefined
+          ? String(updates.rejectionReason || '').trim()
+          : (cur.rejectionReason || '');
+      const nextRejectedByUserId =
+        !isRepActor && updates.rejectedByUserId !== undefined
+          ? (updates.rejectedByUserId ? String(updates.rejectedByUserId).trim() : null)
+          : (cur.rejectedByUserId || null);
+      const nextRejectedAt =
+        !isRepActor && updates.rejectedAt !== undefined
+          ? (updates.rejectedAt || null)
+          : (cur.rejectedAt || null);
 
       await client.query(
         `UPDATE customers SET
@@ -682,8 +694,9 @@ export async function updateCustomer(customerId, updates, actor) {
           address = $9, governorate = $10, area = $11, city = $12, geo_coordinates = $13, latitude = $14, longitude = $15, location_captured_at = $16, notes = $17, status = $18, user_id = $19,
           assigned_rep_id = $20, allowed_rep_ids = $21, credit_limit = $22, allow_credit = $23, customer_group = $24, default_sale_channel = $25, price_history = $26,
           account_status = $27, sales_route_id = $28, proposed_route_id = $29, national_id = $30, activation_notes = $31, activated_by_user_id = $32, activated_at = $33,
-          version = COALESCE(version, 1) + 1, updated_at = $34
-         WHERE id = $35`,
+          rejection_reason = $34, rejected_by_user_id = $35, rejected_at = $36,
+          version = COALESCE(version, 1) + 1, updated_at = $37
+         WHERE id = $38`,
         [
           updates.name ?? cur.name,
           nextPrimary,
@@ -718,6 +731,9 @@ export async function updateCustomer(customerId, updates, actor) {
           nextActivationNotes,
           nextActivatedByUserId,
           nextActivatedAt,
+          nextRejectionReason,
+          nextRejectedByUserId,
+          nextRejectedAt,
           now,
           customerId,
         ]
@@ -810,6 +826,9 @@ export async function updateCustomer(customerId, updates, actor) {
       activationNotes: isRepActor ? cur.activationNotes : (cleanUpdates.activationNotes !== undefined ? String(cleanUpdates.activationNotes || '').trim() : cur.activationNotes),
       activatedByUserId: isRepActor ? cur.activatedByUserId : (cleanUpdates.activatedByUserId !== undefined ? (cleanUpdates.activatedByUserId || undefined) : cur.activatedByUserId),
       activatedAt: isRepActor ? cur.activatedAt : (cleanUpdates.activatedAt !== undefined ? (cleanUpdates.activatedAt || undefined) : cur.activatedAt),
+      rejectionReason: isRepActor ? cur.rejectionReason : (cleanUpdates.rejectionReason !== undefined ? String(cleanUpdates.rejectionReason || '').trim() : cur.rejectionReason),
+      rejectedByUserId: isRepActor ? cur.rejectedByUserId : (cleanUpdates.rejectedByUserId !== undefined ? (cleanUpdates.rejectedByUserId || undefined) : cur.rejectedByUserId),
+      rejectedAt: isRepActor ? cur.rejectedAt : (cleanUpdates.rejectedAt !== undefined ? (cleanUpdates.rejectedAt || undefined) : cur.rejectedAt),
       currentBalance: cur.currentBalance, // Prevent direct balance override via profile edit
       version: Number(cur.version || 1) + 1,
       updatedAt: now,
@@ -853,6 +872,15 @@ const CUSTOMER_SELF_FORBIDDEN_FIELDS = [
   'userId',
   'code',
   'defaultSaleChannel',
+  'accountStatus',
+  'activationNotes',
+  'activatedByUserId',
+  'activatedAt',
+  'rejectionReason',
+  'rejectedByUserId',
+  'rejectedAt',
+  'contactRequestCount',
+  'lastContactRequestedAt',
 ];
 
 export async function updateOwnCustomerProfile(userId, customerId, updates = {}, actor) {
@@ -3242,7 +3270,7 @@ export function normalizeWholesaleTiers(raw, productId) {
     }));
 }
 
-export async function createProduct(payload, actor) {
+export async function createProduct(payload, actor, idempotencyKey = '') {
   const name = String(payload.name || '').trim();
   const requestedCode = String(payload.code || '').trim();
   const shouldAutoGenerateCode = Boolean(payload.autoGenerateCode) || !requestedCode;
@@ -3250,6 +3278,9 @@ export async function createProduct(payload, actor) {
   const syncIdempotent = Boolean(payload.syncIdempotent);
   const barcode = String(payload.barcode || '').trim();
   if (!name) throw new AppError(400, 'اسم الصنف مطلوب', 'INVALID_PRODUCT_NAME');
+
+  const rawIdemKey = String(idempotencyKey || payload.idempotencyKey || '').trim();
+  const scopedIdem = rawIdemKey ? buildScopedIdemKey('POST /api/products', actor, rawIdemKey) : '';
 
   const id = payload.id || generateServerId('PRD');
   const now = nowIso();
@@ -3297,7 +3328,15 @@ export async function createProduct(payload, actor) {
     : [];
 
   if (await isPgMode()) {
+    let wasDeduplicated = false;
     const created = await withTransaction(async (client) => {
+      if (scopedIdem) {
+        const dupIdem = await findPgIdempotency(client, scopedIdem);
+        if (dupIdem?.product) {
+          wasDeduplicated = true;
+          return dupIdem.product;
+        }
+      }
       if (syncIdempotent && payload.id) {
         const existingById = await client.query('SELECT * FROM products WHERE id = $1 LIMIT 1', [id]);
         if (existingById.rows[0]) {
@@ -3435,14 +3474,28 @@ export async function createProduct(payload, actor) {
 
       const pRes = await client.query('SELECT * FROM products WHERE id = $1', [id]);
       const uRes = await client.query('SELECT * FROM product_units WHERE product_id = $1', [id]);
-      return mapPgProductRow(pRes.rows[0], uRes.rows);
+      const mappedProd = mapPgProductRow(pRes.rows[0], uRes.rows);
+      if (scopedIdem) {
+        await savePgIdempotency(client, scopedIdem, actor, 'POST /api/products', { product: mappedProd });
+      }
+      return mappedProd;
     });
 
-    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة صنف (${name})`, module: 'المخزون', recordId: id });
+    if (!wasDeduplicated) {
+      await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة صنف (${name})`, module: 'المخزون', recordId: id });
+    }
     return created;
   }
 
+  let wasDeduplicatedJson = false;
   const created = await withJsonTransaction(async (db) => {
+    if (scopedIdem) {
+      const dupIdem = findJsonIdempotency(scopedIdem);
+      if (dupIdem?.product) {
+        wasDeduplicatedJson = true;
+        return dupIdem.product;
+      }
+    }
     if (syncIdempotent && payload.id) {
       const existingById = db.products.find((p) => p.id === id);
       if (existingById) return existingById;
@@ -3540,9 +3593,14 @@ export async function createProduct(payload, actor) {
         }
       }
     }
+    if (scopedIdem) {
+      saveJsonIdempotency(scopedIdem, { product: prod });
+    }
     return prod;
   });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة صنف (${name})`, module: 'المخزون', recordId: id });
+  if (!wasDeduplicatedJson) {
+    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة صنف (${name})`, module: 'المخزون', recordId: id });
+  }
   return created;
 }
 
@@ -3841,16 +3899,33 @@ export async function deleteProduct(productId, actor) {
     const name = await withTransaction(async (client) => {
       const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [productId]);
       if (!pRes.rows[0]) throw new AppError(404, 'الصنف غير موجود', 'PRODUCT_NOT_FOUND');
-      const [invUsed, retUsed, ordUsed, scUsed, trUsed, ritUsed] = await Promise.all([
+      const [invUsed, retUsed, ordUsed, scUsed, trUsed, ritUsed, custUsed, cRetUsed, sReqUsed, pReqUsed, movUsed] = await Promise.all([
         client.query('SELECT id FROM invoice_items WHERE product_id = $1 LIMIT 1', [productId]),
         client.query('SELECT id FROM invoice_return_items WHERE product_id = $1 LIMIT 1', [productId]),
         client.query('SELECT id FROM customer_item_order_items WHERE product_id = $1 LIMIT 1', [productId]),
         client.query('SELECT id FROM stock_count_items WHERE product_id = $1 LIMIT 1', [productId]),
         client.query('SELECT id FROM stock_transfer_request_items WHERE product_id = $1 LIMIT 1', [productId]),
         client.query('SELECT id FROM rep_item_transfer_items WHERE product_id = $1 LIMIT 1', [productId]),
+        client.query('SELECT id FROM rep_custody_operations WHERE product_id = $1 LIMIT 1', [productId]),
+        client.query('SELECT id FROM rep_custody_return_request_items WHERE product_id = $1 LIMIT 1', [productId]),
+        client.query('SELECT id FROM sales_return_request_items WHERE product_id = $1 LIMIT 1', [productId]),
+        client.query('SELECT id FROM purchase_return_request_items WHERE product_id = $1 LIMIT 1', [productId]),
+        client.query(`SELECT id FROM stock_movements WHERE product_id = $1 AND movement_type <> 'opening' LIMIT 1`, [productId]),
       ]);
-      if (invUsed.rows[0] || retUsed.rows[0] || ordUsed.rows[0] || scUsed.rows[0] || trUsed.rows[0] || ritUsed.rows[0]) {
-        throw new AppError(409, 'لا يمكن حذف صنف مرتبط بفواتير أو طلبات أو حركات موثقة. يمكنك أرشفته بدلاً من الحذف.', 'PRODUCT_REFERENCED');
+      if (
+        invUsed.rows[0] ||
+        retUsed.rows[0] ||
+        ordUsed.rows[0] ||
+        scUsed.rows[0] ||
+        trUsed.rows[0] ||
+        ritUsed.rows[0] ||
+        custUsed.rows[0] ||
+        cRetUsed.rows[0] ||
+        sReqUsed.rows[0] ||
+        pReqUsed.rows[0] ||
+        movUsed.rows[0]
+      ) {
+        throw new AppError(409, 'لا يمكن حذف صنف مرتبط بفواتير أو طلبات أو حركات موثقة. يمكنك إيقافه أو أرشفته بدلاً من الحذف.', 'PRODUCT_REFERENCED');
       }
       await client.query('DELETE FROM stock_movements WHERE product_id = $1', [productId]);
       await client.query('DELETE FROM products WHERE id = $1', [productId]);
@@ -3870,8 +3945,15 @@ export async function deleteProduct(productId, actor) {
     const scUsed = (db.stockCounts || []).some((c) => Array.isArray(c.items) && c.items.some((it) => it.productId === productId));
     const trUsed = (db.stockTransferRequests || []).some((t) => Array.isArray(t.items) && t.items.some((it) => it.productId === productId));
     const ritUsed = (db.repItemTransfers || []).some((t) => Array.isArray(t.items) && t.items.some((it) => it.productId === productId));
-    if (invUsed || retUsed || ordUsed || scUsed || trUsed || ritUsed) {
-      throw new AppError(409, 'لا يمكن حذف صنف مرتبط بفواتير أو طلبات أو حركات موثقة. يمكنك أرشفته بدلاً من الحذف.', 'PRODUCT_REFERENCED');
+    const custUsed = (db.repCustodyOperations || []).some((op) => op.productId === productId);
+    const cRetUsed = (db.repCustodyReturnRequests || []).some((r) => Array.isArray(r.items) && r.items.some((it) => it.productId === productId));
+    const sReqUsed = (db.salesReturnRequests || []).some((r) => Array.isArray(r.items) && r.items.some((it) => it.productId === productId));
+    const pReqUsed = (db.purchaseReturnRequests || []).some((r) => Array.isArray(r.items) && r.items.some((it) => it.productId === productId));
+    const movUsed = (db.stockMovements || []).some(
+      (m) => m.productId === productId && m.type !== 'opening' && m.movementType !== 'opening'
+    );
+    if (invUsed || retUsed || ordUsed || scUsed || trUsed || ritUsed || custUsed || cRetUsed || sReqUsed || pReqUsed || movUsed) {
+      throw new AppError(409, 'لا يمكن حذف صنف مرتبط بفواتير أو طلبات أو حركات موثقة. يمكنك إيقافه أو أرشفته بدلاً من الحذف.', 'PRODUCT_REFERENCED');
     }
     db.products = db.products.filter((p) => p.id !== productId);
     db.stockMovements = (db.stockMovements || []).filter((m) => m.productId !== productId);

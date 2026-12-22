@@ -35,13 +35,15 @@ import {
   Sparkles,
   User as UserIcon,
   Receipt,
+  Phone,
+  MessageCircle,
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
 import { getCustomerSimplifiedOrderStatus } from '../../../utils/orderCustomerStatus';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
-import { fetchMyMinOrderApi, previewMarketingCartApi } from '../../../services/api';
+import { fetchMyMinOrderApi, previewMarketingCartApi, requestCustomerSupportContactApi } from '../../../services/api';
 import {
   CartPricingPreviewResult,
   CustomerPriceHistoryEntry,
@@ -963,9 +965,65 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
   };
 
+  const [isSendingContactReq, setIsSendingContactReq] = useState(false);
+  const [contactReqSentCount, setContactReqSentCount] = useState<number | null>(null);
+
+  const customerAccountStatus = String(customerProfile?.accountStatus || customer?.accountStatus || 'active');
+  const customerRejectionReason = String(customerProfile?.rejectionReason || customer?.rejectionReason || '').trim();
+  const isAccountActivated = customerAccountStatus === 'active';
+  const supportPhone = String(
+    data.settings.customerServicePhone ||
+      data.settings.extraSettings?.servicesConfig?.whatsappNumber ||
+      data.settings.phone1 ||
+      ''
+  ).trim();
+  const supportWhatsapp = String(
+    data.settings.customerServiceWhatsapp ||
+      data.settings.extraSettings?.servicesConfig?.whatsappNumber ||
+      data.settings.phone1 ||
+      ''
+  ).replace(/[^\d]/g, '');
+
+  const handleRequestAdminContact = async () => {
+    if (isSendingContactReq) return;
+    setIsSendingContactReq(true);
+    setFeedback(null);
+    try {
+      const res = await requestCustomerSupportContactApi({
+        channel: 'in_app',
+        message:
+          customerAccountStatus === 'rejected'
+            ? 'طلب مراجعة سبب رفض التفعيل والتواصل مع خدمة العملاء'
+            : 'طلب تواصل مع خدمة العملاء لتفعيل الحساب',
+      });
+      setContactReqSentCount(res.contactRequestCount);
+      setFeedback({
+        type: 'success',
+        text: res.message || t('تم إرسال طلب التواصل إلى خدمة العملاء بنجاح.', 'Contact request sent successfully.'),
+      });
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        text: err?.message || t('تعذر إرسال طلب التواصل حالياً. يرجى المحاولة لاحقاً.', 'Failed to send contact request right now.'),
+      });
+    } finally {
+      setIsSendingContactReq(false);
+    }
+  };
+
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cartItems.length || isSubmitting) return;
+    if (!isAccountActivated) {
+      setFeedback({
+        type: 'error',
+        text:
+          customerAccountStatus === 'rejected'
+            ? t('تم رفض تفعيل حسابك. يرجى التواصل مع خدمة العملاء قبل إرسال أي طلبات شراء.', 'Your account activation was rejected. Please contact customer service before placing orders.')
+            : t('حسابك يحتاج إلى تفعيل الإدارة قبل إرسال طلبات الشراء. يمكنك التواصل مع خدمة العملاء من أعلى الشاشة.', 'Your account requires admin activation before placing orders.'),
+      });
+      return;
+    }
 
     const requestedBaseByProd = new Map<string, number>();
     for (const it of cartItems) {
@@ -1561,6 +1619,83 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             <AlertCircle className="w-4 h-4 shrink-0" />
           )}
           <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* Persistent Account Activation Status & Customer Service Card for Unactivated Customers */}
+      {!isAccountActivated && (
+        <div
+          role="status"
+          className={`p-3 rounded-2xl border space-y-2 text-xs ${
+            customerAccountStatus === 'rejected'
+              ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-900 dark:text-red-200'
+              : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/70 text-amber-900 dark:text-amber-100'
+          }`}
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="space-y-0.5 flex-1">
+              <p className="font-black">
+                {customerAccountStatus === 'rejected'
+                  ? t('تم رفض طلب تفعيل الحساب', 'Account Activation Rejected')
+                  : t('بانتظار تفعيل الإدارة', 'Pending Admin Activation')}
+              </p>
+              <p className="text-[11px] font-semibold leading-snug">
+                {customerAccountStatus === 'rejected'
+                  ? customerRejectionReason
+                    ? `${t('السبب:', 'Reason:')} ${customerRejectionReason}`
+                    : t('يرجى التواصل مع خدمة العملاء لمراجعة بيانات حسابك.', 'Please contact customer service to review your account.')
+                  : t(
+                      'يمكنك تصفح المنتجات والعروض الآن، ولإرسال طلبات الشراء يرجى انتظار تفعيل الحساب أو التواصل مع خدمة العملاء.',
+                      'You can browse products now. To place purchase orders, please wait for admin activation or contact customer service.'
+                    )}
+              </p>
+            </div>
+          </div>
+
+          <div className="pt-1 border-t border-current/15 space-y-1.5">
+            <p className="text-[11px] font-black">{t('خدمة العملاء', 'Customer Service')}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isSendingContactReq}
+                onClick={() => void handleRequestAdminContact()}
+                className="h-8 px-3 rounded-full bg-[#0B3C91] hover:bg-[#082F7A] text-white text-[11px] font-black flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>
+                  {isSendingContactReq
+                    ? t('جاري الإرسال...', 'Sending...')
+                    : t('التواصل مع خدمة العملاء', 'Contact Customer Service')}
+                </span>
+              </button>
+              {supportPhone && (
+                <a
+                  href={`tel:${supportPhone}`}
+                  className="h-8 px-2.5 rounded-full bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] text-slate-800 dark:text-[#F3F7FC] text-[11px] font-bold flex items-center gap-1"
+                  dir="ltr"
+                >
+                  <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>{supportPhone}</span>
+                </a>
+              )}
+              {supportWhatsapp && (
+                <a
+                  href={`https://wa.me/${supportWhatsapp}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-8 px-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1"
+                >
+                  <span>{t('واتساب', 'WhatsApp')}</span>
+                </a>
+              )}
+              {(contactReqSentCount ?? customer?.contactRequestCount ?? 0) > 0 && (
+                <span className="text-[10px] font-bold opacity-85">
+                  {t('تم إرسال طلب تواصل', 'Request sent')} ({formatLocaleNumber(contactReqSentCount ?? Number(customer?.contactRequestCount || 0))})
+                </span>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -2853,12 +2988,29 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     </div>
                   )}
 
+                  {!isAccountActivated && (
+                    <div
+                      role="alert"
+                      className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-start gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                      <span>
+                        {t(
+                          'حسابك يحتاج إلى تفعيل الإدارة قبل إرسال طلبات الشراء. استخدم زر "التواصل مع خدمة العملاء" أعلاه لطلب التفعيل.',
+                          'Your account requires admin activation before sending purchase orders.'
+                        )}
+                      </span>
+                    </div>
+                  )}
+
                   <button
                     type="submit"
-                    disabled={isSubmitting || Boolean(activeMinOrderCheck && !activeMinOrderCheck.allowed)}
+                    disabled={!isAccountActivated || isSubmitting || Boolean(activeMinOrderCheck && !activeMinOrderCheck.allowed)}
                     className="w-full h-11 rounded-full bg-[#0B3C91] hover:bg-[#082F7A] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-sm font-black disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-md transition-colors"
                   >
-                    {isSubmitting
+                    {!isAccountActivated
+                      ? t('بانتظار تفعيل الحساب لإرسال الطلب', 'Account Activation Required')
+                      : isSubmitting
                       ? t('جاري إرسال الطلب...', 'Submitting order...')
                       : activeMinOrderCheck && !activeMinOrderCheck.allowed
                       ? t('أكمل الحد الأدنى لإرسال الطلب', 'Reach Minimum Order Value')

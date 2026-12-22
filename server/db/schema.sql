@@ -2236,3 +2236,117 @@ BEGIN
   END IF;
 END
 $$;
+
+-- 68. نظام تسجيل وتفعيل العملاء والإشعارات المركزية وتسجيل أجهزة Push (v31 - آمن وقابل لإعادة التنفيذ)
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS contact_request_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS last_contact_requested_at TIMESTAMPTZ;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS rejection_reason TEXT DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS rejected_by_user_id VARCHAR(64);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS activated_by_user_id VARCHAR(64);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS activated_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_customers_account_status
+  ON customers(account_status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS customer_activation_logs (
+  id VARCHAR(64) PRIMARY KEY,
+  customer_id VARCHAR(64) NOT NULL,
+  user_id VARCHAR(64),
+  action VARCHAR(32) NOT NULL CHECK (action IN ('registered', 'contact_requested', 'activated', 'rejected', 'suspended', 'reactivated')),
+  previous_status VARCHAR(32),
+  new_status VARCHAR(32),
+  reason TEXT DEFAULT '',
+  actor_user_id VARCHAR(64),
+  actor_name TEXT DEFAULT '',
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_customer_activation_logs_customer
+  ON customer_activation_logs(customer_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS customer_contact_requests (
+  id VARCHAR(64) PRIMARY KEY,
+  customer_id VARCHAR(64) NOT NULL,
+  user_id VARCHAR(64),
+  customer_name TEXT NOT NULL DEFAULT '',
+  customer_phone VARCHAR(64) DEFAULT '',
+  channel VARCHAR(32) NOT NULL DEFAULT 'in_app',
+  message TEXT DEFAULT '',
+  status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'handled', 'dismissed')),
+  handled_by_user_id VARCHAR(64),
+  handled_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_customer_contact_requests_customer
+  ON customer_contact_requests(customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_customer_contact_requests_status
+  ON customer_contact_requests(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_notifications (
+  id VARCHAR(64) PRIMARY KEY,
+  recipient_user_id VARCHAR(64),
+  recipient_customer_id VARCHAR(64),
+  recipient_role VARCHAR(32) NOT NULL DEFAULT 'customer',
+  type VARCHAR(64) NOT NULL,
+  severity VARCHAR(16) NOT NULL DEFAULT 'info',
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  entity_type VARCHAR(48) DEFAULT '',
+  entity_id VARCHAR(64) DEFAULT '',
+  action_route VARCHAR(64) DEFAULT '',
+  dedup_key VARCHAR(180) UNIQUE,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  read_at TIMESTAMPTZ,
+  push_status VARCHAR(32) NOT NULL DEFAULT 'pending',
+  push_sent_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_notifications_recipient
+  ON user_notifications(recipient_user_id, is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_customer
+  ON user_notifications(recipient_customer_id, is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_role
+  ON user_notifications(recipient_role, is_read, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS push_devices (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(64) NOT NULL,
+  role VARCHAR(32) NOT NULL DEFAULT 'customer',
+  device_id VARCHAR(128) NOT NULL,
+  platform VARCHAR(24) NOT NULL DEFAULT 'web' CHECK (platform IN ('android', 'ios', 'web', 'windows')),
+  push_provider VARCHAR(24) NOT NULL DEFAULT 'fcm' CHECK (push_provider IN ('fcm', 'webpush', 'local')),
+  push_token TEXT NOT NULL,
+  device_name TEXT DEFAULT '',
+  app_version VARCHAR(40) DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_id, device_id, platform)
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_devices_user_active
+  ON push_devices(user_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_push_devices_role_active
+  ON push_devices(role, is_active);
+
+CREATE TABLE IF NOT EXISTS notification_deliveries (
+  id VARCHAR(64) PRIMARY KEY,
+  notification_id VARCHAR(64) NOT NULL,
+  recipient_user_id VARCHAR(64),
+  device_id VARCHAR(128) DEFAULT '',
+  channel VARCHAR(32) NOT NULL CHECK (channel IN ('in_app_sse', 'push_fcm', 'push_web', 'push_local')),
+  status VARCHAR(32) NOT NULL CHECK (status IN ('queued', 'sent', 'skipped_not_configured', 'skipped_no_devices', 'failed')),
+  error_message TEXT DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_notification_deliveries_notif
+  ON notification_deliveries(notification_id, created_at DESC);
+

@@ -384,6 +384,20 @@ export interface Customer {
   activationNotes?: string;
   activatedByUserId?: string;
   activatedAt?: string;
+  contactRequestCount?: number;
+  lastContactRequestedAt?: string | null;
+  rejectionReason?: string;
+  rejectedByUserId?: string | null;
+  rejectedAt?: string | null;
+  activationLogs?: Array<{
+    id: string;
+    action: string;
+    previousStatus?: string | null;
+    newStatus?: string | null;
+    reason?: string;
+    actorName?: string;
+    createdAt?: string | null;
+  }>;
   // التاريخ الفعلي لأسعار الشراء السابقة لكل منتج: productId -> prices array [oldest to newest]
   priceHistory: Record<string, Array<number | CustomerPriceHistoryEntry>>;
   importBatchId?: string;
@@ -2533,15 +2547,32 @@ export interface MobileNotificationItem {
     | 'sync_dispatch_incoming'
     | 'sync_dispatch_confirmed'
     | 'sync_dispatch_failed'
-    | 'product_back_in_stock';
+    | 'product_back_in_stock'
+    | 'customer_registered'
+    | 'registration_received'
+    | 'customer_contact_request'
+    | 'account_activated'
+    | 'account_rejected'
+    | 'account_suspended'
+    | 'new_customer_order'
+    | 'order_received'
+    | 'order_status_updated'
+    | string;
   title: string;
   body: string;
   createdAt: string;
   targetTab?: string;
+  actionRoute?: string;
+  entityType?: string;
+  entityId?: string;
   referenceId?: string;
   referenceNumber?: string;
   relatedId?: string;
   severity?: 'info' | 'warning' | 'success' | 'error';
+  isRead?: boolean;
+  readAt?: string | null;
+  pushStatus?: string;
+  isPersistent?: boolean;
   metadata?: Record<string, any>;
 }
 

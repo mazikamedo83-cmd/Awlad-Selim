@@ -265,6 +265,7 @@ export const MobilePortal: React.FC = () => {
         setCustomerFocusRef(null);
         setCustomerTab('orders');
       }
+      data.markSingleNotificationRead(item.id);
     }
   };
 

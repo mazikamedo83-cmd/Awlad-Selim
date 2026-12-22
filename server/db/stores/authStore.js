@@ -34,6 +34,10 @@ import {
   resolveCustomerGeoInput,
 } from '../../utils/errors.js';
 import {
+  emitCentralNotification,
+  recordCustomerActivationLog,
+} from '../../utils/notificationService.js';
+import {
   isPgMode,
   isStrictPostgresMode,
   markPgUnavailable,
@@ -945,18 +949,18 @@ export async function loginUser({
         if (row.role === 'customer') {
           const cRes = await client.query(`SELECT account_status FROM customers WHERE user_id = $1 LIMIT 1`, [row.id]);
           const accStatus = cRes.rows[0]?.account_status || '';
-          if (accStatus === 'pending_review' || accStatus === 'pending_activation') {
-            throw new AppError(
-              403,
-              'تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.',
-              'ACCOUNT_PENDING_ACTIVATION'
-            );
+          if (accStatus === 'suspended') {
+            throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
           }
-          if (accStatus === 'rejected') {
-            throw new AppError(403, 'تم رفض طلب تسجيل هذا الحساب. برجاء التواصل مع خدمة العملاء.', 'ACCOUNT_REJECTED');
+          // Legacy pending_activation / pending_review / rejected customers are allowed to log in
+          // so they can see their account status, notifications, and contact customer service;
+          // purchasing remains strictly blocked server-side until account_status === 'active'.
+          if (accStatus !== 'pending_review' && accStatus !== 'pending_activation' && accStatus !== 'rejected') {
+            throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
           }
+        } else {
+          throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
         }
-        throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
       }
 
       const { valid, needsUpgrade } = await verifyPasswordAndCheckUpgrade(cleanPassword, row.password_hash);
@@ -1078,18 +1082,15 @@ export async function loginUser({
       if (user.role === 'customer') {
         const cust = (db.customers || []).find((c) => c && c.userId === user.id);
         const accStatus = cust?.accountStatus || '';
-        if (accStatus === 'pending_review' || accStatus === 'pending_activation') {
-          throw new AppError(
-            403,
-            'تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.',
-            'ACCOUNT_PENDING_ACTIVATION'
-          );
+        if (accStatus === 'suspended') {
+          throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
         }
-        if (accStatus === 'rejected') {
-          throw new AppError(403, 'تم رفض طلب تسجيل هذا الحساب. برجاء التواصل مع خدمة العملاء.', 'ACCOUNT_REJECTED');
+        if (accStatus !== 'pending_review' && accStatus !== 'pending_activation' && accStatus !== 'rejected') {
+          throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
         }
+      } else {
+        throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
       }
-      throw new AppError(403, 'تم إيقاف هذا الحساب من قِبل الإدارة', 'ACCOUNT_SUSPENDED');
     }
     const { valid, needsUpgrade } = await verifyPasswordAndCheckUpgrade(cleanPassword, user.passwordHash);
     if (!valid) {
@@ -1488,7 +1489,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
             role,
             role === 'representative' ? 'مندوب مبيعات' : 'عميل',
             role === 'representative' ? 'المندوبون' : 'العملاء',
-            !isPendingCustomer,
+            true,
             JSON.stringify(livePermissions),
             now,
           ]
@@ -1740,8 +1741,9 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
                 whatsapp: sysRow.customer_service_whatsapp || '',
                 message: sysRow.customer_service_message || PENDING_ACTIVATION_MESSAGE,
               },
-              accessToken: null,
-              refreshToken: null,
+              accessToken,
+              refreshToken,
+              expiresIn: ACCESS_TOKEN_TTL_SEC,
               user: sanitizeUserForRole(mappedUser),
               identityId: idCtx.identityId,
               employeeId: idCtx.employeeId,
@@ -1763,9 +1765,6 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
               representativeProfile,
               linkWarning: null,
             };
-        if (isPendingCustomer) {
-          await client.query(`DELETE FROM user_sessions WHERE id = $1`, [sessionId]);
-        }
         if (scopedIdem) {
           await savePgIdempotency(client, scopedIdem, { id: mappedUser.id }, 'POST /api/auth/register', {
             payloadDigest,
@@ -1825,6 +1824,46 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
       ipAddress: meta.ipAddress,
       deviceInfo: meta.deviceInfo,
     });
+
+    if (isPendingCustomer && result.response?.customerProfile?.id) {
+      const custP = result.response.customerProfile;
+      await recordCustomerActivationLog({
+        customerId: custP.id,
+        userId: result.user.id,
+        action: 'registered',
+        previousStatus: null,
+        newStatus: 'pending_activation',
+        actorUserId: result.user.id,
+        actorName: result.user.fullName,
+      }).catch(() => {});
+      await emitCentralNotification({
+        recipientRole: 'admin',
+        type: 'customer_registered',
+        severity: 'info',
+        title: `تسجيل عميل جديد (${result.user.fullName})`,
+        body: `الهاتف: ${custP.phone || result.user.phone || '-'} — بانتظار التفعيل`,
+        entityType: 'customer',
+        entityId: custP.id,
+        actionRoute: 'customers',
+        dedupKey: `cust-reg-${custP.id}`,
+        metadata: { customerId: custP.id, phone: custP.phone || result.user.phone || '', accountStatus: 'pending_activation' },
+        alsoAdminNotification: true,
+      }).catch(() => {});
+      await emitCentralNotification({
+        recipientRole: 'customer',
+        recipientUserId: result.user.id,
+        recipientCustomerId: custP.id,
+        type: 'registration_received',
+        severity: 'info',
+        title: 'تم استلام طلب تسجيل حسابك',
+        body: 'أهلاً بك في تجارتي ستور! حسابك حالياً بانتظار تفعيل الإدارة ويمكنك التواصل مع خدمة العملاء.',
+        entityType: 'account_status',
+        entityId: custP.id,
+        actionRoute: 'support',
+        dedupKey: `cust-welcome-${custP.id}`,
+        metadata: { accountStatus: 'pending_activation' },
+      }).catch(() => {});
+    }
 
     return result.response;
   }
@@ -1894,7 +1933,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         role,
         jobTitle: role === 'representative' ? 'مندوب مبيعات' : 'عميل',
         department: role === 'representative' ? 'المندوبون' : 'العملاء',
-        isActive: !isPendingCustomer,
+        isActive: true,
         mustChangePassword: false,
         permissions: livePermissions,
         shortcuts: [],
@@ -2131,8 +2170,9 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
             whatsapp: db.settings?.customerServiceWhatsapp || '',
             message: db.settings?.customerServiceMessage || PENDING_ACTIVATION_MESSAGE,
           },
-          accessToken: null,
-          refreshToken: null,
+          accessToken,
+          refreshToken,
+          expiresIn: ACCESS_TOKEN_TTL_SEC,
           user: sanitizeUserForRole(newUser),
           identityId: idCtxJson.identityId,
           employeeId: idCtxJson.employeeId,
@@ -2154,11 +2194,6 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           representativeProfile,
           linkWarning: null,
         };
-
-    if (isPendingCustomer) {
-      const cleanedSessions = readJsonSessions().filter((s) => s.id !== sessionId);
-      writeJsonSessions(cleanedSessions);
-    }
 
     if (scopedIdem) {
       saveJsonIdempotency(scopedIdem, { payloadDigest, response });
@@ -2198,6 +2233,46 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
     ipAddress: meta.ipAddress,
     deviceInfo: meta.deviceInfo,
   });
+
+  if (isPendingCustomer && found.response?.customerProfile?.id) {
+    const custP = found.response.customerProfile;
+    await recordCustomerActivationLog({
+      customerId: custP.id,
+      userId: found.user.id,
+      action: 'registered',
+      previousStatus: null,
+      newStatus: 'pending_activation',
+      actorUserId: found.user.id,
+      actorName: found.user.fullName,
+    }).catch(() => {});
+    await emitCentralNotification({
+      recipientRole: 'admin',
+      type: 'customer_registered',
+      severity: 'info',
+      title: `تسجيل عميل جديد (${found.user.fullName})`,
+      body: `الهاتف: ${custP.phone || found.user.phone || '-'} — بانتظار التفعيل`,
+      entityType: 'customer',
+      entityId: custP.id,
+      actionRoute: 'customers',
+      dedupKey: `cust-reg-${custP.id}`,
+      metadata: { customerId: custP.id, phone: custP.phone || found.user.phone || '', accountStatus: 'pending_activation' },
+      alsoAdminNotification: true,
+    }).catch(() => {});
+    await emitCentralNotification({
+      recipientRole: 'customer',
+      recipientUserId: found.user.id,
+      recipientCustomerId: custP.id,
+      type: 'registration_received',
+      severity: 'info',
+      title: 'تم استلام طلب تسجيل حسابك',
+      body: 'أهلاً بك في تجارتي ستور! حسابك حالياً بانتظار تفعيل الإدارة ويمكنك التواصل مع خدمة العملاء.',
+      entityType: 'account_status',
+      entityId: custP.id,
+      actionRoute: 'support',
+      dedupKey: `cust-welcome-${custP.id}`,
+      metadata: { accountStatus: 'pending_activation' },
+    }).catch(() => {});
+  }
 
   return found.response;
   });

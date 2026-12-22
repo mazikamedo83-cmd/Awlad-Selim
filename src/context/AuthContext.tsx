@@ -1118,7 +1118,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         skipAuth: true,
       });
 
-      if (res.pendingActivation || !res.accessToken || !res.refreshToken) {
+      if (!res.accessToken || !res.refreshToken) {
         return {
           success: true,
           pendingActivation: true,

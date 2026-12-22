@@ -22,6 +22,7 @@ import marketingRoutes from './routes/marketing.js';
 import mapsRoutes from './routes/maps.js';
 import importRoutes from './routes/import.js';
 import salesRoutesRouter from './routes/routes.js';
+import notificationsRoutes from './routes/notifications.js';
 import { pairingApiRouter, pairingPublicPagesRouter } from './routes/pairing.js';
 import { getTunnelRuntimeStatus, getLanDiscoveryRuntimeStatus } from './db/stores/connectionPairingStore.js';
 import { getSystemSettingsSafe } from './db/stores/catalogStore.js';
@@ -552,6 +553,7 @@ export function createApiApp() {
   app.use('/api/stock-counts', stockCountsRoutes);
   app.use('/api/stock-transfers', stockTransfersRoutes);
   app.use('/api/mobile', mobileRoutes);
+  app.use('/api/notifications', notificationsRoutes);
   app.use('/api/sync', syncRoutes);
   app.use('/api/reports', reportsRoutes);
   app.use('/api/storefront', storefrontRoutes);

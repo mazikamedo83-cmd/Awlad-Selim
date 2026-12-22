@@ -38,6 +38,7 @@ import {
   generateUniqueProductCodeJsonTx,
   resolveProductUnitPgTx,
   resolveProductUnitJsonTx,
+  normalizeArabicProductText,
   syncCustomerPriceHistoryCachePgTx,
   syncCustomerPriceHistoryCacheJsonTx,
 } from './catalogStore.js';
@@ -827,19 +828,25 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
       }
     }
     if (!resolvedGroupId && resolvedGroupName) {
-      const targetGrpNorm = resolvedGroupName.trim().toLowerCase();
-      const allGrps = (await client.query(`SELECT id, name FROM product_groups`)).rows || [];
-      const existGrp = allGrps.find((g) => String(g.name || '').trim().toLowerCase() === targetGrpNorm);
+      const targetGrpNorm = normalizeArabicProductText(resolvedGroupName);
+      const allGrps = (await client.query(`SELECT id, name, normalized_name FROM product_groups`)).rows || [];
+      const existGrp = allGrps.find(
+        (g) =>
+          (g.normalized_name && g.normalized_name === targetGrpNorm) ||
+          normalizeArabicProductText(g.name) === targetGrpNorm
+      );
       if (existGrp) {
         resolvedGroupId = existGrp.id;
         resolvedGroupName = existGrp.name;
       } else {
         const newGrpId = generateServerId('GRP');
         const grpImg = resolveTaxonomyImageInput('groups', newGrpId, { image: np.groupImage }, null) || null;
+        const maxGrpSortRes = await client.query(`SELECT COALESCE(MAX(sort_order), -1) AS m FROM product_groups`);
+        const nextGrpSort = Number(maxGrpSortRes.rows[0]?.m ?? -1) + 1;
         await client.query(
-          `INSERT INTO product_groups (id, name, description, status, image, sort_order, created_at)
-           VALUES ($1, $2, '', 'active', $3, 0, $4)`,
-          [newGrpId, resolvedGroupName, grpImg, now]
+          `INSERT INTO product_groups (id, name, normalized_name, description, status, image, sort_order, created_at, updated_at)
+           VALUES ($1, $2, $3, '', 'active', $4, $5, $6, $6)`,
+          [newGrpId, resolvedGroupName, targetGrpNorm, grpImg, nextGrpSort, now]
         );
         resolvedGroupId = newGrpId;
       }
@@ -849,13 +856,14 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
       if (gRow) resolvedGroupName = gRow.name;
     }
     if (!resolvedCatId && resolvedCatName && resolvedCatName !== 'عام') {
-      const targetCatNorm = resolvedCatName.trim().toLowerCase();
+      const targetCatNorm = normalizeArabicProductText(resolvedCatName);
       const targetGroupKey = String(resolvedGroupId || '');
-      const allCats = (await client.query(`SELECT id, name, group_id FROM product_categories`)).rows || [];
+      const allCats = (await client.query(`SELECT id, name, normalized_name, group_id FROM product_categories`)).rows || [];
       const existCat = allCats.find(
         (c) =>
-          String(c.name || '').trim().toLowerCase() === targetCatNorm &&
-          String(c.group_id || '') === targetGroupKey
+          String(c.group_id || '') === targetGroupKey &&
+          ((c.normalized_name && c.normalized_name === targetCatNorm) ||
+            normalizeArabicProductText(c.name) === targetCatNorm)
       );
       if (existCat) {
         resolvedCatId = existCat.id;
@@ -863,10 +871,15 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
       } else {
         const newCatId = generateServerId('CAT');
         const catImg = resolveTaxonomyImageInput('categories', newCatId, { image: np.categoryImage }, null) || null;
+        const maxCatSortRes = await client.query(
+          `SELECT COALESCE(MAX(sort_order), -1) AS m FROM product_categories WHERE group_id = $1`,
+          [targetGroupKey]
+        );
+        const nextCatSort = Number(maxCatSortRes.rows[0]?.m ?? -1) + 1;
         await client.query(
-          `INSERT INTO product_categories (id, name, description, group_id, group_name, status, image, sort_order, created_at, updated_at)
-           VALUES ($1, $2, '', $3, $4, 'active', $5, 0, $6, $6)`,
-          [newCatId, resolvedCatName, resolvedGroupId || '', resolvedGroupName || '', catImg, now]
+          `INSERT INTO product_categories (id, name, normalized_name, description, group_id, group_name, status, image, sort_order, created_at, updated_at)
+           VALUES ($1, $2, $3, '', $4, $5, 'active', $6, $7, $8, $8)`,
+          [newCatId, resolvedCatName, targetCatNorm, targetGroupKey, resolvedGroupName || '', catImg, nextCatSort, now]
         );
         resolvedCatId = newCatId;
       }
@@ -878,7 +891,14 @@ async function resolvePurchaseItemsWithInlineProductsPgTx(client, rawItems = [],
     }, null);
 
     const newProdId = generateServerId('PRD');
-    const finalCode = candidate.code || (await generateUniqueProductCodePgTx(client));
+    let finalCode = candidate.code || (await generateUniqueProductCodePgTx(client));
+    if (candidate.code && catalogList.some((p) => String(p.code || '').trim().toLowerCase() === candidate.code.toLowerCase())) {
+      if (np.codeAutoGenerated) {
+        finalCode = await generateUniqueProductCodePgTx(client);
+      } else {
+        throw new AppError(409, 'كود الصنف مستخدم مسبقًا', 'DUPLICATE_PRODUCT_CODE');
+      }
+    }
     const purchasePrice = round2(np.purchasePrice ?? (Number(item.unitPrice || 0) / Math.max(0.001, Number(item.unitFactor || 1))));
     const sellingPrice = round2(np.sellingPrice ?? np.wholesaleSellingPrice ?? np.retailSellingPrice ?? 0);
     const wholesaleSellingPrice =
@@ -1071,9 +1091,64 @@ function resolvePurchaseItemsWithInlineProductsJsonTx(db, rawItems = [], now) {
         if (!resolvedGroupName && catObj.groupName) resolvedGroupName = catObj.groupName;
       }
     }
+    if (!resolvedGroupId && resolvedGroupName) {
+      if (!Array.isArray(db.productGroups)) db.productGroups = [];
+      const targetGrpNorm = normalizeArabicProductText(resolvedGroupName);
+      const existGrp = db.productGroups.find((g) => normalizeArabicProductText(g.name) === targetGrpNorm);
+      if (existGrp) {
+        resolvedGroupId = existGrp.id;
+        resolvedGroupName = existGrp.name;
+      } else {
+        const newGrpId = generateServerId('GRP');
+        const grpImg = resolveTaxonomyImageInput('groups', newGrpId, { image: np.groupImage }, null) || null;
+        const maxGrpSort = db.productGroups.reduce((m, g) => Math.max(m, Number.isFinite(Number(g.sortOrder)) ? Number(g.sortOrder) : -1), -1);
+        db.productGroups.push({
+          id: newGrpId,
+          name: resolvedGroupName,
+          description: '',
+          ...(grpImg ? { image: grpImg } : {}),
+          sortOrder: maxGrpSort + 1,
+          status: 'active',
+          createdAt: now,
+          updatedAt: now,
+        });
+        resolvedGroupId = newGrpId;
+      }
+    }
     if (resolvedGroupId) {
       const grpObj = (db.productGroups || []).find((g) => g.id === resolvedGroupId);
       if (grpObj) resolvedGroupName = grpObj.name;
+    }
+    if (!resolvedCatId && resolvedCatName && resolvedCatName !== 'عام') {
+      if (!Array.isArray(db.categories)) db.categories = [];
+      const targetCatNorm = normalizeArabicProductText(resolvedCatName);
+      const targetGroupKey = String(resolvedGroupId || '');
+      const existCat = db.categories.find(
+        (c) => String(c.groupId || '') === targetGroupKey && normalizeArabicProductText(c.name) === targetCatNorm
+      );
+      if (existCat) {
+        resolvedCatId = existCat.id;
+        resolvedCatName = existCat.name;
+      } else {
+        const newCatId = generateServerId('CAT');
+        const catImg = resolveTaxonomyImageInput('categories', newCatId, { image: np.categoryImage }, null) || null;
+        const maxCatSort = db.categories
+          .filter((c) => String(c.groupId || '') === targetGroupKey)
+          .reduce((m, c) => Math.max(m, Number.isFinite(Number(c.sortOrder)) ? Number(c.sortOrder) : -1), -1);
+        db.categories.push({
+          id: newCatId,
+          name: resolvedCatName,
+          ...(targetGroupKey ? { groupId: targetGroupKey } : {}),
+          groupName: resolvedGroupName || '',
+          description: '',
+          ...(catImg ? { image: catImg } : {}),
+          sortOrder: maxCatSort + 1,
+          status: 'active',
+          createdAt: now,
+          updatedAt: now,
+        });
+        resolvedCatId = newCatId;
+      }
     }
 
     const resolvedUnit = resolveProductUnitJsonTx(db, {
@@ -1082,7 +1157,14 @@ function resolvePurchaseItemsWithInlineProductsJsonTx(db, rawItems = [], now) {
     }, null);
 
     const newProdId = generateServerId('PRD');
-    const finalCode = candidate.code || generateUniqueProductCodeJsonTx(db);
+    let finalCode = candidate.code || generateUniqueProductCodeJsonTx(db);
+    if (candidate.code && (db.products || []).some((p) => String(p.code || '').trim().toLowerCase() === candidate.code.toLowerCase())) {
+      if (np.codeAutoGenerated) {
+        finalCode = generateUniqueProductCodeJsonTx(db);
+      } else {
+        throw new AppError(409, 'كود الصنف مستخدم مسبقًا', 'DUPLICATE_PRODUCT_CODE');
+      }
+    }
     const purchasePrice = round2(np.purchasePrice ?? (Number(item.unitPrice || 0) / Math.max(0.001, Number(item.unitFactor || 1))));
     const sellingPrice = round2(np.sellingPrice ?? np.wholesaleSellingPrice ?? np.retailSellingPrice ?? 0);
     const wholesaleSellingPrice =

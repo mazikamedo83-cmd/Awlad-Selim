@@ -1,4 +1,4 @@
-import { n as WebPlugin } from "./index-BCxh766V.js";
+import { n as WebPlugin } from "./index-Dxa4jyoo.js";
 // node_modules/@capacitor/network/dist/esm/web.js
 function translatedConnection() {
 	const connection = window.navigator.connection || window.navigator.mozConnection || window.navigator.webkitConnection;

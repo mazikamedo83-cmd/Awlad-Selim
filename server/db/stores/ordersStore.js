@@ -15,6 +15,7 @@ import {
 } from '../../utils/idempotency.js';
 import { isPgMode, mapPgOrderRow, mapPgCustomerRow, isoDateOnly, isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
+import { emitCentralNotification } from '../../utils/notificationService.js';
 import {
   createInvoiceInsidePgTx,
   createInvoiceInsideJsonTx,
@@ -644,6 +645,18 @@ export async function createCustomerOrder(payload, authContext) {
       const cust = custRes.rows[0];
       if (!cust) throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
       if (cust.status === 'blocked') throw new AppError(403, 'حساب العميل موقوف حاليًا ولا يمكنه إرسال طلبات', 'CUSTOMER_BLOCKED');
+      if (isCustomer) {
+        const accStatus = String(cust.account_status || 'active');
+        if (accStatus === 'pending_activation' || accStatus === 'pending_review') {
+          throw new AppError(403, 'حسابك بانتظار تفعيل الإدارة. يرجى التواصل مع خدمة العملاء لتفعيل الحساب قبل إرسال طلبات الشراء.', 'ACCOUNT_PENDING_ACTIVATION');
+        }
+        if (accStatus === 'rejected') {
+          throw new AppError(403, 'تم رفض تفعيل حسابك. يرجى التواصل مع خدمة العملاء.', 'ACCOUNT_REJECTED');
+        }
+        if (accStatus === 'suspended') {
+          throw new AppError(403, 'حسابك موقوف حاليًا ولا يمكنه إرسال طلبات شراء.', 'ACCOUNT_SUSPENDED');
+        }
+      }
 
       let repProfile = null;
       if (isRep) {
@@ -831,6 +844,35 @@ export async function createCustomerOrder(payload, authContext) {
         module: 'طلبات العملاء والمندوبين',
         recordId: result.order.id,
       });
+      await emitCentralNotification({
+        recipientRole: 'admin',
+        type: 'new_customer_order',
+        severity: 'info',
+        title: `طلب شراء جديد (${result.order.requestNumber})`,
+        body: `من: ${result.order.customerName || actor.fullName} — الإجمالي: ${result.order.totalAmount}`,
+        entityType: 'order',
+        entityId: result.order.id,
+        actionRoute: 'orders',
+        dedupKey: `ord-new-admin-${result.order.id}`,
+        metadata: { orderId: result.order.id, requestNumber: result.order.requestNumber, customerId: result.order.customerId },
+        alsoAdminNotification: true,
+      }).catch(() => {});
+      if (result.order.customerId) {
+        await emitCentralNotification({
+          recipientRole: 'customer',
+          recipientUserId: isCustomer ? actor.id : result.order.userId || null,
+          recipientCustomerId: result.order.customerId,
+          type: 'order_received',
+          severity: 'success',
+          title: `تم استلام طلبك (${result.order.requestNumber})`,
+          body: 'طلبك الآن قيد المراجعة من الإدارة وسنبلغك فور تحديث حالته.',
+          entityType: 'order',
+          entityId: result.order.id,
+          actionRoute: 'orders',
+          dedupKey: `ord-recv-cust-${result.order.id}`,
+          metadata: { orderId: result.order.id, status: 'pending' },
+        }).catch(() => {});
+      }
     }
     return result;
   }
@@ -847,6 +889,18 @@ export async function createCustomerOrder(payload, authContext) {
     const cust = db.customers.find((c) => c.id === targetCustomerId);
     if (!cust) throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
     if (cust.status === 'blocked') throw new AppError(403, 'حساب العميل موقوف حاليًا ولا يمكنه إرسال طلبات', 'CUSTOMER_BLOCKED');
+    if (isCustomer) {
+      const accStatus = String(cust.accountStatus || 'active');
+      if (accStatus === 'pending_activation' || accStatus === 'pending_review') {
+        throw new AppError(403, 'حسابك بانتظار تفعيل الإدارة. يرجى التواصل مع خدمة العملاء لتفعيل الحساب قبل إرسال طلبات الشراء.', 'ACCOUNT_PENDING_ACTIVATION');
+      }
+      if (accStatus === 'rejected') {
+        throw new AppError(403, 'تم رفض تفعيل حسابك. يرجى التواصل مع خدمة العملاء.', 'ACCOUNT_REJECTED');
+      }
+      if (accStatus === 'suspended') {
+        throw new AppError(403, 'حسابك موقوف حاليًا ولا يمكنه إرسال طلبات شراء.', 'ACCOUNT_SUSPENDED');
+      }
+    }
 
     let repProfile = null;
     if (isRep) {
@@ -969,6 +1023,35 @@ export async function createCustomerOrder(payload, authContext) {
       module: 'طلبات العملاء والمندوبين',
       recordId: result.order.id,
     });
+    await emitCentralNotification({
+      recipientRole: 'admin',
+      type: 'new_customer_order',
+      severity: 'info',
+      title: `طلب شراء جديد (${result.order.requestNumber})`,
+      body: `من: ${result.order.customerName || actor.fullName} — الإجمالي: ${result.order.totalAmount}`,
+      entityType: 'order',
+      entityId: result.order.id,
+      actionRoute: 'orders',
+      dedupKey: `ord-new-admin-${result.order.id}`,
+      metadata: { orderId: result.order.id, requestNumber: result.order.requestNumber, customerId: result.order.customerId },
+      alsoAdminNotification: true,
+    }).catch(() => {});
+    if (result.order.customerId) {
+      await emitCentralNotification({
+        recipientRole: 'customer',
+        recipientUserId: isCustomer ? actor.id : result.order.userId || null,
+        recipientCustomerId: result.order.customerId,
+        type: 'order_received',
+        severity: 'success',
+        title: `تم استلام طلبك (${result.order.requestNumber})`,
+        body: 'طلبك الآن قيد المراجعة من الإدارة وسنبلغك فور تحديث حالته.',
+        entityType: 'order',
+        entityId: result.order.id,
+        actionRoute: 'orders',
+        dedupKey: `ord-recv-cust-${result.order.id}`,
+        metadata: { orderId: result.order.id, status: 'pending' },
+      }).catch(() => {});
+    }
   }
   return result;
 }
@@ -1020,6 +1103,19 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
       const row = ordRes.rows[0];
       if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
       assertPendingOrderOwnership(mapPgOrderRow(row, [], []), authContext);
+      if (actor.role === 'customer') {
+        const custAccRes = await client.query(`SELECT account_status FROM customers WHERE id = $1 LIMIT 1`, [row.customer_id]);
+        const accStatus = String(custAccRes.rows[0]?.account_status || 'active');
+        if (accStatus === 'pending_activation' || accStatus === 'pending_review') {
+          throw new AppError(403, 'حسابك بانتظار تفعيل الإدارة. لا يمكن تعديل أو تأكيد طلبات الشراء قبل التفعيل.', 'ACCOUNT_PENDING_ACTIVATION');
+        }
+        if (accStatus === 'rejected') {
+          throw new AppError(403, 'تم رفض تفعيل حسابك. يرجى التواصل مع خدمة العملاء.', 'ACCOUNT_REJECTED');
+        }
+        if (accStatus === 'suspended') {
+          throw new AppError(403, 'حسابك موقوف حاليًا.', 'ACCOUNT_SUSPENDED');
+        }
+      }
 
       let nextTotalAmount = Number(row.total_amount || 0);
       let nextSaleChannel = payload.saleChannel || row.sale_channel || 'wholesale';
@@ -1197,6 +1293,19 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
     const ord = db.customerItemOrders.find((o) => o.id === orderId);
     if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
     assertPendingOrderOwnership(ord, authContext);
+    if (actor.role === 'customer') {
+      const custAcc = db.customers.find((c) => c.id === ord.customerId);
+      const accStatus = String(custAcc?.accountStatus || 'active');
+      if (accStatus === 'pending_activation' || accStatus === 'pending_review') {
+        throw new AppError(403, 'حسابك بانتظار تفعيل الإدارة. لا يمكن تعديل أو تأكيد طلبات الشراء قبل التفعيل.', 'ACCOUNT_PENDING_ACTIVATION');
+      }
+      if (accStatus === 'rejected') {
+        throw new AppError(403, 'تم رفض تفعيل حسابك. يرجى التواصل مع خدمة العملاء.', 'ACCOUNT_REJECTED');
+      }
+      if (accStatus === 'suspended') {
+        throw new AppError(403, 'حسابك موقوف حاليًا.', 'ACCOUNT_SUSPENDED');
+      }
+    }
 
     if (hasItems) {
       const cust = db.customers.find((c) => c.id === ord.customerId) || null;
@@ -1434,6 +1543,22 @@ export async function reviewCustomerOrder(orderId, { notes = '' } = {}, actor) {
       module: 'طلبات العملاء والمندوبين',
       recordId: orderId,
     });
+    if (order.customerId) {
+      await emitCentralNotification({
+        recipientRole: 'customer',
+        recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+        recipientCustomerId: order.customerId,
+        type: 'order_status_updated',
+        severity: 'info',
+        title: `طلبك قيد المراجعة (${order.requestNumber})`,
+        body: notes || 'بدأت الإدارة بمراجعة طلبك وستصلك النتيجة قريباً.',
+        entityType: 'order',
+        entityId: order.id,
+        actionRoute: 'orders',
+        dedupKey: `ord-rev-${order.id}`,
+        metadata: { orderId: order.id, status: 'under_review' },
+      }).catch(() => {});
+    }
     return order;
   }
 
@@ -1466,6 +1591,22 @@ export async function reviewCustomerOrder(orderId, { notes = '' } = {}, actor) {
     module: 'طلبات العملاء والمندوبين',
     recordId: orderId,
   });
+  if (order.customerId) {
+    await emitCentralNotification({
+      recipientRole: 'customer',
+      recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+      recipientCustomerId: order.customerId,
+      type: 'order_status_updated',
+      severity: 'info',
+      title: `طلبك قيد المراجعة (${order.requestNumber})`,
+      body: notes || 'بدأت الإدارة بمراجعة طلبك وستصلك النتيجة قريباً.',
+      entityType: 'order',
+      entityId: order.id,
+      actionRoute: 'orders',
+      dedupKey: `ord-rev-${order.id}`,
+      metadata: { orderId: order.id, status: 'under_review' },
+    }).catch(() => {});
+  }
   return order;
 }
 
@@ -1524,6 +1665,22 @@ export async function approveCustomerOrder(orderId, { notes = '' } = {}, actor) 
       module: 'طلبات العملاء والمندوبين',
       recordId: orderId,
     });
+    if (order.customerId) {
+      await emitCentralNotification({
+        recipientRole: 'customer',
+        recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+        recipientCustomerId: order.customerId,
+        type: 'order_approved',
+        severity: 'success',
+        title: `تم قبول طلبك (${order.requestNumber})`,
+        body: notes || 'وافقت الإدارة على طلبك وجارٍ استكمال إجراءات التجهيز والفوترة.',
+        entityType: 'order',
+        entityId: order.id,
+        actionRoute: 'orders',
+        dedupKey: `ord-app-${order.id}`,
+        metadata: { orderId: order.id, status: 'approved' },
+      }).catch(() => {});
+    }
     return order;
   }
 
@@ -1569,6 +1726,22 @@ export async function approveCustomerOrder(orderId, { notes = '' } = {}, actor) 
     module: 'طلبات العملاء والمندوبين',
     recordId: orderId,
   });
+  if (order.customerId) {
+    await emitCentralNotification({
+      recipientRole: 'customer',
+      recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+      recipientCustomerId: order.customerId,
+      type: 'order_approved',
+      severity: 'success',
+      title: `تم قبول طلبك (${order.requestNumber})`,
+      body: notes || 'وافقت الإدارة على طلبك وجارٍ استكمال إجراءات التجهيز والفوترة.',
+      entityType: 'order',
+      entityId: order.id,
+      actionRoute: 'orders',
+      dedupKey: `ord-app-${order.id}`,
+      metadata: { orderId: order.id, status: 'approved' },
+    }).catch(() => {});
+  }
   return order;
 }
 
@@ -1613,6 +1786,22 @@ export async function rejectCustomerOrder(orderId, { reason }, actor) {
       recordId: orderId,
       notes: cleanReason,
     });
+    if (order.customerId) {
+      await emitCentralNotification({
+        recipientRole: 'customer',
+        recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+        recipientCustomerId: order.customerId,
+        type: 'order_rejected',
+        severity: 'warning',
+        title: `تم رفض الطلب (${order.requestNumber})`,
+        body: `السبب: ${cleanReason}`,
+        entityType: 'order',
+        entityId: order.id,
+        actionRoute: 'orders',
+        dedupKey: `ord-rej-${order.id}`,
+        metadata: { orderId: order.id, status: 'rejected', reason: cleanReason },
+      }).catch(() => {});
+    }
     return order;
   }
 
@@ -1649,6 +1838,22 @@ export async function rejectCustomerOrder(orderId, { reason }, actor) {
     recordId: orderId,
     notes: cleanReason,
   });
+  if (order.customerId) {
+    await emitCentralNotification({
+      recipientRole: 'customer',
+      recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+      recipientCustomerId: order.customerId,
+      type: 'order_rejected',
+      severity: 'warning',
+      title: `تم رفض الطلب (${order.requestNumber})`,
+      body: `السبب: ${cleanReason}`,
+      entityType: 'order',
+      entityId: order.id,
+      actionRoute: 'orders',
+      dedupKey: `ord-rej-${order.id}`,
+      metadata: { orderId: order.id, status: 'rejected', reason: cleanReason },
+    }).catch(() => {});
+  }
   return order;
 }
 

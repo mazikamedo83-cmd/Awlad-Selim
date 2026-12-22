@@ -44,7 +44,7 @@ function closeSubscriber(client, reason = 'closed') {
   }
 }
 
-const CUSTOMER_ALLOWED_ENTITIES = new Set(['products', 'storefront', 'marketing', 'orders']);
+const CUSTOMER_ALLOWED_ENTITIES = new Set(['products', 'storefront', 'marketing', 'orders', 'notifications', 'account_status']);
 const REP_ALLOWED_ENTITIES = new Set([
   'products',
   'storefront',
@@ -56,6 +56,7 @@ const REP_ALLOWED_ENTITIES = new Set([
   'sync',
   'mobile',
   'maps',
+  'notifications',
 ]);
 
 function isSensitiveOrAdminEvent(entity, cleanPath) {
@@ -113,7 +114,7 @@ export function shouldDeliverRealtimeEvent(client, event = {}) {
   if (role === 'customer') {
     if (isSensitiveOrAdminEvent(entity, cleanPath)) return false;
     if (!CUSTOMER_ALLOWED_ENTITIES.has(entity)) return false;
-    if (entity === 'orders') {
+    if (entity === 'orders' || entity === 'notifications' || entity === 'account_status') {
       const targetUserId = String(event.targetUserId || '').trim();
       const targetCustomerId = String(event.targetCustomerId || '').trim();
       if (!targetUserId && !targetCustomerId) {
@@ -131,6 +132,10 @@ export function shouldDeliverRealtimeEvent(client, event = {}) {
   if (role === 'representative') {
     if (isSensitiveOrAdminEvent(entity, cleanPath)) return false;
     if (!REP_ALLOWED_ENTITIES.has(entity)) return false;
+    if (entity === 'notifications') {
+      const targetUserId = String(event.targetUserId || '').trim();
+      if (!targetUserId || targetUserId !== client.userId) return false;
+    }
     return true;
   }
 
