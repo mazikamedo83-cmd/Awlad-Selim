@@ -65,18 +65,16 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
   const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
   const canAddCustomer =
     currentUser?.role !== 'customer' &&
-    (currentUser?.role === 'admin' || hasPermission('canAdd'));
+    (currentUser?.role === 'admin' || hasPermission('canAddCustomer'));
   const canEditCustomer =
     currentUser?.role !== 'customer' &&
-    (currentUser?.role === 'admin' || hasPermission('canEdit'));
+    (currentUser?.role === 'admin' || hasPermission('canEditCustomer'));
   const canDeleteCustomer =
     currentUser?.role !== 'customer' &&
-    (currentUser?.role === 'admin' || hasPermission('canDelete'));
+    (currentUser?.role === 'admin' || hasPermission('canDeleteCustomer'));
   const canCollectPayment =
     currentUser?.role !== 'customer' &&
-    (currentUser?.role === 'admin' ||
-      hasPermission('canManageAccounts') ||
-      (isRepRole && hasPermission('canManageSales')));
+    (currentUser?.role === 'admin' || hasPermission('canCollectCustomerPayment'));
   const canViewAggregateCustomerTotals =
     !isRepRole &&
     currentUser?.role !== 'customer' &&

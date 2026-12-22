@@ -68,9 +68,33 @@ function readTailRedacted(filePath, maxLines = 40) {
   }
 }
 
+function extractErrorAndStackTail(filePath, maxLines = 60) {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) return '(غير موجود)';
+    const content = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+    const lines = content.split(/\r?\n/).filter((l) => l.length > 0);
+    const errorRe = /\[ERROR\]|\[FAIL\]|Error:|SyntaxError|TypeError|ReferenceError|RangeError|AggregateError|EADDRINUSE|ECONNREFUSED|EACCES|EPERM|ENOENT|SQLSTATE|exited with code|^\s+at\s+/i;
+    const matched = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (errorRe.test(lines[i])) {
+        matched.push(redactSecrets(lines[i]));
+      }
+    }
+    if (matched.length === 0) return '(لم يتم العثور على سطور أخطاء أو Stack Trace)';
+    return matched.slice(-maxLines).join('\n');
+  } catch (err) {
+    return `(تعذر تحليل الأخطاء: ${redactSecrets(err?.message || String(err))})`;
+  }
+}
+
 function generateDiagnosticReport({ paths, port = 3000, extra = {} } = {}) {
   const logsDir = path.resolve(paths?.logsDir || path.join(process.cwd(), 'logs'));
   fs.mkdirSync(logsDir, { recursive: true });
+
+  const ctx = extra && typeof extra === 'object' ? extra : {};
+  const taskStatus = ctx.taskStatus || null;
+  const portInfo = ctx.portInfo || null;
+  const safeVal = (v) => (v === undefined || v === null || v === '' ? 'N/A' : redactSecrets(String(v)));
 
   const reportSections = [
     '============================================================',
@@ -84,7 +108,51 @@ function generateDiagnosticReport({ paths, port = 3000, extra = {} } = {}) {
     `Target Port  : ${Number(port || 3000)}`,
     `Logs Dir     : ${logsDir}`,
     '',
+    '--- Failure Summary ---',
+    `Failed Stage       : ${safeVal(ctx.failedStageId || ctx.stageId)}`,
+    `Failure Time       : ${safeVal(ctx.failedAt || new Date().toISOString())}`,
+    `Service / Task     : ${safeVal(ctx.taskName || ctx.serviceName || 'TEJARTY_STORE_Central_Server')}`,
+    `Primary Cause Code : ${safeVal(ctx.primaryCauseCode || ctx.errorCode)}`,
+    `Exit Code / Result : ${safeVal(ctx.exitCode ?? taskStatus?.lastTaskResult)}`,
+    `Task State         : ${safeVal(taskStatus?.state)}`,
+    `Corrective Action  : ${safeVal(ctx.correctiveAction)}`,
+    `Retry Result       : ${safeVal(ctx.retryResult)}`,
+    `Error Message      : ${safeVal(ctx.errorMessage)}`,
+    '',
+    '--- Service Execution Settings (Non-Secret) ---',
+    `Executable Path    : ${safeVal(ctx.exePath || process.execPath)}`,
+    `App Root           : ${safeVal(ctx.appRoot)}`,
+    `Working Directory  : ${safeVal(ctx.workingDirectory || process.cwd())}`,
+    `Service Host Path  : ${safeVal(ctx.serviceHostPath)}`,
+    `Server Entry Path  : ${safeVal(ctx.serverEntryPath)}`,
+    `Launcher Script    : ${safeVal(ctx.launcherPath)}`,
+    `NODE_ENV           : ${safeVal(process.env.NODE_ENV)}`,
+    `STRICT POSTGRES    : ${safeVal(process.env.TEJARTY_REQUIRE_POSTGRES || process.env.AWLAD_REQUIRE_POSTGRES)}`,
+    '',
+    '--- PostgreSQL & Migration Status ---',
+    `PG Host            : ${safeVal(ctx.pgHost || process.env.PGHOST)}`,
+    `PG Port            : ${safeVal(ctx.pgPort ?? process.env.PGPORT)}`,
+    `PG Database        : ${safeVal(ctx.pgDatabase || process.env.PGDATABASE)}`,
+    `PG User            : ${safeVal(ctx.pgUser || process.env.PGUSER)}`,
+    `PG TCP Reachable   : ${ctx.pgReachable === undefined ? 'N/A' : String(Boolean(ctx.pgReachable))}`,
+    `Migration Step     : ${safeVal(ctx.migrationStep)}`,
+    `Failed Table       : ${safeVal(ctx.failedTable)}`,
+    `Failed Column      : ${safeVal(ctx.failedColumn)}`,
+    `Failed Constraint  : ${safeVal(ctx.failedConstraint)}`,
+    '',
+    '--- Port Listener Status ---',
+    `Port In Use        : ${portInfo ? String(Boolean(portInfo.inUse)) : 'N/A'}`,
+    `Listener PID       : ${safeVal(portInfo?.pid)}`,
+    `Listener Process   : ${safeVal(portInfo?.processName)}`,
+    `Listener Command   : ${safeVal(portInfo?.commandLine)}`,
+    '',
   ];
+
+  if (ctx.stackTrace) {
+    reportSections.push('--- Direct Stack Trace ---');
+    reportSections.push(redactSecrets(String(ctx.stackTrace)));
+    reportSections.push('');
+  }
 
   if (extra && Object.keys(extra).length > 0) {
     reportSections.push('--- Extra Context ---');
@@ -124,6 +192,15 @@ function generateDiagnosticReport({ paths, port = 3000, extra = {} } = {}) {
     if (fname && fs.existsSync(fname)) {
       reportSections.push(`--- ${label} ---`);
       reportSections.push(readTailRedacted(fname, 80));
+      reportSections.push('');
+    }
+  }
+
+  for (const fname of [STRUCTURED_LOG_FILES.serverStartup, 'backend-service.log']) {
+    const fpath = path.join(logsDir, fname);
+    if (fs.existsSync(fpath)) {
+      reportSections.push(`--- Extracted Errors & Stack Traces: ${fname} ---`);
+      reportSections.push(extractErrorAndStackTail(fpath, 60));
       reportSections.push('');
     }
   }

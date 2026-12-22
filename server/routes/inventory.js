@@ -31,6 +31,7 @@ import {
   requireAnyPermission,
   asyncHandler,
 } from '../middleware/auth.js';
+import { hasGranularPerm } from '../db/stores/mode.js';
 
 const router = Router();
 
@@ -38,8 +39,10 @@ router.use(requireAuth, requireStaff);
 
 router.post(
   '/warehouses',
-  requirePermission('canManageWarehouses'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canAddWarehouse')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_ADD_WAREHOUSE', error: 'ليس لديك صلاحية إضافة مستودعات' });
+    }
     const warehouse = await createWarehouse(req.body || {}, req.auth.user);
     res.status(201).json({ ok: true, warehouse });
   })
@@ -47,8 +50,10 @@ router.post(
 
 router.put(
   '/warehouses/:id',
-  requirePermission('canManageWarehouses'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canEditWarehouse')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_EDIT_WAREHOUSE', error: 'ليس لديك صلاحية تعديل المستودعات' });
+    }
     const warehouse = await updateWarehouse(req.params.id, req.body || {}, req.auth.user);
     res.json({ ok: true, warehouse });
   })
@@ -56,8 +61,10 @@ router.put(
 
 router.delete(
   '/warehouses/:id',
-  requirePermission('canManageWarehouses'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canDeleteWarehouse')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_DELETE_WAREHOUSE', error: 'ليس لديك صلاحية حذف المستودعات' });
+    }
     await deleteWarehouse(req.params.id, req.auth.user);
     res.json({ ok: true });
   })
@@ -65,8 +72,10 @@ router.delete(
 
 router.post(
   '/transfer',
-  requirePermission('canManageInventory'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canDirectStockTransfer')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_DIRECT_TRANSFER', error: 'ليس لديك صلاحية تنفيذ تحويل مباشر بين المستودعات' });
+    }
     const idemKey = String(req.get('Idempotency-Key') || req.body?.idempotencyKey || '').trim();
     const result = await transferStock(req.body || {}, req.auth.user, idemKey);
     res.json({ ok: true, ...(result || {}) });
@@ -75,8 +84,10 @@ router.post(
 
 router.post(
   '/adjust',
-  requirePermission('canManageInventory'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canAdjustStock')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_ADJUST_STOCK', error: 'ليس لديك صلاحية تسوية المخزون' });
+    }
     await adjustStock(req.body || {}, req.auth.user);
     res.json({ ok: true });
   })
@@ -84,8 +95,10 @@ router.post(
 
 router.post(
   '/damaged',
-  requirePermission('canManageInventory'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canRecordDamagedStock')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_DAMAGED_STOCK', error: 'ليس لديك صلاحية تسجيل أصناف تالفة' });
+    }
     await recordDamagedStock(req.body || {}, req.auth.user);
     res.json({ ok: true });
   })

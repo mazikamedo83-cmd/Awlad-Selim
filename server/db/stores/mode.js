@@ -320,6 +320,84 @@ export function hasGranularPermission(user, permKey, fallbackPermKey = null) {
   return false;
 }
 
+export const GRANULAR_PERMISSION_SPEC = Object.freeze({
+  canViewInvoices: { fallbacks: ['canView', 'canManageSales'] },
+  canCreateSalesInvoice: { fallbacks: ['canAdd', 'canManageSales'] },
+  canEditInvoiceQty: { fallbacks: [] },
+  canEditInvoicePrice: { fallbacks: [] },
+  canEditInvoiceDiscount: { fallbacks: [] },
+  canEditInvoiceNotes: { fallbacks: [] },
+  canEditInvoiceItems: { fallbacks: [] },
+  canCancelSalesInvoice: { fallbacks: [] },
+  canConfirmDraftInvoice: { fallbacks: [] },
+  canRecordInvoicePayment: { fallbacks: ['canManageSales', 'canCreatePurchase', 'canManagePurchases', 'canManageAccounts'] },
+  canReprint: { fallbacks: [] },
+  canViewQuotes: { fallbacks: ['canView', 'canManageSales'] },
+  canCreateQuote: { fallbacks: ['canAdd', 'canManageSales'] },
+  canEditQuote: { fallbacks: ['canEdit', 'canManageSales'] },
+  canConvertQuote: { fallbacks: ['canApprove', 'canManageSales'] },
+  canViewPurchaseInvoices: { fallbacks: ['canView', 'canManagePurchases', 'canCreatePurchase'] },
+  canEditPurchaseQty: { fallbacks: [] },
+  canEditPurchasePrice: { fallbacks: [] },
+  canEditPurchaseDiscount: { fallbacks: [] },
+  canEditPurchaseNotes: { fallbacks: [] },
+  canEditPurchaseItems: { fallbacks: [] },
+  canDeletePurchaseDraft: { fallbacks: [] },
+  canCancelPurchaseInvoice: { fallbacks: [] },
+  canCreateSalesReturn: { fallbacks: [] },
+  canCreatePurchaseReturn: { fallbacks: [] },
+  canApproveReturnRequests: { fallbacks: [] },
+  canViewProducts: { fallbacks: ['canView', 'canManageInventory'] },
+  canAddProduct: { fallbacks: ['canAdd', 'canManageInventory'] },
+  canEditProduct: { fallbacks: ['canEdit', 'canManageInventory'] },
+  canEditProductPrice: { fallbacks: [] },
+  canDeleteProduct: { fallbacks: ['canDelete'] },
+  canViewCustomers: { fallbacks: ['canView'] },
+  canAddCustomer: { fallbacks: ['canAdd'] },
+  canEditCustomer: { fallbacks: ['canEdit'] },
+  canDeleteCustomer: { fallbacks: ['canDelete'] },
+  canViewCustomerStatement: { fallbacks: ['canView'] },
+  canCollectCustomerPayment: { fallbacks: ['canManageAccounts'] },
+  canViewSuppliers: { fallbacks: ['canView', 'canManagePurchases'] },
+  canAddSupplier: { fallbacks: [] },
+  canEditSupplier: { fallbacks: [] },
+  canDeleteSupplier: { fallbacks: [] },
+  canViewSupplierStatement: { fallbacks: [] },
+  canPaySupplier: { fallbacks: [] },
+  canAdjustStock: { fallbacks: [] },
+  canRecordDamagedStock: { fallbacks: [] },
+  canDirectStockTransfer: { fallbacks: [] },
+  canAddWarehouse: { fallbacks: [] },
+  canEditWarehouse: { fallbacks: [] },
+  canDeleteWarehouse: { fallbacks: [] },
+  canAddExpense: { fallbacks: [] },
+  canAddCashOperation: { fallbacks: [] },
+  canViewRepStatement: { fallbacks: [] },
+  canImportCustomers: { fallbacks: [] },
+  canImportSuppliers: { fallbacks: [] },
+  canImportProducts: { fallbacks: [] },
+});
+
+export function hasGranularPerm(user, permKey) {
+  if (!user || user.role === 'customer') return false;
+  if (user.role === 'admin') return true;
+  if (user.role === 'representative' && ADMIN_ONLY_PERMISSION_KEYS.has(permKey)) {
+    return false;
+  }
+  const perms = user.permissions || {};
+  if (typeof perms[permKey] === 'boolean') {
+    return perms[permKey];
+  }
+  const spec = GRANULAR_PERMISSION_SPEC[permKey];
+  if (spec && Array.isArray(spec.fallbacks) && spec.fallbacks.length > 0) {
+    return spec.fallbacks.some((fk) => {
+      if (user.role === 'representative' && ADMIN_ONLY_PERMISSION_KEYS.has(fk)) return false;
+      return perms[fk] === true;
+    });
+  }
+  return false;
+}
+
 export function sanitizeEffectivePermissionsForRole(role, rawPerms = {}) {
   const cleanRole = String(role || '').trim();
   const permsObj = rawPerms && typeof rawPerms === 'object' ? rawPerms : {};
@@ -933,6 +1011,7 @@ export function mapPgInvoiceRow(r, items = [], payments = []) {
     paymentMethod: r.payment_method,
     cashboxId: r.cashbox_id,
     status: r.status,
+    printCount: Number(r.print_count || 0),
     notes: r.notes || '',
     payments: payments.map((p) => ({
       id: p.id,

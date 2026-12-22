@@ -2271,4 +2271,10 @@ export async function updateCustomerAccountStatusApi(
   });
 }
 
-
+export async function recordInvoicePrintApi(
+  invoiceId: string
+): Promise<{ ok: boolean; printCount: number; isReprint?: boolean; invoice?: import('../types').Invoice }> {
+  return apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}/print`, {
+    method: 'POST',
+  });
+}

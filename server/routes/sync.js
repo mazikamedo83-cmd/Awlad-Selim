@@ -8,6 +8,7 @@ import {
   createDatabaseUnavailableError,
   isoTimestamp,
   ADMIN_ONLY_PERMISSION_KEYS,
+  hasGranularPerm,
 } from '../db/stores/mode.js';
 import { generateServerId } from '../utils/crypto.js';
 import {
@@ -590,7 +591,7 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
     }
     if (payload?.type === 'cashbox_transfer') {
       assertStaffPermission(user, 'canManageCashboxes');
-    } else if (user.role !== 'admin' && !user.permissions?.canManageCashboxes && !user.permissions?.canManageAccounts) {
+    } else if (!hasGranularPerm(user, 'canAddCashOperation')) {
       throw new AppError(403, 'ليس لديك صلاحية تنفيذ العمليات النقدية', 'FORBIDDEN');
     }
     return executeCashOperation(payload, user, opId);

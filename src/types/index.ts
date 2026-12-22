@@ -619,6 +619,7 @@ export interface Invoice {
   convertedFromQuoteNumber?: string;
   convertedInvoiceId?: string;
   notes?: string;
+  printCount?: number;
   payments?: InvoicePayment[]; // دفعات متعددة مسجلة على نفس الفاتورة
   linkedRepTransferId?: string; // معرف طلب تحويل عهدة المندوب المرتبط
   linkedRepTransferNumber?: string; // رقم طلب تحويل عهدة المندوب المرتبط

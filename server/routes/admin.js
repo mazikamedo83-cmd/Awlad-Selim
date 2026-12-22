@@ -82,6 +82,7 @@ import {
   requireAnyPermission,
   asyncHandler,
 } from '../middleware/auth.js';
+import { hasGranularPerm } from '../db/stores/mode.js';
 
 const router = Router();
 
@@ -440,15 +441,24 @@ router.put(
 );
 
 // Suppliers
-router.post('/suppliers', requireAnyPermission('canManagePurchases', 'canCreatePurchase'), asyncHandler(async (req, res) => {
+router.post('/suppliers', asyncHandler(async (req, res) => {
+  if (!hasGranularPerm(req.auth.user, 'canAddSupplier')) {
+    return res.status(403).json({ ok: false, code: 'FORBIDDEN_ADD_SUPPLIER', error: 'ليس لديك صلاحية إضافة موردين' });
+  }
   const supplier = await createSupplier(req.body || {}, req.auth.user);
   res.status(201).json({ ok: true, supplier });
 }));
-router.put('/suppliers/:id', blockRepAndCustomer, requirePermission('canManagePurchases'), asyncHandler(async (req, res) => {
+router.put('/suppliers/:id', blockRepAndCustomer, asyncHandler(async (req, res) => {
+  if (!hasGranularPerm(req.auth.user, 'canEditSupplier')) {
+    return res.status(403).json({ ok: false, code: 'FORBIDDEN_EDIT_SUPPLIER', error: 'ليس لديك صلاحية تعديل بيانات الموردين' });
+  }
   await updateSupplier(req.params.id, req.body || {}, req.auth.user);
   res.json({ ok: true });
 }));
-router.delete('/suppliers/:id', blockRepAndCustomer, requirePermission('canDelete'), asyncHandler(async (req, res) => {
+router.delete('/suppliers/:id', blockRepAndCustomer, asyncHandler(async (req, res) => {
+  if (!hasGranularPerm(req.auth.user, 'canDeleteSupplier')) {
+    return res.status(403).json({ ok: false, code: 'FORBIDDEN_DELETE_SUPPLIER', error: 'ليس لديك صلاحية حذف الموردين' });
+  }
   await deleteSupplier(req.params.id, req.auth.user);
   res.json({ ok: true });
 }));
@@ -470,12 +480,18 @@ function forbidRepAndCustomerTreasury(req, res, next) {
   next();
 }
 
-router.post('/suppliers/payment', forbidRepAndCustomerTreasury, requirePermission('canManageAccounts'), asyncHandler(async (req, res) => {
+router.post('/suppliers/payment', forbidRepAndCustomerTreasury, asyncHandler(async (req, res) => {
+  if (!hasGranularPerm(req.auth.user, 'canPaySupplier')) {
+    return res.status(403).json({ ok: false, code: 'FORBIDDEN_PAY_SUPPLIER', error: 'ليس لديك صلاحية سداد دفعات للموردين' });
+  }
   const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
   const result = await recordSupplierPayment(req.body || {}, req.auth.user, idempotencyKey);
   res.json({ ok: true, ...result });
 }));
-router.post('/suppliers/:id/settle-advance', forbidRepAndCustomerTreasury, requirePermission('canManageAccounts'), asyncHandler(async (req, res) => {
+router.post('/suppliers/:id/settle-advance', forbidRepAndCustomerTreasury, asyncHandler(async (req, res) => {
+  if (!hasGranularPerm(req.auth.user, 'canPaySupplier')) {
+    return res.status(403).json({ ok: false, code: 'FORBIDDEN_PAY_SUPPLIER', error: 'ليس لديك صلاحية تسوية دفعات الموردين' });
+  }
   const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
   const result = await settleSupplierAdvance(
     { ...(req.body || {}), supplierId: req.params.id },
@@ -484,7 +500,7 @@ router.post('/suppliers/:id/settle-advance', forbidRepAndCustomerTreasury, requi
   );
   res.json({ ok: true, ...result });
 }));
-router.get('/suppliers/:id/statement', requireAnyPermission('canManageAccounts', 'canManagePurchases', 'canCreatePurchase', 'canViewReports'), asyncHandler(async (req, res) => {
+router.get('/suppliers/:id/statement', asyncHandler(async (req, res) => {
   const u = req.auth.user;
   if (u.role === 'customer') {
     return res.status(403).json({
@@ -493,11 +509,19 @@ router.get('/suppliers/:id/statement', requireAnyPermission('canManageAccounts',
       error: 'غير مصرح للعملاء بعرض كشف حساب المورد',
     });
   }
-  if (u.role === 'representative' && !u.permissions?.canCreatePurchase && !u.permissions?.canManagePurchases) {
+  if (u.role === 'representative') {
+    if (!u.permissions?.canCreatePurchase && !u.permissions?.canManagePurchases) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN_REP_SUPPLIER_STATEMENT',
+        error: 'عرض كشف حساب المورد متاح فقط للمندوبين المصرح لهم بإنشاء أو إدارة المشتريات',
+      });
+    }
+  } else if (!hasGranularPerm(u, 'canViewSupplierStatement')) {
     return res.status(403).json({
       ok: false,
-      code: 'FORBIDDEN_REP_SUPPLIER_STATEMENT',
-      error: 'عرض كشف حساب المورد متاح فقط للمندوبين المصرح لهم بإنشاء أو إدارة المشتريات',
+      code: 'FORBIDDEN_SUPPLIER_STATEMENT',
+      error: 'ليس لديك صلاحية عرض كشف حساب المورد',
     });
   }
   const statement = await getSupplierStatementData(req.params.id, u);
@@ -540,8 +564,8 @@ router.post('/cashboxes/transfer', forbidRepAndCustomerTreasury, requirePermissi
 }));
 router.post('/expenses', forbidRepAndCustomerTreasury, asyncHandler(async (req, res) => {
   const u = req.auth.user;
-  if (u.role !== 'admin' && !u.permissions?.canManageCashboxes && !u.permissions?.canManageAccounts) {
-    return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية تسجيل المصروفات أو الإيرادات' });
+  if (!hasGranularPerm(u, 'canAddExpense')) {
+    return res.status(403).json({ ok: false, code: 'FORBIDDEN_ADD_EXPENSE', error: 'ليس لديك صلاحية تسجيل المصروفات أو الإيرادات' });
   }
   const record = await addExpenseOrIncome(req.body || {}, u);
   res.status(201).json({ ok: true, record });
@@ -553,8 +577,8 @@ router.post('/cash-operations', forbidRepAndCustomerTreasury, asyncHandler(async
     if (u.role !== 'admin' && !u.permissions?.canManageCashboxes) {
       return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية الترحيل بين الخزائن' });
     }
-  } else if (u.role !== 'admin' && !u.permissions?.canManageCashboxes && !u.permissions?.canManageAccounts) {
-    return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية تنفيذ العمليات النقدية' });
+  } else if (!hasGranularPerm(u, 'canAddCashOperation')) {
+    return res.status(403).json({ ok: false, code: 'FORBIDDEN_CASH_OPERATION', error: 'ليس لديك صلاحية تنفيذ العمليات النقدية' });
   }
   const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
   const result = await executeCashOperation(req.body || {}, u, idempotencyKey);
@@ -589,6 +613,9 @@ router.put('/representatives/:id', blockRepAndCustomer, requirePermission('canMa
   res.json({ ok: true });
 }));
 router.get('/representatives/:id/statement', asyncHandler(async (req, res) => {
+  if (!hasGranularPerm(req.auth.user, 'canViewRepStatement')) {
+    return res.status(403).json({ ok: false, code: 'FORBIDDEN_REP_STATEMENT', error: 'ليس لديك صلاحية عرض كشف حساب المندوب' });
+  }
   const data = await getRepresentativeAccountStatement(req.params.id, req.auth.user);
   res.json({ ok: true, statement: data, ...data });
 }));

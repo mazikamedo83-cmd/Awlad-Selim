@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import {
   listInvoices,
+  getInvoiceById,
+  recordInvoicePrint,
   createSalesInvoice,
   createPurchaseInvoice,
   sendPurchaseInvoice,
@@ -29,6 +31,7 @@ import {
 import { getCustomerById, getCustomerStatementData, getRepresentativeByUserId, getSystemSettingsSafe } from '../db/stores/catalogStore.js';
 import { assertRepCanAccessCustomer } from '../db/stores/routesStore.js';
 import { listPurchaseReceivers } from '../db/stores/inventoryAdminStore.js';
+import { hasGranularPerm } from '../db/stores/mode.js';
 import {
   requireAuth,
   requireStaff,
@@ -84,9 +87,18 @@ router.get(
 router.get(
   '/',
   requireStaff,
-  requirePermission('canView'),
   asyncHandler(async (req, res) => {
-    const invoices = await listInvoices(req.auth.user);
+    const u = req.auth.user;
+    if (
+      u.role !== 'admin' &&
+      !hasGranularPerm(u, 'canViewInvoices') &&
+      !hasGranularPerm(u, 'canViewPurchaseInvoices') &&
+      !hasGranularPerm(u, 'canViewQuotes') &&
+      !u.permissions?.canView
+    ) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية عرض الفواتير أو عروض الأسعار' });
+    }
+    const invoices = await listInvoices(u);
     res.json({ ok: true, invoices });
   })
 );
@@ -125,17 +137,20 @@ router.post(
 router.post(
   '/purchase-return-requests/:id/approve',
   requireStaff,
-  requireAnyPermission('canManagePurchases', 'canApprove'),
   asyncHandler(async (req, res) => {
-    if (req.auth.user.role === 'representative') {
+    const u = req.auth.user;
+    if (u.role === 'representative') {
       return res.status(403).json({
         ok: false,
         code: 'FORBIDDEN_APPROVE_RETURN_REQUEST',
         error: 'اعتماد طلبات مرتجع المشتريات مخصص للإدارة ومسؤولي المشتريات فقط',
       });
     }
+    if (!hasGranularPerm(u, 'canApproveReturnRequests')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية اعتماد طلبات المرتجع' });
+    }
     const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
-    const result = await approvePurchaseReturnRequest(req.params.id, req.body || {}, req.auth.user, idempotencyKey);
+    const result = await approvePurchaseReturnRequest(req.params.id, req.body || {}, u, idempotencyKey);
     res.json({ ok: true, ...result });
   })
 );
@@ -143,16 +158,19 @@ router.post(
 router.post(
   '/purchase-return-requests/:id/reject',
   requireStaff,
-  requireAnyPermission('canManagePurchases', 'canApprove'),
   asyncHandler(async (req, res) => {
-    if (req.auth.user.role === 'representative') {
+    const u = req.auth.user;
+    if (u.role === 'representative') {
       return res.status(403).json({
         ok: false,
         code: 'FORBIDDEN_REJECT_RETURN_REQUEST',
         error: 'رفض طلبات مرتجع المشتريات مخصص للإدارة ومسؤولي المشتريات فقط',
       });
     }
-    const result = await rejectPurchaseReturnRequest(req.params.id, req.body || {}, req.auth.user);
+    if (!hasGranularPerm(u, 'canApproveReturnRequests')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية رفض طلبات المرتجع' });
+    }
+    const result = await rejectPurchaseReturnRequest(req.params.id, req.body || {}, u);
     res.json({ ok: true, ...result });
   })
 );
@@ -184,17 +202,20 @@ router.post(
 router.post(
   '/sales-return-requests/:id/approve',
   requireStaff,
-  requireAnyPermission('canManageSales', 'canApprove', 'canManageCashboxes', 'canManageAccounts'),
   asyncHandler(async (req, res) => {
-    if (req.auth.user.role === 'representative') {
+    const u = req.auth.user;
+    if (u.role === 'representative') {
       return res.status(403).json({
         ok: false,
         code: 'FORBIDDEN_APPROVE_RETURN_REQUEST',
         error: 'اعتماد طلبات مرتجع المبيعات مخصص للإدارة ومسؤولي المبيعات والخزينة فقط',
       });
     }
+    if (!hasGranularPerm(u, 'canApproveReturnRequests')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية اعتماد طلبات المرتجع' });
+    }
     const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
-    const result = await approveSalesReturnRequest(req.params.id, req.body || {}, req.auth.user, idempotencyKey);
+    const result = await approveSalesReturnRequest(req.params.id, req.body || {}, u, idempotencyKey);
     res.json({ ok: true, ...result });
   })
 );
@@ -202,16 +223,19 @@ router.post(
 router.post(
   '/sales-return-requests/:id/reject',
   requireStaff,
-  requireAnyPermission('canManageSales', 'canApprove', 'canManageCashboxes', 'canManageAccounts'),
   asyncHandler(async (req, res) => {
-    if (req.auth.user.role === 'representative') {
+    const u = req.auth.user;
+    if (u.role === 'representative') {
       return res.status(403).json({
         ok: false,
         code: 'FORBIDDEN_REJECT_RETURN_REQUEST',
         error: 'رفض طلبات مرتجع المبيعات مخصص للإدارة ومسؤولي المبيعات والخزينة فقط',
       });
     }
-    const result = await rejectSalesReturnRequest(req.params.id, req.body || {}, req.auth.user);
+    if (!hasGranularPerm(u, 'canApproveReturnRequests')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية رفض طلبات المرتجع' });
+    }
+    const result = await rejectSalesReturnRequest(req.params.id, req.body || {}, u);
     res.json({ ok: true, ...result });
   })
 );
@@ -282,7 +306,6 @@ router.post(
 router.post(
   '/quotes',
   requireStaff,
-  requirePermission('canManageSales'),
   asyncHandler(async (req, res) => {
     if (!req.body?.isRepPurchase) {
       await ensureRepCanAccessCustomerId(req, req.body?.customerId);
@@ -296,7 +319,6 @@ router.post(
 router.post(
   '/quotes/:id/convert',
   requireStaff,
-  requirePermission('canManageSales'),
   asyncHandler(async (req, res) => {
     const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
     const invoice = await convertQuoteToInvoice(req.params.id, req.body || {}, req.auth.user, idempotencyKey);
@@ -329,8 +351,6 @@ router.post(
 router.put(
   '/purchase/:id',
   requireStaff,
-  requireAnyPermission('canManagePurchases', 'canCreatePurchase'),
-  requirePermission('canEdit'),
   asyncHandler(async (req, res) => {
     const invoice = await editPurchaseInvoice(req.params.id, req.body || {}, req.auth.user);
     res.json({ ok: true, invoice });
@@ -340,17 +360,35 @@ router.put(
 router.delete(
   '/purchase/:id',
   requireStaff,
-  requireAnyPermission('canManagePurchases', 'canCreatePurchase'),
   asyncHandler(async (req, res) => {
     const result = await deleteDraftPurchaseInvoice(req.params.id, req.auth.user);
     res.json(result);
   })
 );
 
+router.get(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const invoice = await getInvoiceById(req.params.id, req.auth.user, {
+      customerProfile: req.auth.customerProfile || null,
+    });
+    res.json({ ok: true, invoice });
+  })
+);
+
+router.post(
+  '/:id/print',
+  asyncHandler(async (req, res) => {
+    const result = await recordInvoicePrint(req.params.id, req.auth.user, {
+      customerProfile: req.auth.customerProfile || null,
+    });
+    res.json({ ok: true, ...result });
+  })
+);
+
 router.put(
   '/:id',
   requireStaff,
-  requirePermission('canEdit'),
   asyncHandler(async (req, res) => {
     const invoice = await editInvoice(req.params.id, req.body || {}, req.auth.user);
     res.json({ ok: true, invoice });
@@ -376,8 +414,10 @@ router.post(
 router.post(
   '/:id/payments',
   requireStaff,
-  requireAnyPermission('canManageAccounts', 'canManageSales', 'canManagePurchases', 'canCreatePurchase'),
   asyncHandler(async (req, res) => {
+    if (!hasGranularPerm(req.auth.user, 'canRecordInvoicePayment')) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_PAYMENT', error: 'ليس لديك صلاحية تسجيل دفعات على الفواتير' });
+    }
     const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
     const invoice = await addInvoicePayment(req.params.id, req.body || {}, req.auth.user, idempotencyKey);
     res.json({ ok: true, invoice });
@@ -427,7 +467,9 @@ router.post(
     }
     const allowed =
       u.role === 'admin' ||
-      (isPurchaseReturn ? Boolean(u.permissions?.canManagePurchases) : Boolean(u.permissions?.canManageSales));
+      (isPurchaseReturn
+        ? hasGranularPerm(u, 'canCreatePurchaseReturn')
+        : hasGranularPerm(u, 'canCreateSalesReturn'));
     if (!allowed) {
       return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية تنفيذ هذا المرتجع' });
     }

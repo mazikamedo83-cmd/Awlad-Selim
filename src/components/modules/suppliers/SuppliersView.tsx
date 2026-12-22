@@ -32,19 +32,19 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
   const canAddSupplier =
     currentUser?.role !== 'representative' &&
     currentUser?.role !== 'customer' &&
-    (currentUser?.role === 'admin' || hasPermission('canManagePurchases') || hasPermission('canCreatePurchase'));
+    (currentUser?.role === 'admin' || hasPermission('canAddSupplier'));
   const canEditSupplier =
     currentUser?.role !== 'representative' &&
     currentUser?.role !== 'customer' &&
-    (currentUser?.role === 'admin' || hasPermission('canManagePurchases'));
+    (currentUser?.role === 'admin' || hasPermission('canEditSupplier'));
   const canDeleteSupplier =
     currentUser?.role !== 'representative' &&
     currentUser?.role !== 'customer' &&
-    (currentUser?.role === 'admin' || hasPermission('canDelete'));
+    (currentUser?.role === 'admin' || hasPermission('canDeleteSupplier'));
   const canPaySupplier =
     currentUser?.role !== 'representative' &&
     currentUser?.role !== 'customer' &&
-    (currentUser?.role === 'admin' || hasPermission('canManageAccounts'));
+    (currentUser?.role === 'admin' || hasPermission('canPaySupplier'));
   const canApproveOverpayment =
     currentUser?.role === 'admin' ||
     currentUser?.role === 'manager' ||

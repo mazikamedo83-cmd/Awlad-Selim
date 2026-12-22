@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createInitialStagesState } = require('./stages.cjs');
-const { createSetupLogger } = require('./logger.cjs');
+const { createSetupLogger, generateDiagnosticReport } = require('./logger.cjs');
 const { resolveProgramDataPaths } = require('./dpapiVault.cjs');
 const pgProv = require('./postgresProvisioner.cjs');
 const netSvc = require('./networkService.cjs');
@@ -324,6 +324,36 @@ function createStageRunner({
         logger.error(
           `فشل في المرحلة [${step.id}]${migrationStep ? ` (خطوة: ${migrationStep})` : ''}${failedTable ? ` | الجدول: ${failedTable}` : ''}${failedColumn ? ` | العمود: ${failedColumn}` : ''}: ${msg}`
         );
+        let diagnosticReportPath = err?.diagnosticReportPath || null;
+        if (!diagnosticReportPath) {
+          try {
+            const report = generateDiagnosticReport({
+              paths,
+              port,
+              extra: {
+                failedStageId: step.id,
+                failedAt: new Date().toISOString(),
+                errorCode: code,
+                errorMessage: msg,
+                stackTrace: err?.stack || null,
+                exePath: exePath || process.execPath,
+                appRoot: appRoot || null,
+                workingDirectory: appRoot || process.cwd(),
+                migrationStep,
+                failedTable,
+                failedColumn,
+                failedConstraint,
+                pgHost: dbResult?.pgHost || process.env.PGHOST || null,
+                pgPort: dbResult?.pgPort || process.env.PGPORT || null,
+                pgDatabase: dbResult?.pgDatabase || process.env.PGDATABASE || null,
+                pgUser: dbResult?.pgUser || process.env.PGUSER || null,
+              },
+            });
+            diagnosticReportPath = report?.reportPath || null;
+          } catch {
+            // ignore report write failure
+          }
+        }
         emit();
         return {
           ok: false,
@@ -334,6 +364,7 @@ function createStageRunner({
           failedConstraint,
           errorCode: code,
           errorMessage: msg,
+          diagnosticReportPath,
           state: JSON.parse(JSON.stringify(state)),
         };
       }

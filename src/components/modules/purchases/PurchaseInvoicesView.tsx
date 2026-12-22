@@ -6,7 +6,7 @@ import {
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
 import { useShortcuts } from '../../../context/ShortcutsContext';
-import { apiRequest } from '../../../services/api';
+import { apiRequest, recordInvoicePrintApi } from '../../../services/api';
 import { getOrCreatePersistentDeviceId } from '../../../services/native';
 import { Invoice, InvoiceItem, InlinePurchaseNewProduct, Product, SupplierPriceHistoryEntry } from '../../../types';
 import { Modal } from '../../common/Modal';
@@ -127,14 +127,26 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
   } = useData();
   const { currentUser, hasPermission } = useAuth();
   const { t, locale } = usePreferences();
-  const canEditPurchase = currentUser?.role === 'admin' || (hasPermission('canManagePurchases') && hasPermission('canEdit'));
+  const isAdmin = currentUser?.role === 'admin';
+  const canEditPurchaseQty = isAdmin || hasPermission('canEditPurchaseQty');
+  const canEditPurchasePrice = isAdmin || hasPermission('canEditPurchasePrice');
+  const canEditPurchaseDiscount = isAdmin || hasPermission('canEditPurchaseDiscount');
+  const canEditPurchaseNotes = isAdmin || hasPermission('canEditPurchaseNotes');
+  const canEditPurchaseItems = isAdmin || hasPermission('canEditPurchaseItems');
+  const canEditPurchase =
+    canEditPurchaseQty ||
+    canEditPurchasePrice ||
+    canEditPurchaseDiscount ||
+    canEditPurchaseNotes ||
+    canEditPurchaseItems;
+  const canCancelPurchase = isAdmin || hasPermission('canCancelPurchaseInvoice');
   const canCreatePurchaseDraft =
-    currentUser?.role === 'admin' ||
+    isAdmin ||
     hasPermission('canManagePurchases') ||
     hasPermission('canCreatePurchase') ||
     hasPermission('canSend');
   const canApprovePurchase =
-    currentUser?.role === 'admin' ||
+    isAdmin ||
     hasPermission('canManagePurchases') ||
     hasPermission('canApprove') ||
     hasPermission('canReviewRepInvoices');
@@ -143,7 +155,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
     currentUser?.role !== 'customer' &&
     (canApprovePurchase || hasPermission('canReceive'));
   const canSavePurchase = canApprovePurchase || canCreatePurchaseDraft;
-  const canPrintDoc = currentUser?.role === 'admin' || hasPermission('canPrint');
+  const canPrintDoc = isAdmin || hasPermission('canPrint');
+  const canReprintDoc = isAdmin || hasPermission('canReprint');
   const canAddProduct = computeCanAddProductPermission(currentUser, hasPermission);
   const canViewPurchaseCost = computeProductPurchaseCostVisibility(currentUser, hasPermission);
   const { registerHandler, consumePendingAction } = useShortcuts();
@@ -839,7 +852,60 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
   const supplierAfterBalance =
     supplierPrevBalance !== null ? roundCurrency(supplierPrevBalance + remainingAmount) : null;
 
-  const handlePrint = useCallback((inv: Invoice) => {
+  const [localPrintCounts, setLocalPrintCounts] = useState<Record<string, number>>({});
+  const getEffectivePrintCount = useCallback((inv?: Invoice | null) => {
+    if (!inv) return 0;
+    return Math.max(inv.printCount || 0, localPrintCounts[inv.id] || 0);
+  }, [localPrintCounts]);
+  const canPrintPurchaseEff = useCallback((inv?: Invoice | null) =>
+    getEffectivePrintCount(inv) >= 1 ? canReprintDoc : canPrintDoc
+  , [getEffectivePrintCount, canReprintDoc, canPrintDoc]);
+  const getPurchasePrintDisabledReason = useCallback((inv?: Invoice | null) => {
+    if (getEffectivePrintCount(inv) >= 1) {
+      return !canReprintDoc
+        ? t('ليس لديك صلاحية إعادة الطباعة', 'You do not have permission to reprint')
+        : undefined;
+    }
+    return !canPrintDoc
+      ? t('ليس لديك صلاحية الطباعة', 'You do not have permission to print')
+      : undefined;
+  }, [getEffectivePrintCount, canReprintDoc, canPrintDoc, t]);
+
+  const handlePrint = useCallback(async (inv: Invoice) => {
+    const effectiveCount = getEffectivePrintCount(inv);
+    if (effectiveCount >= 1 && !canReprintDoc) {
+      setActionMessage({
+        type: 'error',
+        text: t('ليس لديك صلاحية إعادة طباعة هذا المستند', 'You do not have permission to reprint this document'),
+      });
+      return;
+    }
+    if (effectiveCount === 0 && !canPrintDoc) {
+      setActionMessage({
+        type: 'error',
+        text: t('ليس لديك صلاحية طباعة هذا المستند', 'You do not have permission to print this document'),
+      });
+      return;
+    }
+    if (isServerReachable && inv.id && !inv.localId) {
+      try {
+        const res = await recordInvoicePrintApi(inv.id);
+        if (res && typeof res.printCount === 'number') {
+          setLocalPrintCounts((prev) => ({ ...prev, [inv.id]: res.printCount }));
+        }
+      } catch (err: any) {
+        setActionMessage({
+          type: 'error',
+          text: err?.message
+            ? t(err.message)
+            : t('ليس لديك صلاحية طباعة هذا المستند', 'You do not have permission to print this document'),
+        });
+        return;
+      }
+    } else {
+      setLocalPrintCounts((prev) => ({ ...prev, [inv.id]: effectiveCount + 1 }));
+    }
+
     setPrintData({
       title: t('فاتورة مشتريات وتوريد بضائع', 'Purchase & Supply Invoice'),
       docNumber: inv.invoiceNumber,
@@ -861,7 +927,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
       notes: inv.notes,
     });
     setIsPrintModalOpen(true);
-  }, [t]);
+  }, [t, getEffectivePrintCount, canReprintDoc, canPrintDoc, isServerReachable]);
 
   const handleSubmitPurchase = useCallback(async (sendToAdmin = false) => {
     if (isSubmitting || savedPurchaseSnapshot) return;
@@ -1412,17 +1478,22 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={!canPrintDoc}
+                  disabled={!canPrintPurchaseEff(inv)}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (canPrintDoc) handlePrint(inv);
+                    if (canPrintPurchaseEff(inv)) handlePrint(inv);
                   }}
                   className="p-1.5 text-slate-500 hover:text-blue-900 hover:bg-blue-50 rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                  title={!canPrintDoc ? t('ليس لديك صلاحية الطباعة', 'No print permission') : t('طباعة الفاتورة', 'Print Invoice')}
+                  title={
+                    getPurchasePrintDisabledReason(inv) ||
+                    (getEffectivePrintCount(inv) >= 1
+                      ? t('إعادة طباعة الفاتورة', 'Reprint Invoice')
+                      : t('طباعة الفاتورة', 'Print Invoice'))
+                  }
                 >
                   <Printer className="w-4 h-4" />
                 </button>
-                {inv.status !== 'cancelled' && (
+                {inv.status !== 'cancelled' && canCancelPurchase && (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -2458,16 +2529,20 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={!canPrintDoc}
-                  title={!canPrintDoc ? t('ليس لديك صلاحية طباعة الفواتير', 'You do not have permission to print invoices') : undefined}
+                  disabled={!canPrintPurchaseEff(displayedActiveInvoice)}
+                  title={getPurchasePrintDisabledReason(displayedActiveInvoice)}
                   onClick={() => {
-                    if (!canPrintDoc) return;
+                    if (!canPrintPurchaseEff(displayedActiveInvoice)) return;
                     handlePrint(displayedActiveInvoice);
                   }}
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-[#003589] text-white rounded-md font-bold hover:bg-[#0049B0] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>{t('طباعة هذه الفاتورة', 'Print This Invoice')}</span>
+                  <span>
+                    {getEffectivePrintCount(displayedActiveInvoice) >= 1
+                      ? t('إعادة طباعة هذه الفاتورة', 'Reprint This Invoice')
+                      : t('طباعة هذه الفاتورة', 'Print This Invoice')}
+                  </span>
                 </button>
               </div>
             </div>
@@ -2934,17 +3009,20 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   type="number"
                   min={0}
                   step="0.5"
+                  disabled={!canEditPurchaseDiscount}
+                  title={!canEditPurchaseDiscount ? t('ليس لديك صلاحية تعديل الخصم', 'You do not have permission to edit discount') : undefined}
                   value={editDiscount}
                   onChange={(e) => {
                     setEditDiscount(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)));
                     if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
                   }}
-                  className="w-full h-8 px-2 py-1 rounded-md border border-slate-300 bg-white font-bold"
+                  className="w-full h-8 px-2 py-1 rounded-md border border-slate-300 bg-white font-bold disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                 />
               </div>
             </div>
 
               {/* Add another item inside Edit Modal */}
+              {canEditPurchaseItems && (
               <div className="bg-blue-50/60 p-2.5 rounded-lg border border-blue-200 space-y-2">
                 <LinkedGroupCategoryFilter
                   productGroups={productGroups}
@@ -3085,6 +3163,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   );
                 })()}
               </div>
+              )}
 
               {/* Editable items table */}
               <EditableItemGrid
@@ -3107,23 +3186,24 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 showPriceColumns
                 canViewPurchasePrice={canViewPurchaseCost || canSavePurchase}
                 hideCostInfo={!(canViewPurchaseCost || canSavePurchase)}
-                allowUnitEdit
-                allowQtyEdit
-                allowPriceEdit
-                canDelete={editItems.length > 1}
-                canDuplicate
-                canAddNew
-                recalcPriceOnUnitChange
+                allowUnitEdit={canEditPurchaseQty}
+                allowQtyEdit={canEditPurchaseQty}
+                allowPriceEdit={canEditPurchasePrice}
+                allowDiscountEdit={canEditPurchaseDiscount}
+                canDelete={canEditPurchaseItems && editItems.length > 1}
+                canDuplicate={canEditPurchaseItems}
+                canAddNew={canEditPurchaseItems}
+                recalcPriceOnUnitChange={canEditPurchasePrice}
                 onUpdateRow={(idx, patch) => {
                   if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
                   setEditItems((prev) =>
                     prev.map((it, i) => {
                       if (i !== idx) return it;
-                      const nextUnit = patch.unit ?? it.unit;
-                      const nextFactor = patch.unitFactor ?? it.unitFactor;
-                      const nextQty = patch.quantity !== undefined ? Math.max(0.001, patch.quantity) : it.quantity;
-                      const nextPrice = patch.unitPrice !== undefined ? Math.max(0, patch.unitPrice) : it.unitPrice;
-                      const nextDisc = patch.discount !== undefined ? Math.max(0, patch.discount) : (it.discount || 0);
+                      const nextUnit = canEditPurchaseQty ? (patch.unit ?? it.unit) : it.unit;
+                      const nextFactor = canEditPurchaseQty ? (patch.unitFactor ?? it.unitFactor) : it.unitFactor;
+                      const nextQty = canEditPurchaseQty && patch.quantity !== undefined ? Math.max(0.001, patch.quantity) : it.quantity;
+                      const nextPrice = canEditPurchasePrice && patch.unitPrice !== undefined ? Math.max(0, patch.unitPrice) : it.unitPrice;
+                      const nextDisc = canEditPurchaseDiscount && patch.discount !== undefined ? Math.max(0, patch.discount) : (it.discount || 0);
                       return {
                         ...it,
                         unit: nextUnit,
@@ -3139,6 +3219,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   );
                 }}
                 onDuplicateRow={(idx) => {
+                  if (!canEditPurchaseItems) return;
                   if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
                   const target = editItems[idx];
                   if (!target) return;
@@ -3149,7 +3230,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                   });
                 }}
                 onDeleteRow={(idx) => {
-                  if (editItems.length <= 1) return;
+                  if (!canEditPurchaseItems || editItems.length <= 1) return;
                   if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
                   setEditItems((prev) => prev.filter((_, i) => i !== idx));
                 }}
@@ -3163,12 +3244,14 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
                 <label className="block font-bold text-slate-700 mb-1">{t('ملاحظات الفاتورة:', 'Invoice Notes:')}</label>
                 <textarea
                   rows={2}
+                  disabled={!canEditPurchaseNotes}
+                  title={!canEditPurchaseNotes ? t('ليس لديك صلاحية تعديل الملاحظات', 'You do not have permission to edit notes') : undefined}
                   value={editNotes}
                   onChange={(e) => {
                     setEditNotes(e.target.value);
                     if (savedEditPurchaseSnapshot) setIsEditPurchaseDirty(true);
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                 />
               </div>
 

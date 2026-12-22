@@ -3770,13 +3770,19 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         overpaymentSurplus,
         customerCreditAdded,
       };
-      if (scopedIdem) {
-        saveJsonIdempotency(scopedIdem, payloadOut);
-      }
       return { deduplicated: false, oldSnapshot, ...payloadOut };
     });
 
     if (!out.deduplicated) {
+      if (scopedIdem) {
+        saveJsonIdempotency(scopedIdem, {
+          order: out.order,
+          invoice: out.invoice,
+          advancePayment: out.advancePayment,
+          overpaymentSurplus: out.overpaymentSurplus,
+          customerCreditAdded: out.customerCreditAdded,
+        });
+      }
       await recordAuditLog({
         userId: actor.id,
         userName: actorName,
