@@ -44,6 +44,7 @@ jobs:
 
       - name: Verify bun.lock exists & install dependencies with Bun
         run: |
+          node scripts/ci-preflight.mjs --target=android
           test -f bun.lock
           bun install --frozen-lockfile --linker=hoisted
 

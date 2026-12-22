@@ -70,6 +70,10 @@ jobs:
           }
           Get-Item "bun.lock" | Select-Object Name, Length
 
+      - name: Run unified Windows CI preflight validation
+        shell: pwsh
+        run: node scripts/ci-preflight.mjs --target=windows
+
       - name: Install dependencies with Bun (hoisted for Electron & icon scripts)
         shell: pwsh
         run: bun install --frozen-lockfile --linker=hoisted
@@ -259,6 +263,9 @@ jobs:
 
       - name: Verify bun.lock exists
         run: test -f bun.lock
+
+      - name: Run unified Android CI preflight validation
+        run: node scripts/ci-preflight.mjs --target=android
 
       - name: Install dependencies with Bun
         run: bun install --frozen-lockfile --linker=hoisted

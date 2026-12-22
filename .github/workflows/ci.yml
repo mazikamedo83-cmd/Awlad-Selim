@@ -50,6 +50,9 @@ jobs:
         with:
           bun-version: '1.4.5'
 
+      - name: Run unified CI preflight validation
+        run: node scripts/ci-preflight.mjs --target=all
+
       - name: Verify bun.lock exists & install dependencies with frozen lockfile
         run: |
           test -f bun.lock
