@@ -5,10 +5,24 @@ buildscript {
         kotlin_version = '2.2.20'
     }
     repositories {
-        google()
+        google {
+            content {
+                includeGroupByRegex 'androidx\..*'
+                includeGroupByRegex 'com\.android(\..*)?'
+                includeGroupByRegex 'com\.google\.android\..*'
+                includeGroupByRegex 'com\.google\.firebase(\..*)?'
+                includeGroupByRegex 'com\.google\.gms(\..*)?'
+                includeGroupByRegex 'com\.google\.testing(\..*)?'
+                includeGroupByRegex 'com\.google\.devtools\..*'
+            }
+        }
         mavenCentral()
         maven {
-            url = "https://plugins.gradle.org/m2/"
+            name = 'GoogleMavenCentralMirror'
+            url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+        }
+        maven {
+            url = uri('https://plugins.gradle.org/m2/')
         }
     }
     dependencies {
@@ -39,10 +53,21 @@ apply from: "variables.gradle"
 
 allprojects {
     repositories {
-        google()
+        google {
+            content {
+                includeGroupByRegex 'androidx\..*'
+                includeGroupByRegex 'com\.android(\..*)?'
+                includeGroupByRegex 'com\.google\.android\..*'
+                includeGroupByRegex 'com\.google\.firebase(\..*)?'
+                includeGroupByRegex 'com\.google\.gms(\..*)?'
+                includeGroupByRegex 'com\.google\.testing(\..*)?'
+                includeGroupByRegex 'com\.google\.devtools\..*'
+            }
+        }
         mavenCentral()
         maven {
-            url = "https://plugins.gradle.org/m2/"
+            name = 'GoogleMavenCentralMirror'
+            url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
         }
     }
     configurations.configureEach {

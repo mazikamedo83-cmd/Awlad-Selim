@@ -74,6 +74,9 @@ export const CORE_REQUIRED_TABLES = [
   'offer_redemptions',
   'sales_routes',
   'customer_route_history',
+  'store_order_settings',
+  'customer_min_order_overrides',
+  'min_order_audit_logs',
 ];
 
 export const CORE_REQUIRED_COLUMNS = {

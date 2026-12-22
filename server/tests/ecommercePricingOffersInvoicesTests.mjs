@@ -174,6 +174,13 @@ async function runModeSuite(modeLabel, pgPool = null) {
     });
     assert.equal(enablePriceView.status, 200);
 
+    // Explicitly set global min order to 0 for this fixture suite (dedicated tests enforce 1500 default)
+    const disableMinOrder = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+      token: adminToken,
+      body: { defaultMinOrderAmount: 0 },
+    });
+    assert.equal(disableMinOrder.status, 200);
+
     // Seed 3 products with distinct wholesale/retail prices & units
     const p1Res = await req(baseUrl, 'POST', '/api/products', {
       token: adminToken,

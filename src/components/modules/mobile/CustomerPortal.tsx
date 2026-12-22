@@ -41,7 +41,7 @@ import { useData } from '../../../context/DataContext';
 import { getCustomerSimplifiedOrderStatus } from '../../../utils/orderCustomerStatus';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
-import { previewMarketingCartApi } from '../../../services/api';
+import { fetchMyMinOrderApi, previewMarketingCartApi } from '../../../services/api';
 import {
   CartPricingPreviewResult,
   CustomerPriceHistoryEntry,
@@ -49,6 +49,8 @@ import {
   MarketingBrand,
   MarketingCollection,
   MarketingOffer,
+  MinOrderCheckResult,
+  MinOrderPolicy,
   Product,
 } from '../../../types';
 import {
@@ -224,6 +226,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   // Cart & live server offer pricing state
   const [cartItems, setCartItems] = useState<CustomerCartItem[]>([]);
   const [cartPreview, setCartPreview] = useState<CartPricingPreviewResult | null>(null);
+  const [minOrderPolicy, setMinOrderPolicy] = useState<MinOrderPolicy | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [flyDot, setFlyDot] = useState<{ x: number; y: number; key: number } | null>(null);
 
@@ -326,6 +329,23 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   useEffect(() => {
     onCartCountChange?.(cartItems.length);
   }, [cartItems.length, onCartCountChange]);
+
+  // Fetch authoritative minimum order policy from server (no hardcoded defaults)
+  useEffect(() => {
+    let active = true;
+    fetchMyMinOrderApi(customer?.id)
+      .then((res) => {
+        if (active && res?.ok && res.policy) {
+          setMinOrderPolicy(res.policy);
+        }
+      })
+      .catch(() => {
+        // Offline or unreachable — backend still enforces on submit
+      });
+    return () => {
+      active = false;
+    };
+  }, [customer?.id, activeTab]);
 
   // Live sync cart pricing, bundles, free gifts, and cart-total discounts from server engine
   useEffect(() => {
@@ -975,6 +995,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       }
     }
 
+    if (activeMinOrderCheck && !activeMinOrderCheck.allowed) {
+      setFeedback({
+        type: 'error',
+        text: activeMinOrderCheck.messageAr,
+      });
+      return;
+    }
+
     setIsSubmitting(true);
     setFeedback(null);
     const res = await data.createCustomerItemOrder({
@@ -1107,6 +1135,31 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     (sum, it) => sum + (it.unitPrice ? computeLineTotal(it.quantity, it.unitPrice) : 0),
     0
   );
+
+  const activeMinOrderCheck = useMemo<MinOrderCheckResult | null>(() => {
+    if (cartItems.length === 0) return null;
+    if (cartPreview?.minOrderCheck) {
+      return cartPreview.minOrderCheck;
+    }
+    if (!minOrderPolicy) return null;
+    const currentTotal = Math.round(Math.max(0, cartPreview ? cartPreview.grandTotal : cartEstimatedTotal) * 100) / 100;
+    const minAmount = Math.round(Math.max(0, Number(minOrderPolicy.effectiveMinAmount || 0)) * 100) / 100;
+    const allowed = currentTotal + 1e-9 >= minAmount;
+    const remainingAmount = allowed ? 0 : Math.round(Math.max(0, minAmount - currentTotal) * 100) / 100;
+    return {
+      allowed,
+      minOrderAmount: minAmount,
+      defaultMinOrderAmount: minOrderPolicy.defaultMinAmount,
+      customMinOrderAmount: minOrderPolicy.customMinAmount,
+      source: minOrderPolicy.source,
+      currentOrderTotal: currentTotal,
+      remainingAmount,
+      currency: minOrderPolicy.currency || 'ج.م',
+      messageAr: allowed
+        ? ''
+        : `الحد الأدنى للطلب هو ${minAmount} جنيه، وقيمة طلبك الحالية ${currentTotal} جنيه، والمتبقي لإتمام الطلب ${remainingAmount} جنيه.`,
+    };
+  }, [cartItems.length, cartPreview, minOrderPolicy, cartEstimatedTotal]);
 
   const exportInvoiceDocument = (inv: Invoice) => {
     const activeBranches = data.settings.extraSettings?.branches || [];
@@ -2765,12 +2818,51 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     )}
                   </div>
 
+                  {activeMinOrderCheck && !activeMinOrderCheck.allowed && (
+                    <div
+                      role="alert"
+                      className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 space-y-1.5 text-xs"
+                    >
+                      <div className="flex items-start gap-2 font-black text-amber-900 dark:text-amber-200">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                        <span>{t('لم يصل الطلب إلى الحد الأدنى المطلوب', 'Order is below the minimum required value')}</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 pt-1 text-[11px] awlad-tabular">
+                        <div className="bg-white/80 dark:bg-[#0E1C36] rounded-lg px-2 py-1 border border-amber-200/80 dark:border-amber-800/50">
+                          <div className="text-slate-500 dark:text-[#97AECE] font-bold">{t('الحد الأدنى', 'Minimum')}</div>
+                          <div className="font-black text-slate-900 dark:text-[#F3F7FC]">
+                            {formatLocaleNumber(activeMinOrderCheck.minOrderAmount)} {data.settings.currency}
+                          </div>
+                        </div>
+                        <div className="bg-white/80 dark:bg-[#0E1C36] rounded-lg px-2 py-1 border border-amber-200/80 dark:border-amber-800/50">
+                          <div className="text-slate-500 dark:text-[#97AECE] font-bold">{t('قيمة الطلب', 'Current')}</div>
+                          <div className="font-black text-slate-900 dark:text-[#F3F7FC]">
+                            {formatLocaleNumber(activeMinOrderCheck.currentOrderTotal)} {data.settings.currency}
+                          </div>
+                        </div>
+                        <div className="bg-white/80 dark:bg-[#0E1C36] rounded-lg px-2 py-1 border border-red-200 dark:border-red-800/60">
+                          <div className="text-red-700 dark:text-red-300 font-bold">{t('المتبقي', 'Remaining')}</div>
+                          <div className="font-black text-red-700 dark:text-red-300">
+                            {formatLocaleNumber(activeMinOrderCheck.remainingAmount)} {data.settings.currency}
+                          </div>
+                        </div>
+                      </div>
+                      <p className="text-[11px] font-bold text-amber-900/90 dark:text-amber-200/90">
+                        {activeMinOrderCheck.messageAr}
+                      </p>
+                    </div>
+                  )}
+
                   <button
                     type="submit"
-                    disabled={isSubmitting}
-                    className="w-full h-11 rounded-full bg-[#0B3C91] hover:bg-[#082F7A] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-sm font-black disabled:opacity-50 cursor-pointer shadow-md transition-colors"
+                    disabled={isSubmitting || Boolean(activeMinOrderCheck && !activeMinOrderCheck.allowed)}
+                    className="w-full h-11 rounded-full bg-[#0B3C91] hover:bg-[#082F7A] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-sm font-black disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-md transition-colors"
                   >
-                    {isSubmitting ? t('جاري إرسال الطلب...', 'Submitting order...') : t('تأكيد وإرسال الطلب', 'Confirm & Send Order')}
+                    {isSubmitting
+                      ? t('جاري إرسال الطلب...', 'Submitting order...')
+                      : activeMinOrderCheck && !activeMinOrderCheck.allowed
+                      ? t('أكمل الحد الأدنى لإرسال الطلب', 'Reach Minimum Order Value')
+                      : t('تأكيد وإرسال الطلب', 'Confirm & Send Order')}
                   </button>
                 </div>
               </div>

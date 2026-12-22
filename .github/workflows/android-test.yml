@@ -41,6 +41,11 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+          cache: 'gradle'
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
+            android/gradle.properties
 
       - name: Setup Android SDK (API 36)
         uses: android-actions/setup-android@v4
@@ -84,7 +89,7 @@ jobs:
         working-directory: android
         env:
           TEJARTY_APP_LINK_HOST: ''
-        run: ./gradlew assembleDebug --no-daemon
+        run: bash ../scripts/gradle-with-retry.sh assembleDebug
 
       - name: Verify Debug APK, Debug Signature, Application ID & Package Name
         run: |

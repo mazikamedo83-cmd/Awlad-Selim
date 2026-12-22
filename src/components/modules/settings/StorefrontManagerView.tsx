@@ -21,6 +21,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { useRegisterUnsavedChanges } from '../../../context/UnsavedChangesContext';
@@ -41,13 +42,14 @@ import {
   isStorefrontWindowActive,
   resolveUnitRegularPrice,
 } from '../../../utils/storefront';
-import { Building2, FolderTree } from 'lucide-react';
+import { Building2, FolderTree, ShieldCheck } from 'lucide-react';
 import { CustomerStorefrontHome } from '../mobile/CustomerStorefrontHome';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { MarketingOffersPanel } from './marketing/MarketingOffersPanel';
 import { MarketingCollectionsPanel } from './marketing/MarketingCollectionsPanel';
 import { MarketingBrandsPanel } from './marketing/MarketingBrandsPanel';
 import { MarketingBannersPanel } from './marketing/MarketingBannersPanel';
+import { MinOrderSettingsPanel } from './marketing/MinOrderSettingsPanel';
 import { publishMarketingCatalogApi } from '../../../services/api';
 import { MarketingAdminSnapshot, MarketingCatalogSnapshot } from '../../../types';
 
@@ -56,6 +58,7 @@ type CmsTabKey =
   | 'marketing_collections'
   | 'marketing_brands'
   | 'marketing_banners'
+  | 'min_order_limits'
   | 'banners'
   | 'offers'
   | 'shortcuts'
@@ -166,6 +169,12 @@ function cloneStorefront(src?: StorefrontConfig | null): StorefrontConfig {
 
 export const StorefrontManagerView: React.FC = () => {
   const { t, language } = usePreferences();
+  const { currentUser, hasPermission } = useAuth();
+  const canManageMinOrderLimits =
+    currentUser?.role === 'admin' ||
+    (currentUser?.role !== 'customer' &&
+      currentUser?.role !== 'representative' &&
+      hasPermission('canManageSettings'));
   const {
     products,
     customers,
@@ -740,6 +749,15 @@ export const StorefrontManagerView: React.FC = () => {
             { key: 'marketing_collections', label: `${t('شجرة المجموعات والأقسام', 'Collections Tree')} (${localMarketingAdmin.collections.length})`, icon: FolderTree },
             { key: 'marketing_brands', label: `${t('الشركات والعلامات التجارية', 'Brands & Companies')} (${(localMarketingAdmin.brands || []).length})`, icon: Building2 },
             { key: 'marketing_banners', label: `${t('البانرات الإعلانية', 'Banners Slider')} (${localMarketingAdmin.banners.length})`, icon: ImageIcon },
+            ...(canManageMinOrderLimits
+              ? [
+                  {
+                    key: 'min_order_limits' as CmsTabKey,
+                    label: t('الحد الأدنى لقيمة الطلبات', 'Minimum Order Value'),
+                    icon: ShieldCheck,
+                  },
+                ]
+              : []),
             { key: 'shortcuts', label: `${t('الاختصارات', 'Shortcuts')} (${draft.shortcuts.length})`, icon: Sparkles },
             { key: 'products_sections', label: t('ترتيب الشاشة والمميزة', 'Featured & Layout'), icon: Layers },
             { key: 'banners', label: `${t('بانرات الواجهة السريعة', 'Legacy Banners')} (${draft.banners.length})`, icon: ImageIcon },
@@ -769,7 +787,17 @@ export const StorefrontManagerView: React.FC = () => {
 
       {/* Main Editor + Optional Live Mobile Preview */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
-        <div className={showMobilePreview ? 'xl:col-span-7 space-y-2.5' : 'xl:col-span-12 space-y-2.5'}>
+        <div
+          className={
+            showMobilePreview && activeTab !== 'min_order_limits'
+              ? 'xl:col-span-7 space-y-2.5'
+              : 'xl:col-span-12 space-y-2.5'
+          }
+        >
+          {activeTab === 'min_order_limits' && canManageMinOrderLimits && (
+            <MinOrderSettingsPanel onFeedback={setFeedback} />
+          )}
+
           {activeTab === 'marketing_offers' && (
             <MarketingOffersPanel
               snapshot={localMarketingAdmin}
@@ -1713,7 +1741,7 @@ export const StorefrontManagerView: React.FC = () => {
         </div>
 
         {/* Live Mobile Storefront Preview Panel */}
-        {showMobilePreview && (
+        {showMobilePreview && activeTab !== 'min_order_limits' && (
           <div className="xl:col-span-5 xl:sticky xl:top-20 flex flex-col items-center">
             <div className="w-full max-w-[390px] bg-slate-900 rounded-[2.2rem] p-3 shadow-2xl border-4 border-slate-800">
               <div className="bg-[#001868] border-b-2 border-[#FFB800] text-white rounded-t-[1.6rem] px-4 py-3 flex items-center justify-between">

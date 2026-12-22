@@ -14,8 +14,16 @@ import {
   updateAvailabilityRequestStatus,
 } from '../db/stores/stockAvailabilityStore.js';
 import { broadcastRealtimeEvent } from '../realtime/hub.js';
-import { requireAuth, requireStaff, requireAnyPermission, asyncHandler } from '../middleware/auth.js';
+import { requireAuth, requireStaff, requirePermission, requireAnyPermission, asyncHandler } from '../middleware/auth.js';
 import { AppError } from '../utils/errors.js';
+import {
+  getEffectiveMinOrderForCustomer,
+  getMinOrderAdminSettings,
+  updateGlobalMinOrderAmount,
+  setCustomerMinOrderOverride,
+  bulkSetCustomerMinOrderOverrides,
+  clearCustomerMinOrderOverride,
+} from '../db/stores/minOrderStore.js';
 
 const router = Router();
 
@@ -207,6 +215,143 @@ router.patch(
       // non-fatal realtime broadcast
     }
     res.json({ ok: true, request });
+  })
+);
+
+// --- Minimum Order Value Policy (Global Default + Per-Customer & Bulk Overrides) ---
+router.get(
+  '/min-order/me',
+  asyncHandler(async (req, res) => {
+    const isCustomer = req.auth.user?.role === 'customer';
+    const customerId = isCustomer
+      ? req.auth.customerProfile?.id || null
+      : (typeof req.query?.customerId === 'string' ? req.query.customerId.trim() : null);
+    const policy = await getEffectiveMinOrderForCustomer(customerId);
+    res.json({ ok: true, policy });
+  })
+);
+
+router.get(
+  '/admin/min-order',
+  requireStaff,
+  requirePermission('canManageSettings'),
+  asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'representative') {
+      throw new AppError(403, 'هذا المسار مخصص للإدارة فقط', 'FORBIDDEN');
+    }
+    const settings = await getMinOrderAdminSettings();
+    res.json({ ok: true, ...settings });
+  })
+);
+
+router.put(
+  '/admin/min-order/global',
+  requireStaff,
+  requirePermission('canManageSettings'),
+  asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'representative') {
+      throw new AppError(403, 'هذا المسار مخصص للإدارة فقط', 'FORBIDDEN');
+    }
+    const settings = await updateGlobalMinOrderAmount(
+      req.body?.defaultMinOrderAmount ?? req.body?.amount,
+      req.auth.user
+    );
+    try {
+      broadcastRealtimeEvent({
+        type: 'data_changed',
+        entity: 'min_order_settings',
+        method: 'PUT',
+        path: '/api/storefront/admin/min-order/global',
+        actorUserId: String(req.auth.user?.id || ''),
+      });
+    } catch {
+      // non-fatal realtime broadcast
+    }
+    res.json({ ok: true, ...settings });
+  })
+);
+
+router.put(
+  '/admin/min-order/customers/:customerId',
+  requireStaff,
+  requirePermission('canManageSettings'),
+  asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'representative') {
+      throw new AppError(403, 'هذا المسار مخصص للإدارة فقط', 'FORBIDDEN');
+    }
+    const settings = await setCustomerMinOrderOverride(
+      req.params.customerId,
+      req.body?.minOrderAmount ?? req.body?.amount,
+      req.body?.notes || '',
+      req.auth.user
+    );
+    try {
+      broadcastRealtimeEvent({
+        type: 'data_changed',
+        entity: 'min_order_settings',
+        method: 'PUT',
+        path: `/api/storefront/admin/min-order/customers/${req.params.customerId}`,
+        actorUserId: String(req.auth.user?.id || ''),
+        targetCustomerId: req.params.customerId,
+      });
+    } catch {
+      // non-fatal realtime broadcast
+    }
+    res.json({ ok: true, ...settings });
+  })
+);
+
+router.post(
+  '/admin/min-order/customers/bulk',
+  requireStaff,
+  requirePermission('canManageSettings'),
+  asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'representative') {
+      throw new AppError(403, 'هذا المسار مخصص للإدارة فقط', 'FORBIDDEN');
+    }
+    const result = await bulkSetCustomerMinOrderOverrides(
+      req.body?.customerIds,
+      req.body?.minOrderAmount ?? req.body?.amount,
+      req.body?.notes || '',
+      req.auth.user
+    );
+    try {
+      broadcastRealtimeEvent({
+        type: 'data_changed',
+        entity: 'min_order_settings',
+        method: 'POST',
+        path: '/api/storefront/admin/min-order/customers/bulk',
+        actorUserId: String(req.auth.user?.id || ''),
+      });
+    } catch {
+      // non-fatal realtime broadcast
+    }
+    res.json({ ok: true, ...result });
+  })
+);
+
+router.delete(
+  '/admin/min-order/customers/:customerId',
+  requireStaff,
+  requirePermission('canManageSettings'),
+  asyncHandler(async (req, res) => {
+    if (req.auth.user?.role === 'representative') {
+      throw new AppError(403, 'هذا المسار مخصص للإدارة فقط', 'FORBIDDEN');
+    }
+    const settings = await clearCustomerMinOrderOverride(req.params.customerId, req.auth.user);
+    try {
+      broadcastRealtimeEvent({
+        type: 'data_changed',
+        entity: 'min_order_settings',
+        method: 'DELETE',
+        path: `/api/storefront/admin/min-order/customers/${req.params.customerId}`,
+        actorUserId: String(req.auth.user?.id || ''),
+        targetCustomerId: req.params.customerId,
+      });
+    } catch {
+      // non-fatal realtime broadcast
+    }
+    res.json({ ok: true, ...settings });
   })
 );
 

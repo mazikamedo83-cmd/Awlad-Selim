@@ -293,6 +293,11 @@ async function runSuite(label, isPg) {
       rep1Id = bootData.representatives.find((r) => r.name === 'مندوب أول')?.id;
       rep2Id = bootData.representatives.find((r) => r.name === 'مندوب ثاني')?.id;
       assert.ok(rep1Id && rep2Id, 'Both reps must exist');
+      const minOrdRes = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+        token: adminToken,
+        body: { defaultMinOrderAmount: 0 },
+      });
+      assert.equal(minOrdRes.status, 200);
     });
 
     // Scenario 1: Full order lifecycle (create -> mobile -> review -> approve -> PATCH preparing -> rep_assigned -> out_for_delivery -> delivered -> partial collection -> uncollected check -> closed)

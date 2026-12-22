@@ -115,6 +115,15 @@ export function createEmptyDatabaseState() {
     offerRedemptions: [],
     salesRoutes: [],
     customerRouteHistory: [],
+    storeOrderSettings: {
+      id: 'default',
+      defaultMinOrderAmount: 1500,
+      updatedByUserId: null,
+      updatedByName: 'system',
+      updatedAt: new Date().toISOString(),
+    },
+    customerMinOrderOverrides: [],
+    minOrderAuditLogs: [],
     settings: {
       companyName: 'تجارتي ستور',
       companySubtitle: 'شركة تجارتي ستور لتجارة الجملة والتوزيع',

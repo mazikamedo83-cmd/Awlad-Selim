@@ -1391,6 +1391,82 @@ export interface CartPricingPreviewResult {
     title?: string;
     reason: string;
   }>;
+  minOrderCheck?: MinOrderCheckResult | null;
+}
+
+export type MinOrderSource = 'global_default' | 'customer_override';
+
+export interface MinOrderPolicy {
+  effectiveMinAmount: number;
+  defaultMinAmount: number;
+  customMinAmount: number | null;
+  source: MinOrderSource;
+  currency: string;
+}
+
+export interface MinOrderCheckResult {
+  allowed: boolean;
+  minOrderAmount: number;
+  defaultMinOrderAmount: number;
+  customMinOrderAmount: number | null;
+  source: MinOrderSource;
+  currentOrderTotal: number;
+  remainingAmount: number;
+  currency: string;
+  messageAr: string;
+}
+
+export interface MinOrderOverrideItem {
+  id: string;
+  customerId: string;
+  customerName: string;
+  customerCode: string;
+  customerPhone: string;
+  customerGroup: string;
+  minOrderAmount: number;
+  notes: string;
+  updatedByUserId: string | null;
+  updatedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MinOrderCustomerRow {
+  id: string;
+  code: string;
+  name: string;
+  phone: string;
+  shopName: string;
+  customerGroup: string;
+  status: string;
+  customMinOrderAmount: number | null;
+  overrideNotes: string;
+  effectiveMinOrderAmount: number;
+  source: MinOrderSource;
+  updatedAt: string | null;
+}
+
+export interface MinOrderAuditLogItem {
+  id: string;
+  scope: 'global' | 'customer_override' | 'bulk_override';
+  customerId: string | null;
+  customerName: string;
+  action: 'set_global' | 'set_override' | 'clear_override';
+  oldAmount: number | null;
+  newAmount: number | null;
+  changedByUserId: string | null;
+  changedByName: string;
+  changedAt: string;
+}
+
+export interface MinOrderAdminSettings {
+  defaultMinOrderAmount: number;
+  updatedByName: string;
+  updatedAt: string | null;
+  currency: string;
+  overrides: MinOrderOverrideItem[];
+  customers: MinOrderCustomerRow[];
+  auditLogs: MinOrderAuditLogItem[];
 }
 
 export interface MarketingCatalogSnapshot {
