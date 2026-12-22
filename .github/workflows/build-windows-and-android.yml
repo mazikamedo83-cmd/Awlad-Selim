@@ -1,26 +1,7 @@
-name: TEJARTY STORE - Windows Final + Android Test Build
+name: TEJARTY STORE - Windows Final + Android Test Build (Manual Only)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - 'src/**'
-      - 'server/**'
-      - 'server.ts'
-      - 'electron/**'
-      - 'scripts/**'
-      - 'build/**'
-      - 'android/**'
-      - 'public/**'
-      - 'index.html'
-      - 'package.json'
-      - 'bun.lock'
-      - 'tsconfig.json'
-      - 'vite.config.ts'
-      - 'capacitor.config.ts'
-      - '.github/workflows/build-windows-and-android.yml'
 
 permissions:
   contents: read
