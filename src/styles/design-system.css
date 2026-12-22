@@ -198,11 +198,13 @@ html[dir='ltr'] .tejarty-brand-gradient {
   .thermal-80 {
     width: min(302px, 100%);
     max-width: 100%;
+    box-sizing: border-box;
   }
 
   .thermal-58 {
-    width: min(220px, 100%);
+    width: min(219px, 100%);
     max-width: 100%;
+    box-sizing: border-box;
   }
 }
 

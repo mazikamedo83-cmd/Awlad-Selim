@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Printer, X, FileDown, Loader2 } from 'lucide-react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { Printer, X, FileDown, Loader2, RefreshCw, AlertTriangle, CheckCircle2, TestTube2 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useOptionalShortcuts } from '../../context/ShortcutsContext';
 import { usePreferences } from '../../context/PreferencesContext';
@@ -18,12 +18,38 @@ import {
   captureElementAsStandaloneHtml,
   dispatchStandaloneHtmlPrint,
 } from '../../utils/wysiwygPrint';
+import {
+  resolveEffectivePrinterSettings,
+  XPRINTER_PRINT_WIDTH_MM_58,
+  XPRINTER_PRINT_WIDTH_MM_80,
+  XPRINTER_TARGET_MODEL,
+  type DetectedPrinterInfo,
+} from '../../utils/thermalPrinterConfig';
+import {
+  discoverAvailablePrinters,
+  measureElementHeightMm,
+  runThermalTestPrint,
+} from '../../services/thermalPrintService';
+
+export interface PrintStatementRow {
+  date: string;
+  docNumber: string;
+  type: string;
+  description?: string;
+  debit: number;
+  credit: number;
+  balanceAfter: number;
+}
 
 export interface PrintData {
   title: string;
   docNumber: string;
   docType: string;
   date: string;
+  issueTime?: string;
+  issuedBy?: string;
+  statementPeriod?: string;
+  statementRows?: PrintStatementRow[];
   partyName?: string;
   partyPhone?: string;
   partyAddress?: string;
@@ -52,6 +78,8 @@ export interface PrintData {
   notes?: string;
   tableHeaders?: string[];
   isDraft?: boolean;
+  isReprint?: boolean;
+  reprintCount?: number;
 }
 
 interface PrintDocumentProps {
@@ -67,12 +95,37 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   const shortcutsCtx = useOptionalShortcuts();
   const registerHandler = shortcutsCtx?.registerHandler ?? noopRegisterHandler;
   const { t, dir, locale } = usePreferences();
-  const [printFormat, setPrintFormat] = useState<'a4' | 'thermal80' | 'thermal58'>(settings.defaultPrintMode || 'a4');
+
+  const thermalCfg = useMemo(
+    () => resolveEffectivePrinterSettings(settings),
+    [settings, isOpen]
+  );
+
+  const [printFormat, setPrintFormat] = useState<'a4' | 'thermal80' | 'thermal58'>(
+    settings.defaultPrintMode || 'thermal80'
+  );
+  const [copies, setCopies] = useState<number>(thermalCfg.copies || 1);
+  const [printers, setPrinters] = useState<DetectedPrinterInfo[]>([]);
+  const [selectedPrinter, setSelectedPrinter] = useState<string>(thermalCfg.defaultPrinterName || '');
+  const [matchedReason, setMatchedReason] = useState<string>('not_found');
+  const [canEnumeratePrinters, setCanEnumeratePrinters] = useState<boolean>(false);
+  const [isRefreshingPrinters, setIsRefreshingPrinters] = useState<boolean>(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [printError, setPrintError] = useState<string | null>(null);
+  const [printNotice, setPrintNotice] = useState<string | null>(null);
   const previewSheetRef = useRef<HTMLDivElement | null>(null);
   const printLockRef = useRef(false);
   const displayCurrency = settings.currency === 'ج.م' ? t('ج.م', 'EGP') : settings.currency;
+
+  const isThermal = printFormat === 'thermal80' || printFormat === 'thermal58';
+  const effectiveInnerMm =
+    printFormat === 'thermal58'
+      ? Math.min(54, thermalCfg.paperWidthMm === 58 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_58)
+      : printFormat === 'thermal80'
+      ? Math.min(76, thermalCfg.paperWidthMm === 80 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_80)
+      : 210;
+  const fontScale = thermalCfg.fontScale || 1;
+  const bottomFeedMm = Math.max(4, thermalCfg.bottomFeedMm ?? 8);
 
   const tpl = settings.extraSettings?.invoiceTemplate;
   const showLogo = tpl?.showLogo !== false;
@@ -123,25 +176,56 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
     t('شكراً لتعاملكم مع تجارتي ستور', 'Thank you for doing business with TEJARTY STORE')
   ).trim();
 
+  const isStatementDoc = Boolean(data?.statementRows && data.statementRows.length > 0);
+  const effectiveIsReprint = Boolean(data?.isReprint || (data?.reprintCount && data.reprintCount > 0));
+
+  const refreshPrinters = useCallback(async () => {
+    setIsRefreshingPrinters(true);
+    try {
+      const snap = await discoverAvailablePrinters(thermalCfg.defaultPrinterName || undefined);
+      setCanEnumeratePrinters(snap.canEnumerateHardware);
+      setPrinters(snap.printers);
+      setMatchedReason(snap.matchReason);
+      if (snap.matchedPrinter?.name) {
+        setSelectedPrinter((prev) => prev || snap.matchedPrinter!.name);
+      } else if (thermalCfg.defaultPrinterName) {
+        setSelectedPrinter(thermalCfg.defaultPrinterName);
+      }
+    } finally {
+      setIsRefreshingPrinters(false);
+    }
+  }, [thermalCfg.defaultPrinterName]);
+
   useEffect(() => {
     if (isOpen) {
-      setPrintFormat(settings.defaultPrintMode || 'a4');
+      setPrintFormat(settings.defaultPrintMode || 'thermal80');
+      setCopies(thermalCfg.copies || 1);
       setPrintError(null);
+      setPrintNotice(null);
       setIsPrinting(false);
       printLockRef.current = false;
+      void refreshPrinters();
     }
-  }, [isOpen, settings.defaultPrintMode]);
+  }, [isOpen, settings.defaultPrintMode, thermalCfg.copies, refreshPrinters]);
+
+  const activePrinterObj = useMemo(
+    () => printers.find((p) => p.name === selectedPrinter),
+    [printers, selectedPrinter]
+  );
 
   const capturePreviewHtml = async (): Promise<string> => {
     const sheetEl = previewSheetRef.current;
     if (!sheetEl || !data) {
-      throw new Error(t('معاينة الفاتورة غير جاهزة للطباعة بعد', 'Invoice preview is not ready to print yet'));
+      throw new Error(t('معاينة المستند غير جاهزة للطباعة بعد', 'Document preview is not ready to print yet'));
     }
     return captureElementAsStandaloneHtml(sheetEl, {
       format: printFormat,
       dir,
       lang: brandLang,
       title: `${t(data.docType)} - ${data.docNumber}`,
+      printableWidthMm: isThermal ? effectiveInnerMm : undefined,
+      bottomFeedMm: isThermal ? bottomFeedMm : undefined,
+      fontScale: isThermal ? fontScale : undefined,
     });
   };
 
@@ -150,20 +234,73 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
     printLockRef.current = true;
     setIsPrinting(true);
     setPrintError(null);
+    setPrintNotice(null);
     try {
+      const sheetEl = previewSheetRef.current;
+      const measuredHeightMm = isThermal ? measureElementHeightMm(sheetEl) : 297;
       const html = await capturePreviewHtml();
       const jobName = `TEJARTY-${data.docNumber || 'DOC'}`;
+      const chosenDevice = selectedPrinter || undefined;
+      const useSilent = Boolean(chosenDevice && thermalCfg.silentPrint && !activePrinterObj?.isVirtual);
       const result = await dispatchStandaloneHtmlPrint({
         html,
         jobName,
         format: printFormat,
-        silent: false,
+        deviceName: chosenDevice,
+        silent: useSilent,
+        copies: Math.max(1, Math.min(5, copies)),
+        printableWidthMm: isThermal ? effectiveInnerMm : undefined,
+        contentHeightMm: measuredHeightMm,
+        autoCut: isThermal ? thermalCfg.autoCut : false,
+        bottomFeedMm: isThermal ? bottomFeedMm : undefined,
       });
       if (!result.ok) {
         setPrintError(result.error || t('فشل إرسال المستند إلى الطابعة', 'Failed to send document to printer'));
+      } else {
+        setPrintNotice(
+          result.confirmationLevel === 'raw_usb_sent'
+            ? t('تم إرسال البيانات الحرارية مباشرة عبر USB للطابعة.', 'Thermal job sent directly via USB.')
+            : result.confirmationLevel === 'spooler_accepted'
+            ? t('تم تسليم المستند لخدمة الطباعة بنجاح.', 'Document accepted by OS print spooler.')
+            : t('تم فتح نافذة الطباعة بالنظام بنجاح.', 'System print dialog opened.')
+        );
       }
     } catch (err: any) {
       setPrintError(err?.message || t('تعذر تجهيز المستند للطباعة', 'Unable to prepare document for printing'));
+    } finally {
+      setIsPrinting(false);
+      printLockRef.current = false;
+    }
+  };
+
+  const handleTestPrint = async () => {
+    if (printLockRef.current) return;
+    printLockRef.current = true;
+    setIsPrinting(true);
+    setPrintError(null);
+    setPrintNotice(null);
+    try {
+      const res = await runThermalTestPrint({
+        settings,
+        printerSettings: {
+          ...thermalCfg,
+          paperWidthMm: printFormat === 'thermal58' ? 58 : 80,
+          printableWidthMm: isThermal ? effectiveInnerMm : XPRINTER_PRINT_WIDTH_MM_80,
+          copies: 1,
+        },
+        printerName: selectedPrinter || undefined,
+        connectionLabel: activePrinterObj
+          ? `${activePrinterObj.connectionType.toUpperCase()}${activePrinterObj.portName ? ` (${activePrinterObj.portName})` : ''}`
+          : undefined,
+        lang: brandLang,
+      });
+      if (!res.ok) {
+        setPrintError(res.error || t('فشل إرسال إيصال الاختبار', 'Test receipt failed'));
+      } else {
+        setPrintNotice(t('تم إرسال إيصال اختبار Xprinter XP-Q805K بنجاح.', 'Xprinter XP-Q805K test receipt dispatched.'));
+      }
+    } catch (err: any) {
+      setPrintError(err?.message || t('تعذر تنفيذ الطباعة التجريبية', 'Failed to run test print'));
     } finally {
       setIsPrinting(false);
       printLockRef.current = false;
@@ -179,6 +316,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
     printLockRef.current = true;
     setIsPrinting(true);
     setPrintError(null);
+    setPrintNotice(null);
     try {
       const html = await capturePreviewHtml();
       if (isNativeCapacitor()) {
@@ -195,6 +333,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
           jobName: `TEJARTY-PDF-${data.docNumber || 'DOC'}`,
           format: printFormat,
           silent: false,
+          printableWidthMm: isThermal ? effectiveInnerMm : undefined,
+          bottomFeedMm: isThermal ? bottomFeedMm : undefined,
         });
         if (!result.ok) {
           setPrintError(result.error || t('تعذر تصدير المستند', 'Failed to export document'));
@@ -221,9 +361,25 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
       unregister();
       window.removeEventListener('tejarty:print-active-document', onGlobalPrint);
     };
-  }, [isOpen, data, printFormat, dir, brandLang, registerHandler, settings, resolvedBranchName, resolvedBranchNumber, resolvedRepPhone]);
+  }, [
+    isOpen,
+    data,
+    printFormat,
+    copies,
+    selectedPrinter,
+    dir,
+    brandLang,
+    registerHandler,
+    settings,
+    resolvedBranchName,
+    resolvedBranchNumber,
+    resolvedRepPhone,
+  ]);
 
   if (!isOpen || !data) return null;
+
+  const fmtMoney = (n: number) => Number(n || 0).toFixed(2);
+  const thermalFontSizePx = (base: number) => `${Math.round(base * fontScale * 10) / 10}px`;
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto print-isolation-root">
@@ -239,21 +395,12 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
               <div className="flex flex-wrap bg-[#001050] p-0.5 rounded-lg text-[11px] sm:text-xs font-medium">
                 <button
                   type="button"
-                  onClick={() => setPrintFormat('a4')}
-                  className={`px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                    printFormat === 'a4' ? 'bg-[#002888] text-white shadow-xs' : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {t('ورق قياسي A4', 'Standard A4')}
-                </button>
-                <button
-                  type="button"
                   onClick={() => setPrintFormat('thermal80')}
                   className={`px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
                     printFormat === 'thermal80' ? 'bg-[#002888] text-white shadow-xs' : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  {t('حراري 80 مم', 'Thermal 80mm')}
+                  {t('حراري 80 مم (XP-Q805K)', 'Thermal 80mm (XP-Q805K)')}
                 </button>
                 <button
                   type="button"
@@ -264,10 +411,31 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 >
                   {t('حراري 58 مم', 'Thermal 58mm')}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintFormat('a4')}
+                  className={`px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
+                    printFormat === 'a4' ? 'bg-[#002888] text-white shadow-xs' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {t('ورق قياسي A4', 'Standard A4')}
+                </button>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-end">
+              {isThermal && (
+                <button
+                  type="button"
+                  disabled={isPrinting}
+                  onClick={() => void handleTestPrint()}
+                  className="flex items-center gap-1 bg-[#002888] hover:bg-[#0038A0] text-white text-[11px] font-bold px-2 py-1.5 rounded-lg transition-all cursor-pointer disabled:opacity-60"
+                  title={t('طباعة إيصال اختبار للطابعة الحرارية', 'Print thermal test receipt')}
+                >
+                  <TestTube2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('اختبار', 'Test')}</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={isPrinting}
@@ -297,10 +465,91 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
             </div>
           </div>
 
+          {/* Printer Status & Copies Toolbar (no-print) */}
+          {isThermal && (
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-slate-50 border-b border-slate-200 px-3 py-1.5 text-[11px] text-slate-700 no-print">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="font-bold text-[#001868] whitespace-nowrap">
+                  {XPRINTER_TARGET_MODEL} ({printFormat === 'thermal58' ? '58' : '80'}mm / {effectiveInnerMm}mm)
+                </span>
+                {canEnumeratePrinters ? (
+                  <>
+                    <select
+                      value={selectedPrinter}
+                      onChange={(e) => setSelectedPrinter(e.target.value)}
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800 max-w-[210px]"
+                    >
+                      <option value="">{t('— نافذة النظام الافتراضية —', '— OS Print Dialog —')}</option>
+                      {printers.map((p) => (
+                        <option key={p.name} value={p.name}>
+                          {p.displayName} {p.isXpQ805k ? '★ XP-Q805K' : p.isXprinter ? '(Thermal)' : ''}
+                          {p.portName ? ` [${p.portName}]` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => void refreshPrinters()}
+                      disabled={isRefreshingPrinters}
+                      className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 cursor-pointer"
+                      title={t('تحديث قائمة الطابعات', 'Refresh printers')}
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isRefreshingPrinters ? 'animate-spin' : ''}`} />
+                    </button>
+                    {activePrinterObj && !activePrinterObj.isVirtual ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
+                        <CheckCircle2 className="w-3 h-3" />
+                        {activePrinterObj.isXpQ805k
+                          ? t('متصلة (XP-Q805K)', 'Connected (XP-Q805K)')
+                          : matchedReason === 'user_selected'
+                          ? t('طابعة محددة', 'Selected')
+                          : t('طابعة حرارية', 'Thermal')}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-amber-700 font-bold">
+                        <AlertTriangle className="w-3 h-3" />
+                        {t('لم يُرصد اتصال مباشر بـ XP-Q805K — ستُفتح نافذة النظام', 'XP-Q805K not detected — OS dialog fallback')}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-slate-500">
+                    {t('طباعة عبر نافذة النظام بمقاس حراري مضبوط', 'Printing via OS dialog with thermal page size')}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <label className="inline-flex items-center gap-1 font-bold">
+                  <span>{t('النسخ:', 'Copies:')}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={copies}
+                    onChange={(e) => setCopies(Math.max(1, Math.min(5, Number(e.target.value) || 1)))}
+                    className="w-12 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-center font-mono text-[11px]"
+                  />
+                </label>
+                <span className="text-slate-500 font-semibold">
+                  {thermalCfg.autoCut ? t('قص تلقائي: مفعّل', 'Auto-Cut: ON') : t('قص تلقائي: معطّل', 'Auto-Cut: OFF')}
+                </span>
+              </div>
+            </div>
+          )}
+
           {printError && (
             <div className="shrink-0 bg-rose-50 border-b border-rose-200 text-rose-800 px-3 py-1.5 text-xs font-bold flex items-center justify-between gap-2 no-print">
               <span>{printError}</span>
               <button type="button" onClick={() => setPrintError(null)} className="underline text-[11px] cursor-pointer">
+                {t('إخفاء', 'Dismiss')}
+              </button>
+            </div>
+          )}
+          {printNotice && !printError && (
+            <div className="shrink-0 bg-emerald-50 border-b border-emerald-200 text-emerald-800 px-3 py-1.5 text-xs font-bold flex items-center justify-between gap-2 no-print">
+              <span>{printNotice}</span>
+              <button type="button" onClick={() => setPrintNotice(null)} className="underline text-[11px] cursor-pointer">
                 {t('إخفاء', 'Dismiss')}
               </button>
             </div>
@@ -314,6 +563,13 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 {data.isDraft && (
                   <div className="mb-3 px-3 py-1.5 rounded-lg border-2 border-dashed border-amber-500 bg-amber-50 text-amber-900 text-center text-xs font-black">
                     {t('مسودة غير معتمدة — للمراجعة فقط ولا يُعتد بها كفاتورة أو سند نهائي', 'UNAPPROVED DRAFT — FOR REVIEW ONLY, NOT A FINAL DOCUMENT')}
+                  </div>
+                )}
+                {effectiveIsReprint && (
+                  <div className="mb-2 text-center">
+                    <span className="inline-block px-2.5 py-0.5 border border-dashed border-slate-500 rounded text-[11px] font-black text-slate-700">
+                      {t('نسخة معادة الطباعة', 'REPRINT COPY')}
+                    </span>
                   </div>
                 )}
                 {/* Header with Official Logo */}
@@ -372,15 +628,17 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 <div className="grid grid-cols-2 gap-4 my-4 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs">
                   <div className="space-y-1.5">
                     <div className="flex"><span className="text-slate-500 w-28">{t('العميل / الطرف:', 'Customer / Party:')}</span><strong className="text-slate-800 text-sm">{data.partyName ? translateSystemEntityName(data.partyName) : t('نقدي / عام', 'Cash / Walk-in')}</strong></div>
-                    {data.partyPhone && <div className="flex"><span className="text-slate-500 w-28">{t('رقم الهاتف:', 'Phone:')}</span><span>{data.partyPhone}</span></div>}
+                    {data.partyPhone && <div className="flex"><span className="text-slate-500 w-28">{t('رقم الهاتف:', 'Phone:')}</span><span dir="ltr">{data.partyPhone}</span></div>}
                     {data.partyAddress && <div className="flex"><span className="text-slate-500 w-28">{t('العنوان:', 'Address:')}</span><span>{data.partyAddress}</span></div>}
                     {data.representativeName && <div className="flex"><span className="text-slate-500 w-28">{t('المندوب المسؤول:', 'Representative:')}</span><strong className="text-blue-800">{data.representativeName}</strong></div>}
+                    {data.issuedBy && <div className="flex"><span className="text-slate-500 w-28">{t('المستخدم:', 'User:')}</span><span className="font-semibold">{data.issuedBy}</span></div>}
                     {showRepPhone && repPhonePlacement === 'party_box' && resolvedRepPhone && (
-                      <div className="flex"><span className="text-slate-500 w-28">{repPhoneLabel}:</span><span className="font-mono font-bold text-blue-900">{resolvedRepPhone}</span></div>
+                      <div className="flex"><span className="text-slate-500 w-28">{repPhoneLabel}:</span><span className="font-mono font-bold text-blue-900" dir="ltr">{resolvedRepPhone}</span></div>
                     )}
                   </div>
                   <div className="space-y-1.5">
-                    <div className="flex"><span className="text-slate-500 w-28">{t('تاريخ التحرير:', 'Issue Date:')}</span><strong>{data.date}</strong></div>
+                    <div className="flex"><span className="text-slate-500 w-28">{t('تاريخ التحرير:', 'Issue Date:')}</span><strong>{data.date}{data.issueTime ? ` — ${data.issueTime}` : ''}</strong></div>
+                    {data.statementPeriod && <div className="flex"><span className="text-slate-500 w-28">{t('الفترة:', 'Period:')}</span><span className="font-semibold">{data.statementPeriod}</span></div>}
                     {data.warehouseName && <div className="flex"><span className="text-slate-500 w-28">{t('المستودع المصروف:', 'Warehouse:')}</span><span>{translateSystemEntityName(data.warehouseName)}</span></div>}
                     {branchLabelStr && <div className="flex"><span className="text-slate-500 w-28">{t('الفرع:', 'Branch:')}</span><span className="font-semibold">{branchLabelStr}</span></div>}
                     {data.paymentType && <div className="flex"><span className="text-slate-500 w-28">{t('نوع الدفع:', 'Payment Type:')}</span><span className="px-2 py-0.5 rounded bg-slate-200 font-bold">{t(data.paymentType)}</span></div>}
@@ -393,7 +651,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 </div>
 
-                {/* Items Table */}
+                {/* Items / Statement Table */}
                 {data.items && data.items.length > 0 && (
                   <table className="w-full text-start border-collapse text-xs my-4">
                     <thead>
@@ -411,12 +669,12 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       {data.items.map((item, idx) => (
                         <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
                           <td className="p-2 border border-slate-200 text-center font-bold text-slate-500">{idx + 1}</td>
-                          <td className="p-2 border border-slate-200 font-semibold">{item.name}</td>
+                          <td className="p-2 border border-slate-200 font-semibold break-words">{item.name}</td>
                           <td className="p-2 border border-slate-200 text-center text-slate-600">{t(item.unit)}</td>
                           <td className="p-2 border border-slate-200 text-center font-bold">{item.quantity}</td>
-                          <td className="p-2 border border-slate-200 text-center">{item.price.toFixed(2)}</td>
-                          <td className="p-2 border border-slate-200 text-center text-slate-500">{item.discount ? item.discount.toFixed(2) : '-'}</td>
-                          <td className="p-2 border border-slate-200 text-center font-bold text-blue-950">{item.total.toFixed(2)}</td>
+                          <td className="p-2 border border-slate-200 text-center font-mono" dir="ltr">{fmtMoney(item.price)}</td>
+                          <td className="p-2 border border-slate-200 text-center text-slate-500 font-mono" dir="ltr">{item.discount ? fmtMoney(item.discount) : '-'}</td>
+                          <td className="p-2 border border-slate-200 text-center font-bold text-blue-950 font-mono" dir="ltr">{fmtMoney(item.total)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -438,41 +696,52 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                     {showPreviousBalance && data.previousBalance !== undefined && (
                       <div className="flex justify-between text-slate-600">
                         <span>{t('الرصيد السابق:', 'Previous Balance:')}</span>
-                        <span className="font-semibold">{data.previousBalance.toFixed(2)} {displayCurrency}</span>
+                        <span className="font-semibold font-mono" dir="ltr">{fmtMoney(data.previousBalance)} {displayCurrency}</span>
                       </div>
                     )}
                     {data.subtotal !== undefined && (
                       <div className="flex justify-between text-slate-600">
                         <span>{t('المجموع الفرعي:', 'Subtotal:')}</span>
-                        <span className="font-semibold">{data.subtotal.toFixed(2)} {displayCurrency}</span>
+                        <span className="font-semibold font-mono" dir="ltr">{fmtMoney(data.subtotal)} {displayCurrency}</span>
                       </div>
                     )}
                     {data.discountTotal !== undefined && data.discountTotal > 0 && (
                       <div className="flex justify-between text-red-600">
                         <span>{t('إجمالي الخصم:', 'Total Discount:')}</span>
-                        <span className="font-semibold">-{data.discountTotal.toFixed(2)} {displayCurrency}</span>
+                        <span className="font-semibold font-mono" dir="ltr">-{fmtMoney(data.discountTotal)} {displayCurrency}</span>
+                      </div>
+                    )}
+                    {data.taxTotal !== undefined && data.taxTotal > 0 && (
+                      <div className="flex justify-between text-slate-700">
+                        <span>{t('الضريبة:', 'Tax:')}</span>
+                        <span className="font-semibold font-mono" dir="ltr">{fmtMoney(data.taxTotal)} {displayCurrency}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-sm font-black text-blue-950 pt-2 border-t border-slate-300">
                       <span>{t('الصافي الإجمالي:', 'Grand Total:')}</span>
-                      <span>{data.grandTotal.toFixed(2)} {displayCurrency}</span>
+                      <span className="font-mono" dir="ltr">{fmtMoney(data.grandTotal)} {displayCurrency}</span>
                     </div>
                     {data.paidAmount !== undefined && (
                       <div className="flex justify-between text-emerald-700 font-bold pt-1">
                         <span>{t('المبلغ المدفوع:', 'Paid Amount:')}</span>
-                        <span>{data.paidAmount.toFixed(2)} {displayCurrency}</span>
+                        <span className="font-mono" dir="ltr">{fmtMoney(data.paidAmount)} {displayCurrency}</span>
                       </div>
                     )}
                     {showRemainingBalance && data.remainingAmount !== undefined && (
                       <div className="flex justify-between text-red-700 font-bold pt-1">
                         <span>{t('المبلغ المتبقي:', 'Remaining Amount:')}</span>
-                        <span>{data.remainingAmount.toFixed(2)} {displayCurrency}</span>
+                        <span className="font-mono" dir="ltr">{fmtMoney(data.remainingAmount)} {displayCurrency}</span>
+                      </div>
+                    )}
+                    {data.currentBalance !== undefined && (
+                      <div className="flex justify-between text-slate-900 font-black pt-1 border-t border-dashed border-slate-300">
+                        <span>{t('الرصيد الحالي:', 'Current Balance:')}</span>
+                        <span className="font-mono" dir="ltr">{fmtMoney(data.currentBalance)} {displayCurrency}</span>
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Footer Custom Print Fields & Rep Phone (Footer placement) */}
                 {((showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone) || footerCustomFields.length > 0) && (
                   <div className="mt-4 pt-3 border-t border-slate-200 flex flex-wrap gap-x-5 gap-y-1 text-xs font-semibold text-blue-950">
                     {showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone && (
@@ -488,7 +757,6 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
-                {/* Signatures */}
                 {showSignatureBoxes && (
                   <div className="grid grid-cols-3 gap-6 text-center text-xs mt-12 pt-6 border-t border-slate-200">
                     <div>
@@ -510,15 +778,28 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
               </div>
             )}
 
-            {/* THERMAL 80MM FORMAT */}
+            {/* THERMAL 80MM FORMAT (Xprinter XP-Q805K: 80mm roll / 72mm printable width / 576 dots @ 203 DPI) */}
             {printFormat === 'thermal80' && (
-              <div ref={previewSheetRef} className="print-sheet thermal-80 mx-auto shrink-0 bg-white p-3 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-xs">
+              <div
+                ref={previewSheetRef}
+                style={{ width: `${effectiveInnerMm}mm`, maxWidth: `${effectiveInnerMm}mm`, paddingBottom: `${bottomFeedMm}mm`, fontSize: thermalFontSizePx(11) }}
+                className="print-sheet thermal-80 mx-auto shrink-0 bg-white px-1.5 pt-2 shadow-md border border-slate-300 text-black rounded-sm font-sans leading-snug"
+              >
                 {data.isDraft && (
-                  <div className="mb-1.5 px-1.5 py-1 border border-dashed border-amber-600 bg-amber-50 text-amber-900 text-center text-[10px] font-black">
+                  <div className="mb-1.5 px-1.5 py-1 border border-dashed border-black text-center font-black" style={{ fontSize: thermalFontSizePx(10) }}>
                     {t('مسودة غير معتمدة', 'UNAPPROVED DRAFT')}
                   </div>
                 )}
-                <div className="text-center pb-2 border-b border-dashed border-slate-400">
+                {effectiveIsReprint && (
+                  <div className="mb-1 text-center">
+                    <span className="inline-block px-2 py-0.5 border border-dashed border-black font-black" style={{ fontSize: thermalFontSizePx(9.5) }}>
+                      {t('نسخة معادة الطباعة', 'REPRINT COPY')}
+                    </span>
+                  </div>
+                )}
+
+                {/* Header */}
+                <div className="text-center pb-2 border-b-2 border-black">
                   {showLogo && (
                     <img
                       src={OFFICIAL_LOGO_PATH}
@@ -526,155 +807,274 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       className="max-h-12 mx-auto object-contain mb-1"
                     />
                   )}
-                  <h2 className="font-extrabold text-sm">{displayCompanyName}</h2>
-                  {branchLabelStr && <p className="text-[10px] font-bold text-slate-700">{branchLabelStr}</p>}
-                  {resolvedPhonesStr && <p className="text-[10px] text-slate-600">{resolvedPhonesStr}</p>}
-                  {resolvedAddressStr && <p className="text-[10px] text-slate-500">{resolvedAddressStr}</p>}
+                  <h2 className="font-black" style={{ fontSize: thermalFontSizePx(14) }}>{displayCompanyName}</h2>
+                  {branchLabelStr && <p className="font-bold" style={{ fontSize: thermalFontSizePx(9.5) }}>{branchLabelStr}</p>}
+                  {resolvedPhonesStr && <p dir="ltr" className="font-mono font-semibold" style={{ fontSize: thermalFontSizePx(9.5) }}>{resolvedPhonesStr}</p>}
+                  {resolvedAddressStr && <p className="break-words" style={{ fontSize: thermalFontSizePx(9) }}>{resolvedAddressStr}</p>}
                   {showRepPhone && repPhonePlacement === 'header' && resolvedRepPhone && (
-                    <p className="text-[10px] font-mono font-bold text-blue-900">
+                    <p className="font-mono font-bold" dir="ltr" style={{ fontSize: thermalFontSizePx(9.5) }}>
                       {repPhoneLabel}: {resolvedRepPhone}
                     </p>
                   )}
                   {[...companyInfoCustomFields, ...headerCustomFields].map((cf) => (
-                    <p key={cf.id} className="text-[10px] text-slate-700 font-semibold">
+                    <p key={cf.id} className="font-semibold break-words" style={{ fontSize: thermalFontSizePx(9) }}>
                       {cf.label}: {formatCustomPrintFieldValue(cf, locale)}
                     </p>
                   ))}
                 </div>
 
-                <div className="my-2 py-1 border-b border-dashed border-slate-400 text-[11px] space-y-0.5">
-                  <div className="flex justify-between font-bold text-blue-900">
+                {/* Metadata */}
+                <div className="my-1.5 pb-1.5 border-b border-dashed border-black space-y-0.5" style={{ fontSize: thermalFontSizePx(10.2) }}>
+                  <div className="flex justify-between gap-2 font-black">
                     <span>{t(data.docType)}:</span>
-                    <span>{data.docNumber}</span>
+                    <span className="font-mono" dir="ltr">{data.docNumber}</span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span>{t('التاريخ:', 'Date:')}</span>
-                    <span>{data.date}</span>
+                    <span className="font-mono" dir="ltr">{data.date}{data.issueTime ? ` ${data.issueTime}` : ''}</span>
                   </div>
+                  {data.statementPeriod && (
+                    <div className="flex justify-between gap-2">
+                      <span>{t('الفترة:', 'Period:')}</span>
+                      <span className="font-semibold text-end">{data.statementPeriod}</span>
+                    </div>
+                  )}
                   {data.partyName && (
-                    <div className="flex justify-between font-semibold">
-                      <span>{t('العميل:', 'Customer:')}</span>
-                      <span>{translateSystemEntityName(data.partyName)}</span>
+                    <div className="flex justify-between gap-2 font-bold">
+                      <span className="shrink-0">{t('الطرف:', 'Party:')}</span>
+                      <span className="text-end break-words">{translateSystemEntityName(data.partyName)}</span>
+                    </div>
+                  )}
+                  {data.partyPhone && (
+                    <div className="flex justify-between gap-2">
+                      <span>{t('الهاتف:', 'Phone:')}</span>
+                      <span className="font-mono" dir="ltr">{data.partyPhone}</span>
                     </div>
                   )}
                   {data.representativeName && (
-                    <div className="flex justify-between">
-                      <span>{t('المندوب:', 'Rep:')}</span>
-                      <span>{data.representativeName}</span>
+                    <div className="flex justify-between gap-2">
+                      <span className="shrink-0">{t('المندوب:', 'Rep:')}</span>
+                      <span className="text-end break-words">{data.representativeName}</span>
+                    </div>
+                  )}
+                  {data.issuedBy && (
+                    <div className="flex justify-between gap-2">
+                      <span className="shrink-0">{t('المستخدم:', 'User:')}</span>
+                      <span className="text-end break-words">{data.issuedBy}</span>
+                    </div>
+                  )}
+                  {data.warehouseName && (
+                    <div className="flex justify-between gap-2">
+                      <span className="shrink-0">{t('المخزن:', 'Store:')}</span>
+                      <span className="text-end break-words">{translateSystemEntityName(data.warehouseName)}</span>
+                    </div>
+                  )}
+                  {data.paymentType && (
+                    <div className="flex justify-between gap-2 font-bold">
+                      <span>{t('الدفع:', 'Payment:')}</span>
+                      <span>{t(data.paymentType)}</span>
                     </div>
                   )}
                   {showRepPhone && repPhonePlacement === 'party_box' && resolvedRepPhone && (
-                    <div className="flex justify-between">
+                    <div className="flex justify-between gap-2">
                       <span>{repPhoneLabel}:</span>
-                      <span className="font-mono">{resolvedRepPhone}</span>
+                      <span className="font-mono" dir="ltr">{resolvedRepPhone}</span>
                     </div>
                   )}
                   {partyInfoCustomFields.map((cf) => (
-                    <div key={cf.id} className="flex justify-between">
+                    <div key={cf.id} className="flex justify-between gap-2">
                       <span>{cf.label}:</span>
-                      <span>{formatCustomPrintFieldValue(cf, locale)}</span>
+                      <span className="text-end break-words">{formatCustomPrintFieldValue(cf, locale)}</span>
                     </div>
                   ))}
                 </div>
 
-                {/* Items */}
-                {data.items && (
-                  <table className="w-full text-start text-[10px] my-2">
-                    <thead>
-                      <tr className="border-b border-slate-300 font-bold">
-                        <th className="py-1">{t('الصنف', 'Item')}</th>
-                        <th className="py-1 text-center">{t('الكمية', 'Qty')}</th>
-                        <th className="py-1 text-center">{t('السعر', 'Price')}</th>
-                        <th className="py-1 text-end">{t('المجموع', 'Total')}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {data.items.map((item, i) => (
-                        <tr key={i}>
-                          <td className="py-1 font-medium">{item.name}</td>
-                          <td className="py-1 text-center">{item.quantity} {t(item.unit)}</td>
-                          <td className="py-1 text-center">{item.price.toFixed(1)}</td>
-                          <td className="py-1 text-end font-bold">{item.total.toFixed(1)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                {/* Previous Balance before items / statement */}
+                {showPreviousBalance && data.previousBalance !== undefined && (
+                  <div className="flex justify-between gap-2 py-1 border-b border-dashed border-black font-bold" style={{ fontSize: thermalFontSizePx(10.5) }}>
+                    <span>{t('الرصيد السابق:', 'Previous Balance:')}</span>
+                    <span className="font-mono" dir="ltr">{fmtMoney(data.previousBalance)} {displayCurrency}</span>
+                  </div>
                 )}
 
-                {/* Totals */}
-                <div className="border-t-2 border-slate-800 pt-1.5 text-[11px] space-y-1">
-                  <div className="flex justify-between font-black text-sm">
-                    <span>{t('الإجمالي:', 'Total:')}</span>
-                    <span>{data.grandTotal.toFixed(2)} {displayCurrency}</span>
-                  </div>
-                  {data.paidAmount !== undefined && (
-                    <div className="flex justify-between font-bold text-emerald-700">
-                      <span>{t('المدفوع:', 'Paid:')}</span>
-                      <span>{data.paidAmount.toFixed(2)}</span>
+                {/* Dedicated Account Statement Thermal Ledger */}
+                {isStatementDoc && data.statementRows && (
+                  <div className="my-1.5 border-b-2 border-black">
+                    <div className="flex justify-between font-black border-b border-black pb-0.5 mb-0.5" style={{ fontSize: thermalFontSizePx(9.5) }}>
+                      <span>{t('الحركة / المستند', 'Entry / Doc')}</span>
+                      <span>{t('الرصيد بعد', 'Balance')}</span>
                     </div>
-                  )}
-                  {showRemainingBalance && data.remainingAmount !== undefined && (
-                    <div className="flex justify-between font-bold text-red-700">
-                      <span>{t('المتبقي:', 'Remaining:')}</span>
-                      <span>{data.remainingAmount.toFixed(2)}</span>
-                    </div>
-                  )}
-                </div>
-
-                {((showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone) || footerCustomFields.length > 0) && (
-                  <div className="mt-2 pt-1 border-t border-dashed border-slate-300 text-[10px] space-y-0.5 text-slate-700">
-                    {showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone && (
-                      <div className="flex justify-between font-bold">
-                        <span>{repPhoneLabel}:</span>
-                        <span className="font-mono">{resolvedRepPhone}</span>
-                      </div>
-                    )}
-                    {footerCustomFields.map((cf) => (
-                      <div key={cf.id} className="flex justify-between">
-                        <span>{cf.label}:</span>
-                        <span>{formatCustomPrintFieldValue(cf, locale)}</span>
+                    {data.statementRows.map((row, idx) => (
+                      <div key={idx} className="thermal-stmt-row py-1 border-b border-dashed border-slate-500 last:border-b-0 break-inside-avoid">
+                        <div className="flex justify-between gap-1 font-bold" style={{ fontSize: thermalFontSizePx(9.8) }}>
+                          <span className="break-words">{row.type}</span>
+                          <span className="font-mono shrink-0" dir="ltr">{row.date}</span>
+                        </div>
+                        {row.docNumber && (
+                          <div className="text-slate-700 font-mono" style={{ fontSize: thermalFontSizePx(9) }} dir="ltr">
+                            #{row.docNumber}
+                          </div>
+                        )}
+                        <div className="flex justify-between gap-2 mt-0.5" style={{ fontSize: thermalFontSizePx(9.5) }}>
+                          <span className="font-semibold">
+                            {row.debit > 0 ? `${t('مدين:', 'DR:')} ${fmtMoney(row.debit)}` : ''}
+                            {row.debit > 0 && row.credit > 0 ? ' · ' : ''}
+                            {row.credit > 0 ? `${t('دائن:', 'CR:')} ${fmtMoney(row.credit)}` : ''}
+                            {row.debit === 0 && row.credit === 0 ? '—' : ''}
+                          </span>
+                          <span className="font-mono font-black shrink-0" dir="ltr">{fmtMoney(row.balanceAfter)}</span>
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
 
-                <div className="text-center text-[9px] text-slate-500 mt-3 pt-2 border-t border-dashed border-slate-400">
-                  <p>{resolvedFooterText}</p>
+                {/* Stacked 2-Line Thermal Items (NO squeezed columns, NO truncated Arabic names) */}
+                {!isStatementDoc && data.items && data.items.length > 0 && (
+                  <div className="my-1.5 border-b-2 border-black">
+                    <div className="flex justify-between font-black border-b border-black pb-0.5 mb-0.5" style={{ fontSize: thermalFontSizePx(9.8) }}>
+                      <span>{t('الصنف (الكمية × السعر)', 'Item (Qty × Price)')}</span>
+                      <span>{t('الإجمالي', 'Total')}</span>
+                    </div>
+                    {data.items.map((item, i) => (
+                      <div key={i} className="thermal-item-block py-1 border-b border-dashed border-slate-500 last:border-b-0 break-inside-avoid">
+                        <div className="font-extrabold break-words leading-snug" style={{ fontSize: thermalFontSizePx(10.5) }}>
+                          {item.name}
+                        </div>
+                        <div className="flex justify-between items-baseline gap-2 mt-0.5" style={{ fontSize: thermalFontSizePx(9.8) }}>
+                          <span className="font-semibold text-slate-900">
+                            {item.quantity} {t(item.unit)} × <span className="font-mono" dir="ltr">{fmtMoney(item.price)}</span>
+                            {item.discount && item.discount > 0 ? (
+                              <span className="font-bold"> ({t('خصم', 'disc')}: <span className="font-mono" dir="ltr">{fmtMoney(item.discount)}</span>)</span>
+                            ) : null}
+                          </span>
+                          <span className="font-mono font-black shrink-0" dir="ltr">{fmtMoney(item.total)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Complete Totals Block */}
+                <div className="pt-1 space-y-1" style={{ fontSize: thermalFontSizePx(10.5) }}>
+                  {!isStatementDoc && data.subtotal !== undefined && (
+                    <div className="flex justify-between gap-2">
+                      <span>{t('المجموع الفرعي:', 'Subtotal:')}</span>
+                      <span className="font-mono font-bold" dir="ltr">{fmtMoney(data.subtotal)}</span>
+                    </div>
+                  )}
+                  {!isStatementDoc && data.discountTotal !== undefined && data.discountTotal > 0 && (
+                    <div className="flex justify-between gap-2 font-bold">
+                      <span>{t('إجمالي الخصم:', 'Discount:')}</span>
+                      <span className="font-mono" dir="ltr">-{fmtMoney(data.discountTotal)}</span>
+                    </div>
+                  )}
+                  {!isStatementDoc && data.taxTotal !== undefined && data.taxTotal > 0 && (
+                    <div className="flex justify-between gap-2">
+                      <span>{t('الضريبة:', 'Tax:')}</span>
+                      <span className="font-mono font-bold" dir="ltr">{fmtMoney(data.taxTotal)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-2 font-black border-t border-black pt-1" style={{ fontSize: thermalFontSizePx(13) }}>
+                    <span>{isStatementDoc ? t('الرصيد الحالي:', 'Current Balance:') : t('الصافي الإجمالي:', 'Net Total:')}</span>
+                    <span className="font-mono shrink-0" dir="ltr">{fmtMoney(isStatementDoc && data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
+                  </div>
+                  {data.paidAmount !== undefined && (
+                    <div className="flex justify-between gap-2 font-bold">
+                      <span>{t('المدفوع:', 'Paid:')}</span>
+                      <span className="font-mono" dir="ltr">{fmtMoney(data.paidAmount)} {displayCurrency}</span>
+                    </div>
+                  )}
+                  {showRemainingBalance && data.remainingAmount !== undefined && (
+                    <div className="flex justify-between gap-2 font-black">
+                      <span>{t('المتبقي:', 'Remaining:')}</span>
+                      <span className="font-mono" dir="ltr">{fmtMoney(data.remainingAmount)} {displayCurrency}</span>
+                    </div>
+                  )}
+                  {!isStatementDoc && data.currentBalance !== undefined && (
+                    <div className="flex justify-between gap-2 font-black border-t border-dashed border-black pt-1">
+                      <span>{t('الرصيد الحالي بعد الفاتورة:', 'Balance After:')}</span>
+                      <span className="font-mono" dir="ltr">{fmtMoney(data.currentBalance)} {displayCurrency}</span>
+                    </div>
+                  )}
                 </div>
+
+                {data.notes && (
+                  <div className="mt-1.5 pt-1 border-t border-dashed border-black break-words" style={{ fontSize: thermalFontSizePx(9.2) }}>
+                    <strong>{t('ملاحظات:', 'Notes:')}</strong> {data.notes}
+                  </div>
+                )}
+
+                {((showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone) || footerCustomFields.length > 0) && (
+                  <div className="mt-1.5 pt-1 border-t border-dashed border-black space-y-0.5" style={{ fontSize: thermalFontSizePx(9.5) }}>
+                    {showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone && (
+                      <div className="flex justify-between font-bold">
+                        <span>{repPhoneLabel}:</span>
+                        <span className="font-mono" dir="ltr">{resolvedRepPhone}</span>
+                      </div>
+                    )}
+                    {footerCustomFields.map((cf) => (
+                      <div key={cf.id} className="flex justify-between gap-2">
+                        <span>{cf.label}:</span>
+                        <span className="text-end break-words">{formatCustomPrintFieldValue(cf, locale)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="text-center mt-2 pt-1.5 border-t border-dashed border-black font-semibold" style={{ fontSize: thermalFontSizePx(9.2) }}>
+                  <p>{resolvedFooterText}</p>
+                  <p className="font-mono mt-0.5" dir="ltr" style={{ fontSize: thermalFontSizePx(8.5) }}>
+                    {settings.commercialRegistration || ''} {settings.taxNumber ? `· ${settings.taxNumber}` : ''}
+                  </p>
+                </div>
+                <div aria-hidden="true" style={{ height: `${Math.max(4, bottomFeedMm)}mm` }} />
               </div>
             )}
 
-            {/* THERMAL 58MM FORMAT */}
+            {/* THERMAL 58MM FORMAT (48mm printable width / 384 dots @ 203 DPI) */}
             {printFormat === 'thermal58' && (
-              <div ref={previewSheetRef} className="print-sheet thermal-58 mx-auto shrink-0 bg-white p-2 shadow-md border border-slate-300 text-slate-900 rounded-sm font-sans text-[10px]">
+              <div
+                ref={previewSheetRef}
+                style={{ width: `${effectiveInnerMm}mm`, maxWidth: `${effectiveInnerMm}mm`, paddingBottom: `${bottomFeedMm}mm`, fontSize: thermalFontSizePx(9.5) }}
+                className="print-sheet thermal-58 mx-auto shrink-0 bg-white px-1 pt-1.5 shadow-md border border-slate-300 text-black rounded-sm font-sans leading-snug"
+              >
                 {data.isDraft && (
-                  <div className="mb-1 px-1 py-0.5 border border-dashed border-amber-600 bg-amber-50 text-amber-900 text-center text-[9px] font-black">
+                  <div className="mb-1 px-1 py-0.5 border border-dashed border-black text-center font-black" style={{ fontSize: thermalFontSizePx(8.8) }}>
                     {t('مسودة غير معتمدة', 'UNAPPROVED DRAFT')}
                   </div>
                 )}
-                <div className="text-center pb-1 border-b border-dashed border-slate-400">
-                  <h3 className="font-black text-xs">{displayCompanyName}</h3>
-                  {resolvedBranchNumber && <p className="text-[9px] font-bold">{t('فرع رقم:', 'Branch No:')} {resolvedBranchNumber}</p>}
-                  {resolvedPhonesStr && <p className="text-[8px] text-slate-600">{resolvedPhonesStr}</p>}
+                {effectiveIsReprint && (
+                  <div className="mb-1 text-center font-black" style={{ fontSize: thermalFontSizePx(8.5) }}>
+                    [{t('نسخة معادة', 'REPRINT')}]
+                  </div>
+                )}
+                <div className="text-center pb-1 border-b border-dashed border-black">
+                  <h3 className="font-black" style={{ fontSize: thermalFontSizePx(11.5) }}>{displayCompanyName}</h3>
+                  {resolvedBranchNumber && <p className="font-bold" style={{ fontSize: thermalFontSizePx(8.5) }}>{t('فرع رقم:', 'Branch No:')} {resolvedBranchNumber}</p>}
+                  {resolvedPhonesStr && <p dir="ltr" className="font-mono" style={{ fontSize: thermalFontSizePx(8) }}>{resolvedPhonesStr}</p>}
                   {showRepPhone && repPhonePlacement === 'header' && resolvedRepPhone && (
-                    <p className="text-[8px] font-mono font-bold text-blue-900">
+                    <p className="font-mono font-bold" dir="ltr" style={{ fontSize: thermalFontSizePx(8) }}>
                       {repPhoneLabel}: {resolvedRepPhone}
                     </p>
                   )}
                   {[...companyInfoCustomFields, ...headerCustomFields].map((cf) => (
-                    <p key={cf.id} className="text-[8px] text-slate-700 font-semibold">
+                    <p key={cf.id} className="font-semibold break-words" style={{ fontSize: thermalFontSizePx(8) }}>
                       {cf.label}: {formatCustomPrintFieldValue(cf, locale)}
                     </p>
                   ))}
-                  <p className="text-[9px]">{t(data.docType)}: {data.docNumber}</p>
-                  <p className="text-[8px]">{data.date}</p>
+                  <p className="font-bold mt-0.5" style={{ fontSize: thermalFontSizePx(9) }}>{t(data.docType)}: <span className="font-mono" dir="ltr">{data.docNumber}</span></p>
+                  <p className="font-mono" dir="ltr" style={{ fontSize: thermalFontSizePx(8.2) }}>{data.date}{data.issueTime ? ` ${data.issueTime}` : ''}</p>
                 </div>
 
                 {data.partyName && (
-                  <p className="font-bold my-1 text-[9px]">{t('العميل:', 'Customer:')} {translateSystemEntityName(data.partyName)}</p>
+                  <p className="font-bold my-0.5 break-words" style={{ fontSize: thermalFontSizePx(9) }}>{t('الطرف:', 'Party:')} {translateSystemEntityName(data.partyName)}</p>
+                )}
+                {data.paymentType && (
+                  <p className="my-0.5" style={{ fontSize: thermalFontSizePx(8.5) }}>{t('الدفع:', 'Pay:')} <strong>{t(data.paymentType)}</strong></p>
                 )}
                 {(data.representativeName || (showRepPhone && repPhonePlacement === 'party_box' && resolvedRepPhone)) && (
-                  <p className="my-0.5 text-[9px] text-slate-700">
+                  <p className="my-0.5 break-words" style={{ fontSize: thermalFontSizePx(8.5) }}>
                     {[
                       data.representativeName ? `${t('المندوب:', 'Rep:')} ${data.representativeName}` : '',
                       showRepPhone && repPhonePlacement === 'party_box' && resolvedRepPhone
@@ -686,46 +1086,79 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </p>
                 )}
                 {partyInfoCustomFields.map((cf) => (
-                  <p key={cf.id} className="my-0.5 text-[8px] text-slate-700">
+                  <p key={cf.id} className="my-0.5 break-words" style={{ fontSize: thermalFontSizePx(8) }}>
                     {cf.label}: {formatCustomPrintFieldValue(cf, locale)}
                   </p>
                 ))}
 
-                {data.items && (
-                  <div className="divide-y divide-slate-200 my-1 text-[9px]">
-                    {data.items.map((item, idx) => (
-                      <div key={idx} className="py-1">
-                        <div className="font-semibold">{item.name}</div>
-                        <div className="flex justify-between text-slate-600">
-                          <span>{item.quantity} × {item.price.toFixed(1)}</span>
-                          <span className="font-bold text-black">{item.total.toFixed(1)}</span>
+                {showPreviousBalance && data.previousBalance !== undefined && (
+                  <div className="flex justify-between gap-1 border-t border-dashed border-black pt-0.5 font-bold" style={{ fontSize: thermalFontSizePx(8.8) }}>
+                    <span>{t('السابق:', 'Prev:')}</span>
+                    <span className="font-mono" dir="ltr">{fmtMoney(data.previousBalance)}</span>
+                  </div>
+                )}
+
+                {isStatementDoc && data.statementRows && (
+                  <div className="divide-y divide-dashed divide-slate-500 my-1 border-y border-black">
+                    {data.statementRows.map((row, idx) => (
+                      <div key={idx} className="thermal-stmt-row py-0.5 break-inside-avoid" style={{ fontSize: thermalFontSizePx(8.5) }}>
+                        <div className="font-bold break-words">{row.type} ({row.docNumber})</div>
+                        <div className="flex justify-between">
+                          <span className="font-mono" dir="ltr">{row.date}</span>
+                          <span className="font-mono font-black" dir="ltr">{fmtMoney(row.balanceAfter)}</span>
                         </div>
                       </div>
                     ))}
                   </div>
                 )}
 
-                <div className="border-t border-black pt-1 text-[10px] font-black space-y-0.5">
-                  <div className="flex justify-between">
-                    <span>{t('الإجمالي:', 'Total:')}</span>
-                    <span>{data.grandTotal.toFixed(2)} {displayCurrency}</span>
+                {!isStatementDoc && data.items && data.items.length > 0 && (
+                  <div className="divide-y divide-dashed divide-slate-500 my-1 border-y border-black">
+                    {data.items.map((item, idx) => (
+                      <div key={idx} className="thermal-item-block py-1 break-inside-avoid">
+                        <div className="font-bold break-words" style={{ fontSize: thermalFontSizePx(9.2) }}>{item.name}</div>
+                        <div className="flex justify-between gap-1" style={{ fontSize: thermalFontSizePx(8.6) }}>
+                          <span>{item.quantity} {t(item.unit)} × <span className="font-mono" dir="ltr">{fmtMoney(item.price)}</span></span>
+                          <span className="font-mono font-black shrink-0" dir="ltr">{fmtMoney(item.total)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="pt-1 font-bold space-y-0.5" style={{ fontSize: thermalFontSizePx(9.5) }}>
+                  {!isStatementDoc && data.subtotal !== undefined && (
+                    <div className="flex justify-between">
+                      <span>{t('الفرعي:', 'Sub:')}</span>
+                      <span className="font-mono" dir="ltr">{fmtMoney(data.subtotal)}</span>
+                    </div>
+                  )}
+                  {!isStatementDoc && data.discountTotal !== undefined && data.discountTotal > 0 && (
+                    <div className="flex justify-between">
+                      <span>{t('الخصم:', 'Disc:')}</span>
+                      <span className="font-mono" dir="ltr">-{fmtMoney(data.discountTotal)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between font-black border-t border-black pt-0.5" style={{ fontSize: thermalFontSizePx(10.5) }}>
+                    <span>{isStatementDoc ? t('الحالي:', 'Bal:') : t('الإجمالي:', 'Total:')}</span>
+                    <span className="font-mono" dir="ltr">{fmtMoney(isStatementDoc && data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
                   </div>
                   {data.paidAmount !== undefined && (
-                    <div className="flex justify-between text-emerald-800">
+                    <div className="flex justify-between">
                       <span>{t('المدفوع:', 'Paid:')}</span>
-                      <span>{data.paidAmount.toFixed(2)}</span>
+                      <span className="font-mono" dir="ltr">{fmtMoney(data.paidAmount)}</span>
                     </div>
                   )}
                   {showRemainingBalance && data.remainingAmount !== undefined && (
-                    <div className="flex justify-between text-red-800">
-                      <span>{t('المتبقي:', 'Remaining:')}</span>
-                      <span>{data.remainingAmount.toFixed(2)}</span>
+                    <div className="flex justify-between font-black">
+                      <span>{t('المتبقي:', 'Rem:')}</span>
+                      <span className="font-mono" dir="ltr">{fmtMoney(data.remainingAmount)}</span>
                     </div>
                   )}
                 </div>
 
                 {((showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone) || footerCustomFields.length > 0) && (
-                  <div className="mt-1 pt-1 border-t border-dashed border-slate-300 text-[8px] text-slate-700 space-y-0.5">
+                  <div className="mt-1 pt-1 border-t border-dashed border-black space-y-0.5" style={{ fontSize: thermalFontSizePx(8) }}>
                     {showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone && (
                       <div>{repPhoneLabel}: {resolvedRepPhone}</div>
                     )}
@@ -735,9 +1168,10 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
-                <div className="text-center text-[8px] text-slate-500 mt-2 pt-1 border-t border-dashed border-slate-300">
+                <div className="text-center mt-2 pt-1 border-t border-dashed border-black" style={{ fontSize: thermalFontSizePx(8) }}>
                   {resolvedFooterText}
                 </div>
+                <div aria-hidden="true" style={{ height: `${Math.max(4, bottomFeedMm)}mm` }} />
               </div>
             )}
           </div>

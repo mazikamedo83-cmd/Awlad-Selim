@@ -1,8 +1,18 @@
 package com.tejartystore.app;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Color;
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -10,18 +20,21 @@ import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintJob;
 import android.print.PrintManager;
+import android.util.Base64;
 import android.view.View;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,11 +45,262 @@ public class NativePrintPlugin extends Plugin {
     private static final Set<WebView> ACTIVE_PRINT_VIEWS =
             Collections.newSetFromMap(new ConcurrentHashMap<WebView, Boolean>());
 
+    private static final String ACTION_USB_PERMISSION = "com.tejartystore.app.USB_PRINTER_PERMISSION";
+
+    private boolean isLikelyThermalPrinter(UsbDevice device) {
+        if (device == null) return false;
+        int vid = device.getVendorId();
+        if (vid == 0x0483 || vid == 0x0416 || vid == 0x1FC9 || vid == 0x0FE6) return true;
+        String name = (device.getProductName() != null ? device.getProductName() : "").toLowerCase();
+        String mfg = (device.getManufacturerName() != null ? device.getManufacturerName() : "").toLowerCase();
+        if (name.contains("xprinter") || name.contains("q805") || name.contains("xp-80") || name.contains("printer") || mfg.contains("xprinter")) {
+            return true;
+        }
+        for (int i = 0; i < device.getInterfaceCount(); i++) {
+            UsbInterface intf = device.getInterface(i);
+            if (intf != null && intf.getInterfaceClass() == UsbConstants.USB_CLASS_PRINTER) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @PluginMethod
+    public void listPrinters(final PluginCall call) {
+        try {
+            UsbManager usbManager = (UsbManager) getContext().getSystemService(Context.USB_SERVICE);
+            JSArray printers = new JSArray();
+            if (usbManager != null) {
+                HashMap<String, UsbDevice> devices = usbManager.getDeviceList();
+                for (UsbDevice device : devices.values()) {
+                    if (!isLikelyThermalPrinter(device)) continue;
+                    JSObject item = new JSObject();
+                    String prodName = device.getProductName();
+                    String mfgName = device.getManufacturerName();
+                    String display = (mfgName != null && !mfgName.isEmpty() ? mfgName + " " : "")
+                            + (prodName != null && !prodName.isEmpty() ? prodName : device.getDeviceName());
+                    item.put("name", device.getDeviceName());
+                    item.put("displayName", display.trim());
+                    item.put("portName", "USB OTG");
+                    item.put("connectionType", "usb_otg");
+                    item.put("vendorId", device.getVendorId());
+                    item.put("productId", device.getProductId());
+                    item.put("hasPermission", usbManager.hasPermission(device));
+                    item.put("isDefault", false);
+                    printers.put(item);
+                }
+            }
+            JSObject res = new JSObject();
+            res.put("ok", true);
+            res.put("printers", printers);
+            call.resolve(res);
+        } catch (Exception ex) {
+            JSObject err = new JSObject();
+            err.put("ok", false);
+            err.put("printers", new JSArray());
+            err.put("error", ex.getMessage() != null ? ex.getMessage() : "Unable to list USB printers");
+            call.resolve(err);
+        }
+    }
+
+    @PluginMethod
+    public void requestUsbPermission(final PluginCall call) {
+        final String targetDeviceName = call.getString("deviceName", "");
+        if (targetDeviceName == null || targetDeviceName.trim().isEmpty()) {
+            JSObject err = new JSObject();
+            err.put("ok", false);
+            err.put("granted", false);
+            err.put("error", "USB device name is required");
+            call.resolve(err);
+            return;
+        }
+        try {
+            final UsbManager usbManager = (UsbManager) getContext().getSystemService(Context.USB_SERVICE);
+            if (usbManager == null) {
+                JSObject err = new JSObject();
+                err.put("ok", false);
+                err.put("granted", false);
+                err.put("error", "Android UsbManager unavailable");
+                call.resolve(err);
+                return;
+            }
+            final UsbDevice device = usbManager.getDeviceList().get(targetDeviceName);
+            if (device == null) {
+                JSObject err = new JSObject();
+                err.put("ok", false);
+                err.put("granted", false);
+                err.put("error", "USB printer not connected");
+                call.resolve(err);
+                return;
+            }
+            if (usbManager.hasPermission(device)) {
+                JSObject ok = new JSObject();
+                ok.put("ok", true);
+                ok.put("granted", true);
+                call.resolve(ok);
+                return;
+            }
+            final AtomicBoolean resolved = new AtomicBoolean(false);
+            final BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (!ACTION_USB_PERMISSION.equals(intent.getAction())) return;
+                    if (!resolved.compareAndSet(false, true)) return;
+                    try {
+                        getContext().unregisterReceiver(this);
+                    } catch (Exception ignored) {
+                    }
+                    boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
+                    JSObject res = new JSObject();
+                    res.put("ok", true);
+                    res.put("granted", granted);
+                    call.resolve(res);
+                }
+            };
+            IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
+            if (Build.VERSION.SDK_INT >= 33) {
+                getContext().registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                getContext().registerReceiver(receiver, filter);
+            }
+            int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    ? PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
+                    : PendingIntent.FLAG_UPDATE_CURRENT;
+            Intent permIntent = new Intent(ACTION_USB_PERMISSION);
+            permIntent.setPackage(getContext().getPackageName());
+            PendingIntent pendingIntent = PendingIntent.getBroadcast(getContext(), 0, permIntent, flags);
+            usbManager.requestPermission(device, pendingIntent);
+        } catch (Exception ex) {
+            JSObject err = new JSObject();
+            err.put("ok", false);
+            err.put("granted", false);
+            err.put("error", ex.getMessage() != null ? ex.getMessage() : "USB permission request failed");
+            call.resolve(err);
+        }
+    }
+
+    @PluginMethod
+    public void printRawEscPos(final PluginCall call) {
+        final String targetDeviceName = call.getString("deviceName", "");
+        final String bytesBase64 = call.getString("bytesBase64", "");
+        if (targetDeviceName == null || targetDeviceName.trim().isEmpty() || bytesBase64 == null || bytesBase64.isEmpty()) {
+            JSObject err = new JSObject();
+            err.put("ok", false);
+            err.put("error", "USB device name and ESC/POS payload are required");
+            call.resolve(err);
+            return;
+        }
+        try {
+            byte[] payload = Base64.decode(bytesBase64, Base64.DEFAULT);
+            if (payload.length == 0 || payload.length > 8 * 1024 * 1024) {
+                JSObject err = new JSObject();
+                err.put("ok", false);
+                err.put("error", "Invalid ESC/POS payload size");
+                call.resolve(err);
+                return;
+            }
+            UsbManager usbManager = (UsbManager) getContext().getSystemService(Context.USB_SERVICE);
+            if (usbManager == null) {
+                JSObject err = new JSObject();
+                err.put("ok", false);
+                err.put("error", "Android UsbManager unavailable");
+                call.resolve(err);
+                return;
+            }
+            UsbDevice device = usbManager.getDeviceList().get(targetDeviceName);
+            if (device == null) {
+                JSObject err = new JSObject();
+                err.put("ok", false);
+                err.put("error", "USB printer disconnected");
+                call.resolve(err);
+                return;
+            }
+            if (!usbManager.hasPermission(device)) {
+                JSObject err = new JSObject();
+                err.put("ok", false);
+                err.put("error", "USB permission not granted for printer");
+                call.resolve(err);
+                return;
+            }
+            UsbInterface targetIntf = null;
+            UsbEndpoint outEndpoint = null;
+            for (int i = 0; i < device.getInterfaceCount(); i++) {
+                UsbInterface intf = device.getInterface(i);
+                if (intf == null) continue;
+                for (int e = 0; e < intf.getEndpointCount(); e++) {
+                    UsbEndpoint ep = intf.getEndpoint(e);
+                    if (ep != null
+                            && ep.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK
+                            && ep.getDirection() == UsbConstants.USB_DIR_OUT) {
+                        targetIntf = intf;
+                        outEndpoint = ep;
+                        break;
+                    }
+                }
+                if (outEndpoint != null) break;
+            }
+            if (targetIntf == null || outEndpoint == null) {
+                JSObject err = new JSObject();
+                err.put("ok", false);
+                err.put("error", "No compatible USB bulk-OUT printer endpoint found");
+                call.resolve(err);
+                return;
+            }
+            UsbDeviceConnection conn = usbManager.openDevice(device);
+            if (conn == null) {
+                JSObject err = new JSObject();
+                err.put("ok", false);
+                err.put("error", "Unable to open USB connection to printer");
+                call.resolve(err);
+                return;
+            }
+            try {
+                if (!conn.claimInterface(targetIntf, true)) {
+                    JSObject err = new JSObject();
+                    err.put("ok", false);
+                    err.put("error", "Unable to claim USB printer interface");
+                    call.resolve(err);
+                    return;
+                }
+                int chunkSize = 4096;
+                for (int offset = 0; offset < payload.length; offset += chunkSize) {
+                    int len = Math.min(chunkSize, payload.length - offset);
+                    byte[] chunk = new byte[len];
+                    System.arraycopy(payload, offset, chunk, 0, len);
+                    int written = conn.bulkTransfer(outEndpoint, chunk, len, 5000);
+                    if (written < 0) {
+                        JSObject err = new JSObject();
+                        err.put("ok", false);
+                        err.put("error", "USB write failed or printer disconnected mid-job");
+                        call.resolve(err);
+                        return;
+                    }
+                }
+                JSObject res = new JSObject();
+                res.put("ok", true);
+                res.put("status", "raw_usb_sent");
+                call.resolve(res);
+            } finally {
+                try {
+                    conn.releaseInterface(targetIntf);
+                } catch (Exception ignored) {
+                }
+                conn.close();
+            }
+        } catch (Exception ex) {
+            JSObject err = new JSObject();
+            err.put("ok", false);
+            err.put("error", ex.getMessage() != null ? ex.getMessage() : "USB ESC/POS transfer failed");
+            call.resolve(err);
+        }
+    }
+
     @PluginMethod
     public void printHtmlDocument(final PluginCall call) {
         final String html = call.getString("html", "");
         final String rawJobName = call.getString("jobName", "TEJARTY-INVOICE");
         final String format = call.getString("format", "a4");
+        final int contentHeightMm = call.getInt("contentHeightMm", 297);
 
         if (html == null || html.trim().isEmpty()) {
             JSObject err = new JSObject();
@@ -111,13 +375,15 @@ public class NativePrintPlugin extends Plugin {
                         }
 
                         PrintAttributes.Builder attrBuilder = new PrintAttributes.Builder();
+                        int safeHeightMm = Math.max(80, Math.min(3000, contentHeightMm));
+                        int heightMils = (int) Math.round(safeHeightMm * 39.3701);
                         if ("thermal58".equalsIgnoreCase(format)) {
                             attrBuilder.setMediaSize(
-                                    new PrintAttributes.MediaSize("ROLL_58", "58mm Thermal", 2283, 11690)
+                                    new PrintAttributes.MediaSize("ROLL_58", "58mm Thermal", 2283, heightMils)
                             );
                         } else if ("thermal80".equalsIgnoreCase(format)) {
                             attrBuilder.setMediaSize(
-                                    new PrintAttributes.MediaSize("ROLL_80", "80mm Thermal", 3150, 11690)
+                                    new PrintAttributes.MediaSize("ROLL_80", "80mm Thermal (XP-Q805K)", 3150, heightMils)
                             );
                         } else {
                             attrBuilder.setMediaSize(PrintAttributes.MediaSize.ISO_A4);

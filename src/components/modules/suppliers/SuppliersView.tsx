@@ -880,12 +880,25 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
                       docNumber: statementSupplier.code,
                       docType: t('كشف حساب', 'Account Statement'),
                       date: new Date().toISOString().split('T')[0],
+                      statementPeriod:
+                        supplierMovements.length > 0
+                          ? `${supplierMovements[0].date} → ${supplierMovements[supplierMovements.length - 1].date}`
+                          : new Date().toISOString().split('T')[0],
                       partyName: statementSupplier.name,
                       partyPhone: statementSupplier.phone,
                       partyAddress: statementSupplier.address,
                       previousBalance: statementSupplier.openingBalance,
                       currentBalance: statementSupplier.currentBalance,
                       grandTotal: statementSupplier.currentBalance,
+                      statementRows: supplierMovements.map((mov) => ({
+                        date: mov.date,
+                        docNumber: mov.docNumber,
+                        type: mov.typeLabel,
+                        description: mov.description,
+                        debit: mov.debit,
+                        credit: mov.credit,
+                        balanceAfter: mov.runningBalance,
+                      })),
                       tableHeaders: [
                         t('م', '#'),
                         t('نوع الحركة والبيان', 'Type & Details'),
@@ -941,12 +954,25 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
                         docNumber: statementSupplier.code,
                         docType: t('كشف حساب', 'Account Statement'),
                         date: new Date().toISOString().split('T')[0],
+                        statementPeriod:
+                          supplierMovements.length > 0
+                            ? `${supplierMovements[0].date} → ${supplierMovements[supplierMovements.length - 1].date}`
+                            : new Date().toISOString().split('T')[0],
                         partyName: statementSupplier.name,
                         partyPhone: statementSupplier.phone,
                         partyAddress: statementSupplier.address,
                         previousBalance: statementSupplier.openingBalance,
                         currentBalance: statementSupplier.currentBalance,
                         grandTotal: statementSupplier.currentBalance,
+                        statementRows: supplierMovements.map((mov) => ({
+                          date: mov.date,
+                          docNumber: mov.docNumber,
+                          type: mov.typeLabel,
+                          description: mov.description,
+                          debit: mov.debit,
+                          credit: mov.credit,
+                          balanceAfter: mov.runningBalance,
+                        })),
                         tableHeaders: [
                           t('م', '#'),
                           t('نوع الحركة والبيان', 'Type & Details'),

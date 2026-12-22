@@ -8,6 +8,7 @@ import {
   Loader2,
   Printer,
   RefreshCw,
+  TestTube2,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -25,14 +26,23 @@ import {
 import {
   executeOneClickDualPrint,
   getDualPrintHistory,
-  listDesktopPrinters,
   reprintSingleDualDocument,
-  type AvailablePrinterInfo,
   type DualPrintLogEntry,
   type PrintDocRole,
   type SingleDocPrintResult,
   type SingleDocPrintState,
 } from '../../services/dualPrintService';
+import {
+  resolveEffectivePrinterSettings,
+  XPRINTER_PRINT_WIDTH_MM_58,
+  XPRINTER_PRINT_WIDTH_MM_80,
+  XPRINTER_TARGET_MODEL,
+  type DetectedPrinterInfo,
+} from '../../utils/thermalPrinterConfig';
+import {
+  discoverAvailablePrinters,
+  runThermalTestPrint,
+} from '../../services/thermalPrintService';
 
 export interface DualInvoicePrintModalProps {
   isOpen: boolean;
@@ -42,6 +52,7 @@ export interface DualInvoicePrintModalProps {
 }
 
 const CONFIRMATION_LABEL_AR: Record<SingleDocPrintResult['confirmationLevel'], string> = {
+  raw_usb_sent: 'أُرسلت البيانات الحرارية مباشرة عبر USB للطابعة',
   spooler_accepted: 'أُرسلت إلى خدمة الطباعة بالنظام (لا يؤكد خروج الورق فعليًا)',
   os_dialog_dispatched: 'تم فتح نافذة الطباعة بالنظام',
   share_sheet_opened: 'تم فتح نافذة المشاركة/الطباعة بالجهاز',
@@ -49,6 +60,7 @@ const CONFIRMATION_LABEL_AR: Record<SingleDocPrintResult['confirmationLevel'], s
 };
 
 const CONFIRMATION_LABEL_EN: Record<SingleDocPrintResult['confirmationLevel'], string> = {
+  raw_usb_sent: 'Sent directly to printer via USB',
   spooler_accepted: 'Accepted by OS print spooler (physical paper exit not verified)',
   os_dialog_dispatched: 'System print dialog dispatched',
   share_sheet_opened: 'Device share/print sheet opened',
@@ -59,7 +71,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   isOpen,
   onClose,
   invoice,
-  initialFormat = 'a4',
+  initialFormat,
 }) => {
   const {
     products,
@@ -74,13 +86,23 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const { t, language } = usePreferences();
   const lang: 'ar' | 'en' = language === 'en' ? 'en' : 'ar';
   const isElectron = isWindowsDesktopApp();
+  const thermalCfg = useMemo(
+    () => resolveEffectivePrinterSettings(settings),
+    [settings, isOpen]
+  );
+  const resolvedDefaultFormat: DualPrintFormat =
+    initialFormat || (settings.defaultPrintMode as DualPrintFormat) || 'thermal80';
 
   const [activeTab, setActiveTab] = useState<PrintDocRole>('rep');
   const [groupBy, setGroupBy] = useState<'company' | 'department'>('company');
-  const [format, setFormat] = useState<DualPrintFormat>(initialFormat);
-  const [printers, setPrinters] = useState<AvailablePrinterInfo[]>([]);
-  const [selectedPrinter, setSelectedPrinter] = useState<string>('');
-  const [silentPrint, setSilentPrint] = useState<boolean>(true);
+  const [format, setFormat] = useState<DualPrintFormat>(resolvedDefaultFormat);
+  const [printers, setPrinters] = useState<DetectedPrinterInfo[]>([]);
+  const [canEnumeratePrinters, setCanEnumeratePrinters] = useState<boolean>(false);
+  const [selectedPrinter, setSelectedPrinter] = useState<string>(thermalCfg.defaultPrinterName || '');
+  const [matchedReason, setMatchedReason] = useState<string>('not_found');
+  const [silentPrint, setSilentPrint] = useState<boolean>(thermalCfg.silentPrint);
+  const [copies, setCopies] = useState<number>(thermalCfg.copies || 1);
+  const [testPrintMessage, setTestPrintMessage] = useState<string | null>(null);
 
   const [repState, setRepState] = useState<SingleDocPrintState>('idle');
   const [customerState, setCustomerState] = useState<SingleDocPrintState>('idle');
@@ -91,11 +113,24 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const [history, setHistory] = useState<DualPrintLogEntry[]>([]);
   const printClickGuardRef = useRef(false);
 
+  const isThermal = format === 'thermal80' || format === 'thermal58';
+  const effectiveInnerMm =
+    format === 'thermal58'
+      ? Math.min(54, thermalCfg.paperWidthMm === 58 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_58)
+      : format === 'thermal80'
+      ? Math.min(76, thermalCfg.paperWidthMm === 80 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_80)
+      : 210;
+  const bottomFeedMm = Math.max(4, thermalCfg.bottomFeedMm ?? 8);
+  const fontScale = thermalCfg.fontScale || 1;
+
   useEffect(() => {
     if (!isOpen) return;
-    setFormat(initialFormat);
+    setFormat(resolvedDefaultFormat);
     setActiveTab('rep');
     setGroupBy('company');
+    setCopies(thermalCfg.copies || 1);
+    setSilentPrint(thermalCfg.silentPrint);
+    setTestPrintMessage(null);
     setRepState('idle');
     setCustomerState('idle');
     setRepResult(null);
@@ -108,23 +143,26 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     } else {
       setHistory([]);
     }
-  }, [isOpen, invoice?.id, initialFormat]);
+  }, [isOpen, invoice?.id, resolvedDefaultFormat, thermalCfg.copies, thermalCfg.silentPrint]);
 
   useEffect(() => {
-    if (!isOpen || !isElectron) return;
+    if (!isOpen) return;
     let active = true;
-    listDesktopPrinters().then((list) => {
+    discoverAvailablePrinters(thermalCfg.defaultPrinterName || undefined).then((snap) => {
       if (!active) return;
-      setPrinters(list);
-      const def = list.find((p) => p.isDefault) || list[0];
-      if (def?.name) {
-        setSelectedPrinter((prev) => prev || def.name);
+      setCanEnumeratePrinters(snap.canEnumerateHardware);
+      setPrinters(snap.printers);
+      setMatchedReason(snap.matchReason);
+      if (snap.matchedPrinter?.name) {
+        setSelectedPrinter((prev) => prev || snap.matchedPrinter!.name);
+      } else {
+        setSelectedPrinter((prev) => prev || thermalCfg.defaultPrinterName || '');
       }
     });
     return () => {
       active = false;
     };
-  }, [isOpen, isElectron]);
+  }, [isOpen, thermalCfg.defaultPrinterName]);
 
   const customerRecord = useMemo(
     () => (invoice?.customerId ? customers.find((c) => c.id === invoice.customerId) : undefined),
@@ -164,13 +202,25 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
 
   const repHtml = useMemo(() => {
     if (!bundle) return '';
-    return buildRepPreparationHtml(bundle.repInvoice, settings, { format, lang });
-  }, [bundle, settings, format, lang]);
+    return buildRepPreparationHtml(bundle.repInvoice, settings, {
+      format,
+      lang,
+      printableWidthMm: isThermal ? effectiveInnerMm : undefined,
+      bottomFeedMm: isThermal ? bottomFeedMm : undefined,
+      fontScale: isThermal ? fontScale : undefined,
+    });
+  }, [bundle, settings, format, lang, isThermal, effectiveInnerMm, bottomFeedMm, fontScale]);
 
   const customerHtml = useMemo(() => {
     if (!bundle) return '';
-    return buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format, lang });
-  }, [bundle, settings, format, lang]);
+    return buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, {
+      format,
+      lang,
+      printableWidthMm: isThermal ? effectiveInnerMm : undefined,
+      bottomFeedMm: isThermal ? bottomFeedMm : undefined,
+      fontScale: isThermal ? fontScale : undefined,
+    });
+  }, [bundle, settings, format, lang, isThermal, effectiveInnerMm, bottomFeedMm, fontScale]);
 
   const activeHtml = activeTab === 'rep' ? repHtml : customerHtml;
 
@@ -195,8 +245,12 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         lang,
         settings,
         preRenderedHtml: { rep: repHtml, customer: customerHtml },
-        deviceName: isElectron && selectedPrinter ? selectedPrinter : undefined,
-        silent: isElectron ? silentPrint && Boolean(printers.length > 0) : false,
+        deviceName: selectedPrinter || undefined,
+        silent: Boolean(selectedPrinter && silentPrint && isElectron),
+        copies: Math.max(1, Math.min(5, copies)),
+        printableWidthMm: isThermal ? effectiveInnerMm : undefined,
+        autoCut: isThermal ? thermalCfg.autoCut : false,
+        bottomFeedMm: isThermal ? bottomFeedMm : undefined,
         onStatusChange: (role, state, result) => {
           if (role === 'rep') {
             setRepState(state);
@@ -236,8 +290,12 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         lang,
         settings,
         preRenderedHtml: { rep: repHtml, customer: customerHtml },
-        deviceName: isElectron && selectedPrinter ? selectedPrinter : undefined,
-        silent: isElectron ? silentPrint && Boolean(printers.length > 0) : false,
+        deviceName: selectedPrinter || undefined,
+        silent: Boolean(selectedPrinter && silentPrint && isElectron),
+        copies: Math.max(1, Math.min(5, copies)),
+        printableWidthMm: isThermal ? effectiveInnerMm : undefined,
+        autoCut: isThermal ? thermalCfg.autoCut : false,
+        bottomFeedMm: isThermal ? bottomFeedMm : undefined,
         onStatusChange: (targetRole, state, result) => {
           if (targetRole === 'rep') {
             setRepState(state);
@@ -256,6 +314,34 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         setCustomerState(res.status);
       }
       refreshHistory();
+    } finally {
+      setIsPrinting(false);
+      printClickGuardRef.current = false;
+    }
+  };
+
+  const handleTestPrint = async () => {
+    if (isPrinting || printClickGuardRef.current) return;
+    printClickGuardRef.current = true;
+    setIsPrinting(true);
+    setTestPrintMessage(null);
+    try {
+      const res = await runThermalTestPrint({
+        settings,
+        printerSettings: {
+          ...thermalCfg,
+          paperWidthMm: format === 'thermal58' ? 58 : 80,
+          printableWidthMm: isThermal ? effectiveInnerMm : XPRINTER_PRINT_WIDTH_MM_80,
+          copies: 1,
+        },
+        printerName: selectedPrinter || undefined,
+        lang,
+      });
+      setTestPrintMessage(
+        res.ok
+          ? t('تم إرسال إيصال اختبار Xprinter XP-Q805K.', 'Xprinter XP-Q805K test receipt sent.')
+          : res.error || t('فشل إرسال إيصال الاختبار.', 'Test print failed.')
+      );
     } finally {
       setIsPrinting(false);
       printClickGuardRef.current = false;
@@ -549,37 +635,77 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
           </div>
         </div>
 
-        {/* Electron Printer Selection */}
-        {isElectron && (
+        {/* Printer Selection & Thermal Controls */}
+        {(canEnumeratePrinters || isThermal) && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0F1F3A] px-3 py-2">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="font-bold text-slate-700 dark:text-[#CBD9EE]">
-                {t('الطابعة:', 'Printer:')}
-              </label>
-              <select
-                value={selectedPrinter}
-                onChange={(e) => setSelectedPrinter(e.target.value)}
-                className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 text-xs font-semibold text-slate-800 dark:text-[#F3F7FC]"
-              >
-                <option value="">{t('الطابعة الافتراضية للنظام', 'System Default Printer')}</option>
-                {printers.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.displayName || p.name} {p.isDefault ? `(${t('افتراضية', 'Default')})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-[#CBD9EE] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={silentPrint}
-                onChange={(e) => setSilentPrint(e.target.checked)}
-                className="rounded border-slate-300"
-              />
-              <span>
-                {t('طباعة متتالية صامتة بدون نوافذ نظام', 'Silent sequential print (no dialogs)')}
+              <span className="font-bold text-[#001868] dark:text-[#85B8FF]">
+                {XPRINTER_TARGET_MODEL} ({format === 'thermal58' ? '58' : '80'}mm / {effectiveInnerMm}mm)
               </span>
-            </label>
+              {canEnumeratePrinters && (
+                <select
+                  value={selectedPrinter}
+                  onChange={(e) => setSelectedPrinter(e.target.value)}
+                  className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 text-xs font-semibold text-slate-800 dark:text-[#F3F7FC]"
+                >
+                  <option value="">{t('نافذة النظام الافتراضية', 'OS Default Print Dialog')}</option>
+                  {printers.map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.displayName || p.name}{' '}
+                      {p.isXpQ805k ? '★ XP-Q805K' : p.isXprinter ? '(Thermal)' : ''}
+                      {p.portName ? ` [${p.portName}]` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {canEnumeratePrinters && matchedReason === 'not_found' && (
+                <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                  {t('لم يُرصد XP-Q805K تلقائيًا — لن يتم التبديل لطابعة غير مناسبة', 'XP-Q805K not detected — no silent switch to unrelated printer')}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                <span>{t('النسخ:', 'Copies:')}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={copies}
+                  onChange={(e) => setCopies(Math.max(1, Math.min(5, Number(e.target.value) || 1)))}
+                  className="w-12 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-1.5 py-0.5 text-center font-mono text-xs"
+                />
+              </label>
+              {isElectron && (
+                <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-[#CBD9EE] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={silentPrint}
+                    onChange={(e) => setSilentPrint(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  <span>
+                    {t('طباعة صامتة', 'Silent print')}
+                  </span>
+                </label>
+              )}
+              {isThermal && (
+                <button
+                  type="button"
+                  disabled={isPrinting}
+                  onClick={() => void handleTestPrint()}
+                  className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#132544] px-2 py-1 text-[11px] font-bold text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+                >
+                  <TestTube2 className="w-3 h-3" />
+                  <span>{t('اختبار الطابعة', 'Test Print')}</span>
+                </button>
+              )}
+            </div>
+            {testPrintMessage && (
+              <div className="w-full text-[11px] font-bold text-blue-900 dark:text-blue-200 pt-0.5">
+                {testPrintMessage}
+              </div>
+            )}
           </div>
         )}
 

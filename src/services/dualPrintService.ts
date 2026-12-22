@@ -18,7 +18,7 @@ export interface SingleDocPrintResult {
   role: PrintDocRole;
   status: 'sent' | 'failed';
   platform: 'windows-desktop' | 'android' | 'ios' | 'web';
-  confirmationLevel: 'spooler_accepted' | 'os_dialog_dispatched' | 'share_sheet_opened' | 'failed';
+  confirmationLevel: 'spooler_accepted' | 'os_dialog_dispatched' | 'share_sheet_opened' | 'raw_usb_sent' | 'failed';
   error?: string;
   at: string;
 }
@@ -48,6 +48,13 @@ export interface AvailablePrinterInfo {
   name: string;
   displayName?: string;
   isDefault?: boolean;
+  portName?: string;
+  driverName?: string;
+  status?: string;
+  isXprinter?: boolean;
+  isXpQ805k?: boolean;
+  isUsb?: boolean;
+  connectionType?: string;
 }
 
 const PRINT_LOG_STORAGE_KEY = 'tejarty_dual_print_log_v1';
@@ -103,6 +110,10 @@ async function dispatchOneDocument(params: {
   format: DualPrintFormat;
   deviceName?: string;
   silent?: boolean;
+  copies?: number;
+  printableWidthMm?: number;
+  autoCut?: boolean;
+  bottomFeedMm?: number;
 }): Promise<SingleDocPrintResult> {
   const platform = getAppPlatform();
   const at = new Date().toISOString();
@@ -118,12 +129,25 @@ async function dispatchOneDocument(params: {
       };
     }
 
+    const trCount = (params.html.match(/<tr\b/gi) || []).length;
+    const itemBlockCount = (params.html.match(/class="[^"]*\bthermal-item-block\b/gi) || []).length;
+    const estRows = Math.max(trCount, itemBlockCount);
+    const estHeightMm =
+      params.format === 'a4'
+        ? 297
+        : Math.max(95, Math.min(3000, Math.ceil(125 + estRows * (params.format === 'thermal58' ? 11.5 : 10.5) + (params.bottomFeedMm ?? 8))));
+
     const outcome = await dispatchStandaloneHtmlPrint({
       html: params.html,
       jobName: params.jobName,
       format: params.format,
       deviceName: params.deviceName,
       silent: params.silent,
+      copies: params.copies,
+      printableWidthMm: params.printableWidthMm,
+      contentHeightMm: estHeightMm,
+      autoCut: params.autoCut,
+      bottomFeedMm: params.bottomFeedMm,
     });
 
     return {
@@ -151,6 +175,10 @@ export interface DualPrintOptions {
   lang?: 'ar' | 'en';
   deviceName?: string;
   silent?: boolean;
+  copies?: number;
+  printableWidthMm?: number;
+  autoCut?: boolean;
+  bottomFeedMm?: number;
   settings?: Partial<SystemSettings> | null;
   /** Exact HTML strings currently shown in Print Preview so printed output matches bit-for-bit */
   preRenderedHtml?: { rep?: string; customer?: string };
@@ -163,6 +191,10 @@ export interface DualPrintOptions {
     format: DualPrintFormat;
     deviceName?: string;
     silent?: boolean;
+    copies?: number;
+    printableWidthMm?: number;
+    autoCut?: boolean;
+    bottomFeedMm?: number;
   }) => Promise<SingleDocPrintResult>;
 }
 
@@ -221,6 +253,10 @@ export async function executeOneClickDualPrint(
       format,
       deviceName: options.deviceName,
       silent: options.silent,
+      copies: options.copies,
+      printableWidthMm: options.printableWidthMm,
+      autoCut: options.autoCut,
+      bottomFeedMm: options.bottomFeedMm,
     });
     options.onStatusChange?.('rep', repResult.status, repResult);
 
@@ -234,6 +270,10 @@ export async function executeOneClickDualPrint(
       format,
       deviceName: options.deviceName,
       silent: options.silent,
+      copies: options.copies,
+      printableWidthMm: options.printableWidthMm,
+      autoCut: options.autoCut,
+      bottomFeedMm: options.bottomFeedMm,
     });
     options.onStatusChange?.('customer', customerResult.status, customerResult);
 
@@ -307,6 +347,10 @@ export async function reprintSingleDualDocument(
       format,
       deviceName: options.deviceName,
       silent: options.silent,
+      copies: options.copies,
+      printableWidthMm: options.printableWidthMm,
+      autoCut: options.autoCut,
+      bottomFeedMm: options.bottomFeedMm,
     });
     options.onStatusChange?.(role, result.status, result);
 

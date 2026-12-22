@@ -1,0 +1,339 @@
+import { Router } from 'express';
+import { requireAuth, asyncHandler } from '../middleware/auth.js';
+import { hasGranularPermission } from '../utils/permissions.js';
+import { AppError } from '../utils/errors.js';
+import {
+  listTreasuryAccounts,
+  createTreasuryAccount,
+  updateTreasuryAccount,
+  setTreasuryAccountStatus,
+  listTreasuryTransfers,
+  createTreasuryTransfer,
+  sendTreasuryTransfer,
+  approveTreasuryTransfer,
+  confirmTreasuryTransferReceipt,
+  rejectTreasuryTransfer,
+  cancelTreasuryTransfer,
+  recordCustodyHandover,
+  recordCustodyDeposit,
+  recordCustodyCustomerCollection,
+  listCustodyExpenses,
+  createCustodyExpense,
+  approveCustodyExpense,
+  rejectCustodyExpense,
+  listCustodySettlements,
+  createCustodySettlement,
+  approveCustodySettlement,
+  rejectCustodySettlement,
+  getRepFinancialCustodyStatement,
+  listMoneyMovements,
+  listReconciliations,
+  createReconciliation,
+  reviewReconciliation,
+  getTreasuryReports,
+  syncTreasuryBatchOperations,
+} from '../db/stores/treasuryStore.js';
+
+const router = Router();
+
+router.use(requireAuth);
+
+function requireStaffOrRep(req, _res, next) {
+  if (!req.auth?.user || req.auth.user.role === 'customer') {
+    throw new AppError(403, 'غير مصرح للعملاء بالوصول إلى نظام الخزائن والعهد', 'FORBIDDEN');
+  }
+  return next();
+}
+
+router.use(requireStaffOrRep);
+
+function getIdemKey(req) {
+  const raw = req.get('Idempotency-Key') || req.get('X-Idempotency-Key') || req.body?.idempotencyKey || '';
+  return String(raw || '').trim() || null;
+}
+
+// ---------- Accounts & Cashboxes ----------
+router.get(
+  '/accounts',
+  asyncHandler(async (req, res) => {
+    const actor = req.auth.user;
+    if (
+      actor.role !== 'admin' &&
+      actor.role !== 'representative' &&
+      !hasGranularPermission(actor, 'canViewCashboxes') &&
+      !hasGranularPermission(actor, 'canViewAllCashboxes') &&
+      !hasGranularPermission(actor, 'canViewTreasuryReports')
+    ) {
+      throw new AppError(403, 'غير مصرح لك بمشاهدة الخزائن والحسابات البنكية', 'FORBIDDEN');
+    }
+    const accounts = await listTreasuryAccounts(actor, {
+      includeSystem: req.query.includeSystem !== 'false',
+      includeSuspended: req.query.includeSuspended !== 'false',
+      subtype: typeof req.query.subtype === 'string' ? req.query.subtype : '',
+    });
+    res.json({ ok: true, accounts });
+  })
+);
+
+router.post(
+  '/accounts',
+  asyncHandler(async (req, res) => {
+    const account = await createTreasuryAccount(req.body || {}, req.auth.user);
+    res.status(201).json({ ok: true, account });
+  })
+);
+
+router.put(
+  '/accounts/:id',
+  asyncHandler(async (req, res) => {
+    const account = await updateTreasuryAccount(req.params.id, req.body || {}, req.auth.user);
+    res.json({ ok: true, account });
+  })
+);
+
+router.patch(
+  '/accounts/:id/status',
+  asyncHandler(async (req, res) => {
+    const account = await setTreasuryAccountStatus(req.params.id, req.body?.status, req.auth.user);
+    res.json({ ok: true, account });
+  })
+);
+
+// ---------- Financial Transfers ----------
+router.get(
+  '/transfers',
+  asyncHandler(async (req, res) => {
+    const transfers = await listTreasuryTransfers(req.auth.user, {
+      status: typeof req.query.status === 'string' ? req.query.status : '',
+      transferType: typeof req.query.transferType === 'string' ? req.query.transferType : '',
+      dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : '',
+      dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : '',
+      cashboxId: typeof req.query.cashboxId === 'string' ? req.query.cashboxId : '',
+      representativeId: typeof req.query.representativeId === 'string' ? req.query.representativeId : '',
+      search: typeof req.query.search === 'string' ? req.query.search : '',
+    });
+    res.json({ ok: true, transfers });
+  })
+);
+
+router.post(
+  '/transfers',
+  asyncHandler(async (req, res) => {
+    const transfer = await createTreasuryTransfer(req.body || {}, req.auth.user, { idempotencyKey: getIdemKey(req) });
+    res.status(201).json({ ok: true, transfer });
+  })
+);
+
+router.post(
+  '/transfers/:id/send',
+  asyncHandler(async (req, res) => {
+    const transfer = await sendTreasuryTransfer(req.params.id, req.auth.user, req.body?.note || '');
+    res.json({ ok: true, transfer });
+  })
+);
+
+router.post(
+  '/transfers/:id/approve',
+  asyncHandler(async (req, res) => {
+    const transfer = await approveTreasuryTransfer(req.params.id, req.auth.user, req.body?.note || '');
+    res.json({ ok: true, transfer });
+  })
+);
+
+router.post(
+  '/transfers/:id/confirm-receipt',
+  asyncHandler(async (req, res) => {
+    const transfer = await confirmTreasuryTransferReceipt(req.params.id, req.auth.user, req.body?.note || '');
+    res.json({ ok: true, transfer });
+  })
+);
+
+router.post(
+  '/transfers/:id/reject',
+  asyncHandler(async (req, res) => {
+    const transfer = await rejectTreasuryTransfer(req.params.id, req.auth.user, req.body?.reason || '');
+    res.json({ ok: true, transfer });
+  })
+);
+
+router.post(
+  '/transfers/:id/cancel',
+  asyncHandler(async (req, res) => {
+    const transfer = await cancelTreasuryTransfer(req.params.id, req.auth.user, req.body?.reason || '');
+    res.json({ ok: true, transfer });
+  })
+);
+
+// ---------- Rep Financial Custody ----------
+router.post(
+  '/custody/handovers',
+  asyncHandler(async (req, res) => {
+    const transfer = await recordCustodyHandover(req.body || {}, req.auth.user, { idempotencyKey: getIdemKey(req) });
+    res.status(201).json({ ok: true, transfer });
+  })
+);
+
+router.post(
+  '/custody/deposits',
+  asyncHandler(async (req, res) => {
+    const transfer = await recordCustodyDeposit(req.body || {}, req.auth.user, { idempotencyKey: getIdemKey(req) });
+    res.status(201).json({ ok: true, transfer });
+  })
+);
+
+router.post(
+  '/custody/collections',
+  asyncHandler(async (req, res) => {
+    const result = await recordCustodyCustomerCollection(req.body || {}, req.auth.user, { idempotencyKey: getIdemKey(req) });
+    res.status(201).json({ ok: true, ...result });
+  })
+);
+
+router.get(
+  '/custody/expenses',
+  asyncHandler(async (req, res) => {
+    const expenses = await listCustodyExpenses(req.auth.user, {
+      representativeId: typeof req.query.representativeId === 'string' ? req.query.representativeId : '',
+      status: typeof req.query.status === 'string' ? req.query.status : '',
+    });
+    res.json({ ok: true, expenses });
+  })
+);
+
+router.post(
+  '/custody/expenses',
+  asyncHandler(async (req, res) => {
+    const expense = await createCustodyExpense(req.body || {}, req.auth.user, { idempotencyKey: getIdemKey(req) });
+    res.status(201).json({ ok: true, expense });
+  })
+);
+
+router.post(
+  '/custody/expenses/:id/approve',
+  asyncHandler(async (req, res) => {
+    const expense = await approveCustodyExpense(req.params.id, req.auth.user);
+    res.json({ ok: true, expense });
+  })
+);
+
+router.post(
+  '/custody/expenses/:id/reject',
+  asyncHandler(async (req, res) => {
+    const expense = await rejectCustodyExpense(req.params.id, req.auth.user, req.body?.reason || '');
+    res.json({ ok: true, expense });
+  })
+);
+
+router.get(
+  '/custody/settlements',
+  asyncHandler(async (req, res) => {
+    const settlements = await listCustodySettlements(req.auth.user, {
+      representativeId: typeof req.query.representativeId === 'string' ? req.query.representativeId : '',
+      status: typeof req.query.status === 'string' ? req.query.status : '',
+    });
+    res.json({ ok: true, settlements });
+  })
+);
+
+router.post(
+  '/custody/settlements',
+  asyncHandler(async (req, res) => {
+    const settlement = await createCustodySettlement(req.body || {}, req.auth.user);
+    res.status(201).json({ ok: true, settlement });
+  })
+);
+
+router.post(
+  '/custody/settlements/:id/approve',
+  asyncHandler(async (req, res) => {
+    const settlement = await approveCustodySettlement(req.params.id, req.auth.user);
+    res.json({ ok: true, settlement });
+  })
+);
+
+router.post(
+  '/custody/settlements/:id/reject',
+  asyncHandler(async (req, res) => {
+    const settlement = await rejectCustodySettlement(req.params.id, req.auth.user, req.body?.reason || '');
+    res.json({ ok: true, settlement });
+  })
+);
+
+router.get(
+  '/custody/statement',
+  asyncHandler(async (req, res) => {
+    const statement = await getRepFinancialCustodyStatement(req.auth.user, {
+      representativeId: typeof req.query.representativeId === 'string' ? req.query.representativeId : '',
+      dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : '',
+      dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : '',
+      entryType: typeof req.query.entryType === 'string' ? req.query.entryType : '',
+      status: typeof req.query.status === 'string' ? req.query.status : '',
+      invoiceNumber: typeof req.query.invoiceNumber === 'string' ? req.query.invoiceNumber : '',
+      transferNumber: typeof req.query.transferNumber === 'string' ? req.query.transferNumber : '',
+    });
+    res.json({ ok: true, statement });
+  })
+);
+
+// ---------- Money Movements, Reconciliations, Reports, Sync ----------
+router.get(
+  '/movements',
+  asyncHandler(async (req, res) => {
+    const movements = await listMoneyMovements(req.auth.user, {
+      dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : '',
+      dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : '',
+      cashboxId: typeof req.query.cashboxId === 'string' ? req.query.cashboxId : '',
+      representativeId: typeof req.query.representativeId === 'string' ? req.query.representativeId : '',
+      entryType: typeof req.query.entryType === 'string' ? req.query.entryType : '',
+      search: typeof req.query.search === 'string' ? req.query.search : '',
+    });
+    res.json({ ok: true, movements });
+  })
+);
+
+router.get(
+  '/reconciliations',
+  asyncHandler(async (req, res) => {
+    const reconciliations = await listReconciliations(req.auth.user, {
+      cashboxId: typeof req.query.cashboxId === 'string' ? req.query.cashboxId : '',
+    });
+    res.json({ ok: true, reconciliations });
+  })
+);
+
+router.post(
+  '/reconciliations',
+  asyncHandler(async (req, res) => {
+    const reconciliation = await createReconciliation(req.body || {}, req.auth.user);
+    res.status(201).json({ ok: true, reconciliation });
+  })
+);
+
+router.patch(
+  '/reconciliations/:id/review',
+  asyncHandler(async (req, res) => {
+    const reconciliation = await reviewReconciliation(req.params.id, req.auth.user, req.body?.status || 'reviewed');
+    res.json({ ok: true, reconciliation });
+  })
+);
+
+router.get(
+  '/reports',
+  asyncHandler(async (req, res) => {
+    const reports = await getTreasuryReports(req.auth.user, {
+      dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : '',
+      dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : '',
+    });
+    res.json({ ok: true, reports });
+  })
+);
+
+router.post(
+  '/sync/batch',
+  asyncHandler(async (req, res) => {
+    const result = await syncTreasuryBatchOperations(req.body?.operations || [], req.auth.user);
+    res.json({ ok: true, ...result });
+  })
+);
+
+export default router;

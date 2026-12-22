@@ -1135,6 +1135,40 @@ export interface ExtraSettingsConfig {
   storefrontDraft?: StorefrontConfig;
   storefrontPublished?: StorefrontConfig;
   salesIndicators?: SalesIndicatorsSettings;
+  thermalPrinter?: ThermalPrinterSettings;
+}
+
+export type ThermalTransportMode = 'auto' | 'driver' | 'escpos_raster';
+export type ThermalConnectionType = 'usb' | 'usb_otg' | 'lan' | 'bluetooth' | 'virtual' | 'system' | 'unknown';
+
+export interface ThermalPrinterSettings {
+  /** Target hardware profile identifier */
+  targetModel: string;
+  /** Selected OS / USB printer identifier (empty = auto-detect XP-Q805K or ask user; never silently hijack unrelated printer) */
+  defaultPrinterName: string;
+  /** Paper roll width in mm (80mm standard for Xprinter XP-Q805K) */
+  paperWidthMm: 80 | 58;
+  /** Actual printable inner width in mm (~72mm at 203 DPI / 576 dots on XP-Q805K) */
+  printableWidthMm: number;
+  /** Font scale multiplier applied identically to preview & print output (0.85 – 1.35) */
+  fontScale: number;
+  /** Print density level (1=light, 2=normal, 3=dark, 4=extra dark) for thermal raster/driver */
+  density: 1 | 2 | 3 | 4;
+  /** Default number of copies (1 – 5) */
+  copies: number;
+  /** Enable automatic paper cutter when supported by hardware */
+  autoCut: boolean;
+  /** Extra trailing paper feed in mm so auto-cutter never clips the final footer line */
+  bottomFeedMm: number;
+  /** Preferred dispatch mode: auto (driver on Windows, USB OTG fallback on Android), driver, or escpos_raster */
+  transportMode: ThermalTransportMode;
+  /** Rasterize HTML to monochrome bitmap before ESC/POS transmission to guarantee connected Arabic shaping */
+  useArabicRasterForEscPos: boolean;
+  /** Attempt silent spooling when a verified printer is selected on Windows Electron */
+  silentPrint: boolean;
+  /** Printer resolution in DPI (203 DPI standard on XP-Q805K) */
+  dpi: number;
+  updatedAt?: string;
 }
 
 export type SalesIndicatorVisibilityMode = 'auto' | 'show' | 'hide';

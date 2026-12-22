@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: windows-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   windows-desktop:
     name: Build Windows Desktop Installer (EXE)
