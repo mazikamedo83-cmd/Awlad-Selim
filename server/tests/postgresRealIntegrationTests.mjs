@@ -957,13 +957,67 @@ try {
       await legacyPool.query(`INSERT INTO invoices (id, invoice_number, type, date, warehouse_id, warehouse_name, customer_id, payment_type, cashbox_id, subtotal, grand_total, created_by) VALUES ('INV-LEGACY-1', 'S-OLD-1', 'sales', '2025-11-10', 'W-LEGACY-1', 'مخزن التراث', 'C-LEGACY-1', 'cash', 'CB-LEGACY-1', 2900, 2900, 'U-LEGACY-1')`);
 
       const paths = resolveProgramDataPaths({ programDataRoot: legacyPdRoot });
+      const resolvedBackupsDir = path.join(paths.containerDir, 'backups');
+
+      // Guard: if pre-migration backup fails, upgrade MUST abort before modifying legacy v1 schema
+      await assert.rejects(
+        () =>
+          runDatabaseMigrations({
+            paths,
+            appRoot: process.cwd(),
+            pool: legacyPool,
+            backupRunner: async () => {
+              throw new Error('simulated pre-migration backup failure on legacy v1 DB');
+            },
+          }),
+        (err) => {
+          assert.equal(err.code, 'DB_PRE_MIGRATION_BACKUP_FAILED');
+          assert.equal(err.migrationStep, 'pre_migration_backup');
+          return true;
+        }
+      );
+      const schemaMigTableAfterAbort = await legacyPool.query(
+        `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'schema_migrations'`
+      );
+      assert.equal(schemaMigTableAfterAbort.rows.length, 0, 'Migration must not create schema_migrations when pre-migration backup fails');
+      const brandColAfterAbort = await legacyPool.query(
+        `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'brand_id'`
+      );
+      assert.equal(brandColAfterAbort.rows.length, 0, 'Migration must not alter legacy products table when pre-migration backup fails');
+
       const mig1 = await runDatabaseMigrations({ paths, appRoot: process.cwd(), pool: legacyPool });
       assert.equal(mig1.ok, true, mig1.error || 'Legacy v1 runDatabaseMigrations failed');
-      const resolvedBackupsDir = path.join(paths.containerDir, 'backups');
+      assert.equal(mig1.backupsDir, resolvedBackupsDir, 'runDatabaseMigrations must use resolvedBackupsDir');
+      assert.ok(mig1.preMigrationBackup?.ok && !mig1.preMigrationBackup?.skipped, 'Pre-migration backup must run and succeed for legacy v1 DB with data');
+
+      const returnedSnapshotPath = mig1.preMigrationBackup.snapshotPath;
+      assert.ok(returnedSnapshotPath, 'runDatabaseMigrations must return actual pre-migration backup snapshotPath');
+      assert.equal(path.dirname(path.resolve(returnedSnapshotPath)), path.resolve(resolvedBackupsDir), 'Pre-migration backup file must reside in resolvedBackupsDir');
+      assert.ok(fs.existsSync(returnedSnapshotPath), 'Pre-migration backup file must exist in resolvedBackupsDir before upgrading legacy v1 DB');
+      assert.ok(path.basename(returnedSnapshotPath).startsWith('tejarty-pg-backup-') && returnedSnapshotPath.endsWith('.json'), `Unexpected backup filename format: ${path.basename(returnedSnapshotPath)}`);
+      const preBackupStat = fs.statSync(returnedSnapshotPath);
+      assert.ok(preBackupStat.size > 0, 'Pre-migration backup file must be non-empty');
+
       const preBackupFiles = fs.existsSync(resolvedBackupsDir)
-        ? fs.readdirSync(resolvedBackupsDir).filter((f) => f.includes('awlad-pg-backup-'))
+        ? fs.readdirSync(resolvedBackupsDir).filter((f) => f.includes('tejarty-pg-backup-') || f.includes('awlad-pg-backup-'))
         : [];
       assert.ok(preBackupFiles.length >= 1, 'Pre-migration backup file must exist in resolvedBackupsDir before upgrading legacy v1 DB');
+
+      // Deeply verify backup integrity & actual legacy v1 payload rows
+      const verifiedPreBackup = verifyPostgreSqlBackupFile(returnedSnapshotPath);
+      assert.equal(verifiedPreBackup.ok, true, 'Pre-migration backup SHA-256 and metadata must verify cleanly');
+      assert.equal(verifiedPreBackup.sha256, mig1.preMigrationBackup.verifiedSha256);
+      assert.ok(verifiedPreBackup.tableCount >= 7, 'Pre-migration backup must include all legacy v1 tables');
+      assert.ok(verifiedPreBackup.totalRows >= 7, 'Pre-migration backup must include all legacy v1 rows');
+      const preTables = verifiedPreBackup.envelope.payload.tables;
+      assert.ok(preTables.users?.some((r) => r.id === 'U-LEGACY-1'), 'Backup must contain legacy user U-LEGACY-1');
+      assert.ok(preTables.warehouses?.some((r) => r.id === 'W-LEGACY-1'), 'Backup must contain legacy warehouse W-LEGACY-1');
+      assert.ok(preTables.cashboxes?.some((r) => r.id === 'CB-LEGACY-1' && Number(r.current_balance) === 15250.75), 'Backup must contain legacy cashbox CB-LEGACY-1 balance');
+      assert.ok(preTables.customers?.some((r) => r.id === 'C-LEGACY-1' && Number(r.current_balance) === 6420.5), 'Backup must contain legacy customer C-LEGACY-1 balance');
+      assert.ok(preTables.suppliers?.some((r) => r.id === 'S-LEGACY-1' && Number(r.current_balance) === 3100.25), 'Backup must contain legacy supplier S-LEGACY-1 balance');
+      assert.ok(preTables.products?.some((r) => r.id === 'P-LEGACY-1'), 'Backup must contain legacy product P-LEGACY-1');
+      assert.ok(preTables.invoices?.some((r) => r.id === 'INV-LEGACY-1' && Number(r.grand_total) === 2900), 'Backup must contain legacy invoice INV-LEGACY-1');
+      assert.equal('brand_id' in (preTables.products?.find((r) => r.id === 'P-LEGACY-1') || {}), false, 'Pre-migration backup must be captured BEFORE adding brand_id to products');
 
       // Verify fk_products_brand_id enforces integrity after upgrade, then re-run 3x idempotently
       await assert.rejects(
@@ -995,6 +1049,7 @@ try {
         requireBackupsDir: true,
       });
       assert.equal(backupSnap.ok, true);
+      assert.equal(verifyPostgreSqlBackupFile(backupSnap.snapshotPath).ok, true);
 
       await adminPg.query(`CREATE DATABASE "${restoreDbName}"`);
       const restUrl = new URL(baseCfgUrl.toString());
