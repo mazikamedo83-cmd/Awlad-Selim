@@ -735,16 +735,22 @@ export async function createCustomerOrder(payload, authContext) {
       const originDeviceId = payload.originDeviceId ? String(payload.originDeviceId).slice(0, 64) : null;
 
       const ordActorCtx = await resolveActorIdentityPgTx(client, actor);
+      let snapshotRouteId = cust.sales_route_id || null;
+      let snapshotRouteName = '';
+      if (snapshotRouteId) {
+        const srRes = await client.query(`SELECT name FROM sales_routes WHERE id = $1 LIMIT 1`, [snapshotRouteId]);
+        snapshotRouteName = srRes.rows[0]?.name || '';
+      }
       await client.query(
         `INSERT INTO customer_item_orders (
           id, request_number, customer_id, user_id, requester_type, submitted_by_name,
           representative_id, representative_name, customer_name, customer_phone, shop_name,
-          delivery_address, geo_coordinates, total_amount, advance_paid_amount, remaining_amount,
+          delivery_address, geo_coordinates, sales_route_id, sales_route_name, total_amount, advance_paid_amount, remaining_amount,
           sale_channel, subtotal_before_discount, offer_discount_total, cart_offer_id, cart_offer_discount, applied_offer_ids, applied_offers_snapshot,
           status, source_platform, origin_device_id, sync_status, notes, idempotency_key,
           actor_identity_id, actor_employee_id, acting_role, created_at, updated_at
         )
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,0,$14,$15,$16,$17,$18,$19,$20,$21,'pending',$22,$23,'synced',$24,$25,$26,$27,$28,$29,$29)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,0,$16,$17,$18,$19,$20,$21,$22,$23,'pending',$24,$25,'synced',$26,$27,$28,$29,$30,$31,$31)`,
         [
           orderId,
           requestNumber,
@@ -759,6 +765,8 @@ export async function createCustomerOrder(payload, authContext) {
           shopName,
           deliveryAddress,
           geoCoordinates,
+          snapshotRouteId,
+          snapshotRouteName,
           totalAmount,
           pricingEval.saleChannel,
           pricingEval.subtotalBeforeDiscount,
@@ -952,6 +960,10 @@ export async function createCustomerOrder(payload, authContext) {
     const requestNumber = `COR-${String(seqNum).padStart(5, '0')}`;
 
     const ordActorCtxJson = resolveActorIdentityJsonTx(db, actor);
+    const snapshotRouteIdJson = cust.salesRouteId || undefined;
+    const snapshotRouteNameJson = snapshotRouteIdJson
+      ? ((db.salesRoutes || []).find((r) => r && r.id === snapshotRouteIdJson)?.name || undefined)
+      : undefined;
     const newOrder = {
       id: orderId,
       requestNumber,
@@ -966,6 +978,8 @@ export async function createCustomerOrder(payload, authContext) {
       shopName: String(payload.shopName || cust.shopName || '').trim(),
       deliveryAddress: String(payload.deliveryAddress || cust.address || '').trim(),
       geoCoordinates: String(payload.geoCoordinates || cust.geoCoordinates || '').trim(),
+      salesRouteId: snapshotRouteIdJson,
+      salesRouteName: snapshotRouteNameJson,
       saleChannel: pricingEval.saleChannel,
       subtotalBeforeDiscount: pricingEval.subtotalBeforeDiscount,
       offerDiscountTotal: pricingEval.offerDiscountTotal,

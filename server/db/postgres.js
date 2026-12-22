@@ -11,6 +11,11 @@ import {
   CORE_REQUIRED_TABLES,
   CORE_REQUIRED_COLUMNS,
 } from './postgresSchemaSpec.js';
+import {
+  GEO_GOVERNORATES,
+  GEO_CITIES,
+  GEO_NEIGHBORHOODS,
+} from '../utils/egyptLocations.js';
 
 export { BASE_SCHEMA_TABLES, CORE_REQUIRED_TABLES, CORE_REQUIRED_COLUMNS };
 
@@ -3664,6 +3669,142 @@ export async function initializeSchema(customPool = null, options = {}) {
       await execSchemaSqlFragment(v30FkBlock, '09h_v30_min_order_limits');
     });
 
+    await runTrackedMigrationStep('09i_v31_geo_sales_routes', 'v31', async () => {
+      const v31Statements = [
+        `CREATE TABLE IF NOT EXISTS geo_governorates (
+          id VARCHAR(64) PRIMARY KEY,
+          code VARCHAR(64) UNIQUE,
+          name TEXT NOT NULL,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE TABLE IF NOT EXISTS geo_cities (
+          id VARCHAR(64) PRIMARY KEY,
+          governorate_id VARCHAR(64) NOT NULL REFERENCES geo_governorates(id),
+          name TEXT NOT NULL,
+          is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE TABLE IF NOT EXISTS geo_neighborhoods (
+          id VARCHAR(64) PRIMARY KEY,
+          city_id VARCHAR(64) NOT NULL REFERENCES geo_cities(id),
+          governorate_id VARCHAR(64) NOT NULL REFERENCES geo_governorates(id),
+          name TEXT NOT NULL,
+          is_custom BOOLEAN NOT NULL DEFAULT FALSE,
+          is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE TABLE IF NOT EXISTS sales_route_neighborhoods (
+          id VARCHAR(64) PRIMARY KEY,
+          route_id VARCHAR(64) NOT NULL REFERENCES sales_routes(id) ON DELETE CASCADE,
+          governorate_id VARCHAR(64) NOT NULL,
+          city_id VARCHAR(64) NOT NULL,
+          neighborhood_id VARCHAR(64) NOT NULL,
+          neighborhood_name TEXT NOT NULL DEFAULT '',
+          is_active_binding BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `ALTER TABLE sales_routes ADD COLUMN IF NOT EXISTS governorate_id VARCHAR(64)`,
+        `ALTER TABLE sales_routes ADD COLUMN IF NOT EXISTS governorate_name TEXT NOT NULL DEFAULT ''`,
+        `ALTER TABLE sales_routes ADD COLUMN IF NOT EXISTS city_id VARCHAR(64)`,
+        `ALTER TABLE sales_routes ADD COLUMN IF NOT EXISTS city_name TEXT NOT NULL DEFAULT ''`,
+        `ALTER TABLE customers ADD COLUMN IF NOT EXISTS governorate_id VARCHAR(64)`,
+        `ALTER TABLE customers ADD COLUMN IF NOT EXISTS city_id VARCHAR(64)`,
+        `ALTER TABLE customers ADD COLUMN IF NOT EXISTS neighborhood_id VARCHAR(64)`,
+        `ALTER TABLE customers ADD COLUMN IF NOT EXISTS neighborhood_name TEXT NOT NULL DEFAULT ''`,
+        `ALTER TABLE customers ADD COLUMN IF NOT EXISTS route_assignment_status VARCHAR(32) NOT NULL DEFAULT 'unassigned'`,
+        `ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS sales_route_id VARCHAR(64)`,
+        `ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS sales_route_name TEXT NOT NULL DEFAULT ''`,
+        `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS sales_route_id VARCHAR(64)`,
+        `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS sales_route_name TEXT NOT NULL DEFAULT ''`,
+        `CREATE INDEX IF NOT EXISTS idx_geo_cities_gov ON geo_cities(governorate_id, is_active)`,
+        `CREATE INDEX IF NOT EXISTS idx_geo_neighborhoods_city ON geo_neighborhoods(city_id, is_active)`,
+        `CREATE INDEX IF NOT EXISTS idx_geo_neighborhoods_gov ON geo_neighborhoods(governorate_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_srn_route ON sales_route_neighborhoods(route_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_srn_geo_lookup ON sales_route_neighborhoods(governorate_id, city_id, neighborhood_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_sales_routes_geo ON sales_routes(governorate_id, city_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_customers_geo_ids ON customers(governorate_id, city_id, neighborhood_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_orders_sales_route ON customer_item_orders(sales_route_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_invoices_sales_route ON invoices(sales_route_id)`,
+      ];
+      for (const stmt of v31Statements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            throw attachPgErrorDiagnostics(err, stmt, '09i_v31_geo_sales_routes');
+          }
+        }
+      }
+      // Partial unique index prevents two active routes from binding the same neighborhood in the same governorate+city
+      try {
+        await currentPool.query(
+          `CREATE UNIQUE INDEX IF NOT EXISTS uq_active_route_neighborhood ON sales_route_neighborhoods(governorate_id, city_id, neighborhood_id) WHERE is_active_binding = TRUE`
+        );
+      } catch {
+        // Fallback enforced transactionally on engines with partial-index syntax limits (e.g. pg-mem)
+      }
+
+      // Idempotent seed of Egypt governorates, cities, and neighborhoods (preserves custom admin entries)
+      const govCountRes = await currentPool.query('SELECT COUNT(*)::int AS c FROM geo_governorates');
+      if (Number(govCountRes.rows[0]?.c || 0) < GEO_GOVERNORATES.length) {
+        for (const g of GEO_GOVERNORATES) {
+          await currentPool.query(
+            `INSERT INTO geo_governorates (id, code, name, sort_order, is_active) VALUES ($1,$2,$3,$4,TRUE) ON CONFLICT (id) DO NOTHING`,
+            [g.id, g.code, g.name, g.sortOrder]
+          );
+        }
+      }
+      const cityCountRes = await currentPool.query('SELECT COUNT(*)::int AS c FROM geo_cities');
+      if (Number(cityCountRes.rows[0]?.c || 0) < GEO_CITIES.length) {
+        const batchSize = 50;
+        for (let i = 0; i < GEO_CITIES.length; i += batchSize) {
+          const chunk = GEO_CITIES.slice(i, i + batchSize);
+          const vals = [];
+          const placeholders = chunk
+            .map((c, idx) => {
+              const b = idx * 3;
+              vals.push(c.id, c.governorateId, c.name);
+              return `($${b + 1},$${b + 2},$${b + 3},TRUE)`;
+            })
+            .join(',');
+          await currentPool.query(
+            `INSERT INTO geo_cities (id, governorate_id, name, is_active) VALUES ${placeholders} ON CONFLICT (id) DO NOTHING`,
+            vals
+          );
+        }
+      }
+      const nbCountRes = await currentPool.query('SELECT COUNT(*)::int AS c FROM geo_neighborhoods');
+      if (Number(nbCountRes.rows[0]?.c || 0) < GEO_NEIGHBORHOODS.length) {
+        const batchSize = 100;
+        for (let i = 0; i < GEO_NEIGHBORHOODS.length; i += batchSize) {
+          const chunk = GEO_NEIGHBORHOODS.slice(i, i + batchSize);
+          const vals = [];
+          const placeholders = chunk
+            .map((n, idx) => {
+              const b = idx * 4;
+              vals.push(n.id, n.cityId, n.governorateId, n.name);
+              return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},FALSE,TRUE)`;
+            })
+            .join(',');
+          await currentPool.query(
+            `INSERT INTO geo_neighborhoods (id, city_id, governorate_id, name, is_custom, is_active) VALUES ${placeholders} ON CONFLICT (id) DO NOTHING`,
+            vals
+          );
+        }
+      }
+
+      // Preserve existing customer route assignments cleanly without modifying addresses or financial records
+      try {
+        await currentPool.query(
+          `UPDATE customers SET route_assignment_status = 'manual_assigned' WHERE COALESCE(sales_route_id, '') <> '' AND (route_assignment_status IS NULL OR route_assignment_status = '' OR route_assignment_status = 'unassigned')`
+        );
+      } catch {
+        // Non-fatal
+      }
+    });
+
     // Idempotent runtime safety check for critical transfer/invoice link columns & sequences on already-migrated legacy DBs
     const runtimeTransferRepairStmts = [
       "CREATE SEQUENCE IF NOT EXISTS seq_stock_transfer_no",
@@ -3678,8 +3819,62 @@ export async function initializeSchema(customPool = null, options = {}) {
       "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sender_representative_id VARCHAR(64)",
       "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sender_representative_name TEXT DEFAULT ''",
       "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS transfer_mode VARCHAR(32) NOT NULL DEFAULT 'transfer'",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS dispatched_by TEXT",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS dispatched_at TIMESTAMPTZ",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sent_by TEXT",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS duration_ms INT",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS reviewed_by TEXT",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS executed_at TIMESTAMPTZ",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS received_by TEXT",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS received_at TIMESTAMPTZ",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS confirmed_by_user_id VARCHAR(64)",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS confirmation_notes TEXT DEFAULT ''",
       "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+      "ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
+      "ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS barcode VARCHAR(64)",
+      "ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS approved_qty NUMERIC(12, 3)",
+      "ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS executed_qty NUMERIC(12, 3)",
+      "ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS received_qty NUMERIC(12, 3)",
+      "ALTER TABLE rep_item_transfer_items ADD COLUMN IF NOT EXISTS discrepancy_qty NUMERIC(12, 3)",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS transfer_type VARCHAR(32) NOT NULL DEFAULT 'warehouse_transfer'",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS reason TEXT DEFAULT ''",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT ''",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS rejection_reason TEXT",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS approved_by_user_id VARCHAR(64)",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS approved_by TEXT",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS executed_by_user_id VARCHAR(64)",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS executed_by TEXT",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS executed_at TIMESTAMPTZ",
       "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
+      "ALTER TABLE stock_transfer_requests ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+      "ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS product_code VARCHAR(64) DEFAULT ''",
+      "ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS product_barcode VARCHAR(64) DEFAULT ''",
+      "ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS unit_factor NUMERIC(12, 3) NOT NULL DEFAULT 1.000",
+      "ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS available_qty_snapshot NUMERIC(14, 3) NOT NULL DEFAULT 0.000",
+      "ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS executed_qty NUMERIC(14, 3)",
+      "ALTER TABLE stock_transfer_request_items ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT ''",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS movement_number VARCHAR(64)",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS target_warehouse_id VARCHAR(64)",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS target_warehouse_name TEXT",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS unit VARCHAR(32) DEFAULT ''",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS unit_factor NUMERIC(12, 3) NOT NULL DEFAULT 1.000",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS unit_cost NUMERIC(14, 2) NOT NULL DEFAULT 0.00",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS balance_before NUMERIC(12, 3)",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS balance_after NUMERIC(12, 3) DEFAULT 0.000",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS related_doc_type VARCHAR(32)",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS related_doc_id VARCHAR(64)",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS related_doc_number VARCHAR(64)",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS actor_identity_id VARCHAR(64)",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS actor_employee_id VARCHAR(64)",
+      "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS acting_role VARCHAR(32)",
     ];
     for (const stmt of runtimeTransferRepairStmts) {
       try {

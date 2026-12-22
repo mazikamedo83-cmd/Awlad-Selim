@@ -2351,3 +2351,73 @@ CREATE TABLE IF NOT EXISTS notification_deliveries (
 CREATE INDEX IF NOT EXISTS idx_notification_deliveries_notif
   ON notification_deliveries(notification_id, created_at DESC);
 
+-- v31: Geographic Hierarchy & Automatic Sales Route Binding
+CREATE TABLE IF NOT EXISTS geo_governorates (
+  id VARCHAR(64) PRIMARY KEY,
+  code VARCHAR(64) UNIQUE,
+  name TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS geo_cities (
+  id VARCHAR(64) PRIMARY KEY,
+  governorate_id VARCHAR(64) NOT NULL REFERENCES geo_governorates(id),
+  name TEXT NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS geo_neighborhoods (
+  id VARCHAR(64) PRIMARY KEY,
+  city_id VARCHAR(64) NOT NULL REFERENCES geo_cities(id),
+  governorate_id VARCHAR(64) NOT NULL REFERENCES geo_governorates(id),
+  name TEXT NOT NULL,
+  is_custom BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sales_route_neighborhoods (
+  id VARCHAR(64) PRIMARY KEY,
+  route_id VARCHAR(64) NOT NULL REFERENCES sales_routes(id) ON DELETE CASCADE,
+  governorate_id VARCHAR(64) NOT NULL,
+  city_id VARCHAR(64) NOT NULL,
+  neighborhood_id VARCHAR(64) NOT NULL,
+  neighborhood_name TEXT NOT NULL DEFAULT '',
+  is_active_binding BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE sales_routes ADD COLUMN IF NOT EXISTS governorate_id VARCHAR(64);
+ALTER TABLE sales_routes ADD COLUMN IF NOT EXISTS governorate_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE sales_routes ADD COLUMN IF NOT EXISTS city_id VARCHAR(64);
+ALTER TABLE sales_routes ADD COLUMN IF NOT EXISTS city_name TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS governorate_id VARCHAR(64);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS city_id VARCHAR(64);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS neighborhood_id VARCHAR(64);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS neighborhood_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS route_assignment_status VARCHAR(32) NOT NULL DEFAULT 'unassigned';
+
+ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS sales_route_id VARCHAR(64);
+ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS sales_route_name TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS sales_route_id VARCHAR(64);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS sales_route_name TEXT NOT NULL DEFAULT '';
+
+CREATE INDEX IF NOT EXISTS idx_geo_cities_gov ON geo_cities(governorate_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_geo_neighborhoods_city ON geo_neighborhoods(city_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_geo_neighborhoods_gov ON geo_neighborhoods(governorate_id);
+CREATE INDEX IF NOT EXISTS idx_srn_route ON sales_route_neighborhoods(route_id);
+CREATE INDEX IF NOT EXISTS idx_srn_geo_lookup ON sales_route_neighborhoods(governorate_id, city_id, neighborhood_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_active_route_neighborhood
+  ON sales_route_neighborhoods(governorate_id, city_id, neighborhood_id)
+  WHERE is_active_binding = TRUE;
+CREATE INDEX IF NOT EXISTS idx_sales_routes_geo ON sales_routes(governorate_id, city_id);
+CREATE INDEX IF NOT EXISTS idx_customers_geo_ids ON customers(governorate_id, city_id, neighborhood_id);
+CREATE INDEX IF NOT EXISTS idx_orders_sales_route ON customer_item_orders(sales_route_id);
+CREATE INDEX IF NOT EXISTS idx_invoices_sales_route ON invoices(sales_route_id);
+
+

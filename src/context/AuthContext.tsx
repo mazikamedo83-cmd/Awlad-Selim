@@ -545,8 +545,12 @@ interface AuthContextType {
     address?: string;
     shopName?: string;
     governorate?: string;
+    governorateId?: string;
     area?: string;
     city?: string;
+    cityId?: string;
+    neighborhoodId?: string;
+    neighborhoodName?: string;
     latitude?: number | null;
     longitude?: number | null;
     locationCapturedAt?: string | null;
@@ -562,6 +566,11 @@ interface AuthContextType {
     pendingActivation?: boolean;
     message?: string;
     customerService?: { phone?: string; whatsapp?: string; message?: string };
+    routeInfo?: {
+      assigned: boolean;
+      route: { id: string; name: string; representativeName?: string } | null;
+      message: string;
+    } | null;
   }>;
   bootstrapAdmin: (payload: {
     fullName: string;
@@ -1073,8 +1082,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     address?: string;
     shopName?: string;
     governorate?: string;
+    governorateId?: string;
     area?: string;
     city?: string;
+    cityId?: string;
+    neighborhoodId?: string;
+    neighborhoodName?: string;
     latitude?: number | null;
     longitude?: number | null;
     locationCapturedAt?: string | null;
@@ -1090,6 +1103,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     pendingActivation?: boolean;
     message?: string;
     customerService?: { phone?: string; whatsapp?: string; message?: string };
+    routeInfo?: {
+      assigned: boolean;
+      route: { id: string; name: string; representativeName?: string } | null;
+      message: string;
+    } | null;
   }> => {
     const descriptor = getClientDeviceDescriptor();
     const baseUrl = getConfiguredApiBaseUrl();
@@ -1101,6 +1119,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         accountStatus?: string;
         message?: string;
         customerService?: { phone?: string; whatsapp?: string; message?: string };
+        routeInfo?: {
+          assigned: boolean;
+          route: { id: string; name: string; representativeName?: string } | null;
+          message: string;
+        } | null;
         accessToken?: string | null;
         refreshToken?: string | null;
         user: User;
@@ -1128,6 +1151,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             res.message ||
             tr('تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.'),
           customerService: res.customerService,
+          routeInfo: res.routeInfo || null,
         };
       }
 

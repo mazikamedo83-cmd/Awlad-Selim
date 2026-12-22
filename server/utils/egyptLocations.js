@@ -1,7 +1,93 @@
 /**
- * Structured database of all 27 Egyptian governorates and their centers/districts/cities.
+ * Structured database of all 27 Egyptian governorates, their cities/centers,
+ * and neighborhoods with stable deterministic IDs.
  * Completely independent from Sales Routes (خطوط السير).
  */
+
+function slugifyGeoPart(raw) {
+  const s = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^\p{L}\p{N}_-]+/gu, '');
+  return s || 'x';
+}
+
+function stableGeoId(prefix, ...parts) {
+  return `${prefix}_${parts.map(slugifyGeoPart).join('_')}`.slice(0, 64);
+}
+
+/**
+ * Curated real neighborhoods for prominent cities (examples for admin selection).
+ * Any city without a custom list automatically gets baseline default zones (وسط المدينة، الحي الأول، ...)
+ * and admins can also add unlimited custom neighborhoods in PostgreSQL.
+ */
+const CITY_NEIGHBORHOODS_SEED = {
+  'الشرقية::الزقازيق': [
+    'القومية',
+    'الغشام',
+    'فلل الجامعة',
+    'المنتزه',
+    'النحال',
+    'شارع فاروق',
+    'كفر الزقازيق البحري',
+    'حي أول الزقازيق',
+    'حي ثان الزقازيق',
+    'منشية أباظة',
+    'الحسينية',
+    'السلام',
+    'المساكن الشعبية',
+    'كفر محمد حسين',
+    'الزراعة',
+    'الأشراف',
+    'توحيد',
+    'الصيادين',
+  ],
+  'الشرقية::العاشر من رمضان': [
+    'المجاورة الأولى',
+    'المجاورة الثانية',
+    'الأردنية',
+    'الحي الثاني عشر',
+    'الحي السادس عشر',
+    'منطقة المصانع',
+  ],
+  'الشرقية::بلبيس': ['وسط المدينة', 'غيتة', 'البلاشون', 'ميت ربيعة', 'أولاد سيف'],
+  'الشرقية::منيا القمح': ['وسط المدينة', 'التلين', 'السعديين', 'شبرا السلام', 'سنهوا'],
+  'الشرقية::فاقوس': ['وسط المدينة', 'المنشية الجديدة', 'سعدون', 'أبو شلبي', 'الديدامون'],
+  'القاهرة::مدينة نصر': ['الحي السابع', 'الحي الثامن', 'الحي العاشر', 'عباس العقاد', 'مكرم عبيد', 'زهراء مدينة نصر', 'رابعة العدوية'],
+  'القاهرة::مصر الجديدة': ['روكسي', 'الكوربة', 'الميرغني', 'ألماظة', 'أرض الجولف', 'النزهة الجديدة'],
+  'القاهرة::المعادي': ['دجلة', 'المعادي الجديدة', 'زهراء المعادي', 'حدائق المعادي', 'ثكنات المعادي'],
+  'القاهرة::التجمع الخامس': ['حي النرجس', 'حي الياسمين', 'شارع التسعين', 'الأندلس', 'اللوتس', 'الشويفات'],
+  'القاهرة::حلوان': ['وسط حلوان', 'وادي حوف', 'حدائق حلوان', 'المعصرة', 'مدينة 15 مايو'],
+  'القاهرة::شبرا': ['روض الفرج', 'شبرا مصر', 'الساحل', 'الخلفاوي', 'مسرة'],
+  'الجيزة::الدقي': ['المساحة', 'ميدان الدقي', 'شارع التحرير', 'نادي الصيد', 'مصدق'],
+  'الجيزة::المهندسين': ['جامعة الدول العربية', 'أرض اللواء', 'ميدان لبنان', 'البصراوي', 'أحمد عرابي'],
+  'الجيزة::الهرم': ['المريوطية', 'الطالبية', 'مشعل', 'الرماية', 'اللبيني'],
+  'الجيزة::فيصل': ['الطوابق', 'المطبعة', 'العشرين', 'التعاون', 'المريوطية فيصل'],
+  'الجيزة::مدينة 6 أكتوبر': ['الحي الأول', 'الحي الثاني', 'الحي السابع', 'الحي الحادي عشر', 'الحصري', 'المنطقة الصناعية'],
+  'الجيزة::الشيخ زايد': ['الحي الأول', 'الحي الثامن', 'الحي الثالث عشر', 'الحي السادس عشر', 'المحور المركزي'],
+  'الإسكندرية::سموحة': ['ميدان فيكتور عمانويل', 'الزهران', 'فوزي معاذ', 'سموحة الجديدة'],
+  'الإسكندرية::المنتزه': ['المندرة', 'العصافرة', 'سيدي بشر بحري', 'أبو قير', 'المعمورة البلد'],
+  'الإسكندرية::العجمي': ['الهانوفيل', 'البيطاش', 'أبو يوسف', 'الكيلو 21', 'الورديان'],
+  'الدقهلية::المنصورة': ['توريل', 'حي الجامعة', 'المشاية السفلية', 'جديلة', 'سندوب', 'العباسي', 'الدراسات', 'قناة السويس'],
+  'الدقهلية::طلخا': ['وسط طلخا', 'تقسيم المعلمين', 'بطرة', 'ديسط'],
+  'الغربية::طنطا': ['الاستاد', 'حي أول طنطا', 'حي ثان طنطا', 'سيجر', 'سبرباي', 'الجلاد', 'المعرض'],
+  'الغربية::المحلة الكبرى': ['الشون', 'المشحمة', 'منشية البكري', 'السبع بنات', 'الجمهورية'],
+  'القليوبية::بنها': ['الأهرام', 'المنشية', 'أتريب', 'كفر الجزار', 'الفلل'],
+  'القليوبية::شبرا الخيمة': ['بهتيم', 'مسطرد', 'بيجام', 'أم بيومي', 'المؤسسة'],
+  'المنوفية::شبين الكوم': ['البر الشرقي', 'الحي القبلي', 'الحي البحري', 'المصيلحة', 'كفر المصيلحة'],
+  'البحيرة::دمنهور': ['شبرا دمنهور', 'أبو الريش', 'المساكن', 'سيدي عمر', 'عبد السلام الشاذلي'],
+  'الإسماعيلية::الإسماعيلية': ['الشيخ زايد', 'حي السلام', 'حي ثالث', 'السلطان حسين', 'أبو عطوة'],
+  'بورسعيد::الشرق': ['وسط البلد', 'طرح البحر', 'المعمورة'],
+  'السويس::الأربعين': ['الأربعين', 'الغريب', 'المثلث', 'كفر أحمد عبده'],
+  'الفيوم::الفيوم': ['المسلة', 'الشيخ حسن', 'كيمان فارس', 'دلة', 'الصوفي'],
+  'المنيا::المنيا': ['أرض سلطان', 'طه حسين', 'شلبى', 'الحسيني', 'العدوة'],
+  'أسيوط::أسيوط': ['الزهراء', 'الوليدية', 'الأربعين', 'الجمهورية', 'الشركة'],
+  'سوهاج::سوهاج': ['حي شرق', 'حي غرب', 'الشهيد', 'مدينة ناصر', 'أسيوط البحري'],
+};
+
+const DEFAULT_CITY_NEIGHBORHOODS = ['وسط المدينة', 'الحي الشرقي', 'الحي الغربي', 'الحي الشمالي', 'الحي الجنوبي'];
+
 export const EGYPT_GOVERNORATES = [
   {
     id: 'cairo',
@@ -140,11 +226,104 @@ export const EGYPT_GOVERNORATES = [
   },
 ];
 
+// Build normalized 3-level catalog with stable IDs (gov_* -> city_* -> nb_*)
+export const GEO_GOVERNORATES = EGYPT_GOVERNORATES.map((g, idx) => ({
+  id: stableGeoId('gov', g.id),
+  code: g.id,
+  name: g.name,
+  sortOrder: idx + 1,
+}));
+
+export const GEO_CITIES = [];
+export const GEO_NEIGHBORHOODS = [];
+
+const govByIdMap = new Map();
+const govByNameMap = new Map();
+const cityByIdMap = new Map();
+const nbByIdMap = new Map();
+
+for (const g of EGYPT_GOVERNORATES) {
+  const govId = stableGeoId('gov', g.id);
+  const govObj = { id: govId, code: g.id, name: g.name };
+  govByIdMap.set(govId, govObj);
+  govByIdMap.set(g.id, govObj);
+  govByNameMap.set(g.name, govObj);
+
+  for (const distName of g.districts) {
+    const cityId = stableGeoId('city', g.id, distName);
+    const cityObj = { id: cityId, governorateId: govId, name: distName };
+    GEO_CITIES.push(cityObj);
+    cityByIdMap.set(cityId, cityObj);
+
+    const seedKey = `${g.name}::${distName}`;
+    const nbNames = CITY_NEIGHBORHOODS_SEED[seedKey] || DEFAULT_CITY_NEIGHBORHOODS;
+    const seenNb = new Set();
+    for (const nbName of nbNames) {
+      const cleanNb = String(nbName || '').trim();
+      if (!cleanNb || seenNb.has(cleanNb)) continue;
+      seenNb.add(cleanNb);
+      const nbId = stableGeoId('nb', g.id, distName, cleanNb);
+      const nbObj = { id: nbId, cityId, governorateId: govId, name: cleanNb, isCustom: false };
+      GEO_NEIGHBORHOODS.push(nbObj);
+      nbByIdMap.set(nbId, nbObj);
+    }
+  }
+}
+
+export function makeCustomNeighborhoodId(cityId, name) {
+  return stableGeoId('nbc', cityId, name);
+}
+
 export function getDistrictsForGovernorate(governorateName) {
   const clean = String(governorateName || '').trim();
   if (!clean) return [];
   const found = EGYPT_GOVERNORATES.find(
-    (g) => g.name === clean || g.id === clean.toLowerCase()
+    (g) => g.name === clean || g.id === clean.toLowerCase() || stableGeoId('gov', g.id) === clean
   );
   return found ? found.districts : [];
+}
+
+export function getCitiesForGovernorate(govIdOrName) {
+  const clean = String(govIdOrName || '').trim();
+  if (!clean) return [];
+  const gov = govByIdMap.get(clean) || govByIdMap.get(clean.toLowerCase()) || govByNameMap.get(clean);
+  if (!gov) return [];
+  return GEO_CITIES.filter((c) => c.governorateId === gov.id);
+}
+
+export function getNeighborhoodsForCity(cityIdOrName, govIdOrName = '') {
+  const cleanCity = String(cityIdOrName || '').trim();
+  if (!cleanCity) return [];
+  const byId = cityByIdMap.get(cleanCity);
+  if (byId) return GEO_NEIGHBORHOODS.filter((n) => n.cityId === byId.id);
+  const gov = govIdOrName
+    ? (govByIdMap.get(String(govIdOrName).trim()) || govByNameMap.get(String(govIdOrName).trim()))
+    : null;
+  const matchedCity = GEO_CITIES.find(
+    (c) => c.name === cleanCity && (!gov || c.governorateId === gov.id)
+  );
+  if (!matchedCity) return [];
+  return GEO_NEIGHBORHOODS.filter((n) => n.cityId === matchedCity.id);
+}
+
+export function findStaticGovernorate(idOrName) {
+  const clean = String(idOrName || '').trim();
+  if (!clean) return null;
+  return govByIdMap.get(clean) || govByIdMap.get(clean.toLowerCase()) || govByNameMap.get(clean) || null;
+}
+
+export function findStaticCity(cityIdOrName, govId = '') {
+  const clean = String(cityIdOrName || '').trim();
+  if (!clean) return null;
+  const byId = cityByIdMap.get(clean);
+  if (byId && (!govId || byId.governorateId === govId)) return byId;
+  return GEO_CITIES.find((c) => c.name === clean && (!govId || c.governorateId === govId)) || null;
+}
+
+export function findStaticNeighborhood(nbIdOrName, cityId = '') {
+  const clean = String(nbIdOrName || '').trim();
+  if (!clean) return null;
+  const byId = nbByIdMap.get(clean);
+  if (byId && (!cityId || byId.cityId === cityId)) return byId;
+  return GEO_NEIGHBORHOODS.find((n) => n.name === clean && (!cityId || n.cityId === cityId)) || null;
 }

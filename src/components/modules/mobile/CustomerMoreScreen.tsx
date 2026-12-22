@@ -192,6 +192,28 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           </button>
         </div>
 
+        {(customer?.governorate || customer?.city || customer?.area || customer?.salesRouteName || customer?.salesRouteId) && (
+          <div className="px-2.5 py-1.5 rounded-md bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+            <span className="text-slate-600 dark:text-[#A9BCD9] inline-flex items-center gap-1 min-w-0">
+              <MapPin className="w-3.5 h-3.5 text-[#001868] dark:text-[#FFB800] shrink-0" />
+              <span className="truncate">
+                {[customer?.governorate, customer?.city, customer?.neighborhoodName || customer?.area].filter(Boolean).join(' · ') || '-'}
+              </span>
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded font-bold shrink-0 ${
+                customer?.salesRouteName || customer?.salesRouteId
+                  ? 'bg-blue-50 dark:bg-blue-950/60 text-[#001868] dark:text-[#85B8FF] border border-blue-200 dark:border-blue-800'
+                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800'
+              }`}
+            >
+              {customer?.salesRouteName || customer?.salesRouteId
+                ? `${t('خط السير:', 'Route:')} ${customer.salesRouteName || ''}`
+                : t('لم يتم تحديد خط سير لهذه المنطقة حاليًا', 'No route assigned yet')}
+            </span>
+          </div>
+        )}
+
         {allowPriceView && (
           <div className="px-2.5 py-1.5 rounded-md bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] flex items-center justify-between text-xs">
             <span className="font-bold text-slate-600 dark:text-[#A9BCD9]">{t('الرصيد الحالي:', 'Current Balance:')}</span>

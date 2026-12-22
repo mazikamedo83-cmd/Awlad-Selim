@@ -88,6 +88,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'blocked'>('all');
   const [classificationFilter, setClassificationFilter] = useState<'all' | 'app_and_direct' | 'app_only' | 'regular'>('all');
+  const [routeFilter, setRouteFilter] = useState<string>('all');
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -292,6 +293,16 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
     return set;
   }, [syncQueue]);
 
+  const availableCustomerRoutes = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of customers) {
+      if (c.salesRouteId) {
+        map.set(c.salesRouteId, c.salesRouteName || c.salesRouteId);
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [customers]);
+
   const filteredCustomers = useMemo(() => {
     return customers.filter(c => {
       const q = searchTerm.toLowerCase();
@@ -301,6 +312,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
         (c.shopName && c.shopName.toLowerCase().includes(q)) ||
         (c.governorate && c.governorate.toLowerCase().includes(q)) ||
         (c.area && c.area.toLowerCase().includes(q)) ||
+        (c.salesRouteName && c.salesRouteName.toLowerCase().includes(q)) ||
         c.phone.includes(searchTerm) ||
         (c.secondaryPhone && c.secondaryPhone.includes(searchTerm)) ||
         (Array.isArray(c.phones) && c.phones.some((p) => String(p.phone || p.number || '').includes(searchTerm))) ||
@@ -310,9 +322,12 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
       const matchStatus = statusFilter === 'all' || c.status === statusFilter;
       const clsKey = customerClassificationMap.get(c.id)?.key || 'regular';
       const matchClass = classificationFilter === 'all' || clsKey === classificationFilter;
-      return matchSearch && matchStatus && matchClass;
+      const matchRoute =
+        routeFilter === 'all' ||
+        (routeFilter === '__unassigned__' ? !c.salesRouteId : c.salesRouteId === routeFilter);
+      return matchSearch && matchStatus && matchClass && matchRoute;
     });
-  }, [customers, searchTerm, statusFilter, classificationFilter, customerClassificationMap]);
+  }, [customers, searchTerm, statusFilter, classificationFilter, routeFilter, customerClassificationMap]);
 
   // Overall metrics (restricted to authorized finance/admin roles — never computed for representatives)
   const totalDebts = useMemo(() => {
@@ -1246,6 +1261,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                       {[selectedCustomer.governorate, selectedCustomer.area].filter(Boolean).join(' · ')}
                     </span>
                   )}
+                  <span
+                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-lg border ${
+                      selectedCustomer.salesRouteName || selectedCustomer.salesRouteId
+                        ? 'bg-blue-50 text-[#001868] border-blue-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                  >
+                    {selectedCustomer.salesRouteName || selectedCustomer.salesRouteId
+                      ? `${t('خط السير:', 'Route:')} ${selectedCustomer.salesRouteName || selectedCustomer.salesRouteId}`
+                      : t('بدون خط سير', 'No route')}
+                  </span>
                   {(() => {
                     const cls = customerClassificationMap.get(selectedCustomer.id);
                     return cls ? (
@@ -2641,6 +2667,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
               <option value="app_only">{t('عميل تطبيق', 'App Customer')}</option>
               <option value="regular">{t('عميل عادي', 'Regular Customer')}</option>
             </select>
+            <select
+              value={routeFilter}
+              onChange={(e) => setRouteFilter(e.target.value)}
+              className="h-7 w-full sm:w-auto sm:flex-1 min-w-[140px] bg-slate-50 border border-slate-300 rounded-md px-2 text-[11px] font-bold text-slate-700 outline-hidden focus:border-blue-600"
+            >
+              <option value="all">{t('كل خطوط السير', 'All Sales Routes')}</option>
+              <option value="__unassigned__">{t('بدون خط سير', 'Unassigned Route')}</option>
+              {availableCustomerRoutes.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </select>
           </div>
         }
         emptyTitle={t('لا يوجد عملاء مسجلون حالياً', 'No customers registered yet')}
@@ -2692,6 +2729,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                   {cls && (
                     <span className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded shrink-0 ${cls.badgeClass}`}>
                       {cls.label}
+                    </span>
+                  )}
+                  {(cust.salesRouteName || cust.salesRouteId) && (
+                    <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-[#001868] border border-blue-200 shrink-0">
+                      {cust.salesRouteName || t('مربوط بخط', 'Assigned')}
                     </span>
                   )}
                   {tentativeCustomerIds.has(cust.id) && (

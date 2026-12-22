@@ -2207,6 +2207,76 @@ export async function fetchPublicSalesRoutesApi(): Promise<{
   return apiRequest('/api/sales-routes/public', { method: 'GET', skipAuth: true });
 }
 
+export async function fetchGeoGovernoratesApi(): Promise<{
+  ok: boolean;
+  governorates: import('../utils/egyptLocations').GeoGovernorate[];
+}> {
+  return apiRequest('/api/sales-routes/geo/governorates', { method: 'GET', skipAuth: true });
+}
+
+export async function fetchGeoCitiesApi(governorateId: string): Promise<{
+  ok: boolean;
+  cities: import('../utils/egyptLocations').GeoCity[];
+}> {
+  const q = new URLSearchParams({ governorateId });
+  return apiRequest(`/api/sales-routes/geo/cities?${q.toString()}`, { method: 'GET', skipAuth: true });
+}
+
+export async function fetchGeoNeighborhoodsApi(cityId: string, governorateId?: string): Promise<{
+  ok: boolean;
+  neighborhoods: import('../utils/egyptLocations').GeoNeighborhood[];
+}> {
+  const q = new URLSearchParams({ cityId });
+  if (governorateId) q.set('governorateId', governorateId);
+  return apiRequest(`/api/sales-routes/geo/neighborhoods?${q.toString()}`, { method: 'GET', skipAuth: true });
+}
+
+export async function fetchAdminGeoNeighborhoodsApi(cityId: string, governorateId?: string): Promise<{
+  ok: boolean;
+  neighborhoods: import('../utils/egyptLocations').GeoNeighborhood[];
+}> {
+  const q = new URLSearchParams({ cityId });
+  if (governorateId) q.set('governorateId', governorateId);
+  return apiRequest(`/api/sales-routes/admin/geo/neighborhoods?${q.toString()}`, { method: 'GET' });
+}
+
+export async function createCustomNeighborhoodApi(payload: {
+  governorateId?: string;
+  cityId: string;
+  name: string;
+}): Promise<{ ok: boolean; neighborhood: import('../utils/egyptLocations').GeoNeighborhood }> {
+  return apiRequest('/api/sales-routes/geo/neighborhoods', { method: 'POST', body: payload });
+}
+
+export async function resolveSalesRouteByGeoApi(params: {
+  governorateId?: string;
+  cityId?: string;
+  neighborhoodId: string;
+}): Promise<{
+  ok: boolean;
+  assigned: boolean;
+  route: {
+    id: string;
+    name: string;
+    description?: string;
+    representativeId?: string;
+    representativeName?: string;
+  } | null;
+  message: string;
+}> {
+  const q = new URLSearchParams({ neighborhoodId: params.neighborhoodId });
+  if (params.governorateId) q.set('governorateId', params.governorateId);
+  if (params.cityId) q.set('cityId', params.cityId);
+  return apiRequest(`/api/sales-routes/resolve?${q.toString()}`, { method: 'GET', skipAuth: true });
+}
+
+export async function fetchUnmappedAreasApi(): Promise<{
+  ok: boolean;
+  areas: import('../types').UnmappedGeoArea[];
+}> {
+  return apiRequest('/api/sales-routes/unmapped-areas', { method: 'GET' });
+}
+
 export async function fetchSalesRoutesApi(): Promise<{
   ok: boolean;
   routes: import('../types').SalesRoute[];
@@ -2220,6 +2290,12 @@ export async function createSalesRouteApi(payload: {
   status?: 'active' | 'inactive';
   visibleOnRegistration?: boolean;
   representativeId?: string;
+  governorateId?: string;
+  governorateName?: string;
+  cityId?: string;
+  cityName?: string;
+  neighborhoodIds?: string[];
+  syncExistingCustomers?: boolean;
 }): Promise<{ ok: boolean; route: import('../types').SalesRoute }> {
   return apiRequest('/api/sales-routes', { method: 'POST', body: payload });
 }
@@ -2232,9 +2308,50 @@ export async function updateSalesRouteApi(
     status: 'active' | 'inactive';
     visibleOnRegistration: boolean;
     representativeId: string | null;
+    governorateId: string;
+    governorateName: string;
+    cityId: string;
+    cityName: string;
+    neighborhoodIds: string[];
+    syncExistingCustomers: boolean;
   }>
 ): Promise<{ ok: boolean; route: import('../types').SalesRoute }> {
   return apiRequest(`/api/sales-routes/${encodeURIComponent(id)}`, { method: 'PUT', body: payload });
+}
+
+export async function deleteSalesRouteApi(id: string): Promise<{ ok: boolean; deletedId: string }> {
+  return apiRequest(`/api/sales-routes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function moveNeighborhoodBetweenRoutesApi(
+  fromRouteId: string,
+  payload: {
+    toRouteId: string;
+    neighborhoodId: string;
+    cityId?: string;
+    governorateId?: string;
+    reason?: string;
+  }
+): Promise<{
+  ok: boolean;
+  fromRouteId: string;
+  toRouteId: string;
+  neighborhoodId: string;
+  movedCustomersCount: number;
+}> {
+  return apiRequest(`/api/sales-routes/${encodeURIComponent(fromRouteId)}/move-neighborhood`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function rebindExistingCustomersByGeoApi(payload?: {
+  onlyUnassigned?: boolean;
+}): Promise<{ ok: boolean; reboundCount: number; skippedCount: number }> {
+  return apiRequest('/api/sales-routes/rebind-existing-customers', {
+    method: 'POST',
+    body: payload || { onlyUnassigned: true },
+  });
 }
 
 export async function assignRepToRouteApi(

@@ -271,6 +271,17 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
                       <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${st.cls}`}>
                         {t(st.ar, st.en)}
                       </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                          cust.salesRouteId
+                            ? 'bg-blue-50 border-blue-200 text-[#001868]'
+                            : 'bg-amber-50 border-amber-200 text-amber-800'
+                        }`}
+                      >
+                        {cust.salesRouteId
+                          ? `${t('خط السير:', 'Route:')} ${cust.salesRouteName || cust.salesRouteId}`
+                          : t('بدون خط سير', 'No route')}
+                      </span>
                       {Number(cust.contactRequestCount || 0) > 0 && (
                         <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-900 text-[10px] font-bold inline-flex items-center gap-1">
                           <MessageSquare className="w-3 h-3" />

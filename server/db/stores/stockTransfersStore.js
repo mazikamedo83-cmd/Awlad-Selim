@@ -171,7 +171,10 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
     throw new AppError(400, 'يجب إضافة صنف واحد على الأقل لطلب التحويل', 'EMPTY_ITEMS');
   }
 
-  const cleanIdem = String(idempotencyKey || payload?.idempotencyKey || '').trim();
+  const rawIdem = typeof idempotencyKey === 'string' && idempotencyKey.trim()
+    ? idempotencyKey
+    : (typeof payload?.idempotencyKey === 'string' ? payload.idempotencyKey : '');
+  const cleanIdem = rawIdem.trim();
   const endpoint = 'POST /api/stock-transfers';
   const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
   const dateStr = resolveSafeDateOnly(payload.date);
@@ -246,11 +249,12 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
           );
 
           for (const item of rawItems) {
-            if (!item || typeof item !== 'object' || !item.productId) {
+            const prodId = typeof item?.productId === 'string' ? item.productId.trim() : '';
+            if (!item || typeof item !== 'object' || !prodId || prodId.length > 64) {
               throw new AppError(400, 'يجب تحديد الصنف لكل بند في طلب التحويل', 'PRODUCT_REQUIRED');
             }
-            const prod = (await client.query('SELECT * FROM products WHERE id = $1 LIMIT 1', [item.productId])).rows[0];
-            if (!prod) throw new AppError(404, `الصنف غير موجود (${item.productId})`, 'PRODUCT_NOT_FOUND');
+            const prod = (await client.query('SELECT * FROM products WHERE id = $1 LIMIT 1', [prodId])).rows[0];
+            if (!prod) throw new AppError(404, `الصنف غير موجود (${prodId})`, 'PRODUCT_NOT_FOUND');
             const rawQty = Number(item.requestedQty);
             if (!Number.isFinite(rawQty) || rawQty <= 0) {
               throw new AppError(400, `الكمية المطلوبة غير صالحة للصنف ${prod.name}`, 'INVALID_QTY');
@@ -360,11 +364,12 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
     const transferNumber = `STR-${String(seq).padStart(5, '0')}`;
 
     const items = rawItems.map((item) => {
-      if (!item?.productId) {
+      const prodId = typeof item?.productId === 'string' ? item.productId.trim() : '';
+      if (!item || typeof item !== 'object' || !prodId || prodId.length > 64) {
         throw new AppError(400, 'يجب تحديد الصنف لكل بند في طلب التحويل', 'PRODUCT_REQUIRED');
       }
-      const prod = db.products.find((p) => p.id === item.productId);
-      if (!prod) throw new AppError(404, `الصنف غير موجود (${item.productId})`, 'PRODUCT_NOT_FOUND');
+      const prod = db.products.find((p) => p.id === prodId);
+      if (!prod) throw new AppError(404, `الصنف غير موجود (${prodId})`, 'PRODUCT_NOT_FOUND');
       const rawQty = Number(item.requestedQty);
       if (!Number.isFinite(rawQty) || rawQty <= 0) {
         throw new AppError(400, `الكمية المطلوبة غير صالحة للصنف ${prod.name}`, 'INVALID_QTY');
@@ -709,13 +714,13 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
             mvOutId, mvOutId, dateStr, prod.id, prod.name,
             row.source_warehouse_id, row.source_warehouse_name,
             row.target_warehouse_id, row.target_warehouse_name,
-            baseQty, it.unit || prod.base_unit || 'قطعة', Number(it.unit_factor || 1),
+            baseQty, String(it.unit || prod.base_unit || 'قطعة').slice(0, 32), Number(it.unit_factor || 1),
             Number(prod.purchase_price || 0), liveSourceQty, nextSourceQty, row.id, row.transfer_number,
             `صرف تحويل مخزني (${row.transfer_number}) إلى ${row.target_warehouse_name}`,
             actor.id, actorName,
             actorCtx.actorIdentityId || null,
             actorCtx.actorEmployeeId || null,
-            actorCtx.actingRole || actor.role || null,
+            String(actorCtx.actingRole || actor.role || '').slice(0, 32) || null,
             now,
           ]
         );
@@ -726,13 +731,13 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
             mvInId, mvInId, dateStr, prod.id, prod.name,
             row.target_warehouse_id, row.target_warehouse_name,
             row.source_warehouse_id, row.source_warehouse_name,
-            baseQty, it.unit || prod.base_unit || 'قطعة', Number(it.unit_factor || 1),
+            baseQty, String(it.unit || prod.base_unit || 'قطعة').slice(0, 32), Number(it.unit_factor || 1),
             Number(prod.purchase_price || 0), liveTargetQty, nextTargetQty, row.id, row.transfer_number,
             `استلام تحويل مخزني (${row.transfer_number}) من ${row.source_warehouse_name}`,
             actor.id, actorName,
             actorCtx.actorIdentityId || null,
             actorCtx.actorEmployeeId || null,
-            actorCtx.actingRole || actor.role || null,
+            String(actorCtx.actingRole || actor.role || '').slice(0, 32) || null,
             now,
           ]
         );

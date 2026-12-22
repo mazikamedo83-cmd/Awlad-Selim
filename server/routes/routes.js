@@ -4,8 +4,17 @@ import {
   getSalesRouteById,
   createSalesRoute,
   updateSalesRoute,
+  deleteSalesRoute,
   assignCustomerToRoute,
   listCustomerRouteHistory,
+  listGeoGovernorates,
+  listGeoCities,
+  listGeoNeighborhoods,
+  createCustomNeighborhood,
+  resolveRouteByGeoIds,
+  listUnmappedCustomerAreas,
+  moveNeighborhoodBetweenRoutes,
+  rebindExistingCustomersByGeo,
 } from '../db/stores/routesStore.js';
 import { EGYPT_GOVERNORATES } from '../utils/egyptLocations.js';
 import {
@@ -18,7 +27,7 @@ import { AppError } from '../utils/errors.js';
 
 const router = Router();
 
-// Public endpoint: Egypt governorates & districts/cities (strictly independent of sales routes)
+// Public endpoint: Egypt governorates & districts/cities (legacy compatibility)
 router.get(
   '/egypt-locations',
   asyncHandler(async (_req, res) => {
@@ -26,7 +35,54 @@ router.get(
   })
 );
 
-// Public endpoint: Active & registration-visible sales routes ONLY (for new customer registration form)
+// Public cascading geo endpoints (strictly NO list of routes exposed!)
+router.get(
+  '/geo/governorates',
+  asyncHandler(async (_req, res) => {
+    const governorates = await listGeoGovernorates();
+    res.json({ ok: true, governorates });
+  })
+);
+
+router.get(
+  '/geo/cities',
+  asyncHandler(async (req, res) => {
+    const govId = typeof req.query.governorateId === 'string'
+      ? req.query.governorateId
+      : (typeof req.query.governorate === 'string' ? req.query.governorate : '');
+    const cities = await listGeoCities(govId);
+    res.json({ ok: true, cities });
+  })
+);
+
+router.get(
+  '/geo/neighborhoods',
+  asyncHandler(async (req, res) => {
+    const cityId = typeof req.query.cityId === 'string'
+      ? req.query.cityId
+      : (typeof req.query.city === 'string' ? req.query.city : '');
+    const govId = typeof req.query.governorateId === 'string'
+      ? req.query.governorateId
+      : (typeof req.query.governorate === 'string' ? req.query.governorate : '');
+    // Public never leaks bound route IDs/names across all neighborhoods
+    const neighborhoods = await listGeoNeighborhoods(cityId, govId, { includeRouteInfo: false });
+    res.json({ ok: true, neighborhoods });
+  })
+);
+
+// Public automatic resolver: returns ONLY the single route bound to the chosen neighborhood ID
+router.get(
+  '/resolve',
+  asyncHandler(async (req, res) => {
+    const governorateId = typeof req.query.governorateId === 'string' ? req.query.governorateId : '';
+    const cityId = typeof req.query.cityId === 'string' ? req.query.cityId : '';
+    const neighborhoodId = typeof req.query.neighborhoodId === 'string' ? req.query.neighborhoodId : '';
+    const result = await resolveRouteByGeoIds({ governorateId, cityId, neighborhoodId });
+    res.json({ ok: true, ...result });
+  })
+);
+
+// Legacy public endpoint retained for backward compatibility with older clients/tests
 router.get(
   '/public',
   asyncHandler(async (_req, res) => {
@@ -44,6 +100,57 @@ router.get(
 
 router.use(requireAuth);
 router.use(requireStaff);
+
+// Admin geo neighborhoods view (shows which route binds each neighborhood)
+router.get(
+  '/admin/geo/neighborhoods',
+  asyncHandler(async (req, res) => {
+    const user = req.auth.user;
+    if (user.role !== 'admin' && !hasGranularPermission(user, 'canViewRoutes') && !hasGranularPermission(user, 'canEditRoute') && !hasGranularPermission(user, 'canCreateRoute')) {
+      throw new AppError(403, 'ليس لديك صلاحية مشاهدة ربط الأحياء', 'FORBIDDEN_PERMISSION');
+    }
+    const cityId = typeof req.query.cityId === 'string' ? req.query.cityId : '';
+    const govId = typeof req.query.governorateId === 'string' ? req.query.governorateId : '';
+    const neighborhoods = await listGeoNeighborhoods(cityId, govId, { includeRouteInfo: true });
+    res.json({ ok: true, neighborhoods });
+  })
+);
+
+router.post(
+  '/geo/neighborhoods',
+  asyncHandler(async (req, res) => {
+    const user = req.auth.user;
+    if (user.role !== 'admin' && !hasGranularPermission(user, 'canCreateRoute') && !hasGranularPermission(user, 'canEditRoute')) {
+      throw new AppError(403, 'ليس لديك صلاحية إضافة أحياء جديدة', 'FORBIDDEN_PERMISSION');
+    }
+    const neighborhood = await createCustomNeighborhood(req.body || {}, user);
+    res.status(neighborhood.alreadyExists ? 200 : 201).json({ ok: true, neighborhood });
+  })
+);
+
+router.get(
+  '/unmapped-areas',
+  asyncHandler(async (req, res) => {
+    const user = req.auth.user;
+    if (user.role !== 'admin' && !hasGranularPermission(user, 'canViewRoutes') && !hasGranularPermission(user, 'canEditRoute')) {
+      throw new AppError(403, 'ليس لديك صلاحية عرض المناطق غير المرتبطة', 'FORBIDDEN_PERMISSION');
+    }
+    const areas = await listUnmappedCustomerAreas();
+    res.json({ ok: true, areas });
+  })
+);
+
+router.post(
+  '/rebind-existing-customers',
+  asyncHandler(async (req, res) => {
+    const user = req.auth.user;
+    if (user.role !== 'admin' && !hasGranularPermission(user, 'canEditRoute')) {
+      throw new AppError(403, 'ليس لديك صلاحية تحديث ربط العملاء الحاليين', 'FORBIDDEN_PERMISSION');
+    }
+    const result = await rebindExistingCustomersByGeo(user);
+    res.json({ ok: true, ...result });
+  })
+);
 
 router.get(
   '/',
@@ -99,6 +206,30 @@ router.put(
   })
 );
 
+router.delete(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const user = req.auth.user;
+    if (user.role !== 'admin' && !hasGranularPermission(user, 'canEditRoute')) {
+      throw new AppError(403, 'ليس لديك صلاحية حذف خطوط السير', 'FORBIDDEN_PERMISSION');
+    }
+    const result = await deleteSalesRoute(req.params.id, user);
+    res.json({ ok: true, ...result });
+  })
+);
+
+router.post(
+  '/:id/move-neighborhood',
+  asyncHandler(async (req, res) => {
+    const user = req.auth.user;
+    if (user.role !== 'admin' && !hasGranularPermission(user, 'canEditRoute')) {
+      throw new AppError(403, 'ليس لديك صلاحية نقل الأحياء بين خطوط السير', 'FORBIDDEN_PERMISSION');
+    }
+    const result = await moveNeighborhoodBetweenRoutes(req.params.id, req.body || {}, user);
+    res.json({ ok: true, ...result });
+  })
+);
+
 router.post(
   '/:id/assign-rep',
   asyncHandler(async (req, res) => {
@@ -122,9 +253,10 @@ router.post(
     if (user.role !== 'admin' && !hasGranularPermission(user, 'canTransferCustomerRoute') && !hasGranularPermission(user, 'canChangeCustomerRoute')) {
       throw new AppError(403, 'ليس لديك صلاحية نقل أو اعتماد خط سير العميل', 'FORBIDDEN_PERMISSION');
     }
+    const targetRouteId = req.body?.routeId ?? req.body?.salesRouteId ?? null;
     const result = await assignCustomerToRoute(
       req.params.customerId,
-      req.body?.routeId || null,
+      targetRouteId || null,
       user,
       req.body?.reason || ''
     );

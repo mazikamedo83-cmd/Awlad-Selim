@@ -360,8 +360,12 @@ export interface Customer {
   shopPhoto?: string;      // صورة المحل
   clearShopPhoto?: boolean;
   governorate?: string;    // المحافظة
+  governorateId?: string;
   area?: string;           // المنطقة
   city?: string;           // المدينة
+  cityId?: string;
+  neighborhoodId?: string;
+  neighborhoodName?: string;
   geoCoordinates?: string; // الموقع الجغرافي / إحداثيات GPS أو رابط خرائط
   latitude?: number;
   longitude?: number;
@@ -378,6 +382,8 @@ export interface Customer {
   defaultSaleChannel?: SaleChannel;
   status: 'active' | 'blocked';
   salesRouteId?: string;
+  salesRouteName?: string;
+  routeAssignmentStatus?: 'auto_assigned' | 'manual_assigned' | 'unassigned';
   proposedRouteId?: string;
   accountStatus?: CustomerAccountStatus;
   nationalId?: string;
@@ -416,6 +422,25 @@ export type CustomerAccountStatus =
   | 'suspended'
   | 'rejected';
 
+export interface RouteNeighborhoodBinding {
+  id: string;
+  name: string;
+  cityId: string;
+  governorateId: string;
+  isActiveBinding?: boolean;
+}
+
+export interface UnmappedGeoArea {
+  governorateId?: string | null;
+  governorateName: string;
+  cityId?: string | null;
+  cityName: string;
+  neighborhoodId?: string | null;
+  neighborhoodName: string;
+  customerCount: number;
+  sampleCustomers?: string[];
+}
+
 export interface SalesRoute {
   id: string;
   name: string;
@@ -424,6 +449,14 @@ export interface SalesRoute {
   visibleOnRegistration?: boolean;
   representativeId?: string;
   representativeName?: string;
+  governorateId?: string;
+  governorateName?: string;
+  cityId?: string;
+  cityName?: string;
+  neighborhoods?: RouteNeighborhoodBinding[];
+  neighborhoodIds?: string[];
+  neighborhoodCount?: number;
+  customerCount?: number;
   createdByUserId?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -579,6 +612,8 @@ export interface Invoice {
   customerId?: string;
   customerName?: string;
   customerPhone?: string;
+  salesRouteId?: string;
+  salesRouteName?: string;
   supplierId?: string;
   supplierName?: string;
   representativeId?: string;
@@ -2091,6 +2126,8 @@ export interface CustomerItemOrderRequest {
   shopName?: string;
   deliveryAddress?: string;
   geoCoordinates?: string;
+  salesRouteId?: string;
+  salesRouteName?: string;
   items: Array<{
     productId: string;
     productCode?: string;

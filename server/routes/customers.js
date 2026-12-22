@@ -284,9 +284,19 @@ router.get(
 
     if (await isPgMode()) {
       const pool = getPool();
-      const cRes = await pool.query(`SELECT * FROM customers ORDER BY created_at DESC LIMIT 500`);
-      customersList = cRes.rows.map(mapPgCustomerRow);
-      const lRes = await pool.query(`SELECT * FROM customer_activation_logs ORDER BY created_at DESC LIMIT 500`);
+      const [cRes, rRes, lRes] = await Promise.all([
+        pool.query(`SELECT * FROM customers ORDER BY created_at DESC LIMIT 500`),
+        pool.query(`SELECT id, name FROM sales_routes`),
+        pool.query(`SELECT * FROM customer_activation_logs ORDER BY created_at DESC LIMIT 500`),
+      ]);
+      const routeNameById = new Map((rRes.rows || []).map((r) => [r.id, r.name]));
+      customersList = cRes.rows.map((row) => {
+        const mapped = mapPgCustomerRow(row);
+        if (mapped?.salesRouteId) {
+          mapped.salesRouteName = routeNameById.get(mapped.salesRouteId) || undefined;
+        }
+        return mapped;
+      });
       for (const l of lRes.rows || []) {
         const cid = l.customer_id;
         if (!logsByCustomer.has(cid)) logsByCustomer.set(cid, []);
@@ -304,9 +314,13 @@ router.get(
       }
     } else {
       const db = readJsonDatabase();
-      customersList = [...(db.customers || [])].sort((a, b) =>
-        String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
-      );
+      const routeNameById = new Map((db.salesRoutes || []).map((r) => [r.id, r.name]));
+      customersList = [...(db.customers || [])]
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .map((c) => ({
+          ...c,
+          ...(c?.salesRouteId ? { salesRouteName: routeNameById.get(c.salesRouteId) || c.salesRouteName || undefined } : {}),
+        }));
       for (const l of db.customerActivationLogs || []) {
         const cid = l.customerId;
         if (!logsByCustomer.has(cid)) logsByCustomer.set(cid, []);

@@ -30,6 +30,7 @@ import { Modal } from '../../common/Modal';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { PairingAndDevicesPanel } from './PairingAndDevicesPanel';
 import { DiagnosticLogsPanel } from './DiagnosticLogsPanel';
+import { SalesRoutesModal } from '../customers/SalesRoutesModal';
 import {
   OFFICIAL_LOGO_PATH,
   COMPANY_NAME_EN,
@@ -104,7 +105,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
     settings, updateSettings, exportBackup, importBackup,
     serverSettings, updateServerSettings, testServerConnection,
     products, addProduct, deleteImportedProducts, warehouses, cashboxes, users, migrationLogs, runMigration, rollbackMigration,
+    customers, representatives, refreshData,
   } = useData();
+  const [showRoutesModal, setShowRoutesModal] = useState(false);
   const { hasPermission, currentUser, updatePassword, logout, savedAccounts, setIsAccountSwitcherOpen } = useAuth();
   const { themePreference, setThemePreference, language, setLanguage, dir, t } = usePreferences();
   const {
@@ -2760,10 +2763,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       {activeTab === 'branches' && (
         <div className="space-y-2.5 text-xs">
           <div className="bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200 shadow-xs space-y-2">
-            <h3 className="text-xs sm:text-sm font-black text-slate-900 border-b pb-1.5 flex items-center gap-1.5">
-              <GitBranch className="w-4 h-4 text-blue-900" />
-              <span>{t('إدارة الفروع ونقاط التوزيع', 'Branches & Distribution Points Management')}</span>
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-1.5">
+              <h3 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-1.5">
+                <GitBranch className="w-4 h-4 text-blue-900" />
+                <span>{t('إدارة الفروع ونقاط التوزيع', 'Branches & Distribution Points Management')}</span>
+              </h3>
+              {canManageSettings && (
+                <button
+                  type="button"
+                  onClick={() => setShowRoutesModal(true)}
+                  className="px-3 py-1.5 rounded-md bg-[#001868] hover:bg-[#00124d] text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5 text-[#FFB800]" />
+                  <span>{t('إدارة خطوط السير والربط الجغرافي', 'Manage Sales Routes & Geo Binding')}</span>
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-2 items-end">
               <div>
                 <label className="block text-[11px] font-bold mb-0.5">{t('اسم الفرع *', 'Branch Name *')}</label>
@@ -4130,6 +4145,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       {activeTab === 'diagnostics' && canManageSettings && (
         <DiagnosticLogsPanel />
       )}
+      <SalesRoutesModal
+        isOpen={showRoutesModal}
+        onClose={() => setShowRoutesModal(false)}
+        representatives={representatives || []}
+        customers={customers || []}
+        onRefreshData={() => { void refreshData(); }}
+      />
     </div>
   );
 };

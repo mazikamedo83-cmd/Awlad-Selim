@@ -53,6 +53,7 @@ import {
   isoTimestamp,
 } from './mode.js';
 import { disconnectRealtimeClients } from '../../realtime/hub.js';
+import { resolveGeoSelectionIds, resolveRouteByGeoIds } from './routesStore.js';
 
 function sanitizeUserForRole(user) {
   const safe = sanitizeUser(user);
@@ -767,6 +768,15 @@ async function resolveLinkedProfilesPg(clientOrPool, user) {
     const custRes = await clientOrPool.query('SELECT * FROM customers WHERE user_id = $1 LIMIT 1', [user.id]);
     if (custRes.rows[0]) {
       customerProfile = mapPgCustomerRow(custRes.rows[0]);
+      if (customerProfile?.salesRouteId) {
+        const srRes = await clientOrPool.query(
+          'SELECT name FROM sales_routes WHERE id = $1 LIMIT 1',
+          [customerProfile.salesRouteId]
+        );
+        if (srRes.rows[0]) {
+          customerProfile.salesRouteName = srRes.rows[0].name;
+        }
+      }
       if (customerProfile?.assignedRepId) {
         const repRes = await clientOrPool.query(
           'SELECT id, name, phone FROM representatives WHERE id = $1 LIMIT 1',
@@ -825,6 +835,10 @@ function resolveLinkedProfilesJson(db, user) {
     const cust = db.customers.find((c) => c.userId === user.id);
     if (cust) {
       const cloned = structuredClone(cust);
+      if (cloned.salesRouteId) {
+        const route = (db.salesRoutes || []).find((r) => r && r.id === cloned.salesRouteId);
+        if (route) cloned.salesRouteName = route.name;
+      }
       if (cloned.assignedRepId) {
         const rep = (db.representatives || []).find((r) => r.id === cloned.assignedRepId);
         if (rep) {
@@ -1286,9 +1300,14 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
   const address = String(payload.address || '').trim();
   const shopName = String(payload.shopName || '').trim();
   const governorate = String(payload.governorate || '').trim();
-  const area = String(payload.area || '').trim();
+  const governorateIdInput = String(payload.governorateId || '').trim();
+  const cityIdInput = String(payload.cityId || '').trim();
+  const neighborhoodIdInput = String(payload.neighborhoodId || '').trim();
+  const neighborhoodNameInput = String(payload.neighborhoodName || payload.neighborhood || '').trim();
+  const area = String(payload.area || neighborhoodNameInput || '').trim();
   const vehicleNumber = String(payload.vehicleNumber || '').trim();
-  const proposedRouteId = String(payload.proposedRouteId || payload.routeId || '').trim() || null;
+  const submittedRouteId = String(payload.proposedRouteId || payload.salesRouteId || payload.routeId || '').trim() || null;
+  const proposedRouteId = submittedRouteId;
   const nationalId = String(payload.nationalId || '').trim().slice(0, 32);
   const PENDING_ACTIVATION_MESSAGE =
     'تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.';
@@ -1479,13 +1498,74 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         const sysRow = sysPresetRes.rows[0] || {};
         const livePermissions = resolveDefaultPermissionsForRole(role, sysRow.extra_settings || fallbackPermissions);
 
-        if (isPendingCustomer && proposedRouteId) {
-          const rCheck = await client.query(
-            `SELECT id, status, visible_on_registration FROM sales_routes WHERE id = $1 LIMIT 1`,
-            [proposedRouteId]
-          );
-          if (!rCheck.rows[0] || rCheck.rows[0].status !== 'active' || rCheck.rows[0].visible_on_registration === false) {
-            throw new AppError(400, 'خط السير المحدد غير متاح للتسجيل حاليًا', 'INVALID_PROPOSED_ROUTE');
+        let geoResolved = {
+          governorateId: null,
+          governorateName: governorate,
+          cityId: null,
+          cityName: parsedGeo.city || '',
+          neighborhoodId: null,
+          neighborhoodName: neighborhoodNameInput || area || '',
+        };
+        let autoRouteInfo = null;
+        let effectiveSalesRouteId = null;
+        let effectiveAssignedRepId = null;
+        let effectiveRouteStatus = 'unassigned';
+        let effectiveProposedRouteId = proposedRouteId;
+
+        if (isPendingCustomer) {
+          if (neighborhoodIdInput || cityIdInput || governorateIdInput) {
+            geoResolved = await resolveGeoSelectionIds(
+              {
+                governorateId: governorateIdInput,
+                governorate,
+                cityId: cityIdInput,
+                city: payload.city || area,
+                neighborhoodId: neighborhoodIdInput,
+                neighborhood: neighborhoodNameInput || area,
+              },
+              client
+            );
+          }
+
+          if (geoResolved.neighborhoodId) {
+            const resolved = await resolveRouteByGeoIds(
+              {
+                governorateId: geoResolved.governorateId,
+                cityId: geoResolved.cityId,
+                neighborhoodId: geoResolved.neighborhoodId,
+              },
+              client
+            );
+            if (submittedRouteId && (!resolved.assigned || submittedRouteId !== resolved.route?.id)) {
+              throw new AppError(
+                403,
+                'لا يمكن اختيار أو تعديل خط السير يدويًا؛ يتم تحديده تلقائيًا من قِبل الإدارة حسب الحي المختار',
+                'ROUTE_TAMPERING_REJECTED'
+              );
+            }
+            effectiveSalesRouteId = resolved.assigned ? resolved.route.id : null;
+            effectiveAssignedRepId = resolved.assigned ? (resolved.route.representativeId || null) : null;
+            effectiveRouteStatus = resolved.assigned ? 'auto_assigned' : 'unassigned';
+            effectiveProposedRouteId = null;
+            autoRouteInfo = {
+              assigned: resolved.assigned,
+              route: resolved.route
+                ? {
+                    id: resolved.route.id,
+                    name: resolved.route.name,
+                    representativeName: resolved.route.representativeName || '',
+                  }
+                : null,
+              message: resolved.message,
+            };
+          } else if (proposedRouteId) {
+            const rCheck = await client.query(
+              `SELECT id, status, visible_on_registration FROM sales_routes WHERE id = $1 LIMIT 1`,
+              [proposedRouteId]
+            );
+            if (!rCheck.rows[0] || rCheck.rows[0].status !== 'active' || rCheck.rows[0].visible_on_registration === false) {
+              throw new AppError(400, 'خط السير المحدد غير متاح للتسجيل حاليًا', 'INVALID_PROPOSED_ROUTE');
+            }
           }
         }
 
@@ -1511,38 +1591,74 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         );
 
         if (role === 'customer') {
+          const finalGovName = geoResolved.governorateName || governorate;
+          const finalCityName = geoResolved.cityName || parsedGeo.city || '';
+          const finalAreaName = geoResolved.neighborhoodName || area || null;
           if (lockedUnlinkedCustomer) {
             const target = lockedUnlinkedCustomer;
             const mergedPhones = normalizeCustomerPhonesList(target.phones, phone || target.phone || '', target.secondary_phone || '');
             const mergedPrimary = mergedPhones.find((p) => p.isPrimary)?.number || target.phone || phone || '';
             const nextLat = parsedGeo.latitude ?? target.latitude ?? null;
             const nextLng = parsedGeo.longitude ?? target.longitude ?? null;
-            const nextCity = parsedGeo.city || target.city || '';
+            const nextCity = finalCityName || target.city || '';
             const nextCapturedAt = parsedGeo.locationCapturedAt || target.location_captured_at || null;
+            const nextSalesRouteId = geoResolved.neighborhoodId ? effectiveSalesRouteId : (target.sales_route_id || null);
+            const nextRouteStatus = geoResolved.neighborhoodId ? effectiveRouteStatus : (target.route_assignment_status || 'unassigned');
+            const nextAssignedRepId = geoResolved.neighborhoodId
+              ? (effectiveAssignedRepId || target.assigned_rep_id || null)
+              : (target.assigned_rep_id || null);
             await client.query(
-              `UPDATE customers SET user_id = $1, normalized_phone = $2, shop_name = $3, shop_photo = $4, photo = $4, address = $5, governorate = $6, area = $7, city = $8, geo_coordinates = $9, latitude = $10, longitude = $11, location_captured_at = $12, phones = $13, account_status = 'pending_activation', proposed_route_id = COALESCE($14, proposed_route_id), national_id = COALESCE($15, national_id), updated_at = $16 WHERE id = $17`,
+              `UPDATE customers SET user_id = $1, normalized_phone = $2, shop_name = $3, shop_photo = $4, photo = $4, address = $5, governorate = $6, area = $7, city = $8, geo_coordinates = $9, latitude = $10, longitude = $11, location_captured_at = $12, phones = $13, account_status = 'pending_activation', proposed_route_id = COALESCE($14, proposed_route_id), national_id = COALESCE($15, national_id), governorate_id = COALESCE($16, governorate_id), city_id = COALESCE($17, city_id), neighborhood_id = COALESCE($18, neighborhood_id), neighborhood_name = COALESCE($19, neighborhood_name), sales_route_id = $20, route_assignment_status = $21, assigned_rep_id = COALESCE($22, assigned_rep_id), updated_at = $23 WHERE id = $24`,
               [
                 userId,
                 normalizeRegPhone(mergedPrimary) || normPhone,
                 shopName || target.shop_name || null,
                 safeShopPhoto || target.shop_photo || target.photo || null,
                 address || target.address || '',
-                governorate || target.governorate || '',
-                area || target.area || null,
+                finalGovName || target.governorate || '',
+                finalAreaName || target.area || null,
                 nextCity,
                 geoCoordinates || target.geo_coordinates || null,
                 nextLat,
                 nextLng,
                 nextCapturedAt,
                 JSON.stringify(mergedPhones),
-                proposedRouteId,
+                effectiveProposedRouteId,
                 nationalId || null,
+                geoResolved.governorateId || null,
+                geoResolved.cityId || null,
+                geoResolved.neighborhoodId || null,
+                geoResolved.neighborhoodName || null,
+                nextSalesRouteId,
+                nextRouteStatus,
+                nextAssignedRepId,
                 now,
                 target.id,
               ]
             );
+            if (geoResolved.neighborhoodId && nextSalesRouteId && nextSalesRouteId !== target.sales_route_id) {
+              await client.query(
+                `INSERT INTO customer_route_history (id, customer_id, from_route_id, from_route_name, to_route_id, to_route_name, changed_by_user_id, changed_by_name, reason, changed_at)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+                [
+                  generateServerId('CRH'),
+                  target.id,
+                  target.sales_route_id || null,
+                  '',
+                  nextSalesRouteId,
+                  autoRouteInfo?.route?.name || '',
+                  userId,
+                  fullName,
+                  'ربط جغرافي تلقائي عند التسجيل',
+                  now,
+                ]
+              );
+            }
             const refreshed = await client.query(`SELECT * FROM customers WHERE id = $1 LIMIT 1`, [target.id]);
             customerProfile = mapPgCustomerRow(refreshed.rows[0]);
+            if (customerProfile && autoRouteInfo?.route?.name) {
+              customerProfile.salesRouteName = autoRouteInfo.route.name;
+            }
           } else {
             const custId = generateServerId('CUS');
             const custCode = `CUS-${String(Date.now()).slice(-5)}-${Math.floor(10 + Math.random() * 89)}`;
@@ -1550,8 +1666,8 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
             const primaryRegPhone = initialPhones.find((p) => p.isPrimary)?.number || initialPhones[0]?.number || phone;
             const secondaryRegPhone = initialPhones.find((p) => !p.isPrimary && p.number !== primaryRegPhone)?.number || null;
             await client.query(
-              `INSERT INTO customers (id, code, user_id, name, phone, normalized_phone, secondary_phone, phones, shop_name, shop_photo, photo, address, shop_address, governorate, area, city, geo_coordinates, latitude, longitude, location_captured_at, opening_balance, current_balance, notes, status, account_status, proposed_route_id, national_id, created_at, updated_at)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$11,$12,$13,$14,$15,$16,$17,$18,0,0,'عميل مسجل ذاتيًا عبر التطبيق','active','pending_activation',$19,$20,$21,$21)`,
+              `INSERT INTO customers (id, code, user_id, name, phone, normalized_phone, secondary_phone, phones, shop_name, shop_photo, photo, address, shop_address, governorate, area, city, geo_coordinates, latitude, longitude, location_captured_at, opening_balance, current_balance, notes, status, account_status, proposed_route_id, national_id, governorate_id, city_id, neighborhood_id, neighborhood_name, sales_route_id, route_assignment_status, assigned_rep_id, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$11,$12,$13,$14,$15,$16,$17,$18,0,0,'عميل مسجل ذاتيًا عبر التطبيق','active','pending_activation',$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$28)`,
               [
                 custId,
                 custCode,
@@ -1564,20 +1680,46 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
                 shopName || null,
                 safeShopPhoto || null,
                 address,
-                governorate,
-                area || null,
-                parsedGeo.city || '',
+                finalGovName,
+                finalAreaName,
+                finalCityName,
                 geoCoordinates || null,
                 parsedGeo.latitude ?? null,
                 parsedGeo.longitude ?? null,
                 parsedGeo.locationCapturedAt || null,
-                proposedRouteId,
+                effectiveProposedRouteId,
                 nationalId || '',
+                geoResolved.governorateId || null,
+                geoResolved.cityId || null,
+                geoResolved.neighborhoodId || null,
+                geoResolved.neighborhoodName || '',
+                effectiveSalesRouteId,
+                effectiveRouteStatus,
+                effectiveAssignedRepId,
                 now,
               ]
             );
+            if (effectiveSalesRouteId) {
+              await client.query(
+                `INSERT INTO customer_route_history (id, customer_id, from_route_id, from_route_name, to_route_id, to_route_name, changed_by_user_id, changed_by_name, reason, changed_at)
+                 VALUES ($1,$2,NULL,'',$3,$4,$5,$6,$7,$8)`,
+                [
+                  generateServerId('CRH'),
+                  custId,
+                  effectiveSalesRouteId,
+                  autoRouteInfo?.route?.name || '',
+                  userId,
+                  fullName,
+                  'ربط جغرافي تلقائي عند التسجيل',
+                  now,
+                ]
+              );
+            }
             const refreshed = await client.query(`SELECT * FROM customers WHERE id = $1 LIMIT 1`, [custId]);
             customerProfile = mapPgCustomerRow(refreshed.rows[0]);
+            if (customerProfile && autoRouteInfo?.route?.name) {
+              customerProfile.salesRouteName = autoRouteInfo.route.name;
+            }
           }
         } else if (role === 'representative') {
           if (lockedUnlinkedRep) {
@@ -1768,6 +1910,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
               employeeId: idCtx.employeeId,
               linkedRoles: idCtx.linkedRoles,
               customerProfile,
+              routeInfo: autoRouteInfo,
               representativeProfile: null,
               linkWarning: null,
             }
@@ -1930,11 +2073,74 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         }
       }
 
-      if (isPendingCustomer && proposedRouteId) {
-        const routeList = Array.isArray(db.salesRoutes) ? db.salesRoutes : [];
-        const matchedRoute = routeList.find((r) => r && r.id === proposedRouteId);
-        if (!matchedRoute || matchedRoute.status !== 'active' || matchedRoute.visibleOnRegistration === false) {
-          throw new AppError(400, 'خط السير المحدد غير متاح للتسجيل حاليًا', 'INVALID_PROPOSED_ROUTE');
+      let geoResolvedJson = {
+        governorateId: null,
+        governorateName: governorate,
+        cityId: null,
+        cityName: parsedGeo.city || '',
+        neighborhoodId: null,
+        neighborhoodName: neighborhoodNameInput || area || '',
+      };
+      let autoRouteInfoJson = null;
+      let effectiveSalesRouteIdJson = undefined;
+      let effectiveAssignedRepIdJson = undefined;
+      let effectiveRouteStatusJson = 'unassigned';
+      let effectiveProposedRouteIdJson = proposedRouteId || undefined;
+
+      if (isPendingCustomer) {
+        if (neighborhoodIdInput || cityIdInput || governorateIdInput) {
+          geoResolvedJson = await resolveGeoSelectionIds(
+            {
+              governorateId: governorateIdInput,
+              governorate,
+              cityId: cityIdInput,
+              city: payload.city || area,
+              neighborhoodId: neighborhoodIdInput,
+              neighborhood: neighborhoodNameInput || area,
+            },
+            null,
+            db
+          );
+        }
+
+        if (geoResolvedJson.neighborhoodId) {
+          const resolved = await resolveRouteByGeoIds(
+            {
+              governorateId: geoResolvedJson.governorateId,
+              cityId: geoResolvedJson.cityId,
+              neighborhoodId: geoResolvedJson.neighborhoodId,
+            },
+            null,
+            db
+          );
+          if (submittedRouteId && (!resolved.assigned || submittedRouteId !== resolved.route?.id)) {
+            throw new AppError(
+              403,
+              'لا يمكن اختيار أو تعديل خط السير يدويًا؛ يتم تحديده تلقائيًا من قِبل الإدارة حسب الحي المختار',
+              'ROUTE_TAMPERING_REJECTED'
+            );
+          }
+          effectiveSalesRouteIdJson = resolved.assigned ? resolved.route.id : undefined;
+          effectiveAssignedRepIdJson = resolved.assigned ? (resolved.route.representativeId || undefined) : undefined;
+          effectiveRouteStatusJson = resolved.assigned ? 'auto_assigned' : 'unassigned';
+          effectiveProposedRouteIdJson = undefined;
+          autoRouteInfoJson = {
+            assigned: resolved.assigned,
+            route: resolved.route
+              ? {
+                  id: resolved.route.id,
+                  name: resolved.route.name,
+                  representativeName: resolved.route.representativeName || '',
+                }
+              : null,
+            message: resolved.message,
+          };
+        } else if (proposedRouteId) {
+          const routeList = Array.isArray(db.salesRoutes) ? db.salesRoutes : [];
+          const matchedRoute = routeList.find((r) => r && r.id === proposedRouteId);
+          if (!matchedRoute || matchedRoute.status !== 'active' || matchedRoute.visibleOnRegistration === false) {
+            throw new AppError(400, 'خط السير المحدد غير متاح للتسجيل حاليًا', 'INVALID_PROPOSED_ROUTE');
+          }
         }
       }
 
@@ -1960,11 +2166,16 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
       db.users.push(newUser);
 
       if (role === 'customer') {
+      const finalGovNameJson = geoResolvedJson.governorateName || governorate;
+      const finalCityNameJson = geoResolvedJson.cityName || parsedGeo.city || '';
+      const finalAreaNameJson = geoResolvedJson.neighborhoodName || area || undefined;
+      if (!Array.isArray(db.customerRouteHistory)) db.customerRouteHistory = [];
       const unlinkedMatches = normPhone
         ? (db.customers || []).filter((c) => !c.userId && customerHasRegPhone(c, normPhone))
         : [];
       if (unlinkedMatches.length === 1) {
         const target = unlinkedMatches[0];
+        const prevRouteId = target.salesRouteId || undefined;
         target.userId = userId;
         if (shopName) target.shopName = shopName;
         if (safeShopPhoto) {
@@ -1972,19 +2183,46 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           target.photo = safeShopPhoto;
         }
         if (address) target.address = address;
-        if (governorate) target.governorate = governorate;
-        if (area) target.area = area;
-        if (parsedGeo.city) target.city = parsedGeo.city;
+        if (finalGovNameJson) target.governorate = finalGovNameJson;
+        if (finalAreaNameJson) target.area = finalAreaNameJson;
+        if (finalCityNameJson) target.city = finalCityNameJson;
+        if (geoResolvedJson.governorateId) target.governorateId = geoResolvedJson.governorateId;
+        if (geoResolvedJson.cityId) target.cityId = geoResolvedJson.cityId;
+        if (geoResolvedJson.neighborhoodId) {
+          target.neighborhoodId = geoResolvedJson.neighborhoodId;
+          target.neighborhoodName = geoResolvedJson.neighborhoodName || undefined;
+          target.salesRouteId = effectiveSalesRouteIdJson;
+          target.routeAssignmentStatus = effectiveRouteStatusJson;
+          if (effectiveAssignedRepIdJson && !target.assignedRepId) target.assignedRepId = effectiveAssignedRepIdJson;
+          if (effectiveSalesRouteIdJson && effectiveSalesRouteIdJson !== prevRouteId) {
+            db.customerRouteHistory.unshift({
+              id: generateServerId('CRH'),
+              customerId: target.id,
+              fromRouteId: prevRouteId,
+              fromRouteName: '',
+              toRouteId: effectiveSalesRouteIdJson,
+              toRouteName: autoRouteInfoJson?.route?.name || '',
+              changedByUserId: userId,
+              changedByName: fullName,
+              reason: 'ربط جغرافي تلقائي عند التسجيل',
+              changedAt: now,
+            });
+          }
+        } else if (effectiveProposedRouteIdJson) {
+          target.proposedRouteId = effectiveProposedRouteIdJson;
+        }
         if (geoCoordinates) target.geoCoordinates = geoCoordinates;
         if (parsedGeo.latitude !== undefined) target.latitude = parsedGeo.latitude;
         if (parsedGeo.longitude !== undefined) target.longitude = parsedGeo.longitude;
         if (parsedGeo.locationCapturedAt) target.locationCapturedAt = parsedGeo.locationCapturedAt;
         target.phones = normalizeCustomerPhonesList(target.phones, phone || target.phone || '', target.secondaryPhone || '');
         target.accountStatus = 'pending_activation';
-        if (proposedRouteId) target.proposedRouteId = proposedRouteId;
         if (nationalId) target.nationalId = nationalId;
         target.updatedAt = now;
-        customerProfile = target;
+        customerProfile = {
+          ...target,
+          ...(autoRouteInfoJson?.route?.name ? { salesRouteName: autoRouteInfoJson.route.name } : {}),
+        };
       } else {
         const custId = generateServerId('CUS');
         const custCode = `CUS-${String(Date.now()).slice(-5)}-${Math.floor(10 + Math.random() * 89)}`;
@@ -2003,9 +2241,13 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           shopPhoto: safeShopPhoto || undefined,
           photo: safeShopPhoto || undefined,
           address,
-          governorate: governorate || undefined,
-          area: area || undefined,
-          city: parsedGeo.city || undefined,
+          governorate: finalGovNameJson || undefined,
+          governorateId: geoResolvedJson.governorateId || undefined,
+          area: finalAreaNameJson,
+          city: finalCityNameJson || undefined,
+          cityId: geoResolvedJson.cityId || undefined,
+          neighborhoodId: geoResolvedJson.neighborhoodId || undefined,
+          neighborhoodName: geoResolvedJson.neighborhoodName || undefined,
           geoCoordinates: geoCoordinates || undefined,
           latitude: parsedGeo.latitude,
           longitude: parsedGeo.longitude,
@@ -2017,12 +2259,30 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           notes: 'عميل مسجل ذاتيًا عبر التطبيق',
           status: 'active',
           accountStatus: 'pending_activation',
-          proposedRouteId: proposedRouteId || undefined,
+          proposedRouteId: effectiveProposedRouteIdJson,
+          salesRouteId: effectiveSalesRouteIdJson,
+          salesRouteName: autoRouteInfoJson?.route?.name || undefined,
+          routeAssignmentStatus: effectiveRouteStatusJson,
+          assignedRepId: effectiveAssignedRepIdJson,
           nationalId: nationalId || undefined,
           createdAt: now,
           updatedAt: now,
         };
         db.customers.unshift(customerProfile);
+        if (effectiveSalesRouteIdJson) {
+          db.customerRouteHistory.unshift({
+            id: generateServerId('CRH'),
+            customerId: custId,
+            fromRouteId: undefined,
+            fromRouteName: '',
+            toRouteId: effectiveSalesRouteIdJson,
+            toRouteName: autoRouteInfoJson?.route?.name || '',
+            changedByUserId: userId,
+            changedByName: fullName,
+            reason: 'ربط جغرافي تلقائي عند التسجيل',
+            changedAt: now,
+          });
+        }
       }
     } else if (role === 'representative') {
       const unlinkedRepMatches = normPhone
@@ -2200,6 +2460,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           employeeId: idCtxJson.employeeId,
           linkedRoles: idCtxJson.linkedRoles,
           customerProfile,
+          routeInfo: autoRouteInfoJson,
           representativeProfile: null,
           linkWarning: null,
         }

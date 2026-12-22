@@ -284,13 +284,30 @@ export async function listCustomers() {
   let rows;
   if (await isPgMode()) {
     const pool = getPool();
-    const res = await pool.query('SELECT * FROM customers ORDER BY created_at DESC');
-    rows = res.rows.map(mapPgCustomerRow);
+    const [res, rRes] = await Promise.all([
+      pool.query('SELECT * FROM customers ORDER BY created_at DESC'),
+      pool.query('SELECT id, name FROM sales_routes'),
+    ]);
+    const routeNameById = new Map(rRes.rows.map((r) => [r.id, r.name]));
+    rows = res.rows.map((row) => {
+      const mapped = mapPgCustomerRow(row);
+      if (mapped?.salesRouteId) {
+        mapped.salesRouteName = routeNameById.get(mapped.salesRouteId) || undefined;
+      }
+      return mapped;
+    });
   } else {
     const db = readJsonDatabase();
+    const routeNameById = new Map((db.salesRoutes || []).map((r) => [r.id, r.name]));
     rows = [...db.customers]
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-      .map(normalizeCustomerRecordShape);
+      .map((c) => {
+        const mapped = normalizeCustomerRecordShape(c);
+        if (mapped?.salesRouteId) {
+          mapped.salesRouteName = routeNameById.get(mapped.salesRouteId) || undefined;
+        }
+        return mapped;
+      });
   }
   return rows;
 }
@@ -881,6 +898,9 @@ const CUSTOMER_SELF_FORBIDDEN_FIELDS = [
   'rejectedAt',
   'contactRequestCount',
   'lastContactRequestedAt',
+  'salesRouteId',
+  'proposedRouteId',
+  'routeAssignmentStatus',
 ];
 
 export async function updateOwnCustomerProfile(userId, customerId, updates = {}, actor) {
@@ -906,8 +926,12 @@ export async function updateOwnCustomerProfile(userId, customerId, updates = {},
   if (updates.phones !== undefined) allowedUpdates.phones = updates.phones;
   if (updates.address !== undefined) allowedUpdates.address = String(updates.address || '').trim();
   if (updates.governorate !== undefined) allowedUpdates.governorate = String(updates.governorate || '').trim();
+  if (updates.governorateId !== undefined) allowedUpdates.governorateId = String(updates.governorateId || '').trim() || undefined;
   if (updates.area !== undefined) allowedUpdates.area = String(updates.area || '').trim() || undefined;
   if (updates.city !== undefined) allowedUpdates.city = String(updates.city || '').trim() || undefined;
+  if (updates.cityId !== undefined) allowedUpdates.cityId = String(updates.cityId || '').trim() || undefined;
+  if (updates.neighborhoodId !== undefined) allowedUpdates.neighborhoodId = String(updates.neighborhoodId || '').trim() || undefined;
+  if (updates.neighborhoodName !== undefined) allowedUpdates.neighborhoodName = String(updates.neighborhoodName || '').trim() || undefined;
   if (updates.geoCoordinates !== undefined) allowedUpdates.geoCoordinates = updates.geoCoordinates;
   if (updates.latitude !== undefined) allowedUpdates.latitude = updates.latitude;
   if (updates.longitude !== undefined) allowedUpdates.longitude = updates.longitude;
@@ -917,8 +941,13 @@ export async function updateOwnCustomerProfile(userId, customerId, updates = {},
   if (updates.clearShopPhoto !== undefined) allowedUpdates.clearShopPhoto = Boolean(updates.clearShopPhoto);
 
   const now = nowIso();
+  const geoIdsTouched =
+    updates.governorateId !== undefined ||
+    updates.cityId !== undefined ||
+    updates.neighborhoodId !== undefined;
 
   if (await isPgMode()) {
+    const { resolveGeoSelectionIds, resolveRouteByGeoIds } = await import('./routesStore.js');
     const updated = await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM customers WHERE id = $1 AND user_id = $2 FOR UPDATE', [
         customerId,
@@ -933,14 +962,79 @@ export async function updateOwnCustomerProfile(userId, customerId, updates = {},
         allowedUpdates
       );
 
+      let nextGovId = cur.governorateId || null;
+      let nextGovName = allowedUpdates.governorate !== undefined ? (allowedUpdates.governorate || '') : (cur.governorate || '');
+      let nextCityId = cur.cityId || null;
+      let nextCityName = nextCity || '';
+      let nextNbId = cur.neighborhoodId || null;
+      let nextNbName = cur.neighborhoodName || null;
+      let nextArea = allowedUpdates.area !== undefined ? (allowedUpdates.area || null) : (cur.area ?? null);
+      let nextSalesRouteId = cur.salesRouteId || null;
+      let nextRouteStatus = cur.routeAssignmentStatus || 'unassigned';
+      let resolvedRouteName = '';
+
+      if (geoIdsTouched) {
+        const g = await resolveGeoSelectionIds(
+          {
+            governorateId: allowedUpdates.governorateId ?? cur.governorateId ?? '',
+            governorate: nextGovName,
+            cityId: allowedUpdates.cityId ?? cur.cityId ?? '',
+            city: nextCityName,
+            neighborhoodId: allowedUpdates.neighborhoodId ?? cur.neighborhoodId ?? '',
+            neighborhood: allowedUpdates.neighborhoodName ?? nextArea ?? '',
+          },
+          client
+        );
+        nextGovId = g.governorateId;
+        if (g.governorateName) nextGovName = g.governorateName;
+        nextCityId = g.cityId;
+        if (g.cityName) nextCityName = g.cityName;
+        nextNbId = g.neighborhoodId;
+        nextNbName = g.neighborhoodName || null;
+        if (g.neighborhoodName) nextArea = g.neighborhoodName;
+
+        const rRes = await resolveRouteByGeoIds(
+          { governorateId: nextGovId, cityId: nextCityId, neighborhoodId: nextNbId },
+          client
+        );
+        nextSalesRouteId = rRes.assigned ? rRes.route.id : null;
+        nextRouteStatus = rRes.assigned ? 'auto_assigned' : 'unassigned';
+        resolvedRouteName = rRes.route?.name || '';
+
+        if (nextSalesRouteId !== (cur.salesRouteId || null)) {
+          let prevRouteName = '';
+          if (cur.salesRouteId) {
+            const pr = await client.query(`SELECT name FROM sales_routes WHERE id = $1 LIMIT 1`, [cur.salesRouteId]);
+            prevRouteName = pr.rows[0]?.name || '';
+          }
+          await client.query(
+            `INSERT INTO customer_route_history (id, customer_id, from_route_id, from_route_name, to_route_id, to_route_name, changed_by_user_id, changed_by_name, reason, changed_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+            [
+              generateServerId('CRH'),
+              customerId,
+              cur.salesRouteId || null,
+              prevRouteName,
+              nextSalesRouteId,
+              resolvedRouteName,
+              actor.id,
+              actor.fullName,
+              'إعادة ربط تلقائي بعد تحديث العميل للعنوان الجغرافي',
+              now,
+            ]
+          );
+        }
+      }
+
       const nextName = allowedUpdates.name ?? cur.name;
       const nextAddress = allowedUpdates.address ?? cur.address;
       await client.query(
         `UPDATE customers SET
           name = $1, phone = $2, normalized_phone = $3, secondary_phone = $4, phones = $5, shop_name = $6, shop_photo = $7, photo = $8,
           address = $9, governorate = $10, area = $11, city = $12, geo_coordinates = $13, latitude = $14, longitude = $15, location_captured_at = $16,
-          version = COALESCE(version, 1) + 1, updated_at = $17
-         WHERE id = $18`,
+          governorate_id = $17, city_id = $18, neighborhood_id = $19, neighborhood_name = $20, sales_route_id = $21, route_assignment_status = $22,
+          version = COALESCE(version, 1) + 1, updated_at = $23
+         WHERE id = $24`,
         [
           nextName,
           nextPrimary,
@@ -951,13 +1045,19 @@ export async function updateOwnCustomerProfile(userId, customerId, updates = {},
           nextPhoto ?? null,
           nextPhoto ?? null,
           nextAddress,
-          allowedUpdates.governorate !== undefined ? (allowedUpdates.governorate || '') : (cur.governorate || ''),
-          allowedUpdates.area !== undefined ? (allowedUpdates.area || null) : (cur.area ?? null),
-          nextCity || '',
+          nextGovName,
+          nextArea,
+          nextCityName,
           nextGeo ?? null,
           nextLat ?? null,
           nextLng ?? null,
           nextLocationCapturedAt || null,
+          nextGovId,
+          nextCityId,
+          nextNbId,
+          nextNbName,
+          nextSalesRouteId,
+          nextRouteStatus,
           now,
           customerId,
         ]
@@ -968,6 +1068,14 @@ export async function updateOwnCustomerProfile(userId, customerId, updates = {},
       );
       const r = await client.query('SELECT * FROM customers WHERE id = $1', [customerId]);
       const mapped = mapPgCustomerRow(r.rows[0]);
+      if (mapped?.salesRouteId) {
+        if (resolvedRouteName) {
+          mapped.salesRouteName = resolvedRouteName;
+        } else {
+          const srRes = await client.query('SELECT name FROM sales_routes WHERE id = $1 LIMIT 1', [mapped.salesRouteId]);
+          if (srRes.rows[0]) mapped.salesRouteName = srRes.rows[0].name;
+        }
+      }
       if (mapped?.assignedRepId) {
         const repRes = await client.query('SELECT id, name, phone FROM representatives WHERE id = $1 LIMIT 1', [
           mapped.assignedRepId,
@@ -993,6 +1101,7 @@ export async function updateOwnCustomerProfile(userId, customerId, updates = {},
     return updated;
   }
 
+  const { resolveGeoSelectionIds, resolveRouteByGeoIds } = await import('./routesStore.js');
   const updated = await withJsonTransaction(async (db) => {
     const idx = db.customers.findIndex((c) => c.id === customerId && c.userId === userId);
     if (idx === -1) {
@@ -1004,6 +1113,67 @@ export async function updateOwnCustomerProfile(userId, customerId, updates = {},
       allowedUpdates
     );
     const { clearShopPhoto: _ignoreClear, ...cleanAllowed } = allowedUpdates;
+    let nextGovId = cur.governorateId;
+    let nextGovName = allowedUpdates.governorate !== undefined ? (allowedUpdates.governorate || undefined) : cur.governorate;
+    let nextCityId = cur.cityId;
+    let nextCityName = nextCity;
+    let nextNbId = cur.neighborhoodId;
+    let nextNbName = cur.neighborhoodName;
+    let nextArea = allowedUpdates.area !== undefined ? allowedUpdates.area : cur.area;
+    let nextSalesRouteId = cur.salesRouteId;
+    let nextRouteStatus = cur.routeAssignmentStatus || 'unassigned';
+    let resolvedRouteName = '';
+
+    if (geoIdsTouched) {
+      const g = await resolveGeoSelectionIds(
+        {
+          governorateId: allowedUpdates.governorateId ?? cur.governorateId ?? '',
+          governorate: nextGovName || '',
+          cityId: allowedUpdates.cityId ?? cur.cityId ?? '',
+          city: nextCityName || '',
+          neighborhoodId: allowedUpdates.neighborhoodId ?? cur.neighborhoodId ?? '',
+          neighborhood: allowedUpdates.neighborhoodName ?? nextArea ?? '',
+        },
+        null,
+        db
+      );
+      nextGovId = g.governorateId || undefined;
+      if (g.governorateName) nextGovName = g.governorateName;
+      nextCityId = g.cityId || undefined;
+      if (g.cityName) nextCityName = g.cityName;
+      nextNbId = g.neighborhoodId || undefined;
+      nextNbName = g.neighborhoodName || undefined;
+      if (g.neighborhoodName) nextArea = g.neighborhoodName;
+
+      const rRes = await resolveRouteByGeoIds(
+        { governorateId: nextGovId, cityId: nextCityId, neighborhoodId: nextNbId },
+        null,
+        db
+      );
+      nextSalesRouteId = rRes.assigned ? rRes.route.id : undefined;
+      nextRouteStatus = rRes.assigned ? 'auto_assigned' : 'unassigned';
+      resolvedRouteName = rRes.route?.name || '';
+
+      if (!Array.isArray(db.customerRouteHistory)) db.customerRouteHistory = [];
+      if ((nextSalesRouteId || null) !== (cur.salesRouteId || null)) {
+        const prevRouteName = cur.salesRouteId
+          ? ((db.salesRoutes || []).find((r) => r && r.id === cur.salesRouteId)?.name || '')
+          : '';
+        db.customerRouteHistory.unshift({
+          id: generateServerId('CRH'),
+          customerId,
+          fromRouteId: cur.salesRouteId || undefined,
+          fromRouteName: prevRouteName,
+          toRouteId: nextSalesRouteId || undefined,
+          toRouteName: resolvedRouteName,
+          changedByUserId: actor.id,
+          changedByName: actor.fullName,
+          reason: 'إعادة ربط تلقائي بعد تحديث العميل للعنوان الجغرافي',
+          changedAt: now,
+        });
+      }
+    }
+
     const nextName = cleanAllowed.name ?? cur.name;
     const nextAddress = cleanAllowed.address ?? cur.address;
     const merged = normalizeCustomerRecordShape({
@@ -1020,10 +1190,16 @@ export async function updateOwnCustomerProfile(userId, customerId, updates = {},
       geoCoordinates: nextGeo,
       latitude: nextLat,
       longitude: nextLng,
-      city: nextCity,
+      city: nextCityName,
+      cityId: nextCityId,
+      governorateId: nextGovId,
+      neighborhoodId: nextNbId,
+      neighborhoodName: nextNbName,
+      area: nextArea,
+      salesRouteId: nextSalesRouteId,
+      routeAssignmentStatus: nextRouteStatus,
       locationCapturedAt: nextLocationCapturedAt,
-      governorate:
-        allowedUpdates.governorate !== undefined ? (allowedUpdates.governorate || undefined) : cur.governorate,
+      governorate: nextGovName,
       version: Number(cur.version || 1) + 1,
       updatedAt: now,
     });
@@ -1040,6 +1216,12 @@ export async function updateOwnCustomerProfile(userId, customerId, updates = {},
     }
 
     const out = structuredClone(merged);
+    if (out.salesRouteId) {
+      out.salesRouteName =
+        resolvedRouteName ||
+        (db.salesRoutes || []).find((r) => r && r.id === out.salesRouteId)?.name ||
+        undefined;
+    }
     if (out.assignedRepId) {
       const rep = (db.representatives || []).find((r) => r.id === out.assignedRepId);
       if (rep) {

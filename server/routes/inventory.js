@@ -162,7 +162,11 @@ router.post(
     if (u.role !== 'representative' && u.role !== 'admin' && !u.permissions?.canManageTransfers && !u.permissions?.canManageReps) {
       return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'غير مصرح بإنشاء طلب تحويل أصناف' });
     }
-    const idemKey = String(req.get('idempotency-key') || req.body?.idempotencyKey || '').trim();
+    const headerIdem = req.get('idempotency-key');
+    const rawBodyIdem = req.body?.idempotencyKey;
+    const idemKey = (typeof headerIdem === 'string' && headerIdem.trim())
+      ? headerIdem.trim()
+      : (typeof rawBodyIdem === 'string' ? rawBodyIdem.trim() : '');
     const request = await createRepItemTransfer(req.body || {}, u, idemKey);
     res.status(request?.deduplicated ? 200 : 201).json({ ok: true, request });
   })
@@ -171,7 +175,11 @@ router.post(
 router.post(
   '/rep-item-transfers/:id/status',
   asyncHandler(async (req, res) => {
-    const idemKey = String(req.get('idempotency-key') || req.body?.idempotencyKey || '').trim();
+    const headerIdem = req.get('idempotency-key');
+    const rawBodyIdem = req.body?.idempotencyKey;
+    const idemKey = (typeof headerIdem === 'string' && headerIdem.trim())
+      ? headerIdem.trim()
+      : (typeof rawBodyIdem === 'string' ? rawBodyIdem.trim() : '');
     const result = await updateRepItemTransferStatus(req.params.id, req.body || {}, req.auth.user, idemKey);
     res.json({ ok: true, ...result });
   })
