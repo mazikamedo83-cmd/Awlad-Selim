@@ -12,6 +12,7 @@ import {
   requireStaff,
   asyncHandler,
 } from '../middleware/auth.js';
+import { hasGranularPerm } from '../db/stores/mode.js';
 import { AppError } from '../utils/errors.js';
 
 const router = Router();
@@ -31,33 +32,31 @@ export function assertEntityImportPermission(user, entityType, needsUpdate = fal
   const p = user.permissions || {};
 
   if (entityType === 'customers') {
-    const canCreate = Boolean(p.canAdd || p.canManageSales || p.canManageAccounts);
-    if (!canCreate) {
+    if (!hasGranularPerm(user, 'canImportCustomers')) {
       throw new AppError(403, 'ليس لديك صلاحية استيراد بيانات العملاء.', 'FORBIDDEN_PERMISSION');
     }
-    if (needsUpdate && !p.canEdit) {
-      throw new AppError(403, 'تحديث بيانات العملاء المكررة يتطلب صلاحية التعديل (canEdit).', 'FORBIDDEN_PERMISSION');
+    if (needsUpdate && !hasGranularPerm(user, 'canEditCustomer') && !p.canEdit) {
+      throw new AppError(403, 'تحديث بيانات العملاء المكررة يتطلب صلاحية التعديل.', 'FORBIDDEN_PERMISSION');
     }
     return;
   }
 
   if (entityType === 'suppliers') {
-    const canSupplier = Boolean(p.canManagePurchases || p.canCreatePurchase);
-    if (!canSupplier) {
+    if (!hasGranularPerm(user, 'canImportSuppliers')) {
       throw new AppError(403, 'ليس لديك صلاحية استيراد بيانات الموردين.', 'FORBIDDEN_PERMISSION');
     }
-    if (needsUpdate && !p.canEdit) {
-      throw new AppError(403, 'تحديث بيانات الموردين المكررين يتطلب صلاحية التعديل (canEdit).', 'FORBIDDEN_PERMISSION');
+    if (needsUpdate && !hasGranularPerm(user, 'canEditSupplier') && !p.canEdit) {
+      throw new AppError(403, 'تحديث بيانات الموردين المكررين يتطلب صلاحية التعديل.', 'FORBIDDEN_PERMISSION');
     }
     return;
   }
 
   if (entityType === 'products') {
-    if (!p.canManageInventory) {
+    if (!hasGranularPerm(user, 'canImportProducts')) {
       throw new AppError(403, 'ليس لديك صلاحية استيراد بيانات الأصناف والمخزون.', 'FORBIDDEN_PERMISSION');
     }
-    if (needsUpdate && !p.canEdit) {
-      throw new AppError(403, 'تحديث بيانات الأصناف المكررة يتطلب صلاحية التعديل (canEdit).', 'FORBIDDEN_PERMISSION');
+    if (needsUpdate && !hasGranularPerm(user, 'canEditProduct') && !p.canEdit) {
+      throw new AppError(403, 'تحديث بيانات الأصناف المكررة يتطلب صلاحية التعديل.', 'FORBIDDEN_PERMISSION');
     }
     return;
   }
@@ -68,15 +67,10 @@ export function assertEntityImportPermission(user, entityType, needsUpdate = fal
 function assertAnyImportViewPermission(user) {
   assertNotRepOrCustomer(user);
   if (user.role === 'admin') return;
-  const p = user.permissions || {};
-  const allowed = Boolean(
-    p.canManageInventory ||
-    p.canManageSales ||
-    p.canManagePurchases ||
-    p.canCreatePurchase ||
-    p.canAdd ||
-    p.canManageAccounts
-  );
+  const allowed =
+    hasGranularPerm(user, 'canImportCustomers') ||
+    hasGranularPerm(user, 'canImportSuppliers') ||
+    hasGranularPerm(user, 'canImportProducts');
   if (!allowed) {
     throw new AppError(403, 'ليس لديك صلاحية الوصول إلى نظام استيراد البيانات من Excel.', 'FORBIDDEN_PERMISSION');
   }

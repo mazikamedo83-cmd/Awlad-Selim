@@ -28,7 +28,7 @@ export function computeCanAddProductPermission(
   if (!user) return false;
   if (user.role === 'customer' || user.role === 'representative') return false;
   if (user.role === 'admin') return true;
-  return Boolean(hasPermission('canManageInventory') && hasPermission('canAdd'));
+  return Boolean(hasPermission('canAddProduct'));
 }
 
 /**
@@ -41,7 +41,7 @@ export function computeCanEditProductPermission(
   if (!user) return false;
   if (user.role === 'customer' || user.role === 'representative') return false;
   if (user.role === 'admin') return true;
-  return Boolean(hasPermission('canManageInventory') && hasPermission('canEdit'));
+  return Boolean(hasPermission('canEditProduct') || hasPermission('canEditProductPrice'));
 }
 
 /**
@@ -54,7 +54,7 @@ export function computeCanDeleteProductPermission(
   if (!user) return false;
   if (user.role === 'customer' || user.role === 'representative') return false;
   if (user.role === 'admin') return true;
-  return Boolean(hasPermission('canManageInventory') && hasPermission('canDelete'));
+  return Boolean(hasPermission('canDeleteProduct'));
 }
 
 /**

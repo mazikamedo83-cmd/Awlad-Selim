@@ -1579,7 +1579,7 @@ async function runFullModeAudit(modeName) {
       assert.equal(Number(p1.summary.reportProfitPercent), Number(fullRpt.summary.reportProfitPercent), 'Paginated admin reportProfitPercent must equal unpaged');
     });
 
-    await test(`[${modeName}] 16. Rep cancelInvoice enforces canDelete & returns sanitized invoice (zero purchasePriceAtTime)`, async () => {
+    await test(`[${modeName}] 16. Rep cancelInvoice enforces granular canCancelSalesInvoice independently of legacy canDelete & sanitizes purchasePriceAtTime`, async () => {
       const repDraftRes = await req(baseUrl, 'POST', '/api/invoices/sales', {
         token: rep1Token,
         body: {
@@ -1595,19 +1595,32 @@ async function runFullModeAudit(modeName) {
       });
       assert.equal(repDraftRes.status, 201);
 
-      // Without canDelete permission -> 403
+      // Without cancel permission -> 403
       const deniedCancel = await req(baseUrl, 'POST', `/api/invoices/${repDraftRes.json.invoice.id}/cancel`, {
         token: rep1Token,
         body: { reason: 'اختبار رفض الإلغاء بدون صلاحية' },
       });
       assert.equal(deniedCancel.status, 403);
 
-      // Grant canDelete to rep1 and retry -> 200 + sanitized zero purchasePriceAtTime
-      const grantDel = await req(baseUrl, 'PUT', `/api/admin/users/${rep1User.id}`, {
+      // Granting legacy canDelete ALONE must NOT grant canCancelSalesInvoice -> still 403
+      const grantLegacyDel = await req(baseUrl, 'PUT', `/api/admin/users/${rep1User.id}`, {
         token: adminToken,
         body: { permissions: { canDelete: true } },
       });
-      assert.equal(grantDel.status, 200);
+      assert.equal(grantLegacyDel.status, 200);
+
+      const deniedLegacyCancel = await req(baseUrl, 'POST', `/api/invoices/${repDraftRes.json.invoice.id}/cancel`, {
+        token: rep1Token,
+        body: { reason: 'اختبار رفض الإلغاء بصلاحية canDelete العامة فقط' },
+      });
+      assert.equal(deniedLegacyCancel.status, 403);
+
+      // Grant explicit granular canCancelSalesInvoice -> 200 + sanitized zero purchasePriceAtTime
+      const grantGranularCancel = await req(baseUrl, 'PUT', `/api/admin/users/${rep1User.id}`, {
+        token: adminToken,
+        body: { permissions: { canCancelSalesInvoice: true } },
+      });
+      assert.equal(grantGranularCancel.status, 200);
 
       const cancelRes = await req(baseUrl, 'POST', `/api/invoices/${repDraftRes.json.invoice.id}/cancel`, {
         token: rep1Token,
@@ -2211,6 +2224,7 @@ async function runFullModeAudit(modeName) {
             canAdd: true,
             canEdit: true,
             canManageSales: true,
+            canCreateSalesReturn: true,
             canManageCashboxes: true,
             canManageAccounts: true,
             canApprove: true,
@@ -2432,13 +2446,13 @@ async function runFullModeAudit(modeName) {
       assert.equal(repRejectSrr.status, 403);
       assert.equal(repRejectSrr.json.code, 'FORBIDDEN_REJECT_RETURN_REQUEST');
 
-      // Non-treasury staff cannot approve a cash sales return request
+      // Non-treasury staff without canApproveReturnRequests cannot approve a cash sales return request
       const nonTreasApproveSrr = await req(baseUrl, 'POST', `/api/invoices/sales-return-requests/${srr1.id}/approve`, {
         token: nonTreasuryToken,
         body: { cashboxId: cashbox2Id },
       });
       assert.equal(nonTreasApproveSrr.status, 403);
-      assert.equal(nonTreasApproveSrr.json.code, 'FORBIDDEN_TREASURY_PERMISSION');
+      assert.equal(nonTreasApproveSrr.json.code, 'FORBIDDEN_PERMISSION');
 
       // Treasury staff approves srr1 selecting cashbox2Id -> cashbox2Id deducted once by 120
       const treasApprove1 = await req(baseUrl, 'POST', `/api/invoices/sales-return-requests/${srr1.id}/approve`, {

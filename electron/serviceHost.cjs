@@ -12,7 +12,12 @@ const {
 } = require('./smartSetup/dpapiVault.cjs');
 const { waitForPostgresTcp, ensureLocalPostgresRunning } = require('./smartSetup/postgresProvisioner.cjs');
 const { writeNetworkStatusSnapshot, probeLocalHealth } = require('./smartSetup/networkService.cjs');
-const { STRUCTURED_LOG_FILES, appendStructuredLog, redactSecrets } = require('./smartSetup/logger.cjs');
+const {
+  STRUCTURED_LOG_FILES,
+  appendStructuredLog,
+  redactSecrets,
+  generateDiagnosticReport,
+} = require('./smartSetup/logger.cjs');
 
 const paths = resolveProgramDataPaths();
 fs.mkdirSync(paths.logsDir, { recursive: true });
@@ -90,14 +95,48 @@ function releaseServicePidLock() {
   }
 }
 
+function safeWriteFatalReport(exitCode, primaryCauseCode, err) {
+  try {
+    const appRoot = path.resolve(__dirname, '..');
+    const port = Number(process.env.PORT || process.env.API_PORT || 3000);
+    generateDiagnosticReport({
+      paths,
+      port,
+      extra: {
+        failedStageId: 'server_runtime',
+        failedAt: new Date().toISOString(),
+        serviceName: 'TEJARTY_STORE_Central_Server',
+        exitCode,
+        primaryCauseCode,
+        errorCode: err?.code || primaryCauseCode,
+        errorMessage: err?.message || String(err),
+        stackTrace: err?.stack || null,
+        exePath: process.execPath,
+        appRoot,
+        workingDirectory: process.cwd(),
+        serviceHostPath: __filename,
+        serverEntryPath: path.join(appRoot, 'server', 'index.js'),
+        pgHost: process.env.PGHOST || '127.0.0.1',
+        pgPort: Number(process.env.PGPORT || 5432),
+        pgDatabase: process.env.PGDATABASE || 'tejarty_store',
+        pgUser: process.env.PGUSER || 'postgres',
+      },
+    });
+  } catch {
+    // never mask the original fatal error
+  }
+}
+
 process.on('uncaughtException', (err) => {
   writeServiceLog('ERROR', `Uncaught exception in serviceHost: ${err?.stack || err?.message || String(err)}`, 'service');
+  safeWriteFatalReport(1, 'SERVICE_UNCAUGHT_EXCEPTION', err);
   releaseServicePidLock();
   process.exit(1);
 });
 
 process.on('unhandledRejection', (reason) => {
   writeServiceLog('ERROR', `Unhandled rejection in serviceHost: ${reason?.stack || reason?.message || String(reason)}`, 'service');
+  safeWriteFatalReport(1, 'SERVICE_UNHANDLED_REJECTION', reason);
   releaseServicePidLock();
   process.exit(1);
 });
@@ -291,6 +330,7 @@ async function startServiceHost() {
 
 startServiceHost().catch((err) => {
   writeServiceLog('ERROR', `Fatal background service error: ${err?.stack || err?.message || String(err)}`, 'service');
+  safeWriteFatalReport(1, err?.code || 'SERVICE_FATAL_STARTUP_ERROR', err);
   releaseServicePidLock();
   process.exit(1);
 });

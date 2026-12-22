@@ -46,6 +46,7 @@ import {
   resolveRolePermissionPresets,
   sanitizeRolePermissionPreset,
   sanitizeEffectivePermissionsForRole,
+  GRANULAR_PERMISSION_SPEC,
   normalizeCustomerPhonesList,
   mapPgUserRow,
   mapPgCustomerRow,
@@ -4120,10 +4121,17 @@ export async function createAdminUser(payload, actor) {
   const liveSettings = await getSystemSettingsSafe();
   const hasExplicitPermissions =
     payload.permissions && typeof payload.permissions === 'object' && Object.keys(payload.permissions).length > 0;
-  const rawResolvedPermissions = hasExplicitPermissions && !payload.applyRolePreset
+  const explicitEntries = hasExplicitPermissions && !payload.applyRolePreset
+    ? Object.fromEntries(Object.entries(payload.permissions).map(([k, v]) => [k, Boolean(v)]))
+    : null;
+  const rawResolvedPermissions = explicitEntries
     ? {
-        ...EMPTY_PERMISSIONS,
-        ...Object.fromEntries(Object.entries(payload.permissions).map(([k, v]) => [k, Boolean(v)])),
+        ...Object.fromEntries(
+          Object.entries(EMPTY_PERMISSIONS).filter(
+            ([k]) => !(k in GRANULAR_PERMISSION_SPEC) && !(targetRole === 'representative' && k === 'canView')
+          )
+        ),
+        ...explicitEntries,
       }
     : resolveDefaultPermissionsForRole(targetRole, liveSettings.extraSettings || {});
   const resolvedPermissions = sanitizeEffectivePermissionsForRole(targetRole, rawResolvedPermissions);

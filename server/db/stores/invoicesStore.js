@@ -19,6 +19,7 @@ import {
   mapPgProductRow,
   mapPgPurchaseReturnRequestRow,
   mapPgSalesReturnRequestRow,
+  hasGranularPerm,
 } from './mode.js';
 import { recordAuditLog } from './authStore.js';
 import {
@@ -8220,6 +8221,122 @@ export async function listInvoices(actor = null, filters = {}) {
   }
 
   return allInvoices;
+}
+
+export async function getInvoiceById(invoiceId, actor = null, { customerProfile = null } = {}) {
+  const id = String(invoiceId || '').trim();
+  if (!id) throw new AppError(400, 'معرف الفاتورة مطلوب', 'INVALID_INVOICE_ID');
+
+  let invoice = null;
+  if (await isPgMode()) {
+    const pool = getPool();
+    const invRes = await pool.query(`SELECT * FROM invoices WHERE id = $1 LIMIT 1`, [id]);
+    const row = invRes.rows[0];
+    if (row) {
+      const [itemRes, payRes] = await Promise.all([
+        pool.query(`SELECT * FROM invoice_items WHERE invoice_id = $1`, [id]),
+        pool.query(`SELECT * FROM invoice_payments WHERE invoice_id = $1 ORDER BY created_at ASC`, [id]),
+      ]);
+      invoice = mapPgInvoiceRow(row, itemRes.rows, payRes.rows);
+    }
+  } else {
+    const db = readJsonDatabase();
+    invoice = (db.invoices || []).find((inv) => inv.id === id) || null;
+  }
+
+  if (!invoice) {
+    throw new AppError(404, 'الفاتورة غير موجودة', 'INVOICE_NOT_FOUND');
+  }
+
+  if (actor?.role === 'customer') {
+    const custId = customerProfile?.id || '';
+    if (!custId || invoice.customerId !== custId || invoice.type !== 'sales' || invoice.status === 'draft') {
+      throw new AppError(403, 'غير مصرح لك بعرض هذه الفاتورة', 'FORBIDDEN_INVOICE_ACCESS');
+    }
+    return invoice;
+  }
+
+  if (actor?.role === 'representative') {
+    const rep = await getRepresentativeByUserId(actor.id);
+    if (invoice.type === 'purchase') {
+      const canPurchase = Boolean(actor.permissions?.canCreatePurchase || actor.permissions?.canManagePurchases);
+      if (!canPurchase || !isRepOwnerOfInvoice(invoice, actor, rep)) {
+        throw new AppError(403, 'غير مصرح لك بعرض هذه الفاتورة', 'FORBIDDEN_INVOICE_ACCESS');
+      }
+    } else if (!isRepOwnerOfInvoice(invoice, actor, rep)) {
+      throw new AppError(403, 'غير مصرح لك بعرض هذه الفاتورة', 'FORBIDDEN_INVOICE_ACCESS');
+    }
+    return sanitizeInvoiceForRepresentative(invoice);
+  }
+
+  return invoice;
+}
+
+export async function recordInvoicePrint(invoiceId, actor = null, { customerProfile = null } = {}) {
+  const id = String(invoiceId || '').trim();
+  if (!id) throw new AppError(400, 'معرف الفاتورة مطلوب', 'INVALID_INVOICE_ID');
+  if (!actor) throw new AppError(401, 'يجب تسجيل الدخول أولاً', 'UNAUTHORIZED');
+
+  // Verify access first (enforces customer/rep ownership scoping and existence)
+  const existing = await getInvoiceById(id, actor, { customerProfile });
+  const isAdmin = actor.role === 'admin';
+  const perms = actor.permissions || {};
+
+  const checkPrintAuth = (currentCount) => {
+    if (isAdmin) return { isReprint: currentCount >= 1 };
+    if (currentCount >= 1) {
+      if (actor.role === 'customer' || !hasGranularPerm(actor, 'canReprint')) {
+        throw new AppError(403, 'ليس لديك صلاحية إعادة طباعة الفاتورة', 'FORBIDDEN_REPRINT');
+      }
+      return { isReprint: true };
+    }
+    const canFirstPrint = perms.canPrint === true;
+    if (!canFirstPrint) {
+      throw new AppError(403, 'ليس لديك صلاحية طباعة الفاتورة', 'FORBIDDEN_PRINT');
+    }
+    return { isReprint: false };
+  };
+
+  if (await isPgMode()) {
+    const out = await withTransaction(async (client) => {
+      const invRes = await client.query(`SELECT id, print_count FROM invoices WHERE id = $1 FOR UPDATE`, [id]);
+      const row = invRes.rows[0];
+      if (!row) throw new AppError(404, 'الفاتورة غير موجودة', 'INVOICE_NOT_FOUND');
+      const currentCount = Number(row.print_count || 0);
+      const { isReprint } = checkPrintAuth(currentCount);
+      const nextCount = currentCount + 1;
+      await client.query(`UPDATE invoices SET print_count = $1, updated_at = $2 WHERE id = $3`, [
+        nextCount,
+        nowIso(),
+        id,
+      ]);
+      return { printCount: nextCount, isReprint };
+    });
+    return {
+      invoiceId: existing.id,
+      invoiceNumber: existing.invoiceNumber,
+      printCount: out.printCount,
+      isReprint: out.isReprint,
+    };
+  }
+
+  const out = await withJsonTransaction(async (db) => {
+    const inv = (db.invoices || []).find((i) => i.id === id);
+    if (!inv) throw new AppError(404, 'الفاتورة غير موجودة', 'INVOICE_NOT_FOUND');
+    const currentCount = Number(inv.printCount || 0);
+    const { isReprint } = checkPrintAuth(currentCount);
+    const nextCount = currentCount + 1;
+    inv.printCount = nextCount;
+    inv.updatedAt = nowIso();
+    return { printCount: nextCount, isReprint };
+  });
+
+  return {
+    invoiceId: existing.id,
+    invoiceNumber: existing.invoiceNumber,
+    printCount: out.printCount,
+    isReprint: out.isReprint,
+  };
 }
 
 export async function getLegacyOwnershipDiagnostics() {

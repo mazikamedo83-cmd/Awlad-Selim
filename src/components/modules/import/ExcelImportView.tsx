@@ -88,20 +88,15 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
 
   const canImportCustomers =
     !isBlockedRole &&
-    (currentUser?.role === 'admin' ||
-      hasPermission('canAdd') ||
-      hasPermission('canManageSales') ||
-      hasPermission('canManageAccounts'));
+    (currentUser?.role === 'admin' || hasPermission('canImportCustomers'));
 
   const canImportSuppliers =
     !isBlockedRole &&
-    (currentUser?.role === 'admin' ||
-      hasPermission('canManagePurchases') ||
-      hasPermission('canCreatePurchase'));
+    (currentUser?.role === 'admin' || hasPermission('canImportSuppliers'));
 
   const canImportProducts =
     !isBlockedRole &&
-    (currentUser?.role === 'admin' || hasPermission('canManageInventory'));
+    (currentUser?.role === 'admin' || hasPermission('canImportProducts'));
 
   const canEditRecords =
     !isBlockedRole &&

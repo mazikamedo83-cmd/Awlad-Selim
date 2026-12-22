@@ -284,6 +284,7 @@ async function diagnoseBackendStartupFailure({
   taskName = CENTRAL_TASK_NAME,
   pgHost = process.env.PGHOST || '127.0.0.1',
   pgPort = Number(process.env.PGPORT || 5432),
+  extraContext = {},
 } = {}) {
   const pgReachable = await waitForPostgresTcp({ host: pgHost, port: pgPort, timeoutMs: 1500 }).catch(() => false);
   const taskStatus = inspectScheduledTaskStatus(taskName);
@@ -311,13 +312,19 @@ async function diagnoseBackendStartupFailure({
     paths,
     port,
     extra: {
+      failedStageId: 'server_setup',
+      failedAt: new Date().toISOString(),
       taskName,
       taskStatus,
       portInfo,
       pgHost,
       pgPort,
+      pgDatabase: process.env.PGDATABASE || 'tejarty_store',
+      pgUser: process.env.PGUSER || 'postgres',
       pgReachable,
       primaryCauseCode,
+      errorMessage: summaryAr,
+      ...extraContext,
     },
   });
 
@@ -533,12 +540,17 @@ async function configureBackendService({
     };
 
     let health = await startAndWait('attempt-1');
+    const attempt1Code = health.ok ? 'OK' : health.code || 'FAILED';
+    let correctiveAction = 'None';
+    let retryResult = 'Not needed';
     if (!health.ok && health.code !== 'PORT_IN_USE_FOREIGN') {
+      correctiveAction = `Stopped ${CENTRAL_TASK_NAME} and retried startup once after 1500ms`;
       logger?.warn?.('لم يستجب الخادم في المحاولة الأولى — جارٍ إعادة محاولة تشغيل الخدمة مرة واحدة...');
       appendStructuredLog(paths.logsDir, STRUCTURED_LOG_FILES.service, 'WARN', `Attempt-1 failed (${health.code}); retrying scheduled task once.`);
       runPowerShell(`Stop-ScheduledTask -TaskName '${CENTRAL_TASK_NAME}' -ErrorAction SilentlyContinue`, { timeoutMs: 10000 });
       await new Promise((r) => setTimeout(r, 1500));
       health = await startAndWait('attempt-2');
+      retryResult = health.ok ? 'Succeeded on attempt-2' : `Failed on attempt-2 (${health.code || 'FAILED'})`;
     }
 
     if (!health.ok) {
@@ -548,6 +560,17 @@ async function configureBackendService({
         taskName: CENTRAL_TASK_NAME,
         pgHost: process.env.PGHOST || '127.0.0.1',
         pgPort: Number(process.env.PGPORT || 5432),
+        extraContext: {
+          exePath: resolvedExe,
+          appRoot: resolvedAppRoot,
+          workingDirectory: resolvedAppRoot,
+          serviceHostPath,
+          serverEntryPath,
+          launcherPath,
+          attempt1Result: attempt1Code,
+          correctiveAction,
+          retryResult,
+        },
       });
       const err = new Error(
         `${diag.summaryAr} راجع سجل الخدمة في ${paths.logsDir} (تقرير التشخيص: ${diag.diagnosticReportPath})`
