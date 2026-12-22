@@ -1,0 +1,574 @@
+#!/usr/bin/env node
+/**
+ * Unified CI Preflight Validator for TEJARTY STORE.
+ * Checks ALL repository contracts, Windows/NSIS assets, Android Gradle Groovy DSL,
+ * shell scripts, PostgreSQL schema ordering, and GitHub Actions workflow hygiene
+ * in a single pass. Never stops at the first failure and never masks real errors.
+ *
+ * Usage:
+ *   node scripts/ci-preflight.mjs [--target=all|windows|android|postgres|ci] [--require-icons]
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const ROOT = process.cwd();
+const args = process.argv.slice(2);
+const targetArg = args.find((a) => a.startsWith('--target='));
+const TARGET = (targetArg ? targetArg.split('=')[1] : 'all').trim().toLowerCase();
+const REQUIRE_ICONS = args.includes('--require-icons');
+
+const VALID_TARGETS = new Set(['all', 'windows', 'android', 'postgres', 'ci']);
+if (!VALID_TARGETS.has(TARGET)) {
+  console.error(`Invalid --target value: ${TARGET}. Allowed: ${[...VALID_TARGETS].join(', ')}`);
+  process.exit(2);
+}
+
+const results = [];
+function record(category, status, label, detail = '') {
+  results.push({ category, status, label, detail });
+}
+const pass = (cat, label, detail = '') => record(cat, 'PASS', label, detail);
+const warn = (cat, label, detail = '') => record(cat, 'WARN', label, detail);
+const fail = (cat, label, detail = '') => record(cat, 'FAIL', label, detail);
+
+const rel = (p) => path.relative(ROOT, p).replace(/\\/g, '/');
+const abs = (p) => path.join(ROOT, p);
+const existsNonEmpty = (p) => {
+  const full = abs(p);
+  if (!fs.existsSync(full)) return { ok: false, reason: 'missing' };
+  const stat = fs.statSync(full);
+  if (stat.isDirectory()) return { ok: true, size: 0, dir: true };
+  if (stat.size <= 0) return { ok: false, reason: 'empty (0 bytes)' };
+  return { ok: true, size: stat.size, dir: false };
+};
+const readText = (p) => fs.readFileSync(abs(p), 'utf8');
+
+function runTarget(section) {
+  return TARGET === 'all' || TARGET === 'ci' || TARGET === section;
+}
+
+// ---------------------------------------------------------------------------
+// 1. Core Repository Files & Lockfile
+// ---------------------------------------------------------------------------
+const CORE_FILES = [
+  'package.json',
+  'bun.lock',
+  'tsconfig.json',
+  'vite.config.ts',
+  'capacitor.config.ts',
+  'index.html',
+  'server.ts',
+  'server/index.js',
+  'server/db/schema.sql',
+  'server/db/postgres.js',
+  'server/db/postgresSchemaSpec.js',
+  'public/tejarty-store-logo.png',
+  'electron/main.cjs',
+  'electron/serviceHost.cjs',
+  'scripts/generate-win-icon.mjs',
+  'scripts/package-windows-customer-zip.mjs',
+  'scripts/run-all-server-tests.mjs',
+  'scripts/gradle-with-retry.sh',
+];
+
+for (const f of CORE_FILES) {
+  const res = existsNonEmpty(f);
+  if (res.ok) {
+    pass('core', `File present: ${f}`, `${res.size} bytes`);
+  } else {
+    fail('core', `Required file ${res.reason}: ${f}`);
+  }
+}
+
+let pkg = null;
+try {
+  pkg = JSON.parse(readText('package.json'));
+  if (pkg.version && /^\d+\.\d+\.\d+/.test(pkg.version)) {
+    pass('core', 'package.json valid semver version', `v${pkg.version}`);
+  } else {
+    fail('core', 'package.json missing valid semver version', String(pkg.version || ''));
+  }
+} catch (err) {
+  fail('core', 'package.json parse failed', err.message);
+}
+
+// ---------------------------------------------------------------------------
+// 2. Windows Packaging, Icons & NSIS Contract
+// ---------------------------------------------------------------------------
+if (runTarget('windows')) {
+  const cat = 'windows';
+
+  if (pkg) {
+    const nsis = pkg.build?.nsis || {};
+    const expectedFlags = [
+      ['build.nsis.include', nsis.include, 'build/installer.nsh'],
+      ['build.nsis.perMachine', nsis.perMachine, true],
+      ['build.nsis.allowElevation', nsis.allowElevation, true],
+      ['build.nsis.deleteAppDataOnUninstall', nsis.deleteAppDataOnUninstall, false],
+      ['build.nsis.runAfterFinish', nsis.runAfterFinish, false],
+      ['build.win.icon', pkg.build?.win?.icon, 'build/icon.ico'],
+      ['build.nsis.installerIcon', nsis.installerIcon, 'build/icon.ico'],
+      ['build.nsis.uninstallerIcon', nsis.uninstallerIcon, 'build/icon.ico'],
+      ['build.nsis.installerHeaderIcon', nsis.installerHeaderIcon, 'build/icon.ico'],
+    ];
+    for (const [key, actual, expected] of expectedFlags) {
+      if (actual === expected) {
+        pass(cat, `package.json ${key} === ${JSON.stringify(expected)}`);
+      } else {
+        fail(cat, `package.json ${key} mismatch`, `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+      }
+    }
+    if (nsis.warningsAsErrors === false) {
+      fail(cat, 'build.nsis.warningsAsErrors must not be disabled');
+    } else {
+      pass(cat, 'NSIS warnings-as-errors (-WX) enabled');
+    }
+  }
+
+  for (const iconPath of ['build/icon.ico', 'build/icon.png']) {
+    const res = existsNonEmpty(iconPath);
+    if (res.ok) {
+      pass(cat, `Generated icon present: ${iconPath}`, `${res.size} bytes`);
+    } else if (REQUIRE_ICONS) {
+      fail(cat, `Generated icon ${res.reason}: ${iconPath}`, 'Run node scripts/generate-win-icon.mjs');
+    } else {
+      warn(cat, `Generated icon ${res.reason}: ${iconPath}`, 'Generated at build time via npm run electron:icons (pass --require-icons to enforce)');
+    }
+  }
+
+  const nshCheck = existsNonEmpty('build/installer.nsh');
+  if (!nshCheck.ok) {
+    fail(cat, `build/installer.nsh ${nshCheck.reason}`);
+  } else {
+    const nsh = readText('build/installer.nsh');
+    pass(cat, 'build/installer.nsh present and non-empty', `${nshCheck.size} bytes`);
+
+    const requiredMacros = ['!macro preInit', '!macro customInit', '!macro customInstall', '!macro customUnInstall'];
+    for (const m of requiredMacros) {
+      if (nsh.includes(m)) pass(cat, `NSIS macro defined: ${m}`);
+      else fail(cat, `NSIS macro missing in build/installer.nsh: ${m}`);
+    }
+
+    const macroCount = (nsh.match(/^\s*!macro\s+/gm) || []).length;
+    const macroEndCount = (nsh.match(/^\s*!macroend\b/gm) || []).length;
+    if (macroCount === macroEndCount && macroCount >= 4) {
+      pass(cat, 'NSIS !macro / !macroend balanced', `${macroCount} macros`);
+    } else {
+      fail(cat, 'NSIS !macro / !macroend mismatch', `!macro=${macroCount}, !macroend=${macroEndCount}`);
+    }
+
+    const requiredMarkers = [
+      '--smart-setup --installer',
+      'TEJARTY STORE.exe',
+      'TEJARTY_STORE_Central_Server',
+      'AWLAD_SELIM_Central_Server',
+      'TEJARTY STORE Central Server (TCP 3000)',
+    ];
+    for (const marker of requiredMarkers) {
+      if (nsh.includes(marker)) pass(cat, `NSIS marker present: ${marker}`);
+      else fail(cat, `NSIS marker missing: ${marker}`);
+    }
+
+    const customInstallMatch = nsh.match(/!macro\s+customInstall([\s\S]*?)!macroend/);
+    if (!customInstallMatch) {
+      fail(cat, 'Unable to parse !macro customInstall ... !macroend block');
+    } else {
+      const body = customInstallMatch[1];
+      const shellAllIdx = body.indexOf('SetShellVarContext all');
+      const appDataIdx = body.indexOf('$APPDATA\\TEJARTY STORE');
+      if (shellAllIdx !== -1 && appDataIdx !== -1 && shellAllIdx < appDataIdx) {
+        pass(cat, 'SetShellVarContext all precedes $APPDATA\\TEJARTY STORE in customInstall');
+      } else {
+        fail(cat, 'SetShellVarContext all must appear BEFORE $APPDATA\\TEJARTY STORE in customInstall');
+      }
+      for (const sub of ['config', 'secrets', 'logs', 'cache', 'backups', 'bin']) {
+        if (body.includes(`$APPDATA\\TEJARTY STORE\\${sub}`)) {
+          pass(cat, `NSIS creates shared dir: $APPDATA\\TEJARTY STORE\\${sub}`);
+        } else {
+          fail(cat, `NSIS missing shared dir: $APPDATA\\TEJARTY STORE\\${sub}`);
+        }
+      }
+    }
+
+    const forbiddenPatterns = [
+      [/\$COMMONAPPDATA\b/i, 'Forbidden undefined constant $COMMONAPPDATA'],
+      [/\$PROGRAMDATA\b/i, 'Forbidden undefined constant $PROGRAMDATA'],
+      [/\$COMMONPROGRAMDATA\b/i, 'Forbidden NSIS 3.04 constant $COMMONPROGRAMDATA'],
+      [/(^|[^$])\$_(?:\.|[A-Za-z0-9_]*)/, 'Forbidden unescaped $_ token'],
+      [/RMDir\s+\/r.*(ProgramData|APPDATA|COMMONPROGRAMDATA|PostgreSQL)/i, 'Destructive RMDir /r targeting data/PostgreSQL'],
+      [/taskkill\s+\/F/i, 'Blunt taskkill /F in installer'],
+    ];
+    for (const [regex, desc] of forbiddenPatterns) {
+      if (regex.test(nsh)) fail(cat, `build/installer.nsh violation: ${desc}`);
+      else pass(cat, `NSIS safety check clean: ${desc}`);
+    }
+
+    const allowedNsisVars = new Set([
+      'INSTDIR', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMFILES', 'PROGRAMFILES64',
+      'DESKTOP', 'SMPROGRAMS', 'TEMP', 'SYSDIR', 'WINDIR',
+      '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+      'R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9',
+    ]);
+    const codeOnly = nsh.split(/\r?\n/).filter((l) => !/^\s*[;#]/.test(l)).join('\n');
+    const badVars = [...codeOnly.matchAll(/\$([A-Za-z0-9_]+)/g)]
+      .map((m) => m[1])
+      .filter((v) => !allowedNsisVars.has(v));
+    if (badVars.length === 0) {
+      pass(cat, 'All NSIS $ tokens are built-in NSIS 3.04 variables/registers');
+    } else {
+      fail(cat, 'Disallowed/unknown NSIS 3.04 variables detected', [...new Set(badVars)].map((v) => `$${v}`).join(', '));
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Android Gradle Groovy DSL, Repositories & Wrapper Hygiene
+// ---------------------------------------------------------------------------
+function checkGroovyFile(relPath) {
+  const cat = 'android';
+  const res = existsNonEmpty(relPath);
+  if (!res.ok) {
+    fail(cat, `Gradle file ${res.reason}: ${relPath}`);
+    return null;
+  }
+  const src = readText(relPath);
+  const lines = src.split(/\r?\n/);
+
+  // Validate single-quoted Groovy string escapes and balanced braces
+  let braceDepth = 0;
+  let inBlockComment = false;
+  const badEscapes = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let j = 0;
+    let inSingle = false;
+    let inDouble = false;
+
+    while (j < line.length) {
+      const ch = line[j];
+      const next = line[j + 1];
+
+      if (inBlockComment) {
+        if (ch === '*' && next === '/') {
+          inBlockComment = false;
+          j += 2;
+          continue;
+        }
+        j++;
+        continue;
+      }
+
+      if (!inSingle && !inDouble) {
+        if (ch === '/' && next === '*') {
+          inBlockComment = true;
+          j += 2;
+          continue;
+        }
+        if (ch === '/' && next === '/') {
+          break;
+        }
+        if (ch === "'") {
+          inSingle = true;
+          j++;
+          continue;
+        }
+        if (ch === '"') {
+          inDouble = true;
+          j++;
+          continue;
+        }
+        if (ch === '{') braceDepth++;
+        else if (ch === '}') {
+          braceDepth--;
+          if (braceDepth < 0) {
+            fail(cat, `${relPath}:${i + 1} unmatched closing brace '}'`);
+            braceDepth = 0;
+          }
+        }
+        j++;
+        continue;
+      }
+
+      if (inSingle) {
+        if (ch === '\\') {
+          // Valid Groovy single-quoted escapes: \', \\, \b, \f, \n, \r, \t, \s, \uXXXX, \0-\7, \$
+          if (!next || !/['\\bfnrts$0-7u]/.test(next)) {
+            badEscapes.push(`line ${i + 1}: '\\${next || ''}'`);
+          }
+          j += 2;
+          continue;
+        }
+        if (ch === "'") {
+          inSingle = false;
+        }
+        j++;
+        continue;
+      }
+
+      if (inDouble) {
+        if (ch === '\\') {
+          j += 2;
+          continue;
+        }
+        if (ch === '"') {
+          inDouble = false;
+        }
+        j++;
+      }
+    }
+  }
+
+  if (braceDepth === 0) {
+    pass(cat, `Balanced braces: ${relPath}`);
+  } else {
+    fail(cat, `Unbalanced braces in ${relPath}`, `net depth ${braceDepth}`);
+  }
+
+  if (badEscapes.length === 0) {
+    pass(cat, `Groovy single-quoted escapes valid: ${relPath}`);
+  } else {
+    fail(cat, `Invalid Groovy single-quoted escapes in ${relPath}`, badEscapes.join('; '));
+  }
+
+  return src;
+}
+
+if (runTarget('android')) {
+  const cat = 'android';
+  const gradleFiles = [
+    'android/build.gradle',
+    'android/app/build.gradle',
+    'android/settings.gradle',
+    'android/variables.gradle',
+    'android/capacitor.build.gradle',
+    'android/app/capacitor.build.gradle',
+    'android/capacitor-cordova-android-plugins/build.gradle',
+  ];
+
+  const contents = {};
+  for (const gf of gradleFiles) {
+    if (fs.existsSync(abs(gf))) {
+      contents[gf] = checkGroovyFile(gf);
+    } else if (!gf.includes('capacitor')) {
+      fail(cat, `Missing Gradle file: ${gf}`);
+    } else {
+      warn(cat, `Optional generated Gradle file not present: ${gf}`);
+    }
+  }
+
+  for (const req of ['android/gradlew', 'android/gradle/wrapper/gradle-wrapper.properties']) {
+    const res = existsNonEmpty(req);
+    if (res.ok) pass(cat, `Gradle wrapper file present: ${req}`);
+    else fail(cat, `Gradle wrapper file ${res.reason}: ${req}`);
+  }
+
+  const rootGradle = contents['android/build.gradle'] || '';
+  const rootMirrorCount = (rootGradle.match(/GoogleMavenCentralMirror/g) || []).length;
+  if (rootMirrorCount >= 2) {
+    pass(cat, 'android/build.gradle contains GoogleMavenCentralMirror fallback in buildscript & allprojects', `count=${rootMirrorCount}`);
+  } else {
+    fail(cat, 'android/build.gradle missing GoogleMavenCentralMirror fallback in buildscript/allprojects', `found=${rootMirrorCount}, expected>=2`);
+  }
+  if (rootGradle.includes("classpath 'com.android.tools.build:gradle:8.13.0'")) {
+    pass(cat, 'AGP version pinned to 8.13.0');
+  } else {
+    fail(cat, 'AGP version 8.13.0 pin missing in android/build.gradle');
+  }
+  if (rootGradle.includes("kotlin_version = '2.2.20'")) {
+    pass(cat, 'Kotlin version pinned to 2.2.20');
+  } else {
+    fail(cat, 'Kotlin version 2.2.20 pin missing in android/build.gradle');
+  }
+
+  const appGradle = contents['android/app/build.gradle'] || '';
+  if (appGradle.includes('applicationId "com.awladselim.erp"')) {
+    pass(cat, 'Android applicationId preserved as com.awladselim.erp');
+  } else {
+    fail(cat, 'Android applicationId com.awladselim.erp missing in android/app/build.gradle');
+  }
+  if (appGradle.includes('GoogleMavenCentralMirror')) {
+    pass(cat, 'android/app/build.gradle contains GoogleMavenCentralMirror fallback');
+  } else {
+    fail(cat, 'android/app/build.gradle missing GoogleMavenCentralMirror fallback');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 4. Shell Scripts Syntax Check (bash -n)
+// ---------------------------------------------------------------------------
+if (runTarget('android') || runTarget('ci')) {
+  const cat = 'scripts';
+  const scriptsDir = abs('scripts');
+  if (fs.existsSync(scriptsDir)) {
+    const shFiles = fs.readdirSync(scriptsDir).filter((f) => f.endsWith('.sh')).sort();
+    for (const sh of shFiles) {
+      const full = path.join(scriptsDir, sh);
+      try {
+        execFileSync('bash', ['-n', full], { stdio: 'pipe' });
+        pass(cat, `bash -n passed: scripts/${sh}`);
+      } catch (err) {
+        fail(cat, `bash -n failed: scripts/${sh}`, (err.stderr || err.message).toString().trim());
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 5. PostgreSQL Schema & Migration Hygiene
+// ---------------------------------------------------------------------------
+if (runTarget('postgres')) {
+  const cat = 'postgres';
+  if (existsNonEmpty('server/db/schema.sql').ok) {
+    const sql = readText('server/db/schema.sql');
+    const brandColIdx = sql.indexOf('brand_id VARCHAR(64)');
+    const brandAlterIdx = sql.indexOf('ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id VARCHAR(64);');
+    const fkIdx = sql.indexOf('fk_products_brand_id');
+    const idxBrand = sql.indexOf('idx_products_brand');
+
+    if (brandColIdx !== -1 && brandAlterIdx !== -1 && fkIdx !== -1 && idxBrand !== -1 && brandAlterIdx < fkIdx && brandAlterIdx < idxBrand) {
+      pass(cat, 'products.brand_id column guaranteed before fk_products_brand_id & idx_products_brand');
+    } else {
+      fail(cat, 'products.brand_id creation ordering invalid in server/db/schema.sql');
+    }
+
+    if (/table_name = 'product_groups' AND column_name = 'sort_order'/.test(sql) &&
+        /table_name = 'product_categories' AND column_name = 'updated_at'/.test(sql)) {
+      pass(cat, 'Taxonomy columns guarded via information_schema DO $$ block (prevents duplicate NOTICEs)');
+    } else {
+      fail(cat, 'Taxonomy column guards missing in server/db/schema.sql');
+    }
+
+    for (const tbl of ['store_order_settings', 'customer_min_order_overrides', 'min_order_audit_logs']) {
+      if (sql.includes(`CREATE TABLE IF NOT EXISTS ${tbl}`)) {
+        pass(cat, `v30 min-order table defined: ${tbl}`);
+      } else {
+        fail(cat, `v30 min-order table missing in schema.sql: ${tbl}`);
+      }
+    }
+
+    const destructiveMatch = sql.match(/^\s*(DROP\s+TABLE|TRUNCATE\s+TABLE)\b/gim);
+    if (!destructiveMatch) {
+      pass(cat, 'No top-level DROP TABLE / TRUNCATE TABLE in runtime schema.sql');
+    } else {
+      fail(cat, 'Destructive DDL found in runtime schema.sql', destructiveMatch.join(', '));
+    }
+  }
+
+  if (existsNonEmpty('server/db/postgresSchemaSpec.js').ok) {
+    const spec = readText('server/db/postgresSchemaSpec.js');
+    const missing = ['store_order_settings', 'customer_min_order_overrides', 'min_order_audit_logs']
+      .filter((t) => !spec.includes(t));
+    if (missing.length === 0) {
+      pass(cat, 'postgresSchemaSpec.js includes all v30 min-order tables');
+    } else {
+      fail(cat, 'postgresSchemaSpec.js missing tables', missing.join(', '));
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 6. GitHub Actions Workflow Hygiene & Referenced File Integrity
+// ---------------------------------------------------------------------------
+if (runTarget('ci')) {
+  const cat = 'workflows';
+  const wfDir = abs('.github/workflows');
+  if (!fs.existsSync(wfDir)) {
+    fail(cat, 'Missing .github/workflows directory');
+  } else {
+    const wfFiles = fs.readdirSync(wfDir).filter((f) => f.endsWith('.yml') || f.endsWith('.yaml')).sort();
+    pass(cat, `Discovered ${wfFiles.length} workflow files`);
+
+    const generatedAtBuild = new Set(['build/icon.ico', 'build/icon.png']);
+
+    for (const wf of wfFiles) {
+      const wfRel = `.github/workflows/${wf}`;
+      const content = readText(wfRel);
+
+      if (/\t/.test(content)) {
+        fail(cat, `Tab character in YAML: ${wfRel}`);
+      } else {
+        pass(cat, `No YAML tab characters: ${wfRel}`);
+      }
+
+      if (content.includes('/tmp/awlad_selim_ci_sample.dump')) {
+        fail(cat, `Hardcoded shared dump path /tmp/awlad_selim_ci_sample.dump in ${wfRel}`, 'Use mktemp -d isolated temp directory');
+      }
+
+      if (wf === 'ci.yml') {
+        if (content.includes('mktemp -d') && content.includes('trap cleanup EXIT')) {
+          pass(cat, 'ci.yml uses isolated mktemp -d + EXIT cleanup trap for pg_dump/pg_restore');
+        } else {
+          fail(cat, 'ci.yml missing isolated mktemp -d or cleanup trap for pg_dump/pg_restore');
+        }
+      }
+
+      // Flag dangerous error-masking `|| true` on critical commands
+      const lines = content.split(/\r?\n/);
+      const maskedLines = [];
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i];
+        if (/\|\|\s*true\b/.test(l)) {
+          if (/\b(npm|bun|node|tsc|gradle|gradlew|gradle-with-retry|pg_dump|pg_restore|psql)\b/.test(l) &&
+              !/\b(grep|find|ls|rm|security)\b/.test(l)) {
+            maskedLines.push(`${i + 1}: ${l.trim()}`);
+          }
+        }
+      }
+      if (maskedLines.length === 0) {
+        pass(cat, `No critical command masked by || true: ${wfRel}`);
+      } else {
+        fail(cat, `Critical command masked by || true in ${wfRel}`, maskedLines.join(' | '));
+      }
+
+      // Check literal repo file paths invoked by node/bash/Test-Path/test -f
+      const refs = new Set();
+      for (const m of content.matchAll(/\b(?:node|bash)\s+(?:\.\.\/)?((?:scripts|server|electron)\/[A-Za-z0-9._\/-]+\.(?:mjs|cjs|js|mts|ts|sh))/g)) {
+        refs.add(m[1]);
+      }
+      for (const m of content.matchAll(/(?:Test-Path\s+"|test\s+-f\s+)((?:build|scripts|server|electron|public|android|ios)\/[A-Za-z0-9._\/-]+|bun\.lock|package\.json)/g)) {
+        refs.add(m[1]);
+      }
+      for (const m of content.matchAll(/@\("([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\)/g)) {
+        for (let k = 1; k <= 3; k++) {
+          if (/^[A-Za-z0-9._\/-]+$/.test(m[k])) refs.add(m[k]);
+        }
+      }
+
+      const missingRefs = [];
+      for (const ref of refs) {
+        if (ref.includes('$') || ref.startsWith('dist') || ref.includes('/build/')) continue;
+        if (generatedAtBuild.has(ref) && !REQUIRE_ICONS) continue;
+        if (!fs.existsSync(abs(ref))) missingRefs.push(ref);
+      }
+      if (missingRefs.length === 0) {
+        pass(cat, `All literal repo file references exist: ${wfRel}`, `${refs.size} checked`);
+      } else {
+        fail(cat, `Missing workflow-referenced files in ${wfRel}`, missingRefs.join(', '));
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Unified Summary Report
+// ---------------------------------------------------------------------------
+const passes = results.filter((r) => r.status === 'PASS');
+const warns = results.filter((r) => r.status === 'WARN');
+const fails = results.filter((r) => r.status === 'FAIL');
+
+console.log(`\n=== TEJARTY STORE CI Preflight Report (target=${TARGET}, requireIcons=${REQUIRE_ICONS}) ===`);
+for (const r of results) {
+  if (r.status === 'FAIL' || r.status === 'WARN') {
+    const tag = r.status === 'FAIL' ? '[FAIL]' : '[WARN]';
+    console.log(`${tag} [${r.category}] ${r.label}${r.detail ? ` — ${r.detail}` : ''}`);
+  }
+}
+console.log(`\nSummary: ${passes.length} PASS | ${warns.length} WARN | ${fails.length} FAIL`);
+
+if (fails.length > 0) {
+  console.error(`\nCI Preflight FAILED with ${fails.length} error(s). Fix ALL issues above before pushing or building.`);
+  process.exit(1);
+}
+console.log('CI Preflight PASSED with 0 errors.');

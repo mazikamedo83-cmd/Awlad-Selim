@@ -47,6 +47,10 @@ jobs:
           }
           Get-Item "bun.lock" | Select-Object Name, Length
 
+      - name: Run unified Windows CI preflight validation
+        shell: pwsh
+        run: node scripts/ci-preflight.mjs --target=windows
+
       - name: Install dependencies with Bun
         shell: pwsh
         run: bun install --frozen-lockfile --linker=hoisted
