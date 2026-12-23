@@ -36,6 +36,7 @@ const {
   autoMapColumns,
   detectBestHeaderRow,
   extractWorksheetData,
+  parseExcelWorkbookFile,
 } = await import('../../src/utils/excelImportEngine.ts');
 
 let passed = 0;
@@ -623,3 +624,36 @@ const finalJson = readJsonDatabase();
 assert.ok((finalJson.importBatches || []).length >= 5);
 
 console.log(`\nALL EXCEL IMPORT TESTS PASSED (${passed} assertions/suites passed)!\n`);
+
+await test('9. Security hardening: reject .xlsm, reject spoofed magic bytes, strip prototype keys, and neutralize CSV formulas', async () => {
+  // Reject macro-enabled .xlsm
+  const fakeMacroFile = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00])], 'macros.xlsm');
+  await assert.rejects(() => parseExcelWorkbookFile(fakeMacroFile), /XLSM|ماكرو/i);
+
+  // Reject spoofed .xlsx with invalid magic bytes
+  const spoofedXlsx = new File([new TextEncoder().encode('<html>not excel</html>')], 'spoofed.xlsx');
+  await assert.rejects(() => parseExcelWorkbookFile(spoofedXlsx), /تالف|لا يطابق/i);
+
+  // Strip __proto__, constructor, prototype header keys & return null-prototype row objects
+  const maliciousMatrix = [
+    ['اسم الصنف', '__proto__', 'constructor', 'prototype', 'سعر البيع'],
+    ['صنف آمن', '{"polluted":true}', 'bad', 'bad', 100],
+  ];
+  const extracted = extractWorksheetData(maliciousMatrix, 'Sheet1', 'products');
+  assert.ok(!extracted.headers.includes('__proto__'));
+  assert.ok(!extracted.headers.includes('constructor'));
+  assert.ok(!extracted.headers.includes('prototype'));
+  assert.equal(Object.getPrototypeOf(extracted.rawRows[0]), null);
+  assert.equal(({} as any).polluted, undefined);
+
+  // autoMapColumns skips dangerous keys
+  const mapped = autoMapColumns(['__proto__', 'constructor', 'اسم الصنف'], 'products');
+  assert.equal(mapped.name, 'اسم الصنف');
+  assert.equal(Object.prototype.hasOwnProperty.call(mapped, '__proto__'), false);
+
+  // CSV formula neutralization in ExcelExporter.ts preserves numeric values
+  const exporterSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/common/ExcelExporter.ts'), 'utf8');
+  assert.ok(exporterSrc.includes("typeof cell === 'string' && /^[=+\\-@\\t\\r]/.test(raw)"));
+  console.log('  [PASS] Security hardening assertions passed');
+});
+

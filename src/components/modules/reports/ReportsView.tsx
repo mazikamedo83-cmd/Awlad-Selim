@@ -109,44 +109,55 @@ type SortColumnKey =
   | 'valueOrPaid'
   | 'movementOrRemaining'
   | 'employeeName'
-  | 'userName'
   | 'businessDate'
   | 'rawCreatedAt'
+  | 'entryDate'
   | 'profit'
   | 'barcode'
-  | 'class1'
-  | 'class2'
   | 'displayId'
   | 'invoiceNumber'
   | 'branchName'
   | 'cashboxName'
   | 'notes'
-  | 'discount'
-  | 'profitPercent';
+  | 'profitPercent'
+  | 'discount';
 
 const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string; align?: 'right' | 'center' }> = [
-  { key: 'operationLabel', label: 'العملية', labelEn: 'Operation', align: 'right' },
+  { key: 'operationLabel', label: 'الصنف', labelEn: 'Item', align: 'right' },
   { key: 'quantity', label: 'الكمية', labelEn: 'Qty', align: 'center' },
   { key: 'unit', label: 'الوحدة', labelEn: 'Unit', align: 'center' },
-  { key: 'rawCreatedAt', label: 'التاريخ الفعلي', labelEn: 'Actual Date/Time', align: 'center' },
   { key: 'priceOrTotal', label: 'السعر', labelEn: 'Price', align: 'center' },
   { key: 'valueOrPaid', label: 'القيمة', labelEn: 'Value', align: 'center' },
-  { key: 'movementOrRemaining', label: 'الحركة', labelEn: 'Movement / Balance', align: 'right' },
+  { key: 'movementOrRemaining', label: 'الحركة', labelEn: 'Movement', align: 'right' },
   { key: 'employeeName', label: 'الموظف', labelEn: 'Employee', align: 'center' },
-  { key: 'userName', label: 'المستخدم', labelEn: 'User', align: 'center' },
   { key: 'businessDate', label: 'اليومية', labelEn: 'Business Date', align: 'center' },
+  { key: 'rawCreatedAt', label: 'التاريخ الفعلي', labelEn: 'Actual Date/Time', align: 'center' },
+  { key: 'entryDate', label: 'التاريخ', labelEn: 'Date', align: 'center' },
   { key: 'profit', label: 'الربح', labelEn: 'Profit', align: 'center' },
   { key: 'barcode', label: 'الباركود', labelEn: 'Barcode', align: 'center' },
-  { key: 'class1', label: 'تصنيف 1', labelEn: 'Class 1', align: 'center' },
-  { key: 'class2', label: 'تصنيف 2', labelEn: 'Class 2', align: 'center' },
-  { key: 'displayId', label: 'كود السجل', labelEn: 'Record ID', align: 'center' },
+  { key: 'displayId', label: 'ID', labelEn: 'ID', align: 'center' },
   { key: 'invoiceNumber', label: 'رقم الفاتورة', labelEn: 'Invoice #', align: 'center' },
   { key: 'branchName', label: 'الفرع', labelEn: 'Branch', align: 'center' },
   { key: 'cashboxName', label: 'الخزنة', labelEn: 'Cashbox', align: 'center' },
   { key: 'notes', label: 'ملاحظات', labelEn: 'Notes', align: 'right' },
-  { key: 'discount', label: 'الخصم', labelEn: 'Discount', align: 'center' },
   { key: 'profitPercent', label: 'نسبة الربح', labelEn: 'Profit %', align: 'center' },
+  { key: 'discount', label: 'الخصم', labelEn: 'Discount', align: 'center' },
 ];
+
+function formatEntryDateSlash(rawCreatedAt?: string, fallbackBusinessDate?: string): string {
+  const src = String(rawCreatedAt || '').trim();
+  if (src && src.includes('T')) {
+    const d = new Date(src);
+    if (!Number.isNaN(d.getTime())) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}/${m}/${day}`;
+    }
+  }
+  const fb = String(fallbackBusinessDate || '').trim();
+  return fb ? fb.replace(/-/g, '/') : '-';
+}
 
 const fmtMoney = (v: number | null | undefined) => {
   if (v === null || v === undefined || Number.isNaN(Number(v))) return '0';
@@ -696,8 +707,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
       if (sortCol) {
         rows = [...rows].sort((a, b) => {
-          const av = a[sortCol];
-          const bv = b[sortCol];
+          const av = sortCol === 'entryDate' ? formatEntryDateSlash(a.rawCreatedAt, a.businessDate) : a[sortCol];
+          const bv = sortCol === 'entryDate' ? formatEntryDateSlash(b.rawCreatedAt, b.businessDate) : b[sortCol];
           let cmp = 0;
           if (typeof av === 'number' && typeof bv === 'number') {
             cmp = av - bv;
@@ -773,31 +784,29 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     for (const sec of secsToExport) {
       rows.push([`=== ${t(sec.title)} (${sec.rows.length}) ===`]);
       if (sec.isInvoiceLayout) {
-        rows.push(['', '', '', '', t('اجمالى', 'Total'), t('مدفوع', 'Paid'), t('آجل', 'Credit')]);
+        rows.push(['', '', '', t('اجمالى', 'Total'), t('مدفوع', 'Paid'), t('آجل', 'Credit')]);
       }
       for (const r of sec.rows) {
         const baseRow: Array<string | number> = [
           t(r.operationLabel),
           r.quantity,
           t(r.unit),
-          r.actualDateTime,
           r.priceOrTotal,
           r.valueOrPaid,
           typeof r.movementOrRemaining === 'string' ? t(r.movementOrRemaining) : r.movementOrRemaining,
           r.employeeName,
-          r.userName,
           r.businessDate,
+          r.actualDateTime,
+          formatEntryDateSlash(r.rawCreatedAt, r.businessDate),
           ...(isRepRole ? [] : [r.profit]),
           r.barcode,
-          r.class1 || '-',
-          r.class2 || '-',
           r.displayId,
           r.invoiceNumber,
           t(r.branchName),
           ...(isRepRole ? [] : [t(r.cashboxName)]),
           r.notes,
-          r.discount,
           ...(isRepRole ? [] : [`${r.profitPercent}%`]),
+          r.discount,
         ];
         rows.push(baseRow);
       }
@@ -805,10 +814,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         t('الإجمالي', 'Total'),
         sec.totals.quantity,
         '',
-        '',
         sec.totals.priceOrTotal ?? '',
         sec.totals.valueOrPaid,
         sec.totals.remaining ?? '',
+        '',
         '',
         '',
         '',
@@ -817,26 +826,24 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         '',
         '',
         '',
-        '',
-        '',
         ...(isRepRole ? [] : ['']),
         '',
-        sec.totals.discount,
         ...(isRepRole ? [] : [`${sec.totals.profitPercent}%`]),
+        sec.totals.discount,
       ]);
     }
 
     if (sumToExport && !isRepRole) {
       rows.push([]);
       rows.push([
-        t('رصيد الدرج', 'Drawer Balance'),
-        sumToExport.drawerBalance,
-        t('رصيد التقرير', 'Report Balance'),
-        sumToExport.reportBalance,
-        t('مرحل من الأمس', 'Carried Forward'),
-        sumToExport.carriedFromYesterday,
         t('ربح التقرير', 'Report Profit'),
         sumToExport.reportProfit,
+        t('مرحّل من الأمس', 'Carried Forward'),
+        sumToExport.carriedFromYesterday,
+        t('رصيد التقرير', 'Report Balance'),
+        sumToExport.reportBalance,
+        t('رصيد اليوم', 'Today Balance'),
+        sumToExport.drawerBalance,
       ]);
     }
 
@@ -858,10 +865,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         `[ ${t(sec.title)} (${sec.totals.count}) ]`,
         fmtNum(sec.totals.quantity),
         '',
-        '',
         sec.totals.priceOrTotal !== null ? fmtMoney(sec.totals.priceOrTotal) : '-',
         fmtMoney(sec.totals.valueOrPaid),
         sec.totals.remaining !== null ? fmtMoney(sec.totals.remaining) : '-',
+        '',
         '',
         '',
         '',
@@ -870,36 +877,32 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         '',
         '',
         '',
-        '',
-        '',
         ...(isRepRole ? [] : ['']),
         '',
-        fmtMoney(sec.totals.discount),
         ...(isRepRole ? [] : [`${sec.totals.profitPercent}%`]),
+        fmtMoney(sec.totals.discount),
       ]);
       for (const r of sec.rows) {
         rows.push([
           t(r.operationLabel),
           fmtNum(r.quantity),
           t(r.unit),
-          r.actualDateTime,
           fmtMoney(r.priceOrTotal),
           fmtMoney(r.valueOrPaid),
           typeof r.movementOrRemaining === 'number' ? fmtMoney(r.movementOrRemaining) : t(String(r.movementOrRemaining)),
           r.employeeName,
-          r.userName,
           r.businessDate,
+          r.actualDateTime,
+          formatEntryDateSlash(r.rawCreatedAt, r.businessDate),
           ...(isRepRole ? [] : [fmtMoney(r.profit)]),
           r.barcode,
-          r.class1 || '-',
-          r.class2 || '-',
           r.displayId,
           r.invoiceNumber,
           t(r.branchName),
           ...(isRepRole ? [] : [t(r.cashboxName)]),
           r.notes,
-          fmtMoney(r.discount),
           ...(isRepRole ? [] : [`${r.profitPercent}%`]),
+          fmtMoney(r.discount),
         ]);
       }
     }
@@ -910,10 +913,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       dateRangeText: `${t('من:', 'From:')} ${dateFrom || t('البداية', 'Start')} ${t('إلى:', 'To:')} ${useDateTo ? dateTo : t('الآن', 'Now')}`,
       summaryPairs: sumToExport && !isRepRole
         ? [
-            { label: t('رصيد الدرج', 'Drawer Balance'), value: `${fmtMoney(sumToExport.drawerBalance)} ${currency}` },
-            { label: t('رصيد التقرير', 'Report Balance'), value: `${fmtMoney(sumToExport.reportBalance)} ${currency}` },
-            { label: t('مرحل من الأمس', 'Carried Forward'), value: `${fmtMoney(sumToExport.carriedFromYesterday)} ${currency}` },
             { label: t('ربح التقرير', 'Report Profit'), value: `${fmtMoney(sumToExport.reportProfit)} ${currency}`, highlight: true },
+            { label: t('مرحّل من الأمس', 'Carried Forward'), value: `${fmtMoney(sumToExport.carriedFromYesterday)} ${currency}` },
+            { label: t('رصيد التقرير', 'Report Balance'), value: `${fmtMoney(sumToExport.reportBalance)} ${currency}` },
+            { label: t('رصيد اليوم', 'Today Balance'), value: `${fmtMoney(sumToExport.drawerBalance)} ${currency}` },
           ]
         : sumToExport
         ? [
@@ -1788,11 +1791,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                           <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 bg-[#EEF3FA] dark:bg-[#132544] px-2 py-1 border-e border-slate-300 dark:border-[#21375C]`} />
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C]" />
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C]" />
-                          <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C]" />
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C] text-center bg-[#DCE6F5] dark:bg-[#1A3461]">{t('اجمالى', 'Total')}</td>
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C] text-center bg-[#DCE6F5] dark:bg-[#1A3461]">{t('مدفوع', 'Paid')}</td>
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C] text-center bg-[#DCE6F5] dark:bg-[#1A3461]">{t('آجل', 'Credit')}</td>
-                          <td colSpan={isRepRole ? 11 : 14} className="px-2 py-1" />
+                          <td colSpan={visibleColSpan - 6} className="px-2 py-1" />
                         </tr>
                       )}
 
@@ -1829,7 +1831,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               title={t('اضغط لعرض المستند الأصلي والتدقيق', 'Click to view original document & audit')}
                               className={`${rowBg} border-b border-slate-200 dark:border-[#21375C] transition-colors cursor-pointer`}
                             >
-                              {/* 1. العملية (مثبت أفقياً على الشاشات الصغيرة) */}
+                              {/* 1. الصنف (مثبت أفقياً على الشاشات الصغيرة) */}
                               <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 ${stickyCellBg} px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] font-bold text-slate-900 dark:text-[#EEF4FC] whitespace-nowrap`}>
                                 <span className="inline-flex items-center gap-1">
                                   <Receipt className="w-3 h-3 text-[var(--tejarty-silver-600)] shrink-0" />
@@ -1844,19 +1846,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] text-center whitespace-nowrap">
                                 {r.unit ? t(r.unit) : ''}
                               </td>
-                              {/* 4. التاريخ الفعلي */}
-                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] text-center font-mono text-[10.5px] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">
-                                {r.actualDateTime}
-                              </td>
-                              {/* 5. السعر / اجمالى */}
+                              {/* 4. السعر / اجمالى */}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">
                                 {fmtMoney(r.priceOrTotal)}
                               </td>
-                              {/* 6. القيمة / مدفوع */}
+                              {/* 5. القيمة / مدفوع */}
                               <td className={`px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap ${valueCellHighlight}`}>
                                 {fmtMoney(r.valueOrPaid)}
                               </td>
-                              {/* 7. الحركة / آجل */}
+                              {/* 6. الحركة / آجل */}
                               <td className="px-1.5 py-1 border-e border-slate-200 whitespace-nowrap text-slate-700">
                                 {typeof r.movementOrRemaining === 'number'
                                   ? fmtMoney(r.movementOrRemaining)
@@ -1864,19 +1862,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                   ? t(r.movementOrRemaining)
                                   : r.movementOrRemaining}
                               </td>
-                              {/* 8. الموظف */}
+                              {/* 7. الموظف */}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
                                 {r.employeeName || '-'}
                               </td>
-                              {/* 9. المستخدم */}
-                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
-                                {r.userName || '-'}
-                              </td>
-                              {/* 10. اليومية */}
+                              {/* 8. اليومية */}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">
                                 {r.businessDate}
                               </td>
-                              {/* 11. الربح (لون دلالي للقيمة الموجبة/السايبة) */}
+                              {/* 9. التاريخ الفعلي */}
+                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] text-center font-mono text-[10.5px] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">
+                                {r.actualDateTime}
+                              </td>
+                              {/* 10. التاريخ */}
+                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] text-center font-mono text-[10.5px] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">
+                                {formatEntryDateSlash(r.rawCreatedAt, r.businessDate)}
+                              </td>
+                              {/* 11. الربح */}
                               {!isRepRole && (
                                 <td
                                   className={`px-1.5 py-1 border-e border-slate-200 text-center font-mono font-bold whitespace-nowrap ${
@@ -1894,46 +1896,38 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap text-slate-600">
                                 {r.barcode || '-'}
                               </td>
-                              {/* 13. تصنيف 1 */}
-                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap text-slate-600">
-                                {r.class1 || '-'}
-                              </td>
-                              {/* 14. تصنيف 2 */}
-                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap text-slate-600">
-                                {r.class2 || '-'}
-                              </td>
-                              {/* 15. ID */}
+                              {/* 13. ID */}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap text-slate-600">
                                 {r.displayId}
                               </td>
-                              {/* 16. رقم الفاتورة */}
+                              {/* 14. رقم الفاتورة */}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono font-bold text-[var(--tejarty-royal-700)] whitespace-nowrap">
                                 {r.invoiceNumber || '-'}
                               </td>
-                              {/* 17. الفرع */}
+                              {/* 15. الفرع */}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
                                 {r.branchName ? t(r.branchName) : '-'}
                               </td>
-                              {/* 18. الخزنة */}
+                              {/* 16. الخزنة */}
                               {!isRepRole && (
                                 <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
                                   {r.cashboxName ? t(r.cashboxName) : '-'}
                                 </td>
                               )}
-                              {/* 19. ملاحظات */}
+                              {/* 17. ملاحظات */}
                               <td className="px-1.5 py-1 border-e border-slate-200 whitespace-nowrap text-slate-600">
                                 {r.notes ? t(r.notes) : ''}
                               </td>
-                              {/* 20. الخصم */}
-                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap text-amber-800">
-                                {r.discount ? fmtMoney(r.discount) : '0'}
-                              </td>
-                              {/* 21. نسبة الربح */}
+                              {/* 18. نسبة الربح */}
                               {!isRepRole && (
-                                <td className="px-1.5 py-1 text-center font-mono whitespace-nowrap font-bold text-slate-700">
+                                <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap font-bold text-slate-700">
                                   {r.profitPercent !== 0 ? `(${r.profitPercent}%)` : '(0%)'}
                                 </td>
                               )}
+                              {/* 19. الخصم */}
+                              <td className="px-1.5 py-1 text-center font-mono whitespace-nowrap text-amber-800">
+                                {r.discount ? fmtMoney(r.discount) : '0'}
+                              </td>
                             </tr>
                           );
                         })
@@ -1946,7 +1940,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                         </td>
                         <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">{fmtNum(section.totals.quantity)}</td>
                         <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
-                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
                         <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">
                           {section.totals.priceOrTotal !== null ? fmtMoney(section.totals.priceOrTotal) : ''}
                         </td>
@@ -1956,17 +1949,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                         <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">
                           {section.totals.remaining !== null ? fmtMoney(section.totals.remaining) : ''}
                         </td>
-                        <td colSpan={3} className="px-1.5 py-1 border-e border-slate-300" />
+                        <td colSpan={4} className="px-1.5 py-1 border-e border-slate-300" />
                         {!isRepRole && (
                           <td className={`px-1.5 py-1 border-e border-slate-300 text-center font-mono ${section.totals.profit >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
                             {fmtMoney(section.totals.profit)}
                           </td>
                         )}
-                        <td colSpan={isRepRole ? 7 : 8} className="px-1.5 py-1 border-e border-slate-300" />
-                        <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">{fmtMoney(section.totals.discount)}</td>
+                        <td colSpan={isRepRole ? 5 : 6} className="px-1.5 py-1 border-e border-slate-300" />
                         {!isRepRole && (
-                          <td className="px-1.5 py-1 text-center font-mono">({section.totals.profitPercent}%)</td>
+                          <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">({section.totals.profitPercent}%)</td>
                         )}
+                        <td className="px-1.5 py-1 text-center font-mono">{fmtMoney(section.totals.discount)}</td>
                       </tr>
                     </React.Fragment>
                   );
@@ -2098,9 +2091,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         {!isRepRole ? (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 flex-1 min-w-0 sm:min-w-[280px]">
             <div className="bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] rounded px-2.5 py-1 text-center">
-              <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('رصيد الدرج', 'Drawer Balance')}</span>
-              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC] tabular-nums">
-                {fmtMoney(summary?.drawerBalance)}
+              <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('ربح التقرير', 'Report Profit')}</span>
+              <strong className={`text-xs sm:text-sm font-black font-mono tabular-nums ${(summary?.reportProfit ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+                {fmtMoney(summary?.reportProfit)}
+                <span className="text-[10px] text-slate-500 dark:text-[#97AECE] ms-1">({summary?.reportProfitPercent ?? 0}%)</span>
+              </strong>
+            </div>
+
+            <div className="bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] rounded px-2.5 py-1 text-center">
+              <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('مرحّل من الأمس', 'Carried Over')}</span>
+              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--tejarty-navy-900)] dark:text-[#85B8FF] tabular-nums">
+                {fmtMoney(summary?.carriedFromYesterday)}
               </strong>
             </div>
 
@@ -2112,17 +2113,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             </div>
 
             <div className="bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] rounded px-2.5 py-1 text-center">
-              <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('مرحل من الأمس', 'Carried Over')}</span>
-              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--tejarty-navy-900)] dark:text-[#85B8FF] tabular-nums">
-                {fmtMoney(summary?.carriedFromYesterday)}
-              </strong>
-            </div>
-
-            <div className="bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] rounded px-2.5 py-1 text-center">
-              <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('ربح التقرير', 'Report Profit')}</span>
-              <strong className={`text-xs sm:text-sm font-black font-mono tabular-nums ${(summary?.reportProfit ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
-                {fmtMoney(summary?.reportProfit)}
-                <span className="text-[10px] text-slate-500 dark:text-[#97AECE] ms-1">({summary?.reportProfitPercent ?? 0}%)</span>
+              <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('رصيد اليوم', 'Today Balance')}</span>
+              <strong className="text-xs sm:text-sm font-black font-mono text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC] tabular-nums">
+                {fmtMoney(summary?.drawerBalance)}
               </strong>
             </div>
           </div>

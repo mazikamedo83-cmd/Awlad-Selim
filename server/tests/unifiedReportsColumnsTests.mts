@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const reportsPath = path.resolve(process.cwd(), 'src/components/modules/reports/ReportsView.tsx');
+const src = fs.readFileSync(reportsPath, 'utf8');
+
+const EXPECTED_HEADERS_AR = [
+  'الصنف',
+  'الكمية',
+  'الوحدة',
+  'السعر',
+  'القيمة',
+  'الحركة',
+  'الموظف',
+  'اليومية',
+  'التاريخ الفعلي',
+  'التاريخ',
+  'الربح',
+  'الباركود',
+  'ID',
+  'رقم الفاتورة',
+  'الفرع',
+  'الخزنة',
+  'ملاحظات',
+  'نسبة الربح',
+  'الخصم',
+];
+
+// Extract TABLE_COLUMNS array entries
+const tableColsMatch = src.match(/const TABLE_COLUMNS:[\s\S]*?=\s*\[([\s\S]*?)\];/);
+assert.ok(tableColsMatch, 'TABLE_COLUMNS definition not found in ReportsView.tsx');
+
+const labels = [...tableColsMatch[1].matchAll(/label:\s*'([^']+)'/g)].map((m) => m[1]);
+assert.equal(labels.length, 19, `Expected exactly 19 columns, found ${labels.length}: ${labels.join(', ')}`);
+assert.deepEqual(labels, EXPECTED_HEADERS_AR, `Column order mismatch:\nActual:   ${labels.join(' | ')}\nExpected: ${EXPECTED_HEADERS_AR.join(' | ')}`);
+
+// Single unified table with natural horizontal scroll (no forced min-w-[1680px])
+assert.equal(src.includes('min-w-[1680px]'), false, 'Forced min-w-[1680px] must not exist');
+assert.ok(src.includes('overflow-x-auto'), 'Horizontal scroll container overflow-x-auto must exist');
+
+// Footer exact 4 labels
+for (const footerLabel of ['ربح التقرير', 'مرحّل من الأمس', 'رصيد التقرير', 'رصيد اليوم']) {
+  assert.ok(src.includes(footerLabel), `Missing required footer label: ${footerLabel}`);
+}
+
+console.log('ALL UNIFIED 19-COLUMN REPORTS TESTS PASSED!');

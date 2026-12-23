@@ -6,7 +6,11 @@ import { isNativeCapacitor, saveAndShareDocument } from '../../services/native';
 export function exportToExcel(filename: string, headers: string[], rows: (string | number | boolean)[][]) {
   const processCell = (cell: string | number | boolean): string => {
     if (cell === null || cell === undefined) return '""';
-    const cellStr = cell.toString().replace(/"/g, '""');
+    let raw = cell.toString();
+    if (typeof cell === 'string' && /^[=+\-@\t\r]/.test(raw)) {
+      raw = `'${raw}`;
+    }
+    const cellStr = raw.replace(/"/g, '""');
     return `"${cellStr}"`;
   };
 

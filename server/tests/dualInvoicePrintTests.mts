@@ -200,7 +200,8 @@ await test('1. Single-item invoice produces valid reconciled rep and customer co
   assert.equal(bundle.repInvoice.itemsCount, 1);
   assert.equal(bundle.repInvoice.sections.length, 1);
   assert.equal(bundle.customerInvoice.rows.length, 1);
-  assert.equal(bundle.customerInvoice.rows[0].departmentName, 'مستلزمات كهربائية');
+  assert.equal(bundle.customerInvoice.rows[0].groupName, 'إضاءة ليد');
+  assert.equal(bundle.customerInvoice.rows[0].departmentName, 'إضاءة ليد');
   assert.equal(bundle.customerInvoice.rows[0].netTotal, 150);
   assert.equal(bundle.customerInvoice.isReconciled, true);
   assert.equal(bundle.customerInvoice.reconciliationDelta, 0);
@@ -247,7 +248,7 @@ await test('3. Multiple departments produce separate rep sections and separate c
   assert.equal(bundle.customerInvoice.isReconciled, true);
 });
 
-await test('4. Multiple brands in same dept appear in Rep HTML and are STRICTLY absent from Customer HTML', () => {
+await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY absent from Customer HTML', () => {
   const inv = makeInvoice({
     items: [
       makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 2, unitPrice: 30, total: 60 }),
@@ -272,8 +273,13 @@ await test('4. Multiple brands in same dept appear in Rep HTML and are STRICTLY 
   assert.ok(repHtml.includes('6220001001'));
   assert.ok(repHtml.includes('secret-bulb-img.png'));
 
-  // Customer HTML MUST STRICTLY omit products, brands, codes, barcodes, images
-  assert.ok(customerHtml.includes('مستلزمات كهربائية'));
+  // Customer HTML MUST display exact 4 columns & strictly omit products, flavors, brands, codes, barcodes, images, unit prices
+  assert.ok(customerHtml.includes('إضاءة ليد'));
+  assert.ok(customerHtml.includes('المجموعة'));
+  assert.ok(customerHtml.includes('إجمالي الكمية'));
+  assert.ok(customerHtml.includes('الوحدة'));
+  assert.ok(customerHtml.includes('إجمالي القيمة'));
+  assert.ok(!customerHtml.includes('سعر الوحدة'));
   assert.ok(!customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
   assert.ok(!customerHtml.includes('كابل نحاس 2مم براند بيتا'));
   assert.ok(!customerHtml.includes('براند ألفا المميز'));

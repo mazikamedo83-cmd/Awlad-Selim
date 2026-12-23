@@ -24,6 +24,7 @@ import {
   evaluateCartPricingPreview,
 } from '../db/stores/marketingStore.js';
 import { getPublishedStorefront } from '../db/stores/storefrontStore.js';
+import { getOffersReport } from '../db/stores/storeAnalyticsStore.js';
 import {
   resolveMarketingImageInput,
   findStoredMarketingMediaFile,
@@ -305,6 +306,16 @@ router.post(
     if (idem?.storeKey) saveMarketingIdempotency(idem.storeKey, result);
     emitMarketingSyncBroadcast(req, '/offers');
     res.status(201).json({ ok: true, ...result });
+  })
+);
+
+router.get(
+  '/offers-report',
+  requireStaff,
+  requireAnyPermission('canViewReports', 'canManageMarketing'),
+  asyncHandler(async (req, res) => {
+    const report = await getOffersReport(req.query || {}, req.auth.user);
+    res.json({ ok: true, report });
   })
 );
 

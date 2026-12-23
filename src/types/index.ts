@@ -1708,6 +1708,47 @@ export interface StoreAnalyticsGroupBucket {
   topProducts: StoreAnalyticsProductRow[];
 }
 
+export interface OfferReportItemSold {
+  productId: string;
+  productName: string;
+  unit: string;
+  paidQty: number;
+  freeGiftQty: number;
+  revenue: number;
+  cost?: number;
+  savings: number;
+}
+
+export interface OfferReportCustomerEntry {
+  customerId: string;
+  customerName: string;
+  invoicesCount: number;
+  totalRevenue: number;
+  savings: number;
+}
+
+export interface OfferReportRepEntry {
+  representativeId: string;
+  representativeName: string;
+  invoicesCount: number;
+  totalRevenue: number;
+}
+
+export interface OfferReportInvoiceEntry {
+  invoiceId: string;
+  invoiceNumber: string;
+  date: string;
+  saleChannel: string;
+  customerId: string;
+  customerName: string;
+  representativeId: string;
+  representativeName: string;
+  offerDiscount: number;
+  invoiceTotal: number;
+  invoiceCost?: number;
+  returnsTotal: number;
+}
+
 export interface StoreAnalyticsOfferPerformanceRow {
   offerId: string;
   title: string;
@@ -1716,8 +1757,12 @@ export interface StoreAnalyticsOfferPerformanceRow {
   discountType: string;
   saleChannel: string;
   status: string;
+  validityStatus?: 'active' | 'upcoming' | 'expired' | 'paused' | 'draft';
+  startsAt?: string | null;
+  endsAt?: string | null;
   maxTotalUses: number | null;
   storedUsageCount: number;
+  usageCount?: number;
   reservedRedemptionsCount: number;
   appliedRedemptionsCount: number;
   cancelledRedemptionsCount: number;
@@ -1726,15 +1771,49 @@ export interface StoreAnalyticsOfferPerformanceRow {
   wholesaleInvoicedCount: number;
   retailInvoicedCount: number;
   revenueDriven: number;
+  netRevenueOnOffer?: number;
   invoiceTotalRevenue: number;
   discountGiven: number;
+  customerSavings?: number;
   freeGiftUnits: number;
   freeGiftBaseUnits: number;
   freeGiftCost?: number;
+  freeGiftRetailValue?: number;
   cogsOnOfferLines?: number;
+  returnedCogsOnOfferInvoices?: number;
+  totalCost?: number;
+  actualProfit?: number;
+  profitMarginPct?: number;
   totalPromoCost?: number;
   returnsCountOnOfferInvoices: number;
   returnsTotalOnOfferInvoices: number;
+  itemsSold?: OfferReportItemSold[];
+  customers?: OfferReportCustomerEntry[];
+  representatives?: OfferReportRepEntry[];
+  invoices?: OfferReportInvoiceEntry[];
+}
+
+export interface OffersReportResponse {
+  generatedAt: string;
+  hasData: boolean;
+  canViewFinancialProfit: boolean;
+  filters: Record<string, any>;
+  summary: {
+    totalOffers: number;
+    activeOffers: number;
+    totalUses: number;
+    totalInvoicesCount: number;
+    totalRevenue: number;
+    totalNetRevenue: number;
+    totalDiscounts: number;
+    totalCustomerSavings: number;
+    totalFreeGiftUnits: number;
+    totalReturnsOnOffers: number;
+    totalCost?: number;
+    totalFreeGiftCost?: number;
+    totalActualProfit?: number;
+  };
+  offers: StoreAnalyticsOfferPerformanceRow[];
 }
 
 export interface StoreAnalyticsResponse {

@@ -629,39 +629,99 @@ export interface ParsedWorkbookBundle {
   sheets: Record<string, any[][]>;
 }
 
+const EXCEL_FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_EXCEL_SHEETS = 25;
+const MAX_EXCEL_ROWS = 20000;
+const MAX_EXCEL_COLS = 200;
+
+function hasValidExcelSignature(bytes: Uint8Array, ext: string): boolean {
+  if (bytes.length < 4) return false;
+  const isZip =
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    ((bytes[2] === 0x03 && bytes[3] === 0x04) ||
+      (bytes[2] === 0x05 && bytes[3] === 0x06) ||
+      (bytes[2] === 0x07 && bytes[3] === 0x08));
+  const isOle2 =
+    bytes.length >= 8 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 &&
+    bytes[5] === 0xb1 &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0xe1;
+
+  if (ext === 'xlsx' || ext === 'xlsb') return isZip;
+  if (ext === 'xls') return isOle2;
+  return false;
+}
+
 export async function parseExcelWorkbookFile(file: File): Promise<ParsedWorkbookBundle> {
   const ext = file.name.split('.').pop()?.toLowerCase() || '';
-  if (!['xlsx', 'xls', 'xlsm', 'xlsb'].includes(ext)) {
+  if (ext === 'xlsm') {
+    throw new Error('لا يُسمح برفع ملفات Excel التي تحتوي على ماكرو (XLSM). يرجى حفظ الملف بصيغة XLSX.');
+  }
+  if (!['xlsx', 'xls', 'xlsb'].includes(ext)) {
     throw new Error('صيغة الملف غير مدعومة. يرجى اختيار ملف Excel بصيغة XLSX أو XLS.');
+  }
+  if (file.size === 0) {
+    throw new Error('ملف Excel فارغ.');
   }
   if (file.size > 25 * 1024 * 1024) {
     throw new Error('حجم ملف Excel يتجاوز الحد الأقصى المسموح (25 ميجابايت).');
   }
   const buffer = await file.arrayBuffer();
+  const headerBytes = new Uint8Array(buffer.slice(0, 8));
+  if (!hasValidExcelSignature(headerBytes, ext)) {
+    throw new Error('محتوى الملف لا يطابق صيغة Excel الصحيحة (ملف تالف أو معدل الامتداد).');
+  }
   const workbook = XLSX.read(buffer, {
     type: 'array',
     cellFormula: false,
     cellHTML: false,
     cellDates: true,
     dense: false,
+    bookVBA: false,
+    sheetRows: MAX_EXCEL_ROWS,
   });
-  const sheetNames = Array.isArray(workbook.SheetNames) ? workbook.SheetNames : [];
+  const sheetNames = Array.isArray(workbook.SheetNames)
+    ? workbook.SheetNames.filter((n) => Boolean(n) && !EXCEL_FORBIDDEN_KEYS.has(n))
+    : [];
   if (sheetNames.length === 0) {
     throw new Error('ملف Excel لا يحتوي على أي أوراق عمل (Worksheets).');
   }
+  if (sheetNames.length > MAX_EXCEL_SHEETS) {
+    throw new Error(`عدد أوراق العمل يتجاوز الحد الأقصى المسموح (${MAX_EXCEL_SHEETS}).`);
+  }
   const sheets: Record<string, any[][]> = Object.create(null);
-  const forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype']);
   for (const name of sheetNames) {
-    if (!name || forbiddenKeys.has(name)) continue;
+    if (!Object.prototype.hasOwnProperty.call(workbook.Sheets, name)) continue;
     const ws = workbook.Sheets[name];
     if (!ws) continue;
+    const ref = typeof ws['!ref'] === 'string' ? ws['!ref'] : '';
+    if (ref) {
+      const range = XLSX.utils.decode_range(ref);
+      const rowCount = range.e.r - range.s.r + 1;
+      const colCount = range.e.c - range.s.c + 1;
+      if (rowCount > MAX_EXCEL_ROWS) {
+        throw new Error(`الورقة "${name}" تتجاوز الحد الأقصى للصفوف (${MAX_EXCEL_ROWS}).`);
+      }
+      if (colCount > MAX_EXCEL_COLS) {
+        throw new Error(`الورقة "${name}" تتجاوز الحد الأقصى للأعمدة (${MAX_EXCEL_COLS}).`);
+      }
+    }
     const matrix = XLSX.utils.sheet_to_json<any[]>(ws, {
       header: 1,
       defval: '',
       blankrows: false,
       raw: true,
     });
-    sheets[name] = Array.isArray(matrix) ? matrix : [];
+    const safeMatrix = Array.isArray(matrix) ? matrix.slice(0, MAX_EXCEL_ROWS) : [];
+    sheets[name] = safeMatrix.map((row) =>
+      Array.isArray(row) ? row.slice(0, MAX_EXCEL_COLS) : []
+    );
   }
   return { fileName: file.name, sheetNames, sheets };
 }
@@ -710,10 +770,11 @@ export function extractWorksheetData(
 
   headerRow.forEach((cell, colIdx) => {
     const rawHeader = String(cell ?? '').trim();
-    if (!rawHeader) return;
+    if (!rawHeader || EXCEL_FORBIDDEN_KEYS.has(rawHeader)) return;
     const prevCount = usedHeaders.get(rawHeader) || 0;
     usedHeaders.set(rawHeader, prevCount + 1);
     const uniqueHeader = prevCount > 0 ? `${rawHeader} (${prevCount + 1})` : rawHeader;
+    if (EXCEL_FORBIDDEN_KEYS.has(uniqueHeader)) return;
     headers.push(uniqueHeader);
     colIndexes.push(colIdx);
   });
@@ -721,9 +782,11 @@ export function extractWorksheetData(
   const rawRows: Record<string, any>[] = [];
   for (let r = headerRowIndex + 1; r < matrix.length; r++) {
     const rowArr = Array.isArray(matrix[r]) ? matrix[r] : [];
-    const obj: Record<string, any> = { __rowNumber: r + 1 };
+    const obj: Record<string, any> = Object.create(null);
+    obj.__rowNumber = r + 1;
     let hasValue = false;
     headers.forEach((hdr, i) => {
+      if (EXCEL_FORBIDDEN_KEYS.has(hdr)) return;
       const val = rowArr[colIndexes[i]];
       const cleaned = val instanceof Date ? val.toISOString().slice(0, 10) : val ?? '';
       if (String(cleaned).trim() !== '') hasValue = true;
@@ -769,11 +832,13 @@ export function autoMapColumns(
   const specs = EXCEL_FIELD_SPECS[entityType];
   const mapping: Record<string, string> = {};
   const usedHeaders = new Set<string>();
+  const safeHeaders = headers.filter((h) => h && !EXCEL_FORBIDDEN_KEYS.has(h));
 
   // First pass: exact normalized match
   for (const field of specs) {
+    if (EXCEL_FORBIDDEN_KEYS.has(field.key)) continue;
     const normAliases = field.aliases.map(normalizeHeaderName);
-    const matched = headers.find((h) => {
+    const matched = safeHeaders.find((h) => {
       if (usedHeaders.has(h)) return false;
       const nh = normalizeHeaderName(h);
       return normAliases.includes(nh);
@@ -786,9 +851,10 @@ export function autoMapColumns(
 
   // Second pass: substring match for unmatched fields
   for (const field of specs) {
-    if (mapping[field.key]) continue;
+    if (EXCEL_FORBIDDEN_KEYS.has(field.key)) continue;
+    if (Object.prototype.hasOwnProperty.call(mapping, field.key)) continue;
     const normAliases = field.aliases.map(normalizeHeaderName).filter((a) => a.length >= 3);
-    const matched = headers.find((h) => {
+    const matched = safeHeaders.find((h) => {
       if (usedHeaders.has(h)) return false;
       const nh = normalizeHeaderName(h);
       return normAliases.some((a) => nh.includes(a) || a.includes(nh));
@@ -881,8 +947,11 @@ export function evaluateImportRows(params: {
   const batchSeenName = new Map<string, number>();
 
   const readMapped = (raw: Record<string, any>, fieldKey: string) => {
+    if (EXCEL_FORBIDDEN_KEYS.has(fieldKey)) return '';
+    if (!Object.prototype.hasOwnProperty.call(mapping, fieldKey)) return '';
     const col = mapping[fieldKey];
-    if (!col) return '';
+    if (!col || EXCEL_FORBIDDEN_KEYS.has(col)) return '';
+    if (!Object.prototype.hasOwnProperty.call(raw, col)) return '';
     return raw[col] ?? '';
   };
 

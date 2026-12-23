@@ -26,14 +26,13 @@ export interface DualInvoiceBuildContext {
   currencyLabel?: string;
   /**
    * Grouping mode for the dual invoice bundle:
-   * - 'department' (default for backward compatibility): groups by main product department.
-   * - 'company': groups by product manufacturer / brand company (prod.brand / brandId).
+   * - Customer consolidated copy is ALWAYS grouped strictly by product group/category
+   *   (`المجموعة`) with exact 4 columns: المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة.
+   *   Company-grouping and unit prices are permanently disabled on the customer invoice.
+   * - Representative preparation copy remains fully detailed.
    */
-  groupBy?: 'department' | 'company';
-  /**
-   * Optional per-company unit price override applied ONLY to this dual-invoice view/calculation
-   * (never mutates database product base prices). Key: `${companyId}::${unit}` or `${companyId}`.
-   */
+  groupBy?: 'group' | 'department' | 'company';
+  /** @deprecated Disabled by approved customer-invoice specification (no per-company pricing override). */
   companyPriceOverrides?: Record<string, number>;
   /** Optional customer account balances for printing only (never mutates DB balances) */
   previousBalance?: number;
@@ -74,7 +73,7 @@ export interface RepPrepDepartmentSection {
 
 export interface RepPreparationInvoice {
   kind: 'rep_preparation';
-  groupBy: 'department' | 'company';
+  groupBy: 'group' | 'department';
   invoiceId: string;
   invoiceNumber: string;
   operationId?: string;
@@ -112,11 +111,12 @@ export interface RepPreparationInvoice {
 export interface CustomerConsolidatedUnitQty {
   unit: string;
   quantity: number;
-  unitPrice?: number;
-  lineTotal?: number;
 }
 
 export interface CustomerConsolidatedRow {
+  groupId: string;
+  groupName: string;
+  /** Alias preserved for callers reading departmentId/departmentName */
   departmentId: string;
   departmentName: string;
   grossTotal: number;
@@ -126,20 +126,18 @@ export interface CustomerConsolidatedRow {
   netTotal: number;
   /**
    * Separate quantities per unit — NEVER sums mismatched units into one number.
-   * Only populated when the department/company contains items with valid units.
+   * Deliberately excludes unitPrice and per-item details per approved specification.
    */
   unitQuantities: CustomerConsolidatedUnitQty[];
   hasMixedUnits: boolean;
-  /** Effective unit price when all items share one unit (or safe converted base unit). */
-  effectiveUnitPrice?: number;
-  /** Display quantity label (e.g. '15 كرتونة') when unambiguous. */
+  /** Populated ONLY when every item in the group uses the exact same unit. */
   totalQtyDisplay?: number;
   displayUnit?: string;
 }
 
 export interface CustomerConsolidatedInvoice {
   kind: 'customer_consolidated';
-  groupBy: 'department' | 'company';
+  groupBy: 'group';
   invoiceId: string;
   invoiceNumber: string;
   operationId?: string;
@@ -342,19 +340,60 @@ function resolveItemTaxonomy(
   };
 }
 
+function resolveCustomerGroupBucket(
+  item: InvoiceItem,
+  productMap: Map<string, Product>,
+  groupMap: Map<string, ProductGroup>,
+  categoryMap: Map<string, ProductCategory>,
+  lang: 'ar' | 'en'
+): { groupId: string; groupName: string } {
+  const prod = productMap.get(item.productId);
+  const cat =
+    (item.categoryId ? categoryMap.get(item.categoryId) : undefined) ||
+    (prod?.categoryId ? categoryMap.get(prod.categoryId) : undefined);
+  const grp =
+    (item.groupId ? groupMap.get(item.groupId) : undefined) ||
+    (prod?.groupId ? groupMap.get(prod.groupId) : undefined) ||
+    (cat?.groupId ? groupMap.get(cat.groupId) : undefined);
+
+  // Level 2 category (المجموعة, e.g. بسكويت / عصائر / شبسي / فلامنكو) is the primary customer-facing group.
+  // Falls back cleanly to product_groups (القسم الرئيسي) when no category is assigned.
+  const resolvedGroupName = (
+    cat?.name ||
+    item.categoryName ||
+    prod?.category ||
+    grp?.name ||
+    item.groupName ||
+    prod?.groupName ||
+    ''
+  ).trim();
+  const fallbackLabel = lang === 'en' ? 'Ungrouped' : 'مجموعة غير محددة';
+  const groupName = resolvedGroupName || fallbackLabel;
+  const groupId =
+    cat?.id ||
+    item.categoryId ||
+    prod?.categoryId ||
+    grp?.id ||
+    item.groupId ||
+    prod?.groupId ||
+    (resolvedGroupName ? `grp:${resolvedGroupName.toLowerCase()}` : 'grp:ungrouped');
+
+  return { groupId, groupName };
+}
+
 /**
  * Pure builder producing BOTH linked documents from ONE single sales invoice:
- * 1) repInvoice (Representative Preparation Invoice) — full item details organized by department.
- * 2) customerInvoice (Customer Consolidated Invoice) — department totals ONLY, exact reconciliation.
+ * 1) repInvoice (Representative Preparation Invoice) — full item details (name, flavor, brand, unit, qty, price, total).
+ * 2) customerInvoice (Customer Consolidated Invoice) — strictly grouped by product group (المجموعة)
+ *    showing ONLY: group name | total quantity | unit | total value.
+ *    Zero individual item names, zero flavors/types, zero unit prices, zero company-grouping mode.
  */
 export function buildDualInvoiceDocuments(
   invoice: Invoice,
   context: DualInvoiceBuildContext = {}
 ): DualInvoiceBundle {
   const lang: 'ar' | 'en' = context.lang === 'en' ? 'en' : 'ar';
-  const groupBy: 'department' | 'company' = context.groupBy === 'company' ? 'company' : 'department';
   const currencyLabel = context.currencyLabel || (lang === 'en' ? 'EGP' : 'ج.م');
-  const overrides = context.companyPriceOverrides || {};
 
   const productMap = new Map((context.products || []).map((p) => [p.id, p]));
   const groupMap = new Map((context.productGroups || []).map((g) => [g.id, g]));
@@ -369,27 +408,24 @@ export function buildDualInvoiceDocuments(
   const returnedMap = computeReturnedQtyByProductAndUnit(invoice.id, context.invoiceReturns);
   const saleChannel: 'wholesale' | 'retail' = invoice.saleChannel === 'retail' ? 'retail' : 'wholesale';
 
-  // Preserve department display order according to productGroups.sortOrder
+  // Preserve department display order according to productGroups.sortOrder (used for rep invoice)
   const groupOrderMap = new Map<string, number>();
   (context.productGroups || []).forEach((g, idx) => {
     groupOrderMap.set(g.id, Number.isFinite(Number(g.sortOrder)) ? Number(g.sortOrder) : idx);
   });
 
-  // 1) Build detailed rep preparation items grouped by main department OR company/brand
+  // 1) Rep preparation sections (detailed items grouped by department)
   const sectionMap = new Map<string, RepPrepDepartmentSection>();
-  const deptAggMap = new Map<
+  // 2) Customer consolidated aggregation (strictly by المجموعة)
+  const custGroupAggMap = new Map<
     string,
     {
-      departmentId: string;
-      departmentName: string;
+      groupId: string;
+      groupName: string;
       grossTotal: number;
       lineDiscountTotal: number;
       lineNetTotal: number;
       unitQtyMap: Map<string, number>;
-      unitTotalMap: Map<string, number>;
-      baseUnitsSeen: Set<string>;
-      allConvertibleToBase: boolean;
-      totalBaseQty: number;
     }
   >();
 
@@ -398,42 +434,16 @@ export function buildDualInvoiceDocuments(
   let sumLineNet = 0;
 
   for (const item of invoice.items || []) {
-    const prod = productMap.get(item.productId);
     const tax = resolveItemTaxonomy(item, productMap, groupMap, categoryMap, lang);
-    const fallbackCompanyLabel = lang === 'en' ? 'Unspecified Company' : 'غير محددة الشركة';
-    const companyNameResolved = tax.brand || fallbackCompanyLabel;
-    const companyIdResolved = prod?.brandId?.trim()
-      ? `co:${prod.brandId.trim()}`
-      : tax.brand
-      ? `co:${tax.brand.toLowerCase()}`
-      : 'co:unspecified';
-
-    const bucketId = groupBy === 'company' ? companyIdResolved : tax.departmentId;
-    const bucketName = groupBy === 'company' ? companyNameResolved : tax.departmentName;
+    const custBucket = resolveCustomerGroupBucket(item, productMap, groupMap, categoryMap, lang);
 
     const unitKey = String(item.unit || '').trim() || (lang === 'en' ? 'unit' : 'وحدة');
-    const overrideKeySpecific = `${bucketId}::${unitKey}`;
-    const hasOverride =
-      groupBy === 'company' &&
-      !item.isFreeGift &&
-      (Number.isFinite(Number(overrides[overrideKeySpecific])) ||
-        Number.isFinite(Number(overrides[bucketId])));
-    const overrideUnitPrice = hasOverride
-      ? round2(
-          Number.isFinite(Number(overrides[overrideKeySpecific]))
-            ? Number(overrides[overrideKeySpecific])
-            : Number(overrides[bucketId])
-        )
-      : undefined;
-
     const qty = Number(item.quantity || 0);
-    const unitPrice = overrideUnitPrice !== undefined ? Math.max(0, overrideUnitPrice) : round2(item.unitPrice);
+    const unitPrice = round2(item.unitPrice);
     const lineDiscount = round2(item.discount || 0);
     const lineGross = round2(item.isFreeGift ? 0 : qty * unitPrice);
     const lineNet = round2(
-      overrideUnitPrice !== undefined
-        ? Math.max(0, lineGross - lineDiscount)
-        : item.total !== undefined && item.total !== null
+      item.total !== undefined && item.total !== null
         ? Number(item.total)
         : Math.max(0, lineGross - lineDiscount)
     );
@@ -452,7 +462,7 @@ export function buildDualInvoiceDocuments(
       brand: tax.brand,
       departmentId: tax.departmentId,
       departmentName: tax.departmentName,
-      groupName: tax.groupName,
+      groupName: tax.groupName || custBucket.groupName,
       classification: tax.classification,
       unit: item.unit,
       quantity: qty,
@@ -466,82 +476,59 @@ export function buildDualInvoiceDocuments(
         : undefined,
     };
 
-    let section = sectionMap.get(bucketId);
+    let section = sectionMap.get(tax.departmentId);
     if (!section) {
       section = {
-        departmentId: bucketId,
-        departmentName: bucketName,
+        departmentId: tax.departmentId,
+        departmentName: tax.departmentName,
         items: [],
         departmentSubtotal: 0,
       };
-      sectionMap.set(bucketId, section);
+      sectionMap.set(tax.departmentId, section);
     }
     section.items.push(repRow);
     section.departmentSubtotal = round2(section.departmentSubtotal + lineNet);
 
-    let agg = deptAggMap.get(bucketId);
+    let agg = custGroupAggMap.get(custBucket.groupId);
     if (!agg) {
       agg = {
-        departmentId: bucketId,
-        departmentName: bucketName,
+        groupId: custBucket.groupId,
+        groupName: custBucket.groupName,
         grossTotal: 0,
         lineDiscountTotal: 0,
         lineNetTotal: 0,
         unitQtyMap: new Map<string, number>(),
-        unitTotalMap: new Map<string, number>(),
-        baseUnitsSeen: new Set<string>(),
-        allConvertibleToBase: true,
-        totalBaseQty: 0,
       };
-      deptAggMap.set(bucketId, agg);
+      custGroupAggMap.set(custBucket.groupId, agg);
     }
     agg.grossTotal = round2(agg.grossTotal + lineGross);
     agg.lineDiscountTotal = round2(agg.lineDiscountTotal + lineDiscount);
     agg.lineNetTotal = round2(agg.lineNetTotal + lineNet);
     agg.unitQtyMap.set(unitKey, round2((agg.unitQtyMap.get(unitKey) || 0) + qty));
-    agg.unitTotalMap.set(unitKey, round2((agg.unitTotalMap.get(unitKey) || 0) + lineGross));
-
-    const itemBaseUnit = (prod?.baseUnit || '').trim();
-    const itemFactor = Number(item.unitFactor || 0);
-    if (itemBaseUnit && Number.isFinite(itemFactor) && itemFactor > 0) {
-      agg.baseUnitsSeen.add(itemBaseUnit);
-      agg.totalBaseQty = round2(agg.totalBaseQty + qty * itemFactor);
-    } else {
-      agg.allConvertibleToBase = false;
-    }
   }
 
   const sortByDeptOrder = (a: { departmentId: string; departmentName: string }, b: { departmentId: string; departmentName: string }) => {
-    if (groupBy === 'department') {
-      const oa = groupOrderMap.has(a.departmentId) ? groupOrderMap.get(a.departmentId)! : 999999;
-      const ob = groupOrderMap.has(b.departmentId) ? groupOrderMap.get(b.departmentId)! : 999999;
-      if (oa !== ob) return oa - ob;
-    }
+    const oa = groupOrderMap.has(a.departmentId) ? groupOrderMap.get(a.departmentId)! : 999999;
+    const ob = groupOrderMap.has(b.departmentId) ? groupOrderMap.get(b.departmentId)! : 999999;
+    if (oa !== ob) return oa - ob;
     return a.departmentName.localeCompare(b.departmentName, 'ar');
   };
 
   const sections = Array.from(sectionMap.values()).sort(sortByDeptOrder);
-  const orderedAggs = Array.from(deptAggMap.values()).sort(sortByDeptOrder);
-
-  const hasAnyOverride =
-    groupBy === 'company' &&
-    Object.keys(overrides).some((k) => Number.isFinite(Number(overrides[k])));
+  const orderedAggs = Array.from(custGroupAggMap.values()).sort((a, b) =>
+    a.groupName.localeCompare(b.groupName, 'ar')
+  );
 
   const invoiceDiscountTotal = round2(invoice.discountTotal || 0);
   const invoiceTaxTotal = round2(invoice.taxTotal || 0);
   const lineDiscountDelta = Math.max(0, round2(invoiceDiscountTotal - sumLineDiscounts));
 
-  const invoiceSubtotal = hasAnyOverride ? sumLineGross : round2(invoice.subtotal !== undefined ? invoice.subtotal : sumLineGross);
-  const invoiceGrandTotal = hasAnyOverride
-    ? round2(Math.max(0, sumLineNet - lineDiscountDelta + invoiceTaxTotal))
-    : round2(invoice.grandTotal);
+  const invoiceSubtotal = round2(invoice.subtotal !== undefined ? invoice.subtotal : sumLineGross);
+  const invoiceGrandTotal = round2(invoice.grandTotal);
   const invoicePaid = round2(invoice.paidAmount || 0);
-  const invoiceRemaining = hasAnyOverride
-    ? round2(Math.max(0, invoiceGrandTotal - invoicePaid))
-    : round2(invoice.remainingAmount || 0);
+  const invoiceRemaining = round2(invoice.remainingAmount || 0);
 
-  // Proportional exact allocation of invoice-level discount delta & tax & adjustments
-  // Notice: discountTotal on invoice may include line discounts + cart-level discount.
+  // Proportional exact allocation of invoice-level discount delta & tax & rounding adjustments
   const weights = orderedAggs.map((a) => (a.lineNetTotal > 0 ? a.lineNetTotal : Math.max(0, a.grossTotal)));
   const allocatedInvDiscounts = allocateAmountByWeights(lineDiscountDelta, weights);
   const allocatedTaxes = allocateAmountByWeights(invoiceTaxTotal, weights);
@@ -552,42 +539,28 @@ export function buildDualInvoiceDocuments(
       0
     )
   );
-  // Any rounding or unrecorded adjustment difference is distributed proportionally so sum === grandTotal exactly
   const adjustmentDelta = round2(invoiceGrandTotal - preAdjustNetSum);
   const allocatedAdjustments = allocateAmountByWeights(adjustmentDelta, weights);
 
   const customerRows: CustomerConsolidatedRow[] = orderedAggs.map((agg, idx) => {
     const unitQuantities: CustomerConsolidatedUnitQty[] = Array.from(agg.unitQtyMap.entries()).map(
-      ([unit, quantity]) => {
-        const lineTotal = round2(agg.unitTotalMap.get(unit) || 0);
-        const unitPrice = quantity > 0 ? round2(lineTotal / quantity) : 0;
-        return { unit, quantity, unitPrice, lineTotal };
-      }
+      ([unit, quantity]) => ({ unit, quantity })
     );
     const hasMixedUnits = unitQuantities.length > 1;
     const netTotal = round2(
       agg.lineNetTotal - allocatedInvDiscounts[idx] + allocatedTaxes[idx] + allocatedAdjustments[idx]
     );
 
-    // Safe single-unit display OR approved base-unit conversion ONLY when unambiguous
-    let totalQtyDisplay: number | undefined;
-    let displayUnit: string | undefined;
-    let effectiveUnitPrice: number | undefined;
-
-    if (!hasMixedUnits && unitQuantities.length === 1) {
-      totalQtyDisplay = unitQuantities[0].quantity;
-      displayUnit = unitQuantities[0].unit;
-      effectiveUnitPrice =
-        totalQtyDisplay > 0 ? round2(agg.grossTotal / totalQtyDisplay) : undefined;
-    } else if (hasMixedUnits && agg.allConvertibleToBase && agg.baseUnitsSeen.size === 1 && agg.totalBaseQty > 0) {
-      totalQtyDisplay = agg.totalBaseQty;
-      displayUnit = Array.from(agg.baseUnitsSeen)[0];
-      effectiveUnitPrice = round2(agg.grossTotal / agg.totalBaseQty);
-    }
+    // STRICT RULE: Only show a single combined quantity when every item shares the EXACT same unit.
+    // Mixed/incompatible units are kept separate per unit — never merged into one misleading number.
+    const totalQtyDisplay = !hasMixedUnits && unitQuantities.length === 1 ? unitQuantities[0].quantity : undefined;
+    const displayUnit = !hasMixedUnits && unitQuantities.length === 1 ? unitQuantities[0].unit : undefined;
 
     return {
-      departmentId: agg.departmentId,
-      departmentName: agg.departmentName,
+      groupId: agg.groupId,
+      groupName: agg.groupName,
+      departmentId: agg.groupId,
+      departmentName: agg.groupName,
       grossTotal: agg.grossTotal,
       lineDiscountTotal: agg.lineDiscountTotal,
       allocatedInvoiceDiscount: allocatedInvDiscounts[idx],
@@ -595,7 +568,6 @@ export function buildDualInvoiceDocuments(
       netTotal,
       unitQuantities,
       hasMixedUnits,
-      effectiveUnitPrice,
       totalQtyDisplay,
       displayUnit,
     };
@@ -637,7 +609,7 @@ export function buildDualInvoiceDocuments(
   return {
     repInvoice: {
       kind: 'rep_preparation',
-      groupBy,
+      groupBy: 'department',
       ...commonHeader,
       representativePhone: repObj?.phone || undefined,
       sections,
@@ -646,7 +618,7 @@ export function buildDualInvoiceDocuments(
     },
     customerInvoice: {
       kind: 'customer_consolidated',
-      groupBy,
+      groupBy: 'group',
       ...commonHeader,
       rows: customerRows,
       reconciliationDelta,
@@ -870,11 +842,7 @@ export function buildRepPreparationHtml(
         return `
           <div class="dept-section">
             <div class="dept-title">
-              <span>${
-                doc.groupBy === 'company'
-                  ? lang === 'en' ? 'Company:' : 'الشركة:'
-                  : lang === 'en' ? 'Department:' : 'القسم:'
-              } ${escapeHtml(sec.departmentName)}</span>
+              <span>${lang === 'en' ? 'Department:' : 'القسم:'} ${escapeHtml(sec.departmentName)}</span>
               <span class="num">${sec.departmentSubtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span>
             </div>
             <div class="thermal-items-list">${thermalItemsHtml}</div>
@@ -895,11 +863,7 @@ export function buildRepPreparationHtml(
       return `
         <div class="dept-section">
           <div class="dept-title">
-            <span>${
-              doc.groupBy === 'company'
-                ? lang === 'en' ? 'Company / Brand:' : 'الشركة المصنعة / الموردة:'
-                : lang === 'en' ? 'Department:' : 'القسم الرئيسي:'
-            } ${escapeHtml(sec.departmentName)}</span>
+            <span>${lang === 'en' ? 'Department:' : 'القسم الرئيسي:'} ${escapeHtml(sec.departmentName)}</span>
             <span class="num">${sec.departmentSubtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span>
           </div>
           <table>
@@ -981,8 +945,10 @@ export function buildRepPreparationHtml(
 
 /**
  * Generates an independent printable HTML document for the Customer Consolidated Invoice.
- * STRICT RULE: Displays Main Department names & totals ONLY — zero individual product names,
- * zero brands, zero codes, zero product images, and zero internal prep details.
+ * FINAL APPROVED RULE: Grouped strictly by المجموعة (Group/Category) with EXACT 4 columns:
+ *   المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
+ * Zero individual product names, zero flavors/types, zero unit prices, zero company-grouping mode,
+ * and zero merging of incompatible units into a single misleading number.
  */
 export function buildCustomerConsolidatedHtml(
   doc: CustomerConsolidatedInvoice,
@@ -997,39 +963,24 @@ export function buildCustomerConsolidatedHtml(
   const logoSrc = getLogoSrc(settings);
   const printedAt = new Date().toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG');
 
-  const isCompanyMode = doc.groupBy === 'company';
-
   const rowsHtml = doc.rows
-    .map((row, idx) => {
-      if (!isCompanyMode) {
-        return `
-        <tr>
-          ${isThermal ? '' : `<td class="num" style="width:36px;">${idx + 1}</td>`}
-          <td><strong>${escapeHtml(row.departmentName)}</strong></td>
-          <td class="num" style="width:${isThermal ? '34%' : '180px'};"><strong>${row.netTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></td>
-        </tr>`;
-      }
-
+    .map((row) => {
+      const displayLabel = row.groupName || row.departmentName;
+      const units = row.unitQuantities || [];
       const qtyCell =
-        row.totalQtyDisplay !== undefined && row.displayUnit
-          ? `<strong>${escapeHtml(row.totalQtyDisplay)}</strong> ${escapeHtml(row.displayUnit)}`
-          : row.unitQuantities
-              .map((uq) => `<div><strong>${escapeHtml(uq.quantity)}</strong> ${escapeHtml(uq.unit)}</div>`)
-              .join('');
-
-      const priceCell =
-        row.effectiveUnitPrice !== undefined
-          ? `${row.effectiveUnitPrice.toFixed(2)}`
-          : row.unitQuantities
-              .map((uq) => `<div>${(uq.unitPrice ?? 0).toFixed(2)}</div>`)
-              .join('');
+        !row.hasMixedUnits && row.totalQtyDisplay !== undefined
+          ? `<strong>${escapeHtml(row.totalQtyDisplay)}</strong>`
+          : units.map((uq) => `<div><strong>${escapeHtml(uq.quantity)}</strong></div>`).join('');
+      const unitCell =
+        !row.hasMixedUnits && row.displayUnit
+          ? `${escapeHtml(row.displayUnit)}`
+          : units.map((uq) => `<div>${escapeHtml(uq.unit)}</div>`).join('');
 
       return `
         <tr>
-          ${isThermal ? '' : `<td class="num" style="width:32px;">${idx + 1}</td>`}
-          <td><strong>${escapeHtml(row.departmentName)}</strong></td>
+          <td><strong>${escapeHtml(displayLabel)}</strong></td>
           <td class="num">${qtyCell}</td>
-          <td class="num">${priceCell}</td>
+          <td class="num">${unitCell}</td>
           <td class="num"><strong>${row.netTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></td>
         </tr>`;
     })
@@ -1073,52 +1024,19 @@ export function buildCustomerConsolidatedHtml(
     ${doc.issuedBy ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
   </div>
 
-  ${
-    isThermal && isCompanyMode
-      ? `<div class="thermal-items-list">${doc.rows
-          .map((row) => {
-            const qtyStr =
-              row.totalQtyDisplay !== undefined && row.displayUnit
-                ? `${escapeHtml(row.totalQtyDisplay)} ${escapeHtml(row.displayUnit)}`
-                : row.unitQuantities
-                    .map((uq) => `${escapeHtml(uq.quantity)} ${escapeHtml(uq.unit)}`)
-                    .join(' + ');
-            const priceStr =
-              row.effectiveUnitPrice !== undefined
-                ? `× ${row.effectiveUnitPrice.toFixed(2)}`
-                : '';
-            return `<div class="thermal-item-block">
-              <div class="thermal-item-name">${escapeHtml(row.departmentName)}</div>
-              <div class="thermal-item-meta">
-                <span class="thermal-item-qty">${qtyStr} ${priceStr}</span>
-                <span class="thermal-item-total">${row.netTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span>
-              </div>
-            </div>`;
-          })
-          .join('')}</div>`
-      : `<table>
+  <table style="${isThermal ? 'table-layout:fixed;' : ''}">
     <thead>
-      ${
-        isCompanyMode
-          ? `<tr>
-              ${isThermal ? '' : `<th class="num" style="width:32px;">#</th>`}
-              <th>${lang === 'en' ? 'Company' : 'الشركة'}</th>
-              <th class="num">${lang === 'en' ? 'Total Qty' : 'إجمالي الكمية'}</th>
-              <th class="num">${lang === 'en' ? 'Unit Price' : 'سعر الوحدة'}</th>
-              <th class="num">${lang === 'en' ? 'Total' : 'الإجمالي'}</th>
-            </tr>`
-          : `<tr>
-              ${isThermal ? '' : `<th class="num" style="width:36px;">#</th>`}
-              <th>${lang === 'en' ? 'Department' : 'القسم'}</th>
-              <th class="num" style="width:${isThermal ? '34%' : '180px'};">${lang === 'en' ? 'Total Value' : 'إجمالي القيمة'}</th>
-            </tr>`
-      }
+      <tr>
+        <th style="width:${isThermal ? '36%' : '42%'};">${lang === 'en' ? 'Group' : 'المجموعة'}</th>
+        <th class="num" style="width:${isThermal ? '18%' : '16%'};">${lang === 'en' ? 'Total Qty' : 'إجمالي الكمية'}</th>
+        <th class="num" style="width:${isThermal ? '18%' : '18%'};">${lang === 'en' ? 'Unit' : 'الوحدة'}</th>
+        <th class="num" style="width:${isThermal ? '28%' : '24%'};">${lang === 'en' ? 'Total Value' : 'إجمالي القيمة'}</th>
+      </tr>
     </thead>
     <tbody>
       ${rowsHtml}
     </tbody>
-  </table>`
-  }
+  </table>
 
   <div class="summary-wrap">
     <div></div>
