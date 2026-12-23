@@ -654,6 +654,34 @@ await test('9. Security hardening: reject .xlsm, reject spoofed magic bytes, str
   // CSV formula neutralization in ExcelExporter.ts preserves numeric values
   const exporterSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/common/ExcelExporter.ts'), 'utf8');
   assert.ok(exporterSrc.includes("typeof cell === 'string' && /^[=+\\-@\\t\\r]/.test(raw)"));
+
+  // Valid .xlsx and .xls workbooks succeed end-to-end through parseExcelWorkbookFile()
+  const validXlsxBuf = buildBrandStoreWorkbookBytes('xlsx');
+  const parsedXlsx = await parseExcelWorkbookFile(new File([validXlsxBuf], 'valid.xlsx'));
+  assert.deepEqual(parsedXlsx.sheetNames, ['العملاء', 'الأصناف']);
+  const validXlsBuf = buildBrandStoreWorkbookBytes('xls');
+  const parsedXls = await parseExcelWorkbookFile(new File([validXlsBuf], 'valid.xls'));
+  assert.deepEqual(parsedXls.sheetNames, ['العملاء', 'الأصناف']);
+
+  // Corrupt ZIP with valid PK magic bytes fails gracefully without crashing
+  const corruptPk = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0xff, 0xfe, 0xfd, 0xfc, 0x00, 0x01])], 'corrupt.xlsx');
+  await assert.rejects(() => parseExcelWorkbookFile(corruptPk));
+
+  // Workbook exceeding MAX_EXCEL_SHEETS (25) is rejected
+  const manySheetsWb = XLSX.utils.book_new();
+  for (let i = 1; i <= 26; i++) {
+    XLSX.utils.book_append_sheet(manySheetsWb, XLSX.utils.aoa_to_sheet([['a']]), `S${i}`);
+  }
+  const manySheetsBuf = XLSX.write(manySheetsWb, { type: 'buffer', bookType: 'xlsx' });
+  await assert.rejects(() => parseExcelWorkbookFile(new File([manySheetsBuf], 'many_sheets.xlsx')), /25|أوراق العمل/);
+
+  // Worksheet exceeding MAX_EXCEL_COLS (200) is rejected
+  const wideRow = Array.from({ length: 205 }, (_, i) => `C${i}`);
+  const wideWb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wideWb, XLSX.utils.aoa_to_sheet([wideRow]), 'Wide');
+  const wideBuf = XLSX.write(wideWb, { type: 'buffer', bookType: 'xlsx' });
+  await assert.rejects(() => parseExcelWorkbookFile(new File([wideBuf], 'wide_cols.xlsx')), /200|الأعمدة/);
+
   console.log('  [PASS] Security hardening assertions passed');
 });
 

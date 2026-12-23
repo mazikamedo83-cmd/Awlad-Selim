@@ -16,6 +16,8 @@ const platformArg = args.find((a) => a.startsWith('--platform=') || a.startsWith
 const targetPlatform = platformArg
   ? String(platformArg.split('=')[1] || '').trim().toLowerCase()
   : 'all';
+const sliceArg = args.find((a) => a.startsWith('--slice='));
+const quietMode = argSet.has('--quiet');
 
 const WINDOWS_ONLY_TEST_SUITES = new Set([
   'windowsSmartSetupTests.mjs',
@@ -29,7 +31,7 @@ const allEntries = fs
   .filter((name) => !name.startsWith('.') && (name.endsWith('.mjs') || name.endsWith('.mts')))
   .sort((a, b) => a.localeCompare(b));
 
-const testFiles = allEntries.filter((name) => {
+const baseTestFiles = allEntries.filter((name) => {
   if (name === 'postgresRealIntegrationTests.mjs') {
     return includeRealPg || requireRealPg;
   }
@@ -39,13 +41,23 @@ const testFiles = allEntries.filter((name) => {
   return true;
 });
 
+let testFiles = baseTestFiles;
+let sliceLabel = '';
+if (sliceArg) {
+  const [rawStart, rawEnd] = String(sliceArg.split('=')[1] || '').split(':');
+  const start = Math.max(0, Number.parseInt(rawStart || '0', 10) || 0);
+  const end = rawEnd !== undefined && rawEnd !== '' ? Number.parseInt(rawEnd, 10) : baseTestFiles.length;
+  testFiles = baseTestFiles.slice(start, end);
+  sliceLabel = ` | slice=${start}:${end} of ${baseTestFiles.length}`;
+}
+
 if (testFiles.length === 0) {
   console.error('ERROR: No test files found in server/tests/');
   process.exit(1);
 }
 
 console.log(
-  `\n=== TEJARTY STORE Complete Server/Client Test Runner (${testFiles.length} suites | target=${targetPlatform}) ===\n`
+  `\n=== TEJARTY STORE Complete Server/Client Test Runner (${testFiles.length} suites | target=${targetPlatform}${sliceLabel}) ===\n`
 );
 
 const results = [];
@@ -67,8 +79,10 @@ for (const fileName of testFiles) {
   });
   const elapsedMs = Date.now() - startedAt;
 
-  if (proc.stdout) process.stdout.write(proc.stdout);
-  if (proc.stderr) process.stderr.write(proc.stderr);
+  if (!quietMode || proc.status !== 0) {
+    if (proc.stdout) process.stdout.write(proc.stdout);
+    if (proc.stderr) process.stderr.write(proc.stderr);
+  }
 
   const combinedOutput = `${proc.stdout || ''}\n${proc.stderr || ''}`;
   const isRealPg = fileName === 'postgresRealIntegrationTests.mjs';

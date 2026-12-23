@@ -127,7 +127,11 @@ await test('7. POST /api/customers/me/contact-request aligns JSON mode status ("
 await test('8. parseExcelWorkbookFile guards against prototype-pollution sheet names', () => {
   const eng = fs.readFileSync(path.join(root, 'src', 'utils', 'excelImportEngine.ts'), 'utf8');
   assert.ok(eng.includes('Object.create(null)'));
-  assert.ok(eng.includes("forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype'])"));
+  assert.ok(
+    eng.includes("EXCEL_FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])") ||
+      eng.includes("forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype'])")
+  );
+  assert.ok(eng.includes('!EXCEL_FORBIDDEN_KEYS.has('));
 });
 
 console.log(`\nALL FORENSIC AUDIT REGRESSION TESTS PASSED (${passed}/8)!\n`);
