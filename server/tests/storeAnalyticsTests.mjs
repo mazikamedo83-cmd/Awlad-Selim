@@ -656,6 +656,80 @@ async function runModeSuite(modeLabel, pgPool = null) {
       // Customer catalog never leaks profit or COGS
       assert.equal(pubAfter.json.marketing.summary, undefined);
     });
+
+    await test('6. Independent GET /api/marketing/offers-report enforces auth/RBAC, returns full offer breakdown & reconciles returns without double-counting', async () => {
+      // Unauthenticated -> 401
+      const unauth = await req(baseUrl, 'GET', '/api/marketing/offers-report');
+      assert.equal(unauth.status, 401);
+
+      // Customer -> 403
+      const custRes = await req(baseUrl, 'GET', '/api/marketing/offers-report', { token: custWToken });
+      assert.equal(custRes.status, 403);
+
+      // Admin -> 200 with full financial & breakdown fields
+      const adminRes = await req(
+        baseUrl,
+        'GET',
+        `/api/marketing/offers-report?dateFrom=${curFrom}&dateTo=${today}`,
+        { token: adminToken }
+      );
+      assert.equal(adminRes.status, 200);
+      assert.equal(adminRes.json.ok, true);
+      const adminReport = adminRes.json.report;
+      assert.ok(adminReport, 'report payload missing');
+      assert.equal(adminReport.canViewFinancialProfit, true);
+      assert.ok(Array.isArray(adminReport.offers));
+
+      const discountRow = adminReport.offers.find((o) => o.offerId === offDiscount.id);
+      const giftRow = adminReport.offers.find((o) => o.offerId === offGift.id);
+      assert.ok(discountRow, 'Discount offer row missing');
+      assert.ok(giftRow, 'Gift offer row missing');
+
+      // Offer 1 (10% retail Tiger): 5 * 81 = 405 revenue, 45 savings, 250 cost, 155 actual profit
+      assert.equal(discountRow.validityStatus, 'active');
+      assert.equal(discountRow.usageCount, 1);
+      assert.equal(discountRow.invoicedCount, 1);
+      assert.equal(discountRow.netRevenueOnOffer, 405);
+      assert.equal(discountRow.customerSavings, 45);
+      assert.equal(discountRow.totalCost, 250);
+      assert.equal(discountRow.actualProfit, 155);
+      assert.ok(Array.isArray(discountRow.itemsSold) && discountRow.itemsSold.length >= 1);
+      assert.ok(Array.isArray(discountRow.customers) && discountRow.customers.length === 1);
+      assert.ok(Array.isArray(discountRow.invoices) && discountRow.invoices.length === 1);
+
+      // Offer 2 (Buy 5 Oreo, Get 2 Free Gift): 50 revenue, 56 cost (5*8 + 2*8), -6 profit, 2 free gift units
+      assert.equal(giftRow.validityStatus, 'active');
+      assert.equal(giftRow.invoicedCount, 1);
+      assert.equal(giftRow.netRevenueOnOffer, 50);
+      assert.equal(giftRow.freeGiftUnits, 2);
+      assert.equal(giftRow.totalCost, 56);
+      assert.equal(giftRow.actualProfit, -6);
+      assert.ok(giftRow.customerSavings >= 20, 'Free gift retail value must count toward customer savings');
+      assert.ok(Array.isArray(giftRow.itemsSold) && giftRow.itemsSold.length >= 1);
+      assert.ok(Array.isArray(giftRow.representatives));
+
+      // Marketing viewer without canViewReports -> 200 with cost/profit strictly redacted
+      const mktRes = await req(
+        baseUrl,
+        'GET',
+        `/api/marketing/offers-report?dateFrom=${curFrom}&dateTo=${today}`,
+        { token: mktToken }
+      );
+      assert.equal(mktRes.status, 200);
+      const mktReport = mktRes.json.report;
+      assert.equal(mktReport.canViewFinancialProfit, false);
+      const mktDiscount = mktReport.offers.find((o) => o.offerId === offDiscount.id);
+      assert.equal(mktDiscount.totalCost, undefined);
+      assert.equal(mktDiscount.actualProfit, undefined);
+      assert.equal(mktDiscount.profitMarginPct, undefined);
+      assert.equal(mktDiscount.returnedCogsOnOfferInvoices, undefined);
+      if (Array.isArray(mktDiscount.itemsSold) && mktDiscount.itemsSold[0]) {
+        assert.equal(mktDiscount.itemsSold[0].cost, undefined);
+      }
+      if (Array.isArray(mktDiscount.invoices) && mktDiscount.invoices[0]) {
+        assert.equal(mktDiscount.invoices[0].invoiceCost, undefined);
+      }
+    });
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

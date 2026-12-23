@@ -178,6 +178,7 @@ async function loadAnalyticsRawDataset({ minDate = null, maxDate = null } = {}) 
       brandRes,
       offerRes,
       redempRes,
+      custRes,
     ] = await Promise.all([
       pool.query(
         'SELECT id, code, name, category, category_id, brand_id, brand, base_unit, purchase_price, selling_price, wholesale_selling_price, retail_selling_price, stock_per_warehouse, status, created_at FROM products ORDER BY created_at DESC'
@@ -189,7 +190,9 @@ async function loadAnalyticsRawDataset({ minDate = null, maxDate = null } = {}) 
       pool.query('SELECT * FROM marketing_brands ORDER BY sort_order ASC, created_at ASC'),
       pool.query('SELECT * FROM marketing_offers ORDER BY sort_order ASC, created_at DESC'),
       pool.query('SELECT * FROM offer_redemptions ORDER BY created_at DESC').catch(() => ({ rows: [] })),
+      pool.query('SELECT id, name FROM customers').catch(() => ({ rows: [] })),
     ]);
+    const custNameMap = new Map(custRes.rows.map((c) => [c.id, c.name || '']));
 
     const invIds = invRes.rows.map((r) => r.id);
     const retIds = retRes.rows.map((r) => r.id);
@@ -323,6 +326,10 @@ async function loadAnalyticsRawDataset({ minDate = null, maxDate = null } = {}) 
         status: r.status,
         date: isoDateOnly(r.date),
         saleChannel: r.sale_channel === 'retail' ? 'retail' : 'wholesale',
+        customerId: r.customer_id || undefined,
+        customerName: r.customer_name || (r.customer_id ? custNameMap.get(r.customer_id) || '' : ''),
+        representativeId: r.representative_id || undefined,
+        representativeName: r.representative_name || '',
         subtotal: Number(r.subtotal || 0),
         discountTotal: Number(r.discount_total || 0),
         taxTotal: Number(r.tax_total || 0),
@@ -388,6 +395,7 @@ async function loadAnalyticsRawDataset({ minDate = null, maxDate = null } = {}) 
         id: r.id,
         offerId: r.offer_id,
         customerId: r.customer_id || undefined,
+        customerName: r.customer_id ? custNameMap.get(r.customer_id) || '' : '',
         orderId: r.order_id || undefined,
         invoiceId: r.invoice_id || undefined,
         status: r.status || 'reserved',
@@ -417,6 +425,7 @@ async function loadAnalyticsRawDataset({ minDate = null, maxDate = null } = {}) 
     }
   }
 
+  const jsonCustNameMap = new Map((db.customers || []).map((c) => [c.id, c.name || '']));
   return {
     products: (db.products || []).map((p) => ({
       ...p,
@@ -426,7 +435,13 @@ async function loadAnalyticsRawDataset({ minDate = null, maxDate = null } = {}) 
       retailSellingPrice: Number(p.retailSellingPrice ?? p.sellingPrice ?? 0),
       stockPerWarehouse: p.stockPerWarehouse || {},
     })),
-    invoices,
+    invoices: invoices.map((i) => ({
+      ...i,
+      customerId: i.customerId || undefined,
+      customerName: i.customerName || (i.customerId ? jsonCustNameMap.get(i.customerId) || '' : ''),
+      representativeId: i.representativeId || undefined,
+      representativeName: i.representativeName || '',
+    })),
     invoiceReturns,
     extraOrigInvMap,
     collections: db.marketingCollections || [],
@@ -436,7 +451,10 @@ async function loadAnalyticsRawDataset({ minDate = null, maxDate = null } = {}) 
       normalizedName: b.normalizedName || normalizeBrandKey(b.name),
     })),
     offers: db.marketingOffers || [],
-    offerRedemptions: db.offerRedemptions || [],
+    offerRedemptions: (db.offerRedemptions || []).map((r) => ({
+      ...r,
+      customerName: r.customerName || (r.customerId ? jsonCustNameMap.get(r.customerId) || '' : ''),
+    })),
   };
 }
 
@@ -575,6 +593,10 @@ function aggregateWindowData({
         discountType: def?.discountType || 'none',
         saleChannel: def?.saleChannel || 'both',
         status: def?.status || 'published',
+        isActive: def?.isActive !== false,
+        isPublished: def?.isPublished !== false,
+        startsAt: def?.startsAt || null,
+        endsAt: def?.endsAt || null,
         maxTotalUses: def?.maxTotalUses ?? null,
         storedUsageCount: Number(def?.usageCount || 0),
         reservedRedemptionsCount: 0,
@@ -591,9 +613,15 @@ function aggregateWindowData({
         freeGiftUnits: 0,
         freeGiftBaseUnits: 0,
         freeGiftCost: 0,
+        freeGiftRetailValue: 0,
         cogsOnOfferLines: 0,
         returnsCountOnOfferInvoices: 0,
         returnsTotalOnOfferInvoices: 0,
+        returnedCogsOnOfferInvoices: 0,
+        itemsMap: new Map(),
+        customersMap: new Map(),
+        repsMap: new Map(),
+        invoiceRecordsMap: new Map(),
       };
       offerStats.set(offerId, o);
     }
@@ -689,9 +717,33 @@ function aggregateWindowData({
           if (giftOfferId) {
             touchedOffersInInv.add(giftOfferId);
             const os = ensureOfferStat(giftOfferId);
+            const retailUnitGift = Number(
+              it.regularUnitPrice ||
+                (invChannel === 'retail'
+                  ? prod?.retailSellingPrice ?? prod?.sellingPrice
+                  : prod?.wholesaleSellingPrice ?? prod?.sellingPrice) ||
+                0
+            );
+            const giftRetailVal = round2(retailUnitGift * qty);
             os.freeGiftUnits = round3(os.freeGiftUnits + qty);
             os.freeGiftBaseUnits = round3(os.freeGiftBaseUnits + baseQty);
             os.freeGiftCost = round2(os.freeGiftCost + lineCogs);
+            os.freeGiftRetailValue = round2(os.freeGiftRetailValue + giftRetailVal);
+            const itemKey = `${it.productId}::${String(it.unit || prod?.baseUnit || 'قطعة')}`;
+            const curItem = os.itemsMap.get(itemKey) || {
+              productId: it.productId,
+              productName: it.productName || prod?.name || '',
+              unit: String(it.unit || prod?.baseUnit || 'قطعة'),
+              paidQty: 0,
+              freeGiftQty: 0,
+              revenue: 0,
+              cost: 0,
+              savings: 0,
+            };
+            curItem.freeGiftQty = round3(curItem.freeGiftQty + qty);
+            curItem.cost = round2(curItem.cost + lineCogs);
+            curItem.savings = round2(curItem.savings + giftRetailVal);
+            os.itemsMap.set(itemKey, curItem);
           }
         }
         continue;
@@ -757,6 +809,22 @@ function aggregateWindowData({
             it.appliedOfferId,
             round2((creditedOfferDiscountInInv.get(it.appliedOfferId) || 0) + impliedOfferDisc)
           );
+          const itemKey = `${it.productId}::${String(it.unit || prod?.baseUnit || 'قطعة')}`;
+          const curItem = os.itemsMap.get(itemKey) || {
+            productId: it.productId,
+            productName: it.productName || prod?.name || '',
+            unit: String(it.unit || prod?.baseUnit || 'قطعة'),
+            paidQty: 0,
+            freeGiftQty: 0,
+            revenue: 0,
+            cost: 0,
+            savings: 0,
+          };
+          curItem.paidQty = round3(curItem.paidQty + qty);
+          curItem.revenue = round2(curItem.revenue + netLineFinal);
+          curItem.cost = round2(curItem.cost + lineCogs);
+          curItem.savings = round2(curItem.savings + impliedOfferDisc);
+          os.itemsMap.set(itemKey, curItem);
         }
       }
     }
@@ -836,14 +904,79 @@ function aggregateWindowData({
         if (oid) touchedOffersInInv.add(oid);
       }
 
+      const invCogsTotal = round2(invPaidCogs + invGiftCost);
+      const cartOfferIdsInInv = new Set();
+      if (cartSnapEntries.length > 0) {
+        for (const s of cartSnapEntries) cartOfferIdsInInv.add(String(s.offerId).trim());
+      } else if (inv.cartOfferId) {
+        cartOfferIdsInInv.add(String(inv.cartOfferId).trim());
+      }
+
       for (const oid of touchedOffersInInv) {
         const os = ensureOfferStat(oid);
+        // For cart-level or free-gift (buy_x_get_y) offers without paid-line appliedOfferId attribution,
+        // match paid revenue and paid COGS cleanly so profit is never overstated or zeroed out.
+        const hasPaidLineAttribution = items.some(
+          (it) => !it.isFreeGift && it.appliedOfferId === oid
+        );
+        const hasGiftLineAttribution = items.some(
+          (it) => it.isFreeGift && (it.giftSourceOfferId === oid || it.appliedOfferId === oid)
+        );
+        if (!hasPaidLineAttribution && (cartOfferIdsInInv.has(oid) || hasGiftLineAttribution)) {
+          os.cogsOnOfferLines = round2(os.cogsOnOfferLines + invPaidCogs);
+          if (!cartOfferIdsInInv.has(oid) && hasGiftLineAttribution) {
+            os.revenueDriven = round2(os.revenueDriven + scopedNetInvRevenue);
+          }
+        }
+
         if (!os.invoiceIds.has(inv.id)) {
           os.invoiceIds.add(inv.id);
           os.invoicedCount += 1;
           if (invChannel === 'retail') os.retailInvoicedCount += 1;
           else os.wholesaleInvoicedCount += 1;
           os.invoiceTotalRevenue = round2(os.invoiceTotalRevenue + scopedNetInvRevenue);
+
+          const custKey = inv.customerId || inv.customerName || 'walkin';
+          const custName = inv.customerName || 'عميل نقدي';
+          if (inv.customerId) os.uniqueCustomers.add(inv.customerId);
+          const curCust = os.customersMap.get(custKey) || {
+            customerId: inv.customerId || '',
+            customerName: custName,
+            invoicesCount: 0,
+            totalRevenue: 0,
+            savings: 0,
+          };
+          curCust.invoicesCount += 1;
+          curCust.totalRevenue = round2(curCust.totalRevenue + scopedNetInvRevenue);
+          curCust.savings = round2(curCust.savings + (creditedOfferDiscountInInv.get(oid) || 0));
+          os.customersMap.set(custKey, curCust);
+
+          const repKey = inv.representativeId || inv.representativeName || 'direct';
+          const repName = inv.representativeName || 'بيع مباشر';
+          const curRep = os.repsMap.get(repKey) || {
+            representativeId: inv.representativeId || '',
+            representativeName: repName,
+            invoicesCount: 0,
+            totalRevenue: 0,
+          };
+          curRep.invoicesCount += 1;
+          curRep.totalRevenue = round2(curRep.totalRevenue + scopedNetInvRevenue);
+          os.repsMap.set(repKey, curRep);
+
+          os.invoiceRecordsMap.set(inv.id, {
+            invoiceId: inv.id,
+            invoiceNumber: inv.invoiceNumber || inv.id,
+            date: inv.date,
+            saleChannel: invChannel,
+            customerId: inv.customerId || '',
+            customerName: custName,
+            representativeId: inv.representativeId || '',
+            representativeName: repName,
+            offerDiscount: round2(creditedOfferDiscountInInv.get(oid) || 0),
+            invoiceTotal: scopedNetInvRevenue,
+            invoiceCost: invCogsTotal,
+            returnsTotal: 0,
+          });
         }
       }
       if (touchedOffersInInv.size > 0) {
@@ -923,6 +1056,11 @@ function aggregateWindowData({
         const os = ensureOfferStat(oid);
         os.returnsCountOnOfferInvoices += 1;
         os.returnsTotalOnOfferInvoices = round2(os.returnsTotalOnOfferInvoices + retValToDeduct);
+        os.returnedCogsOnOfferInvoices = round2(os.returnedCogsOnOfferInvoices + retCogsSum);
+        const rec = os.invoiceRecordsMap.get(ret.originalInvoiceId);
+        if (rec) {
+          rec.returnsTotal = round2(rec.returnsTotal + retValToDeduct);
+        }
       }
     }
   }
@@ -941,6 +1079,15 @@ function aggregateWindowData({
     else if (r.status === 'cancelled') os.cancelledRedemptionsCount += 1;
     if (r.customerId && (r.status === 'reserved' || r.status === 'applied')) {
       os.uniqueCustomers.add(r.customerId);
+      if (!os.customersMap.has(r.customerId)) {
+        os.customersMap.set(r.customerId, {
+          customerId: r.customerId,
+          customerName: r.customerName || r.customerId,
+          invoicesCount: 0,
+          totalRevenue: 0,
+          savings: 0,
+        });
+      }
     }
   }
 
@@ -1052,7 +1199,25 @@ function redactAnalyticsForViewer(payload, canViewProfit) {
       const copy = { ...o };
       delete copy.freeGiftCost;
       delete copy.cogsOnOfferLines;
+      delete copy.returnedCogsOnOfferInvoices;
+      delete copy.totalCost;
+      delete copy.actualProfit;
+      delete copy.profitMarginPct;
       delete copy.totalPromoCost;
+      if (Array.isArray(copy.itemsSold)) {
+        copy.itemsSold = copy.itemsSold.map((it) => {
+          const ic = { ...it };
+          delete ic.cost;
+          return ic;
+        });
+      }
+      if (Array.isArray(copy.invoices)) {
+        copy.invoices = copy.invoices.map((inv) => {
+          const iv = { ...inv };
+          delete iv.invoiceCost;
+          return iv;
+        });
+      }
       return copy;
     }),
   };
@@ -1349,7 +1514,22 @@ export async function getStoreAnalytics(filters = {}, actor = null) {
       };
     });
 
-  // 6. Offer performance reports (real redemptions + confirmed invoice usage + free gift COGS)
+  // 6. Offer performance reports (real redemptions + confirmed invoice usage + items + cost/profit + savings + customers/reps/invoices + validity)
+  const nowMs = Date.now();
+  const resolveOfferValidityStatus = (o) => {
+    if (o.status === 'paused' || o.isActive === false) return 'paused';
+    if (o.status === 'draft' || o.isPublished === false) return 'draft';
+    if (o.endsAt) {
+      const endMs = new Date(o.endsAt).getTime();
+      if (Number.isFinite(endMs) && endMs < nowMs) return 'expired';
+    }
+    if (o.startsAt) {
+      const startMs = new Date(o.startsAt).getTime();
+      if (Number.isFinite(startMs) && startMs > nowMs) return 'upcoming';
+    }
+    return 'active';
+  };
+
   const offerPerformance = Array.from(currentAgg.offerStats.values())
     .filter((o) => {
       if (saleChannel !== 'all' && o.saleChannel !== 'both' && o.saleChannel !== saleChannel) {
@@ -1357,34 +1537,65 @@ export async function getStoreAnalytics(filters = {}, actor = null) {
       }
       return true;
     })
-    .map((o) => ({
-      offerId: o.offerId,
-      title: o.title,
-      internalName: o.internalName,
-      offerType: o.offerType,
-      discountType: o.discountType,
-      saleChannel: o.saleChannel,
-      status: o.status,
-      maxTotalUses: o.maxTotalUses,
-      storedUsageCount: o.storedUsageCount,
-      reservedRedemptionsCount: o.reservedRedemptionsCount,
-      appliedRedemptionsCount: o.appliedRedemptionsCount,
-      cancelledRedemptionsCount: o.cancelledRedemptionsCount,
-      uniqueCustomersCount: o.uniqueCustomers.size,
-      invoicedCount: o.invoicedCount,
-      wholesaleInvoicedCount: o.wholesaleInvoicedCount,
-      retailInvoicedCount: o.retailInvoicedCount,
-      revenueDriven: round2(o.revenueDriven),
-      invoiceTotalRevenue: round2(o.invoiceTotalRevenue),
-      discountGiven: round2(o.discountGiven),
-      freeGiftUnits: round3(o.freeGiftUnits),
-      freeGiftBaseUnits: round3(o.freeGiftBaseUnits),
-      freeGiftCost: round2(o.freeGiftCost),
-      cogsOnOfferLines: round2(o.cogsOnOfferLines),
-      totalPromoCost: round2(o.discountGiven + o.freeGiftCost),
-      returnsCountOnOfferInvoices: o.returnsCountOnOfferInvoices,
-      returnsTotalOnOfferInvoices: round2(o.returnsTotalOnOfferInvoices),
-    }))
+    .map((o) => {
+      const netRevenueOnOffer = round2(Math.max(0, o.revenueDriven - o.returnsTotalOnOfferInvoices));
+      const totalOfferCost = round2(
+        Math.max(0, o.cogsOnOfferLines + o.freeGiftCost - o.returnedCogsOnOfferInvoices)
+      );
+      const actualProfit = round2(netRevenueOnOffer - totalOfferCost);
+      const profitMarginPct =
+        netRevenueOnOffer > 0 ? round2((actualProfit / netRevenueOnOffer) * 100) : 0;
+      const customerSavings = round2(o.discountGiven + o.freeGiftRetailValue);
+      const itemsSold = Array.from(o.itemsMap.values()).sort((a, b) => b.revenue - a.revenue);
+      const customers = Array.from(o.customersMap.values()).sort((a, b) => b.totalRevenue - a.totalRevenue);
+      const representatives = Array.from(o.repsMap.values()).sort((a, b) => b.totalRevenue - a.totalRevenue);
+      const invoices = Array.from(o.invoiceRecordsMap.values()).sort((a, b) =>
+        String(b.date || '').localeCompare(String(a.date || ''))
+      );
+      return {
+        offerId: o.offerId,
+        title: o.title,
+        internalName: o.internalName,
+        offerType: o.offerType,
+        discountType: o.discountType,
+        saleChannel: o.saleChannel,
+        status: o.status,
+        validityStatus: resolveOfferValidityStatus(o),
+        startsAt: o.startsAt,
+        endsAt: o.endsAt,
+        maxTotalUses: o.maxTotalUses,
+        storedUsageCount: o.storedUsageCount,
+        usageCount: Math.max(o.storedUsageCount, o.invoicedCount, o.appliedRedemptionsCount),
+        reservedRedemptionsCount: o.reservedRedemptionsCount,
+        appliedRedemptionsCount: o.appliedRedemptionsCount,
+        cancelledRedemptionsCount: o.cancelledRedemptionsCount,
+        uniqueCustomersCount: o.uniqueCustomers.size,
+        invoicedCount: o.invoicedCount,
+        wholesaleInvoicedCount: o.wholesaleInvoicedCount,
+        retailInvoicedCount: o.retailInvoicedCount,
+        revenueDriven: round2(o.revenueDriven),
+        netRevenueOnOffer,
+        invoiceTotalRevenue: round2(o.invoiceTotalRevenue),
+        discountGiven: round2(o.discountGiven),
+        customerSavings,
+        freeGiftUnits: round3(o.freeGiftUnits),
+        freeGiftBaseUnits: round3(o.freeGiftBaseUnits),
+        freeGiftCost: round2(o.freeGiftCost),
+        freeGiftRetailValue: round2(o.freeGiftRetailValue),
+        cogsOnOfferLines: round2(o.cogsOnOfferLines),
+        returnedCogsOnOfferInvoices: round2(o.returnedCogsOnOfferInvoices),
+        totalCost: totalOfferCost,
+        actualProfit,
+        profitMarginPct,
+        totalPromoCost: round2(o.discountGiven + o.freeGiftCost),
+        returnsCountOnOfferInvoices: o.returnsCountOnOfferInvoices,
+        returnsTotalOnOfferInvoices: round2(o.returnsTotalOnOfferInvoices),
+        itemsSold,
+        customers,
+        representatives,
+        invoices,
+      };
+    })
     .sort((a, b) => {
       if (b.invoicedCount !== a.invoicedCount) return b.invoicedCount - a.invoicedCount;
       if (b.discountGiven !== a.discountGiven) return b.discountGiven - a.discountGiven;
@@ -1445,6 +1656,52 @@ export async function getStoreAnalytics(filters = {}, actor = null) {
   };
 
   return redactAnalyticsForViewer(payload, canViewProfit);
+}
+
+export async function getOffersReport(filters = {}, actor = null) {
+  const analytics = await getStoreAnalytics(filters, actor);
+  const offerIdFilter = filters.offerId && filters.offerId !== 'all' ? String(filters.offerId).trim() : '';
+  const statusFilter = filters.status && filters.status !== 'all' ? String(filters.status).trim() : '';
+
+  let offers = Array.isArray(analytics.offerPerformance) ? analytics.offerPerformance : [];
+  if (offerIdFilter) offers = offers.filter((o) => o.offerId === offerIdFilter);
+  if (statusFilter) offers = offers.filter((o) => o.validityStatus === statusFilter || o.status === statusFilter);
+
+  const canViewFinancialProfit = Boolean(analytics.canViewFinancialProfit);
+  const sum = (fn) => offers.reduce((acc, o) => acc + Number(fn(o) || 0), 0);
+
+  const summary = {
+    totalOffers: offers.length,
+    activeOffers: offers.filter((o) => o.validityStatus === 'active').length,
+    totalUses: sum((o) => o.usageCount),
+    totalInvoicesCount: sum((o) => o.invoicedCount),
+    totalRevenue: round2(sum((o) => o.revenueDriven)),
+    totalNetRevenue: round2(sum((o) => o.netRevenueOnOffer)),
+    totalDiscounts: round2(sum((o) => o.discountGiven)),
+    totalCustomerSavings: round2(sum((o) => o.customerSavings)),
+    totalFreeGiftUnits: round3(sum((o) => o.freeGiftUnits)),
+    totalReturnsOnOffers: round2(sum((o) => o.returnsTotalOnOfferInvoices)),
+    ...(canViewFinancialProfit
+      ? {
+          totalCost: round2(sum((o) => o.totalCost)),
+          totalFreeGiftCost: round2(sum((o) => o.freeGiftCost)),
+          totalActualProfit: round2(sum((o) => o.actualProfit)),
+        }
+      : {}),
+  };
+
+  return {
+    generatedAt: analytics.generatedAt,
+    hasData: offers.some((o) => o.invoicedCount > 0 || o.appliedRedemptionsCount > 0),
+    canViewFinancialProfit,
+    filters: {
+      ...analytics.filters,
+      offerId: offerIdFilter || 'all',
+      status: statusFilter || 'all',
+    },
+    summary,
+    offers,
+  };
 }
 
 export async function getPublicStorefrontRankingsSnapshot({ hiddenProductIds = [] } = {}) {

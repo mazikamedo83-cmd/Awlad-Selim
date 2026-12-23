@@ -94,7 +94,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     initialFormat || (settings.defaultPrintMode as DualPrintFormat) || 'thermal80';
 
   const [activeTab, setActiveTab] = useState<PrintDocRole>('rep');
-  const [groupBy, setGroupBy] = useState<'company' | 'department'>('company');
   const [format, setFormat] = useState<DualPrintFormat>(resolvedDefaultFormat);
   const [printers, setPrinters] = useState<DetectedPrinterInfo[]>([]);
   const [canEnumeratePrinters, setCanEnumeratePrinters] = useState<boolean>(false);
@@ -127,7 +126,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     if (!isOpen) return;
     setFormat(resolvedDefaultFormat);
     setActiveTab('rep');
-    setGroupBy('company');
     setCopies(thermalCfg.copies || 1);
     setSilentPrint(thermalCfg.silentPrint);
     setTestPrintMessage(null);
@@ -182,7 +180,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       customerAddress: customerRecord?.address,
       lang,
       currencyLabel: t(settings.currency),
-      groupBy,
+      groupBy: 'group',
     });
   }, [
     invoice,
@@ -196,7 +194,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     customerRecord?.address,
     lang,
     settings.currency,
-    groupBy,
     t,
   ]);
 
@@ -588,32 +585,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="inline-flex items-center rounded border border-slate-300 dark:border-[#2A436E] overflow-hidden bg-white dark:bg-[#0D1A33]">
-              <button
-                type="button"
-                data-testid="dual-group-by-company"
-                onClick={() => setGroupBy('company')}
-                className={`px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
-                  groupBy === 'company'
-                    ? 'bg-[#011E58] text-white'
-                    : 'text-slate-600 dark:text-[#CBD9EE] hover:bg-slate-50'
-                }`}
-              >
-                {t('حسب الشركة', 'By Company')}
-              </button>
-              <button
-                type="button"
-                data-testid="dual-group-by-department"
-                onClick={() => setGroupBy('department')}
-                className={`px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer border-s border-slate-300 dark:border-[#2A436E] ${
-                  groupBy === 'department'
-                    ? 'bg-[#011E58] text-white'
-                    : 'text-slate-600 dark:text-[#CBD9EE] hover:bg-slate-50'
-                }`}
-              >
-                {t('حسب القسم', 'By Dept')}
-              </button>
-            </div>
             {(['a4', 'thermal80', 'thermal58'] as DualPrintFormat[]).map((fmt) => (
               <button
                 key={fmt}
@@ -718,7 +689,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         {/* Sandboxed Live Preview Matching Exact Print Output */}
         <div className="rounded-md border border-slate-200 dark:border-[#21375C] bg-slate-100 dark:bg-[#0B162C] p-2">
           <iframe
-            key={`${activeTab}-${groupBy}-${format}-${invoice.id}`}
+            key={`${activeTab}-${format}-${invoice.id}`}
             title={
               activeTab === 'rep'
                 ? t('معاينة فاتورة تحضير المندوب', 'Rep Preparation Preview')
@@ -732,8 +703,8 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
 
         <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
           {t(
-            'تُستخرج الفاتورتان من عملية بيع واحدة فقط دون إنشاء أي حركة مخزون أو قيد محاسبي أو مديونية مكررة. يمكنك طباعة فاتورة التحضير وحدها، أو فاتورة العميل المجمعة وحدها، أو طباعة الفاتورتين معًا.',
-            'Both copies are generated from ONE single sales invoice with zero duplicate stock movement, revenue, profit, or customer balance. Print either copy separately or print both together.'
+            'تُستخرج الفاتورتان من عملية بيع واحدة فقط دون إنشاء أي حركة مخزون أو قيد محاسبي أو مديونية مكررة. تعرض فاتورة العميل المجموعة وإجمالي الكمية والوحدة وإجمالي القيمة فقط دون تفاصيل الأصناف الفردية أو النكهات أو سعر الوحدة.',
+            'Both copies are generated from ONE single sales invoice with zero duplicate stock movement, revenue, profit, or customer balance. The customer copy displays Group, Total Qty, Unit, and Total Value only — without item names, flavors, or unit prices.'
           )}
         </p>
 

@@ -1,37 +1,19 @@
-; =============================================================================
-; TEJARTY STORE - Windows NSIS Custom Installer Hooks (NSIS 3.04 -WX safe)
-; =============================================================================
-; Guarantees:
-;   - Uses ONLY built-in NSIS 3.04 variables/constants.
-;   - Calls `SetShellVarContext all` before every `$APPDATA\TEJARTY STORE`
-;     access so it resolves consistently to `C:\ProgramData\TEJARTY STORE`.
-;   - Non-destructive on upgrade and uninstall: never deletes PostgreSQL data,
-;     backups, config, or `$APPDATA\TEJARTY STORE`.
-;   - Stops scheduled tasks cleanly via schtasks without forced process termination.
-; =============================================================================
+; TEJARTY STORE v3.0.0 - NSIS Installer Custom Hooks (NSIS 3.04+ strict -WX compatible)
+; Preserves PostgreSQL databases and shared ProgramData/AppData directories across upgrades & uninstalls.
 
 !macro preInit
-  SetShellVarContext all
-  SetRegView 64
-  StrCpy $INSTDIR "$PROGRAMFILES64\TEJARTY STORE"
+  ; Safely stop background scheduled server tasks prior to binary upgrade (never kill PostgreSQL or user data)
+  nsExec::ExecToLog 'schtasks.exe /End /TN "TEJARTY_STORE_Central_Server"'
+  nsExec::ExecToLog 'schtasks.exe /End /TN "AWLAD_SELIM_Central_Server"'
 !macroend
 
 !macro customInit
-  SetShellVarContext all
-  SetRegView 64
-  ; Stop current and legacy central server scheduled tasks cleanly before updating files
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /End /TN "TEJARTY_STORE_Central_Server"'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /End /TN "AWLAD_SELIM_Central_Server"'
-  Pop $0
-  Sleep 800
+  ; Reserve hook for upgrade compatibility checks without touching existing data or credentials
 !macroend
 
 !macro customInstall
+  ; Ensure shared all-users ProgramData directories exist (SetShellVarContext all maps $APPDATA -> C:\ProgramData)
   SetShellVarContext all
-  SetRegView 64
-
-  ; Ensure shared ProgramData directories exist without overwriting existing files
   CreateDirectory "$APPDATA\TEJARTY STORE"
   CreateDirectory "$APPDATA\TEJARTY STORE\config"
   CreateDirectory "$APPDATA\TEJARTY STORE\secrets"
@@ -40,53 +22,24 @@
   CreateDirectory "$APPDATA\TEJARTY STORE\backups"
   CreateDirectory "$APPDATA\TEJARTY STORE\bin"
 
-  ; Apply least-privilege ACLs: keep secrets strictly restricted to SYSTEM and Administrators
-  nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$APPDATA\TEJARTY STORE" /grant "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$APPDATA\TEJARTY STORE\secrets" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /C'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$APPDATA\TEJARTY STORE\config" /grant "*S-1-5-32-545:(OI)(CI)R" /C'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$APPDATA\TEJARTY STORE\logs" /grant "*S-1-5-32-545:(OI)(CI)M" /C'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$APPDATA\TEJARTY STORE\cache" /grant "*S-1-5-32-545:(OI)(CI)M" /C'
-  Pop $0
+  ; Allow inbound LAN access on TCP 3000 (Private/Domain) while keeping PostgreSQL 5432 restricted to localhost
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="TEJARTY STORE Central Server (TCP 3000)"'
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall add rule name="TEJARTY STORE Central Server (TCP 3000)" dir=in action=allow protocol=TCP localport=3000 profile=private,domain enable=yes'
 
-  ; Clean up legacy central server task name during upgrades from AWLAD SELIM
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /End /TN "AWLAD_SELIM_Central_Server"'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /Delete /TN "AWLAD_SELIM_Central_Server" /F'
-  Pop $0
-
-  ; Refresh Windows Firewall rule for the central server on Private and Domain networks
-  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="TEJARTY STORE Central Server (TCP 3000)"'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="TEJARTY STORE Central Server (TCP 3000)" dir=in action=allow protocol=TCP localport=3000 profile=private,domain'
-  Pop $0
-
-  ; Launch Smart Setup wizard in interactive installs (package.json sets runAfterFinish: false)
-  ${IfNot} ${Silent}
-    Exec '"$INSTDIR\TEJARTY STORE.exe" --smart-setup --installer'
-  ${EndIf}
+  ; Launch Smart Setup Wizard in installer mode unless running silent (/S)
+  ${ifNot} ${Silent}
+    ExecWait '"$INSTDIR\TEJARTY STORE.exe" --smart-setup --installer'
+  ${endIf}
 !macroend
 
 !macro customUnInstall
-  SetShellVarContext all
-  SetRegView 64
-
-  ; Stop and unregister central server tasks cleanly; preserve all user data, config, backups, and PostgreSQL DB
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /End /TN "TEJARTY_STORE_Central_Server"'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /Delete /TN "TEJARTY_STORE_Central_Server" /F'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /End /TN "AWLAD_SELIM_Central_Server"'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /Delete /TN "AWLAD_SELIM_Central_Server" /F'
-  Pop $0
-
-  ; Remove the inbound TCP 3000 firewall rule created by this installer
-  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="TEJARTY STORE Central Server (TCP 3000)"'
-  Pop $0
-
-  ; Intentionally preserve "$APPDATA\TEJARTY STORE" (config, secrets, logs, backups) and PostgreSQL data
+  ; Stop and unregister background scheduled tasks cleanly without touching PostgreSQL or user accounting data
+  nsExec::ExecToLog 'schtasks.exe /End /TN "TEJARTY_STORE_Central_Server"'
+  nsExec::ExecToLog 'schtasks.exe /Delete /TN "TEJARTY_STORE_Central_Server" /F'
+  nsExec::ExecToLog 'schtasks.exe /End /TN "AWLAD_SELIM_Central_Server"'
+  nsExec::ExecToLog 'schtasks.exe /Delete /TN "AWLAD_SELIM_Central_Server" /F'
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="TEJARTY STORE Central Server (TCP 3000)"'
+  nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="AWLAD SELIM Central Server (TCP 3000)"'
+  ; Data protection: $APPDATA\TEJARTY STORE and PostgreSQL data are intentionally preserved.
 !macroend

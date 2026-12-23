@@ -42,6 +42,7 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
   const [collectionId, setCollectionId] = useState<string>('all');
   const [brandId, setBrandId] = useState<string>('all');
   const [data, setData] = useState<StoreAnalyticsResponse | null>(null);
+  const [expandedOfferId, setExpandedOfferId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -493,46 +494,152 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="bg-[#EEF3FA] dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5]">
-                  <th className="p-2 text-start border border-slate-200 dark:border-[#21375C]">{t('العرض', 'Offer')}</th>
+                  <th className="p-2 text-start border border-slate-200 dark:border-[#21375C]">{t('العرض / الصلاحية', 'Offer / Validity')}</th>
                   <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('القناة', 'Channel')}</th>
-                  <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('محجوز / مطبق / ملغي', 'Res / App / Can')}</th>
-                  <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('الفواتير (جملة/تجزئة)', 'Invoices (W/R)')}</th>
-                  <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('قيمة الخصومات', 'Discounts')}</th>
-                  <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('الهدايا (كمية / تكلفة)', 'Free Gifts (Qty / Cost)')}</th>
-                  <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('إيراد الفواتير المرتبطة', 'Attributed Revenue')}</th>
+                  <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('الاستخدام / الفواتير', 'Uses / Invoices')}</th>
+                  <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('إيراد العرض', 'Offer Revenue')}</th>
+                  {canSeeProfit && (
+                    <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('التكلفة / الربح الفعلي', 'Cost / Actual Profit')}</th>
+                  )}
+                  <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('توفير العملاء', 'Customer Savings')}</th>
+                  <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('الهدايا / المرتجع', 'Gifts / Returns')}</th>
+                  <th className="p-2 text-center border border-slate-200 dark:border-[#21375C]">{t('التفاصيل', 'Details')}</th>
                 </tr>
               </thead>
               <tbody>
-                {data.offerPerformance.map((o) => (
-                  <tr key={o.offerId} className="hover:bg-slate-50 dark:hover:bg-[#15294C]">
-                    <td className="p-2 border border-slate-200 dark:border-[#21375C]">
-                      <div className="font-bold">{o.title}</div>
-                      <div className="text-[10px] text-slate-500">{o.offerType} ({o.status})</div>
-                    </td>
-                    <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-bold">
-                      {o.saleChannel === 'wholesale' ? t('جملة', 'Wholesale') : o.saleChannel === 'retail' ? t('تجزئة', 'Retail') : t('الكل', 'Both')}
-                    </td>
-                    <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-mono">
-                      {o.reservedRedemptionsCount} / {o.appliedRedemptionsCount} / {o.cancelledRedemptionsCount}
-                    </td>
-                    <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-mono">
-                      {o.invoicedCount} ({o.wholesaleInvoicedCount}/{o.retailInvoicedCount})
-                    </td>
-                    <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-mono text-amber-700 dark:text-amber-300 font-bold">
-                      {fmtMoney(o.discountGiven)} {currency}
-                    </td>
-                    <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-mono">
-                      <span className="inline-flex items-center gap-1">
-                        <Gift className="w-3 h-3 text-purple-600" />
-                        {fmtNum(o.freeGiftUnits)}
-                        {canSeeProfit ? ` / ${fmtMoney(o.freeGiftCost)} ${currency}` : ''}
-                      </span>
-                    </td>
-                    <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-mono text-emerald-700 dark:text-emerald-300 font-bold">
-                      {fmtMoney(o.invoiceTotalRevenue)} {currency}
-                    </td>
-                  </tr>
-                ))}
+                {data.offerPerformance.map((o) => {
+                  const isOpen = expandedOfferId === o.offerId;
+                  const validityLabel =
+                    o.validityStatus === 'expired'
+                      ? t('منتهي', 'Expired')
+                      : o.validityStatus === 'upcoming'
+                      ? t('قادم', 'Upcoming')
+                      : o.validityStatus === 'paused'
+                      ? t('متوقف', 'Paused')
+                      : o.validityStatus === 'draft'
+                      ? t('مسودة', 'Draft')
+                      : t('نشط', 'Active');
+                  const validityCls =
+                    o.validityStatus === 'active'
+                      ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                      : o.validityStatus === 'expired'
+                      ? 'text-rose-700 bg-rose-50 border-rose-200'
+                      : 'text-amber-700 bg-amber-50 border-amber-200';
+                  return (
+                    <React.Fragment key={o.offerId}>
+                      <tr className="hover:bg-slate-50 dark:hover:bg-[#15294C]">
+                        <td className="p-2 border border-slate-200 dark:border-[#21375C]">
+                          <div className="font-bold">{o.title}</div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] text-slate-500">
+                            <span className={`px-1.5 py-0.2 rounded border font-bold ${validityCls}`}>{validityLabel}</span>
+                            <span>{o.offerType}</span>
+                            {(o.startsAt || o.endsAt) && (
+                              <span className="font-mono">
+                                ({o.startsAt ? o.startsAt.slice(0, 10) : '—'} → {o.endsAt ? o.endsAt.slice(0, 10) : '—'})
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-bold">
+                          {o.saleChannel === 'wholesale' ? t('جملة', 'Wholesale') : o.saleChannel === 'retail' ? t('تجزئة', 'Retail') : t('الكل', 'Both')}
+                        </td>
+                        <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-mono">
+                          <div className="font-bold">{o.usageCount ?? o.invoicedCount} / {o.invoicedCount}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {o.reservedRedemptionsCount}/{o.appliedRedemptionsCount}/{o.cancelledRedemptionsCount}
+                          </div>
+                        </td>
+                        <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-mono text-emerald-700 dark:text-emerald-300 font-bold">
+                          {fmtMoney(o.netRevenueOnOffer ?? o.revenueDriven)} {currency}
+                        </td>
+                        {canSeeProfit && (
+                          <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-mono">
+                            <div className="text-slate-600 dark:text-slate-300">{fmtMoney(o.totalCost ?? o.cogsOnOfferLines)} {currency}</div>
+                            <div className={`font-bold ${(o.actualProfit ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+                              {fmtMoney(o.actualProfit)} ({o.profitMarginPct ?? 0}%)
+                            </div>
+                          </td>
+                        )}
+                        <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-mono text-amber-700 dark:text-amber-300 font-bold">
+                          {fmtMoney(o.customerSavings ?? o.discountGiven)} {currency}
+                        </td>
+                        <td className="p-2 text-center border border-slate-200 dark:border-[#21375C] font-mono">
+                          <div className="inline-flex items-center gap-1">
+                            <Gift className="w-3 h-3 text-purple-600" />
+                            {fmtNum(o.freeGiftUnits)}
+                          </div>
+                          {o.returnsCountOnOfferInvoices > 0 && (
+                            <div className="text-[10px] text-rose-600">
+                              {t('مرتجع:', 'Ret:')} {fmtMoney(o.returnsTotalOnOfferInvoices)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="p-2 text-center border border-slate-200 dark:border-[#21375C]">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedOfferId(isOpen ? null : o.offerId)}
+                            className="px-2 py-0.5 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0E1C36] text-[10.5px] font-bold hover:bg-slate-100 cursor-pointer"
+                          >
+                            {isOpen ? t('إخفاء', 'Hide') : t('عرض', 'View')}
+                          </button>
+                        </td>
+                      </tr>
+                      {isOpen && (
+                        <tr className="bg-slate-50/80 dark:bg-[#0F1E3A]">
+                          <td colSpan={canSeeProfit ? 8 : 7} className="p-2.5 border border-slate-200 dark:border-[#21375C] text-[11px] space-y-2">
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                              <div className="p-2 rounded bg-white dark:bg-[#132544] border border-slate-200 dark:border-[#21375C]">
+                                <div className="font-black mb-1">{t('الأصناف والكميات المباعة', 'Items & Quantities')} ({o.itemsSold?.length || 0})</div>
+                                {!o.itemsSold?.length ? (
+                                  <div className="text-slate-500">{t('لا توجد أصناف مسجلة', 'None')}</div>
+                                ) : (
+                                  <div className="space-y-0.5">
+                                    {o.itemsSold.map((it) => (
+                                      <div key={`${it.productId}-${it.unit}`} className="flex justify-between gap-2">
+                                        <span className="truncate">{it.productName} ({it.unit})</span>
+                                        <span className="font-mono shrink-0">{fmtNum(it.paidQty)}{it.freeGiftQty > 0 ? `+${fmtNum(it.freeGiftQty)}🎁` : ''}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="p-2 rounded bg-white dark:bg-[#132544] border border-slate-200 dark:border-[#21375C]">
+                                <div className="font-black mb-1">{t('العملاء والمندوبون', 'Customers & Reps')} ({o.customers?.length || 0} / {o.representatives?.length || 0})</div>
+                                {(o.customers || []).slice(0, 6).map((c) => (
+                                  <div key={c.customerId || c.customerName} className="flex justify-between gap-2">
+                                    <span className="truncate">{c.customerName}</span>
+                                    <span className="font-mono shrink-0">{c.invoicesCount} {t('ف', 'inv')}</span>
+                                  </div>
+                                ))}
+                                {(o.representatives || []).length > 0 && (
+                                  <div className="mt-1 pt-1 border-t border-slate-200 dark:border-[#21375C] text-[10.5px] text-slate-600 dark:text-slate-300">
+                                    {t('المندوبون:', 'Reps:')} {o.representatives!.map((r) => `${r.representativeName} (${r.invoicesCount})`).join('، ')}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="p-2 rounded bg-white dark:bg-[#132544] border border-slate-200 dark:border-[#21375C]">
+                                <div className="font-black mb-1">{t('الفواتير المرتبطة', 'Linked Invoices')} ({o.invoices?.length || 0})</div>
+                                {!o.invoices?.length ? (
+                                  <div className="text-slate-500">{t('لا توجد فواتير', 'None')}</div>
+                                ) : (
+                                  <div className="space-y-0.5 max-h-28 overflow-y-auto">
+                                    {o.invoices.map((inv) => (
+                                      <div key={inv.invoiceId} className="flex justify-between gap-2 font-mono">
+                                        <span>{inv.invoiceNumber}</span>
+                                        <span className="text-slate-500">{inv.date}</span>
+                                        <span>{fmtMoney(inv.invoiceTotal)}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -347,11 +347,12 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
   assert.ok(javaPlugin.includes('NO_MARGINS'));
 });
 
-// Scenario 7: DualInvoicePrintModal passes preRenderedHtml & refreshes key on groupBy change
-await test('7. DualInvoicePrintModal wires exact preview HTML and groupBy key cleanly', () => {
+// Scenario 7: DualInvoicePrintModal passes preRenderedHtml & refreshes key on format/tab change
+await test('7. DualInvoicePrintModal wires exact preview HTML and format key cleanly', () => {
   const modalSrc = fs.readFileSync(path.join(root, 'src/components/common/DualInvoicePrintModal.tsx'), 'utf8');
   assert.ok(modalSrc.includes('preRenderedHtml: { rep: repHtml, customer: customerHtml }'));
-  assert.ok(modalSrc.includes('key={`${activeTab}-${groupBy}-${format}-${invoice.id}`}'));
+  assert.ok(modalSrc.includes('key={`${activeTab}-${format}-${invoice.id}`}'));
+  assert.ok(!modalSrc.includes('dual-group-by-company'), 'Company-grouping toggle must be removed');
   assert.ok(modalSrc.includes('tejarty:print-active-document'));
 
   const pdfExpSrc = fs.readFileSync(path.join(root, 'src/components/common/PdfExporter.ts'), 'utf8');

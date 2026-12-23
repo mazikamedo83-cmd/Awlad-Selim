@@ -1314,6 +1314,30 @@ export async function fetchStoreAnalyticsApi(
   return res.analytics;
 }
 
+export async function fetchOffersReportApi(
+  params: {
+    dateFrom?: string;
+    dateTo?: string;
+    allTime?: boolean;
+    saleChannel?: 'all' | 'wholesale' | 'retail';
+    offerId?: string;
+    status?: string;
+  } = {}
+): Promise<import('../types').OffersReportResponse> {
+  const qs = new URLSearchParams();
+  if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params.dateTo) qs.set('dateTo', params.dateTo);
+  if (params.allTime) qs.set('allTime', 'true');
+  if (params.saleChannel && params.saleChannel !== 'all') qs.set('saleChannel', params.saleChannel);
+  if (params.offerId && params.offerId !== 'all') qs.set('offerId', params.offerId);
+  if (params.status && params.status !== 'all') qs.set('status', params.status);
+  const queryStr = qs.toString();
+  const res = await apiRequest<{ ok: boolean; report: import('../types').OffersReportResponse }>(
+    `/api/marketing/offers-report${queryStr ? `?${queryStr}` : ''}`
+  );
+  return res.report;
+}
+
 export async function fetchIdentitiesOverview(): Promise<{
   ok: boolean;
   identities: import('../types').UnifiedIdentity[];
