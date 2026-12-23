@@ -56,10 +56,11 @@ const SUBTYPE_LABELS: Record<TreasuryAccountSubtype, string> = {
   main_cashbox: 'خزينة رئيسية',
   sub_cashbox: 'خزينة فرعية',
   branch_cashbox: 'خزينة فرع',
-  rep_cashbox: 'عهدة مندوب',
+  rep_cashbox: 'خزنة مندوب',
+  employee_cashbox: 'خزنة موظف',
   bank: 'حساب بنكي',
   ewallet: 'محفظة إلكترونية',
-  in_transit: 'أموال بالطريق (نظام)',
+  in_transit: 'سجل تاريخي موقوف',
 };
 
 const TRANSFER_TYPE_LABELS: Record<TreasuryTransferType, string> = {
@@ -76,7 +77,7 @@ const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
   draft: { label: 'مسودة', cls: 'bg-slate-100 text-slate-700' },
   pending_send: { label: 'بانتظار الإرسال', cls: 'bg-amber-100 text-amber-800' },
   sent: { label: 'مُرسَل', cls: 'bg-blue-100 text-blue-800' },
-  pending_receipt: { label: 'أموال بالطريق', cls: 'bg-indigo-100 text-indigo-800' },
+  pending_receipt: { label: 'بانتظار الاستلام', cls: 'bg-indigo-100 text-indigo-800' },
   completed: { label: 'مكتمل', cls: 'bg-emerald-100 text-emerald-800' },
   rejected: { label: 'مرفوض', cls: 'bg-rose-100 text-rose-800' },
   cancelled: { label: 'ملغى (قيد عكسي)', cls: 'bg-red-100 text-red-800' },
@@ -271,16 +272,15 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
   };
 
   const operationalAccounts = useMemo(
-    () => accounts.filter((a) => !a.isSystem && a.status === 'active'),
+    () =>
+      accounts.filter(
+        (a) => !a.isSystem && a.subtype !== 'in_transit' && a.id !== 'cb-in-transit' && a.status === 'active'
+      ),
     [accounts]
   );
   const companyCashAndBanks = useMemo(
-    () => operationalAccounts.filter((a) => a.subtype !== 'rep_cashbox'),
+    () => operationalAccounts.filter((a) => a.subtype !== 'rep_cashbox' && a.subtype !== 'employee_cashbox'),
     [operationalAccounts]
-  );
-  const inTransitAccount = useMemo(
-    () => accounts.find((a) => a.subtype === 'in_transit' || a.id === 'cb-in-transit') || null,
-    [accounts]
   );
 
   const loadCore = useCallback(async () => {
@@ -288,7 +288,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     setError('');
     try {
       const [accRes, trfRes, expRes, stlRes] = await Promise.all([
-        treasuryApi.listAccounts(true),
+        treasuryApi.listAccounts(false),
         treasuryApi.listTransfers({
           status: transferStatusFilter || undefined,
           search: transferSearch || undefined,
@@ -380,9 +380,11 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     const rep = accounts
       .filter((a) => !a.isSystem && a.subtype === 'rep_cashbox')
       .reduce((s, a) => s + a.currentBalance, 0);
-    const inTransit = inTransitAccount?.currentBalance || 0;
-    return { cash, bank, rep, inTransit, total: cash + bank + rep + inTransit };
-  }, [accounts, inTransitAccount]);
+    const employee = accounts
+      .filter((a) => !a.isSystem && a.subtype === 'employee_cashbox')
+      .reduce((s, a) => s + a.currentBalance, 0);
+    return { cash, bank, rep, employee, total: cash + bank + rep + employee };
+  }, [accounts]);
 
   // --- Handlers ---
   const handleSaveAccount = async (e: React.FormEvent) => {
@@ -440,7 +442,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
         trfForm.confirmImmediately
           ? 'تم تنفيذ وتأكيد التحويل المالي بنجاح'
           : trfForm.sendNow
-          ? 'تم إرسال التحويل وتحويله إلى حساب «أموال بالطريق» بانتظار تأكيد الاستلام'
+          ? 'تم إرسال أمر التحويل المالي بانتظار تأكيد الاستلام اليدوي'
           : 'تم حفظ التحويل كمسودة'
       );
       await refreshAll();
@@ -456,10 +458,10 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
       else await treasuryApi.confirmReceipt(id);
       showNotice(
         action === 'send'
-          ? 'تم إرسال التحويل إلى «أموال بالطريق»'
+          ? 'تم إرسال أمر التحويل بانتظار تأكيد الاستلام اليدوي'
           : action === 'approve'
           ? 'تم اعتماد التحويل المالي'
-          : 'تم تأكيد الاستلام وتحديث رصيد الحساب المستلم'
+          : 'تم تأكيد الاستلام وتحديث الأرصدة'
       );
       await refreshAll();
     } catch (err: any) {
@@ -610,7 +612,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
               نظام إدارة الخزائن والعهد والتحويلات المالية
             </h1>
             <p className="text-slate-300 text-xs sm:text-sm mt-1">
-              {settings?.companyName || 'تجارتي ستور'} — دفتر قيد مزدوج آمن مع حساب «أموال بالطريق» ومنع تكرار القيود
+              {settings?.companyName || 'تجارتي ستور'} — دفتر قيد مزدوج آمن: الدرج الرئيسي + خزائن الموظفين + خزائن المندوبين
             </p>
           </div>
           <button
@@ -626,7 +628,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mt-5">
           <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-            <div className="text-[11px] text-slate-300">النقدية بالخزائن</div>
+            <div className="text-[11px] text-slate-300">الدرج والخزائن</div>
             <div className="text-base sm:text-lg font-bold mt-1">{fmtMoney(summaryTotals.cash)}</div>
           </div>
           <div className="bg-white/10 rounded-xl p-3 border border-white/10">
@@ -634,12 +636,12 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
             <div className="text-base sm:text-lg font-bold mt-1 text-sky-300">{fmtMoney(summaryTotals.bank)}</div>
           </div>
           <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-            <div className="text-[11px] text-slate-300">عهد المندوبين</div>
-            <div className="text-base sm:text-lg font-bold mt-1 text-amber-300">{fmtMoney(summaryTotals.rep)}</div>
+            <div className="text-[11px] text-slate-300">خزائن الموظفين</div>
+            <div className="text-base sm:text-lg font-bold mt-1 text-cyan-300">{fmtMoney(summaryTotals.employee)}</div>
           </div>
           <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-            <div className="text-[11px] text-slate-300">أموال بالطريق</div>
-            <div className="text-base sm:text-lg font-bold mt-1 text-indigo-300">{fmtMoney(summaryTotals.inTransit)}</div>
+            <div className="text-[11px] text-slate-300">خزائن المندوبين</div>
+            <div className="text-base sm:text-lg font-bold mt-1 text-amber-300">{fmtMoney(summaryTotals.rep)}</div>
           </div>
           <div className="bg-emerald-500/20 rounded-xl p-3 border border-emerald-400/30 col-span-2 md:col-span-1">
             <div className="text-[11px] text-emerald-200">إجمالي أموال الشركة</div>
@@ -810,7 +812,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
       {tab === 'transfers' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-slate-900">التحويلات المالية (7 أنواع + أموال بالطريق)</h2>
+            <h2 className="text-lg font-bold text-slate-900">التحويلات المالية (استلام يدوي مباشر)</h2>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
@@ -828,7 +830,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
               >
                 <option value="">كل الحالات</option>
                 <option value="draft">مسودة</option>
-                <option value="pending_receipt">أموال بالطريق</option>
+                <option value="pending_receipt">بانتظار الاستلام</option>
                 <option value="completed">مكتمل</option>
                 <option value="rejected">مرفوض</option>
                 <option value="cancelled">ملغى</option>
@@ -897,7 +899,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                             <button
                               onClick={() => handleTransferAction(trf.id, 'send')}
                               className="px-2 py-1 rounded-lg bg-blue-600 text-white text-xs flex items-center gap-1 cursor-pointer"
-                              title="إرسال إلى أموال بالطريق"
+                              title="إرسال أمر التحويل بانتظار الاستلام اليدوي"
                             >
                               <Send className="w-3 h-3" /> إرسال
                             </button>
@@ -1436,7 +1438,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                 ['custody_moves', '5. حركة العهد'],
                 ['deposits', '6. التوريدات اليومية'],
                 ['bank_ops', '7. الإيداع والسحب البنكي'],
-                ['in_transit', '8. تحويلات بالطريق'],
+                ['in_transit', '8. تحويلات بانتظار الاستلام'],
                 ['reconciliations', '9. فروقات المطابقة'],
                 ['audit', '10. سجل التدقيق'],
               ].map(([k, lbl]) => (
@@ -1454,24 +1456,37 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           </div>
 
           {reports && (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+              {reports.legacyInTransitReview && (reports.legacyInTransitReview.currentBalance > 0 || reports.legacyInTransitReview.pendingLegacyTransfers.length > 0) && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold">تنبيه مراجعة تاريخية: يوجد رصيد/معاملات سابقة في الحساب الملغى «أموال بالطريق»</div>
+                    <div className="mt-0.5">
+                      الرصيد التاريخي المحفوظ: <strong className="font-mono">{fmtMoney(reports.legacyInTransitReview.currentBalance)}</strong>
+                      {' · '}
+                      تحويلات تاريخية معلقة: <strong>{reports.legacyInTransitReview.pendingLegacyTransfers.length}</strong>
+                      {' — لم يتم حذف أو تعديل أي سجل تلقائياً.'}
+                    </div>
+                  </div>
+                </div>
+              )}
               {reportSubTab === 'overview' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                   <div className="p-4 rounded-xl bg-slate-50 border">
-                    <div className="text-xs text-slate-500">نقدية الخزائن</div>
+                    <div className="text-xs text-slate-500">الدرج والخزائن</div>
                     <div className="text-lg font-bold mt-1">{fmtMoney(reports.totalFundsBreakdown.companyCashBalance)}</div>
                   </div>
                   <div className="p-4 rounded-xl bg-sky-50 border border-sky-200">
                     <div className="text-xs text-sky-700">البنوك والمحافظ</div>
                     <div className="text-lg font-bold mt-1 text-sky-900">{fmtMoney(reports.totalFundsBreakdown.bankAndWalletBalance)}</div>
                   </div>
-                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200">
-                    <div className="text-xs text-amber-700">عهد المندوبين المفتوحة</div>
-                    <div className="text-lg font-bold mt-1 text-amber-900">{fmtMoney(reports.totalFundsBreakdown.repCustodyBalance)}</div>
+                  <div className="p-4 rounded-xl bg-cyan-50 border border-cyan-200">
+                    <div className="text-xs text-cyan-700">خزائن الموظفين</div>
+                    <div className="text-lg font-bold mt-1 text-cyan-900">{fmtMoney(reports.totalFundsBreakdown.employeeCashboxBalance || 0)}</div>
                   </div>
-                  <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200">
-                    <div className="text-xs text-indigo-700">أموال بالطريق</div>
-                    <div className="text-lg font-bold mt-1 text-indigo-900">{fmtMoney(reports.totalFundsBreakdown.inTransitBalance)}</div>
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200">
+                    <div className="text-xs text-amber-700">خزائن المندوبين</div>
+                    <div className="text-lg font-bold mt-1 text-amber-900">{fmtMoney(reports.totalFundsBreakdown.repCustodyBalance)}</div>
                   </div>
                   <div className="p-4 rounded-xl bg-emerald-600 text-white">
                     <div className="text-xs text-emerald-100">الإجمالي الكلي لأموال الشركة</div>
@@ -1617,7 +1632,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           <div className="flex flex-wrap gap-4 text-xs">
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input type="checkbox" checked={trfForm.sendNow} onChange={(e) => setTrfForm({ ...trfForm, sendNow: e.target.checked })} />
-              إرسال فوري إلى «أموال بالطريق»
+              إرسال أمر التحويل بانتظار الاستلام اليدوي
             </label>
             {canConfirmReceipt && (
               <label className="flex items-center gap-1.5 cursor-pointer">

@@ -225,6 +225,7 @@ export interface MarketingBundleItem {
   productId: string;
   unit?: string;
   quantity: number;
+  offerUnitPrice?: number;
 }
 
 export interface ProductUnit {

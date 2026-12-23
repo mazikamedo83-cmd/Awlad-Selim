@@ -39,7 +39,7 @@ import {
   requireAnyPermission,
   asyncHandler,
 } from '../middleware/auth.js';
-import { AppError } from '../utils/errors.js';
+import { AppError, redactInvoiceForCustomer } from '../utils/errors.js';
 
 const router = Router();
 
@@ -377,9 +377,17 @@ router.delete(
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
+    const isCustomer = req.auth.user.role === 'customer';
+    const allowPriceView = isCustomer
+      ? Boolean((await getSystemSettingsSafe()).mobileConfig?.allowCustomerPriceView)
+      : true;
     const invoice = await getInvoiceById(req.params.id, req.auth.user, {
       customerProfile: req.auth.customerProfile || null,
+      allowPriceView,
     });
+    if (!isCustomer && req.query.copy === 'customer' && invoice.type === 'sales') {
+      return res.json({ ok: true, invoice: redactInvoiceForCustomer(invoice, { allowPriceView: true }) });
+    }
     res.json({ ok: true, invoice });
   })
 );

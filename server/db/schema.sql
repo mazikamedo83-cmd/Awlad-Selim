@@ -2505,6 +2505,7 @@ ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS subtype VARCHAR(32) NOT NULL DEFA
 ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS account_number VARCHAR(128) DEFAULT '';
 ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS branch_id VARCHAR(64);
 ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS representative_id VARCHAR(64);
+ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS employee_id VARCHAR(64);
 ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS responsible_user_id VARCHAR(64);
 ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS responsible_user_name TEXT DEFAULT '';
 ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS status VARCHAR(24) NOT NULL DEFAULT 'active';
@@ -2516,27 +2517,11 @@ ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL D
 CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_account_code_unique ON cashboxes(account_code);
 CREATE INDEX IF NOT EXISTS idx_cashboxes_subtype_status ON cashboxes(subtype, status);
 CREATE INDEX IF NOT EXISTS idx_cashboxes_rep ON cashboxes(representative_id);
+CREATE INDEX IF NOT EXISTS idx_cashboxes_employee ON cashboxes(employee_id);
 CREATE INDEX IF NOT EXISTS idx_cashboxes_branch ON cashboxes(branch_id);
 
--- تهيئة الحساب الوسيط للنظام: أموال بالطريق (SYS-IN-TRANSIT)
-INSERT INTO cashboxes (
-  id, name, type, account_code, subtype, opening_balance, current_balance,
-  is_default, is_system, status, notes
-)
-VALUES (
-  'cb-in-transit',
-  'أموال بالطريق',
-  'cashbox',
-  'INTRANSIT-0001',
-  'in_transit',
-  0.00,
-  0.00,
-  FALSE,
-  TRUE,
-  'active',
-  'حساب وسيط لحفظ الأموال المحولة قبل تأكيد الاستلام'
-)
-ON CONFLICT (id) DO NOTHING;
+-- إيقاف استخدام حساب "أموال بالطريق" في العمليات الجديدة مع الإبقاء التام على أي سجل أو رصيد تاريخي للمراجعة
+UPDATE cashboxes SET subtype = 'in_transit', is_system = TRUE, status = 'suspended' WHERE id = 'cb-in-transit';
 
 -- جدول التحويلات المالية المستقلة (يغطي الأنواع السبعة + دورة الحياة الكاملة)
 CREATE TABLE IF NOT EXISTS treasury_transfers (
