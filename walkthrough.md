@@ -1,28 +1,34 @@
 # Security Summary
 
-During this final release-readiness audit of TEJARTY STORE v3.0.0, Excel import/export paths, the new offers report API, and dependency advisories were reviewed and hardened without removing any existing business functionality.
+During this final release closure for TEJARTY STORE v3.0.0, all runtime dependency advisories were closed, Excel import/export paths were hardened and regression-tested, the offers report endpoint was verified for permission-based redaction, and the Windows installer hooks were restored to strict non-destructive defaults.
 
-## What Was Hardened
+## Dependency Upgrades
+- **`xlsx` upgraded from `0.18.5` to official SheetJS `0.20.3`** (`https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`):
+  - Eliminated both high-severity runtime advisories affecting Excel parsing while maintaining full `.xlsx` and `.xls` (BIFF8) compatibility across Arabic sheet names, bulk 1,000-row imports, idempotency, and rollback.
+- **`minimatch` overrides updated from `^11.0.9` to `^11.0.22`** in `package.json`:
+  - Eliminated the low-severity cache-key advisory in build tooling.
+- **`bun.lock` regenerated with Bun `1.4.5`** and verified clean under `bun install --frozen-lockfile --linker=hoisted` (`Checked 566 installs across 655 packages (no changes)`).
+
+## Remaining Build-Tool-Only Advisories (`bun audit`)
+Runtime advisories are now **0**. Only **2 transitive build/CLI advisories** remain outside the server and client runtime paths:
+- **`plist@3.1.0` (high, build-time CLI only)**: Pulled transitively by `@capacitor/cli` and `electron-builder` for macOS/iOS plist tooling. Upgrading to `5.x`/`6.x` changes the package to ESM-only while those build tools still use CommonJS `require('plist')`, so it is intentionally left pinned to avoid breaking Windows/Android CI builds.
+- **`semver@7.7.4` (moderate, build-time CLI only)**: Pulled transitively by `@capacitor/cli`, `electron`, and `electron-builder` (`>=7.0.0 <7.8.6`). Overriding globally could break older `5.x`/`6.x` transitive callers.
+
+## Hardening Safeguards Verified
 - **Excel workbook parsing (`src/utils/excelImportEngine.ts`)**:
-  - Blocked macro-enabled `.xlsm` uploads before parsing.
-  - Added binary file-signature checks (`PK` ZIP header for `.xlsx`/`.xlsb` and OLE2 header for `.xls`) to reject spoofed or corrupted files before reaching the parser.
-  - Enforced upper bounds on sheet count (25), row count (20,000), and column count (200) using worksheet `!ref` ranges and parser `sheetRows` limits, plus `bookVBA: false`, `cellFormula: false`, and `cellHTML: false`.
-  - Stripped dangerous object-property names (`__proto__`, `constructor`, `prototype`) from sheet names, column headers, column mappings, and row lookups, and constructed row records without a mutable prototype (`Object.create(null)`).
-- **CSV / Excel exports (`src/components/common/ExcelExporter.ts`)**:
-  - Prefixed string cells starting with spreadsheet formula trigger characters (`=`, `+`, `-`, `@`, tab, carriage return) with a single quote while preserving numeric and boolean values as native types.
+  - Blocks macro-enabled `.xlsm` files before parsing.
+  - Verifies binary file signatures (ZIP `PK` header for `.xlsx`/`.xlsb`, OLE2 header for `.xls`) before parsing.
+  - Caps sheets (`25`), rows (`20,000`), and columns (`200`) with `bookVBA: false`, `cellFormula: false`, `cellHTML: false`, and `sheetRows`.
+  - Strips forbidden object-property names (`__proto__`, `constructor`, `prototype`) using the shared `EXCEL_FORBIDDEN_KEYS` set across sheet names, headers, auto-mapping, and row lookups, and constructs row records via `Object.create(null)`.
+- **CSV / Excel export (`src/components/common/ExcelExporter.ts`)**:
+  - Prefixes string cells starting with `=`, `+`, `-`, `@`, tab, or carriage return with a single quote while preserving negative numbers as numeric values.
 - **Offers report endpoint (`GET /api/marketing/offers-report`)**:
-  - Enforced staff authentication and permission checks (`canViewReports` or `canManageMarketing`).
-  - Redacted cost, profit, profit margin, and returned cost-of-goods fields from summary totals, offer rows, item breakdowns, and invoice records when the viewer lacks financial profit permissions.
-- **Windows installer script (`build/installer.nsh`)**:
-  - Removed blunt `taskkill /F` termination and ensured non-destructive upgrade handling that stops current and legacy scheduled tasks, creates shared all-users directories under `SetShellVarContext all`, keeps PostgreSQL data preserved on uninstall, and restricts TCP 3000 firewall access to `private,domain`.
-
-## Known Dependency Advisories (`bun audit`)
-- **`xlsx@0.18.5` (direct dependency, 2 high advisories)**: Public npm releases of SheetJS stop at `0.18.5`, with reported risks around prototype pollution and regular-expression slowdowns on crafted files. Compensating controls above (staff-only import RBAC, signature checks, macro rejection, sheet/row/column caps, disabled formulas/HTML/VBA, and dangerous-key stripping) mitigate exposure without breaking Excel import/export workflows. Migrating to a maintained SheetJS release source or alternative parser such as `exceljs` is recommended for a future minor release.
-- **Transitive build-tool advisories**: `plist@3.1.0` (high), `semver` (moderate), and `minimatch` (low) originate from packaging/CLI build dependencies (`@capacitor/cli`, `electron-builder`) and are outside the runtime server and client execution path.
+  - Enforces staff authentication and permission checks (`canViewReports` or `canManageMarketing`), returning `401`/`403` otherwise and stripping cost, profit, profit margin, and returned cost-of-goods fields when the viewer lacks financial profit permissions.
+- **Windows installer (`build/installer.nsh`)**:
+  - Strict NSIS 3.04 compatible hooks with no blunt `taskkill /F`, no destructive directory deletion, `SetShellVarContext all` before creating `$APPDATA\TEJARTY STORE\*`, legacy task cleanup (`AWLAD_SELIM_Central_Server`), and TCP 3000 firewall rule scoped to `private,domain`.
 
 ## PoC Verification
-1. **Macro-enabled workbook rejection**: Passing a `.xlsm` file to `parseExcelWorkbookFile()` throws an explicit Arabic validation error before invoking the parser (`server/tests/excelImportTests.mts`, Test 9).
-2. **Spoofed extension rejection**: Passing HTML bytes renamed to `.xlsx` fails magic-byte verification before invoking `XLSX.read()` (`server/tests/excelImportTests.mts`, Test 9).
-3. **Header key pollution isolation**: Extracting a worksheet containing `__proto__`, `constructor`, and `prototype` column headers strips those keys from `headers`, creates null-prototype row objects, leaves `({}).polluted === undefined`, and prevents dangerous entries during `autoMapColumns()` (`server/tests/excelImportTests.mts`, Test 9).
-4. **CSV formula neutralization**: String values beginning with `=`, `+`, `-`, `@`, `\t`, or `\r` are escaped with a leading single quote in `ExcelExporter.ts`, while numeric negative values remain numbers.
-5. **Offers report authorization & redaction**: Unauthenticated requests to `GET /api/marketing/offers-report` return `401`, customer requests return `403`, and staff with `canManageMarketing` but without `canViewReports` receive `200` with `totalCost`, `actualProfit`, `profitMarginPct`, `returnedCogsOnOfferInvoices`, `itemsSold[].cost`, and `invoices[].invoiceCost` strictly omitted (`server/tests/storeAnalyticsTests.mjs`, Test 6, verified on both JSON Ledger and PostgreSQL `pg-mem`).
+1. `bun audit`: confirms **0** `xlsx` advisories and **0** `minimatch` advisories (down from 5 total advisories to 2 build-tool-only advisories).
+2. `server/tests/excelImportTests.mts` (JSON + PostgreSQL `pg-mem`, Test 1–9): valid `.xlsx` and `.xls` parse cleanly, `.xlsm` rejected, spoofed HTML-as-`.xlsx` rejected, corrupt `PK` bytes rejected cleanly, >25 sheets rejected, >200 columns rejected, `__proto__`/`constructor`/`prototype` stripped with `({}).polluted === undefined`, and CSV formula neutralization verified.
+3. `server/tests/forensicAuditFixesTests.mjs` (8/8): verifies `EXCEL_FORBIDDEN_KEYS` and null-prototype protection along with maps key isolation, rate limiting, XSS stripping, installer safety, and customer cashbox redaction.
+4. `server/tests/storeAnalyticsTests.mjs` (12/12): verifies `GET /api/marketing/offers-report` authentication, RBAC redaction, gift-offer revenue/COGS matching, and returns reconciliation.
