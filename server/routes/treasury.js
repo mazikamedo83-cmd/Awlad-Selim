@@ -31,6 +31,8 @@ import {
   createReconciliation,
   reviewReconciliation,
   getTreasuryReports,
+  getLegacyInTransitReview,
+  settleLegacyInTransitBalance,
   syncTreasuryBatchOperations,
 } from '../db/stores/treasuryStore.js';
 
@@ -67,11 +69,30 @@ router.get(
       throw new AppError(403, 'غير مصرح لك بمشاهدة الخزائن والحسابات البنكية', 'FORBIDDEN');
     }
     const accounts = await listTreasuryAccounts(actor, {
-      includeSystem: req.query.includeSystem !== 'false',
+      includeSystem: req.query.includeSystem === 'true',
+      includeLegacyInTransit: req.query.includeLegacyInTransit === 'true',
       includeSuspended: req.query.includeSuspended !== 'false',
       subtype: typeof req.query.subtype === 'string' ? req.query.subtype : '',
     });
     res.json({ ok: true, accounts });
+  })
+);
+
+router.get(
+  '/legacy-in-transit',
+  asyncHandler(async (req, res) => {
+    const review = await getLegacyInTransitReview(req.auth.user);
+    res.json({ ok: true, review });
+  })
+);
+
+router.post(
+  '/legacy-in-transit/settle',
+  asyncHandler(async (req, res) => {
+    const result = await settleLegacyInTransitBalance(req.body || {}, req.auth.user, {
+      idempotencyKey: getIdemKey(req),
+    });
+    res.json({ ok: true, ...result });
   })
 );
 

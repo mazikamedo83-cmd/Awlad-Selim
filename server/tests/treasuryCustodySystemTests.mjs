@@ -193,7 +193,7 @@ async function runSuiteForMode(mode) {
   const initialTotal = (await getTreasuryReports(ADMIN)).totalFundsBreakdown.totalCompanyFunds;
   assert.equal(initialTotal, 55000);
 
-  // TEST 1 & 2: Transfer 10,000 EGP between 2 cashboxes — unreceived shows in SYS-IN-TRANSIT & preserves company total
+  // TEST 1 & 2 (Req 6): Transfer 10,000 EGP between 2 cashboxes — retired cb-in-transit; settles atomically on manual confirm receipt
   const trf1 = await createTreasuryTransfer(
     {
       transferType: 'cashbox_to_cashbox',
@@ -207,23 +207,23 @@ async function runSuiteForMode(mode) {
     ADMIN
   );
   assert.equal(trf1.status, 'pending_receipt');
-  assert.equal(trf1.inTransitAmount, 10000);
+  assert.equal(trf1.inTransitAmount, 0, 'Retired cb-in-transit: new transfers must not post to in-transit');
   assert.equal(trf1.affectsPnl, false);
-  assert.equal(await getAccountBal(mode, cbA.id), 40000);
+  // Before manual receipt confirmation, source & target remain intact (zero in-transit posting)
+  assert.equal(await getAccountBal(mode, cbA.id), 50000);
   assert.equal(await getAccountBal(mode, cbB.id), 0);
-  assert.equal(await getAccountBal(mode, IN_TRANSIT_ACCOUNT_ID), 10000);
   const midReport = await getTreasuryReports(ADMIN);
-  assert.equal(midReport.totalFundsBreakdown.totalCompanyFunds, 55000, 'In-transit must preserve total company funds');
-  assert.equal(midReport.totalFundsBreakdown.inTransitBalance, 10000);
-  console.log('  [PASS] 1 & 2. Transfer 10,000 EGP in-transit preserves total company funds');
+  assert.equal(midReport.totalFundsBreakdown.totalCompanyFunds, 55000, 'Pending transfer must preserve total company funds');
+  console.log('  [PASS] 1 & 2. Pending transfer preserves balances without posting to retired cb-in-transit');
 
-  // Confirm receipt of trf1
+  // Confirm receipt of trf1 — performs direct atomic double-entry source -> target
   const trf1Done = await confirmTreasuryTransferReceipt(trf1.id, ADMIN, 'تم الاستلام');
   assert.equal(trf1Done.status, 'completed');
+  assert.equal(await getAccountBal(mode, cbA.id), 40000);
   assert.equal(await getAccountBal(mode, cbB.id), 10000);
-  assert.equal(await getAccountBal(mode, IN_TRANSIT_ACCOUNT_ID), 0);
   // Double-confirm is idempotent
   await confirmTreasuryTransferReceipt(trf1.id, ADMIN, 'مكرر');
+  assert.equal(await getAccountBal(mode, cbA.id), 40000);
   assert.equal(await getAccountBal(mode, cbB.id), 10000);
 
   // TEST 3: Handover 10,000 EGP to rep as custody (NOT an expense)

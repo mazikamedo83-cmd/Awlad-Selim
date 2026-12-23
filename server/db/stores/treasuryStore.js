@@ -30,6 +30,7 @@ export const ACCOUNT_SUBTYPES = Object.freeze([
   'sub_cashbox',
   'branch_cashbox',
   'rep_cashbox',
+  'employee_cashbox',
   'bank',
   'ewallet',
   'in_transit',
@@ -50,6 +51,7 @@ const SUBTYPE_CODE_PREFIX = Object.freeze({
   sub_cashbox: 'CB',
   branch_cashbox: 'CB',
   rep_cashbox: 'REP',
+  employee_cashbox: 'EMP',
   bank: 'BNK',
   ewallet: 'EW',
   in_transit: 'INTRANSIT',
@@ -115,42 +117,23 @@ function ensureJsonTreasuryState(db) {
     if (!Number.isFinite(Number(db.sequences[k]))) db.sequences[k] = 0;
   }
 
-  // Upgrade legacy cashbox rows lazily without mutating balances
+  // Upgrade legacy cashbox rows lazily without mutating balances or deleting history.
+  // Retired cb-in-transit is NEVER auto-created on fresh databases; existing historical rows are preserved as suspended.
   let cbIdx = db.cashboxes.length;
   for (const cb of db.cashboxes) {
     if (!cb.subtype) cb.subtype = deriveSubtype('', cb.type, cb.id);
-    if (!cb.status) cb.status = 'active';
+    if (cb.id === IN_TRANSIT_ACCOUNT_ID || cb.subtype === 'in_transit') {
+      cb.isSystem = true;
+      cb.status = 'suspended';
+    } else if (!cb.status) {
+      cb.status = 'active';
+    }
     if (!Array.isArray(cb.allowedUserIds)) cb.allowedUserIds = [];
     if (cb.isSystem === undefined) cb.isSystem = cb.id === IN_TRANSIT_ACCOUNT_ID;
     if (!cb.accountCode) {
       const pfx = SUBTYPE_CODE_PREFIX[cb.subtype] || 'CB';
       cb.accountCode = `${pfx}-${String(cbIdx++).padStart(4, '0')}`;
     }
-  }
-
-  // Ensure SYS-IN-TRANSIT exists
-  if (!db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID)) {
-    db.cashboxes.push({
-      id: IN_TRANSIT_ACCOUNT_ID,
-      name: 'أموال بالطريق',
-      type: 'cashbox',
-      accountCode: 'INTRANSIT-0001',
-      subtype: 'in_transit',
-      accountNumber: '',
-      branchId: null,
-      representativeId: null,
-      responsibleUserId: null,
-      responsibleUserName: '',
-      status: 'active',
-      allowedUserIds: [],
-      notes: 'حساب وسيط لحفظ الأموال المحولة قبل تأكيد الاستلام',
-      isSystem: true,
-      openingBalance: 0,
-      currentBalance: 0,
-      isDefault: false,
-      createdAt: nowIso(),
-      updatedAt: nowIso(),
-    });
   }
 }
 
@@ -196,6 +179,7 @@ function mapPgCashbox(r) {
     accountNumber: r.account_number || '',
     branchId: r.branch_id || null,
     representativeId: r.representative_id || null,
+    employeeId: r.employee_id || null,
     responsibleUserId: r.responsible_user_id || null,
     responsibleUserName: r.responsible_user_name || '',
     status: r.status === 'suspended' ? 'suspended' : 'active',
@@ -222,6 +206,7 @@ function mapJsonCashbox(cb) {
     accountNumber: cb.accountNumber || '',
     branchId: cb.branchId || null,
     representativeId: cb.representativeId || null,
+    employeeId: cb.employeeId || null,
     responsibleUserId: cb.responsibleUserId || null,
     responsibleUserName: cb.responsibleUserName || '',
     status: cb.status === 'suspended' ? 'suspended' : 'active',
@@ -458,6 +443,10 @@ function assertAccountAccessible(account, actor, repProfileId = null) {
     throw new AppError(403, 'غير مصرح للمندوب بالاطلاع على خزائن الشركة أو عهد مندوبين آخرين', 'FORBIDDEN');
   }
 
+  if (account.subtype === 'employee_cashbox' && (account.responsibleUserId === actor.id || (actor.employeeId && account.employeeId === actor.employeeId))) {
+    return;
+  }
+
   // Staff restricted by allowedUserIds if set
   if (Array.isArray(account.allowedUserIds) && account.allowedUserIds.length > 0) {
     if (!account.allowedUserIds.includes(actor.id) && account.responsibleUserId !== actor.id) {
@@ -472,6 +461,9 @@ function canActorSeeAccount(account, actor, repProfileId = null) {
   if (hasGranularPermission(actor, 'canViewAllCashboxes')) return true;
   if (actor.role === 'representative') {
     return account.subtype === 'rep_cashbox' && Boolean(repProfileId) && account.representativeId === repProfileId;
+  }
+  if (account.subtype === 'employee_cashbox' && (account.responsibleUserId === actor.id || (actor.employeeId && account.employeeId === actor.employeeId))) {
+    return true;
   }
   if (Array.isArray(account.allowedUserIds) && account.allowedUserIds.length > 0) {
     return account.allowedUserIds.includes(actor.id) || account.responsibleUserId === actor.id;
@@ -506,8 +498,8 @@ async function ensureInTransitAccountPg(client) {
   return mapPgCashbox(res.rows[0]);
 }
 
-async function ensureRepCustodyCashboxPg(client, repId, repNameFallback = '') {
-  const repRes = await client.query(`SELECT id, name FROM representatives WHERE id = $1 LIMIT 1`, [repId]);
+export async function ensureRepCustodyCashboxPg(client, repId, repNameFallback = '') {
+  const repRes = await client.query(`SELECT id, name, user_id FROM representatives WHERE id = $1 LIMIT 1`, [repId]);
   const rep = repRes.rows[0];
   if (!rep) {
     throw new AppError(404, 'المندوب غير موجود', 'NOT_FOUND');
@@ -516,46 +508,154 @@ async function ensureRepCustodyCashboxPg(client, repId, repNameFallback = '') {
     `SELECT * FROM cashboxes WHERE representative_id = $1 AND subtype = 'rep_cashbox' LIMIT 1`,
     [rep.id]
   );
-  if (existing.rows[0]) return mapPgCashbox(existing.rows[0]);
+  if (existing.rows[0]) {
+    // Re-activating rep never duplicates the cashbox; just keep linked name/user updated if empty
+    const cur = mapPgCashbox(existing.rows[0]);
+    if (cur.status === 'suspended') {
+      await client.query(`UPDATE cashboxes SET status = 'active', updated_at = NOW() WHERE id = $1`, [cur.id]);
+      cur.status = 'active';
+    }
+    return cur;
+  }
 
   const id = `cb-rep-${rep.id}`;
   const code = await allocateUniquePgAccountCode(client, 'REP');
-  const name = `عهدة المندوب - ${rep.name || repNameFallback || rep.id}`;
+  const name = `خزنة المندوب - ${rep.name || repNameFallback || rep.id}`;
+  const allowedUserIds = rep.user_id ? [String(rep.user_id)] : [];
   await client.query(
     `INSERT INTO cashboxes (
-      id, name, type, account_code, subtype, representative_id, opening_balance, current_balance,
-      is_default, is_system, status, notes
-    ) VALUES ($1, $2, 'cashbox', $3, 'rep_cashbox', $4, 0, 0, FALSE, FALSE, 'active', 'خزينة عهدة مالية مستقلة للمندوب')
+      id, name, type, account_code, subtype, representative_id, responsible_user_id, responsible_user_name,
+      allowed_user_ids, opening_balance, current_balance, is_default, is_system, status, notes
+    ) VALUES ($1, $2, 'cashbox', $3, 'rep_cashbox', $4, $5, $6, $7::jsonb, 0, 0, FALSE, FALSE, 'active', 'خزينة عهدة مالية مستقلة للمندوب')
     ON CONFLICT (id) DO NOTHING`,
-    [id, name, code, rep.id]
+    [id, name, code, rep.id, rep.user_id || null, rep.name || repNameFallback || '', JSON.stringify(allowedUserIds)]
   );
   const inserted = await client.query(`SELECT * FROM cashboxes WHERE id = $1 LIMIT 1`, [id]);
   return mapPgCashbox(inserted.rows[0]);
 }
 
-function ensureRepCustodyCashboxJson(db, repId) {
+export function ensureRepCustodyCashboxJson(db, repId) {
   ensureJsonTreasuryState(db);
   const rep = db.representatives.find((r) => r.id === repId);
   if (!rep) {
     throw new AppError(404, 'المندوب غير موجود', 'NOT_FOUND');
   }
   let cb = db.cashboxes.find((c) => c.representativeId === rep.id && c.subtype === 'rep_cashbox');
-  if (cb) return cb;
+  if (cb) {
+    if (cb.status === 'suspended') cb.status = 'active';
+    return cb;
+  }
   const seq = nextJsonSeq(db, 'treasuryAccountCode');
   cb = {
     id: `cb-rep-${rep.id}`,
-    name: `عهدة المندوب - ${rep.name}`,
+    name: `خزنة المندوب - ${rep.name}`,
     type: 'cashbox',
     accountCode: `REP-${String(seq).padStart(4, '0')}`,
     subtype: 'rep_cashbox',
     accountNumber: '',
     branchId: null,
     representativeId: rep.id,
+    employeeId: null,
     responsibleUserId: rep.userId || null,
     responsibleUserName: rep.name || '',
     status: 'active',
     allowedUserIds: rep.userId ? [rep.userId] : [],
     notes: 'خزينة عهدة مالية مستقلة للمندوب',
+    isSystem: false,
+    openingBalance: 0,
+    currentBalance: 0,
+    isDefault: false,
+    createdAt: nowIso(),
+    updatedAt: nowIso(),
+  };
+  db.cashboxes.push(cb);
+  return cb;
+}
+
+export async function ensureEmployeeCashboxPg(client, employeeId, employeeNameFallback = '', linkedUserIdFallback = null) {
+  const empRes = await client.query(`SELECT id, full_name, user_id, status FROM employees WHERE id = $1 LIMIT 1`, [employeeId]);
+  const emp = empRes.rows[0];
+  if (!emp) {
+    throw new AppError(404, 'الموظف غير موجود', 'EMPLOYEE_NOT_FOUND');
+  }
+  const existing = await client.query(
+    `SELECT * FROM cashboxes WHERE employee_id = $1 AND subtype = 'employee_cashbox' LIMIT 1`,
+    [emp.id]
+  );
+  if (existing.rows[0]) {
+    const cur = mapPgCashbox(existing.rows[0]);
+    const linkedUserId = emp.user_id || linkedUserIdFallback || cur.responsibleUserId || null;
+    const nextAllowed = linkedUserId
+      ? Array.from(new Set([...(cur.allowedUserIds || []), String(linkedUserId)]))
+      : cur.allowedUserIds || [];
+    const nextName = cur.name || `خزنة الموظف - ${emp.full_name || employeeNameFallback || emp.id}`;
+    if (emp.status === 'active' && cur.status === 'suspended') {
+      await client.query(
+        `UPDATE cashboxes SET status = 'active', responsible_user_id = $2, responsible_user_name = $3, allowed_user_ids = $4::jsonb, updated_at = NOW() WHERE id = $1`,
+        [cur.id, linkedUserId, emp.full_name || employeeNameFallback || '', JSON.stringify(nextAllowed)]
+      );
+      cur.status = 'active';
+    } else if (linkedUserId && cur.responsibleUserId !== linkedUserId) {
+      await client.query(
+        `UPDATE cashboxes SET responsible_user_id = $2, responsible_user_name = $3, allowed_user_ids = $4::jsonb, updated_at = NOW() WHERE id = $1`,
+        [cur.id, linkedUserId, emp.full_name || employeeNameFallback || '', JSON.stringify(nextAllowed)]
+      );
+    }
+    cur.name = nextName;
+    return cur;
+  }
+
+  const id = `cb-emp-${emp.id}`;
+  const code = await allocateUniquePgAccountCode(client, 'EMP');
+  const displayName = emp.full_name || employeeNameFallback || emp.id;
+  const name = `خزنة الموظف - ${displayName}`;
+  const linkedUserId = emp.user_id || linkedUserIdFallback || null;
+  const allowedUserIds = linkedUserId ? [String(linkedUserId)] : [];
+  await client.query(
+    `INSERT INTO cashboxes (
+      id, name, type, account_code, subtype, employee_id, responsible_user_id, responsible_user_name,
+      allowed_user_ids, opening_balance, current_balance, is_default, is_system, status, notes
+    ) VALUES ($1, $2, 'cashbox', $3, 'employee_cashbox', $4, $5, $6, $7::jsonb, 0, 0, FALSE, FALSE, 'active', 'خزينة شخصية مستقلة للموظف')
+    ON CONFLICT (id) DO NOTHING`,
+    [id, name, code, emp.id, linkedUserId, displayName, JSON.stringify(allowedUserIds)]
+  );
+  const inserted = await client.query(`SELECT * FROM cashboxes WHERE id = $1 LIMIT 1`, [id]);
+  return mapPgCashbox(inserted.rows[0]);
+}
+
+export function ensureEmployeeCashboxJson(db, employeeId) {
+  ensureJsonTreasuryState(db);
+  const emp = (db.employees || []).find((e) => e.id === employeeId);
+  if (!emp) {
+    throw new AppError(404, 'الموظف غير موجود', 'EMPLOYEE_NOT_FOUND');
+  }
+  let cb = db.cashboxes.find((c) => c.employeeId === emp.id && c.subtype === 'employee_cashbox');
+  if (cb) {
+    if (emp.status === 'active' && cb.status === 'suspended') cb.status = 'active';
+    if (emp.userId) {
+      cb.responsibleUserId = emp.userId;
+      cb.allowedUserIds = Array.from(new Set([...(cb.allowedUserIds || []), emp.userId]));
+    }
+    cb.responsibleUserName = emp.name || emp.fullName || cb.responsibleUserName || '';
+    return cb;
+  }
+  const seq = nextJsonSeq(db, 'treasuryAccountCode');
+  const displayName = emp.name || emp.fullName || emp.id;
+  cb = {
+    id: `cb-emp-${emp.id}`,
+    name: `خزنة الموظف - ${displayName}`,
+    type: 'cashbox',
+    accountCode: `EMP-${String(seq).padStart(4, '0')}`,
+    subtype: 'employee_cashbox',
+    accountNumber: '',
+    branchId: null,
+    representativeId: null,
+    employeeId: emp.id,
+    responsibleUserId: emp.userId || null,
+    responsibleUserName: displayName,
+    status: 'active',
+    allowedUserIds: emp.userId ? [emp.userId] : [],
+    notes: 'خزينة شخصية مستقلة للموظف',
     isSystem: false,
     openingBalance: 0,
     currentBalance: 0,
@@ -878,7 +978,11 @@ function pushJsonCustodyLedger(db, payload) {
 // 1. Unified Cashboxes & Bank Accounts
 // =========================================================================
 
-export async function listTreasuryAccounts(actor, { includeSystem = true, includeSuspended = true, subtype = '' } = {}) {
+export async function listTreasuryAccounts(
+  actor,
+  { includeSystem = false, includeSuspended = true, includeLegacyInTransit = false, subtype = '' } = {}
+) {
+  const showRetiredInTransit = Boolean(includeLegacyInTransit);
   if (await isPgMode()) {
     const pool = getPool();
     const repRes = actor?.id
@@ -888,7 +992,10 @@ export async function listTreasuryAccounts(actor, { includeSystem = true, includ
 
     const params = [];
     const wheres = [];
-    if (!includeSystem) wheres.push(`COALESCE(is_system, FALSE) = FALSE`);
+    if (!showRetiredInTransit) {
+      wheres.push(`id <> '${IN_TRANSIT_ACCOUNT_ID}' AND COALESCE(subtype, 'main_cashbox') <> 'in_transit'`);
+    }
+    if (!includeSystem && !showRetiredInTransit) wheres.push(`COALESCE(is_system, FALSE) = FALSE`);
     if (!includeSuspended) wheres.push(`COALESCE(status, 'active') = 'active'`);
     if (subtype) {
       params.push(subtype);
@@ -905,7 +1012,8 @@ export async function listTreasuryAccounts(actor, { includeSystem = true, includ
   const repProfileId = resolveRepIdForActor(actor, db.representatives);
   return db.cashboxes
     .map(mapJsonCashbox)
-    .filter((acc) => (includeSystem ? true : !acc.isSystem))
+    .filter((acc) => (showRetiredInTransit ? true : acc.id !== IN_TRANSIT_ACCOUNT_ID && acc.subtype !== 'in_transit'))
+    .filter((acc) => (includeSystem || showRetiredInTransit ? true : !acc.isSystem))
     .filter((acc) => (includeSuspended ? true : acc.status === 'active'))
     .filter((acc) => (subtype ? acc.subtype === subtype : true))
     .filter((acc) => canActorSeeAccount(acc, actor, repProfileId));
@@ -1372,7 +1480,6 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       }
 
       const repProfile = await resolveRepProfilePg(client, actor);
-      const inTransitCb = await ensureInTransitAccountPg(client);
 
       let sourceCashboxId = cleanStr(input.sourceCashboxId, 64);
       let targetCashboxId = cleanStr(input.targetCashboxId, 64);
@@ -1399,11 +1506,11 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
         throw new AppError(400, 'لا يمكن التحويل من نفس الحساب إلى نفسه', 'SAME_ACCOUNT_TRANSFER');
       }
       if (sourceCashboxId === IN_TRANSIT_ACCOUNT_ID || targetCashboxId === IN_TRANSIT_ACCOUNT_ID) {
-        throw new AppError(400, 'لا يمكن اختيار حساب الأموال بالطريق يدويًا', 'SYSTEM_ACCOUNT_LOCKED');
+        throw new AppError(400, 'تم إيقاف حساب أموال بالطريق ولا يمكن استخدامه في التحويلات الجديدة', 'LEGACY_ACCOUNT_RETIRED');
       }
 
-      // Lock in deterministic order to avoid deadlocks
-      const lockIds = [sourceCashboxId, targetCashboxId, IN_TRANSIT_ACCOUNT_ID].sort();
+      // Lock ONLY source & target in deterministic order to avoid deadlocks
+      const lockIds = [sourceCashboxId, targetCashboxId].sort();
       const lockedMap = new Map();
       for (const lid of lockIds) {
         const lRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [lid]);
@@ -1411,10 +1518,12 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       }
       const sourceCb = lockedMap.get(sourceCashboxId);
       const targetCb = lockedMap.get(targetCashboxId);
-      const lockedInTransit = lockedMap.get(IN_TRANSIT_ACCOUNT_ID) || inTransitCb;
 
       if (!sourceCb || !targetCb) {
         throw new AppError(404, 'الخزينة المصدر أو المستهدفة غير موجودة', 'NOT_FOUND');
+      }
+      if (sourceCb.subtype === 'in_transit' || targetCb.subtype === 'in_transit') {
+        throw new AppError(400, 'تم إيقاف حساب أموال بالطريق ولا يمكن استخدامه في التحويلات الجديدة', 'LEGACY_ACCOUNT_RETIRED');
       }
       if (sourceCb.status !== 'active' || targetCb.status !== 'active') {
         throw new AppError(400, 'أحد الحسابين موقوف حاليًا ولا يقبل تحويلات', 'ACCOUNT_SUSPENDED');
@@ -1446,7 +1555,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       const actorName = actor?.fullName || actor?.username || 'النظام';
       const ts = nowIso();
       let status = requestedStatus === 'pending_send' ? 'pending_send' : 'draft';
-      let inTransitAmount = 0;
+      const inTransitAmount = 0; // Retired cb-in-transit: never post new transfers into in-transit account
       let sentAt = null;
       let receivedAt = null;
       let receiverUserId = null;
@@ -1475,29 +1584,35 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
             'INSUFFICIENT_FUNDS'
           );
         }
+        if (sendNow && !confirmImmediately) {
+          status = 'pending_receipt';
+          sentAt = ts;
+          trail = appendTrail(trail, actor, 'sent', `إرسال أمر تحويل ${amount} من ${sourceCb.name} إلى ${targetCb.name} بانتظار تأكيد الاستلام`);
+        }
+      }
 
-        // Debit source, credit SYS-IN-TRANSIT
+      if (confirmImmediately) {
+        const totalRequired = round2(amount + feeAmount);
         sourceCb.currentBalance = round2(sourceCb.currentBalance - totalRequired);
-        lockedInTransit.currentBalance = round2(lockedInTransit.currentBalance + amount);
+        targetCb.currentBalance = round2(targetCb.currentBalance + amount);
         await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [sourceCb.currentBalance, sourceCb.id]);
-        await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [lockedInTransit.currentBalance, lockedInTransit.id]);
+        await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [targetCb.currentBalance, targetCb.id]);
 
-        const jGrpSend = generateServerId('JGRP');
         await insertPgLedgerPair(client, {
-          journalGroupId: jGrpSend,
-          debitCashbox: lockedInTransit,
+          journalGroupId: generateServerId('JGRP'),
+          debitCashbox: targetCb,
           creditCashbox: sourceCb,
           amount,
-          entryType: 'transfer_send',
+          entryType: 'transfer_receive',
           affectsPnl: false,
           relatedDocType: 'treasury_transfer',
           relatedDocId: id,
           relatedDocNumber: transferNumber,
-          representativeId: sourceRepId || targetRepId,
-          description: `إرسال تحويل ${transferNumber} من ${sourceCb.name} إلى حساب أموال بالطريق`,
+          representativeId: targetRepId || sourceRepId,
+          description: `تحويل مباشر ${transferNumber} من ${sourceCb.name} إلى ${targetCb.name}`,
           actor,
           entryDate: transferDate,
-          sourceKeyBase: `trf_send:${id}`,
+          sourceKeyBase: `trf_direct:${id}`,
         });
 
         if (feeAmount > 0) {
@@ -1526,44 +1641,15 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           );
         }
 
-        status = 'pending_receipt';
-        inTransitAmount = amount;
-        sentAt = ts;
-        trail = appendTrail(trail, actor, 'sent', `خصم ${totalRequired} من ${sourceCb.name} وتحويل ${amount} إلى أموال بالطريق`);
-      }
-
-      if (confirmImmediately) {
-        lockedInTransit.currentBalance = round2(lockedInTransit.currentBalance - amount);
-        targetCb.currentBalance = round2(targetCb.currentBalance + amount);
-        await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [lockedInTransit.currentBalance, lockedInTransit.id]);
-        await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [targetCb.currentBalance, targetCb.id]);
-
-        await insertPgLedgerPair(client, {
-          journalGroupId: generateServerId('JGRP'),
-          debitCashbox: targetCb,
-          creditCashbox: lockedInTransit,
-          amount,
-          entryType: 'transfer_receive',
-          affectsPnl: false,
-          relatedDocType: 'treasury_transfer',
-          relatedDocId: id,
-          relatedDocNumber: transferNumber,
-          representativeId: targetRepId || sourceRepId,
-          description: `استلام تحويل ${transferNumber} في ${targetCb.name} من أموال بالطريق`,
-          actor,
-          entryDate: transferDate,
-          sourceKeyBase: `trf_recv:${id}`,
-        });
-
         status = 'completed';
-        inTransitAmount = 0;
+        sentAt = ts;
         receivedAt = ts;
         receiverUserId = actor?.id || null;
         receiverName = actorName;
         approvedByUserId = actor?.id || null;
         approvedByName = actorName;
         approvedAt = ts;
-        trail = appendTrail(trail, actor, 'completed', `تأكيد استلام ${amount} في ${targetCb.name}`);
+        trail = appendTrail(trail, actor, 'completed', `تأكيد تحويل مباشر ${amount} من ${sourceCb.name} إلى ${targetCb.name}`);
       }
 
       const insRes = await client.query(
@@ -1668,13 +1754,15 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       throw new AppError(400, 'لا يمكن التحويل من نفس الحساب إلى نفسه', 'SAME_ACCOUNT_TRANSFER');
     }
     if (sourceCashboxId === IN_TRANSIT_ACCOUNT_ID || targetCashboxId === IN_TRANSIT_ACCOUNT_ID) {
-      throw new AppError(400, 'لا يمكن اختيار حساب الأموال بالطريق يدويًا', 'SYSTEM_ACCOUNT_LOCKED');
+      throw new AppError(400, 'تم إيقاف حساب أموال بالطريق ولا يمكن استخدامه في التحويلات الجديدة', 'LEGACY_ACCOUNT_RETIRED');
     }
 
     const sourceCb = db.cashboxes.find((c) => c.id === sourceCashboxId);
     const targetCb = db.cashboxes.find((c) => c.id === targetCashboxId);
-    const inTransitCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
     if (!sourceCb || !targetCb) throw new AppError(404, 'الخزينة المصدر أو المستهدفة غير موجودة', 'NOT_FOUND');
+    if (sourceCb.subtype === 'in_transit' || targetCb.subtype === 'in_transit') {
+      throw new AppError(400, 'تم إيقاف حساب أموال بالطريق ولا يمكن استخدامه في التحويلات الجديدة', 'LEGACY_ACCOUNT_RETIRED');
+    }
     if (sourceCb.status !== 'active' || targetCb.status !== 'active') {
       throw new AppError(400, 'أحد الحسابين موقوف حاليًا ولا يقبل تحويلات', 'ACCOUNT_SUSPENDED');
     }
@@ -1694,7 +1782,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
     const actorName = actor?.fullName || actor?.username || 'النظام';
     const ts = nowIso();
     let status = requestedStatus === 'pending_send' ? 'pending_send' : 'draft';
-    let inTransitAmount = 0;
+    const inTransitAmount = 0; // Retired cb-in-transit: never route new transfers through in-transit cashbox
     let sentAt = null;
     let receivedAt = null;
     let receiverUserId = null;
@@ -1713,23 +1801,32 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           'INSUFFICIENT_FUNDS'
         );
       }
+      if (sendNow && !confirmImmediately) {
+        status = 'pending_receipt';
+        sentAt = ts;
+        trail = appendTrail(trail, actor, 'sent', `إرسال أمر تحويل ${amount} من ${sourceCb.name} إلى ${targetCb.name} بانتظار تأكيد الاستلام`);
+      }
+    }
+
+    if (confirmImmediately) {
+      const totalRequired = round2(amount + feeAmount);
       sourceCb.currentBalance = round2(Number(sourceCb.currentBalance) - totalRequired);
-      inTransitCb.currentBalance = round2(Number(inTransitCb.currentBalance) + amount);
+      targetCb.currentBalance = round2(Number(targetCb.currentBalance) + amount);
       pushJsonLedgerPair(db, {
         journalGroupId: generateServerId('JGRP'),
-        debitCashbox: inTransitCb,
+        debitCashbox: targetCb,
         creditCashbox: sourceCb,
         amount,
-        entryType: 'transfer_send',
+        entryType: 'transfer_receive',
         affectsPnl: false,
         relatedDocType: 'treasury_transfer',
         relatedDocId: id,
         relatedDocNumber: transferNumber,
-        representativeId: sourceRepId || targetRepId,
-        description: `إرسال تحويل ${transferNumber} من ${sourceCb.name} إلى حساب أموال بالطريق`,
+        representativeId: targetRepId || sourceRepId,
+        description: `تحويل مباشر ${transferNumber} من ${sourceCb.name} إلى ${targetCb.name}`,
         actor,
         entryDate: transferDate,
-        sourceKeyBase: `trf_send:${id}`,
+        sourceKeyBase: `trf_direct:${id}`,
       });
       if (feeAmount > 0) {
         pushJsonSingleLedgerEntry(db, {
@@ -1762,40 +1859,15 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           createdAt: ts,
         });
       }
-      status = 'pending_receipt';
-      inTransitAmount = amount;
-      sentAt = ts;
-      trail = appendTrail(trail, actor, 'sent', `خصم ${totalRequired} من ${sourceCb.name} وتحويل ${amount} إلى أموال بالطريق`);
-    }
-
-    if (confirmImmediately) {
-      inTransitCb.currentBalance = round2(Number(inTransitCb.currentBalance) - amount);
-      targetCb.currentBalance = round2(Number(targetCb.currentBalance) + amount);
-      pushJsonLedgerPair(db, {
-        journalGroupId: generateServerId('JGRP'),
-        debitCashbox: targetCb,
-        creditCashbox: inTransitCb,
-        amount,
-        entryType: 'transfer_receive',
-        affectsPnl: false,
-        relatedDocType: 'treasury_transfer',
-        relatedDocId: id,
-        relatedDocNumber: transferNumber,
-        representativeId: targetRepId || sourceRepId,
-        description: `استلام تحويل ${transferNumber} في ${targetCb.name} من أموال بالطريق`,
-        actor,
-        entryDate: transferDate,
-        sourceKeyBase: `trf_recv:${id}`,
-      });
       status = 'completed';
-      inTransitAmount = 0;
+      sentAt = ts;
       receivedAt = ts;
       receiverUserId = actor?.id || null;
       receiverName = actorName;
       approvedByUserId = actor?.id || null;
       approvedByName = actorName;
       approvedAt = ts;
-      trail = appendTrail(trail, actor, 'completed', `تأكيد استلام ${amount} في ${targetCb.name}`);
+      trail = appendTrail(trail, actor, 'completed', `تأكيد تحويل مباشر ${amount} من ${sourceCb.name} إلى ${targetCb.name}`);
     }
 
     const transfer = {
@@ -1888,44 +1960,17 @@ export async function sendTreasuryTransfer(transferId, actor, note = '') {
       if (trf.status !== 'draft' && trf.status !== 'pending_send') {
         throw new AppError(400, `لا يمكن إرسال تحويل في حالة (${trf.status})`, 'INVALID_STATE');
       }
-      const inTransitCb = await ensureInTransitAccountPg(client);
-      const ids = [trf.sourceCashboxId, IN_TRANSIT_ACCOUNT_ID].sort();
-      const map = new Map();
-      for (const lid of ids) {
-        const r = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [lid]);
-        if (r.rows[0]) map.set(lid, mapPgCashbox(r.rows[0]));
-      }
-      const sourceCb = map.get(trf.sourceCashboxId);
-      const lockedInTransit = map.get(IN_TRANSIT_ACCOUNT_ID) || inTransitCb;
+      const r = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [trf.sourceCashboxId]);
+      const sourceCb = r.rows[0] ? mapPgCashbox(r.rows[0]) : null;
       if (!sourceCb || sourceCb.status !== 'active') throw new AppError(400, 'الخزينة المصدر موقوفة', 'ACCOUNT_SUSPENDED');
       const totalRequired = round2(trf.amount + trf.feeAmount);
       if (sourceCb.currentBalance < totalRequired) {
         throw new AppError(400, `الرصيد غير كافٍ في "${sourceCb.name}". المتاح: ${sourceCb.currentBalance}، المطلوب: ${totalRequired}`, 'INSUFFICIENT_FUNDS');
       }
-      sourceCb.currentBalance = round2(sourceCb.currentBalance - totalRequired);
-      lockedInTransit.currentBalance = round2(lockedInTransit.currentBalance + trf.amount);
-      await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [sourceCb.currentBalance, sourceCb.id]);
-      await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [lockedInTransit.currentBalance, lockedInTransit.id]);
-      await insertPgLedgerPair(client, {
-        journalGroupId: generateServerId('JGRP'),
-        debitCashbox: lockedInTransit,
-        creditCashbox: sourceCb,
-        amount: trf.amount,
-        entryType: 'transfer_send',
-        affectsPnl: false,
-        relatedDocType: 'treasury_transfer',
-        relatedDocId: trf.id,
-        relatedDocNumber: trf.transferNumber,
-        representativeId: trf.sourceRepId || trf.targetRepId,
-        description: `إرسال تحويل ${trf.transferNumber} إلى حساب أموال بالطريق`,
-        actor,
-        entryDate: trf.transferDate,
-        sourceKeyBase: `trf_send:${trf.id}`,
-      });
-      const trail = appendTrail(trf.auditTrail, actor, 'sent', note || 'إرسال التحويل إلى أموال بالطريق');
+      const trail = appendTrail(trf.auditTrail, actor, 'sent', note || 'إرسال أمر التحويل بانتظار تأكيد الاستلام اليدوي');
       const upd = await client.query(
-        `UPDATE treasury_transfers SET status = 'pending_receipt', in_transit_amount = $1, sent_at = NOW(), audit_trail = $2::jsonb, version = version + 1, updated_at = NOW() WHERE id = $3 RETURNING *`,
-        [trf.amount, JSON.stringify(trail), trf.id]
+        `UPDATE treasury_transfers SET status = 'pending_receipt', in_transit_amount = 0, sent_at = NOW(), audit_trail = $1::jsonb, version = version + 1, updated_at = NOW() WHERE id = $2 RETURNING *`,
+        [JSON.stringify(trail), trf.id]
       );
       return mapPgTransfer(upd.rows[0]);
     });
@@ -1939,33 +1984,14 @@ export async function sendTreasuryTransfer(transferId, actor, note = '') {
       throw new AppError(400, `لا يمكن إرسال تحويل في حالة (${trf.status})`, 'INVALID_STATE');
     }
     const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
-    const inTransitCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
     const totalRequired = round2(trf.amount + trf.feeAmount);
     if (!sourceCb || round2(sourceCb.currentBalance) < totalRequired) {
       throw new AppError(400, `الرصيد غير كافٍ في "${sourceCb?.name || ''}"`, 'INSUFFICIENT_FUNDS');
     }
-    sourceCb.currentBalance = round2(Number(sourceCb.currentBalance) - totalRequired);
-    inTransitCb.currentBalance = round2(Number(inTransitCb.currentBalance) + trf.amount);
-    pushJsonLedgerPair(db, {
-      journalGroupId: generateServerId('JGRP'),
-      debitCashbox: inTransitCb,
-      creditCashbox: sourceCb,
-      amount: trf.amount,
-      entryType: 'transfer_send',
-      affectsPnl: false,
-      relatedDocType: 'treasury_transfer',
-      relatedDocId: trf.id,
-      relatedDocNumber: trf.transferNumber,
-      representativeId: trf.sourceRepId || trf.targetRepId,
-      description: `إرسال تحويل ${trf.transferNumber} إلى حساب أموال بالطريق`,
-      actor,
-      entryDate: trf.transferDate,
-      sourceKeyBase: `trf_send:${trf.id}`,
-    });
     trf.status = 'pending_receipt';
-    trf.inTransitAmount = trf.amount;
+    trf.inTransitAmount = 0;
     trf.sentAt = nowIso();
-    trf.auditTrail = appendTrail(trf.auditTrail, actor, 'sent', note || 'إرسال التحويل إلى أموال بالطريق');
+    trf.auditTrail = appendTrail(trf.auditTrail, actor, 'sent', note || 'إرسال أمر التحويل بانتظار تأكيد الاستلام اليدوي');
     trf.version = Number(trf.version || 1) + 1;
     trf.updatedAt = nowIso();
     return trf;
@@ -2029,7 +2055,8 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
         throw new AppError(400, 'لا يمكن تأكيد استلام تحويل لم يُرسل بعد', 'INVALID_STATE');
       }
 
-      const ids = [trf.sourceCashboxId, trf.targetCashboxId, IN_TRANSIT_ACCOUNT_ID].sort();
+      const isLegacyInTransit = round2(trf.inTransitAmount || 0) > 0;
+      const ids = (isLegacyInTransit ? [trf.sourceCashboxId, trf.targetCashboxId, IN_TRANSIT_ACCOUNT_ID] : [trf.sourceCashboxId, trf.targetCashboxId]).sort();
       const map = new Map();
       for (const lid of ids) {
         const r = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [lid]);
@@ -2037,30 +2064,90 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
       }
       const sourceCb = map.get(trf.sourceCashboxId);
       const targetCb = map.get(trf.targetCashboxId);
-      const inTransitCb = map.get(IN_TRANSIT_ACCOUNT_ID);
-      if (!targetCb || !inTransitCb || !sourceCb) throw new AppError(404, 'حساب مفقود', 'NOT_FOUND');
+      if (!targetCb || !sourceCb) throw new AppError(404, 'حساب مفقود', 'NOT_FOUND');
 
-      inTransitCb.currentBalance = round2(inTransitCb.currentBalance - trf.amount);
-      targetCb.currentBalance = round2(targetCb.currentBalance + trf.amount);
-      await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [inTransitCb.currentBalance, inTransitCb.id]);
-      await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [targetCb.currentBalance, targetCb.id]);
+      if (isLegacyInTransit) {
+        // Settle pre-retirement historical transfer cleanly out of cb-in-transit
+        const inTransitCb = map.get(IN_TRANSIT_ACCOUNT_ID);
+        if (!inTransitCb) throw new AppError(404, 'حساب أموال بالطريق التاريخي مفقود', 'NOT_FOUND');
+        inTransitCb.currentBalance = round2(inTransitCb.currentBalance - trf.inTransitAmount);
+        targetCb.currentBalance = round2(targetCb.currentBalance + trf.amount);
+        await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [inTransitCb.currentBalance, inTransitCb.id]);
+        await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [targetCb.currentBalance, targetCb.id]);
+        await insertPgLedgerPair(client, {
+          journalGroupId: generateServerId('JGRP'),
+          debitCashbox: targetCb,
+          creditCashbox: inTransitCb,
+          amount: trf.amount,
+          entryType: 'transfer_receive',
+          affectsPnl: false,
+          relatedDocType: 'treasury_transfer',
+          relatedDocId: trf.id,
+          relatedDocNumber: trf.transferNumber,
+          representativeId: trf.targetRepId || trf.sourceRepId,
+          description: `تأكيد استلام وتسوية تحويل تاريخي ${trf.transferNumber} في ${targetCb.name}`,
+          actor,
+          entryDate: todayIso(),
+          sourceKeyBase: `trf_recv:${trf.id}`,
+        });
+      } else {
+        // Direct atomic double-entry on confirm receipt (no cb-in-transit posting)
+        const totalRequired = round2(trf.amount + trf.feeAmount);
+        if (sourceCb.currentBalance < totalRequired) {
+          throw new AppError(
+            400,
+            `الرصيد غير كافٍ في "${sourceCb.name}". المتاح: ${sourceCb.currentBalance}، المطلوب: ${totalRequired}`,
+            'INSUFFICIENT_FUNDS'
+          );
+        }
+        sourceCb.currentBalance = round2(sourceCb.currentBalance - totalRequired);
+        targetCb.currentBalance = round2(targetCb.currentBalance + trf.amount);
+        await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [sourceCb.currentBalance, sourceCb.id]);
+        await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [targetCb.currentBalance, targetCb.id]);
 
-      await insertPgLedgerPair(client, {
-        journalGroupId: generateServerId('JGRP'),
-        debitCashbox: targetCb,
-        creditCashbox: inTransitCb,
-        amount: trf.amount,
-        entryType: 'transfer_receive',
-        affectsPnl: false,
-        relatedDocType: 'treasury_transfer',
-        relatedDocId: trf.id,
-        relatedDocNumber: trf.transferNumber,
-        representativeId: trf.targetRepId || trf.sourceRepId,
-        description: `تأكيد استلام تحويل ${trf.transferNumber} في ${targetCb.name}`,
-        actor,
-        entryDate: todayIso(),
-        sourceKeyBase: `trf_recv:${trf.id}`,
-      });
+        await insertPgLedgerPair(client, {
+          journalGroupId: generateServerId('JGRP'),
+          debitCashbox: targetCb,
+          creditCashbox: sourceCb,
+          amount: trf.amount,
+          entryType: 'transfer_receive',
+          affectsPnl: false,
+          relatedDocType: 'treasury_transfer',
+          relatedDocId: trf.id,
+          relatedDocNumber: trf.transferNumber,
+          representativeId: trf.targetRepId || trf.sourceRepId,
+          description: `تأكيد استلام تحويل ${trf.transferNumber} من ${sourceCb.name} إلى ${targetCb.name}`,
+          actor,
+          entryDate: todayIso(),
+          sourceKeyBase: `trf_recv:${trf.id}`,
+        });
+
+        if (trf.feeAmount > 0) {
+          await insertPgSingleLedgerEntry(client, {
+            journalGroupId: generateServerId('JGRP'),
+            sourceKey: `trf_fee:${trf.id}`,
+            cashbox: sourceCb,
+            debit: 0,
+            credit: trf.feeAmount,
+            entryType: 'transfer_fee',
+            affectsPnl: true,
+            relatedDocType: 'treasury_transfer',
+            relatedDocId: trf.id,
+            relatedDocNumber: trf.transferNumber,
+            representativeId: trf.sourceRepId,
+            description: `رسوم تحويل مالي ${trf.transferNumber}`,
+            actor,
+            entryDate: todayIso(),
+          });
+          const expId = generateServerId('EXP');
+          const expNo = formatYearDocNo('EXP', await nextPgSeq(client, 'seq_cash_op_no'));
+          await client.query(
+            `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, notes, created_by, created_by_user_id)
+             VALUES ($1,$2,'expense','رسوم تحويلات بنكية ومالية',$3,$4,$5,$6,'cash',$7,$8,$9)`,
+            [expId, expNo, trf.feeAmount, todayIso(), sourceCb.id, sourceCb.name, `رسوم تحويل مالي ${trf.transferNumber}`, actorName, actor?.id || null]
+          );
+        }
+      }
 
       const trail = appendTrail(trf.auditTrail, actor, 'completed', note || `تأكيد استلام ${trf.amount} في ${targetCb.name}`);
       const upd = await client.query(
@@ -2114,27 +2201,89 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
     }
     const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
     const targetCb = db.cashboxes.find((c) => c.id === trf.targetCashboxId);
-    const inTransitCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
-    if (!sourceCb || !targetCb || !inTransitCb) throw new AppError(404, 'حساب مفقود', 'NOT_FOUND');
+    if (!sourceCb || !targetCb) throw new AppError(404, 'حساب مفقود', 'NOT_FOUND');
 
-    inTransitCb.currentBalance = round2(Number(inTransitCb.currentBalance) - trf.amount);
-    targetCb.currentBalance = round2(Number(targetCb.currentBalance) + trf.amount);
-    pushJsonLedgerPair(db, {
-      journalGroupId: generateServerId('JGRP'),
-      debitCashbox: targetCb,
-      creditCashbox: inTransitCb,
-      amount: trf.amount,
-      entryType: 'transfer_receive',
-      affectsPnl: false,
-      relatedDocType: 'treasury_transfer',
-      relatedDocId: trf.id,
-      relatedDocNumber: trf.transferNumber,
-      representativeId: trf.targetRepId || trf.sourceRepId,
-      description: `تأكيد استلام تحويل ${trf.transferNumber} في ${targetCb.name}`,
-      actor,
-      entryDate: todayIso(),
-      sourceKeyBase: `trf_recv:${trf.id}`,
-    });
+    const isLegacyInTransit = round2(trf.inTransitAmount || 0) > 0;
+    if (isLegacyInTransit) {
+      const inTransitCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
+      if (!inTransitCb) throw new AppError(404, 'حساب أموال بالطريق التاريخي مفقود', 'NOT_FOUND');
+      inTransitCb.currentBalance = round2(Number(inTransitCb.currentBalance) - trf.inTransitAmount);
+      targetCb.currentBalance = round2(Number(targetCb.currentBalance) + trf.amount);
+      pushJsonLedgerPair(db, {
+        journalGroupId: generateServerId('JGRP'),
+        debitCashbox: targetCb,
+        creditCashbox: inTransitCb,
+        amount: trf.amount,
+        entryType: 'transfer_receive',
+        affectsPnl: false,
+        relatedDocType: 'treasury_transfer',
+        relatedDocId: trf.id,
+        relatedDocNumber: trf.transferNumber,
+        representativeId: trf.targetRepId || trf.sourceRepId,
+        description: `تأكيد استلام وتسوية تحويل تاريخي ${trf.transferNumber} في ${targetCb.name}`,
+        actor,
+        entryDate: todayIso(),
+        sourceKeyBase: `trf_recv:${trf.id}`,
+      });
+    } else {
+      const totalRequired = round2(trf.amount + (trf.feeAmount || 0));
+      if (round2(sourceCb.currentBalance) < totalRequired) {
+        throw new AppError(
+          400,
+          `الرصيد غير كافٍ في "${sourceCb.name}". المتاح: ${round2(sourceCb.currentBalance)}، المطلوب: ${totalRequired}`,
+          'INSUFFICIENT_FUNDS'
+        );
+      }
+      sourceCb.currentBalance = round2(Number(sourceCb.currentBalance) - totalRequired);
+      targetCb.currentBalance = round2(Number(targetCb.currentBalance) + trf.amount);
+      pushJsonLedgerPair(db, {
+        journalGroupId: generateServerId('JGRP'),
+        debitCashbox: targetCb,
+        creditCashbox: sourceCb,
+        amount: trf.amount,
+        entryType: 'transfer_receive',
+        affectsPnl: false,
+        relatedDocType: 'treasury_transfer',
+        relatedDocId: trf.id,
+        relatedDocNumber: trf.transferNumber,
+        representativeId: trf.targetRepId || trf.sourceRepId,
+        description: `تأكيد استلام تحويل ${trf.transferNumber} من ${sourceCb.name} إلى ${targetCb.name}`,
+        actor,
+        entryDate: todayIso(),
+        sourceKeyBase: `trf_recv:${trf.id}`,
+      });
+      if (Number(trf.feeAmount || 0) > 0) {
+        pushJsonSingleLedgerEntry(db, {
+          journalGroupId: generateServerId('JGRP'),
+          sourceKey: `trf_fee:${trf.id}`,
+          cashbox: sourceCb,
+          debit: 0,
+          credit: trf.feeAmount,
+          entryType: 'transfer_fee',
+          affectsPnl: true,
+          relatedDocType: 'treasury_transfer',
+          relatedDocId: trf.id,
+          relatedDocNumber: trf.transferNumber,
+          representativeId: trf.sourceRepId,
+          description: `رسوم تحويل مالي ${trf.transferNumber}`,
+          actor,
+          entryDate: todayIso(),
+        });
+        db.expenseIncomes.push({
+          id: generateServerId('EXP'),
+          recordNumber: formatYearDocNo('EXP', nextJsonSeq(db, 'expenseNo')),
+          type: 'expense',
+          date: todayIso(),
+          category: 'رسوم تحويلات بنكية ومالية',
+          amount: trf.feeAmount,
+          cashboxId: sourceCb.id,
+          cashboxName: sourceCb.name,
+          description: `رسوم تحويل مالي ${trf.transferNumber}`,
+          createdBy: actorName,
+          createdAt: nowIso(),
+        });
+      }
+    }
     trf.status = 'completed';
     trf.inTransitAmount = 0;
     trf.receiverUserId = actor?.id || null;
@@ -2290,7 +2439,7 @@ export async function cancelTreasuryTransfer(transferId, actor, reason = '') {
       const trf = mapPgTransfer(tRes.rows[0]);
       if (trf.status === 'cancelled') return trf;
 
-      if (trf.status === 'sent' || trf.status === 'pending_receipt') {
+      if (round2(trf.inTransitAmount || 0) > 0 && (trf.status === 'sent' || trf.status === 'pending_receipt')) {
         const ids = [trf.sourceCashboxId, IN_TRANSIT_ACCOUNT_ID].sort();
         const map = new Map();
         for (const lid of ids) {
@@ -2299,27 +2448,29 @@ export async function cancelTreasuryTransfer(transferId, actor, reason = '') {
         }
         const sourceCb = map.get(trf.sourceCashboxId);
         const inTransitCb = map.get(IN_TRANSIT_ACCOUNT_ID);
-        inTransitCb.currentBalance = round2(inTransitCb.currentBalance - trf.inTransitAmount);
-        sourceCb.currentBalance = round2(sourceCb.currentBalance + trf.inTransitAmount);
-        await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [inTransitCb.currentBalance, inTransitCb.id]);
-        await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [sourceCb.currentBalance, sourceCb.id]);
-        await insertPgLedgerPair(client, {
-          journalGroupId: generateServerId('JGRP'),
-          debitCashbox: sourceCb,
-          creditCashbox: inTransitCb,
-          amount: trf.inTransitAmount,
-          entryType: 'transfer_cancel_reversal',
-          affectsPnl: false,
-          relatedDocType: 'treasury_transfer',
-          relatedDocId: trf.id,
-          relatedDocNumber: trf.transferNumber,
-          representativeId: trf.sourceRepId,
-          isReversal: true,
-          description: `قيد عكسي لإلغاء تحويل قيد الاستلام ${trf.transferNumber}: ${cleanReason}`,
-          actor,
-          entryDate: todayIso(),
-          sourceKeyBase: `trf_cancel_rev:${trf.id}`,
-        });
+        if (sourceCb && inTransitCb) {
+          inTransitCb.currentBalance = round2(inTransitCb.currentBalance - trf.inTransitAmount);
+          sourceCb.currentBalance = round2(sourceCb.currentBalance + trf.inTransitAmount);
+          await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [inTransitCb.currentBalance, inTransitCb.id]);
+          await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [sourceCb.currentBalance, sourceCb.id]);
+          await insertPgLedgerPair(client, {
+            journalGroupId: generateServerId('JGRP'),
+            debitCashbox: sourceCb,
+            creditCashbox: inTransitCb,
+            amount: trf.inTransitAmount,
+            entryType: 'transfer_cancel_reversal',
+            affectsPnl: false,
+            relatedDocType: 'treasury_transfer',
+            relatedDocId: trf.id,
+            relatedDocNumber: trf.transferNumber,
+            representativeId: trf.sourceRepId,
+            isReversal: true,
+            description: `قيد عكسي لإلغاء تحويل تاريخي قيد الاستلام ${trf.transferNumber}: ${cleanReason}`,
+            actor,
+            entryDate: todayIso(),
+            sourceKeyBase: `trf_cancel_rev:${trf.id}`,
+          });
+        }
       } else if (trf.status === 'completed') {
         const ids = [trf.sourceCashboxId, trf.targetCashboxId].sort();
         const map = new Map();
@@ -2432,28 +2583,30 @@ export async function cancelTreasuryTransfer(transferId, actor, reason = '') {
     if (!trf) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
     if (trf.status === 'cancelled') return trf;
 
-    if (trf.status === 'sent' || trf.status === 'pending_receipt') {
+    if (round2(trf.inTransitAmount || 0) > 0 && (trf.status === 'sent' || trf.status === 'pending_receipt')) {
       const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
       const inTransitCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
-      inTransitCb.currentBalance = round2(Number(inTransitCb.currentBalance) - trf.inTransitAmount);
-      sourceCb.currentBalance = round2(Number(sourceCb.currentBalance) + trf.inTransitAmount);
-      pushJsonLedgerPair(db, {
-        journalGroupId: generateServerId('JGRP'),
-        debitCashbox: sourceCb,
-        creditCashbox: inTransitCb,
-        amount: trf.inTransitAmount,
-        entryType: 'transfer_cancel_reversal',
-        affectsPnl: false,
-        relatedDocType: 'treasury_transfer',
-        relatedDocId: trf.id,
-        relatedDocNumber: trf.transferNumber,
-        representativeId: trf.sourceRepId,
-        isReversal: true,
-        description: `قيد عكسي لإلغاء تحويل قيد الاستلام ${trf.transferNumber}: ${cleanReason}`,
-        actor,
-        entryDate: todayIso(),
-        sourceKeyBase: `trf_cancel_rev:${trf.id}`,
-      });
+      if (sourceCb && inTransitCb) {
+        inTransitCb.currentBalance = round2(Number(inTransitCb.currentBalance) - trf.inTransitAmount);
+        sourceCb.currentBalance = round2(Number(sourceCb.currentBalance) + trf.inTransitAmount);
+        pushJsonLedgerPair(db, {
+          journalGroupId: generateServerId('JGRP'),
+          debitCashbox: sourceCb,
+          creditCashbox: inTransitCb,
+          amount: trf.inTransitAmount,
+          entryType: 'transfer_cancel_reversal',
+          affectsPnl: false,
+          relatedDocType: 'treasury_transfer',
+          relatedDocId: trf.id,
+          relatedDocNumber: trf.transferNumber,
+          representativeId: trf.sourceRepId,
+          isReversal: true,
+          description: `قيد عكسي لإلغاء تحويل تاريخي قيد الاستلام ${trf.transferNumber}: ${cleanReason}`,
+          actor,
+          entryDate: todayIso(),
+          sourceKeyBase: `trf_cancel_rev:${trf.id}`,
+        });
+      }
     } else if (trf.status === 'completed') {
       const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
       const targetCb = db.cashboxes.find((c) => c.id === trf.targetCashboxId);
@@ -3888,30 +4041,217 @@ export async function reviewReconciliation(reconciliationId, actor, status = 're
   });
 }
 
+export async function getLegacyInTransitReview(actor) {
+  if (!actor || (actor.role !== 'admin' && !hasGranularPermission(actor, 'canViewTreasuryReports'))) {
+    throw new AppError(403, 'غير مصرح لك بمراجعة السجل التاريخي لحساب أموال بالطريق', 'FORBIDDEN');
+  }
+  if (await isPgMode()) {
+    const pool = getPool();
+    const accRes = await pool.query(`SELECT * FROM cashboxes WHERE id = $1 LIMIT 1`, [IN_TRANSIT_ACCOUNT_ID]);
+    const account = accRes.rows[0] ? mapPgCashbox(accRes.rows[0]) : null;
+    const entriesRes = await pool.query(
+      `SELECT * FROM treasury_ledger_entries WHERE cashbox_id = $1 ORDER BY created_at DESC LIMIT 200`,
+      [IN_TRANSIT_ACCOUNT_ID]
+    );
+    const pendingRes = await pool.query(
+      `SELECT * FROM treasury_transfers WHERE in_transit_amount > 0 AND status IN ('sent', 'pending_receipt') ORDER BY created_at DESC`
+    );
+    return {
+      exists: Boolean(account),
+      retired: true,
+      currentBalance: round2(account?.currentBalance || 0),
+      hasHistoricalEntries: entriesRes.rows.length > 0,
+      pendingLegacyTransfers: pendingRes.rows.map(mapPgTransfer),
+      historicalEntries: entriesRes.rows.map((r) => ({
+        id: r.id,
+        entryNumber: r.entry_number,
+        debit: round2(Number(r.debit || 0)),
+        credit: round2(Number(r.credit || 0)),
+        balanceAfter: round2(Number(r.balance_after || 0)),
+        entryType: r.entry_type,
+        relatedDocNumber: r.related_doc_number || '',
+        description: r.description || '',
+        entryDate: isoDateOnly(r.entry_date),
+        createdAt: isoTimestamp(r.created_at),
+      })),
+    };
+  }
+  const db = readJsonDatabase();
+  ensureJsonTreasuryState(db);
+  const account = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID) || null;
+  const historicalEntries = (db.treasuryLedgerEntries || [])
+    .filter((e) => e.cashboxId === IN_TRANSIT_ACCOUNT_ID)
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    .slice(0, 200);
+  const pendingLegacyTransfers = (db.treasuryTransfers || []).filter(
+    (t) => round2(t.inTransitAmount || 0) > 0 && (t.status === 'sent' || t.status === 'pending_receipt')
+  );
+  return {
+    exists: Boolean(account),
+    retired: true,
+    currentBalance: round2(account?.currentBalance || 0),
+    hasHistoricalEntries: historicalEntries.length > 0,
+    pendingLegacyTransfers,
+    historicalEntries,
+  };
+}
+
+export async function settleLegacyInTransitBalance(input = {}, actor, { idempotencyKey = null } = {}) {
+  if (!actor || actor.role !== 'admin') {
+    throw new AppError(403, 'تسوية الرصيد التاريخي لحساب أموال بالطريق مخصصة لمدير النظام فقط', 'FORBIDDEN');
+  }
+  const targetCashboxId = cleanStr(input.targetCashboxId, 64);
+  if (!targetCashboxId || targetCashboxId === IN_TRANSIT_ACCOUNT_ID) {
+    throw new AppError(400, 'يرجى تحديد خزينة فعّالة لتسوية الرصيد التاريخي إليها', 'VALIDATION_ERROR');
+  }
+  const amount = posAmount(input.amount, 'مبلغ التسوية');
+  const reason = cleanStr(input.reason || 'تسوية رصيد تاريخي من حساب أموال بالطريق الملغى', 500);
+  const scopedIdem = idempotencyKey ? buildScopedIdemKey('legacy_in_transit_settle', idempotencyKey) : null;
+  const actorName = actor?.fullName || actor?.username || 'النظام';
+
+  if (await isPgMode()) {
+    return withTransaction(async (client) => {
+      if (scopedIdem) {
+        const dup = await findPgIdempotency(client, scopedIdem);
+        if (dup) return dup;
+      }
+      const lockIds = [IN_TRANSIT_ACCOUNT_ID, targetCashboxId].sort();
+      const map = new Map();
+      for (const lid of lockIds) {
+        const r = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [lid]);
+        if (r.rows[0]) map.set(lid, mapPgCashbox(r.rows[0]));
+      }
+      const legacyCb = map.get(IN_TRANSIT_ACCOUNT_ID);
+      const targetCb = map.get(targetCashboxId);
+      if (!legacyCb) throw new AppError(404, 'لا يوجد سجل تاريخي لحساب أموال بالطريق', 'NOT_FOUND');
+      if (!targetCb || targetCb.status !== 'active' || targetCb.subtype === 'in_transit') {
+        throw new AppError(400, 'الخزينة المستهدفة غير نشطة أو غير صالحة', 'INVALID_TARGET');
+      }
+      if (amount > round2(legacyCb.currentBalance)) {
+        throw new AppError(400, `المبلغ أكبر من الرصيد التاريخي المتاح (${round2(legacyCb.currentBalance)})`, 'AMOUNT_EXCEEDS_BALANCE');
+      }
+      legacyCb.currentBalance = round2(legacyCb.currentBalance - amount);
+      targetCb.currentBalance = round2(targetCb.currentBalance + amount);
+      await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [legacyCb.currentBalance, legacyCb.id]);
+      await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [targetCb.currentBalance, targetCb.id]);
+
+      const docNo = formatYearDocNo('LGS', await nextPgSeq(client, 'seq_treasury_transfer_no'));
+      await insertPgLedgerPair(client, {
+        journalGroupId: generateServerId('JGRP'),
+        debitCashbox: targetCb,
+        creditCashbox: legacyCb,
+        amount,
+        entryType: 'legacy_in_transit_settlement',
+        affectsPnl: false,
+        relatedDocType: 'legacy_in_transit_settlement',
+        relatedDocId: generateServerId('LGS'),
+        relatedDocNumber: docNo,
+        description: `تسوية يدوية معتمدة لرصيد تاريخي (${docNo}): ${reason}`,
+        actor,
+        entryDate: todayIso(),
+        sourceKeyBase: `legacy_settle:${scopedIdem || docNo}`,
+      });
+      await recordAuditLog({
+        client,
+        userId: actor.id,
+        userName: actorName,
+        action: 'legacy_in_transit_settled',
+        module: 'treasury',
+        recordId: docNo,
+        newValues: { amount, targetCashboxId, targetCashboxName: targetCb.name, remainingLegacyBalance: legacyCb.currentBalance, reason },
+        notes: reason,
+      });
+      const result = {
+        settledAmount: amount,
+        remainingLegacyBalance: legacyCb.currentBalance,
+        targetCashboxId: targetCb.id,
+        targetCashboxBalance: targetCb.currentBalance,
+        referenceNumber: docNo,
+      };
+      if (scopedIdem) await savePgIdempotency(client, scopedIdem, result);
+      return result;
+    });
+  }
+
+  return withJsonTransaction((db) => {
+    ensureJsonTreasuryState(db);
+    if (scopedIdem) {
+      const dup = findJsonIdempotency(db, scopedIdem);
+      if (dup) return dup;
+    }
+    const legacyCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
+    const targetCb = db.cashboxes.find((c) => c.id === targetCashboxId);
+    if (!legacyCb) throw new AppError(404, 'لا يوجد سجل تاريخي لحساب أموال بالطريق', 'NOT_FOUND');
+    if (!targetCb || targetCb.status !== 'active' || targetCb.subtype === 'in_transit') {
+      throw new AppError(400, 'الخزينة المستهدفة غير نشطة أو غير صالحة', 'INVALID_TARGET');
+    }
+    if (amount > round2(legacyCb.currentBalance)) {
+      throw new AppError(400, `المبلغ أكبر من الرصيد التاريخي المتاح (${round2(legacyCb.currentBalance)})`, 'AMOUNT_EXCEEDS_BALANCE');
+    }
+    legacyCb.currentBalance = round2(Number(legacyCb.currentBalance) - amount);
+    targetCb.currentBalance = round2(Number(targetCb.currentBalance) + amount);
+    const docNo = formatYearDocNo('LGS', nextJsonSeq(db, 'treasuryTransferNo'));
+    pushJsonLedgerPair(db, {
+      journalGroupId: generateServerId('JGRP'),
+      debitCashbox: targetCb,
+      creditCashbox: legacyCb,
+      amount,
+      entryType: 'legacy_in_transit_settlement',
+      affectsPnl: false,
+      relatedDocType: 'legacy_in_transit_settlement',
+      relatedDocId: generateServerId('LGS'),
+      relatedDocNumber: docNo,
+      description: `تسوية يدوية معتمدة لرصيد تاريخي (${docNo}): ${reason}`,
+      actor,
+      entryDate: todayIso(),
+      sourceKeyBase: `legacy_settle:${scopedIdem || docNo}`,
+    });
+    const result = {
+      settledAmount: amount,
+      remainingLegacyBalance: legacyCb.currentBalance,
+      targetCashboxId: targetCb.id,
+      targetCashboxBalance: targetCb.currentBalance,
+      referenceNumber: docNo,
+    };
+    if (scopedIdem) saveJsonIdempotency(db, scopedIdem, result);
+    return result;
+  });
+}
+
 export async function getTreasuryReports(actor, { dateFrom, dateTo } = {}) {
   if (!hasGranularPermission(actor, 'canViewTreasuryReports') && actor?.role !== 'admin') {
     throw new AppError(403, 'غير مصرح لك بمشاهدة تقارير الخزائن والعهد', 'FORBIDDEN');
   }
 
-  const accounts = await listTreasuryAccounts(actor, { includeSystem: true, includeSuspended: true });
+  // Operational accounts explicitly EXCLUDE retired cb-in-transit
+  const accounts = await listTreasuryAccounts(actor, { includeSystem: false, includeSuspended: true, includeLegacyInTransit: false });
   const transfers = await listTreasuryTransfers(actor, { dateFrom, dateTo });
   const reconciliations = await listReconciliations(actor);
+  const legacyInTransitReview = await getLegacyInTransitReview(actor).catch(() => ({
+    exists: false,
+    retired: true,
+    currentBalance: 0,
+    hasHistoricalEntries: false,
+    pendingLegacyTransfers: [],
+    historicalEntries: [],
+  }));
 
   const companyCashAccounts = accounts.filter((a) => !a.isSystem && ['main_cashbox', 'sub_cashbox', 'branch_cashbox'].includes(a.subtype));
   const bankAndWalletAccounts = accounts.filter((a) => !a.isSystem && ['bank', 'ewallet'].includes(a.subtype));
   const repCustodyAccounts = accounts.filter((a) => !a.isSystem && a.subtype === 'rep_cashbox');
-  const inTransitAccount = accounts.find((a) => a.id === IN_TRANSIT_ACCOUNT_ID || a.subtype === 'in_transit') || null;
+  const employeeCashboxAccounts = accounts.filter((a) => !a.isSystem && a.subtype === 'employee_cashbox');
 
   const companyCashBalance = round2(companyCashAccounts.reduce((s, a) => s + a.currentBalance, 0));
   const bankAndWalletBalance = round2(bankAndWalletAccounts.reduce((s, a) => s + a.currentBalance, 0));
   const repCustodyBalance = round2(repCustodyAccounts.reduce((s, a) => s + a.currentBalance, 0));
-  const inTransitBalance = round2(inTransitAccount?.currentBalance || 0);
-  const totalCompanyFunds = round2(companyCashBalance + bankAndWalletBalance + repCustodyBalance + inTransitBalance);
+  const employeeCashboxBalance = round2(employeeCashboxAccounts.reduce((s, a) => s + a.currentBalance, 0));
+  const legacyInTransitBalance = round2(legacyInTransitReview.currentBalance || 0);
+  const totalCompanyFunds = round2(companyCashBalance + bankAndWalletBalance + repCustodyBalance + employeeCashboxBalance);
 
-  // Daily deposits & bank ops & pending
+  // Daily deposits & bank ops & pending transfers awaiting manual receipt
   const dailyDeposits = transfers.filter((t) => t.transferType === 'custody_return' && t.status === 'completed');
   const bankOperations = transfers.filter((t) => t.transferType === 'cashbox_to_bank' || t.transferType === 'bank_to_cashbox');
-  const pendingInTransit = transfers.filter((t) => t.status === 'sent' || t.status === 'pending_receipt' || t.status === 'pending_send' || t.status === 'draft');
+  const pendingTransfers = transfers.filter((t) => t.status === 'sent' || t.status === 'pending_receipt' || t.status === 'pending_send' || t.status === 'draft');
 
   let repCustodyMovement = [];
   let auditLogs = [];
@@ -3960,19 +4300,16 @@ export async function getTreasuryReports(actor, { dateFrom, dateTo } = {}) {
   return {
     generatedAt: nowIso(),
     filters: { dateFrom: dateFrom || '', dateTo: dateTo || '' },
-    // 1. All cashboxes balances
     allCashboxesBalances: accounts,
-    // 2. Total company funds (explicitly separated)
     totalFundsBreakdown: {
       companyCashBalance,
       bankAndWalletBalance,
       repCustodyBalance,
-      inTransitBalance,
+      employeeCashboxBalance,
+      inTransitBalance: legacyInTransitBalance,
       totalCompanyFunds,
     },
-    // 3. Transfers between cashboxes
     cashboxTransfers: transfers,
-    // 4. Open rep custody per rep
     openRepCustody: repCustodyAccounts.map((a) => ({
       representativeId: a.representativeId,
       name: a.name,
@@ -3980,17 +4317,19 @@ export async function getTreasuryReports(actor, { dateFrom, dateTo } = {}) {
       currentBalance: a.currentBalance,
       status: a.status,
     })),
-    // 5. Rep custody movement
+    employeeCashboxes: employeeCashboxAccounts.map((a) => ({
+      employeeId: a.employeeId,
+      name: a.name,
+      accountCode: a.accountCode,
+      currentBalance: a.currentBalance,
+      status: a.status,
+    })),
     repCustodyMovement,
-    // 6. Daily deposits
     dailyDeposits,
-    // 7. Bank deposits & withdrawals
     bankOperations,
-    // 8. Pending / in-transit transfers
-    pendingInTransit,
-    // 9. Reconciliation variances
+    pendingInTransit: pendingTransfers,
+    legacyInTransitReview,
     reconciliationVariances: reconciliations,
-    // 10. Audit log report
     auditLogs,
   };
 }

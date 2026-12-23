@@ -251,13 +251,103 @@ function normalizeBundleItems(raw) {
     if (!productId) continue;
     const unit = String(entry.unit || '').trim();
     const quantity = round3(Math.max(0.001, Number(entry.quantity || 1)));
+    const hasOfferUnitPrice =
+      entry.offerUnitPrice !== undefined &&
+      entry.offerUnitPrice !== null &&
+      entry.offerUnitPrice !== '' &&
+      Number.isFinite(Number(entry.offerUnitPrice)) &&
+      Number(entry.offerUnitPrice) >= 0;
+    const offerUnitPrice = hasOfferUnitPrice ? round2(Number(entry.offerUnitPrice)) : undefined;
     items.push({
       productId,
       ...(unit ? { unit } : {}),
       quantity,
+      ...(offerUnitPrice !== undefined ? { offerUnitPrice } : {}),
     });
   }
   return items;
+}
+
+/**
+ * Pure feasibility calculator for a bundle / multi-item offer before publishing.
+ * Uses actual stock cost (purchasePrice * unit conversion factor) and regular selling price
+ * from the product catalog WITHOUT mutating any product price.
+ */
+export function computeOfferFeasibility(offer, products = []) {
+  const prodMap = new Map((Array.isArray(products) ? products : []).map((p) => [p.id, p]));
+  const items = Array.isArray(offer?.bundleItems) ? offer.bundleItems : [];
+  const rows = [];
+  let totalCost = 0;
+  let totalRegularPrice = 0;
+  let totalPerItemOfferPrice = 0;
+  let allHaveOfferUnitPrice = items.length > 0;
+
+  for (const spec of items) {
+    const prod = prodMap.get(spec.productId);
+    const qty = Math.max(0.001, Number(spec.quantity || 1));
+    const unitName = spec.unit || prod?.baseUnit || '';
+    const unitObj = prod && Array.isArray(prod.units) ? prod.units.find((u) => u.name === unitName) : null;
+    const factor = unitObj ? Math.max(0.001, Number(unitObj.conversionFactor || 1)) : 1;
+    const unitCost = prod
+      ? unitObj && Number(unitObj.purchasePrice || 0) > 0
+        ? Number(unitObj.purchasePrice)
+        : round2(Number(prod.purchasePrice || 0) * factor)
+      : 0;
+    const unitRegular = prod
+      ? unitObj && Number(unitObj.sellingPrice || 0) > 0
+        ? Number(unitObj.sellingPrice)
+        : round2(Number(prod.sellingPrice || 0) * factor)
+      : 0;
+    const hasCustomPrice = spec.offerUnitPrice !== undefined && spec.offerUnitPrice !== null && Number.isFinite(Number(spec.offerUnitPrice));
+    if (!hasCustomPrice) allHaveOfferUnitPrice = false;
+    const unitOffer = hasCustomPrice ? round2(Number(spec.offerUnitPrice)) : unitRegular;
+
+    const lineCost = round2(unitCost * qty);
+    const lineRegular = round2(unitRegular * qty);
+    const lineOffer = round2(unitOffer * qty);
+
+    totalCost = round2(totalCost + lineCost);
+    totalRegularPrice = round2(totalRegularPrice + lineRegular);
+    totalPerItemOfferPrice = round2(totalPerItemOfferPrice + lineOffer);
+
+    rows.push({
+      productId: spec.productId,
+      productName: prod?.name || spec.productId,
+      unit: unitName,
+      quantity: qty,
+      unitCost,
+      lineCost,
+      unitRegularPrice: unitRegular,
+      lineRegularPrice: lineRegular,
+      offerUnitPrice: unitOffer,
+      lineOfferPrice: lineOffer,
+    });
+  }
+
+  let totalOfferPrice = totalPerItemOfferPrice;
+  if (offer?.discountType === 'fixed_price' && Number(offer?.offerPrice || 0) > 0) {
+    totalOfferPrice = round2(Number(offer.offerPrice));
+  } else if (offer?.discountType === 'percent' && Number(offer?.discountValue || 0) > 0 && !allHaveOfferUnitPrice) {
+    totalOfferPrice = round2(totalRegularPrice * (1 - Number(offer.discountValue) / 100));
+  } else if (offer?.discountType === 'fixed_amount' && Number(offer?.discountValue || 0) > 0 && !allHaveOfferUnitPrice) {
+    totalOfferPrice = round2(Math.max(0, totalRegularPrice - Number(offer.discountValue)));
+  }
+
+  const customerSavings = round2(totalRegularPrice - totalOfferPrice);
+  const expectedProfit = round2(totalOfferPrice - totalCost);
+  const marginPct = totalOfferPrice > 0 ? round2((expectedProfit / totalOfferPrice) * 100) : 0;
+
+  return {
+    items: rows,
+    totalCost,
+    totalRegularPrice,
+    totalOfferPrice,
+    customerSavings,
+    expectedProfit,
+    profitMargin: expectedProfit,
+    marginPct,
+    isLossMaking: expectedProfit < 0,
+  };
 }
 
 function mapPgOfferRow(row, images = []) {
@@ -3291,8 +3381,24 @@ export function evaluateCartPricingAndOffers({
     if (bundleRegularTotal <= 0) continue;
 
     let bundleTargetTotal = bundleRegularTotal;
+    const hasPerItemOfferPrices = bundle.bundleItems.some(
+      (spec) => spec.offerUnitPrice !== undefined && spec.offerUnitPrice !== null && Number.isFinite(Number(spec.offerUnitPrice))
+    );
     if (bundle.discountType === 'fixed_price' && Number(bundle.offerPrice || 0) > 0) {
       bundleTargetTotal = round2(Number(bundle.offerPrice) * maxSets);
+    } else if (hasPerItemOfferPrices) {
+      bundleTargetTotal = round2(
+        allocations.reduce((sum, alloc) => {
+          const spec = bundle.bundleItems.find(
+            (s) => s.productId === alloc.line.productId && (!s.unit || s.unit === alloc.line.unit)
+          );
+          const customUnit =
+            spec && spec.offerUnitPrice !== undefined && spec.offerUnitPrice !== null
+              ? Number(spec.offerUnitPrice)
+              : alloc.line.regularUnitPrice;
+          return sum + alloc.take * customUnit;
+        }, 0)
+      );
     } else if (bundle.discountType === 'percent' && Number(bundle.discountValue || 0) > 0) {
       bundleTargetTotal = round2(bundleRegularTotal * (1 - Number(bundle.discountValue) / 100));
     } else if (bundle.discountType === 'fixed_amount' && Number(bundle.discountValue || 0) > 0) {

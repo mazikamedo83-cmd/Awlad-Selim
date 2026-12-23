@@ -9,6 +9,7 @@ import {
   sanitizeProductForCustomer,
   sanitizeProductForRepresentative,
   sanitizeInvoiceForRepresentative,
+  redactInvoiceForCustomer,
   sanitizeUser,
   canViewCashboxBalances,
   isRepOwnerOfInvoice,
@@ -4852,7 +4853,11 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
 
   const visibleInvoices = isRep ? invoices.filter(isRepOwnCustInv) : invoices;
   const visibleInvoiceIds = new Set(visibleInvoices.map((i) => i.id));
+  const isCustomerActor = actor?.role === 'customer';
   const sanitizedInvoices = visibleInvoices.map((inv) => {
+    if (isCustomerActor) {
+      return redactInvoiceForCustomer(inv, { allowPriceView });
+    }
     const baseInv = {
       ...inv,
       ...(hideCashboxMeta ? { cashboxId: '', cashboxName: '-' } : {}),

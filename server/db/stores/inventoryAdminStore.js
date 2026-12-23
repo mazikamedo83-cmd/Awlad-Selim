@@ -3,6 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getPool, withTransaction } from '../postgres.js';
 import {
+  IN_TRANSIT_ACCOUNT_ID,
+  ensureEmployeeCashboxPg,
+  ensureEmployeeCashboxJson,
+  ensureRepCustodyCashboxPg,
+  ensureRepCustodyCashboxJson,
+} from './treasuryStore.js';
+import {
   withJsonTransaction,
   readJsonDatabase,
   writeJsonDatabase,
@@ -7033,7 +7040,7 @@ export async function addRepresentative(payload, actor) {
             `UPDATE representatives SET name = COALESCE($1, name), phone = COALESCE($2, phone), normalized_phone = COALESCE($3, normalized_phone), vehicle_number = COALESCE($4, vehicle_number), opening_balance = $5, current_balance = $6, commission_rate = $7, notes = COALESCE($8, notes), status = COALESCE($9, status) WHERE id = $10`,
             [payload.name || null, payload.phone || null, normalizePhoneDigits(payload.phone || '') || null, payload.vehicleNumber || null, nextOpening, nextCurrent, Number(payload.commissionRate ?? cur.commission_rate ?? 0), payload.notes || null, payload.status || cur.status || 'active', cur.id]
           );
-          const idnId = await attachRecordToIdentityPgTx(client, {
+          await attachRecordToIdentityPgTx(client, {
             entityType: 'representative',
             entityId: cur.id,
             roleKey: 'representative',
@@ -7044,10 +7051,13 @@ export async function addRepresentative(payload, actor) {
             linkedEmployeeId: payload.employeeId || null,
             now,
           });
+          if ((payload.status || cur.status || 'active') === 'active') {
+            await ensureRepCustodyCashboxPg(client, cur.id, payload.name || cur.name);
+          }
           return {
             ...payload,
             id: cur.id,
-            identityId: idnId,
+            identityId: cur.identity_id || null,
             warehouseId: cur.warehouse_id || payload.warehouseId || undefined,
             openingBalance: nextOpening,
             currentBalance: nextCurrent,
@@ -7077,6 +7087,7 @@ export async function addRepresentative(payload, actor) {
         linkedEmployeeId: payload.employeeId || null,
         now,
       });
+      await ensureRepCustodyCashboxPg(client, id, payload.name);
       return { ...payload, id, identityId: idnId, openingBalance: opening, currentBalance: opening };
     });
   } else {
@@ -7107,6 +7118,7 @@ export async function addRepresentative(payload, actor) {
             linkedEmployeeId: payload.employeeId || null,
             now,
           });
+          ensureRepCustodyCashboxJson(db, cur.id);
           existingRep = db.representatives[idx];
           return;
         }
@@ -7131,6 +7143,7 @@ export async function addRepresentative(payload, actor) {
         linkedEmployeeId: payload.employeeId || null,
         now,
       });
+      ensureRepCustodyCashboxJson(db, id);
     });
     if (existingRep) return existingRep;
     return newRepObj;
@@ -7180,6 +7193,9 @@ export async function updateRepresentative(id, updates, actor = null) {
         linkedEmployeeId: updates.employeeId || null,
         now,
       });
+      if ((updates.status ?? cur.status ?? 'active') === 'active') {
+        await ensureRepCustodyCashboxPg(client, id, updates.name ?? cur.name);
+      }
     });
   } else {
     await withJsonTransaction((db) => {
@@ -7209,6 +7225,9 @@ export async function updateRepresentative(id, updates, actor = null) {
           linkedEmployeeId: updates.employeeId || null,
           now,
         });
+        if ((targetRep.status || 'active') === 'active') {
+          ensureRepCustodyCashboxJson(db, id);
+        }
       }
     });
   }
@@ -7303,6 +7322,9 @@ export async function addEmployee(payload, actor = null) {
           now,
         });
       }
+      if (status === 'active') {
+        await ensureEmployeeCashboxPg(client, id, name, linkedUserId);
+      }
       return empIdentityId;
     });
   } else {
@@ -7370,6 +7392,9 @@ export async function addEmployee(payload, actor = null) {
           now,
         });
         newEmp.identityId = empIdentityId;
+      }
+      if (status === 'active') {
+        ensureEmployeeCashboxJson(db, id);
       }
       return empIdentityId;
     });
@@ -7506,6 +7531,9 @@ export async function updateEmployee(id, updates, actor = null) {
           now,
         });
       }
+      if ((cleanUpdates.status ?? cur.status ?? 'active') === 'active') {
+        await ensureEmployeeCashboxPg(client, id, empName, nextUserId);
+      }
     });
   } else {
     await withJsonTransaction((db) => {
@@ -7579,6 +7607,9 @@ export async function updateEmployee(id, updates, actor = null) {
         });
         db.employees[idx].identityId = empIdnId;
       }
+      if ((db.employees[idx].status || 'active') === 'active') {
+        ensureEmployeeCashboxJson(db, id);
+      }
     });
   }
 
@@ -7612,6 +7643,9 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
   const cashboxId = String(payload.cashboxId || '').trim();
   const targetCashboxId = String(payload.targetCashboxId || '').trim();
   if (!cashboxId) throw new AppError(400, 'يرجى تحديد الخزينة أو الحساب', 'CASHBOX_REQUIRED');
+  if (cashboxId === IN_TRANSIT_ACCOUNT_ID || targetCashboxId === IN_TRANSIT_ACCOUNT_ID) {
+    throw new AppError(400, 'تم إيقاف حساب أموال بالطريق ولا يمكن تنفيذ عمليات جديدة عليه', 'LEGACY_ACCOUNT_RETIRED');
+  }
   if (opType === 'cashbox_transfer' && (!targetCashboxId || targetCashboxId === cashboxId)) {
     throw new AppError(400, 'يرجى تحديد خزينة وجهة مختلفة للترحيل', 'INVALID_TARGET_CASHBOX');
   }
@@ -9492,6 +9526,8 @@ export async function getRepCustodyStatement(repIdParam, filters = {}, actor) {
   for (const rit of boot.repItemTransfers || []) {
     if (rit.representativeId !== rep.id) continue;
     custodyTransferDocIds.add(rit.id);
+    if (filters.dateFrom && rit.date < filters.dateFrom) continue;
+    if (filters.dateTo && rit.date > filters.dateTo) continue;
     const isTwoStageCustody = rit.transferMode === 'custody_dispatch' || rit.transferMode === 'rep_to_rep';
     if (rit.status === 'executed' && isTwoStageCustody) {
       for (const it of rit.items || []) {
@@ -9622,13 +9658,15 @@ export async function getRepCustodyStatement(repIdParam, filters = {}, actor) {
     totalSalesRemainingAmount = round2(totalSalesRemainingAmount + Number(inv.remainingAmount || 0));
 
     if (inv.warehouseId === vanId) {
+      let lineIdx = 0;
       for (const it of inv.items || []) {
+        const currentLineIdx = lineIdx++;
         const bQty = round3(Number(it.quantity || 0) * Number(it.unitFactor || 1));
         const acc = ensureAcc(it.productId, it.productName);
         acc.invoicedSoldQty = round3(acc.invoicedSoldQty + bQty);
         acc.deliveredToCustomersQty = round3(acc.deliveredToCustomersQty + bQty);
         ledger.push({
-          id: `${inv.id}-${it.productId}`,
+          id: `${inv.id}-${it.id || `${it.productId}-${it.unit || ''}-${currentLineIdx}`}`,
           date: inv.date,
           createdAt: inv.createdAt,
           docType: 'sales_invoice',

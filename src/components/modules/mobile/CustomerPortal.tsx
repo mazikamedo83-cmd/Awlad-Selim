@@ -901,13 +901,18 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     } else if (selectedDisplayProductIds) {
       pool = pool.filter((p) => selectedDisplayProductIds.includes(p.id));
     } else if (!selectedBrandObj) {
-      pool = filterProductsByGroupCategory(
-        activeProducts,
-        data.productGroups || [],
-        data.categories || [],
-        selectedGroupId,
-        selectedCategory === 'all' ? 'all' : selectedCategory
-      );
+      if (selectedCategoryId && !selectedCategoryId.startsWith('disp-')) {
+        // Strict DB ID filter: ONLY products whose categoryId === selectedCategoryId
+        pool = activeProducts.filter((p) => p.categoryId === selectedCategoryId);
+      } else {
+        pool = filterProductsByGroupCategory(
+          activeProducts,
+          data.productGroups || [],
+          data.categories || [],
+          selectedGroupId,
+          selectedCategory === 'all' ? 'all' : selectedCategory
+        );
+      }
     }
 
     // Strict Brand intersection: ONLY products belonging to BOTH selected Section (if active) AND selected Brand
@@ -939,6 +944,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     searchQuery,
     selectedGroupId,
     selectedCategory,
+    selectedCategoryId,
     selectedDisplayProductIds,
     selectedMarketingCollection,
     selectedSectionProductIdSet,
@@ -1316,13 +1322,19 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         },
       ],
       tableHeaders: allowPriceView
-        ? [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')]
-        : [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty')],
-      tableRows: (inv.items || []).map((it, idx) =>
-        allowPriceView
-          ? [idx + 1, it.productName, it.unit, it.quantity, it.unitPrice.toFixed(2), it.total.toFixed(2)]
-          : [idx + 1, it.productName, it.unit, it.quantity]
-      ),
+        ? [t('المجموعة', 'Group'), t('إجمالي الكمية', 'Total Qty'), t('الوحدة', 'Unit'), t('إجمالي القيمة', 'Total Value')]
+        : [t('المجموعة', 'Group'), t('إجمالي الكمية', 'Total Qty'), t('الوحدة', 'Unit')],
+      tableRows: ((inv as unknown as { consolidatedGroups?: Array<{ groupName: string; hasMixedUnits?: boolean; totalQuantity?: number; unit?: string; unitQuantities?: Array<{ unit: string; quantity: number }>; totalValue?: number }> }).consolidatedGroups || []).map((g) => {
+        const qtyText = !g.hasMixedUnits && g.totalQuantity !== undefined
+          ? String(g.totalQuantity)
+          : (g.unitQuantities || []).map((u) => String(u.quantity)).join(' / ');
+        const unitText = !g.hasMixedUnits && g.unit
+          ? g.unit
+          : (g.unitQuantities || []).map((u) => u.unit).join(' / ');
+        return allowPriceView
+          ? [g.groupName, qtyText, unitText, Number(g.totalValue || 0).toFixed(2)]
+          : [g.groupName, qtyText, unitText];
+      }),
       summaryPairs: allowPriceView
         ? [
             { label: t('الصافي الإجمالي', 'Net Total'), value: `${inv.grandTotal.toFixed(2)} ${data.settings.currency}`, highlight: true },
@@ -2317,7 +2329,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 selectedCategory !== 'all' ||
                   selectedDisplayProductIds ||
                   searchQuery.trim().length > 0 ||
-                  (selectedGroupId !== 'all' && activeDepartmentCategories.length === 0) ||
+                  selectedGroupId !== 'all' ||
                   (selectedGroupId === 'all' && activeGroups.length === 0 && activeDepartmentCategories.length === 0)
               )) && (
             <div className="space-y-1.5">

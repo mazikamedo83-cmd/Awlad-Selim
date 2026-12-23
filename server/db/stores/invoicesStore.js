@@ -8,6 +8,7 @@ import {
   round2,
   round3,
   sanitizeInvoiceForRepresentative,
+  redactInvoiceForCustomer,
   isRepOwnerOfInvoice,
   buildPgInPredicate,
   canViewCashboxBalances,
@@ -8411,9 +8412,9 @@ export async function listInvoices(actor = null, filters = {}) {
 
   if (actor?.role === 'customer') {
     if (!filters.customerId) return [];
-    return allInvoices.filter(
-      (inv) => inv.customerId === filters.customerId && inv.type === 'sales' && inv.status !== 'draft'
-    );
+    return allInvoices
+      .filter((inv) => inv.customerId === filters.customerId && inv.type === 'sales' && inv.status !== 'draft')
+      .map((inv) => redactInvoiceForCustomer(inv, { allowPriceView: filters.allowPriceView !== false }));
   }
 
   if (actor?.role === 'representative') {
@@ -8435,7 +8436,7 @@ export async function listInvoices(actor = null, filters = {}) {
   return allInvoices;
 }
 
-export async function getInvoiceById(invoiceId, actor = null, { customerProfile = null } = {}) {
+export async function getInvoiceById(invoiceId, actor = null, { customerProfile = null, allowPriceView = true } = {}) {
   const id = String(invoiceId || '').trim();
   if (!id) throw new AppError(400, 'معرف الفاتورة مطلوب', 'INVALID_INVOICE_ID');
 
@@ -8465,7 +8466,7 @@ export async function getInvoiceById(invoiceId, actor = null, { customerProfile 
     if (!custId || invoice.customerId !== custId || invoice.type !== 'sales' || invoice.status === 'draft') {
       throw new AppError(403, 'غير مصرح لك بعرض هذه الفاتورة', 'FORBIDDEN_INVOICE_ACCESS');
     }
-    return invoice;
+    return redactInvoiceForCustomer(invoice, { allowPriceView });
   }
 
   if (actor?.role === 'representative') {

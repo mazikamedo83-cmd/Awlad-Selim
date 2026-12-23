@@ -5,6 +5,7 @@ export type TreasuryAccountSubtype =
   | 'sub_cashbox'
   | 'branch_cashbox'
   | 'rep_cashbox'
+  | 'employee_cashbox'
   | 'bank'
   | 'ewallet'
   | 'in_transit';
@@ -18,6 +19,7 @@ export interface TreasuryAccount {
   accountNumber: string;
   branchId: string | null;
   representativeId: string | null;
+  employeeId?: string | null;
   responsibleUserId: string | null;
   responsibleUserName: string;
   status: 'active' | 'suspended';
@@ -219,6 +221,7 @@ export interface TreasuryReportsData {
     companyCashBalance: number;
     bankAndWalletBalance: number;
     repCustodyBalance: number;
+    employeeCashboxBalance?: number;
     inTransitBalance: number;
     totalCompanyFunds: number;
   };
@@ -230,10 +233,36 @@ export interface TreasuryReportsData {
     currentBalance: number;
     status: string;
   }>;
+  employeeCashboxes?: Array<{
+    employeeId: string | null;
+    name: string;
+    accountCode: string;
+    currentBalance: number;
+    status: string;
+  }>;
   repCustodyMovement: RepCustodyLedgerEntry[];
   dailyDeposits: TreasuryTransfer[];
   bankOperations: TreasuryTransfer[];
   pendingInTransit: TreasuryTransfer[];
+  legacyInTransitReview?: {
+    exists: boolean;
+    retired: boolean;
+    currentBalance: number;
+    hasHistoricalEntries: boolean;
+    pendingLegacyTransfers: TreasuryTransfer[];
+    historicalEntries: Array<{
+      id: string;
+      entryNumber: string;
+      debit: number;
+      credit: number;
+      balanceAfter: number;
+      entryType: string;
+      relatedDocNumber: string;
+      description: string;
+      entryDate: string;
+      createdAt: string;
+    }>;
+  };
   reconciliationVariances: TreasuryReconciliation[];
   auditLogs: Array<{
     id: string;
@@ -261,10 +290,29 @@ function buildQuery(params: Record<string, string | undefined>): string {
 }
 
 export const treasuryApi = {
-  listAccounts: (includeSystem = true) =>
+  listAccounts: (includeSystem = false) =>
     apiRequest<{ ok: boolean; accounts: TreasuryAccount[] }>(
       `/api/treasury/accounts${buildQuery({ includeSystem: String(includeSystem) })}`
     ),
+  getLegacyInTransitReview: () =>
+    apiRequest<{ ok: boolean; review: NonNullable<TreasuryReportsData['legacyInTransitReview']> }>(
+      '/api/treasury/legacy-in-transit'
+    ),
+  settleLegacyInTransit: (payload: { targetCashboxId: string; amount: number; reason?: string }) => {
+    const key = generateClientUuid();
+    return apiRequest<{
+      ok: boolean;
+      settledAmount: number;
+      remainingLegacyBalance: number;
+      targetCashboxId: string;
+      targetCashboxBalance: number;
+      referenceNumber: string;
+    }>('/api/treasury/legacy-in-transit/settle', {
+      method: 'POST',
+      body: payload,
+      idempotencyKey: key,
+    });
+  },
   createAccount: (payload: Record<string, any>) =>
     apiRequest<{ ok: boolean; account: TreasuryAccount }>('/api/treasury/accounts', {
       method: 'POST',

@@ -13,6 +13,125 @@ import { OFFICIAL_LOGO_PATH, COMPANY_NAME_EN, resolveDisplayCompanyName } from '
 
 export type DualPrintFormat = 'a4' | 'thermal80' | 'thermal58';
 
+export interface InvoiceCopyPrintSettings {
+  marginTopMm: number;
+  marginBottomMm: number;
+  marginRightMm: number;
+  marginLeftMm: number;
+  fontSizePx: number;
+  headerFontSizePx: number;
+  rowHeightPx: number;
+  spacingPx: number;
+  columnWidthsPct: number[];
+  textAlign: 'right' | 'center' | 'left';
+  numberAlign: 'right' | 'center' | 'left';
+  wrapText: boolean;
+  logoSizePx: number;
+}
+
+export const DEFAULT_CUSTOMER_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
+  marginTopMm: 6,
+  marginBottomMm: 8,
+  marginRightMm: 4,
+  marginLeftMm: 4,
+  fontSizePx: 11,
+  headerFontSizePx: 15,
+  rowHeightPx: 26,
+  spacingPx: 8,
+  columnWidthsPct: [40, 18, 18, 24],
+  textAlign: 'right',
+  numberAlign: 'center',
+  wrapText: true,
+  logoSizePx: 42,
+};
+
+export const DEFAULT_REP_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
+  marginTopMm: 6,
+  marginBottomMm: 8,
+  marginRightMm: 4,
+  marginLeftMm: 4,
+  fontSizePx: 10.5,
+  headerFontSizePx: 15,
+  rowHeightPx: 24,
+  spacingPx: 6,
+  columnWidthsPct: [5, 34, 14, 10, 9, 8, 10, 10],
+  textAlign: 'right',
+  numberAlign: 'center',
+  wrapText: true,
+  logoSizePx: 42,
+};
+
+const PRINT_SETTINGS_STORAGE_KEY_PREFIX = 'tejarty_dual_print_settings_v1_';
+
+export function normalizeCopyPrintSettings(
+  raw: Partial<InvoiceCopyPrintSettings> | null | undefined,
+  role: 'customer' | 'rep'
+): InvoiceCopyPrintSettings {
+  const base = role === 'customer' ? DEFAULT_CUSTOMER_PRINT_SETTINGS : DEFAULT_REP_PRINT_SETTINGS;
+  const clamp = (v: unknown, min: number, max: number, fallback: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+  };
+  const colCount = base.columnWidthsPct.length;
+  const rawCols = Array.isArray(raw?.columnWidthsPct) && raw!.columnWidthsPct.length === colCount
+    ? raw!.columnWidthsPct.map((w, i) => clamp(w, 4, 70, base.columnWidthsPct[i]))
+    : [...base.columnWidthsPct];
+  const colSum = rawCols.reduce((a, b) => a + b, 0) || 100;
+  const normalizedCols = rawCols.map((w) => Math.round((w / colSum) * 1000) / 10);
+  const validAlign = (a: unknown, fb: 'right' | 'center' | 'left') =>
+    a === 'right' || a === 'center' || a === 'left' ? a : fb;
+  return {
+    marginTopMm: clamp(raw?.marginTopMm, 0, 40, base.marginTopMm),
+    marginBottomMm: clamp(raw?.marginBottomMm, 0, 40, base.marginBottomMm),
+    marginRightMm: clamp(raw?.marginRightMm, 0, 40, base.marginRightMm),
+    marginLeftMm: clamp(raw?.marginLeftMm, 0, 40, base.marginLeftMm),
+    fontSizePx: clamp(raw?.fontSizePx, 7, 18, base.fontSizePx),
+    headerFontSizePx: clamp(raw?.headerFontSizePx, 10, 28, base.headerFontSizePx),
+    rowHeightPx: clamp(raw?.rowHeightPx, 14, 56, base.rowHeightPx),
+    spacingPx: clamp(raw?.spacingPx, 0, 28, base.spacingPx),
+    columnWidthsPct: normalizedCols,
+    textAlign: validAlign(raw?.textAlign, base.textAlign),
+    numberAlign: validAlign(raw?.numberAlign, base.numberAlign),
+    wrapText: raw?.wrapText !== undefined ? Boolean(raw.wrapText) : base.wrapText,
+    logoSizePx: clamp(raw?.logoSizePx, 18, 96, base.logoSizePx),
+  };
+}
+
+export function loadCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrintSettings {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(`${PRINT_SETTINGS_STORAGE_KEY_PREFIX}${role}`);
+      if (saved) return normalizeCopyPrintSettings(JSON.parse(saved), role);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return role === 'customer'
+    ? { ...DEFAULT_CUSTOMER_PRINT_SETTINGS, columnWidthsPct: [...DEFAULT_CUSTOMER_PRINT_SETTINGS.columnWidthsPct] }
+    : { ...DEFAULT_REP_PRINT_SETTINGS, columnWidthsPct: [...DEFAULT_REP_PRINT_SETTINGS.columnWidthsPct] };
+}
+
+export function saveCopyPrintSettings(role: 'customer' | 'rep', value: InvoiceCopyPrintSettings): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(
+        `${PRINT_SETTINGS_STORAGE_KEY_PREFIX}${role}`,
+        JSON.stringify(normalizeCopyPrintSettings(value, role))
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resetCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrintSettings {
+  const defaults = role === 'customer'
+    ? { ...DEFAULT_CUSTOMER_PRINT_SETTINGS, columnWidthsPct: [...DEFAULT_CUSTOMER_PRINT_SETTINGS.columnWidthsPct] }
+    : { ...DEFAULT_REP_PRINT_SETTINGS, columnWidthsPct: [...DEFAULT_REP_PRINT_SETTINGS.columnWidthsPct] };
+  saveCopyPrintSettings(role, defaults);
+  return defaults;
+}
+
 export interface DualInvoiceBuildContext {
   products?: Product[];
   productGroups?: ProductGroup[];
@@ -658,6 +777,8 @@ interface ThermalLayoutCssOptions {
   printableWidthMm?: number;
   bottomFeedMm?: number;
   fontScale?: number;
+  printSettings?: Partial<InvoiceCopyPrintSettings>;
+  copyRole?: 'customer' | 'rep';
 }
 
 function basePrintCss(
@@ -672,68 +793,84 @@ function basePrintCss(
     ? Math.max(42, Math.min(paperMm - 2, Number(opts.printableWidthMm || defaultInnerMm)))
     : 210;
   const sideMarginMm = isThermal ? Math.max(0, Math.round(((paperMm - innerMm) / 2) * 10) / 10) : 10;
-  const bottomFeedMm = isThermal ? Math.max(5, Math.min(25, Number(opts.bottomFeedMm ?? 8))) : 0;
+  const hasCustomSettings = Boolean(opts.printSettings);
+  const ps = opts.printSettings
+    ? normalizeCopyPrintSettings(opts.printSettings, opts.copyRole || 'customer')
+    : null;
+  const mTop = ps ? ps.marginTopMm : isThermal ? 1.5 : 10;
+  const mBottom = ps ? ps.marginBottomMm : isThermal ? Math.max(5, Math.min(25, Number(opts.bottomFeedMm ?? 8))) : 10;
+  const mRight = ps ? ps.marginRightMm : isThermal ? sideMarginMm : 10;
+  const mLeft = ps ? ps.marginLeftMm : isThermal ? sideMarginMm : 10;
+  const bottomFeedMm = isThermal ? Math.max(5, Math.min(25, Number(opts.bottomFeedMm ?? mBottom ?? 8))) : 0;
   const fontScale = Number.isFinite(Number(opts.fontScale))
     ? Math.max(0.85, Math.min(1.35, Number(opts.fontScale)))
     : 1;
   const pageSize =
     format === 'thermal80' ? '80mm auto' : format === 'thermal58' ? '58mm auto' : 'A4';
-  const pageMargin = isThermal ? `0mm ${sideMarginMm}mm` : '10mm';
+  const pageMargin = isThermal
+    ? `${hasCustomSettings ? mTop : 0}mm ${hasCustomSettings ? mRight : sideMarginMm}mm ${hasCustomSettings ? mBottom : 0}mm ${hasCustomSettings ? mLeft : sideMarginMm}mm`
+    : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
   const bodyWidth = isThermal ? `${innerMm}mm` : '100%';
-  const basePx = format === 'thermal58' ? 9.5 : format === 'thermal80' ? 11 : 11.5;
+  const basePx = ps ? ps.fontSizePx : format === 'thermal58' ? 9.5 : format === 'thermal80' ? 11 : 11.5;
   const fontSize = `${Math.round(basePx * fontScale * 10) / 10}px`;
-  const textAlign = dir === 'ltr' ? 'left' : 'right';
+  const headerFontPx = ps ? ps.headerFontSizePx : isThermal ? 13 : 18;
+  const logoMaxH = ps ? ps.logoSizePx : isThermal ? 34 : 48;
+  const rowPadV = ps ? Math.max(2, Math.round((ps.rowHeightPx - basePx) / 2)) : isThermal ? 3 : 5;
+  const sectionGap = ps ? ps.spacingPx : 8;
+  const textAlign = ps ? ps.textAlign : dir === 'ltr' ? 'left' : 'right';
+  const numberAlign = ps ? ps.numberAlign : 'center';
+  const wrapRule = ps && !ps.wrapText ? 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' : 'white-space: normal; word-break: break-word; overflow-wrap: anywhere;';
 
   return `
     @page { size: ${pageSize}; margin: ${pageMargin}; }
     * { box-sizing: border-box; font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; }
     html, body { margin: 0; padding: 0; height: auto !important; overflow: visible !important; background: #fff; color: #000; color-scheme: light; direction: ${dir}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    body { width: ${bodyWidth}; max-width: ${bodyWidth}; margin: 0 auto; padding: ${isThermal ? `1.5mm 1mm ${bottomFeedMm}mm 1mm` : '6px'}; font-size: ${fontSize}; line-height: 1.42; }
-    .doc-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 2px solid #001868; padding-bottom: 6px; margin-bottom: 8px; ${isThermal ? 'flex-direction: column; text-align: center; border-bottom-color: #000;' : ''} }
-    .brand-block { display: flex; align-items: center; gap: 8px; ${isThermal ? 'flex-direction: column; justify-content: center; gap: 3px;' : ''} }
-    .brand-logo { max-height: ${isThermal ? '34px' : '48px'}; max-width: ${isThermal ? '90px' : '130px'}; object-fit: contain; }
-    .brand-name { margin: 0; font-size: ${isThermal ? '13px' : '18px'}; font-weight: 900; color: #001868; }
-    .brand-sub { margin: 1px 0 0; font-size: ${isThermal ? '9px' : '10.5px'}; color: #475569; }
+    body { width: ${bodyWidth}; max-width: ${bodyWidth}; margin: 0 auto; padding: ${isThermal ? `${hasCustomSettings ? mTop : 1.5}mm ${hasCustomSettings ? mRight : 1}mm ${bottomFeedMm}mm ${hasCustomSettings ? mLeft : 1}mm` : `${hasCustomSettings ? `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm` : '6px'}`}; font-size: ${fontSize}; line-height: 1.42; }
+    .doc-header { display: flex; justify-content: space-between; align-items: center; gap: ${sectionGap}px; border-bottom: 2px solid #001868; padding-bottom: 6px; margin-bottom: ${sectionGap}px; ${isThermal ? 'flex-direction: column; text-align: center; border-bottom-color: #000;' : ''} }
+    .brand-block { display: flex; align-items: center; gap: ${sectionGap}px; ${isThermal ? 'flex-direction: column; justify-content: center; gap: 3px;' : ''} }
+    .brand-logo { max-height: ${logoMaxH}px; max-width: ${Math.round(logoMaxH * 2.6)}px; object-fit: contain; }
+    .brand-name { margin: 0; font-size: ${headerFontPx}px; font-weight: 900; color: #001868; }
+    .brand-sub { margin: 1px 0 0; font-size: ${Math.max(8, Math.round(basePx * 0.88))}px; color: #475569; }
     .doc-badge { background: #EEF3FA; border: 1.5px solid #001868; border-radius: 6px; padding: ${isThermal ? '4px 8px' : '6px 12px'}; text-align: center; min-width: ${isThermal ? 'auto' : '170px'}; }
-    .doc-badge .doc-kind { display: block; font-weight: 900; color: #001868; font-size: ${isThermal ? '11px' : '12.5px'}; }
-    .doc-badge .doc-num { display: block; font-family: monospace; font-weight: 900; color: #C80000; font-size: ${isThermal ? '11.5px' : '14px'}; margin-top: 2px; }
-    .status-banner { text-align: center; font-weight: 900; padding: 6px 8px; border-radius: 6px; margin-bottom: 8px; font-size: ${isThermal ? '9.5px' : '11.5px'}; }
+    .doc-badge .doc-kind { display: block; font-weight: 900; color: #001868; font-size: ${Math.max(9, Math.round(headerFontPx * 0.72))}px; }
+    .doc-badge .doc-num { display: block; font-family: monospace; font-weight: 900; color: #C80000; font-size: ${Math.max(10, Math.round(headerFontPx * 0.82))}px; margin-top: 2px; }
+    .status-banner { text-align: center; font-weight: 900; padding: 6px 8px; border-radius: 6px; margin-bottom: ${sectionGap}px; font-size: ${isThermal ? '9.5px' : '11.5px'}; }
     .status-banner.cancelled { background: #fef2f2; border: 2px solid #dc2626; color: #991b1b; }
     .status-banner.draft { background: #fffbeb; border: 1.5px dashed #d97706; color: #92400e; }
-    .meta-grid { display: grid; grid-template-columns: ${isThermal ? '1fr' : 'repeat(3, 1fr)'}; gap: ${isThermal ? '3px' : '6px 10px'}; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: ${isThermal ? '6px' : '8px 10px'}; margin-bottom: 10px; font-size: ${isThermal ? '9.5px' : '11px'}; }
+    .meta-grid { display: grid; grid-template-columns: ${isThermal ? '1fr' : 'repeat(3, 1fr)'}; gap: ${isThermal ? '3px' : '6px 10px'}; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: ${isThermal ? '6px' : '8px 10px'}; margin-bottom: ${sectionGap}px; font-size: ${Math.max(8, Math.round(basePx * 0.92))}px; }
     .meta-item { display: flex; gap: 4px; flex-wrap: wrap; }
     .meta-label { color: #64748b; font-weight: 700; }
-    .dept-section { margin-bottom: 10px; }
-    .dept-title { background: #EEF3FA; border: 1px solid #C6D5EE; border-${dir === 'ltr' ? 'left' : 'right'}: 4px solid #001868; padding: 4px 8px; font-weight: 900; color: #001868; font-size: ${isThermal ? '10.5px' : '12px'}; display: flex; justify-content: space-between; page-break-after: avoid; break-after: avoid; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+    .dept-section { margin-bottom: ${sectionGap}px; }
+    .dept-title { background: #EEF3FA; border: 1px solid #C6D5EE; border-${dir === 'ltr' ? 'left' : 'right'}: 4px solid #001868; padding: 4px 8px; font-weight: 900; color: #001868; font-size: ${Math.max(9.5, Math.round(basePx * 1.04))}px; display: flex; justify-content: space-between; page-break-after: avoid; break-after: avoid; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.7))}px; ${ps && !ps.wrapText ? 'table-layout: fixed;' : ''} }
     thead { display: table-header-group; }
     tr { page-break-inside: avoid; break-inside: avoid; }
-    th { background: #001868; color: #fff; padding: ${isThermal ? '3px 2px' : '5px 6px'}; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${isThermal ? '8.5px' : '10.5px'}; font-weight: 800; }
-    td { padding: ${isThermal ? '3px 2px' : '5px 6px'}; border: 1px solid #cbd5e1; text-align: ${textAlign}; vertical-align: middle; font-size: ${isThermal ? '8.8px' : '10.5px'}; }
+    th { background: #001868; color: #fff; padding: ${rowPadV}px ${isThermal ? '3px' : '6px'}; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${Math.max(7.5, Math.round(basePx * 0.92))}px; font-weight: 800; ${wrapRule} }
+    td { padding: ${rowPadV}px ${isThermal ? '3px' : '6px'}; border: 1px solid #cbd5e1; text-align: ${textAlign}; vertical-align: middle; font-size: ${Math.max(7.5, Math.round(basePx * 0.95))}px; ${ps ? `height: ${ps.rowHeightPx}px;` : ''} ${wrapRule} }
     tbody tr:nth-child(even) td { background: #f8fafc; }
-    .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
+    .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: ${numberAlign}; white-space: nowrap; }
     .prod-cell { display: flex; align-items: center; gap: 6px; }
     .prod-thumb { width: 28px; height: 28px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 4px; background: #fff; flex-shrink: 0; }
     .sub-detail { display: block; font-size: 9.2px; color: #475569; margin-top: 1px; }
     .gift-badge { display: inline-block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 8.5px; font-weight: 800; padding: 0 4px; border-radius: 3px; margin-top: 2px; }
     .ret-badge { display: inline-block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; font-size: 8.5px; font-weight: 800; padding: 0 4px; border-radius: 3px; margin-top: 2px; }
-    .summary-wrap { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-top: 10px; page-break-inside: avoid; break-inside: avoid; ${isThermal ? 'flex-direction: column;' : ''} }
+    .summary-wrap { display: flex; justify-content: space-between; align-items: flex-start; gap: ${sectionGap}px; margin-top: ${sectionGap}px; page-break-inside: avoid; break-inside: avoid; ${isThermal ? 'flex-direction: column;' : ''} }
     .notes-box { flex: 1; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; font-size: 10.5px; }
     .totals-box { width: ${isThermal ? '100%' : '265px'}; background: #f8fafc; border: 1.5px solid #001868; border-radius: 6px; padding: 8px 10px; }
-    .total-row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed #cbd5e1; font-size: ${isThermal ? '10px' : '11px'}; }
+    .total-row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed #cbd5e1; font-size: ${Math.max(8.5, Math.round(basePx * 0.96))}px; }
     .total-row:last-child { border-bottom: 0; }
-    .total-row.grand { font-size: ${isThermal ? '12.5px' : '14px'}; font-weight: 900; color: #001868; border-top: 1.5px solid #001868; border-bottom: 0; margin-top: 3px; padding-top: 5px; }
+    .total-row.grand { font-size: ${Math.max(10.5, Math.round(basePx * 1.18))}px; font-weight: 900; color: #001868; border-top: 1.5px solid #001868; border-bottom: 0; margin-top: 3px; padding-top: 5px; }
     .total-row.paid { color: #047857; font-weight: 800; }
     .total-row.rem { color: #b91c1c; font-weight: 800; }
-    .doc-footer { margin-top: 14px; padding-top: 6px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; font-size: ${isThermal ? '8px' : '9.5px'}; color: #64748b; page-break-inside: avoid; break-inside: avoid; }
+    .doc-footer { margin-top: ${Math.max(8, sectionGap + 4)}px; padding-top: 6px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; font-size: ${isThermal ? '8px' : '9.5px'}; color: #64748b; page-break-inside: avoid; break-inside: avoid; }
     .sigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; text-align: center; margin-top: 22px; font-size: 10.5px; page-break-inside: avoid; break-inside: avoid; }
     .sig-line { border-top: 1px solid #64748b; margin-top: 24px; padding-top: 3px; color: #475569; }
     .thermal-items-list { border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; margin-bottom: 6px; }
-    .thermal-item-block { padding: 4px 1px; border-bottom: 1px dashed #64748b; page-break-inside: avoid; break-inside: avoid; }
+    .thermal-item-block { padding: ${rowPadV}px 1px; border-bottom: 1px dashed #64748b; page-break-inside: avoid; break-inside: avoid; }
     .thermal-item-block:last-child { border-bottom: 0; }
-    .thermal-item-name { font-weight: 900; font-size: ${Math.round(10.8 * fontScale * 10) / 10}px; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; color: #000; }
-    .thermal-item-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; margin-top: 2px; font-size: ${Math.round(9.8 * fontScale * 10) / 10}px; }
+    .thermal-item-name { font-weight: 900; font-size: ${Math.round(basePx * 0.98 * fontScale * 10) / 10}px; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; color: #000; }
+    .thermal-item-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; margin-top: 2px; font-size: ${Math.round(basePx * 0.9 * fontScale * 10) / 10}px; }
     .thermal-item-qty { color: #1e293b; font-weight: 700; }
     .thermal-item-total { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; font-weight: 900; color: #000; direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
     .reprint-tag { display: inline-block; border: 1px dashed #000; padding: 1px 6px; font-size: 9px; font-weight: 900; margin-bottom: 4px; }
@@ -753,12 +890,14 @@ function basePrintCss(
 export function buildRepPreparationHtml(
   doc: RepPreparationInvoice,
   settings?: Partial<SystemSettings> | null,
-  options: { format?: DualPrintFormat; lang?: 'ar' | 'en'; printableWidthMm?: number; bottomFeedMm?: number; fontScale?: number } = {}
+  options: { format?: DualPrintFormat; lang?: 'ar' | 'en'; printableWidthMm?: number; bottomFeedMm?: number; fontScale?: number; printSettings?: Partial<InvoiceCopyPrintSettings> } = {}
 ): string {
   const lang: 'ar' | 'en' = options.lang === 'en' ? 'en' : 'ar';
   const dir: 'rtl' | 'ltr' = lang === 'en' ? 'ltr' : 'rtl';
   const format: DualPrintFormat = options.format || 'a4';
   const isThermal = format !== 'a4';
+  const repPs = options.printSettings ? normalizeCopyPrintSettings(options.printSettings, 'rep') : null;
+  const repCols = repPs ? repPs.columnWidthsPct : DEFAULT_REP_PRINT_SETTINGS.columnWidthsPct;
   const companyName = resolveDisplayCompanyName(settings?.companyName, lang);
   const logoSrc = getLogoSrc(settings);
   const printedAt = new Date().toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG');
@@ -850,14 +989,14 @@ export function buildRepPreparationHtml(
       }
 
       const tableHeader = `<tr>
-            <th class="num" style="width:28px;">#</th>
-            <th>${lang === 'en' ? 'Product & Details' : 'الصنف والبيانات'}</th>
-            <th>${lang === 'en' ? 'Brand / Co.' : 'الشركة / العلامة'}</th>
-            <th class="num">${lang === 'en' ? 'Code' : 'الكود'}</th>
-            <th class="num">${lang === 'en' ? 'Unit' : 'الوحدة'}</th>
-            <th class="num">${lang === 'en' ? 'Qty' : 'الكمية'}</th>
-            <th class="num">${lang === 'en' ? 'Price' : 'السعر'}</th>
-            <th class="num">${lang === 'en' ? 'Total' : 'الإجمالي'}</th>
+            <th class="num" style="width:${repCols[0]}%;">#</th>
+            <th style="width:${repCols[1]}%;">${lang === 'en' ? 'Product & Details' : 'الصنف والبيانات'}</th>
+            <th style="width:${repCols[2]}%;">${lang === 'en' ? 'Brand / Co.' : 'الشركة / العلامة'}</th>
+            <th class="num" style="width:${repCols[3]}%;">${lang === 'en' ? 'Code' : 'الكود'}</th>
+            <th class="num" style="width:${repCols[4]}%;">${lang === 'en' ? 'Unit' : 'الوحدة'}</th>
+            <th class="num" style="width:${repCols[5]}%;">${lang === 'en' ? 'Qty' : 'الكمية'}</th>
+            <th class="num" style="width:${repCols[6]}%;">${lang === 'en' ? 'Price' : 'السعر'}</th>
+            <th class="num" style="width:${repCols[7]}%;">${lang === 'en' ? 'Total' : 'الإجمالي'}</th>
           </tr>`;
 
       return `
@@ -879,7 +1018,7 @@ export function buildRepPreparationHtml(
 <head>
   <meta charset="UTF-8" />
   <title>${escapeHtml(lang === 'en' ? 'Representative Preparation Invoice' : 'فاتورة تحضير المندوب')} - ${escapeHtml(doc.invoiceNumber)}</title>
-  <style>${basePrintCss(dir, format, options)}</style>
+  <style>${basePrintCss(dir, format, { ...options, copyRole: 'rep' })}</style>
 </head>
 <body>
   ${buildStatusBannerHtml(doc.status, lang)}
@@ -953,12 +1092,18 @@ export function buildRepPreparationHtml(
 export function buildCustomerConsolidatedHtml(
   doc: CustomerConsolidatedInvoice,
   settings?: Partial<SystemSettings> | null,
-  options: { format?: DualPrintFormat; lang?: 'ar' | 'en'; printableWidthMm?: number; bottomFeedMm?: number; fontScale?: number } = {}
+  options: { format?: DualPrintFormat; lang?: 'ar' | 'en'; printableWidthMm?: number; bottomFeedMm?: number; fontScale?: number; printSettings?: Partial<InvoiceCopyPrintSettings> } = {}
 ): string {
   const lang: 'ar' | 'en' = options.lang === 'en' ? 'en' : 'ar';
   const dir: 'rtl' | 'ltr' = lang === 'en' ? 'ltr' : 'rtl';
   const format: DualPrintFormat = options.format || 'a4';
   const isThermal = format !== 'a4';
+  const custPs = options.printSettings ? normalizeCopyPrintSettings(options.printSettings, 'customer') : null;
+  const custCols = custPs
+    ? custPs.columnWidthsPct
+    : isThermal
+    ? [36, 18, 18, 28]
+    : [42, 16, 18, 24];
   const companyName = resolveDisplayCompanyName(settings?.companyName, lang);
   const logoSrc = getLogoSrc(settings);
   const printedAt = new Date().toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG');
@@ -994,7 +1139,7 @@ export function buildCustomerConsolidatedHtml(
 <head>
   <meta charset="UTF-8" />
   <title>${escapeHtml(lang === 'en' ? 'Customer Consolidated Invoice' : 'فاتورة العميل المجمعة')} - ${escapeHtml(doc.invoiceNumber)}</title>
-  <style>${basePrintCss(dir, format, options)}</style>
+  <style>${basePrintCss(dir, format, { ...options, copyRole: 'customer' })}</style>
 </head>
 <body>
   ${buildStatusBannerHtml(doc.status, lang)}
@@ -1027,10 +1172,10 @@ export function buildCustomerConsolidatedHtml(
   <table style="${isThermal ? 'table-layout:fixed;' : ''}">
     <thead>
       <tr>
-        <th style="width:${isThermal ? '36%' : '42%'};">${lang === 'en' ? 'Group' : 'المجموعة'}</th>
-        <th class="num" style="width:${isThermal ? '18%' : '16%'};">${lang === 'en' ? 'Total Qty' : 'إجمالي الكمية'}</th>
-        <th class="num" style="width:${isThermal ? '18%' : '18%'};">${lang === 'en' ? 'Unit' : 'الوحدة'}</th>
-        <th class="num" style="width:${isThermal ? '28%' : '24%'};">${lang === 'en' ? 'Total Value' : 'إجمالي القيمة'}</th>
+        <th style="width:${custCols[0]}%;">${lang === 'en' ? 'Group' : 'المجموعة'}</th>
+        <th class="num" style="width:${custCols[1]}%;">${lang === 'en' ? 'Total Qty' : 'إجمالي الكمية'}</th>
+        <th class="num" style="width:${custCols[2]}%;">${lang === 'en' ? 'Unit' : 'الوحدة'}</th>
+        <th class="num" style="width:${custCols[3]}%;">${lang === 'en' ? 'Total Value' : 'إجمالي القيمة'}</th>
       </tr>
     </thead>
     <tbody>

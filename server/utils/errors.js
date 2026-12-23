@@ -192,6 +192,146 @@ export function sanitizeInvoiceForRepresentative(invoice) {
   };
 }
 
+function allocateProportionalCents(targetAmount, weights) {
+  const count = weights.length;
+  if (count === 0) return [];
+  const targetCents = Math.round(Number(targetAmount || 0) * 100);
+  if (targetCents === 0) return new Array(count).fill(0);
+  const safe = weights.map((w) => (Number.isFinite(Number(w)) && Number(w) > 0 ? Number(w) : 0));
+  const totalW = safe.reduce((a, b) => a + b, 0);
+  if (totalW <= 0) {
+    const out = new Array(count).fill(0);
+    out[0] = targetCents / 100;
+    return out;
+  }
+  const raw = safe.map((w, idx) => {
+    const exact = (targetCents * w) / totalW;
+    const floored = exact >= 0 ? Math.floor(exact) : Math.ceil(exact);
+    return { idx, floored, rem: exact - floored, w };
+  });
+  let diff = targetCents - raw.reduce((a, r) => a + r.floored, 0);
+  const sorted = [...raw].sort((a, b) =>
+    diff >= 0 ? b.rem - a.rem || b.w - a.w || a.idx - b.idx : a.rem - b.rem || b.w - a.w || a.idx - b.idx
+  );
+  const step = diff >= 0 ? 1 : -1;
+  let i = 0;
+  while (diff !== 0 && sorted.length > 0) {
+    sorted[i % sorted.length].floored += step;
+    diff -= step;
+    i += 1;
+  }
+  const out = new Array(count).fill(0);
+  for (const r of raw) out[r.idx] = r.floored / 100;
+  return out;
+}
+
+/**
+ * Redacts a sales invoice strictly for customer-facing APIs, exports, and prints.
+ * Exposes ONLY 4-column group-consolidated rows (المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة).
+ * Strips ALL individual product names, flavors, codes, barcodes, productIds, unit prices, costs,
+ * notes, edit history, and cashbox/internal identifiers.
+ * Never sums incompatible units into one number.
+ */
+export function redactInvoiceForCustomer(invoice, { allowPriceView = true } = {}) {
+  if (!invoice) return invoice;
+  const rawItems = Array.isArray(invoice.items) ? invoice.items : [];
+  const buckets = new Map();
+  let sumLineDiscounts = 0;
+
+  for (const it of rawItems) {
+    const groupName = String(it?.categoryName || it?.groupName || 'مجموعة غير محددة').trim() || 'مجموعة غير محددة';
+    const groupId = String(it?.categoryId || it?.groupId || `grp:${groupName.toLowerCase()}`);
+    const unit = String(it?.unit || 'وحدة').trim() || 'وحدة';
+    const qty = Number(it?.quantity || 0);
+    const lineDisc = round2(it?.discount || 0);
+    const lineGross = round2(it?.isFreeGift ? 0 : qty * Number(it?.unitPrice || 0));
+    const lineNet = round2(
+      it?.total !== undefined && it?.total !== null ? Number(it.total) : Math.max(0, lineGross - lineDisc)
+    );
+    sumLineDiscounts = round2(sumLineDiscounts + lineDisc);
+
+    let bucket = buckets.get(groupId);
+    if (!bucket) {
+      bucket = {
+        groupId,
+        groupName,
+        grossTotal: 0,
+        lineNetTotal: 0,
+        unitQtyMap: new Map(),
+      };
+      buckets.set(groupId, bucket);
+    }
+    bucket.grossTotal = round2(bucket.grossTotal + lineGross);
+    bucket.lineNetTotal = round2(bucket.lineNetTotal + lineNet);
+    bucket.unitQtyMap.set(unit, round2((bucket.unitQtyMap.get(unit) || 0) + qty));
+  }
+
+  const ordered = Array.from(buckets.values()).sort((a, b) =>
+    a.groupName.localeCompare(b.groupName, 'ar')
+  );
+  const invDiscount = round2(invoice.discountTotal || 0);
+  const invTax = round2(invoice.taxTotal || 0);
+  const invGrand = round2(invoice.grandTotal || 0);
+  const weights = ordered.map((b) => (b.lineNetTotal > 0 ? b.lineNetTotal : Math.max(0, b.grossTotal)));
+  const invDiscDelta = Math.max(0, round2(invDiscount - sumLineDiscounts));
+  const allocDisc = allocateProportionalCents(invDiscDelta, weights);
+  const allocTax = allocateProportionalCents(invTax, weights);
+  const preAdj = round2(ordered.reduce((a, b, i) => a + b.lineNetTotal - allocDisc[i] + allocTax[i], 0));
+  const allocAdj = allocateProportionalCents(round2(invGrand - preAdj), weights);
+
+  const consolidatedGroups = ordered.map((b, i) => {
+    const unitQuantities = Array.from(b.unitQtyMap.entries()).map(([unit, quantity]) => ({ unit, quantity }));
+    const hasMixedUnits = unitQuantities.length > 1;
+    const totalValue = allowPriceView
+      ? round2(b.lineNetTotal - allocDisc[i] + allocTax[i] + allocAdj[i])
+      : 0;
+    return {
+      groupId: b.groupId,
+      groupName: b.groupName,
+      unitQuantities,
+      hasMixedUnits,
+      totalQuantity: !hasMixedUnits && unitQuantities.length === 1 ? unitQuantities[0].quantity : undefined,
+      unit: !hasMixedUnits && unitQuantities.length === 1 ? unitQuantities[0].unit : undefined,
+      totalValue,
+    };
+  });
+
+  // Never expose individual items, flavors, productId, productName, barcode, unitPrice, or purchasePrice
+  return {
+    id: invoice.id,
+    invoiceNumber: invoice.invoiceNumber,
+    type: invoice.type,
+    saleChannel: invoice.saleChannel,
+    date: invoice.date,
+    customerId: invoice.customerId,
+    customerName: invoice.customerName,
+    representativeId: invoice.representativeId,
+    representativeName: invoice.representativeName,
+    paymentType: invoice.paymentType,
+    status: invoice.status,
+    customerCopyMode: 'consolidated_groups',
+    consolidatedGroups,
+    items: [],
+    subtotal: allowPriceView ? round2(invoice.subtotal || 0) : 0,
+    discountTotal: allowPriceView ? invDiscount : 0,
+    taxTotal: allowPriceView ? invTax : 0,
+    grandTotal: allowPriceView ? invGrand : 0,
+    paidAmount: allowPriceView ? round2(invoice.paidAmount || 0) : 0,
+    appliedAdvanceAmount: allowPriceView ? round2(invoice.appliedAdvanceAmount || 0) : 0,
+    remainingAmount: allowPriceView ? round2(invoice.remainingAmount || 0) : 0,
+    payments: Array.isArray(invoice.payments)
+      ? invoice.payments.map((p) => ({
+          id: p.id,
+          date: p.date,
+          amount: allowPriceView ? round2(p.amount || 0) : 0,
+          method: p.method,
+        }))
+      : [],
+    createdAt: invoice.createdAt,
+    updatedAt: invoice.updatedAt,
+  };
+}
+
 export function isRepOwnerOfInvoice(inv, actor, repProfile = null) {
   if (!inv || !actor) return false;
   if (repProfile?.id && inv.representativeId === repProfile.id) return true;

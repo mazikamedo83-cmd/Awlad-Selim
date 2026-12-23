@@ -22,6 +22,7 @@ import {
 import {
   Customer,
   MarketingAdminSnapshot,
+  MarketingBundleItem,
   MarketingDiscountType,
   MarketingOffer,
   MarketingOfferImage,
@@ -157,6 +158,8 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
 
   const [prodPickerSearch, setProdPickerSearch] = useState('');
   const [custPickerSearch, setCustPickerSearch] = useState('');
+  const [bundleItems, setBundleItems] = useState<MarketingBundleItem[]>([]);
+  const [bundleSearch, setBundleSearch] = useState('');
 
   useRegisterUnsavedChanges('mkt-offers', formOpen, t('إدارة العروض التسويقية'));
 
@@ -190,6 +193,8 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     setImages([]);
     setProdPickerSearch('');
     setCustPickerSearch('');
+    setBundleItems([]);
+    setBundleSearch('');
   };
 
   const openCreateForm = () => {
@@ -244,6 +249,16 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
         sortOrder: img.sortOrder ?? i + 1,
       }))
     );
+    setBundleItems(
+      Array.isArray(offer.bundleItems)
+        ? offer.bundleItems.map((bi) => ({
+            productId: bi.productId,
+            unit: bi.unit,
+            quantity: Number(bi.quantity || 1),
+            ...(bi.offerUnitPrice !== undefined ? { offerUnitPrice: Number(bi.offerUnitPrice) } : {}),
+          }))
+        : []
+    );
     setFormOpen(true);
   };
 
@@ -260,6 +275,106 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     }
     return list;
   }, [singleSelectedProduct]);
+
+  const bundleSearchMatches = useMemo(() => {
+    const q = bundleSearch.trim().toLowerCase();
+    const list = q
+      ? activeProducts.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            (p.code || '').toLowerCase().includes(q) ||
+            (p.barcode || '').toLowerCase().includes(q) ||
+            (p.category || '').toLowerCase().includes(q) ||
+            (p.groupName || '').toLowerCase().includes(q)
+        )
+      : activeProducts;
+    return list.slice(0, 30);
+  }, [activeProducts, bundleSearch]);
+
+  const feasibility = useMemo(() => {
+    const prodMap = new Map(activeProducts.map((p) => [p.id, p]));
+    const sourceItems: MarketingBundleItem[] =
+      offerType === 'bundle'
+        ? bundleItems
+        : targetProductIds.map((pid) => ({
+            productId: pid,
+            unit: offerType === 'single_product' ? unit || prodMap.get(pid)?.baseUnit : prodMap.get(pid)?.baseUnit,
+            quantity: Math.max(1, Number(minQuantity) || 1),
+          }));
+    let totalCost = 0;
+    let totalRegular = 0;
+    let totalOfferByLines = 0;
+    let hasPerLineOffer = false;
+    const rows = sourceItems
+      .map((bi) => {
+        const p = prodMap.get(bi.productId);
+        if (!p) return null;
+        const unitName = bi.unit || p.baseUnit;
+        const unitObj = (p.units || []).find((u) => u.name === unitName);
+        const factor = unitObj ? Math.max(0.001, Number(unitObj.conversionFactor || 1)) : 1;
+        const unitCost =
+          unitObj && Number(unitObj.purchasePrice || 0) > 0
+            ? Number(unitObj.purchasePrice)
+            : Number(p.purchasePrice || 0) * factor;
+        const unitReg =
+          unitObj && Number(unitObj.sellingPrice || 0) > 0
+            ? Number(unitObj.sellingPrice)
+            : Number(p.sellingPrice || 0) * factor;
+        const qty = Math.max(0.001, Number(bi.quantity || 1));
+        const hasCustom = bi.offerUnitPrice !== undefined && Number.isFinite(Number(bi.offerUnitPrice));
+        if (hasCustom) hasPerLineOffer = true;
+        const unitOffer = hasCustom ? Math.max(0, Number(bi.offerUnitPrice)) : unitReg;
+        totalCost += unitCost * qty;
+        totalRegular += unitReg * qty;
+        totalOfferByLines += unitOffer * qty;
+        return {
+          productId: p.id,
+          name: p.name,
+          unit: unitName,
+          qty,
+          unitCost,
+          lineCost: unitCost * qty,
+          unitReg,
+          lineReg: unitReg * qty,
+          unitOffer,
+          lineOffer: unitOffer * qty,
+        };
+      })
+      .filter(Boolean) as Array<{
+      productId: string;
+      name: string;
+      unit: string;
+      qty: number;
+      unitCost: number;
+      lineCost: number;
+      unitReg: number;
+      lineReg: number;
+      unitOffer: number;
+      lineOffer: number;
+    }>;
+
+    let totalOffer = totalOfferByLines;
+    if (discountType === 'fixed_price' && Number(offerPrice) > 0) {
+      totalOffer = Number(offerPrice);
+    } else if (!hasPerLineOffer && discountType === 'percent' && Number(discountValue) > 0) {
+      totalOffer = totalRegular * (1 - Number(discountValue) / 100);
+    } else if (!hasPerLineOffer && discountType === 'fixed_amount' && Number(discountValue) > 0) {
+      totalOffer = Math.max(0, totalRegular - Number(discountValue));
+    }
+    const savings = totalRegular - totalOffer;
+    const expectedProfit = totalOffer - totalCost;
+    const marginPct = totalOffer > 0 ? (expectedProfit / totalOffer) * 100 : 0;
+    return {
+      rows,
+      totalCost,
+      totalRegular,
+      totalOffer,
+      savings,
+      expectedProfit,
+      marginPct,
+      isLoss: expectedProfit < 0,
+    };
+  }, [activeProducts, offerType, bundleItems, targetProductIds, unit, minQuantity, discountType, offerPrice, discountValue]);
 
   const handleMultiImageUpload = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -441,6 +556,19 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     const nextIsActive = status !== 'paused' && status !== 'ended';
     const nextIsPublished = status === 'published' || status === 'scheduled';
 
+    if (offerType === 'bundle' && bundleItems.length === 0) {
+      onFeedback({
+        type: 'error',
+        text: t('أضف صنفاً واحداً على الأقل للباقة مع تحديد الكمية.', 'Add at least one item with quantity to the bundle.'),
+      });
+      return;
+    }
+
+    const effectiveTargetProductIds =
+      offerType === 'bundle'
+        ? Array.from(new Set([...targetProductIds, ...bundleItems.map((bi) => bi.productId)]))
+        : targetProductIds;
+
     const payload: Partial<MarketingOffer> & { title: string } = {
       internalName: internalName.trim() || title.trim(),
       title: title.trim(),
@@ -458,7 +586,8 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       allowStacking,
       applyToPricing: effectiveDiscountType !== 'none' && applyToPricing,
       unit: offerType === 'single_product' ? unit || singleSelectedProduct?.baseUnit : undefined,
-      targetProductIds,
+      bundleItems: offerType === 'bundle' ? bundleItems : undefined,
+      targetProductIds: effectiveTargetProductIds,
       targetCollectionIds,
       targetBrandIds,
       targetCustomerIds,
@@ -1041,6 +1170,210 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                   `السعر الأساسي في المخزون (${formatLocaleNumber(singleSelectedProduct.sellingPrice)} ${t(currency)}) محفوظ ولا يتعدل بدون موافقة التسعير.`,
                   `Base inventory selling price (${singleSelectedProduct.sellingPrice}) remains untouched.`
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* Cross-Section Multi-Item Bundle Builder & Pre-Publish Feasibility Panel */}
+          {offerType === 'bundle' && (
+            <div className="border border-blue-200 dark:border-[#21375C] bg-blue-50/40 dark:bg-[#0F1F3A] rounded-lg p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="text-xs font-black text-[#011E58] dark:text-[#85B8FF]">
+                  {t('أصناف الباقة (من أي قسم أو مجموعة) وسعر كل صنف داخل العرض', 'Bundle Items (Any Group/Section) & Offer Unit Price')}
+                </p>
+                <span className="text-[10.5px] font-bold text-slate-500">
+                  {t('سعر البيع الأساسي في المخزون لن يتغير أبداً', 'Base catalog selling price is never modified')}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                <input
+                  type="text"
+                  value={bundleSearch}
+                  onChange={(e) => setBundleSearch(e.target.value)}
+                  placeholder={t('ابحث لإضافة صنف من أي قسم/مجموعة (الاسم، الكود، الباركود)...', 'Search any product across all sections/groups...')}
+                  className="w-full h-8 px-2.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] text-xs"
+                />
+                {bundleSearch.trim() && (
+                  <div className="max-h-36 overflow-y-auto rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0E1C36] divide-y divide-slate-100 dark:divide-[#1A2F54]">
+                    {bundleSearchMatches.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setBundleItems((prev) =>
+                            prev.some((x) => x.productId === p.id)
+                              ? prev
+                              : [...prev, { productId: p.id, unit: p.baseUnit, quantity: 1, offerUnitPrice: p.sellingPrice }]
+                          );
+                          setBundleSearch('');
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs hover:bg-blue-50 dark:hover:bg-[#162C54] cursor-pointer text-right"
+                      >
+                        <span className="font-bold text-slate-800 dark:text-[#E5F0FF] truncate">
+                          {p.name}
+                          {p.category ? <span className="text-[10px] text-slate-500 ms-1">({p.category})</span> : null}
+                        </span>
+                        <span className="text-[10.5px] font-mono text-slate-600 dark:text-[#B5C9E8] shrink-0">
+                          {formatLocaleNumber(p.purchasePrice)} / {formatLocaleNumber(p.sellingPrice)} {t(currency)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {bundleItems.length > 0 && (
+                <div className="overflow-x-auto rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0E1C36]">
+                  <table className="w-full text-[11px]">
+                    <thead className="bg-slate-100 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5]">
+                      <tr>
+                        <th className="p-1.5 text-right">{t('الصنف', 'Item')}</th>
+                        <th className="p-1.5 text-center">{t('الوحدة', 'Unit')}</th>
+                        <th className="p-1.5 text-center">{t('الكمية', 'Qty')}</th>
+                        <th className="p-1.5 text-center">{t('تكلفة الوحدة', 'Unit Cost')}</th>
+                        <th className="p-1.5 text-center">{t('السعر العادي', 'Regular Price')}</th>
+                        <th className="p-1.5 text-center">{t('سعر العرض/وحدة', 'Offer Price/Unit')}</th>
+                        <th className="p-1.5 text-center"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1A2F54]">
+                      {bundleItems.map((bi, idx) => {
+                        const p = activeProducts.find((x) => x.id === bi.productId);
+                        if (!p) return null;
+                        const units = [p.baseUnit, ...(p.units || []).map((u) => u.name)].filter(Boolean);
+                        const uObj = (p.units || []).find((u) => u.name === (bi.unit || p.baseUnit));
+                        const factor = uObj ? Math.max(0.001, Number(uObj.conversionFactor || 1)) : 1;
+                        const uCost = uObj && Number(uObj.purchasePrice || 0) > 0 ? Number(uObj.purchasePrice) : Number(p.purchasePrice || 0) * factor;
+                        const uReg = uObj && Number(uObj.sellingPrice || 0) > 0 ? Number(uObj.sellingPrice) : Number(p.sellingPrice || 0) * factor;
+                        return (
+                          <tr key={`${bi.productId}-${idx}`}>
+                            <td className="p-1.5 font-bold text-slate-800 dark:text-[#F3F7FC]">{p.name}</td>
+                            <td className="p-1.5 text-center">
+                              <select
+                                value={bi.unit || p.baseUnit}
+                                onChange={(e) =>
+                                  setBundleItems((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, unit: e.target.value } : row))
+                                  )
+                                }
+                                className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-1 py-0.5"
+                              >
+                                {units.map((u) => (
+                                  <option key={u} value={u}>{u}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="p-1.5 text-center">
+                              <input
+                                type="number"
+                                min={0.001}
+                                step="any"
+                                value={bi.quantity}
+                                onChange={(e) =>
+                                  setBundleItems((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx ? { ...row, quantity: Math.max(0.001, Number(e.target.value) || 1) } : row
+                                    )
+                                  )
+                                }
+                                className="w-16 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-1 py-0.5 text-center font-mono"
+                              />
+                            </td>
+                            <td className="p-1.5 text-center font-mono text-slate-600 dark:text-[#CBD9EE]">
+                              {formatLocaleNumber(uCost)}
+                            </td>
+                            <td className="p-1.5 text-center font-mono text-slate-600 dark:text-[#CBD9EE]">
+                              {formatLocaleNumber(uReg)}
+                            </td>
+                            <td className="p-1.5 text-center">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={bi.offerUnitPrice ?? ''}
+                                placeholder={String(uReg)}
+                                onChange={(e) =>
+                                  setBundleItems((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx
+                                        ? {
+                                            ...row,
+                                            offerUnitPrice: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
+                                          }
+                                        : row
+                                    )
+                                  )
+                                }
+                                className="w-20 rounded border border-blue-300 dark:border-[#3A5A91] bg-blue-50/40 dark:bg-[#132544] px-1 py-0.5 text-center font-mono font-bold"
+                              />
+                            </td>
+                            <td className="p-1.5 text-center">
+                              <button
+                                type="button"
+                                onClick={() => setBundleItems((prev) => prev.filter((_, i) => i !== idx))}
+                                className="p-1 text-red-500 hover:bg-red-50 rounded cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Pre-Publish Offer Feasibility Calculator */}
+          {feasibility.rows.length > 0 && offerType !== 'image_banner' && (
+            <div
+              className={`rounded-lg border p-3 space-y-2 text-xs ${
+                feasibility.isLoss
+                  ? 'border-rose-400 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/30'
+                  : 'border-emerald-300 bg-emerald-50/60 dark:border-emerald-800 dark:bg-emerald-950/20'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-black text-slate-900 dark:text-[#F3F7FC]">
+                  {t('تحليل جدوى العرض قبل النشر (مبني على تكلفة المخزون الفعلية)', 'Pre-Publish Feasibility Analysis (Actual Stock Cost)')}
+                </span>
+                {feasibility.isLoss && (
+                  <span className="font-black text-rose-700 dark:text-rose-300">
+                    {t('تحذير: العرض يحقق خسارة متوقعة!', 'Warning: Negative expected profit!')}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px]">
+                <div className="rounded bg-white/80 dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] p-2">
+                  <div className="text-slate-500 font-semibold">{t('إجمالي التكلفة', 'Total Cost')}</div>
+                  <div className="font-black font-mono text-slate-800 dark:text-[#E5F0FF]">{formatLocaleNumber(feasibility.totalCost)} {t(currency)}</div>
+                </div>
+                <div className="rounded bg-white/80 dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] p-2">
+                  <div className="text-slate-500 font-semibold">{t('إجمالي السعر العادي', 'Regular Total')}</div>
+                  <div className="font-black font-mono text-slate-800 dark:text-[#E5F0FF]">{formatLocaleNumber(feasibility.totalRegular)} {t(currency)}</div>
+                </div>
+                <div className="rounded bg-white/80 dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] p-2">
+                  <div className="text-slate-500 font-semibold">{t('سعر العرض الكلي', 'Total Offer Price')}</div>
+                  <div className="font-black font-mono text-[#003589] dark:text-[#85B8FF]">{formatLocaleNumber(feasibility.totalOffer)} {t(currency)}</div>
+                </div>
+                <div className="rounded bg-white/80 dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] p-2">
+                  <div className="text-slate-500 font-semibold">{t('توفير العميل', 'Customer Savings')}</div>
+                  <div className="font-black font-mono text-amber-700 dark:text-amber-300">{formatLocaleNumber(feasibility.savings)} {t(currency)}</div>
+                </div>
+                <div className="rounded bg-white/80 dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] p-2">
+                  <div className="text-slate-500 font-semibold">{t('الربح المتوقع', 'Expected Profit')}</div>
+                  <div className={`font-black font-mono ${feasibility.isLoss ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>
+                    {formatLocaleNumber(feasibility.expectedProfit)} {t(currency)}
+                  </div>
+                </div>
+                <div className="rounded bg-white/80 dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] p-2">
+                  <div className="text-slate-500 font-semibold">{t('هامش الربح %', 'Margin %')}</div>
+                  <div className={`font-black font-mono ${feasibility.isLoss ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>
+                    {feasibility.marginPct.toFixed(1)}%
+                  </div>
+                </div>
               </div>
             </div>
           )}

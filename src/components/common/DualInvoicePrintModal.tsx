@@ -8,6 +8,8 @@ import {
   Loader2,
   Printer,
   RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
   TestTube2,
   Users,
   XCircle,
@@ -21,7 +23,11 @@ import {
   buildCustomerConsolidatedHtml,
   buildDualInvoiceDocuments,
   buildRepPreparationHtml,
+  loadCopyPrintSettings,
+  resetCopyPrintSettings,
+  saveCopyPrintSettings,
   type DualPrintFormat,
+  type InvoiceCopyPrintSettings,
 } from '../../utils/dualInvoicePrint';
 import {
   executeOneClickDualPrint,
@@ -109,8 +115,43 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const [customerResult, setCustomerResult] = useState<SingleDocPrintResult | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showPrintLayoutSettings, setShowPrintLayoutSettings] = useState(false);
+  const [repPrintSettings, setRepPrintSettings] = useState<InvoiceCopyPrintSettings>(() =>
+    loadCopyPrintSettings('rep')
+  );
+  const [customerPrintSettings, setCustomerPrintSettings] = useState<InvoiceCopyPrintSettings>(() =>
+    loadCopyPrintSettings('customer')
+  );
   const [history, setHistory] = useState<DualPrintLogEntry[]>([]);
   const printClickGuardRef = useRef(false);
+
+  const activePrintSettings = activeTab === 'rep' ? repPrintSettings : customerPrintSettings;
+  const updateActivePrintSettings = (patch: Partial<InvoiceCopyPrintSettings>) => {
+    if (activeTab === 'rep') {
+      setRepPrintSettings((prev) => {
+        const next = { ...prev, ...patch };
+        saveCopyPrintSettings('rep', next);
+        return next;
+      });
+    } else {
+      setCustomerPrintSettings((prev) => {
+        const next = { ...prev, ...patch };
+        saveCopyPrintSettings('customer', next);
+        return next;
+      });
+    }
+  };
+  const updateActiveColumnWidth = (index: number, value: number) => {
+    const safe = Math.max(4, Math.min(70, Number(value) || 4));
+    const nextCols = [...activePrintSettings.columnWidthsPct];
+    nextCols[index] = safe;
+    updateActivePrintSettings({ columnWidthsPct: nextCols });
+  };
+  const handleResetActivePrintSettings = () => {
+    const defaults = resetCopyPrintSettings(activeTab);
+    if (activeTab === 'rep') setRepPrintSettings(defaults);
+    else setCustomerPrintSettings(defaults);
+  };
 
   const isThermal = format === 'thermal80' || format === 'thermal58';
   const effectiveInnerMm =
@@ -205,8 +246,9 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       printableWidthMm: isThermal ? effectiveInnerMm : undefined,
       bottomFeedMm: isThermal ? bottomFeedMm : undefined,
       fontScale: isThermal ? fontScale : undefined,
+      printSettings: repPrintSettings,
     });
-  }, [bundle, settings, format, lang, isThermal, effectiveInnerMm, bottomFeedMm, fontScale]);
+  }, [bundle, settings, format, lang, isThermal, effectiveInnerMm, bottomFeedMm, fontScale, repPrintSettings]);
 
   const customerHtml = useMemo(() => {
     if (!bundle) return '';
@@ -216,8 +258,9 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       printableWidthMm: isThermal ? effectiveInnerMm : undefined,
       bottomFeedMm: isThermal ? bottomFeedMm : undefined,
       fontScale: isThermal ? fontScale : undefined,
+      printSettings: customerPrintSettings,
     });
-  }, [bundle, settings, format, lang, isThermal, effectiveInnerMm, bottomFeedMm, fontScale]);
+  }, [bundle, settings, format, lang, isThermal, effectiveInnerMm, bottomFeedMm, fontScale, customerPrintSettings]);
 
   const activeHtml = activeTab === 'rep' ? repHtml : customerHtml;
 
@@ -684,6 +727,122 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {renderDocStatusBadge('rep', repState, repResult)}
           {renderDocStatusBadge('customer', customerState, customerResult)}
+        </div>
+
+        {/* Independent Print Layout Settings (Customer vs Rep) */}
+        <div className="rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0F1F3A]">
+          <button
+            type="button"
+            onClick={() => setShowPrintLayoutSettings((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-bold text-[#001868] dark:text-[#85B8FF] hover:bg-slate-50 dark:hover:bg-[#132544] cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              {activeTab === 'customer'
+                ? t('إعدادات طباعة فاتورة العميل (مستقلة)', 'Customer Invoice Print Settings (Independent)')
+                : t('إعدادات طباعة فاتورة المندوب (مستقلة)', 'Rep Invoice Print Settings (Independent)')}
+            </span>
+            <span className="text-[10.5px] font-semibold text-slate-500">
+              {showPrintLayoutSettings ? t('إخفاء', 'Hide') : t('تعديل الهوامش والخطوط والأعمدة', 'Adjust Margins, Fonts & Columns')}
+            </span>
+          </button>
+          {showPrintLayoutSettings && (
+            <div className="border-t border-slate-200 dark:border-[#21375C] p-3 space-y-2.5 text-[11px]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  <span>{t('هامش أعلى (مم)', 'Top Margin (mm)')}</span>
+                  <input type="number" min={0} max={40} value={activePrintSettings.marginTopMm} onChange={(e) => updateActivePrintSettings({ marginTopMm: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
+                </label>
+                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  <span>{t('هامش أسفل (مم)', 'Bottom Margin (mm)')}</span>
+                  <input type="number" min={0} max={40} value={activePrintSettings.marginBottomMm} onChange={(e) => updateActivePrintSettings({ marginBottomMm: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
+                </label>
+                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  <span>{t('هامش يمين (مم)', 'Right Margin (mm)')}</span>
+                  <input type="number" min={0} max={40} value={activePrintSettings.marginRightMm} onChange={(e) => updateActivePrintSettings({ marginRightMm: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
+                </label>
+                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  <span>{t('هامش يسار (مم)', 'Left Margin (mm)')}</span>
+                  <input type="number" min={0} max={40} value={activePrintSettings.marginLeftMm} onChange={(e) => updateActivePrintSettings({ marginLeftMm: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  <span>{t('حجم الخط (px)', 'Font Size (px)')}</span>
+                  <input type="number" min={7} max={18} step={0.5} value={activePrintSettings.fontSizePx} onChange={(e) => updateActivePrintSettings({ fontSizePx: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
+                </label>
+                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  <span>{t('حجم العنوان (px)', 'Header Size (px)')}</span>
+                  <input type="number" min={10} max={28} value={activePrintSettings.headerFontSizePx} onChange={(e) => updateActivePrintSettings({ headerFontSizePx: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
+                </label>
+                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  <span>{t('ارتفاع الصف (px)', 'Row Height (px)')}</span>
+                  <input type="number" min={14} max={56} value={activePrintSettings.rowHeightPx} onChange={(e) => updateActivePrintSettings({ rowHeightPx: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
+                </label>
+                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  <span>{t('المسافات (px)', 'Spacing (px)')}</span>
+                  <input type="number" min={0} max={28} value={activePrintSettings.spacingPx} onChange={(e) => updateActivePrintSettings({ spacingPx: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
+                </label>
+                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  <span>{t('حجم الشعار (px)', 'Logo Size (px)')}</span>
+                  <input type="number" min={18} max={96} value={activePrintSettings.logoSizePx} onChange={(e) => updateActivePrintSettings({ logoSizePx: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  <span>{t('محاذاة النص', 'Text Align')}</span>
+                  <select value={activePrintSettings.textAlign} onChange={(e) => updateActivePrintSettings({ textAlign: e.target.value as 'right' | 'center' | 'left' })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1">
+                    <option value="right">{t('يمين', 'Right')}</option>
+                    <option value="center">{t('وسط', 'Center')}</option>
+                    <option value="left">{t('يسار', 'Left')}</option>
+                  </select>
+                </label>
+                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  <span>{t('محاذاة الأرقام', 'Number Align')}</span>
+                  <select value={activePrintSettings.numberAlign} onChange={(e) => updateActivePrintSettings({ numberAlign: e.target.value as 'right' | 'center' | 'left' })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1">
+                    <option value="right">{t('يمين', 'Right')}</option>
+                    <option value="center">{t('وسط', 'Center')}</option>
+                    <option value="left">{t('يسار', 'Left')}</option>
+                  </select>
+                </label>
+                <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-[#CBD9EE] py-1 cursor-pointer">
+                  <input type="checkbox" checked={activePrintSettings.wrapText} onChange={(e) => updateActivePrintSettings({ wrapText: e.target.checked })} className="rounded border-slate-300" />
+                  <span>{t('التفاف النص داخل الخلية', 'Wrap cell text')}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleResetActivePrintSettings}
+                  className="inline-flex items-center justify-center gap-1 rounded border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#132544] px-2 py-1 font-bold text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{t('إعادة ضبط الافتراضي', 'Reset Defaults')}</span>
+                </button>
+              </div>
+              <div className="space-y-1">
+                <div className="font-semibold text-slate-700 dark:text-[#CBD9EE]">
+                  {t('نسب عرض الأعمدة (%)', 'Column Widths (%)')}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(activeTab === 'customer'
+                    ? [t('المجموعة', 'Group'), t('إجمالي الكمية', 'Total Qty'), t('الوحدة', 'Unit'), t('إجمالي القيمة', 'Total Value')]
+                    : ['#', t('الصنف', 'Product'), t('الشركة', 'Brand'), t('الكود', 'Code'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')]
+                  ).map((label, idx) => (
+                    <label key={label} className="flex items-center justify-between gap-1 rounded border border-slate-200 dark:border-[#21375C] px-2 py-1 bg-slate-50 dark:bg-[#132544]">
+                      <span className="truncate">{label}</span>
+                      <input
+                        type="number"
+                        min={4}
+                        max={70}
+                        value={Math.round(activePrintSettings.columnWidthsPct[idx] ?? 10)}
+                        onChange={(e) => updateActiveColumnWidth(idx, Number(e.target.value))}
+                        className="w-12 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0D1A33] px-1 py-0.5 text-center font-mono"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Sandboxed Live Preview Matching Exact Print Output */}

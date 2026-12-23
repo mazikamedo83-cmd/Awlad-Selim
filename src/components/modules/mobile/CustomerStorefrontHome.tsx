@@ -435,7 +435,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
           id: cat.id,
           name: ov?.displayName?.trim() || cat.name,
           rawCategoryName: cat.name,
-          imageUrl: ov?.imageUrl || '',
+          imageUrl: ov?.imageUrl || cat.image || '',
           sortOrder: ov?.sortOrder ?? idx + 1,
           productIds: undefined as string[] | undefined,
         };
@@ -1239,7 +1239,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                     onCta: () => onNavigateTab('categories'),
                   })}
 
-                  <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-6 lg:grid-cols-8">
+                  <div className="grid grid-rows-3 grid-flow-col auto-cols-[88px] gap-2.5 overflow-x-auto no-scrollbar pb-1 md:grid-flow-row md:grid-rows-3 md:grid-cols-6 lg:grid-cols-8 md:auto-cols-auto md:overflow-x-visible">
                     {rootMarketingCollections.map((col) => {
                       const colImg = col.imageUrl
                         ? resolveMarketingAssetUrl(col.imageUrl, cachedMarketingMedia)
@@ -1255,7 +1255,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                               onNavigateTab('categories');
                             }
                           }}
-                          className="group min-w-[82px] w-[82px] md:w-auto shrink-0 flex flex-col items-center gap-1.5 text-center cursor-pointer"
+                          className="group w-full flex flex-col items-center gap-1.5 text-center cursor-pointer"
                         >
                           <div className="w-full aspect-square rounded-2xl bg-[#EEF4FF] dark:bg-[#132544] border border-[#DCE6FA] dark:border-[#21375C] group-hover:border-[#0B3C91] shadow-2xs overflow-hidden flex items-center justify-center p-1.5 transition-all">
                             {colImg ? (
@@ -1279,32 +1279,37 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
 
                     {rootMarketingCollections.length === 0 &&
                       imageCategoryTiles
-                        .slice(0, 12)
-                        .map((tile) => (
-                          <button
-                            key={tile.id}
-                            type="button"
-                            onClick={() => onOpenCategory(tile.rawCategoryName, tile.productIds)}
-                            className="group min-w-[82px] w-[82px] md:w-auto shrink-0 flex flex-col items-center gap-1.5 text-center cursor-pointer"
-                          >
-                            <div className="w-full aspect-square rounded-2xl bg-[#EEF4FF] dark:bg-[#132544] border border-[#DCE6FA] dark:border-[#21375C] group-hover:border-[#0B3C91] shadow-2xs overflow-hidden flex items-center justify-center p-1.5 transition-all">
-                              {tile.imageUrl ? (
-                                <img
-                                  src={tile.imageUrl}
-                                  alt={tile.name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-contain rounded-xl"
-                                  loading="lazy"
-                                />
-                              ) : (
-                                <LayoutGrid className="w-7 h-7 text-[#0B3C91]/70 dark:text-[#85B8FF]" />
-                              )}
-                            </div>
-                            <span className="text-[11px] font-black text-[#0B2A6B] dark:text-[#DCE6F5] line-clamp-2 leading-tight">
-                              {tile.name}
-                            </span>
-                          </button>
-                        ))}
+                        .slice(0, 24)
+                        .map((tile) => {
+                          const tileImg = tile.imageUrl
+                            ? resolveMarketingAssetUrl(tile.imageUrl, cachedMarketingMedia)
+                            : '';
+                          return (
+                            <button
+                              key={tile.id}
+                              type="button"
+                              onClick={() => onOpenCategory(tile.rawCategoryName, tile.productIds)}
+                              className="group w-full flex flex-col items-center gap-1.5 text-center cursor-pointer"
+                            >
+                              <div className="w-full aspect-square rounded-2xl bg-[#EEF4FF] dark:bg-[#132544] border border-[#DCE6FA] dark:border-[#21375C] group-hover:border-[#0B3C91] shadow-2xs overflow-hidden flex items-center justify-center p-1.5 transition-all">
+                                {tileImg ? (
+                                  <img
+                                    src={tileImg}
+                                    alt={tile.name}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-contain rounded-xl"
+                                    loading="lazy"
+                                  />
+                                ) : (
+                                  <LayoutGrid className="w-7 h-7 text-[#0B3C91]/70 dark:text-[#85B8FF]" />
+                                )}
+                              </div>
+                              <span className="text-[11px] font-black text-[#0B2A6B] dark:text-[#DCE6F5] line-clamp-2 leading-tight">
+                                {tile.name}
+                              </span>
+                            </button>
+                          );
+                        })}
                   </div>
                 </section>
               );
