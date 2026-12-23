@@ -92,6 +92,8 @@ export interface TreasuryTransfer {
   attachmentName: string;
   attachmentDataRef: string;
   auditTrail: TreasuryTransferAuditItem[];
+  linkedRepTransferId?: string | null;
+  linkedRepTransferNumber?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -112,6 +114,8 @@ export interface RepCustodyLedgerEntry {
   relatedTransferNumber: string;
   relatedInvoiceNumber: string;
   relatedCustomerName: string;
+  linkedRepTransferId?: string | null;
+  linkedRepTransferNumber?: string;
   entryDate: string;
   notes: string;
   createdByName: string;
@@ -154,6 +158,8 @@ export interface RepCustodyExpense {
   reviewedByName: string;
   reviewedAt: string | null;
   rejectionReason: string;
+  linkedRepTransferId?: string | null;
+  linkedRepTransferNumber?: string;
   createdAt: string;
 }
 
@@ -173,6 +179,8 @@ export interface RepCustodySettlement {
   requestedByName: string;
   reviewedByName: string;
   rejectionReason: string;
+  linkedRepTransferId?: string | null;
+  linkedRepTransferNumber?: string;
   createdAt: string;
 }
 

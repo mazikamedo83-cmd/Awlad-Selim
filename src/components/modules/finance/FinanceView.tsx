@@ -1515,8 +1515,18 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             {
               key: 'category',
               header: t('نوع الحركة', 'Transaction Type'),
-              exportValue: (tx) => t(tx.category),
-              render: (tx) => <span className="font-bold text-slate-800">{t(tx.category)}</span>,
+              exportValue: (tx) =>
+                tx.type === 'sales_return_refund' || (tx.type === 'expense' && tx.relatedDocType === 'sales_return')
+                  ? t('رد مرتجع مبيعات نقدي', 'Cash Sales Return Refund')
+                  : t(tx.category),
+              render: (tx) =>
+                tx.type === 'sales_return_refund' || (tx.type === 'expense' && tx.relatedDocType === 'sales_return') ? (
+                  <span className="inline-block px-2 py-0.5 rounded border border-rose-200 bg-rose-50 text-rose-800 text-[11px] font-bold">
+                    {t('رد مرتجع مبيعات نقدي', 'Cash Sales Return Refund')}
+                  </span>
+                ) : (
+                  <span className="font-bold text-slate-800">{t(tx.category)}</span>
+                ),
             },
             {
               key: 'description',

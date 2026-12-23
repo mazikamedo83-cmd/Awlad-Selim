@@ -28,6 +28,8 @@ const roundQty3 = (val: number) => Math.round((Number(val || 0) + Number.EPSILON
 import { exportToExcel } from '../../common/ExcelExporter';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { CashTransferIcon, StockTransfersIcon, RepsFleetIcon, AccountsLedgerIcon } from '../../common/AppIcons';
+import { TransferOrderLedgerModal } from './TransferOrderLedgerModal';
+import { UnifiedRepStatementView } from './UnifiedRepStatementView';
 
 const REP_DEFAULT_PERMISSIONS: UserPermissions = {
   canView: true,
@@ -67,7 +69,7 @@ const REP_DEFAULT_PERMISSIONS: UserPermissions = {
 };
 
 interface RepTransferViewProps {
-  initialTab?: 'cash-transfers' | 'item-transfers' | 'reps-list' | 'rep-custody-statement';
+  initialTab?: 'cash-transfers' | 'item-transfers' | 'reps-list' | 'rep-custody-statement' | 'unified-statement';
   embeddedMode?: boolean;
 }
 
@@ -84,7 +86,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
   const { currentUser, hasPermission } = useAuth();
   const { t, isRtl } = usePreferences();
 
-  const [activeTab, setActiveTab] = useState<'cash-transfers' | 'item-transfers' | 'reps-list' | 'rep-custody-statement'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'cash-transfers' | 'item-transfers' | 'reps-list' | 'rep-custody-statement' | 'unified-statement'>(initialTab);
+  const [ledgerTransferId, setLedgerTransferId] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmState, setConfirmState] = useState<{
     isOpen: boolean;
@@ -1467,6 +1470,16 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           <AccountsLedgerIcon className="w-4 h-4 shrink-0" />
           <span>{t('كشف حساب وعهدة المندوب', 'Rep Account & Custody Statement')}</span>
         </button>
+
+        <button
+          onClick={() => setActiveTab('unified-statement')}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+            activeTab === 'unified-statement' ? 'bg-white text-blue-950 shadow-xs font-black' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Wallet className="w-4 h-4 shrink-0" />
+          <span>{t('كشف الحساب الموحد', 'Unified Statement')}</span>
+        </button>
       </div>
       )}
 
@@ -1714,6 +1727,11 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                         {t('تحويل بين مناديب', 'Rep-to-Rep Transfer')}
                       </span>
                     )}
+                    {req.linkedCustomerOrderNumber && (
+                      <span className="block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9px] font-mono font-bold">
+                        {t('طلب عميل:', 'Order:')} {req.linkedCustomerOrderNumber}
+                      </span>
+                    )}
                   </div>
                 ),
               },
@@ -1808,6 +1826,18 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>{t('فحص الأصناف', 'Inspect Items')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLedgerTransferId(req.id);
+                      }}
+                      className="px-2.5 py-1 bg-[#EEF3FA] text-[#003589] hover:bg-[#DCE6F5] rounded-lg font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                      title={t('فتح دفتر أمر التحويل الموحد', 'Open unified transfer order ledger')}
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span>{t('دفتر التحويل', 'Ledger')}</span>
                     </button>
                     {req.status === 'pending' && (!isRepUser) && (currentUser?.role === 'admin' || hasPermission('canManageTransfers')) && (
                       <button
@@ -1958,6 +1988,10 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
             },
           ]}
         />
+      )}
+
+      {activeTab === 'unified-statement' && (
+        <UnifiedRepStatementView isRepMode={isRepUser} initialRepId={custodyRepId} />
       )}
 
       {/* TAB 4: Rep Custody & Account Statement */}
@@ -3433,6 +3467,11 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           inputPlaceholder={confirmState.inputPlaceholder}
         />
       )}
+      <TransferOrderLedgerModal
+        isOpen={Boolean(ledgerTransferId)}
+        transferId={ledgerTransferId}
+        onClose={() => setLedgerTransferId(null)}
+      />
     </div>
   );
 };

@@ -23,6 +23,10 @@ import {
   approveRepCustodyReturnRequest,
   rejectRepCustodyReturnRequest,
 } from '../db/stores/inventoryAdminStore.js';
+import {
+  getTransferOrderLedger,
+  getUnifiedRepAccountStatement,
+} from '../db/stores/transferLedgerStore.js';
 import { getSupplierProductPriceHistory } from '../db/stores/catalogStore.js';
 import {
   requireAuth,
@@ -182,6 +186,62 @@ router.post(
       : (typeof rawBodyIdem === 'string' ? rawBodyIdem.trim() : '');
     const result = await updateRepItemTransferStatus(req.params.id, req.body || {}, req.auth.user, idemKey);
     res.json({ ok: true, ...result });
+  })
+);
+
+router.get(
+  '/rep-item-transfers/:id/ledger',
+  asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    if (
+      u.role !== 'representative' &&
+      u.role !== 'admin' &&
+      !u.permissions?.canManageReps &&
+      !u.permissions?.canManageTransfers &&
+      !u.permissions?.canManageInventory &&
+      !u.permissions?.canManageSales &&
+      !u.permissions?.canManageAccounts &&
+      !u.permissions?.canViewReports
+    ) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'ليس لديك صلاحية عرض دفتر أمر التحويل' });
+    }
+    const ledger = await getTransferOrderLedger(req.params.id, u);
+    res.json({ ok: true, ledger });
+  })
+);
+
+router.get(
+  '/rep-account-statement',
+  asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    if (
+      u.role !== 'representative' &&
+      u.role !== 'admin' &&
+      !u.permissions?.canManageReps &&
+      !u.permissions?.canManageTransfers &&
+      !u.permissions?.canManageInventory &&
+      !u.permissions?.canManageAccounts &&
+      !u.permissions?.canViewReports
+    ) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'ليس لديك صلاحية عرض كشف حساب المندوب الموحد' });
+    }
+    const repIdParam =
+      typeof req.query.repId === 'string' && req.query.repId.trim()
+        ? req.query.repId.trim()
+        : typeof req.query.representativeId === 'string' && req.query.representativeId.trim()
+        ? req.query.representativeId.trim()
+        : undefined;
+    const statement = await getUnifiedRepAccountStatement(
+      repIdParam,
+      {
+        dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
+        dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        transferNumber: typeof req.query.transferNumber === 'string' ? req.query.transferNumber : undefined,
+      },
+      u
+    );
+    res.json({ ok: true, statement });
   })
 );
 

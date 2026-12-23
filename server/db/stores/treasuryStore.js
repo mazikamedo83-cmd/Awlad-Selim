@@ -270,6 +270,8 @@ function mapPgTransfer(r) {
     auditTrail: Array.isArray(r.audit_trail) ? r.audit_trail : [],
     originDeviceId: r.origin_device_id || null,
     syncStatus: r.sync_status || 'synced',
+    linkedRepTransferId: r.linked_rep_transfer_id || null,
+    linkedRepTransferNumber: r.linked_rep_transfer_number || '',
     version: Number(r.version || 1),
     createdAt: isoTimestamp(r.created_at),
     updatedAt: isoTimestamp(r.updated_at || r.created_at),
@@ -328,6 +330,8 @@ function mapPgCustodyEntry(r) {
     relatedCustomerName: r.related_customer_name || '',
     relatedExpenseId: r.related_expense_id || null,
     relatedSettlementId: r.related_settlement_id || null,
+    linkedRepTransferId: r.linked_rep_transfer_id || null,
+    linkedRepTransferNumber: r.linked_rep_transfer_number || '',
     entryDate: isoDateOnly(r.entry_date),
     notes: r.notes || '',
     createdByUserId: r.created_by_user_id || null,
@@ -359,6 +363,8 @@ function mapPgCustodyExpense(r) {
     reviewedByName: r.reviewed_by_name || '',
     reviewedAt: r.reviewed_at ? isoTimestamp(r.reviewed_at) : null,
     rejectionReason: r.rejection_reason || '',
+    linkedRepTransferId: r.linked_rep_transfer_id || null,
+    linkedRepTransferNumber: r.linked_rep_transfer_number || '',
     createdAt: isoTimestamp(r.created_at),
     updatedAt: isoTimestamp(r.updated_at || r.created_at),
   };
@@ -389,6 +395,8 @@ function mapPgCustodySettlement(r) {
     reviewedByName: r.reviewed_by_name || '',
     reviewedAt: r.reviewed_at ? isoTimestamp(r.reviewed_at) : null,
     rejectionReason: r.rejection_reason || '',
+    linkedRepTransferId: r.linked_rep_transfer_id || null,
+    linkedRepTransferNumber: r.linked_rep_transfer_number || '',
     createdAt: isoTimestamp(r.created_at),
     updatedAt: isoTimestamp(r.updated_at || r.created_at),
   };
@@ -895,13 +903,15 @@ async function insertPgCustodyLedger(client, payload) {
       custody_cashbox_id, entry_type, direction, amount, balance_after, status, affects_pnl,
       related_transfer_id, related_transfer_number, related_invoice_id, related_invoice_number,
       related_customer_id, related_customer_name, related_expense_id, related_settlement_id,
+      linked_rep_transfer_id, linked_rep_transfer_number,
       entry_date, notes, created_by_user_id, created_by_name
     ) VALUES (
       $1,$2,$3,$4,$5,$6,
       $7,$8,$9,$10,$11,$12,$13,
       $14,$15,$16,$17,
       $18,$19,$20,$21,
-      $22,$23,$24,$25
+      $22,$23,
+      $24,$25,$26,$27
     ) ON CONFLICT (source_key) DO NOTHING
     RETURNING *`,
     [
@@ -926,6 +936,8 @@ async function insertPgCustodyLedger(client, payload) {
       payload.relatedCustomerName || '',
       payload.relatedExpenseId || null,
       payload.relatedSettlementId || null,
+      payload.linkedRepTransferId || null,
+      payload.linkedRepTransferNumber || '',
       payload.entryDate || todayIso(),
       payload.notes || '',
       payload.actor?.id || null,
@@ -964,6 +976,8 @@ function pushJsonCustodyLedger(db, payload) {
     relatedCustomerName: payload.relatedCustomerName || '',
     relatedExpenseId: payload.relatedExpenseId || null,
     relatedSettlementId: payload.relatedSettlementId || null,
+    linkedRepTransferId: payload.linkedRepTransferId || null,
+    linkedRepTransferNumber: payload.linkedRepTransferNumber || '',
     entryDate: payload.entryDate || todayIso(),
     notes: payload.notes || '',
     createdByUserId: payload.actor?.id || null,
@@ -972,6 +986,31 @@ function pushJsonCustodyLedger(db, payload) {
   };
   db.repCustodyLedger.push(entry);
   return entry;
+}
+
+async function resolveOptionalRepTransferPg(client, rawId, rawNumber = '') {
+  const tid = cleanStr(rawId, 64);
+  const tnum = cleanStr(rawNumber, 64);
+  if (!tid && !tnum) return { id: null, requestNumber: '' };
+  const r = tid
+    ? await client.query(`SELECT id, request_number FROM rep_item_transfers WHERE id = $1 LIMIT 1`, [tid])
+    : await client.query(`SELECT id, request_number FROM rep_item_transfers WHERE request_number = $1 LIMIT 1`, [tnum]);
+  if (!r.rows[0]) {
+    throw new AppError(404, `أمر التحويل المحدد (${tid || tnum}) غير موجود`, 'TRANSFER_ORDER_NOT_FOUND');
+  }
+  return { id: r.rows[0].id, requestNumber: r.rows[0].request_number || tnum };
+}
+
+function resolveOptionalRepTransferJson(db, rawId, rawNumber = '') {
+  const tid = cleanStr(rawId, 64);
+  const tnum = cleanStr(rawNumber, 64);
+  if (!tid && !tnum) return { id: null, requestNumber: '' };
+  const list = Array.isArray(db.repItemTransfers) ? db.repItemTransfers : [];
+  const row = tid ? list.find((x) => x.id === tid) : list.find((x) => x.requestNumber === tnum);
+  if (!row) {
+    throw new AppError(404, `أمر التحويل المحدد (${tid || tnum}) غير موجود`, 'TRANSFER_ORDER_NOT_FOUND');
+  }
+  return { id: row.id, requestNumber: row.requestNumber || tnum };
 }
 
 // =========================================================================
@@ -1268,6 +1307,8 @@ async function recordTransferCustodyEffectPg(client, transfer, sourceCb, targetC
         affectsPnl: false,
         relatedTransferId: transfer.id,
         relatedTransferNumber: transfer.transferNumber,
+        linkedRepTransferId: transfer.linkedRepTransferId || null,
+        linkedRepTransferNumber: transfer.linkedRepTransferNumber || '',
         entryDate: transfer.transferDate,
         notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} إلى ${targetCb.name}`,
         actor,
@@ -1292,6 +1333,8 @@ async function recordTransferCustodyEffectPg(client, transfer, sourceCb, targetC
         affectsPnl: false,
         relatedTransferId: transfer.id,
         relatedTransferNumber: transfer.transferNumber,
+        linkedRepTransferId: transfer.linkedRepTransferId || null,
+        linkedRepTransferNumber: transfer.linkedRepTransferNumber || '',
         entryDate: transfer.transferDate,
         notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} من ${sourceCb.name}`,
         actor,
@@ -1320,6 +1363,8 @@ function recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor
         affectsPnl: false,
         relatedTransferId: transfer.id,
         relatedTransferNumber: transfer.transferNumber,
+        linkedRepTransferId: transfer.linkedRepTransferId || null,
+        linkedRepTransferNumber: transfer.linkedRepTransferNumber || '',
         entryDate: transfer.transferDate,
         notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} إلى ${targetCb.name}`,
         actor,
@@ -1343,6 +1388,8 @@ function recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor
         affectsPnl: false,
         relatedTransferId: transfer.id,
         relatedTransferNumber: transfer.transferNumber,
+        linkedRepTransferId: transfer.linkedRepTransferId || null,
+        linkedRepTransferNumber: transfer.linkedRepTransferNumber || '',
         entryDate: transfer.transferDate,
         notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} من ${sourceCb.name}`,
         actor,
@@ -1652,6 +1699,11 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
         trail = appendTrail(trail, actor, 'completed', `تأكيد تحويل مباشر ${amount} من ${sourceCb.name} إلى ${targetCb.name}`);
       }
 
+      const repTrLink = await resolveOptionalRepTransferPg(
+        client,
+        input.linkedRepTransferId,
+        input.linkedRepTransferNumber
+      );
       const insRes = await client.query(
         `INSERT INTO treasury_transfers (
           id, transfer_number, client_uuid, idempotency_key, transfer_type,
@@ -1661,7 +1713,8 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           transfer_date, status, executed_by_user_id, executed_by_name,
           receiver_user_id, receiver_name, approved_by_user_id, approved_by_name,
           sent_at, approved_at, received_at, affects_pnl, notes,
-          attachment_name, attachment_data_ref, audit_trail, origin_device_id
+          attachment_name, attachment_data_ref, audit_trail, origin_device_id,
+          linked_rep_transfer_id, linked_rep_transfer_number
         ) VALUES (
           $1,$2,$3,$4,$5,
           $6,$7,$8,$9,
@@ -1670,7 +1723,8 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           $19,$20,$21,$22,
           $23,$24,$25,$26,
           $27,$28,$29,FALSE,$30,
-          $31,$32,$33::jsonb,$34
+          $31,$32,$33::jsonb,$34,
+          $35,$36
         ) RETURNING *`,
         [
           id, transferNumber, clientUuid, rawIdem, transferType,
@@ -1682,6 +1736,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           receiverUserId, receiverName, approvedByUserId, approvedByName,
           sentAt, approvedAt, receivedAt, notes,
           attachmentName, attachmentDataRef, JSON.stringify(trail), originDeviceId,
+          repTrLink.id, repTrLink.requestNumber,
         ]
       );
       const transfer = mapPgTransfer(insRes.rows[0]);
@@ -1693,12 +1748,14 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
         await client.query(
           `INSERT INTO financial_transactions (
             id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
-            category, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id
-          ) VALUES ($1,$2,$3,'transfer',$4,$5,$6,$7,$8,'treasury_transfer',$9,$10,$11,$12,$13)`,
+            category, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id,
+            linked_rep_transfer_id, linked_rep_transfer_number
+          ) VALUES ($1,$2,$3,'transfer',$4,$5,$6,$7,$8,'treasury_transfer',$9,$10,$11,$12,$13,$14,$15)`,
           [
             ftxId, ftxNo, transferDate, amount, targetCb.id, targetCb.name, targetCb.currentBalance,
             TRANSFER_TYPE_LABELS[transferType] || 'تحويل مالي', id, transferNumber,
             `تحويل ${transferNumber}: ${sourceCb.name} → ${targetCb.name}`, actorName, actor?.id || null,
+            repTrLink.id, repTrLink.requestNumber,
           ]
         );
       }
@@ -1916,6 +1973,8 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       attachmentDataRef,
       auditTrail: trail,
       originDeviceId,
+      linkedRepTransferId: resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber).id,
+      linkedRepTransferNumber: resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber).requestNumber,
       syncStatus: 'synced',
       version: 1,
       createdAt: ts,
@@ -1933,6 +1992,8 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
         category: TRANSFER_TYPE_LABELS[transferType] || 'تحويل مالي',
         amount,
         cashboxId: targetCb.id,
+        linkedRepTransferId: transfer.linkedRepTransferId || null,
+        linkedRepTransferNumber: transfer.linkedRepTransferNumber || '',
         cashboxName: targetCb.name,
         paymentMethod: 'cash',
         referenceId: id,
@@ -2777,19 +2838,36 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       if (!customer) throw new AppError(404, 'العميل غير موجود', 'NOT_FOUND');
 
       let invoiceNumber = '';
+      let linkedRepTransferId = null;
+      let linkedRepTransferNumber = '';
       if (invoiceId) {
-        const invRes = await client.query(`SELECT id, invoice_number, paid_amount, remaining_amount, grand_total FROM invoices WHERE id = $1 FOR UPDATE`, [invoiceId]);
+        const invRes = await client.query(`SELECT id, invoice_number, paid_amount, remaining_amount, grand_total, linked_rep_transfer_id, linked_rep_transfer_number FROM invoices WHERE id = $1 FOR UPDATE`, [invoiceId]);
         const inv = invRes.rows[0];
         if (!inv) throw new AppError(404, 'الفاتورة المرتبطة غير موجودة', 'NOT_FOUND');
         invoiceNumber = inv.invoice_number;
+        if (inv.linked_rep_transfer_id) {
+          linkedRepTransferId = inv.linked_rep_transfer_id;
+          linkedRepTransferNumber = inv.linked_rep_transfer_number || '';
+        }
+        const explicitLink = await resolveOptionalRepTransferPg(client, input.linkedRepTransferId, input.linkedRepTransferNumber);
+        if (explicitLink.id) {
+          linkedRepTransferId = explicitLink.id;
+          linkedRepTransferNumber = explicitLink.requestNumber;
+        }
         const nextPaid = round2(Number(inv.paid_amount || 0) + amount);
         const nextRem = round2(Math.max(0, Number(inv.grand_total || 0) - nextPaid));
         await client.query(`UPDATE invoices SET paid_amount = $1, remaining_amount = $2, updated_at = NOW() WHERE id = $3`, [nextPaid, nextRem, invoiceId]);
         await client.query(
-          `INSERT INTO invoice_payments (id, invoice_id, invoice_number, amount, date, payment_method, cashbox_id, cashbox_name, notes, collection_location, created_by, created_by_user_id)
-           VALUES ($1,$2,$3,$4,$5,'cash',$6,$7,$8,'rep',$9,$10)`,
-          [generateServerId('PAY'), invoiceId, invoiceNumber, amount, entryDate, lockedCb.id, lockedCb.name, notes || 'تحصيل بعهدة المندوب', actorName, actor?.id || null]
+          `INSERT INTO invoice_payments (id, invoice_id, invoice_number, amount, date, payment_method, cashbox_id, cashbox_name, notes, collection_location, created_by, created_by_user_id, linked_rep_transfer_id, linked_rep_transfer_number)
+           VALUES ($1,$2,$3,$4,$5,'cash',$6,$7,$8,'rep',$9,$10,$11,$12)`,
+          [generateServerId('PAY'), invoiceId, invoiceNumber, amount, entryDate, lockedCb.id, lockedCb.name, notes || 'تحصيل بعهدة المندوب', actorName, actor?.id || null, linkedRepTransferId, linkedRepTransferNumber]
         );
+      } else {
+        const explicitLink = await resolveOptionalRepTransferPg(client, input.linkedRepTransferId, input.linkedRepTransferNumber);
+        if (explicitLink.id) {
+          linkedRepTransferId = explicitLink.id;
+          linkedRepTransferNumber = explicitLink.requestNumber;
+        }
       }
 
       // Reduce customer receivable debt (NOT new revenue!)
@@ -2820,6 +2898,8 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         relatedInvoiceNumber: invoiceNumber,
         relatedCustomerId: customer.id,
         relatedCustomerName: customer.name,
+        linkedRepTransferId,
+        linkedRepTransferNumber,
         entryDate,
         notes: notes || `تحصيل نقدي من العميل ${customer.name}`,
         actor,
@@ -2848,12 +2928,14 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         `INSERT INTO financial_transactions (
           id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
           category, related_entity_type, related_entity_id, related_entity_name,
-          related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id
-        ) VALUES ($1,$2,$3,'receipt',$4,$5,$6,$7,'تحصيل عميل بعهدة مندوب','customer',$8,$9,'rep_custody_collection',$10,$11,$12,$13,$14)`,
+          related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id,
+          linked_rep_transfer_id, linked_rep_transfer_number
+        ) VALUES ($1,$2,$3,'receipt',$4,$5,$6,$7,'تحصيل عميل بعهدة مندوب','customer',$8,$9,'rep_custody_collection',$10,$11,$12,$13,$14,$15,$16)`,
         [
           ftxId, ftxNo, entryDate, amount, lockedCb.id, lockedCb.name, lockedCb.currentBalance,
           customer.id, customer.name, entry.id, entry.entryNumber,
           `تحصيل ${entry.entryNumber} من ${customer.name} بعهدة ${repName}`, actorName, actor?.id || null,
+          linkedRepTransferId, linkedRepTransferNumber,
         ]
       );
 
@@ -2894,10 +2976,21 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
     if (!customer) throw new AppError(404, 'العميل غير موجود', 'NOT_FOUND');
 
     let invoiceNumber = '';
+    let linkedRepTransferId = null;
+    let linkedRepTransferNumber = '';
     if (invoiceId) {
       const inv = db.invoices.find((i) => i.id === invoiceId);
       if (!inv) throw new AppError(404, 'الفاتورة المرتبطة غير موجودة', 'NOT_FOUND');
       invoiceNumber = inv.invoiceNumber;
+      if (inv.linkedRepTransferId) {
+        linkedRepTransferId = inv.linkedRepTransferId;
+        linkedRepTransferNumber = inv.linkedRepTransferNumber || '';
+      }
+      const explicitLink = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
+      if (explicitLink.id) {
+        linkedRepTransferId = explicitLink.id;
+        linkedRepTransferNumber = explicitLink.requestNumber;
+      }
       inv.paidAmount = round2(Number(inv.paidAmount || 0) + amount);
       inv.remainingAmount = round2(Math.max(0, Number(inv.grandTotal || 0) - inv.paidAmount));
       if (!Array.isArray(inv.payments)) inv.payments = [];
@@ -2912,9 +3005,17 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         cashboxName: repCb.name,
         notes: notes || 'تحصيل بعهدة المندوب',
         collectionLocation: 'rep',
+        linkedRepTransferId,
+        linkedRepTransferNumber,
         createdBy: actorName,
         createdAt: nowIso(),
       });
+    } else {
+      const explicitLink = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
+      if (explicitLink.id) {
+        linkedRepTransferId = explicitLink.id;
+        linkedRepTransferNumber = explicitLink.requestNumber;
+      }
     }
 
     customer.currentBalance = round2(Number(customer.currentBalance || 0) - amount);
@@ -2937,6 +3038,8 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       relatedInvoiceNumber: invoiceNumber,
       relatedCustomerId: customer.id,
       relatedCustomerName: customer.name,
+      linkedRepTransferId,
+      linkedRepTransferNumber,
       entryDate,
       notes: notes || `تحصيل نقدي من العميل ${customer.name}`,
       actor,
@@ -2971,6 +3074,8 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       paymentMethod: 'cash',
       referenceId: entry.id,
       referenceType: 'rep_custody_collection',
+      linkedRepTransferId,
+      linkedRepTransferNumber,
       description: `تحصيل ${entry.entryNumber} من ${customer.name} بعهدة ${repName}`,
       createdBy: actorName,
       createdAt: nowIso(),
@@ -3054,18 +3159,19 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
       if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
       const repCb = await ensureRepCustodyCashboxPg(client, representativeId);
       const repRes = await client.query(`SELECT name FROM representatives WHERE id = $1 LIMIT 1`, [representativeId]);
+      const repTrLink = await resolveOptionalRepTransferPg(client, input.linkedRepTransferId, input.linkedRepTransferNumber);
       const id = generateServerId('CEXP');
       const expNo = formatYearDocNo('CEX', await nextPgSeq(client, 'seq_custody_expense_no'));
       const ins = await client.query(
         `INSERT INTO rep_custody_expenses (
           id, expense_number, client_uuid, idempotency_key, representative_id, representative_name,
           custody_cashbox_id, category, amount, expense_date, description, attachment_name, attachment_data_ref,
-          status, requested_by_user_id, requested_by_name
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',$14,$15) RETURNING *`,
+          status, requested_by_user_id, requested_by_name, linked_rep_transfer_id, linked_rep_transfer_number
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',$14,$15,$16,$17) RETURNING *`,
         [
           id, expNo, clientUuid, rawIdem, representativeId, repRes.rows[0]?.name || '',
           repCb.id, category, amount, expenseDate, description, attachmentName, attachmentDataRef,
-          actor?.id || null, actorName,
+          actor?.id || null, actorName, repTrLink.id, repTrLink.requestNumber,
         ]
       );
       const result = mapPgCustodyExpense(ins.rows[0]);
@@ -3087,6 +3193,7 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
     if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
     const repCb = ensureRepCustodyCashboxJson(db, representativeId);
     const repName = db.representatives.find((r) => r.id === representativeId)?.name || '';
+    const repTrLink = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
     const ts = nowIso();
     const record = {
       id: generateServerId('CEXP'),
@@ -3103,6 +3210,8 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
       attachmentDataRef,
       status: 'pending',
       linkedExpenseIncomeId: null,
+      linkedRepTransferId: repTrLink.id,
+      linkedRepTransferNumber: repTrLink.requestNumber,
       requestedByUserId: actor?.id || null,
       requestedByName: actorName,
       reviewedByUserId: null,
@@ -3146,9 +3255,9 @@ export async function approveCustodyExpense(expenseId, actor) {
       const expIncId = generateServerId('EXP');
       const expIncNo = formatYearDocNo('EXP', await nextPgSeq(client, 'seq_cash_op_no'));
       await client.query(
-        `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, notes, created_by, created_by_user_id)
-         VALUES ($1,$2,'expense',$3,$4,$5,$6,$7,'cash',$8,$9,$10)`,
-        [expIncId, expIncNo, exp.category, exp.amount, exp.expenseDate, repCb.id, repCb.name, `${exp.expenseNumber}: ${exp.description || exp.category}`, actorName, actor?.id || null]
+        `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, notes, created_by, created_by_user_id, linked_rep_transfer_id, linked_rep_transfer_number)
+         VALUES ($1,$2,'expense',$3,$4,$5,$6,$7,'cash',$8,$9,$10,$11,$12)`,
+        [expIncId, expIncNo, exp.category, exp.amount, exp.expenseDate, repCb.id, repCb.name, `${exp.expenseNumber}: ${exp.description || exp.category}`, actorName, actor?.id || null, exp.linkedRepTransferId || null, exp.linkedRepTransferNumber || '']
       );
 
       await insertPgCustodyLedger(client, {
@@ -3163,6 +3272,8 @@ export async function approveCustodyExpense(expenseId, actor) {
         status: 'posted',
         affectsPnl: true,
         relatedExpenseId: exp.id,
+        linkedRepTransferId: exp.linkedRepTransferId || null,
+        linkedRepTransferNumber: exp.linkedRepTransferNumber || '',
         entryDate: exp.expenseDate,
         notes: `${exp.expenseNumber}: ${exp.description || exp.category}`,
         actor,
@@ -3190,9 +3301,10 @@ export async function approveCustodyExpense(expenseId, actor) {
       await client.query(
         `INSERT INTO financial_transactions (
           id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
-          category, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id
-        ) VALUES ($1,$2,$3,'expense',$4,$5,$6,$7,$8,'rep_custody_expense',$9,$10,$11,$12,$13)`,
-        [ftxId, ftxNo, exp.expenseDate, exp.amount, repCb.id, repCb.name, repCb.currentBalance, exp.category, exp.id, exp.expenseNumber, `مصروف عهدة معتمد ${exp.expenseNumber}`, actorName, actor?.id || null]
+          category, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id,
+          linked_rep_transfer_id, linked_rep_transfer_number
+        ) VALUES ($1,$2,$3,'expense',$4,$5,$6,$7,$8,'rep_custody_expense',$9,$10,$11,$12,$13,$14,$15)`,
+        [ftxId, ftxNo, exp.expenseDate, exp.amount, repCb.id, repCb.name, repCb.currentBalance, exp.category, exp.id, exp.expenseNumber, `مصروف عهدة معتمد ${exp.expenseNumber}`, actorName, actor?.id || null, exp.linkedRepTransferId || null, exp.linkedRepTransferNumber || '']
       );
 
       const upd = await client.query(
@@ -3235,6 +3347,8 @@ export async function approveCustodyExpense(expenseId, actor) {
       cashboxId: repCb.id,
       cashboxName: repCb.name,
       description: `${exp.expenseNumber}: ${exp.description || exp.category}`,
+      linkedRepTransferId: exp.linkedRepTransferId || null,
+      linkedRepTransferNumber: exp.linkedRepTransferNumber || '',
       createdBy: actorName,
       createdAt: nowIso(),
     });
@@ -3250,6 +3364,8 @@ export async function approveCustodyExpense(expenseId, actor) {
       status: 'posted',
       affectsPnl: true,
       relatedExpenseId: exp.id,
+      linkedRepTransferId: exp.linkedRepTransferId || null,
+      linkedRepTransferNumber: exp.linkedRepTransferNumber || '',
       entryDate: exp.expenseDate,
       notes: `${exp.expenseNumber}: ${exp.description || exp.category}`,
       actor,
@@ -3403,6 +3519,7 @@ export async function createCustodySettlement(input, actor) {
       if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
       const repCb = await ensureRepCustodyCashboxPg(client, representativeId);
       const repRes = await client.query(`SELECT name FROM representatives WHERE id = $1 LIMIT 1`, [representativeId]);
+      const repTrLink = await resolveOptionalRepTransferPg(client, input.linkedRepTransferId, input.linkedRepTransferNumber);
       const id = generateServerId('CSTL');
       const stlNo = formatYearDocNo('STL', await nextPgSeq(client, 'seq_custody_settlement_no'));
       const ins = await client.query(
@@ -3410,13 +3527,13 @@ export async function createCustodySettlement(input, actor) {
           id, settlement_number, client_uuid, representative_id, representative_name,
           custody_cashbox_id, counterparty_cashbox_id, settlement_type, amount, settlement_date,
           related_doc_type, related_doc_id, related_doc_number, reason, notes,
-          status, requested_by_user_id, requested_by_name
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'pending',$16,$17) RETURNING *`,
+          status, requested_by_user_id, requested_by_name, linked_rep_transfer_id, linked_rep_transfer_number
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'pending',$16,$17,$18,$19) RETURNING *`,
         [
           id, stlNo, clientUuid, representativeId, repRes.rows[0]?.name || '',
           repCb.id, counterpartyCashboxId, settlementType, amount, settlementDate,
           relatedDocType, relatedDocId, relatedDocNumber, reason, notes,
-          actor?.id || null, actorName,
+          actor?.id || null, actorName, repTrLink.id, repTrLink.requestNumber,
         ]
       );
       return mapPgCustodySettlement(ins.rows[0]);
@@ -3432,6 +3549,7 @@ export async function createCustodySettlement(input, actor) {
     if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
     const repCb = ensureRepCustodyCashboxJson(db, representativeId);
     const repName = db.representatives.find((r) => r.id === representativeId)?.name || '';
+    const repTrLink = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
     const ts = nowIso();
     const record = {
       id: generateServerId('CSTL'),
@@ -3447,6 +3565,8 @@ export async function createCustodySettlement(input, actor) {
       relatedDocType,
       relatedDocId,
       relatedDocNumber,
+      linkedRepTransferId: repTrLink.id,
+      linkedRepTransferNumber: repTrLink.requestNumber,
       reason,
       notes,
       status: 'pending',
@@ -3497,6 +3617,8 @@ export async function approveCustodySettlement(settlementId, actor) {
           status: 'posted',
           affectsPnl: false,
           relatedSettlementId: stl.id,
+          linkedRepTransferId: stl.linkedRepTransferId || null,
+          linkedRepTransferNumber: stl.linkedRepTransferNumber || '',
           entryDate: stl.settlementDate,
           notes: `${stl.settlementNumber}: ${stl.reason || stl.notes}`,
           actor,
@@ -3543,6 +3665,8 @@ export async function approveCustodySettlement(settlementId, actor) {
           status: 'posted',
           affectsPnl: false,
           relatedSettlementId: stl.id,
+          linkedRepTransferId: stl.linkedRepTransferId || null,
+          linkedRepTransferNumber: stl.linkedRepTransferNumber || '',
           entryDate: stl.settlementDate,
           notes: `${stl.settlementNumber}: ${stl.reason || stl.notes}`,
           actor,
@@ -3580,6 +3704,8 @@ export async function approveCustodySettlement(settlementId, actor) {
         status: 'posted',
         affectsPnl: false,
         relatedSettlementId: stl.id,
+        linkedRepTransferId: stl.linkedRepTransferId || null,
+        linkedRepTransferNumber: stl.linkedRepTransferNumber || '',
         entryDate: stl.settlementDate,
         notes: `${stl.settlementNumber}: ${stl.reason || stl.notes}`,
         actor,
@@ -3623,6 +3749,8 @@ export async function approveCustodySettlement(settlementId, actor) {
         status: 'posted',
         affectsPnl: false,
         relatedSettlementId: stl.id,
+        linkedRepTransferId: stl.linkedRepTransferId || null,
+        linkedRepTransferNumber: stl.linkedRepTransferNumber || '',
         entryDate: stl.settlementDate,
         notes: `${stl.settlementNumber}: ${stl.reason || stl.notes}`,
         actor,

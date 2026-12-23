@@ -22,6 +22,8 @@ import { Modal } from '../../common/Modal';
 import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
+import { apiRequest } from '../../../services/api';
+import { TransferOrderLedgerModal } from '../representatives/TransferOrderLedgerModal';
 
 const STATUS_META: Record<string, { labelAr: string; labelEn: string; cls: string }> = {
   pending: { labelAr: 'طلب جديد', labelEn: 'New Request', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
@@ -42,6 +44,7 @@ const STATUS_META: Record<string, { labelAr: string; labelEn: string; cls: strin
 export const CustomerRepOrdersView: React.FC = () => {
   const {
     customerItemOrders = [],
+    repItemTransfers = [],
     representatives,
     warehouses,
     cashboxes,
@@ -95,6 +98,9 @@ export const CustomerRepOrdersView: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [printData, setPrintData] = useState<PrintData | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [ledgerTransferId, setLedgerTransferId] = useState<string | null>(null);
+  const [linkTransferChoice, setLinkTransferChoice] = useState('');
+  const [linkTransferBusy, setLinkTransferBusy] = useState(false);
 
   // Action sub-modals
   const [rejectModalOrder, setRejectModalOrder] = useState<CustomerItemOrderRequest | null>(null);
@@ -106,6 +112,7 @@ export const CustomerRepOrdersView: React.FC = () => {
   const [assignModalOrder, setAssignModalOrder] = useState<CustomerItemOrderRequest | null>(null);
   const [assignRepId, setAssignRepId] = useState('');
   const [assignNotes, setAssignNotes] = useState('');
+  const [assignTransferId, setAssignTransferId] = useState('');
 
   const [advanceModalOrder, setAdvanceModalOrder] = useState<CustomerItemOrderRequest | null>(null);
   const [advanceAmount, setAdvanceAmount] = useState<number>(0);
@@ -740,6 +747,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                           onClick={() => {
                             setAssignModalOrder(ord);
                             setAssignRepId(ord.deliveryRepId || representatives[0]?.id || '');
+                            setAssignTransferId(ord.linkedRepTransferId || '');
                             setAssignNotes('');
                           }}
                           className="p-1.5 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] cursor-pointer"
@@ -959,6 +967,63 @@ export const CustomerRepOrdersView: React.FC = () => {
                   <p className="text-[#011E58] font-bold mt-1">
                     {t('مندوب التوصيل:', 'Delivery Rep:')} {selectedOrder.deliveryRepName}
                   </p>
+                )}
+                {selectedOrder.linkedRepTransferId ? (
+                  <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-bold text-slate-600">{t('أمر التحويل المرتبط:', 'Linked Transfer:')}</span>
+                    <button
+                      type="button"
+                      onClick={() => setLedgerTransferId(selectedOrder.linkedRepTransferId!)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#003589] font-mono font-bold text-[11px] cursor-pointer"
+                    >
+                      <Truck className="w-3 h-3" />
+                      {selectedOrder.linkedRepTransferNumber || selectedOrder.linkedRepTransferId}
+                    </button>
+                  </div>
+                ) : (
+                  canManageSales && !['rejected', 'cancelled'].includes(selectedOrder.status) && (
+                    <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                      <select
+                        value={linkTransferChoice}
+                        onChange={(e) => setLinkTransferChoice(e.target.value)}
+                        className="h-7 px-2 rounded border border-slate-300 bg-white text-[11px] font-bold max-w-[180px]"
+                      >
+                        <option value="">{t('-- ربط بأمر تحويل --', '-- Link Transfer --')}</option>
+                        {repItemTransfers
+                          .filter((tr) => !['rejected', 'cancelled'].includes(tr.status) && (!tr.linkedCustomerOrderId || tr.linkedCustomerOrderId === selectedOrder.id))
+                          .map((tr) => (
+                            <option key={tr.id} value={tr.id}>
+                              {tr.requestNumber} - {tr.representativeName}
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!linkTransferChoice || linkTransferBusy}
+                        onClick={async () => {
+                          if (!linkTransferChoice) return;
+                          setLinkTransferBusy(true);
+                          setFeedback(null);
+                          try {
+                            await apiRequest(`/api/orders/${encodeURIComponent(selectedOrder.id)}/link-transfer`, {
+                              method: 'POST',
+                              body: { transferId: linkTransferChoice },
+                            });
+                            setLinkTransferChoice('');
+                            setFeedback({ type: 'ok', text: t('تم ربط الطلب بأمر التحويل بنجاح', 'Order linked to transfer order successfully') });
+                            await refreshData();
+                          } catch (err) {
+                            setFeedback({ type: 'err', text: err instanceof Error ? err.message : t('تعذر ربط أمر التحويل', 'Failed to link transfer order') });
+                          } finally {
+                            setLinkTransferBusy(false);
+                          }
+                        }}
+                        className="h-7 px-2.5 rounded bg-[#003589] hover:bg-[#011E58] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {linkTransferBusy ? t('جاري الربط...', 'Linking...') : t('ربط', 'Link')}
+                      </button>
+                    </div>
+                  )
                 )}
               </div>
             </div>
@@ -1336,7 +1401,13 @@ export const CustomerRepOrdersView: React.FC = () => {
             e.preventDefault();
             if (!assignModalOrder || !assignRepId) return;
             const ok = await runAction(
-              () => assignOrderDeliveryRep(assignModalOrder.id, assignRepId, assignNotes),
+              () =>
+                assignOrderDeliveryRep(
+                  assignModalOrder.id,
+                  assignRepId,
+                  assignNotes,
+                  assignTransferId ? { linkedRepTransferId: assignTransferId } : undefined
+                ),
               t('تم إسناد المندوب للتوصيل بنجاح', 'Delivery rep assigned successfully')
             );
             if (ok) setAssignModalOrder(null);
@@ -1348,7 +1419,16 @@ export const CustomerRepOrdersView: React.FC = () => {
             <select
               required
               value={assignRepId}
-              onChange={(e) => setAssignRepId(e.target.value)}
+              onChange={(e) => {
+                const nextRep = e.target.value;
+                setAssignRepId(nextRep);
+                if (assignModalOrder && !assignModalOrder.linkedRepTransferId && assignTransferId) {
+                  const chosenTr = repItemTransfers.find((tr) => tr.id === assignTransferId);
+                  if (chosenTr && chosenTr.representativeId !== nextRep) {
+                    setAssignTransferId('');
+                  }
+                }
+              }}
               className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
             >
               <option value="">{t('-- اختر مندوباً --', '-- Select Representative --')}</option>
@@ -1359,6 +1439,37 @@ export const CustomerRepOrdersView: React.FC = () => {
               ))}
             </select>
           </div>
+          {assignModalOrder?.linkedRepTransferId ? (
+            <div className="p-2 rounded border border-amber-200 bg-amber-50 text-amber-900 font-bold text-[11px]">
+              {t('الطلب مربوط بأمر التحويل:', 'Order is linked to transfer:')}{' '}
+              <span className="font-mono">{assignModalOrder.linkedRepTransferNumber || assignModalOrder.linkedRepTransferId}</span>
+            </div>
+          ) : (
+            <div>
+              <label className="block font-bold text-slate-700 mb-0.5">
+                {t('ربط بأمر تحويل (اختياري):', 'Link Transfer Order (Optional):')}
+              </label>
+              <select
+                value={assignTransferId}
+                onChange={(e) => setAssignTransferId(e.target.value)}
+                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
+              >
+                <option value="">{t('-- بدون ربط بأمر تحويل --', '-- No transfer order link --')}</option>
+                {repItemTransfers
+                  .filter(
+                    (tr) =>
+                      !['rejected', 'cancelled'].includes(tr.status) &&
+                      (!assignRepId || tr.representativeId === assignRepId) &&
+                      (!tr.linkedCustomerOrderId || tr.linkedCustomerOrderId === assignModalOrder?.id)
+                  )
+                  .map((tr) => (
+                    <option key={tr.id} value={tr.id}>
+                      {tr.requestNumber} - {tr.representativeName}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="block font-bold text-slate-700 mb-0.5">{t('ملاحظات التوصيل:', 'Delivery Notes:')}</label>
             <input
@@ -1606,6 +1717,11 @@ export const CustomerRepOrdersView: React.FC = () => {
         isOpen={isPrintModalOpen}
         onClose={() => setIsPrintModalOpen(false)}
         data={printData}
+      />
+      <TransferOrderLedgerModal
+        isOpen={Boolean(ledgerTransferId)}
+        transferId={ledgerTransferId}
+        onClose={() => setLedgerTransferId(null)}
       />
     </div>
   );

@@ -14,7 +14,7 @@ if (!hasPgEnv) {
     console.error('[FAIL] AWLAD_REQUIRE_POSTGRES=true but DATABASE_URL / PGHOST is missing.');
     process.exit(1);
   }
-  console.log('[SKIP] postgresRealIntegrationTests.mjs skipped (no local PostgreSQL connection env configured; enforced on CI with PostgreSQL 16).');
+  console.log('[SKIP] postgresRealIntegrationTests.mjs skipped (no local PostgreSQL 16/18 connection env configured; pg-mem/JSON Ledger do NOT substitute for live PostgreSQL).');
   process.exit(0);
 }
 
@@ -74,7 +74,7 @@ async function req(baseUrl, method, urlPath, { token, body, headers = {} } = {})
   return { status: res.status, json };
 }
 
-console.log('\n=== AWLAD SELIM Real PostgreSQL 16 Integration & Transactional Integrity Suite ===');
+console.log('\n=== AWLAD SELIM Real PostgreSQL 16/18 Integration & Transactional Integrity Suite ===');
 
 let server = null;
 try {
@@ -91,6 +91,8 @@ try {
 
     const pool = getPool();
     assert.ok(pool, 'Real PG pool must be initialized');
+    const verRes = await pool.query(`SELECT version() AS ver`);
+    console.log(`  [INFO] Connected PostgreSQL version: ${verRes.rows[0]?.ver || 'unknown'}`);
 
     const tablesRes = await pool.query(`
       SELECT tablename FROM pg_tables WHERE schemaname = 'public'
@@ -1224,6 +1226,190 @@ try {
       await getPool().query(`DROP TRIGGER IF EXISTS ${trigName} ON order_status_history`).catch(() => {});
       await getPool().query(`DROP FUNCTION IF EXISTS ${fnName}()`).catch(() => {});
     }
+  });
+
+  await test('12. Real PostgreSQL 16/18 unified rep assignment, transfer linking, conflict guards (409), idempotency & rep visibility', async () => {
+    const trCreate = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+      token: adminToken,
+      body: {
+        representativeId: repId,
+        sourceWarehouseId: mainWhId,
+        targetWarehouseId: repVanWhId,
+        items: [{ productId, unit: 'قطعة', quantity: 1 }],
+        notes: 'أمر تحويل لاختبار الربط على PostgreSQL',
+      },
+    });
+    assert.ok([200, 201].includes(trCreate.status), JSON.stringify(trCreate.json));
+    const trObj = trCreate.json.transfer || trCreate.json.request || trCreate.json;
+    assert.ok(trObj?.id, 'Transfer order must have an id');
+
+    const ordCreate = await req(baseUrl, 'POST', '/api/orders', {
+      token: adminToken,
+      body: {
+        customerId,
+        items: [{ productId, unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 20 }],
+        notes: 'طلب عميل لاختبار إسناد المندوب على PostgreSQL',
+      },
+    });
+    assert.equal(ordCreate.status, 201, JSON.stringify(ordCreate.json));
+    const ordId = ordCreate.json.order.id;
+
+    // Create a second rep to verify mismatch conflict (409)
+    const rep2Create = await req(baseUrl, 'POST', '/api/representatives', {
+      token: adminToken,
+      body: {
+        name: 'مندوب ثاني اختبار تعارض',
+        phone: `010${Math.floor(10000000 + Math.random() * 89999999)}`,
+        commissionRate: 0,
+      },
+    });
+    assert.ok([200, 201].includes(rep2Create.status), JSON.stringify(rep2Create.json));
+    const rep2Id = (rep2Create.json.representative || rep2Create.json).id;
+
+    // Mismatched rep + transfer must fail 409
+    const badAssign = await req(baseUrl, 'POST', `/api/orders/${ordId}/assign-rep`, {
+      token: adminToken,
+      body: { repId: rep2Id, linkedRepTransferId: trObj.id },
+    });
+    assert.equal(badAssign.status, 409, `Expected 409 on rep/transfer mismatch, got ${badAssign.status}`);
+    assert.equal(badAssign.json?.code, 'REP_TRANSFER_REP_MISMATCH');
+
+    // Valid assign + bidirectional link
+    const okAssign = await req(baseUrl, 'POST', `/api/orders/${ordId}/assign-rep`, {
+      token: adminToken,
+      body: { repId, linkedRepTransferId: trObj.id, notes: 'إسناد وربط متزامن' },
+    });
+    assert.equal(okAssign.status, 200, JSON.stringify(okAssign.json));
+    assert.equal(okAssign.json.order.linkedRepTransferId, trObj.id);
+    assert.equal(okAssign.json.order.deliveryRepId, repId);
+    const ver1 = Number(okAssign.json.order.version || 1);
+
+    // Idempotent retry must NOT bump version or duplicate history
+    const histBefore = Number(
+      (await getPool().query('SELECT COUNT(*)::int AS cnt FROM order_status_history WHERE order_id = $1', [ordId])).rows[0].cnt
+    );
+    const retryAssign = await req(baseUrl, 'POST', `/api/orders/${ordId}/assign-rep`, {
+      token: adminToken,
+      body: { repId, linkedRepTransferId: trObj.id },
+    });
+    assert.equal(retryAssign.status, 200, JSON.stringify(retryAssign.json));
+    assert.equal(Number(retryAssign.json.order.version || 1), ver1);
+    const histAfter = Number(
+      (await getPool().query('SELECT COUNT(*)::int AS cnt FROM order_status_history WHERE order_id = $1', [ordId])).rows[0].cnt
+    );
+    assert.equal(histAfter, histBefore);
+
+    // Changing rep without resolving linked transfer must fail 409
+    const conflictReassign = await req(baseUrl, 'POST', `/api/orders/${ordId}/assign-rep`, {
+      token: adminToken,
+      body: { repId: rep2Id },
+    });
+    assert.equal(conflictReassign.status, 409, `Expected 409 on linked order rep change, got ${conflictReassign.status}`);
+    assert.equal(conflictReassign.json?.code, 'ORDER_REP_TRANSFER_CONFLICT');
+
+    // Rep sees the assigned order via repToken
+    const repOrders = await req(baseUrl, 'GET', '/api/orders', { token: repToken });
+    assert.equal(repOrders.status, 200, JSON.stringify(repOrders.json));
+    assert.ok((repOrders.json.orders || []).some((o) => o.id === ordId), 'Assigned order must appear in rep order list');
+
+    // Transfer row in PostgreSQL must carry reverse link
+    const trRow = (
+      await getPool().query('SELECT linked_customer_order_id FROM rep_item_transfers WHERE id = $1', [trObj.id])
+    ).rows[0];
+    assert.equal(trRow?.linked_customer_order_id, ordId);
+  });
+
+  await test('13. Real PostgreSQL 16/18 transfer order ledger & unified rep statement endpoints', async () => {
+    const trList = await req(baseUrl, 'GET', '/api/inventory/rep-item-transfers', { token: adminToken });
+    assert.equal(trList.status, 200, JSON.stringify(trList.json));
+    const firstTr = (trList.json.transfers || trList.json.requests || [])[0];
+    assert.ok(firstTr?.id, 'At least one transfer order must exist');
+
+    const ledgerRes = await req(baseUrl, 'GET', `/api/inventory/rep-item-transfers/${firstTr.id}/ledger`, { token: adminToken });
+    assert.equal(ledgerRes.status, 200, JSON.stringify(ledgerRes.json));
+    assert.equal(ledgerRes.json.ledger?.transfer?.id, firstTr.id);
+
+    const stmtRes = await req(baseUrl, 'GET', `/api/treasury/custody/unified-statement?representativeId=${encodeURIComponent(repId)}`, {
+      token: adminToken,
+    });
+    assert.equal(stmtRes.status, 200, JSON.stringify(stmtRes.json));
+    assert.ok(stmtRes.json.statement?.representative?.id === repId);
+  });
+
+  await test('14. Real PostgreSQL 16/18 cash sales return uses type sales_return_refund (never expense) & matches credit note balances', async () => {
+    const invCreate = await req(baseUrl, 'POST', '/api/invoices', {
+      token: adminToken,
+      body: {
+        type: 'sales',
+        customerId,
+        warehouseId: mainWhId,
+        cashboxId: cbMainId,
+        paidAmount: 200,
+        paymentMethod: 'cash',
+        items: [{ productId, unit: 'قطعة', unitFactor: 1, quantity: 2, unitPrice: 100, sellingPrice: 100 }],
+        notes: 'فاتورة لاختبار تصنيف رد المرتجع النقدي على PostgreSQL',
+      },
+    });
+    assert.ok([200, 201].includes(invCreate.status), JSON.stringify(invCreate.json));
+    const inv = invCreate.json.invoice;
+
+    const cbBeforeCash = Number((await getPool().query('SELECT current_balance FROM cashboxes WHERE id = $1', [cbMainId])).rows[0].current_balance);
+    const custBeforeCash = Number((await getPool().query('SELECT current_balance FROM customers WHERE id = $1', [customerId])).rows[0].current_balance);
+
+    // Cash refund of 1 unit (100)
+    const cashRet = await req(baseUrl, 'POST', '/api/invoices/returns', {
+      token: adminToken,
+      body: {
+        type: 'sales_return',
+        originalInvoiceId: inv.id,
+        warehouseId: mainWhId,
+        cashboxId: cbMainId,
+        refundType: 'cash',
+        reason: 'اختبار تصنيف رد نقدي PG',
+        items: [{ productId, unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 100 }],
+      },
+    });
+    assert.ok([200, 201].includes(cashRet.status), JSON.stringify(cashRet.json));
+    const cashRetId = cashRet.json.invoiceReturn.id;
+
+    const cbAfterCash = Number((await getPool().query('SELECT current_balance FROM cashboxes WHERE id = $1', [cbMainId])).rows[0].current_balance);
+    const custAfterCash = Number((await getPool().query('SELECT current_balance FROM customers WHERE id = $1', [customerId])).rows[0].current_balance);
+    assert.equal(cbAfterCash, cbBeforeCash - 100, 'Cash return must decrease cashbox by 100');
+    assert.equal(custAfterCash, custBeforeCash, 'Cash return must not alter customer balance');
+
+    const ftRow = (
+      await getPool().query(
+        `SELECT type, related_doc_type, amount FROM financial_transactions WHERE related_doc_id = $1 AND related_doc_type = 'sales_return'`,
+        [cashRetId]
+      )
+    ).rows[0];
+    assert.ok(ftRow, 'Cash sales return must write a financial_transactions row');
+    assert.equal(ftRow.type, 'sales_return_refund', 'Cash sales return refund must have type sales_return_refund, NOT expense');
+
+    // Credit note (balance) return of 1 unit (100)
+    const balRet = await req(baseUrl, 'POST', '/api/invoices/returns', {
+      token: adminToken,
+      body: {
+        type: 'sales_return',
+        originalInvoiceId: inv.id,
+        warehouseId: mainWhId,
+        refundType: 'balance',
+        reason: 'اختبار إشعار دائن PG',
+        items: [{ productId, unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 100 }],
+      },
+    });
+    assert.ok([200, 201].includes(balRet.status), JSON.stringify(balRet.json));
+    const cbAfterBal = Number((await getPool().query('SELECT current_balance FROM cashboxes WHERE id = $1', [cbMainId])).rows[0].current_balance);
+    const custAfterBal = Number((await getPool().query('SELECT current_balance FROM customers WHERE id = $1', [customerId])).rows[0].current_balance);
+    assert.equal(cbAfterBal, cbAfterCash, 'Credit note return must not touch cashbox');
+    assert.equal(custAfterBal, custAfterCash - 100, 'Credit note return must credit customer balance by 100');
+
+    // Confirm operating expenses table has zero entries from sales return
+    const reportData = await loadFullReportDataset(adminUser);
+    assert.ok(
+      !(reportData.expenseIncomes || []).some((e) => String(e.category || '').includes('مرتجع مبيعات')),
+      'Operating expenses must never contain sales return refunds'
+    );
   });
 
   console.log(`\n[SUCCESS] Real PostgreSQL integration suite passed (${passed} checks).\n`);

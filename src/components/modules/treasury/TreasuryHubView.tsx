@@ -27,6 +27,8 @@ import { useData } from '../../../context/DataContext';
 import { Modal } from '../../common/Modal';
 import { exportToExcel } from '../../common/ExcelExporter';
 import { PrintDocumentModal, type PrintData } from '../../common/PrintDocument';
+import { TransferOrderLedgerModal } from '../representatives/TransferOrderLedgerModal';
+import { UnifiedRepStatementView } from '../representatives/UnifiedRepStatementView';
 import {
   treasuryApi,
   TreasuryAccount,
@@ -202,6 +204,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
   } | null>(null);
   const [reasonText, setReasonText] = useState('');
   const [statementPrintData, setStatementPrintData] = useState<PrintData | null>(null);
+  const [ledgerTransferId, setLedgerTransferId] = useState<string | null>(null);
+  const [showUnifiedStatement, setShowUnifiedStatement] = useState(false);
 
   const [handoverModalOpen, setHandoverModalOpen] = useState(false);
   const [handoverForm, setHandoverForm] = useState({
@@ -883,7 +887,19 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                   const st = STATUS_LABELS[trf.status] || { label: trf.status, cls: 'bg-slate-100 text-slate-700' };
                   return (
                     <tr key={trf.id} className="hover:bg-slate-50/70">
-                      <td className="p-3 font-mono text-xs font-semibold text-slate-900">{trf.transferNumber}</td>
+                      <td className="p-3 font-mono text-xs font-semibold text-slate-900">
+                        <div>{trf.transferNumber}</div>
+                        {trf.linkedRepTransferId && (
+                          <button
+                            type="button"
+                            onClick={() => setLedgerTransferId(trf.linkedRepTransferId!)}
+                            className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#003589] text-[10px] font-mono font-bold cursor-pointer"
+                          >
+                            <ArrowLeftRight className="w-2.5 h-2.5" />
+                            {trf.linkedRepTransferNumber || trf.linkedRepTransferId}
+                          </button>
+                        )}
+                      </td>
                       <td className="p-3 text-slate-600">{trf.transferDate}</td>
                       <td className="p-3 text-xs text-slate-700">{TRANSFER_TYPE_LABELS[trf.transferType] || trf.transferType}</td>
                       <td className="p-3">{trf.sourceCashboxName}</td>
@@ -1072,7 +1088,19 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     const st = STATUS_LABELS[ex.status] || { label: ex.status, cls: 'bg-slate-100 text-slate-700' };
                     return (
                       <tr key={ex.id}>
-                        <td className="p-2.5 font-mono text-xs">{ex.expenseNumber}</td>
+                        <td className="p-2.5 font-mono text-xs">
+                          <div>{ex.expenseNumber}</div>
+                          {ex.linkedRepTransferId && (
+                            <button
+                              type="button"
+                              onClick={() => setLedgerTransferId(ex.linkedRepTransferId!)}
+                              className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#003589] text-[10px] font-mono font-bold cursor-pointer"
+                            >
+                              <ArrowLeftRight className="w-2.5 h-2.5" />
+                              {ex.linkedRepTransferNumber || ex.linkedRepTransferId}
+                            </button>
+                          )}
+                        </td>
                         <td className="p-2.5">{ex.expenseDate}</td>
                         <td className="p-2.5 font-medium">{ex.representativeName}</td>
                         <td className="p-2.5">{ex.category}</td>
@@ -1142,7 +1170,19 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     const st = STATUS_LABELS[s.status] || { label: s.status, cls: 'bg-slate-100 text-slate-700' };
                     return (
                       <tr key={s.id}>
-                        <td className="p-2.5 font-mono text-xs">{s.settlementNumber}</td>
+                        <td className="p-2.5 font-mono text-xs">
+                          <div>{s.settlementNumber}</div>
+                          {s.linkedRepTransferId && (
+                            <button
+                              type="button"
+                              onClick={() => setLedgerTransferId(s.linkedRepTransferId!)}
+                              className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#003589] text-[10px] font-mono font-bold cursor-pointer"
+                            >
+                              <ArrowLeftRight className="w-2.5 h-2.5" />
+                              {s.linkedRepTransferNumber || s.linkedRepTransferId}
+                            </button>
+                          )}
+                        </td>
                         <td className="p-2.5">{s.settlementDate}</td>
                         <td className="p-2.5 font-medium">{s.representativeName}</td>
                         <td className="p-2.5">{s.settlementType}</td>
@@ -1196,8 +1236,20 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
       {tab === 'statement' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-            <h2 className="text-lg font-bold text-slate-900">كشف حساب العهدة المالية للمندوب</h2>
+            <h2 className="text-lg font-bold text-slate-900">
+              {showUnifiedStatement ? 'كشف حساب المندوب الموحد (بضاعة + مالية)' : 'كشف حساب العهدة المالية للمندوب'}
+            </h2>
             <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowUnifiedStatement((prev) => !prev)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#003589] hover:bg-[#011E58] text-white text-xs font-semibold cursor-pointer"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                {showUnifiedStatement ? 'العودة للكشف المالي التفصيلي' : 'عرض كشف الحساب الموحد'}
+              </button>
+              {!showUnifiedStatement && (
+              <>
               <button
                 onClick={exportStatementExcel}
                 disabled={!statement}
@@ -1252,8 +1304,15 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
               >
                 <Printer className="w-3.5 h-3.5" /> طباعة / PDF
               </button>
+              </>
+              )}
             </div>
           </div>
+
+          {showUnifiedStatement ? (
+            <UnifiedRepStatementView initialRepId={stmtRepId} />
+          ) : (
+          <>
 
           <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 print:hidden">
             <select
@@ -1337,7 +1396,19 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                         <td className="p-2.5 text-emerald-700 font-semibold">{e.direction === 'in' ? fmtMoney(e.amount) : '-'}</td>
                         <td className="p-2.5 text-rose-700 font-semibold">{e.direction === 'out' ? fmtMoney(e.amount) : '-'}</td>
                         <td className="p-2.5 font-bold">{fmtMoney(e.runningBalance ?? e.balanceAfter)}</td>
-                        <td className="p-2.5 font-mono text-xs">{e.relatedTransferNumber || e.relatedInvoiceNumber || e.relatedCustomerName || '-'}</td>
+                        <td className="p-2.5 font-mono text-xs">
+                          <div>{e.relatedTransferNumber || e.relatedInvoiceNumber || e.relatedCustomerName || '-'}</div>
+                          {e.linkedRepTransferId && (
+                            <button
+                              type="button"
+                              onClick={() => setLedgerTransferId(e.linkedRepTransferId!)}
+                              className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#003589] text-[10px] font-mono font-bold cursor-pointer"
+                            >
+                              <ArrowLeftRight className="w-2.5 h-2.5" />
+                              {e.linkedRepTransferNumber || e.linkedRepTransferId}
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                     {statement.entries.length === 0 && (
@@ -1347,6 +1418,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                 </table>
               </div>
             </>
+          )}
+          </>
           )}
         </div>
       )}
@@ -1775,6 +1848,11 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
         isOpen={Boolean(statementPrintData)}
         onClose={() => setStatementPrintData(null)}
         data={statementPrintData}
+      />
+      <TransferOrderLedgerModal
+        isOpen={Boolean(ledgerTransferId)}
+        transferId={ledgerTransferId}
+        onClose={() => setLedgerTransferId(null)}
       />
     </div>
   );

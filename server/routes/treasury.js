@@ -35,6 +35,7 @@ import {
   settleLegacyInTransitBalance,
   syncTreasuryBatchOperations,
 } from '../db/stores/treasuryStore.js';
+import { getUnifiedRepAccountStatement } from '../db/stores/transferLedgerStore.js';
 
 const router = Router();
 
@@ -292,6 +293,42 @@ router.get(
       invoiceNumber: typeof req.query.invoiceNumber === 'string' ? req.query.invoiceNumber : '',
       transferNumber: typeof req.query.transferNumber === 'string' ? req.query.transferNumber : '',
     });
+    res.json({ ok: true, statement });
+  })
+);
+
+router.get(
+  '/custody/unified-statement',
+  asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    if (
+      u.role !== 'representative' &&
+      u.role !== 'admin' &&
+      !u.permissions?.canManageReps &&
+      !u.permissions?.canManageTransfers &&
+      !u.permissions?.canManageInventory &&
+      !u.permissions?.canManageAccounts &&
+      !u.permissions?.canViewReports &&
+      !hasGranularPermission(u, 'canViewTreasuryReports')
+    ) {
+      throw new AppError(403, 'ليس لديك صلاحية عرض كشف حساب المندوب الموحد', 'FORBIDDEN');
+    }
+    const repIdParam =
+      typeof req.query.representativeId === 'string' && req.query.representativeId.trim()
+        ? req.query.representativeId.trim()
+        : typeof req.query.repId === 'string' && req.query.repId.trim()
+        ? req.query.repId.trim()
+        : undefined;
+    const statement = await getUnifiedRepAccountStatement(
+      repIdParam,
+      {
+        dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : '',
+        dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : '',
+        search: typeof req.query.search === 'string' ? req.query.search : '',
+        transferNumber: typeof req.query.transferNumber === 'string' ? req.query.transferNumber : '',
+      },
+      u
+    );
     res.json({ ok: true, statement });
   })
 );

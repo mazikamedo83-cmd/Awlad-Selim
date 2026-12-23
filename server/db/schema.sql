@@ -2764,3 +2764,72 @@ CREATE TABLE IF NOT EXISTS treasury_reconciliations (
 CREATE INDEX IF NOT EXISTS idx_treasury_recon_cashbox ON treasury_reconciliations(cashbox_id, reconciliation_date DESC);
 CREATE INDEX IF NOT EXISTS idx_treasury_recon_status ON treasury_reconciliations(status);
 
+-- =========================================================================
+-- Unified Transfer Order Ledger & Customer-Order Bidirectional Links (Nullable, Non-Destructive)
+-- Zero speculative backfilling for legacy records; original rep_item_transfers.id is the canonical reference.
+-- =========================================================================
+ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_orders_linked_rep_transfer ON customer_item_orders(linked_rep_transfer_id);
+
+ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS linked_customer_order_id VARCHAR(64);
+ALTER TABLE rep_item_transfers ADD COLUMN IF NOT EXISTS linked_customer_order_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_rep_item_transfers_customer_order ON rep_item_transfers(linked_customer_order_id);
+
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_invoice_payments_rep_transfer ON invoice_payments(linked_rep_transfer_id);
+
+ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_invoice_returns_rep_transfer ON invoice_returns(linked_rep_transfer_id);
+
+ALTER TABLE sales_return_requests ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE sales_return_requests ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_sales_return_reqs_rep_transfer ON sales_return_requests(linked_rep_transfer_id);
+
+ALTER TABLE purchase_return_requests ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE purchase_return_requests ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_purchase_return_reqs_rep_transfer ON purchase_return_requests(linked_rep_transfer_id);
+
+ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_fin_tx_rep_transfer ON financial_transactions(linked_rep_transfer_id);
+
+ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_expenses_incomes_rep_transfer ON expenses_incomes(linked_rep_transfer_id);
+
+ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE rep_transfers ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_rep_transfers_rep_transfer ON rep_transfers(linked_rep_transfer_id);
+
+ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_rep_custody_ops_rep_transfer ON rep_custody_operations(linked_rep_transfer_id);
+
+ALTER TABLE rep_custody_return_requests ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE rep_custody_return_requests ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_rep_custody_ret_reqs_rep_transfer ON rep_custody_return_requests(linked_rep_transfer_id);
+
+ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_order_adv_pay_rep_transfer ON order_advance_payments(linked_rep_transfer_id);
+
+ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_treasury_transfers_rep_transfer ON treasury_transfers(linked_rep_transfer_id);
+
+ALTER TABLE rep_custody_ledger ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE rep_custody_ledger ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_rep_custody_ledger_rep_transfer ON rep_custody_ledger(linked_rep_transfer_id);
+
+ALTER TABLE rep_custody_expenses ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE rep_custody_expenses ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_rep_custody_expenses_rep_transfer ON rep_custody_expenses(linked_rep_transfer_id);
+
+ALTER TABLE rep_custody_settlements ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE rep_custody_settlements ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_rep_custody_settlements_rep_transfer ON rep_custody_settlements(linked_rep_transfer_id);
+
+

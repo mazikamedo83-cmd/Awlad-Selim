@@ -70,6 +70,36 @@ import {
 } from './mode.js';
 import { listUserNotifications } from '../../utils/notificationService.js';
 
+async function resolveOptionalRepTransferPg(client, rawId, rawNumber) {
+  const idVal = String(rawId || '').trim();
+  const numVal = String(rawNumber || '').trim();
+  if (!idVal && !numVal) return { id: null, number: null };
+  let row = null;
+  if (idVal) {
+    row = (await client.query(`SELECT id, request_number FROM rep_item_transfers WHERE id = $1 LIMIT 1`, [idVal])).rows[0] || null;
+  } else if (numVal) {
+    row = (await client.query(`SELECT id, request_number FROM rep_item_transfers WHERE request_number = $1 LIMIT 1`, [numVal])).rows[0] || null;
+  }
+  if (!row) {
+    throw new AppError(404, 'أمر التحويل المرتبط غير موجود', 'TRANSFER_ORDER_NOT_FOUND');
+  }
+  return { id: row.id, number: row.request_number || numVal || null };
+}
+
+function resolveOptionalRepTransferJson(db, rawId, rawNumber) {
+  const idVal = String(rawId || '').trim();
+  const numVal = String(rawNumber || '').trim();
+  if (!idVal && !numVal) return { id: null, number: null };
+  const list = Array.isArray(db.repItemTransfers) ? db.repItemTransfers : [];
+  const row = idVal
+    ? list.find((r) => r.id === idVal)
+    : list.find((r) => String(r.requestNumber || '').trim() === numVal);
+  if (!row) {
+    throw new AppError(404, 'أمر التحويل المرتبط غير موجود', 'TRANSFER_ORDER_NOT_FOUND');
+  }
+  return { id: row.id, number: row.requestNumber || numVal || null };
+}
+
 const GRANULAR_INHERITED_KEYS = new Set([
   'canEditSalePrice',
   'canApplyDiscount',
@@ -780,6 +810,8 @@ export async function getStaffBootstrapData(actor) {
           senderRepresentativeName: rit.sender_representative_name || undefined,
           invoiceId: rit.invoice_id || undefined,
           invoiceNumber: rit.invoice_number || undefined,
+          linkedCustomerOrderId: rit.linked_customer_order_id || undefined,
+          linkedCustomerOrderNumber: rit.linked_customer_order_number || undefined,
           sourceWarehouseId: rit.source_warehouse_id,
           sourceWarehouseName: rit.source_warehouse_name,
           targetWarehouseId: rit.target_warehouse_id,
@@ -1649,14 +1681,19 @@ export async function createRepTransfer(payload, actor, idempotencyKey = '') {
         receiverName = direction === 'rep_to_owner' ? 'الفرع الرئيسي (الخزينة)' : repRow.name;
       }
 
+      const trLink = await resolveOptionalRepTransferPg(
+        client,
+        payload.linkedRepTransferId,
+        payload.linkedRepTransferNumber
+      );
       const seqRes = await client.query(`SELECT nextval('seq_rep_transfer_no') AS n`);
       const transferNumber = `TRN-${yearStr}-${String(seqRes.rows[0].n).padStart(5, '0')}`;
       const cashboxIdVal = cb?.id || null;
       const cashboxNameVal = cb?.name || 'تحويل مباشر بين المناديب';
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO rep_transfers (id, transfer_number, representative_id, representative_name, direction, sender_id, sender_name, receiver_id, receiver_name, type, amount, cashbox_id, cashbox_name, date, status, notes, sent_at, audit_trail, idempotency_key, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$5,$10,$11,$12,$13,'awaiting_receipt',$14,$15,$16,$17,$18,$19,$20,$21,$15)`,
+        `INSERT INTO rep_transfers (id, transfer_number, representative_id, representative_name, direction, sender_id, sender_name, receiver_id, receiver_name, type, amount, cashbox_id, cashbox_name, date, status, notes, linked_rep_transfer_id, linked_rep_transfer_number, sent_at, audit_trail, idempotency_key, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$5,$10,$11,$12,$13,'awaiting_receipt',$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$17)`,
         [
           id,
           transferNumber,
@@ -1672,6 +1709,8 @@ export async function createRepTransfer(payload, actor, idempotencyKey = '') {
           cashboxNameVal,
           dateStr,
           String(payload.notes || ''),
+          trLink.id,
+          trLink.number,
           now,
           JSON.stringify([auditEntry]),
           cleanIdem ? (cleanIdem.length <= 128 ? cleanIdem : scopedIdem) : null,
@@ -1697,6 +1736,7 @@ export async function createRepTransfer(payload, actor, idempotencyKey = '') {
         cashboxId: cashboxIdVal || '',
         cashboxName: cashboxNameVal,
         notes: String(payload.notes || ''),
+        ...(trLink.id ? { linkedRepTransferId: trLink.id, linkedRepTransferNumber: trLink.number || undefined } : {}),
         status: 'awaiting_receipt',
         sentAt: now,
         createdBy: actorName,
@@ -1765,6 +1805,11 @@ export async function createRepTransfer(payload, actor, idempotencyKey = '') {
       receiverName = direction === 'rep_to_owner' ? 'الفرع الرئيسي (الخزينة)' : repRow.name;
     }
 
+    const trLinkJson = resolveOptionalRepTransferJson(
+      db,
+      payload.linkedRepTransferId,
+      payload.linkedRepTransferNumber
+    );
     const cashboxIdVal = cb?.id || '';
     const cashboxNameVal = cb?.name || 'تحويل مباشر بين المناديب';
     const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
@@ -1786,6 +1831,7 @@ export async function createRepTransfer(payload, actor, idempotencyKey = '') {
       cashboxId: cashboxIdVal,
       cashboxName: cashboxNameVal,
       notes: String(payload.notes || ''),
+      ...(trLinkJson.id ? { linkedRepTransferId: trLinkJson.id, linkedRepTransferNumber: trLinkJson.number || undefined } : {}),
       status: 'awaiting_receipt',
       sentAt: now,
       createdBy: actorName,
@@ -3227,12 +3273,35 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
             });
           }
 
+          let linkedOrdRow = null;
+          const rawOrdId = String(payload.linkedCustomerOrderId || '').trim();
+          const rawOrdNo = String(payload.linkedCustomerOrderNumber || '').trim();
+          if (rawOrdId || rawOrdNo) {
+            linkedOrdRow = rawOrdId
+              ? (await client.query('SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE', [rawOrdId])).rows[0]
+              : (await client.query('SELECT * FROM customer_item_orders WHERE request_number = $1 FOR UPDATE', [rawOrdNo])).rows[0];
+            if (!linkedOrdRow) {
+              throw new AppError(404, 'طلب العميل المرتبط غير موجود', 'ORDER_NOT_FOUND');
+            }
+            if (linkedOrdRow.linked_rep_transfer_id) {
+              throw new AppError(
+                409,
+                `طلب العميل (${linkedOrdRow.request_number}) مرتبط بالفعل بأمر التحويل (${linkedOrdRow.linked_rep_transfer_number || linkedOrdRow.linked_rep_transfer_id})`,
+                'ORDER_ALREADY_LINKED_TO_TRANSFER'
+              );
+            }
+          }
+
           const rtrSeqRes = await client.query(`SELECT nextval('seq_rep_item_transfer_no') AS n`);
           const requestNumber = `RTR-${String(rtrSeqRes.rows[0].n).padStart(5, '0')}`;
           const actorCtx = await resolveActorIdentityPgTx(client, actor);
+          const resolvedOrdId = linkedOrdRow?.id || null;
+          const resolvedOrdNo = linkedOrdRow?.request_number || null;
+          const resolvedInvoiceId = cleanInvoiceId || linkedOrdRow?.invoice_id || null;
+          const resolvedInvoiceNo = cleanInvoiceNumber || linkedOrdRow?.invoice_number || null;
           await client.query(
-            `INSERT INTO rep_item_transfers (id, request_number, date, representative_id, representative_name, sender_representative_id, sender_representative_name, invoice_id, invoice_number, source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name, transfer_mode, status, notes, idempotency_key, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pending',$15,$16,$17,$18,$19,$20,$21)`,
+            `INSERT INTO rep_item_transfers (id, request_number, date, representative_id, representative_name, sender_representative_id, sender_representative_name, invoice_id, invoice_number, linked_customer_order_id, linked_customer_order_number, source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name, transfer_mode, status, notes, idempotency_key, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending',$17,$18,$19,$20,$21,$22,$23)`,
             [
               id,
               requestNumber,
@@ -3241,8 +3310,10 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
               representativeName,
               senderRepresentativeId || null,
               senderRepresentativeName || '',
-              cleanInvoiceId || null,
-              cleanInvoiceNumber || null,
+              resolvedInvoiceId,
+              resolvedInvoiceNo,
+              resolvedOrdId,
+              resolvedOrdNo,
               srcWhId,
               srcWhName || '',
               repTargetWhId,
@@ -3276,10 +3347,29 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
               ]
             );
           }
-          if (cleanInvoiceId) {
+          if (resolvedInvoiceId) {
             await client.query(
               `UPDATE invoices SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2, updated_at = $3 WHERE id = $4`,
-              [id, requestNumber, now, cleanInvoiceId]
+              [id, requestNumber, now, resolvedInvoiceId]
+            );
+          }
+          if (linkedOrdRow) {
+            await client.query(
+              `UPDATE customer_item_orders SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2, delivery_rep_id = COALESCE(delivery_rep_id, $3), delivery_rep_name = CASE WHEN COALESCE(delivery_rep_name, '') = '' THEN $4 ELSE delivery_rep_name END, version = COALESCE(version, 1) + 1, updated_at = $5 WHERE id = $6`,
+              [id, requestNumber, representativeId, representativeName, now, linkedOrdRow.id]
+            );
+            await client.query(
+              `INSERT INTO order_status_history (id, order_id, from_status, to_status, changed_by_user_id, changed_by_name, reason, changed_at)
+               VALUES ($1,$2,$3,$3,$4,$5,$6,$7)`,
+              [
+                generateServerId('OSH'),
+                linkedOrdRow.id,
+                linkedOrdRow.status,
+                actor.id || null,
+                actorName,
+                `ربط الطلب بأمر التحويل (${requestNumber}) للمندوب (${representativeName})`,
+                now,
+              ]
             );
           }
 
@@ -3312,6 +3402,10 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
             representativeName,
             senderRepresentativeId,
             senderRepresentativeName,
+            invoiceId: resolvedInvoiceId || undefined,
+            invoiceNumber: resolvedInvoiceNo || undefined,
+            linkedCustomerOrderId: resolvedOrdId || undefined,
+            linkedCustomerOrderNumber: resolvedOrdNo || undefined,
             sourceWarehouseId: srcWhId,
             sourceWarehouseName: srcWhName || '',
             targetWarehouseId: repTargetWhId,
@@ -3465,9 +3559,32 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       };
     });
 
+    let linkedOrdJson = null;
+    const rawOrdIdJson = String(payload.linkedCustomerOrderId || '').trim();
+    const rawOrdNoJson = String(payload.linkedCustomerOrderNumber || '').trim();
+    if (rawOrdIdJson || rawOrdNoJson) {
+      linkedOrdJson = rawOrdIdJson
+        ? (db.customerItemOrders || []).find((o) => o.id === rawOrdIdJson)
+        : (db.customerItemOrders || []).find((o) => o.requestNumber === rawOrdNoJson);
+      if (!linkedOrdJson) {
+        throw new AppError(404, 'طلب العميل المرتبط غير موجود', 'ORDER_NOT_FOUND');
+      }
+      if (linkedOrdJson.linkedRepTransferId) {
+        throw new AppError(
+          409,
+          `طلب العميل (${linkedOrdJson.requestNumber}) مرتبط بالفعل بأمر التحويل (${linkedOrdJson.linkedRepTransferNumber || linkedOrdJson.linkedRepTransferId})`,
+          'ORDER_ALREADY_LINKED_TO_TRANSFER'
+        );
+      }
+    }
+
     const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
     const rtrSeqJson = nextJsonSequence(db, 'repItemTransferNo', db.repItemTransfers || [], 'requestNumber', /^RTR-(\d+)$/i);
     const requestNumber = `RTR-${String(rtrSeqJson).padStart(5, '0')}`;
+    const resolvedOrdIdJson = linkedOrdJson?.id || undefined;
+    const resolvedOrdNoJson = linkedOrdJson?.requestNumber || undefined;
+    const resolvedInvoiceIdJson = payload.invoiceId || linkedOrdJson?.invoiceId || undefined;
+    const resolvedInvoiceNoJson = payload.invoiceNumber || linkedOrdJson?.invoiceNumber || undefined;
     const reqObj = {
       ...payload,
       items: clonedItems,
@@ -3475,6 +3592,10 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       representativeName,
       senderRepresentativeId: senderRepresentativeId || undefined,
       senderRepresentativeName: senderRepresentativeName || undefined,
+      invoiceId: resolvedInvoiceIdJson,
+      invoiceNumber: resolvedInvoiceNoJson,
+      linkedCustomerOrderId: resolvedOrdIdJson,
+      linkedCustomerOrderNumber: resolvedOrdNoJson,
       sourceWarehouseId: srcWhId,
       sourceWarehouseName: srcWhName || '',
       targetWarehouseId: repTargetWhId,
@@ -3493,12 +3614,32 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       createdAt: now,
     };
     db.repItemTransfers.unshift(reqObj);
-    if (payload.invoiceId) {
-      const inv = db.invoices.find((i) => i.id === payload.invoiceId);
+    if (resolvedInvoiceIdJson) {
+      const inv = db.invoices.find((i) => i.id === resolvedInvoiceIdJson);
       if (inv) {
         inv.linkedRepTransferId = id;
         inv.linkedRepTransferNumber = requestNumber;
       }
+    }
+    if (linkedOrdJson) {
+      linkedOrdJson.linkedRepTransferId = id;
+      linkedOrdJson.linkedRepTransferNumber = requestNumber;
+      if (!linkedOrdJson.deliveryRepId) {
+        linkedOrdJson.deliveryRepId = representativeId;
+        linkedOrdJson.deliveryRepName = representativeName;
+      }
+      linkedOrdJson.version = Number(linkedOrdJson.version || 1) + 1;
+      linkedOrdJson.updatedAt = now;
+      linkedOrdJson.statusHistory = linkedOrdJson.statusHistory || [];
+      linkedOrdJson.statusHistory.push({
+        id: generateServerId('OSH'),
+        fromStatus: linkedOrdJson.status,
+        toStatus: linkedOrdJson.status,
+        changedByUserId: actor.id,
+        changedByName: actorName,
+        reason: `ربط الطلب بأمر التحويل (${requestNumber}) للمندوب (${representativeName})`,
+        changedAt: now,
+      });
     }
 
     let dispatchDurationMs = undefined;
@@ -3527,6 +3668,10 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       representativeName,
       senderRepresentativeId,
       senderRepresentativeName,
+      invoiceId: resolvedInvoiceIdJson,
+      invoiceNumber: resolvedInvoiceNoJson,
+      linkedCustomerOrderId: resolvedOrdIdJson,
+      linkedCustomerOrderNumber: resolvedOrdNoJson,
       sourceWarehouseId: srcWhId,
       sourceWarehouseName: srcWhName || '',
       targetWarehouseId: repTargetWhId,
@@ -6681,26 +6826,39 @@ export async function addExpenseOrIncome(payload, actor) {
   const recordNumber = `${payload.type === 'expense' ? 'EXP' : 'INC'}-${Date.now().toString().slice(-6)}`;
   const dateStr = payload.date || todayIso();
 
+  let resolvedTransferLink = { id: undefined, number: undefined };
   if (await isPgMode()) {
     await withTransaction(async (client) => {
+      const expLink = await resolveOptionalRepTransferPg(
+        client,
+        payload.linkedRepTransferId,
+        payload.linkedRepTransferNumber
+      );
+      resolvedTransferLink = { id: expLink.id || undefined, number: expLink.number || undefined };
       const cbRes = await client.query('SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE', [payload.cashboxId]);
       if (!cbRes.rows[0]) throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
       const nextCb = payload.type === 'expense' ? round2(Number(cbRes.rows[0].current_balance || 0) - amt) : round2(Number(cbRes.rows[0].current_balance || 0) + amt);
       await client.query('UPDATE cashboxes SET current_balance = $1 WHERE id = $2', [nextCb, cbRes.rows[0].id]);
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, attachment_name, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-        [id, recordNumber, payload.type, payload.category, amt, dateStr, cbRes.rows[0].id, cbRes.rows[0].name, payload.paymentMethod || 'cash', payload.recipientOrPayer || '', payload.attachmentName || null, payload.notes || '', actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+        `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, attachment_name, notes, linked_rep_transfer_id, linked_rep_transfer_number, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        [id, recordNumber, payload.type, payload.category, amt, dateStr, cbRes.rows[0].id, cbRes.rows[0].name, payload.paymentMethod || 'cash', payload.recipientOrPayer || '', payload.attachmentName || null, payload.notes || '', expLink.id, expLink.number, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
       await client.query(
-        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
-        [generateServerId('FT'), `TRX-${Date.now().toString().slice(-6)}`, dateStr, payload.type, amt, cbRes.rows[0].id, cbRes.rows[0].name, nextCb, payload.category, id, recordNumber, `${payload.type === 'expense' ? 'سند صرف' : 'سند قبض'}: ${payload.category}`, payload.notes || '', actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+        [generateServerId('FT'), `TRX-${Date.now().toString().slice(-6)}`, dateStr, payload.type, amt, cbRes.rows[0].id, cbRes.rows[0].name, nextCb, payload.category, id, recordNumber, expLink.id, expLink.number, `${payload.type === 'expense' ? 'سند صرف' : 'سند قبض'}: ${payload.category}`, payload.notes || '', actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
     });
   } else {
     await withJsonTransaction((db) => {
+      const expLink = resolveOptionalRepTransferJson(
+        db,
+        payload.linkedRepTransferId,
+        payload.linkedRepTransferNumber
+      );
+      resolvedTransferLink = { id: expLink.id || undefined, number: expLink.number || undefined };
       const cb = db.cashboxes.find((c) => c.id === payload.cashboxId);
       if (!cb) throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
       cb.currentBalance = payload.type === 'expense' ? round2(cb.currentBalance - amt) : round2(cb.currentBalance + amt);
@@ -6712,6 +6870,7 @@ export async function addExpenseOrIncome(payload, actor) {
         date: dateStr,
         cashboxName: cb.name,
         amount: amt,
+        ...(expLink.id ? { linkedRepTransferId: expLink.id, linkedRepTransferNumber: expLink.number || undefined } : {}),
         createdByUserId: actor.id,
         createdBy: actor.fullName,
         actorIdentityId: actorCtxJson.actorIdentityId,
@@ -6731,6 +6890,7 @@ export async function addExpenseOrIncome(payload, actor) {
         category: payload.category,
         relatedDocId: id,
         relatedDocNumber: recordNumber,
+        ...(expLink.id ? { linkedRepTransferId: expLink.id, linkedRepTransferNumber: expLink.number || undefined } : {}),
         description: `${payload.type === 'expense' ? 'سند صرف' : 'سند قبض'}: ${payload.category}`,
         notes: payload.notes || '',
         createdByUserId: actor.id,
@@ -6743,7 +6903,17 @@ export async function addExpenseOrIncome(payload, actor) {
     });
   }
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `${payload.type === 'expense' ? 'سند صرف' : 'سند قبض'} (${amt})`, module: 'المالية', recordId: id });
-  return { ...payload, id, recordNumber, date: dateStr, amount: amt, createdByUserId: actor.id, createdBy: actor.fullName, createdAt: now };
+  return {
+    ...payload,
+    id,
+    recordNumber,
+    date: dateStr,
+    amount: amt,
+    ...(resolvedTransferLink.id ? { linkedRepTransferId: resolvedTransferLink.id, linkedRepTransferNumber: resolvedTransferLink.number } : {}),
+    createdByUserId: actor.id,
+    createdBy: actor.fullName,
+    createdAt: now,
+  };
 }
 
 export async function addCheque(payload, actor) {
@@ -8811,6 +8981,11 @@ export async function recordRepCustodyDelivery(payload, actor, idempotencyKey = 
         }
       }
 
+      const rcoLink = await resolveOptionalRepTransferPg(
+        client,
+        payload.linkedRepTransferId,
+        payload.linkedRepTransferNumber
+      );
       const operations = [];
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       for (const line of resolvedLines) {
@@ -8825,9 +9000,9 @@ export async function recordRepCustodyDelivery(payload, actor, idempotencyKey = 
         const opNo = `RCO-${String(seqRes.rows[0]?.n || 1).padStart(5, '0')}`;
 
         await client.query(
-          `INSERT INTO rep_custody_operations (id, operation_number, date, representative_id, representative_name, operation_type, product_id, product_name, unit, unit_factor, quantity, base_quantity, warehouse_id, warehouse_name, customer_id, customer_name, invoice_id, invoice_number, notes, status, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,$3,$4,$5,'delivered_to_customer',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'approved',$19,$20,$21,$22,$23,$24)`,
-          [opId, opNo, dateStr, rep.id, rep.name, prod.id, prod.name, unitName, factor, qty, baseQty, wh.id, wh.name, payload.customerId || null, custName, payload.invoiceId || null, payload.invoiceNumber || null, line.notes || payload.notes || `تسليم من عهدة المندوب للعميل ${custName}`, actor.id, actorName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+          `INSERT INTO rep_custody_operations (id, operation_number, date, representative_id, representative_name, operation_type, product_id, product_name, unit, unit_factor, quantity, base_quantity, warehouse_id, warehouse_name, customer_id, customer_name, invoice_id, invoice_number, linked_rep_transfer_id, linked_rep_transfer_number, notes, status, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,$3,$4,$5,'delivered_to_customer',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'approved',$21,$22,$23,$24,$25,$26)`,
+          [opId, opNo, dateStr, rep.id, rep.name, prod.id, prod.name, unitName, factor, qty, baseQty, wh.id, wh.name, payload.customerId || null, custName, payload.invoiceId || null, payload.invoiceNumber || null, rcoLink.id, rcoLink.number, line.notes || payload.notes || `تسليم من عهدة المندوب للعميل ${custName}`, actor.id, actorName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
         );
 
         const mvId = generateServerId('SM');
@@ -8854,6 +9029,7 @@ export async function recordRepCustodyDelivery(payload, actor, idempotencyKey = 
           warehouseName: wh.name,
           customerId: payload.customerId || undefined,
           customerName: custName,
+          ...(rcoLink.id ? { linkedRepTransferId: rcoLink.id, linkedRepTransferNumber: rcoLink.number || undefined } : {}),
           notes: line.notes || payload.notes || '',
           status: 'approved',
           createdByUserId: actor.id,
@@ -8926,6 +9102,11 @@ export async function recordRepCustodyDelivery(payload, actor, idempotencyKey = 
       }
     }
 
+    const rcoLinkJson = resolveOptionalRepTransferJson(
+      db,
+      payload.linkedRepTransferId,
+      payload.linkedRepTransferNumber
+    );
     const operations = [];
     const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
 
@@ -8957,6 +9138,7 @@ export async function recordRepCustodyDelivery(payload, actor, idempotencyKey = 
         customerName: custName,
         invoiceId: payload.invoiceId || undefined,
         invoiceNumber: payload.invoiceNumber || undefined,
+        ...(rcoLinkJson.id ? { linkedRepTransferId: rcoLinkJson.id, linkedRepTransferNumber: rcoLinkJson.number || undefined } : {}),
         notes: line.notes || payload.notes || '',
         status: 'approved',
         createdByUserId: actor.id,
@@ -9088,6 +9270,11 @@ export async function recordRepCustodyReturn(payload, actor, idempotencyKey = ''
         }
       }
 
+      const rcoRetLink = await resolveOptionalRepTransferPg(
+        client,
+        payload.linkedRepTransferId,
+        payload.linkedRepTransferNumber
+      );
       const operations = [];
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       for (const line of resolvedLines) {
@@ -9103,9 +9290,9 @@ export async function recordRepCustodyReturn(payload, actor, idempotencyKey = ''
         const opNo = `RCO-${String(seqRes.rows[0]?.n || 1).padStart(5, '0')}`;
 
         await client.query(
-          `INSERT INTO rep_custody_operations (id, operation_number, date, representative_id, representative_name, operation_type, product_id, product_name, unit, unit_factor, quantity, base_quantity, warehouse_id, warehouse_name, notes, status, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,$3,$4,$5,'returned_to_warehouse',$6,$7,$8,$9,$10,$11,$12,$13,$14,'approved',$15,$16,$17,$18,$19,$20)`,
-          [opId, opNo, dateStr, rep.id, rep.name, prod.id, prod.name, unitName, factor, qty, baseQty, targetWh.id, targetWh.name, line.notes || payload.notes || `إرجاع عهدة للمخزن ${targetWh.name}`, actor.id, actorName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+          `INSERT INTO rep_custody_operations (id, operation_number, date, representative_id, representative_name, operation_type, product_id, product_name, unit, unit_factor, quantity, base_quantity, warehouse_id, warehouse_name, linked_rep_transfer_id, linked_rep_transfer_number, notes, status, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,$3,$4,$5,'returned_to_warehouse',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'approved',$17,$18,$19,$20,$21,$22)`,
+          [opId, opNo, dateStr, rep.id, rep.name, prod.id, prod.name, unitName, factor, qty, baseQty, targetWh.id, targetWh.name, rcoRetLink.id, rcoRetLink.number, line.notes || payload.notes || `إرجاع عهدة للمخزن ${targetWh.name}`, actor.id, actorName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
         );
 
         const mvId = generateServerId('SM');
@@ -9130,6 +9317,7 @@ export async function recordRepCustodyReturn(payload, actor, idempotencyKey = ''
           baseQuantity: baseQty,
           warehouseId: targetWh.id,
           warehouseName: targetWh.name,
+          ...(rcoRetLink.id ? { linkedRepTransferId: rcoRetLink.id, linkedRepTransferNumber: rcoRetLink.number || undefined } : {}),
           notes: line.notes || payload.notes || '',
           status: 'approved',
           createdByUserId: actor.id,
@@ -9201,6 +9389,11 @@ export async function recordRepCustodyReturn(payload, actor, idempotencyKey = ''
       }
     }
 
+    const rcoRetLinkJson = resolveOptionalRepTransferJson(
+      db,
+      payload.linkedRepTransferId,
+      payload.linkedRepTransferNumber
+    );
     const operations = [];
     const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
     for (const line of resolvedLines) {
@@ -9228,6 +9421,7 @@ export async function recordRepCustodyReturn(payload, actor, idempotencyKey = ''
         baseQuantity: baseQty,
         warehouseId: targetWh.id,
         warehouseName: targetWh.name,
+        ...(rcoRetLinkJson.id ? { linkedRepTransferId: rcoRetLinkJson.id, linkedRepTransferNumber: rcoRetLinkJson.number || undefined } : {}),
         notes: line.notes || payload.notes || '',
         status: 'approved',
         createdByUserId: actor.id,
@@ -9343,14 +9537,19 @@ export async function recordRepCustodyAdjustment(payload, actor, idempotencyKey 
       stockMap[vanWh.id] = nextVan;
       await client.query('UPDATE products SET stock_per_warehouse = $1, updated_at = $2 WHERE id = $3', [JSON.stringify(stockMap), now, prod.id]);
 
+      const adjLink = await resolveOptionalRepTransferPg(
+        client,
+        payload.linkedRepTransferId,
+        payload.linkedRepTransferNumber
+      );
       const opId = generateServerId('RCO');
       const seqRes = await client.query(`SELECT nextval('seq_rep_custody_op_no') AS n`);
       const opNo = `RCO-${String(seqRes.rows[0]?.n || 1).padStart(5, '0')}`;
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO rep_custody_operations (id, operation_number, date, representative_id, representative_name, operation_type, product_id, product_name, unit, unit_factor, quantity, base_quantity, warehouse_id, warehouse_name, notes, status, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'approved',$16,$17,$18,$19,$20,$21)`,
-        [opId, opNo, dateStr, rep.id, rep.name, opType, prod.id, prod.name, unitName, factor, qty, baseQty, vanWh.id, vanWh.name, reason, actor.id, actorName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+        `INSERT INTO rep_custody_operations (id, operation_number, date, representative_id, representative_name, operation_type, product_id, product_name, unit, unit_factor, quantity, base_quantity, warehouse_id, warehouse_name, linked_rep_transfer_id, linked_rep_transfer_number, notes, status, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'approved',$18,$19,$20,$21,$22,$23)`,
+        [opId, opNo, dateStr, rep.id, rep.name, opType, prod.id, prod.name, unitName, factor, qty, baseQty, vanWh.id, vanWh.name, adjLink.id, adjLink.number, reason, actor.id, actorName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
 
       const mvId = generateServerId('SM');
@@ -9375,6 +9574,7 @@ export async function recordRepCustodyAdjustment(payload, actor, idempotencyKey 
         baseQuantity: baseQty,
         warehouseId: vanWh.id,
         warehouseName: vanWh.name,
+        ...(adjLink.id ? { linkedRepTransferId: adjLink.id, linkedRepTransferNumber: adjLink.number || undefined } : {}),
         notes: reason,
         status: 'approved',
         createdByUserId: actor.id,
@@ -9414,6 +9614,11 @@ export async function recordRepCustodyAdjustment(payload, actor, idempotencyKey 
       }
       const nextVan = round3(avail - baseQty);
       prod.stockPerWarehouse[vanWh.id] = nextVan;
+      const adjLinkJson = resolveOptionalRepTransferJson(
+        db,
+        payload.linkedRepTransferId,
+        payload.linkedRepTransferNumber
+      );
       db.repCustodyOperations = db.repCustodyOperations || [];
       const seqNum = nextJsonSequence(db, 'repCustodyOpNo', db.repCustodyOperations, 'operationNumber', /(\d+)$/);
       const opNo = `RCO-${String(seqNum).padStart(5, '0')}`;
@@ -9433,6 +9638,7 @@ export async function recordRepCustodyAdjustment(payload, actor, idempotencyKey 
         baseQuantity: baseQty,
         warehouseId: vanWh.id,
         warehouseName: vanWh.name,
+        ...(adjLinkJson.id ? { linkedRepTransferId: adjLinkJson.id, linkedRepTransferNumber: adjLinkJson.number || undefined } : {}),
         notes: reason,
         status: 'approved',
         createdByUserId: actor.id,
@@ -10709,6 +10915,11 @@ export async function createRepCustodyReturnRequest(payload, actor, idempotencyK
             }
           }
 
+          const rcrLink = await resolveOptionalRepTransferPg(
+            client,
+            payload.linkedRepTransferId,
+            payload.linkedRepTransferNumber
+          );
           const seqRes = await client.query(`SELECT nextval('seq_rep_custody_return_req_no') AS n`);
           const requestNumber = `RCR-${String(seqRes.rows[0]?.n || 1).padStart(5, '0')}`;
 
@@ -10716,8 +10927,9 @@ export async function createRepCustodyReturnRequest(payload, actor, idempotencyK
             `INSERT INTO rep_custody_return_requests (
               id, request_number, date, representative_id, representative_name,
               van_warehouse_id, van_warehouse_name, target_warehouse_id, target_warehouse_name,
-              requested_by_user_id, requested_by_name, notes, status, sent_at, created_at, updated_at
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13,$13,$13)`,
+              requested_by_user_id, requested_by_name, linked_rep_transfer_id, linked_rep_transfer_number,
+              notes, status, sent_at, created_at, updated_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pending',$15,$15,$15)`,
             [
               reqId,
               requestNumber,
@@ -10730,6 +10942,8 @@ export async function createRepCustodyReturnRequest(payload, actor, idempotencyK
               targetWh.name,
               actor.id,
               actorName,
+              rcrLink.id,
+              rcrLink.number,
               String(payload.notes || '').trim(),
               now,
             ]
@@ -10821,6 +11035,11 @@ export async function createRepCustodyReturnRequest(payload, actor, idempotencyK
         }
       }
 
+      const rcrLinkJson = resolveOptionalRepTransferJson(
+        db,
+        payload.linkedRepTransferId,
+        payload.linkedRepTransferNumber
+      );
       db.repCustodyReturnRequests = db.repCustodyReturnRequests || [];
       const seqNum = nextJsonSequence(db, 'repCustodyReturnReqNo', db.repCustodyReturnRequests, 'requestNumber', /(\d+)$/);
       const requestNumber = `RCR-${String(seqNum).padStart(5, '0')}`;
@@ -10837,6 +11056,7 @@ export async function createRepCustodyReturnRequest(payload, actor, idempotencyK
         targetWarehouseName: targetWh.name,
         requestedByUserId: actor.id,
         requestedByName: actorName,
+        ...(rcrLinkJson.id ? { linkedRepTransferId: rcrLinkJson.id, linkedRepTransferNumber: rcrLinkJson.number || undefined } : {}),
         notes: String(payload.notes || '').trim(),
         status: 'pending',
         sentAt: now,
@@ -10987,8 +11207,8 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
           const seqRes = await client.query(`SELECT nextval('seq_rep_custody_op_no') AS n`);
           const opNo = `RCO-${String(seqRes.rows[0]?.n || 1).padStart(5, '0')}`;
           await client.query(
-            `INSERT INTO rep_custody_operations (id, operation_number, date, representative_id, representative_name, operation_type, product_id, product_name, unit, unit_factor, quantity, base_quantity, warehouse_id, warehouse_name, notes, status, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-             VALUES ($1,$2,$3,$4,$5,'returned_to_warehouse',$6,$7,$8,$9,$10,$11,$12,$13,$14,'approved',$15,$16,$17,$18,$19,$20)`,
+            `INSERT INTO rep_custody_operations (id, operation_number, date, representative_id, representative_name, operation_type, product_id, product_name, unit, unit_factor, quantity, base_quantity, warehouse_id, warehouse_name, linked_rep_transfer_id, linked_rep_transfer_number, notes, status, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+             VALUES ($1,$2,$3,$4,$5,'returned_to_warehouse',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'approved',$17,$18,$19,$20,$21,$22)`,
             [
               opId,
               opNo,
@@ -11003,6 +11223,8 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
               baseQty,
               targetWh.id,
               targetWh.name,
+              req.linked_rep_transfer_id || null,
+              req.linked_rep_transfer_number || null,
               `اعتماد طلب إرجاع عهدة (${req.request_number})${reviewNotes ? ` - ${reviewNotes}` : ''}`,
               actor.id,
               actorName,
@@ -11194,6 +11416,7 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
             baseQuantity: baseQty,
             warehouseId: targetWh.id,
             warehouseName: targetWh.name,
+            ...(req.linkedRepTransferId ? { linkedRepTransferId: req.linkedRepTransferId, linkedRepTransferNumber: req.linkedRepTransferNumber || undefined } : {}),
             notes: `اعتماد طلب إرجاع عهدة (${req.requestNumber})${reviewNotes ? ` - ${reviewNotes}` : ''}`,
             status: 'approved',
             createdByUserId: actor.id,

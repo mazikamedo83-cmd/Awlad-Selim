@@ -832,7 +832,8 @@ export type FinancialTransactionType =
   | 'customer_payment'   // تحصيل من عميل
   | 'supplier_payment'   // سداد لمورد
   | 'salary_payout'      // صرف راتب
-  | 'rep_transfer';      // تحويل مندوب معتمد
+  | 'rep_transfer'       // تحويل مندوب معتمد
+  | 'sales_return_refund'; // رد قيمة مرتجع مبيعات نقدي
 
 export interface FinancialTransaction {
   id: string;
@@ -2042,6 +2043,8 @@ export interface RepItemTransferRequest {
   senderRepresentativeName?: string;
   invoiceId?: string; // معرف الفاتورة الأصلية المرتبطة
   invoiceNumber?: string;
+  linkedCustomerOrderId?: string;
+  linkedCustomerOrderNumber?: string;
   sourceWarehouseId: string; // المستودع الرئيسي المصدر
   sourceWarehouseName: string;
   targetWarehouseId: string; // مستودع سيارة المندوب
@@ -2331,6 +2334,8 @@ export interface CustomerItemOrderRequest {
   reviewedBy?: string;
   invoiceId?: string;
   invoiceNumber?: string;
+  linkedRepTransferId?: string;
+  linkedRepTransferNumber?: string;
   idempotencyKey?: string;
   statusHistory?: CustomerOrderStatusHistoryEntry[];
 }

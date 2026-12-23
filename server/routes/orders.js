@@ -23,6 +23,7 @@ import {
 } from '../middleware/auth.js';
 import { getCustomerById, getRepresentativeByUserId } from '../db/stores/catalogStore.js';
 import { assertRepCanAccessCustomer } from '../db/stores/routesStore.js';
+import { linkCustomerOrderToTransferOrder } from '../db/stores/transferLedgerStore.js';
 
 const router = Router();
 
@@ -206,6 +207,24 @@ router.post(
     const result = await convertOrderToInvoice(req.params.id, req.body || {}, req.auth.user, idempotencyKey);
     setOrderRealtimeTarget(res, result?.order);
     res.status(result.deduplicated ? 200 : 201).json({ ok: true, ...result });
+  })
+);
+
+router.post(
+  '/:id/link-transfer',
+  requireStaff,
+  requirePermission('canManageSales'),
+  asyncHandler(async (req, res) => {
+    const transferId = String(req.body?.transferId || req.body?.transferOrderId || '').trim();
+    const notes = typeof req.body?.notes === 'string' ? req.body.notes : '';
+    const result = await linkCustomerOrderToTransferOrder(
+      req.params.id,
+      transferId,
+      req.auth.user,
+      { notes }
+    );
+    setOrderRealtimeTarget(res, result?.order);
+    res.json({ ok: true, ...result });
   })
 );
 
