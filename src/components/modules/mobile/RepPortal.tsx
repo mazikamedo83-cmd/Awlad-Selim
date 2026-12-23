@@ -92,6 +92,7 @@ type RepSavedDocSnap = {
 const roundQty3 = (val: number): number => Math.round((Number(val || 0) + Number.EPSILON) * 1000) / 1000;
 import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../common/CustomerLocationPickerModal';
 import { CustomerLocationViewerModal } from '../../common/CustomerLocationViewerModal';
+import { UnifiedRepStatementView } from '../representatives/UnifiedRepStatementView';
 import { isZeroZeroLocation } from '../../../utils/storefront';
 import {
   SalesInvoiceIcon,
@@ -744,7 +745,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [payingInstKey, setPayingInstKey] = useState<string | null>(null);
 
   // ==================== 8. CUSTODY & TRANSFERS STATE ====================
-  const [custodySubTab, setCustodySubTab] = useState<'van' | 'items' | 'deliver' | 'return' | 'cash'>('van');
+  const [custodySubTab, setCustodySubTab] = useState<'van' | 'items' | 'deliver' | 'return' | 'cash' | 'unified'>('van');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [custodyStatement, setCustodyStatement] = useState<RepCustodyStatementResponse | null>(null);
   const [isLoadingCustodyStmt, setIsLoadingCustodyStmt] = useState(false);
@@ -11022,13 +11023,14 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       {/* ==================== CUSTODY & TRANSFERS ==================== */}
       {(activeTab === 'custody' || activeTab === 'custody-transfer') && (
         <div className="space-y-2">
-          <div className="grid grid-cols-5 gap-1 bg-white p-1 rounded-lg border border-slate-200 text-[11px]">
+          <div className="grid grid-cols-6 gap-1 bg-white p-1 rounded-lg border border-slate-200 text-[10px]">
             {[
               { key: 'van' as const, label: t('السيارة', 'Van') },
               { key: 'items' as const, label: t(`تحويل (${myItemTransfers.length})`, `Transfer (${myItemTransfers.length})`) },
               { key: 'deliver' as const, label: t('تسليم', 'Deliver') },
               { key: 'return' as const, label: t('إرجاع مخزن', 'WH Return') },
               { key: 'cash' as const, label: t(`نقدي (${myCashTransfers.length})`, `Cash (${myCashTransfers.length})`) },
+              { key: 'unified' as const, label: t('كشف موحد', 'Unified') },
             ].map((st) => (
               <button
                 key={st.key}
@@ -11880,6 +11882,10 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 ]}
               />
             </div>
+          )}
+
+          {custodySubTab === 'unified' && (
+            <UnifiedRepStatementView isRepMode />
           )}
         </div>
       )}

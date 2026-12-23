@@ -218,9 +218,9 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
       }
       ftClauses.push(repOwnFtParts.length > 0 ? `(${repOwnFtParts.join(' OR ')})` : `1 = 0`);
       if (isRepCanPurchase) {
-        ftClauses.push(`(type NOT IN ('transfer', 'deposit', 'withdrawal', 'advance_payout', 'salary_payout', 'expense', 'income', 'rep_transfer') AND (type <> 'supplier_payment' OR related_doc_type = 'purchase'))`);
+        ftClauses.push(`(type NOT IN ('transfer', 'deposit', 'withdrawal', 'advance_payout', 'salary_payout', 'expense', 'income', 'rep_transfer', 'sales_return_refund') AND (type <> 'supplier_payment' OR related_doc_type = 'purchase'))`);
       } else {
-        ftClauses.push(`type NOT IN ('transfer', 'deposit', 'withdrawal', 'supplier_payment', 'advance_payout', 'salary_payout', 'expense', 'income', 'rep_transfer')`);
+        ftClauses.push(`type NOT IN ('transfer', 'deposit', 'withdrawal', 'supplier_payment', 'advance_payout', 'salary_payout', 'expense', 'income', 'rep_transfer', 'sales_return_refund')`);
       }
     } else if (hintCashboxId) {
       ftParams.push(hintCashboxId);
@@ -769,7 +769,7 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
       financialTransactions: ftRes.rows
         .filter((f) => {
           if (!isRep) return true;
-          if (['transfer', 'deposit', 'withdrawal', 'advance_payout', 'salary_payout', 'expense', 'income', 'rep_transfer'].includes(f.type)) {
+          if (['transfer', 'deposit', 'withdrawal', 'advance_payout', 'salary_payout', 'expense', 'income', 'rep_transfer', 'sales_return_refund'].includes(f.type)) {
             return false;
           }
           if (f.type === 'supplier_payment') {
@@ -974,7 +974,7 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
   const financialTransactions = (db.financialTransactions || [])
     .filter((f) => {
       if (!isRep) return true;
-      if (['transfer', 'deposit', 'withdrawal', 'advance_payout', 'salary_payout', 'expense', 'income', 'rep_transfer'].includes(f.type)) {
+      if (['transfer', 'deposit', 'withdrawal', 'advance_payout', 'salary_payout', 'expense', 'income', 'rep_transfer', 'sales_return_refund'].includes(f.type)) {
         return false;
       }
       if (f.type === 'supplier_payment') {
@@ -1157,6 +1157,11 @@ function classifyCashTransaction(tx, customerMap, supplierMap, employeeMap) {
     return { bucket: 'cash_withdrawal', sub: 'general' };
   }
 
+  // Cash sales return refund (رد قيمة مرتجع مبيعات نقدي — separate from operating expenses)
+  if (tx.type === 'sales_return_refund') {
+    return { bucket: 'cash_withdrawal', sub: 'customer' };
+  }
+
   // Cash withdrawals (سحب نقدى)
   if (tx.type === 'withdrawal' || tx.type === 'expense' || tx.type === 'transfer') {
     if (docType === 'sales_return' || isKnownCust || cat.includes('عميل') || desc.includes('مرتجع مبيعات')) {
@@ -1191,6 +1196,7 @@ function computeSignedCashDelta(tx, targetCashboxSet, cashboxNameToId) {
       delta += amt;
     } else if (
       tx.type === 'expense' ||
+      tx.type === 'sales_return_refund' ||
       tx.type === 'withdrawal' ||
       tx.type === 'supplier_payment' ||
       tx.type === 'advance_payout' ||

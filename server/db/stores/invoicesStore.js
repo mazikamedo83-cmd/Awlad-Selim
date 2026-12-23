@@ -74,6 +74,49 @@ import { resolveTaxonomyImageInput } from '../../utils/taxonomyMedia.js';
 
 export { isRepOwnerOfInvoice };
 
+function safeStockMap(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { ...parsed } : {};
+    } catch {
+      return {};
+    }
+  }
+  return typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
+}
+
+async function resolveOptionalRepTransferPg(client, rawId, rawNumber) {
+  const idVal = String(rawId || '').trim();
+  const numVal = String(rawNumber || '').trim();
+  if (!idVal && !numVal) return { id: null, number: null };
+  let row = null;
+  if (idVal) {
+    row = (await client.query(`SELECT id, request_number FROM rep_item_transfers WHERE id = $1 LIMIT 1`, [idVal])).rows[0] || null;
+  } else if (numVal) {
+    row = (await client.query(`SELECT id, request_number FROM rep_item_transfers WHERE request_number = $1 LIMIT 1`, [numVal])).rows[0] || null;
+  }
+  if (!row) {
+    throw new AppError(404, 'أمر التحويل المرتبط غير موجود', 'TRANSFER_ORDER_NOT_FOUND');
+  }
+  return { id: row.id, number: row.request_number || numVal || null };
+}
+
+function resolveOptionalRepTransferJson(db, rawId, rawNumber) {
+  const idVal = String(rawId || '').trim();
+  const numVal = String(rawNumber || '').trim();
+  if (!idVal && !numVal) return { id: null, number: null };
+  const list = Array.isArray(db.repItemTransfers) ? db.repItemTransfers : [];
+  const row = idVal
+    ? list.find((r) => r.id === idVal)
+    : list.find((r) => String(r.requestNumber || '').trim() === numVal);
+  if (!row) {
+    throw new AppError(404, 'أمر التحويل المرتبط غير موجود', 'TRANSFER_ORDER_NOT_FOUND');
+  }
+  return { id: row.id, number: row.requestNumber || numVal || null };
+}
+
 function assertCustomerCreditPolicy({ customerName = '', allowCredit = true, creditLimit = null, currentBalance = 0, additionalDebt = 0 }) {
   const debtDelta = round2(additionalDebt);
   if (debtDelta <= 0.009) return;
@@ -5293,6 +5336,11 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
   const newRem = round2(Math.max(0, Number(inv.grand_total || 0) - newPaid));
   const newPayType = newRem <= 0.01 ? 'cash' : 'partial';
 
+  const payTransferLink =
+    paymentData?.linkedRepTransferId || paymentData?.linkedRepTransferNumber
+      ? await resolveOptionalRepTransferPg(client, paymentData.linkedRepTransferId, paymentData.linkedRepTransferNumber)
+      : { id: inv.linked_rep_transfer_id || null, number: inv.linked_rep_transfer_number || null };
+
   const payActorCtx = await resolveActorIdentityPgTx(client, actor);
   await client.query(
     `UPDATE invoices SET paid_amount = $1, remaining_amount = $2, payment_type = $3, updated_at = $4 WHERE id = $5`,
@@ -5300,8 +5348,8 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
   );
   const collectionLocation = actor?.role === 'representative' ? 'rep' : 'branch';
   await client.query(
-    `INSERT INTO invoice_payments (id, invoice_id, invoice_number, amount, date, payment_method, cashbox_id, cashbox_name, notes, collection_location, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+    `INSERT INTO invoice_payments (id, invoice_id, invoice_number, amount, date, payment_method, cashbox_id, cashbox_name, notes, collection_location, linked_rep_transfer_id, linked_rep_transfer_number, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
     [
       payId,
       invoiceId,
@@ -5313,6 +5361,8 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
       cbRes.rows[0].name,
       paymentData.notes || 'سداد دفعة على الفاتورة',
       collectionLocation,
+      payTransferLink.id,
+      payTransferLink.number,
       actorCreatedBy,
       actor?.id || null,
       payActorCtx.actorIdentityId || null,
@@ -5348,8 +5398,8 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
 
   const txNo = await nextFinTxNoPg(client);
   await client.query(
-    `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+    `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
     [
       generateServerId('FT'),
       txNo,
@@ -5366,6 +5416,8 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
       inv.type,
       inv.id,
       inv.invoice_number,
+      payTransferLink.id,
+      payTransferLink.number,
       `دفعة مسجلة على الفاتورة رقم ${inv.invoice_number} (${cbRes.rows[0].name})`,
       paymentData.notes || '',
       actorCreatedBy,
@@ -5380,8 +5432,8 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
   if (overpaymentSurplus > 0.009) {
     const surplusTxNo = await nextFinTxNoPg(client);
     await client.query(
-      `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-       VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,$8,'customer',$9,$10,'customer_credit',$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+      `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+       VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,$8,'customer',$9,$10,'customer_credit',$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
       [
         generateServerId('FT'),
         surplusTxNo,
@@ -5395,6 +5447,8 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
         inv.customer_name,
         inv.id,
         inv.invoice_number,
+        payTransferLink.id,
+        payTransferLink.number,
         `إضافة زيادة التحصيل عن الفاتورة رقم ${inv.invoice_number} إلى رصيد العميل الدائن (${cbRes.rows[0].name})`,
         paymentData.notes || '',
         actorCreatedBy,
@@ -5494,6 +5548,11 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
   const invoiceApplied = isSales ? round2(Math.min(amount, remNow)) : amount;
   const overpaymentSurplus = isSales && amount > remNow + 0.01 ? round2(amount - invoiceApplied) : 0;
 
+  const payTransferLinkJson =
+    paymentData?.linkedRepTransferId || paymentData?.linkedRepTransferNumber
+      ? resolveOptionalRepTransferJson(db, paymentData.linkedRepTransferId, paymentData.linkedRepTransferNumber)
+      : { id: inv.linkedRepTransferId || null, number: inv.linkedRepTransferNumber || null };
+
   const payActorCtxJson = resolveActorIdentityJsonTx(db, actor);
   const collectionLocation = actor?.role === 'representative' ? 'rep' : 'branch';
   const newPayment = {
@@ -5507,6 +5566,7 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
     cashboxName: cb.name,
     notes: paymentData.notes || 'سداد دفعة على الفاتورة',
     collectionLocation,
+    ...(payTransferLinkJson.id ? { linkedRepTransferId: payTransferLinkJson.id, linkedRepTransferNumber: payTransferLinkJson.number || undefined } : {}),
     createdBy: actorCreatedBy,
     createdByUserId: actor?.id,
     actorIdentityId: payActorCtxJson.actorIdentityId,
@@ -5549,6 +5609,7 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
     relatedDocType: inv.type,
     relatedDocId: inv.id,
     relatedDocNumber: inv.invoiceNumber,
+    ...(payTransferLinkJson.id ? { linkedRepTransferId: payTransferLinkJson.id, linkedRepTransferNumber: payTransferLinkJson.number || undefined } : {}),
     relatedEntityId: isSales ? inv.customerId : inv.supplierId,
     partyId: isSales ? inv.customerId : inv.supplierId,
     partyName: isSales ? inv.customerName : inv.supplierName,
@@ -5576,6 +5637,7 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
       relatedDocType: 'customer_credit',
       relatedDocId: inv.id,
       relatedDocNumber: inv.invoiceNumber,
+      ...(payTransferLinkJson.id ? { linkedRepTransferId: payTransferLinkJson.id, linkedRepTransferNumber: payTransferLinkJson.number || undefined } : {}),
       relatedEntityId: inv.customerId,
       partyId: inv.customerId,
       partyName: inv.customerName,
@@ -5858,10 +5920,15 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
       const seqNum = Number((await client.query(`SELECT nextval('${seqName}') AS n`)).rows[0]?.n || 1);
       const returnNumber = `${isSalesReturn ? 'RET-SAL' : 'RET-PUR'}-${new Date().getFullYear()}-${String(seqNum).padStart(4, '0')}`;
 
+      const retTransferLink =
+        returnData?.linkedRepTransferId || returnData?.linkedRepTransferNumber
+          ? await resolveOptionalRepTransferPg(client, returnData.linkedRepTransferId, returnData.linkedRepTransferNumber)
+          : { id: orig.linkedRepTransferId || null, number: orig.linkedRepTransferNumber || null };
+
       const retActorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+        `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
         [
           retId,
           returnNumber,
@@ -5876,6 +5943,8 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
           grandTotal,
           refundType,
           resolvedCashboxId,
+          retTransferLink.id,
+          retTransferLink.number,
           returnData.reason || 'مرتجع فاتورة',
           returnData.notes || '',
           actor.fullName,
@@ -5907,7 +5976,7 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
 
         const pRes = await client.query(`SELECT * FROM products WHERE id = $1 FOR UPDATE`, [it.productId]);
         if (pRes.rows[0]) {
-          const stockMap = { ...(pRes.rows[0].stock_per_warehouse || {}) };
+          const stockMap = safeStockMap(pRes.rows[0].stock_per_warehouse);
           const curQty = Number(stockMap[whId] || 0);
           const baseQty = round3(it.quantity * it.unitFactor);
           const nextQty = isSalesReturn ? round3(curQty + baseQty) : round3(curQty - baseQty);
@@ -5997,13 +6066,13 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
         }
         const txId = generateServerId('FT');
         await client.query(
-          `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+          `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
           [
             txId,
             `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
             retDate,
-            isSalesReturn ? 'expense' : 'income',
+            isSalesReturn ? 'sales_return_refund' : 'income',
             grandTotal,
             resolvedCbRow.id,
             resolvedCbRow.name,
@@ -6014,6 +6083,8 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
             returnData.type,
             retId,
             returnNumber,
+            retTransferLink.id,
+            retTransferLink.number,
             `تسوية نقدية لمرتجع رقم ${returnNumber}`,
             actor.fullName,
             actor.id || null,
@@ -6058,6 +6129,7 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
         warehouseName: whName,
         ...(orig.representativeId || repActor?.id ? { representativeId: orig.representativeId || repActor?.id } : {}),
         ...(orig.representativeName || repActor?.name ? { representativeName: orig.representativeName || repActor?.name } : {}),
+        ...(retTransferLink.id ? { linkedRepTransferId: retTransferLink.id, linkedRepTransferNumber: retTransferLink.number || undefined } : {}),
         items: normalizedItems,
         grandTotal,
         refundType,
@@ -6273,6 +6345,11 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
       }
     }
 
+    const retTransferLinkJson =
+      returnData?.linkedRepTransferId || returnData?.linkedRepTransferNumber
+        ? resolveOptionalRepTransferJson(db, returnData.linkedRepTransferId, returnData.linkedRepTransferNumber)
+        : { id: orig.linkedRepTransferId || null, number: orig.linkedRepTransferNumber || null };
+
     if (refundType === 'balance') {
       if (isSalesReturn && authoritativePartyId) {
         const cust = db.customers.find((c) => c.id === authoritativePartyId);
@@ -6289,7 +6366,7 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
         id: generateServerId('FT'),
         transactionNumber: `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
         date: retDate,
-        type: isSalesReturn ? 'expense' : 'income',
+        type: isSalesReturn ? 'sales_return_refund' : 'income',
         cashboxId: cb.id,
         cashboxName: cb.name,
         balanceAfter: cb.currentBalance,
@@ -6298,6 +6375,7 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
         relatedDocType: returnData.type,
         relatedDocId: retId,
         relatedDocNumber: returnNumber,
+        ...(retTransferLinkJson.id ? { linkedRepTransferId: retTransferLinkJson.id, linkedRepTransferNumber: retTransferLinkJson.number || undefined } : {}),
         partyId: authoritativePartyId,
         partyName: authoritativePartyName,
         description: `تسوية نقدية لمرتجع رقم ${returnNumber}`,
@@ -6324,6 +6402,7 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
       warehouseName: whName,
       ...(orig.representativeId || repActor?.id ? { representativeId: orig.representativeId || repActor?.id } : {}),
       ...(orig.representativeName || repActor?.name ? { representativeName: orig.representativeName || repActor?.name } : {}),
+      ...(retTransferLinkJson.id ? { linkedRepTransferId: retTransferLinkJson.id, linkedRepTransferNumber: retTransferLinkJson.number || undefined } : {}),
       items: normalizedItems,
       grandTotal,
       refundType,
@@ -6574,9 +6653,14 @@ export async function createPurchaseReturnRequest(payload, actor, idempotencyKey
         const requestNumber = `PRR-${new Date().getFullYear()}-${String(seqNum).padStart(4, '0')}`;
         const storedCashboxId = hasTreasuryAuthority(actor) && refundType === 'cash' ? (reqCashboxRaw || null) : null;
 
+        const prrLink =
+          payload?.linkedRepTransferId || payload?.linkedRepTransferNumber
+            ? await resolveOptionalRepTransferPg(client, payload.linkedRepTransferId, payload.linkedRepTransferNumber)
+            : { id: orig.linkedRepTransferId || null, number: orig.linkedRepTransferNumber || null };
+
         await client.query(
-          `INSERT INTO purchase_return_requests (id, request_number, date, original_invoice_id, original_invoice_number, supplier_id, supplier_name, warehouse_id, warehouse_name, representative_id, representative_name, requested_by_user_id, requested_by_name, grand_total, refund_type, cashbox_id, reason, notes, status, idempotency_key, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'pending',$19,$20,$20)`,
+          `INSERT INTO purchase_return_requests (id, request_number, date, original_invoice_id, original_invoice_number, supplier_id, supplier_name, warehouse_id, warehouse_name, representative_id, representative_name, requested_by_user_id, requested_by_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, reason, notes, status, idempotency_key, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'pending',$21,$22,$22)`,
           [
             reqId,
             requestNumber,
@@ -6594,6 +6678,8 @@ export async function createPurchaseReturnRequest(payload, actor, idempotencyKey
             grandTotal,
             refundType,
             storedCashboxId,
+            prrLink.id,
+            prrLink.number,
             cleanReason,
             cleanNotes,
             scopedIdem || null,
@@ -6622,6 +6708,7 @@ export async function createPurchaseReturnRequest(payload, actor, idempotencyKey
           warehouseName: orig.warehouseName,
           representativeId: orig.representativeId || repActor?.id || undefined,
           representativeName: orig.representativeName || repActor?.name || undefined,
+          ...(prrLink.id ? { linkedRepTransferId: prrLink.id, linkedRepTransferNumber: prrLink.number || undefined } : {}),
           requestedByUserId: actor.id,
           requestedByName: actor.fullName,
           items: normalizedItems,
@@ -6728,6 +6815,11 @@ export async function createPurchaseReturnRequest(payload, actor, idempotencyKey
           throw new AppError(400, 'إجمالي قيمة المرتجع يتجاوز إجمالي فاتورة الشراء الأصلية', 'RETURN_VALUE_EXCEEDS_INVOICE');
         }
 
+        const prrLinkJson =
+          payload?.linkedRepTransferId || payload?.linkedRepTransferNumber
+            ? resolveOptionalRepTransferJson(db, payload.linkedRepTransferId, payload.linkedRepTransferNumber)
+            : { id: orig.linkedRepTransferId || null, number: orig.linkedRepTransferNumber || null };
+
         const seqNum = nextJsonSequence(db, 'purchaseReturnReqNo', db.purchaseReturnRequests, 'requestNumber', /(\d+)$/);
         const requestNumber = `PRR-${new Date().getFullYear()}-${String(seqNum).padStart(4, '0')}`;
         const created = {
@@ -6742,6 +6834,7 @@ export async function createPurchaseReturnRequest(payload, actor, idempotencyKey
           warehouseName: orig.warehouseName,
           representativeId: orig.representativeId || repActor?.id || undefined,
           representativeName: orig.representativeName || repActor?.name || undefined,
+          ...(prrLinkJson.id ? { linkedRepTransferId: prrLinkJson.id, linkedRepTransferNumber: prrLinkJson.number || undefined } : {}),
           requestedByUserId: actor.id,
           requestedByName: actor.fullName,
           items: normalizedItems,
@@ -6885,10 +6978,14 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
         const whRow = (await client.query(`SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1`, [whId])).rows[0];
         const whName = whRow?.name || orig.warehouseName;
 
+        const prLink = {
+          id: reqRow.linked_rep_transfer_id || orig.linkedRepTransferId || null,
+          number: reqRow.linked_rep_transfer_number || orig.linkedRepTransferNumber || null,
+        };
         const prActorCtx = await resolveActorIdentityPgTx(client, actor);
         await client.query(
-          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,'purchase_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,'purchase_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
           [
             retId,
             returnNumber,
@@ -6902,6 +6999,8 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
             grandTotal,
             refundType,
             cashboxId,
+            prLink.id,
+            prLink.number,
             reqObj.reason,
             approveNotes ? `${reqObj.notes ? reqObj.notes + ' | ' : ''}اعتماد: ${approveNotes}` : (reqObj.notes || `معتمد من طلب ${reqObj.requestNumber}`),
             actor.fullName,
@@ -6930,7 +7029,7 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
 
           const pRes = await client.query(`SELECT * FROM products WHERE id = $1 FOR UPDATE`, [it.productId]);
           if (pRes.rows[0]) {
-            const stockMap = { ...(pRes.rows[0].stock_per_warehouse || {}) };
+            const stockMap = safeStockMap(pRes.rows[0].stock_per_warehouse);
             const curQty = Number(stockMap[whId] || 0);
             const baseQty = round3(it.quantity * it.unitFactor);
             const nextQty = round3(curQty - baseQty);
@@ -6991,8 +7090,8 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
           await client.query(`UPDATE cashboxes SET current_balance = $1 WHERE id = $2`, [nextCb, lockedCbRow.id]);
           const txId = generateServerId('FT');
           await client.query(
-            `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-             VALUES ($1,$2,$3,'income',$4,$5,$6,$7,'استرداد قيمة مرتجع مشتريات نقدي',$8,$9,'purchase_return',$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+            `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+             VALUES ($1,$2,$3,'income',$4,$5,$6,$7,'استرداد قيمة مرتجع مشتريات نقدي',$8,$9,'purchase_return',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
             [
               txId,
               `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
@@ -7005,6 +7104,8 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
               orig.supplierName || '',
               retId,
               returnNumber,
+              prLink.id,
+              prLink.number,
               `تسوية نقدية لاعتماد طلب مرتجع مشتريات ${reqObj.requestNumber} (${returnNumber})`,
               actor.fullName,
               actor.id || null,
@@ -7197,6 +7298,10 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
           }
         }
 
+        const prLinkJson = {
+          id: reqObj.linkedRepTransferId || orig.linkedRepTransferId || null,
+          number: reqObj.linkedRepTransferNumber || orig.linkedRepTransferNumber || null,
+        };
         if (refundType === 'balance') {
           if (orig.supplierId) {
             const supp = db.suppliers.find((s) => s.id === orig.supplierId);
@@ -7217,6 +7322,7 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
             relatedDocType: 'purchase_return',
             relatedDocId: retId,
             relatedDocNumber: returnNumber,
+            ...(prLinkJson.id ? { linkedRepTransferId: prLinkJson.id, linkedRepTransferNumber: prLinkJson.number || undefined } : {}),
             partyId: orig.supplierId,
             partyName: orig.supplierName,
             description: `تسوية نقدية لاعتماد طلب مرتجع مشتريات ${reqObj.requestNumber} (${returnNumber})`,
@@ -7243,6 +7349,7 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
           warehouseName: whName,
           ...(orig.representativeId || reqObj.representativeId ? { representativeId: orig.representativeId || reqObj.representativeId } : {}),
           ...(orig.representativeName || reqObj.representativeName ? { representativeName: orig.representativeName || reqObj.representativeName } : {}),
+          ...(prLinkJson.id ? { linkedRepTransferId: prLinkJson.id, linkedRepTransferNumber: prLinkJson.number || undefined } : {}),
           ...(reqObj.requestedByUserId ? { requestedByUserId: reqObj.requestedByUserId, requestedByName: reqObj.requestedByName } : {}),
           approvedByUserId: actor.id,
           approvedByName: actor.fullName,
@@ -7563,9 +7670,14 @@ export async function createSalesReturnRequest(payload, actor, idempotencyKey = 
         const requestNumber = `SRR-${new Date().getFullYear()}-${String(seqNum).padStart(4, '0')}`;
         const storedCashboxId = hasTreasuryAuthority(actor) && refundType === 'cash' ? (reqCashboxRaw || null) : null;
 
+        const srrLink =
+          payload?.linkedRepTransferId || payload?.linkedRepTransferNumber
+            ? await resolveOptionalRepTransferPg(client, payload.linkedRepTransferId, payload.linkedRepTransferNumber)
+            : { id: orig.linkedRepTransferId || null, number: orig.linkedRepTransferNumber || null };
+
         await client.query(
-          `INSERT INTO sales_return_requests (id, request_number, date, original_invoice_id, original_invoice_number, customer_id, customer_name, warehouse_id, warehouse_name, representative_id, representative_name, requested_by_user_id, requested_by_name, grand_total, refund_type, cashbox_id, reason, notes, status, idempotency_key, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'pending',$19,$20,$20)`,
+          `INSERT INTO sales_return_requests (id, request_number, date, original_invoice_id, original_invoice_number, customer_id, customer_name, warehouse_id, warehouse_name, representative_id, representative_name, requested_by_user_id, requested_by_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, reason, notes, status, idempotency_key, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'pending',$21,$22,$22)`,
           [
             reqId,
             requestNumber,
@@ -7583,6 +7695,8 @@ export async function createSalesReturnRequest(payload, actor, idempotencyKey = 
             grandTotal,
             refundType,
             storedCashboxId,
+            srrLink.id,
+            srrLink.number,
             cleanReason,
             cleanNotes,
             scopedIdem || null,
@@ -7611,6 +7725,7 @@ export async function createSalesReturnRequest(payload, actor, idempotencyKey = 
           warehouseName: orig.warehouseName,
           representativeId: orig.representativeId || repActor?.id || undefined,
           representativeName: orig.representativeName || repActor?.name || undefined,
+          ...(srrLink.id ? { linkedRepTransferId: srrLink.id, linkedRepTransferNumber: srrLink.number || undefined } : {}),
           requestedByUserId: actor.id,
           requestedByName: actor.fullName,
           items: normalizedItems,
@@ -7720,6 +7835,11 @@ export async function createSalesReturnRequest(payload, actor, idempotencyKey = 
           throw new AppError(400, 'إجمالي قيمة طلب المرتجع يتجاوز إجمالي الفاتورة الأصلية', 'RETURN_VALUE_EXCEEDS_INVOICE');
         }
 
+        const srrLinkJson =
+          payload?.linkedRepTransferId || payload?.linkedRepTransferNumber
+            ? resolveOptionalRepTransferJson(db, payload.linkedRepTransferId, payload.linkedRepTransferNumber)
+            : { id: orig.linkedRepTransferId || null, number: orig.linkedRepTransferNumber || null };
+
         const seqNum = nextJsonSequence(db, 'salesReturnReqNo', db.salesReturnRequests, 'requestNumber', /(\d+)$/);
         const requestNumber = `SRR-${new Date().getFullYear()}-${String(seqNum).padStart(4, '0')}`;
         const storedCashboxId = hasTreasuryAuthority(actor) && refundType === 'cash' ? (reqCashboxRaw || undefined) : undefined;
@@ -7735,6 +7855,7 @@ export async function createSalesReturnRequest(payload, actor, idempotencyKey = 
           warehouseName: orig.warehouseName,
           representativeId: orig.representativeId || repActor?.id || undefined,
           representativeName: orig.representativeName || repActor?.name || undefined,
+          ...(srrLinkJson.id ? { linkedRepTransferId: srrLinkJson.id, linkedRepTransferNumber: srrLinkJson.number || undefined } : {}),
           requestedByUserId: actor.id,
           requestedByName: actor.fullName,
           items: normalizedItems,
@@ -7890,10 +8011,14 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
         const whRow = (await client.query(`SELECT id, name FROM warehouses WHERE id = $1 LIMIT 1`, [whId])).rows[0];
         const whName = whRow?.name || orig.warehouseName;
 
+        const srLink = {
+          id: reqRow.linked_rep_transfer_id || orig.linkedRepTransferId || null,
+          number: reqRow.linked_rep_transfer_number || orig.linkedRepTransferNumber || null,
+        };
         const srActorCtx = await resolveActorIdentityPgTx(client, actor);
         await client.query(
-          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,'sales_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,'sales_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
           [
             retId,
             returnNumber,
@@ -7907,6 +8032,8 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
             grandTotal,
             refundType,
             cashboxId,
+            srLink.id,
+            srLink.number,
             reqObj.reason,
             approveNotes ? `${reqObj.notes ? reqObj.notes + ' | ' : ''}اعتماد: ${approveNotes}` : (reqObj.notes || `معتمد من طلب ${reqObj.requestNumber}`),
             actor.fullName,
@@ -7935,7 +8062,7 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
 
           const pRes = await client.query(`SELECT * FROM products WHERE id = $1 FOR UPDATE`, [it.productId]);
           if (pRes.rows[0]) {
-            const stockMap = { ...(pRes.rows[0].stock_per_warehouse || {}) };
+            const stockMap = safeStockMap(pRes.rows[0].stock_per_warehouse);
             const curQty = Number(stockMap[whId] || 0);
             const baseQty = round3(it.quantity * it.unitFactor);
             const nextQty = round3(curQty + baseQty);
@@ -7999,8 +8126,8 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           const nextCb = round2(Number(debitRes.rows[0]?.current_balance || 0));
           const txId = generateServerId('FT');
           await client.query(
-            `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-             VALUES ($1,$2,$3,'expense',$4,$5,$6,$7,'رد قيمة مرتجع مبيعات نقدي',$8,$9,'sales_return',$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+            `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+             VALUES ($1,$2,$3,'sales_return_refund',$4,$5,$6,$7,'رد قيمة مرتجع مبيعات نقدي',$8,$9,'sales_return',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
             [
               txId,
               `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
@@ -8013,6 +8140,8 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
               orig.customerName || '',
               retId,
               returnNumber,
+              srLink.id,
+              srLink.number,
               `تسوية نقدية لاعتماد طلب مرتجع مبيعات ${reqObj.requestNumber} (${returnNumber})`,
               actor.fullName,
               actor.id || null,
@@ -8064,6 +8193,7 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           warehouseName: whName,
           ...(orig.representativeId || reqObj.representativeId ? { representativeId: orig.representativeId || reqObj.representativeId } : {}),
           ...(orig.representativeName || reqObj.representativeName ? { representativeName: orig.representativeName || reqObj.representativeName } : {}),
+          ...(srLink.id ? { linkedRepTransferId: srLink.id, linkedRepTransferNumber: srLink.number || undefined } : {}),
           ...(reqObj.requestedByUserId ? { requestedByUserId: reqObj.requestedByUserId, requestedByName: reqObj.requestedByName } : {}),
           approvedByUserId: actor.id,
           approvedByName: actor.fullName,
@@ -8215,6 +8345,10 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           }
         }
 
+        const srLinkJson = {
+          id: reqObj.linkedRepTransferId || orig.linkedRepTransferId || null,
+          number: reqObj.linkedRepTransferNumber || orig.linkedRepTransferNumber || null,
+        };
         if (refundType === 'balance') {
           if (orig.customerId) {
             const cust = db.customers.find((c) => c.id === orig.customerId);
@@ -8226,7 +8360,7 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
             id: generateServerId('FT'),
             transactionNumber: `TRX-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
             date: retDate,
-            type: 'expense',
+            type: 'sales_return_refund',
             cashboxId: cb.id,
             cashboxName: cb.name,
             balanceAfter: cb.currentBalance,
@@ -8235,6 +8369,7 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
             relatedDocType: 'sales_return',
             relatedDocId: retId,
             relatedDocNumber: returnNumber,
+            ...(srLinkJson.id ? { linkedRepTransferId: srLinkJson.id, linkedRepTransferNumber: srLinkJson.number || undefined } : {}),
             partyId: orig.customerId,
             partyName: orig.customerName,
             description: `تسوية نقدية لاعتماد طلب مرتجع مبيعات ${reqObj.requestNumber} (${returnNumber})`,
@@ -8261,6 +8396,7 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           warehouseName: whName,
           ...(orig.representativeId || reqObj.representativeId ? { representativeId: orig.representativeId || reqObj.representativeId } : {}),
           ...(orig.representativeName || reqObj.representativeName ? { representativeName: orig.representativeName || reqObj.representativeName } : {}),
+          ...(srLinkJson.id ? { linkedRepTransferId: srLinkJson.id, linkedRepTransferNumber: srLinkJson.number || undefined } : {}),
           ...(reqObj.requestedByUserId ? { requestedByUserId: reqObj.requestedByUserId, requestedByName: reqObj.requestedByName } : {}),
           approvedByUserId: actor.id,
           approvedByName: actor.fullName,

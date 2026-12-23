@@ -1871,11 +1871,19 @@ export async function rejectCustomerOrder(orderId, { reason }, actor) {
   return order;
 }
 
-export async function assignOrderDeliveryRep(orderId, { repId, notes = '' } = {}, actor) {
+export async function assignOrderDeliveryRep(
+  orderId,
+  { repId, notes = '', linkedRepTransferId = '', linkedRepTransferNumber = '' } = {},
+  actor
+) {
   if (!repId) throw new AppError(400, 'يرجى تحديد المندوب المسؤول عن تسليم الطلب', 'REP_REQUIRED');
+  const requestedTransferRef = String(linkedRepTransferId || linkedRepTransferNumber || '').trim().slice(0, 64);
   const now = nowIso();
+  const actorName = actor?.fullName || actor?.username || 'النظام';
 
   if (await isPgMode()) {
+    let didChange = false;
+    let linkedTransferNumberOut = '';
     const order = await withTransaction(async (client) => {
       const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [orderId]);
       const row = ordRes.rows[0];
@@ -1889,18 +1897,130 @@ export async function assignOrderDeliveryRep(orderId, { repId, notes = '' } = {}
       if (!rep) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
       if (rep.status && rep.status !== 'active') throw new AppError(409, 'حساب المندوب غير نشط حالياً', 'REP_INACTIVE');
 
+      const existingLinkId = String(row.linked_rep_transfer_id || '').trim();
+      let targetTransfer = null;
+
+      if (requestedTransferRef) {
+        const trRes = await client.query(
+          `SELECT * FROM rep_item_transfers WHERE id = $1 OR request_number = $1 FOR UPDATE`,
+          [requestedTransferRef]
+        );
+        targetTransfer = trRes.rows[0] || null;
+        if (!targetTransfer) {
+          throw new AppError(404, 'أمر التحويل غير موجود', 'TRANSFER_ORDER_NOT_FOUND');
+        }
+        if (['rejected', 'cancelled'].includes(targetTransfer.status)) {
+          throw new AppError(409, 'لا يمكن ربط الطلب بأمر تحويل مرفوض أو ملغى', 'TRANSFER_CLOSED');
+        }
+        if (targetTransfer.representative_id && targetTransfer.representative_id !== rep.id) {
+          throw new AppError(
+            409,
+            `أمر التحويل (${targetTransfer.request_number}) مخصص للمندوب (${targetTransfer.representative_name || targetTransfer.representative_id}) وليس (${rep.name})`,
+            'REP_TRANSFER_REP_MISMATCH'
+          );
+        }
+        if (targetTransfer.linked_customer_order_id && targetTransfer.linked_customer_order_id !== orderId) {
+          throw new AppError(
+            409,
+            `أمر التحويل مربوط بالفعل بطلب عميل آخر (${targetTransfer.linked_customer_order_number || targetTransfer.linked_customer_order_id})`,
+            'TRANSFER_ALREADY_LINKED_TO_ORDER'
+          );
+        }
+        if (existingLinkId && existingLinkId !== targetTransfer.id) {
+          throw new AppError(
+            409,
+            `الطلب مربوط بالفعل بأمر تحويل آخر (${row.linked_rep_transfer_number || existingLinkId})`,
+            'ORDER_ALREADY_LINKED_TO_TRANSFER'
+          );
+        }
+      } else if (existingLinkId) {
+        const trRes = await client.query(
+          `SELECT id, request_number, representative_id, representative_name FROM rep_item_transfers WHERE id = $1 LIMIT 1`,
+          [existingLinkId]
+        );
+        const existingTr = trRes.rows[0] || null;
+        if (existingTr && existingTr.representative_id && existingTr.representative_id !== rep.id) {
+          throw new AppError(
+            409,
+            `الطلب مربوط بأمر التحويل (${existingTr.request_number}) الخاص بالمندوب (${existingTr.representative_name || existingTr.representative_id})؛ لا يمكن إسناده لمندوب آخر دون معالجة الارتباط`,
+            'ORDER_REP_TRANSFER_CONFLICT'
+          );
+        }
+      }
+
       const prevStatus = row.status;
       const nextStatus = ['invoiced', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
+      const needsLinkUpdate = Boolean(
+        targetTransfer && (existingLinkId !== targetTransfer.id || targetTransfer.linked_customer_order_id !== orderId)
+      );
+      const needsInvoiceBackfill = Boolean(
+        targetTransfer && row.invoice_id && !targetTransfer.invoice_id
+      );
+      const isSameAssignment =
+        row.delivery_rep_id === rep.id &&
+        nextStatus === prevStatus &&
+        !needsLinkUpdate &&
+        !needsInvoiceBackfill;
+
+      if (isSameAssignment) {
+        const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
+        const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]);
+        return mapPgOrderRow(row, itemsRes.rows, histRes.rows);
+      }
+
+      didChange = true;
+      const nextLinkId = targetTransfer ? targetTransfer.id : (row.linked_rep_transfer_id || null);
+      const nextLinkNum = targetTransfer ? targetTransfer.request_number : (row.linked_rep_transfer_number || null);
+      linkedTransferNumberOut = targetTransfer ? targetTransfer.request_number : '';
+
       await client.query(
         `UPDATE customer_item_orders
-         SET delivery_rep_id = $1, delivery_rep_name = $2, status = $3, version = COALESCE(version, 1) + 1, updated_at = $4
-         WHERE id = $5`,
-        [rep.id, rep.name, nextStatus, now, orderId]
+         SET delivery_rep_id = $1,
+             delivery_rep_name = $2,
+             status = $3,
+             linked_rep_transfer_id = $4,
+             linked_rep_transfer_number = $5,
+             version = COALESCE(version, 1) + 1,
+             updated_at = $6
+         WHERE id = $7`,
+        [rep.id, rep.name, nextStatus, nextLinkId, nextLinkNum, now, orderId]
+      );
+
+      if (targetTransfer) {
+        await client.query(
+          `UPDATE rep_item_transfers
+           SET linked_customer_order_id = $1,
+               linked_customer_order_number = $2
+           WHERE id = $3`,
+          [orderId, row.request_number, targetTransfer.id]
+        );
+        if (row.invoice_id) {
+          await client.query(
+            `UPDATE invoices
+             SET linked_rep_transfer_id = COALESCE(linked_rep_transfer_id, $1),
+                 linked_rep_transfer_number = CASE WHEN COALESCE(linked_rep_transfer_number, '') = '' THEN $2 ELSE linked_rep_transfer_number END,
+                 updated_at = $3
+             WHERE id = $4`,
+            [targetTransfer.id, targetTransfer.request_number, now, row.invoice_id]
+          );
+          if (!targetTransfer.invoice_id) {
+            await client.query(
+              `UPDATE rep_item_transfers SET invoice_id = $1, invoice_number = $2 WHERE id = $3`,
+              [row.invoice_id, row.invoice_number || '', targetTransfer.id]
+            );
+          }
+        }
+      }
+
+      const historyReason = notes || (
+        targetTransfer
+          ? `تعيين المندوب (${rep.name}) وربط الطلب بأمر التحويل (${targetTransfer.request_number})`
+          : `تعيين المندوب (${rep.name}) لتنفيذ التسليم`
       );
       await client.query(
         `INSERT INTO order_status_history (id, order_id, from_status, to_status, changed_by_user_id, changed_by_name, reason, changed_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [generateServerId('OSH'), orderId, prevStatus, nextStatus, actor.id, actor.fullName, notes || `تعيين المندوب (${rep.name}) لتنفيذ التسليم`, now]
+        [generateServerId('OSH'), orderId, prevStatus, nextStatus, actor.id, actorName, historyReason, now]
       );
 
       const updated = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]);
@@ -1909,16 +2029,22 @@ export async function assignOrderDeliveryRep(orderId, { repId, notes = '' } = {}
       return mapPgOrderRow(updated.rows[0], itemsRes.rows, histRes.rows);
     });
 
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
-      action: `تعيين المندوب (${order.deliveryRepName}) للطلب (${order.requestNumber})`,
-      module: 'طلبات العملاء والمندوبين',
-      recordId: orderId,
-    });
+    if (didChange) {
+      await recordAuditLog({
+        userId: actor.id,
+        userName: actorName,
+        action: linkedTransferNumberOut
+          ? `تعيين المندوب (${order.deliveryRepName}) للطلب (${order.requestNumber}) وربطه بأمر التحويل (${linkedTransferNumberOut})`
+          : `تعيين المندوب (${order.deliveryRepName}) للطلب (${order.requestNumber})`,
+        module: 'طلبات العملاء والمندوبين',
+        recordId: orderId,
+      });
+    }
     return order;
   }
 
+  let didChangeJson = false;
+  let linkedTransferNumberJson = '';
   const order = await withJsonTransaction(async (db) => {
     const ord = db.customerItemOrders.find((o) => o.id === orderId);
     if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
@@ -1929,11 +2055,91 @@ export async function assignOrderDeliveryRep(orderId, { repId, notes = '' } = {}
     if (!rep) throw new AppError(404, 'المندوب المحدد غير موجود', 'REP_NOT_FOUND');
     if (rep.status && rep.status !== 'active') throw new AppError(409, 'حساب المندوب غير نشط حالياً', 'REP_INACTIVE');
 
+    const transfersList = Array.isArray(db.repItemTransfers) ? db.repItemTransfers : [];
+    const existingLinkId = String(ord.linkedRepTransferId || '').trim();
+    let targetTransfer = null;
+
+    if (requestedTransferRef) {
+      targetTransfer = transfersList.find((r) => r.id === requestedTransferRef || r.requestNumber === requestedTransferRef) || null;
+      if (!targetTransfer) {
+        throw new AppError(404, 'أمر التحويل غير موجود', 'TRANSFER_ORDER_NOT_FOUND');
+      }
+      if (['rejected', 'cancelled'].includes(targetTransfer.status)) {
+        throw new AppError(409, 'لا يمكن ربط الطلب بأمر تحويل مرفوض أو ملغى', 'TRANSFER_CLOSED');
+      }
+      if (targetTransfer.representativeId && targetTransfer.representativeId !== rep.id) {
+        throw new AppError(
+          409,
+          `أمر التحويل (${targetTransfer.requestNumber}) مخصص للمندوب (${targetTransfer.representativeName || targetTransfer.representativeId}) وليس (${rep.name})`,
+          'REP_TRANSFER_REP_MISMATCH'
+        );
+      }
+      if (targetTransfer.linkedCustomerOrderId && targetTransfer.linkedCustomerOrderId !== orderId) {
+        throw new AppError(
+          409,
+          `أمر التحويل مربوط بالفعل بطلب عميل آخر (${targetTransfer.linkedCustomerOrderNumber || targetTransfer.linkedCustomerOrderId})`,
+          'TRANSFER_ALREADY_LINKED_TO_ORDER'
+        );
+      }
+      if (existingLinkId && existingLinkId !== targetTransfer.id) {
+        throw new AppError(
+          409,
+          `الطلب مربوط بالفعل بأمر تحويل آخر (${ord.linkedRepTransferNumber || existingLinkId})`,
+          'ORDER_ALREADY_LINKED_TO_TRANSFER'
+        );
+      }
+    } else if (existingLinkId) {
+      const existingTr = transfersList.find((r) => r.id === existingLinkId) || null;
+      if (existingTr && existingTr.representativeId && existingTr.representativeId !== rep.id) {
+        throw new AppError(
+          409,
+          `الطلب مربوط بأمر التحويل (${existingTr.requestNumber}) الخاص بالمندوب (${existingTr.representativeName || existingTr.representativeId})؛ لا يمكن إسناده لمندوب آخر دون معالجة الارتباط`,
+          'ORDER_REP_TRANSFER_CONFLICT'
+        );
+      }
+    }
+
     const prevStatus = ord.status;
     const nextStatus = ['invoiced', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
+    const needsLinkUpdate = Boolean(
+      targetTransfer && (existingLinkId !== targetTransfer.id || targetTransfer.linkedCustomerOrderId !== orderId)
+    );
+    const needsInvoiceBackfill = Boolean(
+      targetTransfer && ord.invoiceId && !targetTransfer.invoiceId
+    );
+    const isSameAssignment =
+      ord.deliveryRepId === rep.id &&
+      nextStatus === prevStatus &&
+      !needsLinkUpdate &&
+      !needsInvoiceBackfill;
+
+    if (isSameAssignment) {
+      return ord;
+    }
+
+    didChangeJson = true;
     ord.deliveryRepId = rep.id;
     ord.deliveryRepName = rep.name;
     ord.status = nextStatus;
+    if (targetTransfer) {
+      ord.linkedRepTransferId = targetTransfer.id;
+      ord.linkedRepTransferNumber = targetTransfer.requestNumber;
+      targetTransfer.linkedCustomerOrderId = ord.id;
+      targetTransfer.linkedCustomerOrderNumber = ord.requestNumber;
+      linkedTransferNumberJson = targetTransfer.requestNumber;
+      if (ord.invoiceId) {
+        const inv = (db.invoices || []).find((i) => i.id === ord.invoiceId);
+        if (inv) {
+          if (!inv.linkedRepTransferId) inv.linkedRepTransferId = targetTransfer.id;
+          if (!inv.linkedRepTransferNumber) inv.linkedRepTransferNumber = targetTransfer.requestNumber;
+          inv.updatedAt = now;
+        }
+        if (!targetTransfer.invoiceId) {
+          targetTransfer.invoiceId = ord.invoiceId;
+          targetTransfer.invoiceNumber = ord.invoiceNumber || inv?.invoiceNumber || '';
+        }
+      }
+    }
     ord.version = Number(ord.version || 1) + 1;
     ord.updatedAt = now;
     ord.statusHistory = ord.statusHistory || [];
@@ -1941,20 +2147,28 @@ export async function assignOrderDeliveryRep(orderId, { repId, notes = '' } = {}
       id: generateServerId('OSH'),
       fromStatus: prevStatus,
       toStatus: nextStatus,
-      changedByName: actor.fullName,
-      reason: notes || `تعيين المندوب (${rep.name}) لتنفيذ التسليم`,
+      changedByName: actorName,
+      reason: notes || (
+        targetTransfer
+          ? `تعيين المندوب (${rep.name}) وربط الطلب بأمر التحويل (${targetTransfer.requestNumber})`
+          : `تعيين المندوب (${rep.name}) لتنفيذ التسليم`
+      ),
       changedAt: now,
     });
     return ord;
   });
 
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `تعيين المندوب (${order.deliveryRepName}) للطلب (${order.requestNumber})`,
-    module: 'طلبات العملاء والمندوبين',
-    recordId: orderId,
-  });
+  if (didChangeJson) {
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actorName,
+      action: linkedTransferNumberJson
+        ? `تعيين المندوب (${order.deliveryRepName}) للطلب (${order.requestNumber}) وربطه بأمر التحويل (${linkedTransferNumberJson})`
+        : `تعيين المندوب (${order.deliveryRepName}) للطلب (${order.requestNumber})`,
+      module: 'طلبات العملاء والمندوبين',
+      recordId: orderId,
+    });
+  }
   return order;
 }
 
@@ -2083,10 +2297,14 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
     [nextAdvance, nextOrdRemaining, now, orderId]
   );
 
+  const advLink = {
+    id: ord.linked_rep_transfer_id || null,
+    number: ord.linked_rep_transfer_number || null,
+  };
   const advActorCtx = await resolveActorIdentityPgTx(client, actor);
   await client.query(
-    `INSERT INTO order_advance_payments (id, payment_number, order_id, customer_id, cashbox_id, cashbox_name, payment_method, amount, date, notes, status, idempotency_key, origin_device_id, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'active',$11,$12,$13,$14,$15,$16,$17,$18)`,
+    `INSERT INTO order_advance_payments (id, payment_number, order_id, customer_id, cashbox_id, cashbox_name, payment_method, amount, date, notes, status, linked_rep_transfer_id, linked_rep_transfer_number, idempotency_key, origin_device_id, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'active',$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
     [
       advId,
       paymentNumber,
@@ -2098,6 +2316,8 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
       orderApplied,
       payDate,
       payload.notes || `دفعة مقدمة على الطلب رقم ${ord.request_number}`,
+      advLink.id,
+      advLink.number,
       cleanIdem,
       payload.originDeviceId ? String(payload.originDeviceId).trim().slice(0, 64) : null,
       actor?.id || null,
@@ -2112,8 +2332,8 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
   const ftSeq1 = await client.query(`SELECT nextval('seq_fin_tx_no') AS n`);
   const ftNum = `TRX-${String(Number(ftSeq1.rows[0]?.n || 1)).padStart(6, '0')}`;
   await client.query(
-    `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-     VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'دفعة مقدمة على طلب','customer',$8,$9,'order_advance',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+    `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+     VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'دفعة مقدمة على طلب','customer',$8,$9,'order_advance',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
     [
       generateServerId('FT'),
       ftNum,
@@ -2126,6 +2346,8 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
       cust.name,
       orderId,
       ord.request_number,
+      advLink.id,
+      advLink.number,
       `دفعة مقدمة على الطلب رقم ${ord.request_number} (رصيد دائن قبل الفوترة)`,
       payload.notes || '',
       actor?.id || null,
@@ -2288,6 +2510,10 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
   ord.version = Number(ord.version || 1) + 1;
   ord.updatedAt = now;
 
+  const advLinkJson = {
+    id: ord.linkedRepTransferId || null,
+    number: ord.linkedRepTransferNumber || null,
+  };
   const actorCtx = resolveActorIdentityJsonTx(db, actor);
   const advObj = {
     id: advId,
@@ -2301,6 +2527,7 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
     date: payDate,
     notes: payload.notes || `دفعة مقدمة على الطلب رقم ${ord.requestNumber}`,
     status: 'active',
+    ...(advLinkJson.id ? { linkedRepTransferId: advLinkJson.id, linkedRepTransferNumber: advLinkJson.number || undefined } : {}),
     idempotencyKey: cleanIdem || undefined,
     originDeviceId: payload.originDeviceId || undefined,
     createdByUserId: actor?.id,
@@ -2326,6 +2553,7 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
     relatedDocType: 'order_advance',
     relatedDocId: ord.id,
     relatedDocNumber: ord.requestNumber,
+    ...(advLinkJson.id ? { linkedRepTransferId: advLinkJson.id, linkedRepTransferNumber: advLinkJson.number || undefined } : {}),
     relatedEntityId: cust.id,
     partyId: cust.id,
     partyName: cust.name,
@@ -2762,6 +2990,8 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
   delete safePayload.reviewStatus;
   delete safePayload.dispatchStatus;
   delete safePayload.linkedCustomerOrderId;
+  delete safePayload.linkedRepTransferId;
+  delete safePayload.linkedRepTransferNumber;
 
   const repActor = actor?.role === 'representative' ? await getRepresentativeByUserId(actor.id) : null;
   if (actor?.role === 'representative' && !repActor) {
@@ -2956,10 +3186,19 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
           appliedAdvanceAmount: activeAdvanceSum,
           paidAtInvoice,
           linkedCustomerOrderId: ord.id,
+          linkedRepTransferId: ord.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: ord.linked_rep_transfer_number || undefined,
           notes: safePayload.notes || `فاتورة محولة من الطلب رقم ${ord.request_number}`,
         },
         actor
       );
+
+      if (ord.linked_rep_transfer_id) {
+        await client.query(
+          `UPDATE rep_item_transfers SET invoice_id = COALESCE(invoice_id, $1), invoice_number = CASE WHEN COALESCE(invoice_number, '') = '' THEN $2 ELSE invoice_number END, linked_customer_order_id = COALESCE(linked_customer_order_id, $3), linked_customer_order_number = CASE WHEN COALESCE(linked_customer_order_number, '') = '' THEN $4 ELSE linked_customer_order_number END WHERE id = $5`,
+          [invoice.id, invoice.invoiceNumber, ord.id, ord.request_number, ord.linked_rep_transfer_id]
+        );
+      }
 
       if (activeAdvanceSum > 0 && invoice.status === 'confirmed') {
         await client.query(
@@ -3157,10 +3396,22 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
         appliedAdvanceAmount: activeAdvanceSum,
         paidAtInvoice,
         linkedCustomerOrderId: ord.id,
+        linkedRepTransferId: ord.linkedRepTransferId || undefined,
+        linkedRepTransferNumber: ord.linkedRepTransferNumber || undefined,
         notes: safePayload.notes || `فاتورة محولة من الطلب رقم ${ord.requestNumber}`,
       },
       actor
     );
+
+    if (ord.linkedRepTransferId) {
+      const rit = (db.repItemTransfers || []).find((x) => x.id === ord.linkedRepTransferId);
+      if (rit) {
+        if (!rit.invoiceId) rit.invoiceId = invoice.id;
+        if (!rit.invoiceNumber) rit.invoiceNumber = invoice.invoiceNumber;
+        if (!rit.linkedCustomerOrderId) rit.linkedCustomerOrderId = ord.id;
+        if (!rit.linkedCustomerOrderNumber) rit.linkedCustomerOrderNumber = ord.requestNumber;
+      }
+    }
 
     if (activeAdvanceSum > 0 && invoice.status === 'confirmed') {
       for (const adv of activeAdvances) {
@@ -3447,6 +3698,9 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
     const paymentMethod = collectedAmount > 0 ? parseValidatedPaymentMethod(safePayload.paymentMethod) : 'cash';
     const cashboxIdInput = parseOptionalStringField(safePayload.cashboxId, 'INVALID_CASHBOX_ID', 'معرّف الخزينة غير صالح', 64);
     const deliveryRepIdInput = parseOptionalStringField(safePayload.deliveryRepId, 'INVALID_REPRESENTATIVE_ID', 'معرّف المندوب غير صالح', 64);
+    const linkedTransferRefInput =
+      parseOptionalStringField(safePayload.linkedRepTransferId, 'INVALID_TRANSFER_ID', 'معرّف أمر التحويل غير صالح', 64) ||
+      parseOptionalStringField(safePayload.linkedRepTransferNumber, 'INVALID_TRANSFER_NUMBER', 'رقم أمر التحويل غير صالح', 64);
     const originDeviceIdInput = parseOptionalStringField(safePayload.originDeviceId, 'INVALID_DEVICE_ID', 'معرّف الجهاز غير صالح', 64);
     const notesRaw =
       safePayload.notes !== undefined
@@ -3499,7 +3753,10 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         }
         const allowedNext = ORDER_STAGE_TRANSITIONS[currentStatus];
         const allowSameUncollected = isUncollectedMarker && currentStatus === 'delivered';
-        const allowRepReassign = currentStatus === 'rep_assigned' && targetStage === 'rep_assigned' && Boolean(deliveryRepIdInput);
+        const allowRepReassign =
+          currentStatus === 'rep_assigned' &&
+          targetStage === 'rep_assigned' &&
+          (Boolean(deliveryRepIdInput) || Boolean(linkedTransferRefInput));
         if (!allowSameUncollected && !allowRepReassign && (!allowedNext || !allowedNext.has(targetStage))) {
           throw new AppError(
             409,
@@ -3541,11 +3798,67 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
               'FORBIDDEN_ORDER_REP_OVERRIDE'
             );
           }
-          const repRow = (await client.query(`SELECT id, name FROM representatives WHERE id = $1 LIMIT 1`, [deliveryRepIdInput])).rows[0];
+          const repRow = (await client.query(`SELECT id, name, status FROM representatives WHERE id = $1 LIMIT 1`, [deliveryRepIdInput])).rows[0];
           if (!repRow) throw new AppError(404, 'المندوب المحدد للتوصيل غير موجود', 'REPRESENTATIVE_NOT_FOUND');
+          if (repRow.status && repRow.status !== 'active') throw new AppError(409, 'حساب المندوب غير نشط حالياً', 'REP_INACTIVE');
           resolvedDeliveryRepId = repRow.id;
           resolvedDeliveryRepName = repRow.name;
           explicitDeliveryRepRequested = true;
+        }
+
+        const pgExistingLinkId = String(row.linked_rep_transfer_id || '').trim();
+        let pgTargetTransfer = null;
+        const pgEffectiveRepId = explicitDeliveryRepRequested
+          ? resolvedDeliveryRepId
+          : (row.delivery_rep_id || resolvedDeliveryRepId || null);
+        if (linkedTransferRefInput) {
+          const trRes = await client.query(
+            `SELECT * FROM rep_item_transfers WHERE id = $1 OR request_number = $1 FOR UPDATE`,
+            [linkedTransferRefInput]
+          );
+          pgTargetTransfer = trRes.rows[0] || null;
+          if (!pgTargetTransfer) throw new AppError(404, 'أمر التحويل غير موجود', 'TRANSFER_ORDER_NOT_FOUND');
+          if (['rejected', 'cancelled'].includes(pgTargetTransfer.status)) {
+            throw new AppError(409, 'لا يمكن ربط الطلب بأمر تحويل مرفوض أو ملغى', 'TRANSFER_CLOSED');
+          }
+          if (pgEffectiveRepId && pgTargetTransfer.representative_id && pgTargetTransfer.representative_id !== pgEffectiveRepId) {
+            throw new AppError(
+              409,
+              `أمر التحويل (${pgTargetTransfer.request_number}) مخصص للمندوب (${pgTargetTransfer.representative_name || pgTargetTransfer.representative_id}) ولا يتطابق مع المندوب المحدد`,
+              'REP_TRANSFER_REP_MISMATCH'
+            );
+          }
+          if (pgTargetTransfer.linked_customer_order_id && pgTargetTransfer.linked_customer_order_id !== cleanOrderId) {
+            throw new AppError(
+              409,
+              `أمر التحويل مربوط بالفعل بطلب عميل آخر (${pgTargetTransfer.linked_customer_order_number || pgTargetTransfer.linked_customer_order_id})`,
+              'TRANSFER_ALREADY_LINKED_TO_ORDER'
+            );
+          }
+          if (pgExistingLinkId && pgExistingLinkId !== pgTargetTransfer.id) {
+            throw new AppError(
+              409,
+              `الطلب مربوط بالفعل بأمر تحويل آخر (${row.linked_rep_transfer_number || pgExistingLinkId})`,
+              'ORDER_ALREADY_LINKED_TO_TRANSFER'
+            );
+          }
+          if (!explicitDeliveryRepRequested && !row.delivery_rep_id && pgTargetTransfer.representative_id) {
+            resolvedDeliveryRepId = pgTargetTransfer.representative_id;
+            resolvedDeliveryRepName = pgTargetTransfer.representative_name || '';
+            explicitDeliveryRepRequested = true;
+          }
+        } else if (pgExistingLinkId && explicitDeliveryRepRequested) {
+          const existingTr = (await client.query(
+            `SELECT id, request_number, representative_id, representative_name FROM rep_item_transfers WHERE id = $1 LIMIT 1`,
+            [pgExistingLinkId]
+          )).rows[0] || null;
+          if (existingTr && existingTr.representative_id && existingTr.representative_id !== resolvedDeliveryRepId) {
+            throw new AppError(
+              409,
+              `الطلب مربوط بأمر التحويل (${existingTr.request_number}) الخاص بالمندوب (${existingTr.representative_name || existingTr.representative_id})؛ لا يمكن إسناده لمندوب آخر دون معالجة الارتباط`,
+              'ORDER_REP_TRANSFER_CONFLICT'
+            );
+          }
         }
 
         if (targetStage === 'approved') {
@@ -3659,6 +3972,8 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
             : freshOrd.reviewed_at || null;
 
         const nextRejectionReason = targetStage === 'cancelled' ? reasonText : (freshOrd.rejection_reason ?? null);
+        const nextLinkedTransferId = pgTargetTransfer ? pgTargetTransfer.id : (freshOrd.linked_rep_transfer_id || null);
+        const nextLinkedTransferNum = pgTargetTransfer ? pgTargetTransfer.request_number : (freshOrd.linked_rep_transfer_number || null);
         await client.query(
           `UPDATE customer_item_orders
            SET status = $1,
@@ -3672,9 +3987,11 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
                reviewed_by_user_id = $9,
                reviewed_at = $10,
                rejection_reason = $11,
+               linked_rep_transfer_id = $12,
+               linked_rep_transfer_number = $13,
                version = COALESCE(version, 1) + 1,
-               updated_at = $12
-           WHERE id = $13`,
+               updated_at = $14
+           WHERE id = $15`,
           [
             targetStage,
             nextDeliveredAt,
@@ -3687,10 +4004,37 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
             nextReviewedByUserId,
             nextReviewedAt,
             nextRejectionReason,
+            nextLinkedTransferId,
+            nextLinkedTransferNum,
             now,
             cleanOrderId,
           ]
         );
+        if (pgTargetTransfer) {
+          await client.query(
+            `UPDATE rep_item_transfers
+             SET linked_customer_order_id = $1,
+                 linked_customer_order_number = $2
+             WHERE id = $3`,
+            [cleanOrderId, freshOrd.request_number, pgTargetTransfer.id]
+          );
+          if (freshOrd.invoice_id) {
+            await client.query(
+              `UPDATE invoices
+               SET linked_rep_transfer_id = COALESCE(linked_rep_transfer_id, $1),
+                   linked_rep_transfer_number = CASE WHEN COALESCE(linked_rep_transfer_number, '') = '' THEN $2 ELSE linked_rep_transfer_number END,
+                   updated_at = $3
+               WHERE id = $4`,
+              [pgTargetTransfer.id, pgTargetTransfer.request_number, now, freshOrd.invoice_id]
+            );
+            if (!pgTargetTransfer.invoice_id) {
+              await client.query(
+                `UPDATE rep_item_transfers SET invoice_id = $1, invoice_number = $2 WHERE id = $3`,
+                [freshOrd.invoice_id, freshOrd.invoice_number || '', pgTargetTransfer.id]
+              );
+            }
+          }
+        }
 
         const safeFromStatus = row.status ? String(row.status).slice(0, 24) : null;
         await client.query(
@@ -3811,7 +4155,10 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       }
       const allowedNext = ORDER_STAGE_TRANSITIONS[currentStatus];
       const allowSameUncollected = isUncollectedMarker && currentStatus === 'delivered';
-      const allowRepReassign = currentStatus === 'rep_assigned' && targetStage === 'rep_assigned' && Boolean(deliveryRepIdInput);
+      const allowRepReassign =
+        currentStatus === 'rep_assigned' &&
+        targetStage === 'rep_assigned' &&
+        (Boolean(deliveryRepIdInput) || Boolean(linkedTransferRefInput));
       if (!allowSameUncollected && !allowRepReassign && (!allowedNext || !allowedNext.has(targetStage))) {
         throw new AppError(
           409,
@@ -3855,9 +4202,59 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         }
         const repRow = (db.representatives || []).find((r) => r.id === deliveryRepIdInput);
         if (!repRow) throw new AppError(404, 'المندوب المحدد للتوصيل غير موجود', 'REPRESENTATIVE_NOT_FOUND');
+        if (repRow.status && repRow.status !== 'active') throw new AppError(409, 'حساب المندوب غير نشط حالياً', 'REP_INACTIVE');
         resolvedDeliveryRepId = repRow.id;
         resolvedDeliveryRepName = repRow.name;
         explicitDeliveryRepRequested = true;
+      }
+
+      const jsonTransfersList = Array.isArray(db.repItemTransfers) ? db.repItemTransfers : [];
+      const jsonExistingLinkId = String(ord.linkedRepTransferId || '').trim();
+      let jsonTargetTransfer = null;
+      const jsonEffectiveRepId = explicitDeliveryRepRequested
+        ? resolvedDeliveryRepId
+        : (ord.deliveryRepId || resolvedDeliveryRepId || null);
+      if (linkedTransferRefInput) {
+        jsonTargetTransfer = jsonTransfersList.find((r) => r.id === linkedTransferRefInput || r.requestNumber === linkedTransferRefInput) || null;
+        if (!jsonTargetTransfer) throw new AppError(404, 'أمر التحويل غير موجود', 'TRANSFER_ORDER_NOT_FOUND');
+        if (['rejected', 'cancelled'].includes(jsonTargetTransfer.status)) {
+          throw new AppError(409, 'لا يمكن ربط الطلب بأمر تحويل مرفوض أو ملغى', 'TRANSFER_CLOSED');
+        }
+        if (jsonEffectiveRepId && jsonTargetTransfer.representativeId && jsonTargetTransfer.representativeId !== jsonEffectiveRepId) {
+          throw new AppError(
+            409,
+            `أمر التحويل (${jsonTargetTransfer.requestNumber}) مخصص للمندوب (${jsonTargetTransfer.representativeName || jsonTargetTransfer.representativeId}) ولا يتطابق مع المندوب المحدد`,
+            'REP_TRANSFER_REP_MISMATCH'
+          );
+        }
+        if (jsonTargetTransfer.linkedCustomerOrderId && jsonTargetTransfer.linkedCustomerOrderId !== cleanOrderId) {
+          throw new AppError(
+            409,
+            `أمر التحويل مربوط بالفعل بطلب عميل آخر (${jsonTargetTransfer.linkedCustomerOrderNumber || jsonTargetTransfer.linkedCustomerOrderId})`,
+            'TRANSFER_ALREADY_LINKED_TO_ORDER'
+          );
+        }
+        if (jsonExistingLinkId && jsonExistingLinkId !== jsonTargetTransfer.id) {
+          throw new AppError(
+            409,
+            `الطلب مربوط بالفعل بأمر تحويل آخر (${ord.linkedRepTransferNumber || jsonExistingLinkId})`,
+            'ORDER_ALREADY_LINKED_TO_TRANSFER'
+          );
+        }
+        if (!explicitDeliveryRepRequested && !ord.deliveryRepId && jsonTargetTransfer.representativeId) {
+          resolvedDeliveryRepId = jsonTargetTransfer.representativeId;
+          resolvedDeliveryRepName = jsonTargetTransfer.representativeName || '';
+          explicitDeliveryRepRequested = true;
+        }
+      } else if (jsonExistingLinkId && explicitDeliveryRepRequested) {
+        const existingTr = jsonTransfersList.find((r) => r.id === jsonExistingLinkId) || null;
+        if (existingTr && existingTr.representativeId && existingTr.representativeId !== resolvedDeliveryRepId) {
+          throw new AppError(
+            409,
+            `الطلب مربوط بأمر التحويل (${existingTr.requestNumber}) الخاص بالمندوب (${existingTr.representativeName || existingTr.representativeId})؛ لا يمكن إسناده لمندوب آخر دون معالجة الارتباط`,
+            'ORDER_REP_TRANSFER_CONFLICT'
+          );
+        }
       }
 
       if (targetStage === 'approved') {
@@ -3943,6 +4340,24 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       } else if (!ord.deliveryRepId && resolvedDeliveryRepId) {
         ord.deliveryRepId = resolvedDeliveryRepId;
         ord.deliveryRepName = resolvedDeliveryRepName;
+      }
+      if (jsonTargetTransfer) {
+        ord.linkedRepTransferId = jsonTargetTransfer.id;
+        ord.linkedRepTransferNumber = jsonTargetTransfer.requestNumber;
+        jsonTargetTransfer.linkedCustomerOrderId = ord.id;
+        jsonTargetTransfer.linkedCustomerOrderNumber = ord.requestNumber;
+        if (ord.invoiceId) {
+          const inv = (db.invoices || []).find((i) => i.id === ord.invoiceId);
+          if (inv) {
+            if (!inv.linkedRepTransferId) inv.linkedRepTransferId = jsonTargetTransfer.id;
+            if (!inv.linkedRepTransferNumber) inv.linkedRepTransferNumber = jsonTargetTransfer.requestNumber;
+            inv.updatedAt = now;
+          }
+          if (!jsonTargetTransfer.invoiceId) {
+            jsonTargetTransfer.invoiceId = ord.invoiceId;
+            jsonTargetTransfer.invoiceNumber = ord.invoiceNumber || inv?.invoiceNumber || '';
+          }
+        }
       }
       if (notes) ord.deliveryNotes = notes;
       else if (isUncollectedMarker && !ord.deliveryNotes) ord.deliveryNotes = 'لم يتم التحصيل';

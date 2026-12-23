@@ -494,7 +494,12 @@ export interface DataContextType extends DatabaseState {
   reviewCustomerItemOrder: (id: string, notes?: string) => Promise<{ success: boolean; order?: CustomerItemOrderRequest; error?: string }>;
   approveCustomerItemOrder: (id: string, notes?: string) => Promise<{ success: boolean; order?: CustomerItemOrderRequest; error?: string }>;
   rejectCustomerItemOrder: (id: string, reason: string) => Promise<{ success: boolean; order?: CustomerItemOrderRequest; error?: string }>;
-  assignOrderDeliveryRep: (orderId: string, repId: string, notes?: string) => Promise<{ success: boolean; order?: CustomerItemOrderRequest; error?: string }>;
+  assignOrderDeliveryRep: (
+    orderId: string,
+    repId: string,
+    notes?: string,
+    options?: { linkedRepTransferId?: string; linkedRepTransferNumber?: string }
+  ) => Promise<{ success: boolean; order?: CustomerItemOrderRequest; error?: string }>;
   updateOrderDeliveryStatus: (
     orderId: string,
     payload: {
@@ -8098,11 +8103,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const assignOrderDeliveryRep = async (orderId: string, repId: string, notes?: string) => {
+  const assignOrderDeliveryRep = async (
+    orderId: string,
+    repId: string,
+    notes?: string,
+    options?: { linkedRepTransferId?: string; linkedRepTransferNumber?: string }
+  ) => {
     try {
       const res = await apiRequest<{ ok: boolean; order: CustomerItemOrderRequest }>(`/api/orders/${orderId}/assign-rep`, {
         method: 'POST',
-        body: { repId, notes },
+        body: {
+          repId,
+          notes,
+          ...(options?.linkedRepTransferId ? { linkedRepTransferId: options.linkedRepTransferId } : {}),
+          ...(options?.linkedRepTransferNumber ? { linkedRepTransferNumber: options.linkedRepTransferNumber } : {}),
+        },
       });
       await loadRoleScopedData();
       return { success: true, order: res.order };
