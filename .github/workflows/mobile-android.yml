@@ -66,6 +66,7 @@ jobs:
           CAPACITOR_PLATFORM: android
         run: |
           npx cap sync android
+          node -e "const c=require('./android/app/src/main/assets/capacitor.config.json'); if(c.appId!=='com.awladselim.erp'){console.error('Unexpected Android appId:',c.appId); process.exit(1);}"
           test -f android/app/src/main/assets/public/tejarty-store-logo.png
           test ! -e android/app/src/main/assets/public/product-images
           test ! -e android/app/src/main/assets/public/assets/aistudio

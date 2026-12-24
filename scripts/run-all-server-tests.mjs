@@ -41,6 +41,11 @@ const baseTestFiles = allEntries.filter((name) => {
   return true;
 });
 
+if (requireRealPg && !baseTestFiles.includes('postgresRealIntegrationTests.mjs')) {
+  console.error('ERROR: --require-real-pg was specified, but server/tests/postgresRealIntegrationTests.mjs is missing.');
+  process.exit(1);
+}
+
 let testFiles = baseTestFiles;
 let sliceLabel = '';
 if (sliceArg) {
@@ -79,21 +84,23 @@ for (const fileName of testFiles) {
   });
   const elapsedMs = Date.now() - startedAt;
 
-  if (!quietMode || proc.status !== 0) {
+  if (!quietMode || proc.status !== 0 || proc.error) {
     if (proc.stdout) process.stdout.write(proc.stdout);
     if (proc.stderr) process.stderr.write(proc.stderr);
+    if (proc.error) console.error(proc.error);
   }
 
   const combinedOutput = `${proc.stdout || ''}\n${proc.stderr || ''}`;
   const isRealPg = fileName === 'postgresRealIntegrationTests.mjs';
   const wasSkipped = /^\[SKIP\]/im.test(combinedOutput);
 
-  if (proc.status !== 0 || (requireRealPg && isRealPg && wasSkipped)) {
+  if (proc.error || proc.status !== 0 || (requireRealPg && isRealPg && wasSkipped)) {
     failedCount += 1;
-    const reason =
-      requireRealPg && isRealPg && wasSkipped
-        ? 'Real PostgreSQL test reported SKIPPED when strict PG verification was required'
-        : `Exited with status ${proc.status ?? 'null'}`;
+    const reason = proc.error
+      ? `Spawn error: ${proc.error.message}`
+      : requireRealPg && isRealPg && wasSkipped
+      ? 'Real PostgreSQL test reported SKIPPED when strict PG verification was required'
+      : `Exited with status ${proc.status ?? 'null'}`;
     console.error(`✖ FAIL (${elapsedMs}ms): ${fileName} — ${reason}`);
     results.push({ fileName, status: 'FAIL', elapsedMs, reason });
   } else if (wasSkipped) {
