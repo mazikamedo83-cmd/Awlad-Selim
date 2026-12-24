@@ -667,9 +667,9 @@ try {
       assert.equal(legacyRes.rows.length, 1, 'Historical cb-in-transit row must NOT be deleted');
       assert.equal(Number(legacyRes.rows[0].opening_balance), 1000.0);
       assert.equal(Number(legacyRes.rows[0].current_balance), 1250.5, 'Historical balance must remain untouched');
-      assert.equal(legacyRes.rows[0].subtype, 'in_transit');
-      assert.equal(legacyRes.rows[0].is_system, true);
-      assert.equal(legacyRes.rows[0].status, 'suspended', 'Legacy cb-in-transit must be suspended for new operations');
+      assert.equal(legacyRes.rows[0].subtype, 'sub_cashbox', 'Legacy cb-in-transit must be unlocked to a normal manageable cashbox');
+      assert.equal(legacyRes.rows[0].is_system, false, 'Legacy cb-in-transit must NOT be system-locked');
+      assert.equal(legacyRes.rows[0].status, 'active');
 
       const mainRes = await pool.query(
         `SELECT id, subtype, is_default, is_system, status FROM cashboxes WHERE id = 'cb-main'`

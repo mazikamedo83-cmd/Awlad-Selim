@@ -27,6 +27,9 @@ export interface TreasuryAccount {
   notes: string;
   isSystem: boolean;
   isDefault: boolean;
+  isPrimary?: boolean;
+  isArchived?: boolean;
+  archivedAt?: string | null;
   openingBalance: number;
   currentBalance: number;
   createdAt: string;
@@ -224,6 +227,8 @@ export interface TreasuryReconciliation {
 
 export interface TreasuryReportsData {
   generatedAt: string;
+  primaryCashboxId?: string | null;
+  primaryCashboxName?: string | null;
   allCashboxesBalances: TreasuryAccount[];
   totalFundsBreakdown: {
     companyCashBalance: number;
@@ -298,9 +303,9 @@ function buildQuery(params: Record<string, string | undefined>): string {
 }
 
 export const treasuryApi = {
-  listAccounts: (includeSystem = false) =>
+  listAccounts: (includeSystem = false, includeArchived = true) =>
     apiRequest<{ ok: boolean; accounts: TreasuryAccount[] }>(
-      `/api/treasury/accounts${buildQuery({ includeSystem: String(includeSystem) })}`
+      `/api/treasury/accounts${buildQuery({ includeSystem: String(includeSystem), includeArchived: String(includeArchived) })}`
     ),
   getLegacyInTransitReview: () =>
     apiRequest<{ ok: boolean; review: NonNullable<TreasuryReportsData['legacyInTransitReview']> }>(
@@ -336,6 +341,20 @@ export const treasuryApi = {
       method: 'PATCH',
       body: { status },
     }),
+  setPrimaryAccount: (id: string) =>
+    apiRequest<{ ok: boolean; account: TreasuryAccount }>(`/api/treasury/accounts/${encodeURIComponent(id)}/set-primary`, {
+      method: 'POST',
+    }),
+  archiveAccount: (id: string, reason = '') =>
+    apiRequest<{ ok: boolean; account: TreasuryAccount }>(`/api/treasury/accounts/${encodeURIComponent(id)}/archive`, {
+      method: 'POST',
+      body: { reason },
+    }),
+  deleteAccount: (id: string) =>
+    apiRequest<{ ok: boolean; mode: 'deleted' | 'archived'; deleted?: boolean; archived?: boolean; referenceCount?: number; message?: string; account?: TreasuryAccount }>(
+      `/api/treasury/accounts/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
 
   listTransfers: (filters: Record<string, string | undefined> = {}) =>
     apiRequest<{ ok: boolean; transfers: TreasuryTransfer[] }>(`/api/treasury/transfers${buildQuery(filters)}`),

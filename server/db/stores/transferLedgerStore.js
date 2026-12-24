@@ -1075,9 +1075,18 @@ export async function getTransferOrderLedger(transferId, actor) {
     repTransfers.filter((t) => t.status === 'received').reduce((s, t) => s + t.amount, 0) +
       treasuryTransfers.filter((t) => t.status === 'completed' && t.transferType === 'custody_return').reduce((s, t) => s + t.amount, 0)
   );
+  const linkedExpenseIncomeIds = new Set(
+    custodyExpenses
+      .map((e) => (e.linkedExpenseIncomeId ? String(e.linkedExpenseIncomeId) : ''))
+      .filter(Boolean)
+  );
   const totalExpenses = round2(
-    expenses.filter((e) => e.type === 'expense').reduce((s, e) => s + e.amount, 0) +
-      custodyExpenses.filter((e) => e.status === 'approved' && !e.linkedExpenseIncomeId).reduce((s, e) => s + e.amount, 0)
+    expenses
+      .filter((e) => e.type === 'expense' && !linkedExpenseIncomeIds.has(String(e.id)))
+      .reduce((s, e) => s + e.amount, 0) +
+      custodyExpenses
+        .filter((e) => e.status !== 'rejected' && e.status !== 'cancelled')
+        .reduce((s, e) => s + e.amount, 0)
   );
   const totalSalesReturns = round2(
     returns.filter((r) => r.type === 'sales_return').reduce((s, r) => s + r.grandTotal, 0)

@@ -335,6 +335,7 @@ export const AR_TO_EN_MAP: Record<string, string> = {
   'واتساب': 'WhatsApp',
   'المستودع الرئيسي': 'Main Warehouse',
   'الخزينة الرئيسية': 'Main Cashbox',
+  'الدرج': 'Main Drawer',
   'الفرع الرئيسي': 'Main Branch',
   'الفرع الرئيسي (الخزينة)': 'Main Branch (Cashbox)',
   'الفرع': 'Branch',

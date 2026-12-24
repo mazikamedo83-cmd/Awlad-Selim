@@ -719,7 +719,9 @@ export async function updateGlobalMinOrderAmount(input, actor) {
 }
 
 export async function setCustomerMinOrderOverride(customerId, rawAmount, notes = '', actor, extraFlags = {}) {
-  assertMinOrderManager(actor);
+  if (!extraFlags?.skipManagerCheck) {
+    assertMinOrderManager(actor);
+  }
   const cleanId = String(customerId || '').trim();
   if (!cleanId) throw new AppError(400, 'معرف العميل مطلوب', 'INVALID_CUSTOMER_ID');
   const amount = normalizeMinOrderAmount(rawAmount, 'الحد الأدنى المخصص للعميل');

@@ -278,7 +278,7 @@ try {
   assert.equal(
     (await req(baseUrl, 'POST', `/api/customers/${custReg.json.customerProfile.id}/account-status`, {
       token: adminToken,
-      body: { accountStatus: 'active' },
+      body: { accountStatus: 'active', minOrderAmount: 10 },
     })).status,
     200
   );
@@ -304,7 +304,7 @@ try {
   assert.equal(
     (await req(baseUrl, 'POST', `/api/customers/${cust2Reg.json.customerProfile.id}/account-status`, {
       token: adminToken,
-      body: { accountStatus: 'active' },
+      body: { accountStatus: 'active', minOrderAmount: 10 },
     })).status,
     200
   );

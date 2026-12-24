@@ -32,6 +32,7 @@ import {
   sendAllPendingRepOperations,
   listRepSettlementBatches,
   getRepSettlementBatchDetails,
+  markSettlementBatchReviewed,
   receiveAndSettleBatch,
   getTransferOrdersIntegratedReport,
 } from '../db/stores/transferSettlementStore.js';
@@ -296,6 +297,14 @@ router.get(
   asyncHandler(async (req, res) => {
     const batch = await getRepSettlementBatchDetails(req.params.id, req.auth.user);
     res.json({ ok: true, batch });
+  })
+);
+
+router.post(
+  '/rep-settlements/:id/review',
+  asyncHandler(async (req, res) => {
+    const result = await markSettlementBatchReviewed(req.params.id, req.body || {}, req.auth.user);
+    res.json({ ok: true, ...result });
   })
 );
 

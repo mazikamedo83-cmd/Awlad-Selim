@@ -7,6 +7,9 @@ import {
   createTreasuryAccount,
   updateTreasuryAccount,
   setTreasuryAccountStatus,
+  setPrimaryTreasuryAccount,
+  archiveTreasuryAccount,
+  deleteTreasuryAccount,
   listTreasuryTransfers,
   createTreasuryTransfer,
   sendTreasuryTransfer,
@@ -73,6 +76,7 @@ router.get(
       includeSystem: req.query.includeSystem === 'true',
       includeLegacyInTransit: req.query.includeLegacyInTransit === 'true',
       includeSuspended: req.query.includeSuspended !== 'false',
+      includeArchived: req.query.includeArchived !== 'false',
       subtype: typeof req.query.subtype === 'string' ? req.query.subtype : '',
     });
     res.json({ ok: true, accounts });
@@ -118,6 +122,30 @@ router.patch(
   asyncHandler(async (req, res) => {
     const account = await setTreasuryAccountStatus(req.params.id, req.body?.status, req.auth.user);
     res.json({ ok: true, account });
+  })
+);
+
+router.post(
+  '/accounts/:id/set-primary',
+  asyncHandler(async (req, res) => {
+    const account = await setPrimaryTreasuryAccount(req.params.id, req.auth.user);
+    res.json({ ok: true, account });
+  })
+);
+
+router.post(
+  '/accounts/:id/archive',
+  asyncHandler(async (req, res) => {
+    const result = await archiveTreasuryAccount(req.params.id, req.auth.user, req.body?.reason || '');
+    res.json({ ok: true, ...result });
+  })
+);
+
+router.delete(
+  '/accounts/:id',
+  asyncHandler(async (req, res) => {
+    const result = await deleteTreasuryAccount(req.params.id, req.auth.user);
+    res.json({ ok: true, ...result });
   })
 );
 

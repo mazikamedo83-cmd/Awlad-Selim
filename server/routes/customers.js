@@ -44,6 +44,10 @@ import { generateServerId } from '../utils/crypto.js';
 import { revokeAllUserSessions } from '../db/stores/authStore.js';
 import { broadcastRealtimeEvent, disconnectRealtimeClients } from '../realtime/hub.js';
 import { emitCentralNotification, recordCustomerActivationLog } from '../utils/notificationService.js';
+import {
+  getEffectiveMinOrderForCustomer,
+  setCustomerMinOrderOverride,
+} from '../db/stores/minOrderStore.js';
 
 const router = Router();
 
@@ -284,14 +288,21 @@ router.get(
     let customersList = [];
     let logsByCustomer = new Map();
 
+    let minOrderByCustomer = new Map();
     if (await isPgMode()) {
       const pool = getPool();
-      const [cRes, rRes, lRes] = await Promise.all([
+      const [cRes, rRes, lRes, moRes] = await Promise.all([
         pool.query(`SELECT * FROM customers ORDER BY created_at DESC LIMIT 500`),
         pool.query(`SELECT id, name FROM sales_routes`),
         pool.query(`SELECT * FROM customer_activation_logs ORDER BY created_at DESC LIMIT 500`),
+        pool.query(`SELECT customer_id, min_order_amount FROM customer_min_order_overrides`),
       ]);
       const routeNameById = new Map((rRes.rows || []).map((r) => [r.id, r.name]));
+      for (const mo of moRes.rows || []) {
+        if (mo.customer_id && mo.min_order_amount !== null && mo.min_order_amount !== undefined) {
+          minOrderByCustomer.set(mo.customer_id, Number(mo.min_order_amount));
+        }
+      }
       customersList = cRes.rows.map((row) => {
         const mapped = mapPgCustomerRow(row);
         if (mapped?.salesRouteId) {
@@ -317,6 +328,11 @@ router.get(
     } else {
       const db = readJsonDatabase();
       const routeNameById = new Map((db.salesRoutes || []).map((r) => [r.id, r.name]));
+      for (const mo of db.customerMinOrderOverrides || []) {
+        if (mo?.customerId && mo.minOrderAmount !== null && mo.minOrderAmount !== undefined) {
+          minOrderByCustomer.set(mo.customerId, Number(mo.minOrderAmount));
+        }
+      }
       customersList = [...(db.customers || [])]
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
         .map((c) => ({
@@ -337,6 +353,7 @@ router.get(
       return {
         ...c,
         accountStatus: acc,
+        minOrderAmount: minOrderByCustomer.has(c.id) ? minOrderByCustomer.get(c.id) : null,
         contactRequestCount: Number(c.contactRequestCount || 0),
         lastContactRequestedAt: c.lastContactRequestedAt || null,
         rejectionReason: c.rejectionReason || '',
@@ -641,6 +658,46 @@ router.post(
     if (targetStatus === 'rejected' && !reason) {
       throw new AppError(400, 'يرجى إدخال سبب رفض التفعيل لإبلاغ العميل به', 'REJECTION_REASON_REQUIRED');
     }
+
+    // Mandatory Minimum Invoice Value upon customer activation (final policy decision)
+    let resolvedActivationMinOrder = null;
+    if (isActivating) {
+      const rawMinOrder =
+        req.body?.minOrderAmount !== undefined
+          ? req.body.minOrderAmount
+          : req.body?.minimumInvoiceAmount;
+      const hasRawMin = rawMinOrder !== undefined && rawMinOrder !== null && String(rawMinOrder).trim() !== '';
+      if (hasRawMin) {
+        const parsedMin = Number(rawMinOrder);
+        if (!Number.isFinite(parsedMin) || parsedMin <= 0 || parsedMin > 100000000) {
+          throw new AppError(
+            400,
+            'يجب تحديد الحد الأدنى الإلزامي لقيمة فاتورة العميل بقيمة صحيحة أكبر من صفر جنيه مصري.',
+            'MIN_ORDER_REQUIRED_FOR_ACTIVATION'
+          );
+        }
+        resolvedActivationMinOrder = Math.round(parsedMin * 100) / 100;
+      } else {
+        // Reactivation may keep an already-saved explicit override; brand-new activation MUST provide one
+        const currentPolicy = await getEffectiveMinOrderForCustomer(existing.id).catch(() => null);
+        const existingCustom =
+          currentPolicy?.customMinAmount !== null &&
+          currentPolicy?.customMinAmount !== undefined &&
+          Number(currentPolicy.customMinAmount) > 0
+            ? Number(currentPolicy.customMinAmount)
+            : null;
+        if (existingCustom !== null) {
+          resolvedActivationMinOrder = Math.round(existingCustom * 100) / 100;
+        } else {
+          throw new AppError(
+            400,
+            'لا يمكن تفعيل حساب العميل بدون تحديد الحد الأدنى الإلزامي لقيمة الفاتورة (بالجنيه المصري).',
+            'MIN_ORDER_REQUIRED_FOR_ACTIVATION'
+          );
+        }
+      }
+    }
+
     const now = new Date().toISOString();
 
     const customer = await updateCustomer(
@@ -766,7 +823,41 @@ router.post(
       targetCustomerId: customer.id,
     });
 
-    res.json({ ok: true, customer, userActive });
+    let minOrderPolicy = null;
+    if (isActivating && resolvedActivationMinOrder !== null) {
+      await setCustomerMinOrderOverride(
+        customer.id,
+        resolvedActivationMinOrder,
+        reason || `الحد الأدنى الإلزامي المعتمد عند تفعيل الحساب (${resolvedActivationMinOrder} ج.م)`,
+        authUser,
+        {
+          isExempt: false,
+          isTargeted: true,
+          skipManagerCheck: true,
+        }
+      );
+      minOrderPolicy = await getEffectiveMinOrderForCustomer(customer.id).catch(() => null);
+      broadcastRealtimeEvent({
+        type: 'data_changed',
+        entity: 'min_order_settings',
+        method: 'PUT',
+        path: `/api/storefront/admin/min-order/customers/${customer.id}`,
+        targetCustomerId: customer.id,
+        targetUserId: customer.userId || '',
+      });
+    }
+
+    res.json({
+      ok: true,
+      customer: {
+        ...customer,
+        ...(isActivating && resolvedActivationMinOrder !== null
+          ? { minOrderAmount: resolvedActivationMinOrder }
+          : {}),
+      },
+      userActive,
+      minOrderPolicy,
+    });
   })
 );
 

@@ -303,7 +303,7 @@ async function runBackendSuite(modeLabel: string, usePg: boolean) {
       // Admin activates customer
       const activate = await req(baseUrl, 'POST', `/api/customers/${custWadiId}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active', salesRouteId: routeWadiId, activationNotes: 'تمت الموافقة' },
+        body: { accountStatus: 'active', minOrderAmount: 100, salesRouteId: routeWadiId, activationNotes: 'تمت الموافقة' },
       });
       assert.equal(activate.status, 200, JSON.stringify(activate.json));
       assert.equal(activate.json.customer.accountStatus, 'active');

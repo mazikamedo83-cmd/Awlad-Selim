@@ -2459,12 +2459,17 @@ export async function updateCustomerAccountStatusApi(
   customerId: string,
   payload: {
     accountStatus: import('../types').CustomerAccountStatus;
+    minOrderAmount?: number;
     salesRouteId?: string;
     notes?: string;
     reason?: string;
     rejectionReason?: string;
   }
-): Promise<{ ok: boolean; customer: import('../types').Customer }> {
+): Promise<{
+  ok: boolean;
+  customer: import('../types').Customer;
+  minOrderPolicy?: import('../types').MinOrderPolicy | null;
+}> {
   return apiRequest(`/api/customers/${encodeURIComponent(customerId)}/account-status`, {
     method: 'POST',
     body: payload,

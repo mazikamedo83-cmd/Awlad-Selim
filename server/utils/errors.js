@@ -441,23 +441,40 @@ export function sanitizeCashboxForViewer(cb, user) {
   const id = cb.id;
   const name = cb.name;
   const type = cb.type || 'cashbox';
-  const isDefault = Boolean(cb.isDefault ?? cb.is_default);
+  const isPrimary = Boolean(cb.isPrimary ?? cb.is_primary ?? cb.isDefault ?? cb.is_default);
+  const isDefault = isPrimary || Boolean(cb.isDefault ?? cb.is_default);
+  const isArchived = Boolean(cb.isArchived ?? cb.is_archived);
+  const archivedAt = cb.archivedAt ?? cb.archived_at ?? undefined;
+  const subtype = cb.subtype || undefined;
+  const status = cb.status || 'active';
+  const accountCode = cb.accountCode ?? cb.account_code ?? undefined;
   if (canViewCashboxBalances(user)) {
     return {
       id,
       name,
       type,
+      ...(accountCode ? { accountCode } : {}),
+      ...(subtype ? { subtype } : {}),
+      status,
       ...(cb.accountNumber ?? cb.account_number ? { accountNumber: cb.accountNumber ?? cb.account_number } : {}),
       openingBalance: Number(cb.openingBalance ?? cb.opening_balance ?? 0),
       currentBalance: Number(cb.currentBalance ?? cb.current_balance ?? 0),
       isDefault,
+      isPrimary,
+      isArchived,
+      ...(archivedAt ? { archivedAt } : {}),
     };
   }
   return {
     id,
     name,
     type,
+    ...(accountCode ? { accountCode } : {}),
+    ...(subtype ? { subtype } : {}),
+    status,
     isDefault,
+    isPrimary,
+    isArchived,
     balanceHidden: true,
   };
 }

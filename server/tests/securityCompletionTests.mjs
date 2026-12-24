@@ -498,7 +498,7 @@ await (async () => {
       customerId = regCust.json.customerProfile.id;
       const actCust = await req(baseUrl, 'POST', `/api/customers/${customerId}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active' },
+        body: { accountStatus: 'active', minOrderAmount: 100 },
       });
       assert.equal(actCust.status, 200);
       const custLogin = await req(baseUrl, 'POST', '/api/auth/login', {

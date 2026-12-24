@@ -2245,7 +2245,7 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
   const hasTreasuryPriv =
     actor?.role === 'admin' ||
     Boolean(actor?.permissions?.canManageCashboxes || actor?.permissions?.canManageAccounts);
-  const defCbRes = await client.query(`SELECT id FROM cashboxes ORDER BY is_default DESC LIMIT 1`);
+  const defCbRes = await client.query(`SELECT id FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC LIMIT 1`);
   const defaultCbId = defCbRes.rows[0]?.id;
   const reqCashboxId = payload.cashboxId ? String(payload.cashboxId).trim() : '';
   if (
@@ -2462,7 +2462,8 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
   const hasTreasuryPriv =
     actor?.role === 'admin' ||
     Boolean(actor?.permissions?.canManageCashboxes || actor?.permissions?.canManageAccounts);
-  const defaultCb = (db.cashboxes || []).find((c) => c.isDefault) || (db.cashboxes || [])[0];
+  const activeCbs = (db.cashboxes || []).filter((c) => !c.isArchived && c.status !== 'suspended');
+  const defaultCb = activeCbs.find((c) => c.isPrimary) || activeCbs.find((c) => c.isDefault) || activeCbs[0] || (db.cashboxes || [])[0];
   const reqCashboxId = payload.cashboxId ? String(payload.cashboxId).trim() : '';
   if (
     reqCashboxId &&

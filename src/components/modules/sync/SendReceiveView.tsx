@@ -215,20 +215,18 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
 
   const mainDrawerCashboxes = useMemo(() => {
     return (cashboxes || []).filter((c) => {
-      const id = String(c.id || '').toLowerCase();
       const sub = String((c as any).subtype || '').toLowerCase();
-      if (id === 'cb-in-transit' || sub === 'in_transit' || sub === 'rep_cashbox' || sub === 'employee_cashbox') {
+      if (c.isArchived || (c.status && c.status !== 'active')) return false;
+      if (sub === 'in_transit' || sub === 'rep_cashbox' || sub === 'employee_cashbox') {
         return false;
       }
-      if (String(c.name || '').includes('بالطريق')) return false;
       return true;
     });
   }, [cashboxes]);
 
   const defaultDrawerCb = useMemo(() => {
     return (
-      mainDrawerCashboxes.find((c) => String(c.name || '').trim() === 'الدرج') ||
-      mainDrawerCashboxes.find((c) => String(c.name || '').includes('الدرج')) ||
+      mainDrawerCashboxes.find((c) => (c as any).isPrimary) ||
       mainDrawerCashboxes.find((c) => (c as any).isDefault) ||
       mainDrawerCashboxes[0] ||
       null
@@ -345,7 +343,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
       const fullBatch = res?.batch || batch;
       setActiveSettleBatch(fullBatch);
       setSettleCashAmount(String(fullBatch.cashOwedAmount > 0 ? fullBatch.cashOwedAmount : 0));
-      setSettleCashboxId(fullBatch.targetCashboxId || defaultDrawerCb?.id || '');
+      setSettleCashboxId(fullBatch.targetCashboxId || fullBatch.mainCashboxId || defaultDrawerCb?.id || '');
       setSettleNotes('');
       if (!settleIdemMapRef.current[fullBatch.id]) {
         settleIdemMapRef.current[fullBatch.id] = `SSTL-${fullBatch.id.slice(-6)}-${Date.now().toString(36).toUpperCase()}`;
@@ -354,6 +352,35 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
       setBanner({
         type: 'error',
         text: err?.message || t('تعذر تحميل تفاصيل دفعة التسوية.', 'Failed to load settlement batch details.'),
+      });
+    }
+  };
+
+  const handleMarkBatchReviewed = async (batch: RepSettlementBatch) => {
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ ok: boolean; deduplicated?: boolean; batch?: RepSettlementBatch }>(
+        `/api/inventory/rep-settlements/${encodeURIComponent(batch.id)}/review`,
+        {
+          method: 'POST',
+          body: { notes: settleNotes.trim() || undefined },
+        }
+      );
+      if (res?.batch && activeSettleBatch?.id === batch.id) {
+        setActiveSettleBatch(res.batch);
+      }
+      setBanner({
+        type: 'success',
+        text: t(
+          `أصبحت الدفعة (${batch.batchNumber}) قيد مراجعة الإدارة — لم تتأثر الأرصدة أو المخزون بعد.`,
+          `Batch (${batch.batchNumber}) marked under admin review — balances and stock unchanged.`
+        ),
+      });
+      await loadSettlementBatches();
+    } catch (err: any) {
+      setBanner({
+        type: 'error',
+        text: err?.message || t('تعذر تحديث حالة مراجعة الدفعة.', 'Failed to update batch review status.'),
       });
     }
   };
@@ -367,6 +394,8 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
       settleIdemMapRef.current[batchId] ||
       `SSTL-${batchId.slice(-6)}-${Date.now().toString(36).toUpperCase()}`;
     settleIdemMapRef.current[batchId] = idemKey;
+    const numericCash = Math.max(0, Number(settleCashAmount || 0));
+    const chosenCashboxId = settleCashboxId || defaultDrawerCb?.id || undefined;
     try {
       const res = await apiRequest<{ ok: boolean; deduplicated?: boolean; cashSettledAmount?: number; batch?: RepSettlementBatch }>(
         `/api/inventory/rep-settlements/${encodeURIComponent(batchId)}/settle`,
@@ -374,8 +403,8 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
           method: 'POST',
           idempotencyKey: idemKey,
           body: {
-            cashSettledAmount: Math.max(0, Number(settleCashAmount || 0)),
-            targetCashboxId: settleCashboxId || defaultDrawerCb?.id || undefined,
+            cashAmountToSettle: numericCash,
+            cashboxId: chosenCashboxId,
             notes: settleNotes.trim() || undefined,
             idempotencyKey: idemKey,
           },
@@ -1269,8 +1298,8 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-black text-[#011E58] dark:text-[#DCE6F5]">
               {isRepActor
-                ? t('دفعات التسوية المرسلة (تُحفظ نسخة لديك حتى التسوية النهائية)', 'My Sent Settlement Batches (Copy Retained Until Settled)')
-                : t('دفعات التسوية الواردة من المناديب — مراجعة واستلام وتسوية', 'Incoming Rep Settlement Batches — Review & Settle')}
+                ? t('طلبات تسوية العهدة المرسلة (تُحفظ نسخة لديك حتى التسوية النهائية)', 'My Sent Custody Settlement Requests (Copy Retained Until Settled)')
+                : t('طلبات تسوية عهدة المندوبين', 'Representative Custody Settlement Requests')}
             </span>
             <button
               type="button"
@@ -1307,12 +1336,16 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-[#1E3357]">
-                  {settlementBatches.map((b) => (
+                  {settlementBatches.map((b) => {
+                    const opsCount = Number.isFinite(Number(b.operationsCount))
+                      ? Number(b.operationsCount)
+                      : (b.operationKeys?.length ?? b.operationsSnapshot?.length ?? 0);
+                    return (
                     <tr key={b.id} className="hover:bg-slate-50 dark:hover:bg-[#13264A]/40">
                       <td className="p-2 font-mono font-black text-[#003589] dark:text-[#7FB2FF]">{b.batchNumber}</td>
                       <td className="p-2 font-bold">{b.representativeName}</td>
                       <td className="p-2 font-mono">{b.transferOrderNumber || '-'}</td>
-                      <td className="p-2 text-center font-mono font-bold">{fmt(b.operationsCount)}</td>
+                      <td className="p-2 text-center font-mono font-bold">{fmt(opsCount)}</td>
                       <td className="p-2 text-left text-emerald-700 font-bold">{fmt(b.totalCollectionsAmount)}</td>
                       <td className="p-2 text-left text-rose-700">{fmt(b.totalExpensesAmount)}</td>
                       <td className="p-2 text-left text-amber-700">{fmt(b.totalReturnsAmount)}</td>
@@ -1322,16 +1355,18 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                             b.lifecycleStatus === 'settled'
                               ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              : b.lifecycleStatus === 'received'
+                              ? 'bg-amber-50 text-amber-800 border-amber-300'
                               : b.lifecycleStatus === 'sent'
                               ? 'bg-blue-50 text-blue-800 border-blue-300'
                               : 'bg-slate-100 text-slate-700 border-slate-300'
                           }`}>
                             {b.lifecycleStatus === 'settled'
-                              ? t('تمت التسوية', 'Settled')
+                              ? t('تمت التسوية والاستلام النهائي', 'Settled & Finalized')
                               : b.lifecycleStatus === 'sent'
                               ? t('مرسل للإدارة', 'Sent to Admin')
                               : b.lifecycleStatus === 'received'
-                              ? t('مستلم', 'Received')
+                              ? t('قيد مراجعة الإدارة', 'Under Admin Review')
                               : t(b.lifecycleStatus)}
                           </span>
                           {b.repCopyRetained && (
@@ -1342,27 +1377,39 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                         </div>
                       </td>
                       <td className="p-2 text-center">
-                        {isAdminOrManager && !isRepActor && b.lifecycleStatus !== 'settled' ? (
-                          <button
-                            type="button"
-                            data-testid={`settle-batch-btn-${b.batchNumber}`}
-                            onClick={() => void handleOpenSettleBatch(b)}
-                            className="h-7 px-2.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
-                          >
-                            {t('استلام وتسوية', 'Receive & Settle')}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => void handleOpenSettleBatch(b)}
-                            className="h-7 px-2.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] text-[11px] font-bold cursor-pointer"
-                          >
-                            {t('عرض الكشف', 'View')}
-                          </button>
-                        )}
+                        <div className="flex items-center justify-center gap-1">
+                          {isAdminOrManager && !isRepActor && b.lifecycleStatus === 'sent' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleMarkBatchReviewed(b)}
+                              className="h-7 px-2 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-bold cursor-pointer"
+                            >
+                              {t('بدء المراجعة', 'Review')}
+                            </button>
+                          )}
+                          {isAdminOrManager && !isRepActor && b.lifecycleStatus !== 'settled' ? (
+                            <button
+                              type="button"
+                              data-testid={`settle-batch-btn-${b.batchNumber}`}
+                              onClick={() => void handleOpenSettleBatch(b)}
+                              className="h-7 px-2.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
+                            >
+                              {t('استلام وتسوية', 'Receive & Settle')}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenSettleBatch(b)}
+                              className="h-7 px-2.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] text-[11px] font-bold cursor-pointer"
+                            >
+                              {t('عرض الكشف', 'View')}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -2221,32 +2268,57 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {pendingSummary.operations.map((op) => (
+                    {pendingSummary.operations.map((op) => {
+                      const docIdVal = op.id || op.docId || '';
+                      return (
                       <tr key={op.key}>
-                        <td className="p-2 font-mono font-bold text-[#003589]">{op.docNumber || op.docId}</td>
-                        <td className="p-2">{op.kind}</td>
+                        <td className="p-2 font-mono font-bold text-[#003589]">{op.docNumber || docIdVal}</td>
+                        <td className="p-2">{op.kindLabel || op.kind}</td>
                         <td className="p-2">{op.label || op.partyName || '-'}</td>
                         <td className="p-2 font-mono">{op.date}</td>
                         <td className="p-2">{op.createdBy || '-'}</td>
                         <td className="p-2 text-left font-bold">{fmt(op.amount)}</td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             )}
 
             {pendingSummary.remainingGoods.length > 0 && (
-              <div className="rounded-lg border border-slate-200 p-2">
-                <div className="font-bold text-slate-700 mb-1">
-                  {t('البضاعة المتبقية في سيارة المندوب:', 'Remaining Van Goods:')} {fmt(pendingSummary.totals.remainingGoodsQty)} ({fmt(pendingSummary.totals.remainingGoodsValue)} {currencyLabel})
+              <div className="rounded-lg border border-slate-200 overflow-hidden">
+                <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 font-bold text-slate-700 flex items-center justify-between">
+                  <span>{t('كشف البضاعة المتبقية في سيارة المندوب', 'Remaining Van Goods Reconciliation')}</span>
+                  <span className="font-mono">{fmt(pendingSummary.totals.remainingGoodsQty)} ({fmt(pendingSummary.totals.remainingGoodsValue)} {currencyLabel})</span>
                 </div>
-                <div className="flex flex-wrap gap-2 text-[11px]">
-                  {pendingSummary.remainingGoods.map((g) => (
-                    <span key={g.productId} className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-bold">
-                      {g.productName}: {fmt(g.remainingQty)} {t(g.unit)}
-                    </span>
-                  ))}
+                <div className="max-h-40 overflow-y-auto">
+                  <table className="w-full text-[10.5px] text-start border-collapse tabular-nums">
+                    <thead className="bg-slate-50/70 text-slate-600 border-b border-slate-200">
+                      <tr>
+                        <th className="p-1.5 text-start">{t('الصنف', 'Item')}</th>
+                        <th className="p-1.5 text-center">{t('المستلم/المشترى', 'In')}</th>
+                        <th className="p-1.5 text-center">{t('المباع', 'Sold')}</th>
+                        <th className="p-1.5 text-center">{t('المرتجع', 'Ret')}</th>
+                        <th className="p-1.5 text-center">{t('المتبقي', 'Rem')}</th>
+                        <th className="p-1.5 text-left">{t('السعر', 'Price')}</th>
+                        <th className="p-1.5 text-left">{t('القيمة', 'Value')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pendingSummary.remainingGoods.map((g) => (
+                        <tr key={g.productId}>
+                          <td className="p-1.5 font-bold">{g.productName} <span className="text-slate-400 font-normal">({t(g.unit)})</span></td>
+                          <td className="p-1.5 text-center font-mono">{fmt((g.openingQty || 0) + (g.receivedQty || 0) + (g.purchasedQty || 0))}</td>
+                          <td className="p-1.5 text-center font-mono">{fmt(g.soldQty || 0)}</td>
+                          <td className="p-1.5 text-center font-mono">{fmt(g.returnedQty || 0)}</td>
+                          <td className="p-1.5 text-center font-mono font-black text-[#011E58]">{fmt(g.remainingQty)}</td>
+                          <td className="p-1.5 text-left font-mono">{fmt(g.referencePrice)}</td>
+                          <td className="p-1.5 text-left font-mono font-bold">{fmt(g.estimatedValue)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}
@@ -2296,7 +2368,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
         onClose={() => !settlingBatch && setActiveSettleBatch(null)}
         title={
           activeSettleBatch
-            ? t(`كشف دفعة التسوية: ${activeSettleBatch.batchNumber}`, `Settlement Batch Statement: ${activeSettleBatch.batchNumber}`)
+            ? t(`مراجعة وتسوية دفعة المندوب: ${activeSettleBatch.batchNumber}`, `Review & Settle Rep Batch: ${activeSettleBatch.batchNumber}`)
             : t('دفعة التسوية', 'Settlement Batch')
         }
         maxWidth="3xl"
@@ -2306,8 +2378,26 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-2.5 rounded-lg bg-[#EEF3FA] border border-[#DCE6F5] tabular-nums">
               <div><div className="text-[10px] text-slate-500">{t('المندوب', 'Rep')}</div><div className="font-black text-[#011E58]">{activeSettleBatch.representativeName}</div></div>
               <div><div className="text-[10px] text-slate-500">{t('أمر التحويل الأصلي', 'Original Transfer')}</div><div className="font-mono font-bold text-[#003589]">{activeSettleBatch.transferOrderNumber || '-'}</div></div>
-              <div><div className="text-[10px] text-slate-500">{t('صافي التسوية', 'Net Settlement')}</div><div className="font-black text-emerald-700">{fmt(activeSettleBatch.netSettlementAmount)} {currencyLabel}</div></div>
-              <div><div className="text-[10px] text-slate-500">{t('الحالة', 'Status')}</div><div className="font-black">{activeSettleBatch.lifecycleStatus === 'settled' ? t('تمت التسوية', 'Settled') : t('مرسل بانتظار التسوية', 'Pending Settlement')}</div></div>
+              <div><div className="text-[10px] text-slate-500">{t('صافي التسوية النقدية', 'Net Settlement')}</div><div className="font-black text-emerald-700">{fmt(activeSettleBatch.netSettlementAmount)} {currencyLabel}</div></div>
+              <div>
+                <div className="text-[10px] text-slate-500">{t('الحالة', 'Status')}</div>
+                <div className="font-black">
+                  {activeSettleBatch.lifecycleStatus === 'settled'
+                    ? t('تمت التسوية والاستلام النهائي', 'Settled')
+                    : activeSettleBatch.lifecycleStatus === 'received'
+                    ? t('قيد مراجعة الإدارة', 'Under Admin Review')
+                    : t('مرسل بانتظار المراجعة والتسوية', 'Pending Review & Settlement')}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 tabular-nums">
+              <div className="p-2 rounded border border-slate-200"><div className="text-[10px] text-slate-500">{t('مبيعات', 'Sales')}</div><div className="font-bold">{fmt(activeSettleBatch.totalSalesAmount)}</div></div>
+              <div className="p-2 rounded border border-slate-200"><div className="text-[10px] text-slate-500">{t('مشتريات', 'Purchases')}</div><div className="font-bold">{fmt(activeSettleBatch.totalPurchasesAmount)}</div></div>
+              <div className="p-2 rounded border border-slate-200"><div className="text-[10px] text-slate-500">{t('تحصيلات', 'Collections')}</div><div className="font-bold text-emerald-700">{fmt(activeSettleBatch.totalCollectionsAmount)}</div></div>
+              <div className="p-2 rounded border border-slate-200"><div className="text-[10px] text-slate-500">{t('مرتجعات', 'Returns')}</div><div className="font-bold text-amber-700">{fmt(activeSettleBatch.totalReturnsAmount)}</div></div>
+              <div className="p-2 rounded border border-slate-200"><div className="text-[10px] text-slate-500">{t('مصروفات', 'Expenses')}</div><div className="font-bold text-rose-700">{fmt(activeSettleBatch.totalExpensesAmount)}</div></div>
+              <div className="p-2 rounded border border-slate-200"><div className="text-[10px] text-slate-500">{t('نقدية مستحقة', 'Cash Owed')}</div><div className="font-black text-[#011E58]">{fmt(activeSettleBatch.cashOwedAmount)}</div></div>
             </div>
 
             {Array.isArray(activeSettleBatch.operationsSnapshot) && activeSettleBatch.operationsSnapshot.length > 0 && (
@@ -2315,7 +2405,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                 <table className="w-full text-[11px] text-start border-collapse tabular-nums">
                   <thead className="bg-slate-50 text-slate-700 sticky top-0 border-b border-slate-200">
                     <tr>
-                      <th className="p-2 text-start">{t('المستند', 'Doc #')}</th>
+                      <th className="p-2 text-start">{t('المستند الأصلي', 'Original Doc #')}</th>
                       <th className="p-2 text-start">{t('النوع', 'Type')}</th>
                       <th className="p-2 text-start">{t('البيان', 'Description')}</th>
                       <th className="p-2 text-start">{t('التاريخ', 'Date')}</th>
@@ -2323,17 +2413,82 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {activeSettleBatch.operationsSnapshot.map((op) => (
-                      <tr key={op.key}>
-                        <td className="p-2 font-mono font-bold text-[#003589]">{op.docNumber || op.docId}</td>
-                        <td className="p-2">{op.kind}</td>
+                    {activeSettleBatch.operationsSnapshot.map((op) => {
+                      const docIdVal = op.id || op.docId || '';
+                      const keyStr = String(op.key || '');
+                      const mappedDocType = keyStr.startsWith('invoice_payment:')
+                        ? 'invoice_payment'
+                        : keyStr.startsWith('custody_collection:')
+                        ? 'custody_collection'
+                        : keyStr.startsWith('custody_expense:')
+                        ? 'custody_expense'
+                        : keyStr.startsWith('expense_income:')
+                        ? 'expense_income'
+                        : keyStr.startsWith('invoice_return:')
+                        ? 'invoice_return'
+                        : keyStr.startsWith('rep_transfer:')
+                        ? 'rep_transfer'
+                        : op.kind === 'purchase_invoice'
+                        ? 'purchase_invoice'
+                        : 'sales_invoice';
+                      return (
+                      <tr key={op.key} className="hover:bg-slate-50">
+                        <td className="p-2">
+                          <button
+                            type="button"
+                            onClick={() => docIdVal && setSourceDocTarget({ docType: mappedDocType, docId: docIdVal, docNumber: op.docNumber || docIdVal })}
+                            className="font-mono font-bold text-[#003589] hover:underline cursor-pointer"
+                            title={t('فتح المستند الأصلي', 'Open Original Document')}
+                          >
+                            {op.docNumber || docIdVal}
+                          </button>
+                        </td>
+                        <td className="p-2">{op.kindLabel || op.kind}</td>
                         <td className="p-2">{op.label || op.partyName || '-'}</td>
                         <td className="p-2 font-mono">{op.date}</td>
                         <td className="p-2 text-left font-bold">{fmt(op.amount)}</td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {Array.isArray(activeSettleBatch.remainingGoodsSnapshot) && activeSettleBatch.remainingGoodsSnapshot.length > 0 && (
+              <div className="rounded-lg border border-slate-200 overflow-hidden">
+                <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 font-bold text-slate-700 flex items-center justify-between">
+                  <span>{t('البضاعة المتبقية وتسوية العهدة المخزنية', 'Remaining Goods Reconciliation')}</span>
+                  <span className="font-mono">{fmt(activeSettleBatch.remainingGoodsQty)} ({fmt(activeSettleBatch.remainingGoodsValue)} {currencyLabel})</span>
+                </div>
+                <div className="max-h-40 overflow-y-auto">
+                  <table className="w-full text-[10.5px] text-start border-collapse tabular-nums">
+                    <thead className="bg-slate-50/70 text-slate-600 border-b border-slate-200">
+                      <tr>
+                        <th className="p-1.5 text-start">{t('الصنف', 'Item')}</th>
+                        <th className="p-1.5 text-center">{t('المستلم/المشترى', 'In')}</th>
+                        <th className="p-1.5 text-center">{t('المباع', 'Sold')}</th>
+                        <th className="p-1.5 text-center">{t('المرتجع', 'Ret')}</th>
+                        <th className="p-1.5 text-center">{t('المتبقي', 'Rem')}</th>
+                        <th className="p-1.5 text-left">{t('السعر المرجعي', 'Ref Price')}</th>
+                        <th className="p-1.5 text-left">{t('القيمة', 'Value')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {activeSettleBatch.remainingGoodsSnapshot.map((g) => (
+                        <tr key={g.productId}>
+                          <td className="p-1.5 font-bold">{g.productName} <span className="text-slate-400 font-normal">({t(g.unit)})</span></td>
+                          <td className="p-1.5 text-center font-mono">{fmt((g.openingQty || 0) + (g.receivedQty || 0) + (g.purchasedQty || 0))}</td>
+                          <td className="p-1.5 text-center font-mono">{fmt(g.soldQty || 0)}</td>
+                          <td className="p-1.5 text-center font-mono">{fmt(g.returnedQty || 0)}</td>
+                          <td className="p-1.5 text-center font-mono font-black text-[#011E58]">{fmt(g.remainingQty)}</td>
+                          <td className="p-1.5 text-left font-mono">{fmt(g.referencePrice)}</td>
+                          <td className="p-1.5 text-left font-mono font-bold">{fmt(g.estimatedValue)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
@@ -2341,7 +2496,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                    {t('مبلغ التوريد النقدي إلى الدرج:', 'Cash Settled to Main Drawer:')}
+                    {t('مبلغ التوريد النقدي إلى الخزنة الرئيسية:', 'Cash Settled to Primary Cashbox:')}
                   </label>
                   <input
                     type="number"
@@ -2354,7 +2509,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                    {t('الخزينة الرئيسية المستلمة (الدرج):', 'Target Main Cashbox (Drawer):')}
+                    {t('الخزنة المستلمة:', 'Target Cashbox:')}
                   </label>
                   <select
                     value={settleCashboxId || defaultDrawerCb?.id || ''}
@@ -2387,6 +2542,16 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
               >
                 {t('إغلاق', 'Close')}
               </button>
+              {isAdminOrManager && !isRepActor && activeSettleBatch.lifecycleStatus === 'sent' && (
+                <button
+                  type="button"
+                  disabled={settlingBatch}
+                  onClick={() => void handleMarkBatchReviewed(activeSettleBatch)}
+                  className="h-9 px-3 rounded bg-amber-100 hover:bg-amber-200 disabled:opacity-50 text-amber-900 font-black cursor-pointer"
+                >
+                  {t('بدء المراجعة', 'Start Review')}
+                </button>
+              )}
               {isAdminOrManager && !isRepActor && activeSettleBatch.lifecycleStatus !== 'settled' && (
                 <button
                   type="button"

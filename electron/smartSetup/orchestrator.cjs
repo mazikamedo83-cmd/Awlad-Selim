@@ -58,9 +58,40 @@ function createStageRunner({
     currentStageId: null,
     logsDir: paths.logsDir,
     latestLogPath: logger.latestLogPath,
+    detectedPgInfo: null,
+    diagnosticsChecklist: [],
     summary: null,
     stages: createInitialStagesState(),
   };
+
+  function buildDiagnosticsChecklist({ detectResult, installResult, dbResult, migResult, serviceResult, liveResult, finalResult, failedStageId }) {
+    const pgInstalled = Boolean(detectResult?.installed || (installResult && !installResult.skipped));
+    const pgVersion = String(detectResult?.version || (installResult && !installResult.skipped ? '16' : '') || 'N/A');
+    const pgServiceOk = Boolean(detectResult?.serviceRunning || (detectResult?.installed && !failedStageId) || (installResult && !installResult.skipped));
+    const dbConnOk = Boolean(liveResult?.ok || dbResult?.ok);
+    const dbCreatedOrDetected = Boolean(dbResult?.ok);
+    const appUserOk = Boolean(dbResult?.ok && dbResult?.pgUser);
+    const permsOk = Boolean(dbResult?.ok);
+    const migrationsOk = Boolean(migResult?.ok);
+    const integrityOk = Boolean(migResult?.ok && Number(migResult?.tableCount || 0) > 0);
+    const serverOk = Boolean(serviceResult?.ok || liveResult?.ok);
+    const appStartupOk = Boolean(finalResult?.ok && !failedStageId);
+
+    const statusOf = (cond, pendingWhen) => (cond ? 'PASS' : pendingWhen ? 'PENDING' : 'FAIL');
+    return [
+      { key: 'PostgreSQL Installed', label: 'PostgreSQL Installed', status: statusOf(pgInstalled, !detectResult && !failedStageId), value: pgInstalled ? 'PASS' : 'FAIL' },
+      { key: 'PostgreSQL Version', label: 'PostgreSQL Version', status: pgInstalled ? 'PASS' : 'FAIL', value: pgVersion },
+      { key: 'PostgreSQL Service', label: 'PostgreSQL Service', status: statusOf(pgServiceOk, !detectResult && !installResult && !failedStageId), value: pgServiceOk ? 'PASS' : 'FAIL' },
+      { key: 'Database Connection', label: 'Database Connection', status: statusOf(dbConnOk, !dbResult && !failedStageId), value: dbConnOk ? 'PASS' : 'FAIL' },
+      { key: 'Database Created/Detected', label: 'Database Created/Detected', status: statusOf(dbCreatedOrDetected, !dbResult && !failedStageId), value: dbCreatedOrDetected ? 'PASS' : 'FAIL' },
+      { key: 'Application User', label: 'Application User', status: statusOf(appUserOk, !dbResult && !failedStageId), value: appUserOk ? 'PASS' : 'FAIL' },
+      { key: 'Permissions', label: 'Permissions', status: statusOf(permsOk, !dbResult && !failedStageId), value: permsOk ? 'PASS' : 'FAIL' },
+      { key: 'Migrations', label: 'Migrations', status: statusOf(migrationsOk, !migResult && !failedStageId), value: migrationsOk ? 'PASS' : 'FAIL' },
+      { key: 'Database Integrity', label: 'Database Integrity', status: statusOf(integrityOk, !migResult && !failedStageId), value: integrityOk ? 'PASS' : 'FAIL' },
+      { key: 'Central Server', label: 'Central Server', status: statusOf(serverOk, !serviceResult && !failedStageId), value: serverOk ? 'PASS' : 'FAIL' },
+      { key: 'Application Startup', label: 'Application Startup', status: statusOf(appStartupOk, !finalResult && !failedStageId), value: appStartupOk ? 'PASS' : 'FAIL' },
+    ];
+  }
 
   function emit() {
     if (typeof onStateChange === 'function') {
@@ -104,6 +135,11 @@ function createStageRunner({
 
   async function execute(runOptions = {}) {
     const adminPassword = runOptions.suppliedAdminPassword ?? suppliedAdminPassword ?? '';
+    const adminUser = runOptions.suppliedAdminUser || 'postgres';
+    const customPort = runOptions.suppliedPort !== undefined && runOptions.suppliedPort !== null && runOptions.suppliedPort !== ''
+      ? Number(runOptions.suppliedPort)
+      : null;
+    const suppliedSuperPassword = runOptions.suppliedSuperPassword || '';
     state.running = true;
     state.completed = false;
     state.failed = false;
@@ -115,6 +151,7 @@ function createStageRunner({
     state.errorCode = null;
     state.errorMessage = null;
     state.progressPercent = 2;
+    state.diagnosticsChecklist = [];
     state.stages = createInitialStagesState();
     emit();
 
@@ -144,10 +181,24 @@ function createStageRunner({
         run: async () => {
           detectResult = await stageHandlers.detectPostgreSQL({ paths, logger });
           if (detectResult.installed) {
+            state.detectedPgInfo = {
+              installed: true,
+              version: detectResult.version || 'detected',
+              port: customPort || detectResult.port || 5432,
+              serviceName: detectResult.serviceName || '',
+              serviceState: detectResult.serviceState || 'Running',
+              hasCommandLineTools: Boolean(detectResult.hasCommandLineTools),
+              hasPsql: Boolean(detectResult.hasPsql),
+              hasPgDump: Boolean(detectResult.hasPgDump),
+              hasPgRestore: Boolean(detectResult.hasPgRestore),
+              candidateCount: Number(detectResult.candidateCount || 1),
+              adminUser,
+            };
             return {
               detail: `PostgreSQL ${detectResult.version} يعمل على المنفذ ${detectResult.port || 5432}`,
             };
           }
+          state.detectedPgInfo = { installed: false, adminUser: 'postgres', port: 5432 };
           return { detail: 'PostgreSQL غير مثبت — سيتم التحميل التلقائي' };
         },
       },
@@ -186,6 +237,7 @@ function createStageRunner({
           installResult = await stageHandlers.installPostgreSQLSilently({
             installerPath: downloadResult?.installerPath,
             detectResult,
+            suppliedSuperPassword,
             paths,
             logger,
           });
@@ -203,6 +255,8 @@ function createStageRunner({
             pgInfo: effectivePg,
             freshSuperPassword: installResult?.superPassword || '',
             suppliedAdminPassword: adminPassword,
+            suppliedAdminUser: adminUser,
+            suppliedPort: customPort,
             paths,
             logger,
             dpapiAdapter,
@@ -324,6 +378,16 @@ function createStageRunner({
         logger.error(
           `فشل في المرحلة [${step.id}]${migrationStep ? ` (خطوة: ${migrationStep})` : ''}${failedTable ? ` | الجدول: ${failedTable}` : ''}${failedColumn ? ` | العمود: ${failedColumn}` : ''}: ${msg}`
         );
+        state.diagnosticsChecklist = buildDiagnosticsChecklist({
+          detectResult,
+          installResult,
+          dbResult,
+          migResult,
+          serviceResult,
+          liveResult,
+          finalResult,
+          failedStageId: step.id,
+        });
         let diagnosticReportPath = err?.diagnosticReportPath || null;
         if (!diagnosticReportPath) {
           try {
@@ -343,8 +407,9 @@ function createStageRunner({
                 failedTable,
                 failedColumn,
                 failedConstraint,
-                pgHost: dbResult?.pgHost || process.env.PGHOST || null,
-                pgPort: dbResult?.pgPort || process.env.PGPORT || null,
+                diagnosticsChecklist: state.diagnosticsChecklist,
+                pgHost: dbResult?.pgHost || err?.detectedHost || process.env.PGHOST || null,
+                pgPort: dbResult?.pgPort || err?.detectedPort || customPort || detectResult?.port || process.env.PGPORT || null,
                 pgDatabase: dbResult?.pgDatabase || process.env.PGDATABASE || null,
                 pgUser: dbResult?.pgUser || process.env.PGUSER || null,
               },
@@ -375,6 +440,16 @@ function createStageRunner({
     state.failed = false;
     state.progressPercent = 100;
     state.currentStageId = 'finish';
+    state.diagnosticsChecklist = buildDiagnosticsChecklist({
+      detectResult,
+      installResult,
+      dbResult,
+      migResult,
+      serviceResult,
+      liveResult,
+      finalResult,
+      failedStageId: null,
+    });
     state.summary = {
       port,
       localUrl: `http://127.0.0.1:${port}`,
@@ -385,6 +460,7 @@ function createStageRunner({
       preservedExisting: Boolean(dbResult?.preservedExisting),
       manifestPath: finalResult?.manifestPath,
       logsDir: paths.logsDir,
+      diagnosticsChecklist: state.diagnosticsChecklist,
     };
     emit();
 

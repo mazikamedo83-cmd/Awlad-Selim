@@ -204,7 +204,7 @@ async function runSuite(modeLabel, pgPool = null) {
       assert.equal(
         (await req(baseUrl, 'POST', `/api/customers/${regACustId}/account-status`, {
           token: adminToken,
-          body: { accountStatus: 'active' },
+          body: { accountStatus: 'active', minOrderAmount: 100 },
         })).status,
         200
       );
@@ -267,7 +267,7 @@ async function runSuite(modeLabel, pgPool = null) {
       assert.equal(
         (await req(baseUrl, 'POST', `/api/customers/${regBCustId}/account-status`, {
           token: adminToken,
-          body: { accountStatus: 'active' },
+          body: { accountStatus: 'active', minOrderAmount: 100 },
         })).status,
         200
       );

@@ -59,6 +59,11 @@ import {
   updateOfferRedemptionsForInvoiceStatusPgTx,
   updateOfferRedemptionsForInvoiceStatusJsonTx,
 } from './marketingStore.js';
+import {
+  resolveEffectiveMinOrderPgTx,
+  resolveEffectiveMinOrderJsonTx,
+  evaluateMinOrderCheck,
+} from './minOrderStore.js';
 
 async function nextFinTxNoPg(client) {
   const seqRes = await client.query(`SELECT nextval('seq_fin_tx_no') AS n`);
@@ -1300,6 +1305,28 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
   const totals = recomputeInvoiceTotals({ ...payload, items: resolvedItems });
   if (type === 'sales') {
     await assertSalesPricingPermissionsPgTx(client, actor, payload.saleChannel, totals);
+    if (status === 'confirmed' && payload.customerId) {
+      const minInfo = await resolveEffectiveMinOrderPgTx(client, payload.customerId, { lock: true });
+      if (
+        minInfo &&
+        minInfo.isEnabled !== false &&
+        minInfo.applies === true &&
+        minInfo.source === 'customer_override' &&
+        Number(minInfo.effectiveMinAmount || 0) > 0
+      ) {
+        // صافي الفاتورة = إجمالي الأصناف − الخصم اليدوي (بدون الرصيد السابق)
+        const netAfterManualDiscount = round2(Math.max(0, totals.subtotal - totals.discountTotal));
+        const check = evaluateMinOrderCheck(netAfterManualDiscount, minInfo);
+        if (!check.allowed) {
+          throw new AppError(
+            400,
+            `لا يمكن اعتماد فاتورة البيع: صافي الفاتورة (${check.currentOrderTotal} ج.م) أقل من الحد الأدنى المطلوب للعميل (${check.minOrderAmount} ج.م). قيمة النقص: ${check.remainingAmount} ج.م.`,
+            'MIN_ORDER_NOT_MET',
+            check
+          );
+        }
+      }
+    }
   }
   const seqName =
     type === 'sales'
@@ -1344,8 +1371,8 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
 
   let cashboxId = actor?.role === 'representative' ? undefined : payload.cashboxId;
   if (!cashboxId) {
-    const defCb = await client.query(`SELECT id FROM cashboxes WHERE is_default = TRUE LIMIT 1`);
-    const anyCb = defCb.rows[0] || (await client.query(`SELECT id FROM cashboxes LIMIT 1`)).rows[0];
+    const defCb = await client.query(`SELECT id FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' AND COALESCE(subtype, '') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox') ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC LIMIT 1`);
+    const anyCb = defCb.rows[0] || (await client.query(`SELECT id FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC LIMIT 1`)).rows[0];
     if (!anyCb) throw new AppError(400, 'لا توجد خزينة متاحة', 'CASHBOX_REQUIRED');
     cashboxId = anyCb.id;
   } else {
@@ -1631,6 +1658,28 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
   if (!wh) throw new AppError(400, 'لا يوجد مستودع متاح', 'WAREHOUSE_REQUIRED');
   if (type === 'sales') {
     assertSalesPricingPermissionsJsonTx(db, actor, payload.saleChannel, totals);
+    if (status === 'confirmed' && payload.customerId) {
+      const minInfo = resolveEffectiveMinOrderJsonTx(db, payload.customerId);
+      if (
+        minInfo &&
+        minInfo.isEnabled !== false &&
+        minInfo.applies === true &&
+        minInfo.source === 'customer_override' &&
+        Number(minInfo.effectiveMinAmount || 0) > 0
+      ) {
+        // صافي الفاتورة = إجمالي الأصناف − الخصم اليدوي (بدون الرصيد السابق)
+        const netAfterManualDiscount = round2(Math.max(0, totals.subtotal - totals.discountTotal));
+        const check = evaluateMinOrderCheck(netAfterManualDiscount, minInfo);
+        if (!check.allowed) {
+          throw new AppError(
+            400,
+            `لا يمكن اعتماد فاتورة البيع: صافي الفاتورة (${check.currentOrderTotal} ج.م) أقل من الحد الأدنى المطلوب للعميل (${check.minOrderAmount} ج.م). قيمة النقص: ${check.remainingAmount} ج.م.`,
+            'MIN_ORDER_NOT_MET',
+            check
+          );
+        }
+      }
+    }
     const allowNeg = Boolean(db.settings?.allowNegativeStock) && Boolean(actor?.permissions?.canAllowNegativeInventory);
     validateSalesAvailabilityJsonTx(db, {
       requestedBaseByProd: aggregateRequestedBaseQtyByProduct(totals.items),
@@ -1642,9 +1691,11 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
     });
   }
   const requestedCashboxId = actor?.role === 'representative' ? undefined : payload.cashboxId;
+  const activeCbs = (db.cashboxes || []).filter((c) => !c.isArchived && (c.status || 'active') === 'active');
+  const activeCompanyCbs = activeCbs.filter((c) => !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '')));
   const cb = requestedCashboxId
     ? db.cashboxes.find((c) => c.id === requestedCashboxId)
-    : db.cashboxes.find((c) => c.isDefault) || db.cashboxes[0];
+    : activeCompanyCbs.find((c) => c.isPrimary) || activeCompanyCbs.find((c) => c.isDefault) || activeCompanyCbs[0] || activeCbs.find((c) => c.isPrimary || c.isDefault) || activeCbs[0] || db.cashboxes[0];
   if (!cb) {
     throw new AppError(
       requestedCashboxId ? 404 : 400,
@@ -2845,6 +2896,27 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
       }
 
       if (inv.type === 'sales') {
+        if (inv.customerId) {
+          const minInfo = await resolveEffectiveMinOrderPgTx(client, inv.customerId, { lock: true });
+          if (
+            minInfo &&
+            minInfo.isEnabled !== false &&
+            minInfo.applies === true &&
+            minInfo.source === 'customer_override' &&
+            Number(minInfo.effectiveMinAmount || 0) > 0
+          ) {
+            const netAfterManualDiscount = round2(Math.max(0, Number(inv.subtotal || 0) - Number(inv.discountTotal || 0)));
+            const check = evaluateMinOrderCheck(netAfterManualDiscount, minInfo);
+            if (!check.allowed) {
+              throw new AppError(
+                400,
+                `لا يمكن اعتماد فاتورة البيع: صافي الفاتورة (${check.currentOrderTotal} ج.م) أقل من الحد الأدنى المطلوب للعميل (${check.minOrderAmount} ج.م). قيمة النقص: ${check.remainingAmount} ج.م.`,
+                'MIN_ORDER_NOT_MET',
+                check
+              );
+            }
+          }
+        }
         const stRes = await client.query(`SELECT allow_negative_stock FROM system_settings LIMIT 1`);
         const allowNeg = Boolean(stRes.rows[0]?.allow_negative_stock) && Boolean(actor?.permissions?.canAllowNegativeInventory);
         await validateSalesAvailabilityPgTx(client, {
@@ -2970,6 +3042,27 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
       }
 
       if (inv.type === 'sales') {
+        if (inv.customerId) {
+          const minInfo = resolveEffectiveMinOrderJsonTx(db, inv.customerId);
+          if (
+            minInfo &&
+            minInfo.isEnabled !== false &&
+            minInfo.applies === true &&
+            minInfo.source === 'customer_override' &&
+            Number(minInfo.effectiveMinAmount || 0) > 0
+          ) {
+            const netAfterManualDiscount = round2(Math.max(0, Number(inv.subtotal || 0) - Number(inv.discountTotal || 0)));
+            const check = evaluateMinOrderCheck(netAfterManualDiscount, minInfo);
+            if (!check.allowed) {
+              throw new AppError(
+                400,
+                `لا يمكن اعتماد فاتورة البيع: صافي الفاتورة (${check.currentOrderTotal} ج.م) أقل من الحد الأدنى المطلوب للعميل (${check.minOrderAmount} ج.م). قيمة النقص: ${check.remainingAmount} ج.م.`,
+                'MIN_ORDER_NOT_MET',
+                check
+              );
+            }
+          }
+        }
         const allowNeg = Boolean(db.settings?.allowNegativeStock) && Boolean(actor?.permissions?.canAllowNegativeInventory);
         validateSalesAvailabilityJsonTx(db, {
           requestedBaseByProd: aggregateRequestedBaseQtyByProduct(inv.items),
@@ -5322,7 +5415,7 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
 
   let cashboxId = actor?.role === 'representative' ? undefined : paymentData.cashboxId;
   if (!cashboxId) {
-    const defCb = await client.query(`SELECT id FROM cashboxes ORDER BY is_default DESC LIMIT 1`);
+    const defCb = await client.query(`SELECT id FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' AND COALESCE(subtype, '') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox') ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC LIMIT 1`);
     cashboxId = defCb.rows[0]?.id;
   }
   if (!cashboxId) throw new AppError(400, 'لا توجد خزينة متاحة لتسجيل الدفعة', 'CASHBOX_REQUIRED');
@@ -5542,7 +5635,10 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
   const cb =
     actor?.role !== 'representative' && paymentData.cashboxId
       ? db.cashboxes.find((c) => c.id === paymentData.cashboxId)
-      : db.cashboxes.find((c) => c.isDefault) || db.cashboxes[0];
+      : (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isPrimary) ||
+        (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isDefault) ||
+        (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active') ||
+        db.cashboxes[0];
   if (!cb) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
 
   const invoiceApplied = isSales ? round2(Math.min(amount, remNow)) : amount;
@@ -5892,7 +5988,7 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
           resolvedCbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [reqCbId])).rows[0];
           if (!resolvedCbRow) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
         } else {
-          const defCb = (await client.query(`SELECT id FROM cashboxes ORDER BY is_default DESC LIMIT 1`)).rows[0];
+          const defCb = (await client.query(`SELECT id FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' AND COALESCE(subtype, '') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox') ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC LIMIT 1`)).rows[0];
           if (!defCb) throw new AppError(400, 'لا توجد خزينة متاحة للتسوية النقدية', 'CASHBOX_REQUIRED');
           resolvedCbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [defCb.id])).rows[0];
         }
@@ -6272,7 +6368,10 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
       const reqCbId = returnData.cashboxId ? String(returnData.cashboxId).trim() : null;
       cb = reqCbId
         ? db.cashboxes.find((c) => c.id === reqCbId)
-        : db.cashboxes.find((c) => c.isDefault) || db.cashboxes[0];
+        : (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isPrimary) ||
+          (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isDefault) ||
+          (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active') ||
+          db.cashboxes[0];
       if (!cb) {
         throw new AppError(reqCbId ? 404 : 400, reqCbId ? 'الخزينة المحددة غير موجودة' : 'لا توجد خزينة متاحة للتسوية النقدية', reqCbId ? 'CASHBOX_NOT_FOUND' : 'CASHBOX_REQUIRED');
       }
@@ -6960,7 +7059,7 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
           if (cashboxId) {
             lockedCbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [cashboxId])).rows[0];
           } else {
-            const defCb = (await client.query(`SELECT id FROM cashboxes ORDER BY is_default DESC LIMIT 1`)).rows[0];
+            const defCb = (await client.query(`SELECT id FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' AND COALESCE(subtype, '') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox') ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC LIMIT 1`)).rows[0];
             if (defCb?.id) {
               lockedCbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [defCb.id])).rows[0];
             }
@@ -7241,7 +7340,10 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
           const explicitCbId = payload?.cashboxId || reqObj.cashboxId || orig.cashboxId || null;
           cb = explicitCbId
             ? db.cashboxes.find((c) => c.id === explicitCbId)
-            : db.cashboxes.find((c) => c.isDefault) || db.cashboxes[0];
+            : (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isPrimary) ||
+              (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isDefault) ||
+              (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active') ||
+              db.cashboxes[0];
           if (!cb) {
             throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
           }
@@ -7989,7 +8091,7 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
             cbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [explicitCbId])).rows[0];
             if (!cbRow) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
           } else {
-            const defCb = (await client.query(`SELECT id FROM cashboxes ORDER BY is_default DESC LIMIT 1`)).rows[0];
+            const defCb = (await client.query(`SELECT id FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' AND COALESCE(subtype, '') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox') ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC LIMIT 1`)).rows[0];
             if (!defCb) throw new AppError(404, 'لا توجد خزينة متاحة للتسوية النقدية', 'CASHBOX_NOT_FOUND');
             cbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [defCb.id])).rows[0];
           }
@@ -8289,7 +8391,10 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           const explicitCbId = payload?.cashboxId || reqObj.cashboxId || null;
           cb = explicitCbId
             ? db.cashboxes.find((c) => c.id === explicitCbId)
-            : db.cashboxes.find((c) => c.isDefault) || db.cashboxes[0];
+            : (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isPrimary) ||
+              (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isDefault) ||
+              (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active') ||
+              db.cashboxes[0];
           if (!cb) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
           const currentCbBal = round2(Number(cb.currentBalance || 0));
           if (currentCbBal < grandTotal) {

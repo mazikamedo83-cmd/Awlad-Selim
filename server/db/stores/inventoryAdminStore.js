@@ -442,8 +442,8 @@ export async function getStaffBootstrapData(actor) {
       pool.query('SELECT * FROM invoice_returns ORDER BY created_at DESC'),
       pool.query('SELECT * FROM invoice_return_items'),
       canViewCashboxBalances(actor)
-        ? pool.query('SELECT * FROM cashboxes ORDER BY created_at ASC')
-        : pool.query('SELECT id, name, type, is_default FROM cashboxes ORDER BY created_at ASC'),
+        ? pool.query('SELECT * FROM cashboxes ORDER BY COALESCE(is_archived, FALSE) ASC, COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC')
+        : pool.query('SELECT id, name, type, account_code, subtype, status, is_default, is_primary, is_archived, archived_at FROM cashboxes ORDER BY COALESCE(is_archived, FALSE) ASC, COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC'),
       canViewTreasuryLedger ? pool.query('SELECT * FROM financial_transactions ORDER BY created_at DESC LIMIT 1000') : Promise.resolve({ rows: [] }),
       canViewChequesInstallments ? pool.query('SELECT * FROM cheques ORDER BY created_at DESC') : Promise.resolve({ rows: [] }),
       canViewChequesInstallments ? pool.query('SELECT * FROM installments ORDER BY created_at DESC') : Promise.resolve({ rows: [] }),
@@ -659,6 +659,8 @@ export async function getStaffBootstrapData(actor) {
           cashboxId: canSeeCashboxes ? (r.cashbox_id || undefined) : undefined,
           reason: r.reason,
           notes: r.notes || '',
+          linkedRepTransferId: r.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: r.linked_rep_transfer_number || undefined,
           createdByUserId: r.created_by_user_id || undefined,
           createdBy: r.created_by,
           createdAt: isoTimestamp(r.created_at),
@@ -679,9 +681,15 @@ export async function getStaffBootstrapData(actor) {
             id: c.id,
             name: c.name,
             type: c.type,
+            accountCode: c.account_code || undefined,
+            subtype: c.subtype || undefined,
+            status: c.status || 'active',
             openingBalance: c.opening_balance !== undefined ? Number(c.opening_balance || 0) : undefined,
             currentBalance: c.current_balance !== undefined ? Number(c.current_balance || 0) : undefined,
-            isDefault: Boolean(c.is_default),
+            isDefault: Boolean(c.is_primary ?? c.is_default),
+            isPrimary: Boolean(c.is_primary ?? c.is_default),
+            isArchived: Boolean(c.is_archived),
+            archivedAt: c.archived_at || undefined,
           },
           actor
         )
@@ -704,6 +712,8 @@ export async function getStaffBootstrapData(actor) {
             partyName: ft.related_entity_name || undefined,
             description: ft.description || '',
             notes: ft.notes || '',
+            linkedRepTransferId: ft.linked_rep_transfer_id || undefined,
+            linkedRepTransferNumber: ft.linked_rep_transfer_number || undefined,
             createdByUserId: ft.created_by_user_id || undefined,
             createdBy: ft.created_by,
             createdAt: isoTimestamp(ft.created_at),
@@ -803,6 +813,8 @@ export async function getStaffBootstrapData(actor) {
           rejectedAt: rt.rejected_at ? isoTimestamp(rt.rejected_at) : undefined,
           rejectionReason: rt.rejection_reason || undefined,
           confirmedBy: rt.confirmed_by || undefined,
+          linkedRepTransferId: rt.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: rt.linked_rep_transfer_number || undefined,
           auditTrail: rt.audit_trail || [],
         })),
       repItemTransfers: ritRes.rows
@@ -881,6 +893,8 @@ export async function getStaffBootstrapData(actor) {
         customerName: op.customer_name || '',
         invoiceId: op.invoice_id || undefined,
         invoiceNumber: op.invoice_number || undefined,
+        linkedRepTransferId: op.linked_rep_transfer_id || undefined,
+        linkedRepTransferNumber: op.linked_rep_transfer_number || undefined,
         notes: op.notes || '',
         status: op.status || 'approved',
         createdBy: op.created_by,
@@ -921,6 +935,8 @@ export async function getStaffBootstrapData(actor) {
             recipientOrPayer: ex.recipient_or_payer || '',
             attachmentName: ex.attachment_name || undefined,
             notes: ex.notes || '',
+            linkedRepTransferId: ex.linked_rep_transfer_id || undefined,
+            linkedRepTransferNumber: ex.linked_rep_transfer_number || undefined,
             createdBy: ex.created_by,
             createdAt: isoTimestamp(ex.created_at),
           })),
@@ -1658,12 +1674,12 @@ export async function createRepTransfer(payload, actor, idempotencyKey = '') {
       let cb = null;
       if (direction !== 'rep_to_rep') {
         if (repActor) {
-          cb = (await client.query('SELECT id, name FROM cashboxes ORDER BY is_default DESC, id ASC LIMIT 1')).rows[0];
+          cb = (await client.query(`SELECT id, name FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' AND COALESCE(subtype, '') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox') ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC, id ASC LIMIT 1`)).rows[0];
         } else {
           const reqCbId = String(payload.cashboxId || '').trim();
           cb = reqCbId
             ? (await client.query('SELECT id, name FROM cashboxes WHERE id = $1 LIMIT 1', [reqCbId])).rows[0]
-            : (await client.query('SELECT id, name FROM cashboxes ORDER BY is_default DESC, id ASC LIMIT 1')).rows[0];
+            : (await client.query(`SELECT id, name FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' AND COALESCE(subtype, '') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox') ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC, id ASC LIMIT 1`)).rows[0];
         }
         if (!cb) throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
       }
@@ -1786,11 +1802,20 @@ export async function createRepTransfer(payload, actor, idempotencyKey = '') {
 
     let cb = null;
     if (direction !== 'rep_to_rep') {
+      const activeOperational = (db.cashboxes || []).filter(
+        (c) => !c.isArchived && (c.status || 'active') === 'active' && !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || ''))
+      );
+      const pickDefault = () =>
+        activeOperational.find((c) => c.isPrimary) ||
+        activeOperational.find((c) => c.isDefault) ||
+        activeOperational[0] ||
+        (db.cashboxes || []).find((c) => c.isPrimary || c.isDefault) ||
+        (db.cashboxes || [])[0];
       cb = repActor
-        ? ((db.cashboxes || []).find((c) => c.isDefault) || (db.cashboxes || [])[0])
+        ? pickDefault()
         : payload.cashboxId
         ? (db.cashboxes || []).find((c) => c.id === payload.cashboxId)
-        : ((db.cashboxes || []).find((c) => c.isDefault) || (db.cashboxes || [])[0]);
+        : pickDefault();
       if (!cb) throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
     }
 
@@ -6382,7 +6407,7 @@ export async function settleSupplierAdvance({ supplierId, invoiceId, amount, not
 
       let validCashboxId = inv.cashbox_id;
       if (!validCashboxId) {
-        const defCb = await client.query('SELECT id FROM cashboxes ORDER BY is_default DESC LIMIT 1');
+        const defCb = await client.query(`SELECT id FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC LIMIT 1`);
         validCashboxId = defCb.rows[0]?.id;
       }
       if (!validCashboxId) throw new AppError(400, 'لا توجد خزينة مرجعية متاحة', 'CASHBOX_REQUIRED');
@@ -6479,7 +6504,15 @@ export async function settleSupplierAdvance({ supplierId, invoiceId, amount, not
       throw new AppError(400, `مبلغ التسوية (${settleAmount}) يتجاوز الرصيد المقدم المتاح (${availableAdvance})`, 'EXCEEDS_AVAILABLE_ADVANCE');
     }
 
-    const validCashboxId = inv.cashboxId || (db.cashboxes || []).find((c) => c.isDefault)?.id || db.cashboxes?.[0]?.id || 'cb-main';
+    const activeOps = (db.cashboxes || []).filter((c) => !c.isArchived && (c.status || 'active') === 'active');
+    const validCashboxId =
+      inv.cashboxId ||
+      activeOps.find((c) => c.isPrimary)?.id ||
+      activeOps.find((c) => c.isDefault)?.id ||
+      activeOps[0]?.id ||
+      (db.cashboxes || []).find((c) => c.isPrimary || c.isDefault)?.id ||
+      db.cashboxes?.[0]?.id ||
+      'cb-main';
     const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
     const paymentRow = {
       id: payId,
@@ -6869,23 +6902,24 @@ export async function createCashbox(payload, actor) {
   }
   const id = generateServerId(payload.type === 'bank' ? 'BANK' : 'CASH');
   const opening = round2(payload.openingBalance || 0);
-  const isDefault = Boolean(payload.isDefault);
+  const isDefault = Boolean(payload.isPrimary ?? payload.isDefault);
+  const subtype = payload.subtype || (payload.type === 'bank' ? 'bank' : isDefault ? 'main_cashbox' : 'sub_cashbox');
   if (await isPgMode()) {
     await withTransaction(async (client) => {
-      if (isDefault) await client.query('UPDATE cashboxes SET is_default = FALSE');
+      if (isDefault) await client.query('UPDATE cashboxes SET is_primary = FALSE, is_default = FALSE');
       await client.query(
-        `INSERT INTO cashboxes (id, name, type, opening_balance, current_balance, is_default) VALUES ($1,$2,$3,$4,$4,$5)`,
-        [id, payload.name, payload.type || 'cashbox', opening, isDefault]
+        `INSERT INTO cashboxes (id, name, type, subtype, opening_balance, current_balance, is_default, is_primary, is_archived, status) VALUES ($1,$2,$3,$4,$5,$5,$6,$6,FALSE,'active')`,
+        [id, payload.name, payload.type || 'cashbox', subtype, opening, isDefault]
       );
     });
   } else {
     await withJsonTransaction((db) => {
-      if (isDefault) db.cashboxes.forEach((c) => { c.isDefault = false; });
-      db.cashboxes.push({ ...payload, id, openingBalance: opening, currentBalance: opening, isDefault });
+      if (isDefault) db.cashboxes.forEach((c) => { c.isDefault = false; c.isPrimary = false; });
+      db.cashboxes.push({ ...payload, id, subtype, status: 'active', openingBalance: opening, currentBalance: opening, isDefault, isPrimary: isDefault, isArchived: false });
     });
   }
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة خزينة/حساب (${payload.name})`, module: 'المالية', recordId: id });
-  return { ...payload, id, openingBalance: opening, currentBalance: opening, isDefault };
+  return { ...payload, id, subtype, status: 'active', openingBalance: opening, currentBalance: opening, isDefault, isPrimary: isDefault, isArchived: false };
 }
 
 export async function updateCashbox(id, updates, actor) {
@@ -6911,8 +6945,8 @@ export async function updateCashbox(id, updates, actor) {
       throw new AppError(400, 'نوع الخزينة غير صالح', 'INVALID_CASHBOX_TYPE');
     }
   }
-  const hasIsDefault = patch.isDefault !== undefined;
-  const nextIsDefault = hasIsDefault ? Boolean(patch.isDefault) : undefined;
+  const hasIsDefault = patch.isPrimary !== undefined || patch.isDefault !== undefined;
+  const nextIsDefault = hasIsDefault ? Boolean(patch.isPrimary ?? patch.isDefault) : undefined;
 
   let updatedCashbox = null;
   if (await isPgMode()) {
@@ -6923,13 +6957,18 @@ export async function updateCashbox(id, updates, actor) {
         throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
       }
       if (nextIsDefault === true) {
-        await client.query('UPDATE cashboxes SET is_default = FALSE WHERE id <> $1', [cleanId]);
+        if (Boolean(existing.is_archived) || (existing.status && existing.status !== 'active')) {
+          throw new AppError(400, 'لا يمكن تعيين خزينة موقوفة أو مؤرشفة كخزينة رئيسية', 'PRIMARY_CASHBOX_MUST_BE_ACTIVE');
+        }
+        await client.query('UPDATE cashboxes SET is_primary = FALSE, is_default = FALSE WHERE id <> $1', [cleanId]);
+      } else if (nextIsDefault === false && Boolean(existing.is_primary ?? existing.is_default)) {
+        throw new AppError(409, 'لا يمكن إلغاء الخزينة الرئيسية قبل اختيار خزينة رئيسية بديلة', 'PRIMARY_CASHBOX_PROTECTED');
       }
       const resolvedName = nextName !== undefined ? nextName : existing.name;
       const resolvedType = nextType !== undefined ? nextType : existing.type;
-      const resolvedDefault = hasIsDefault ? nextIsDefault : Boolean(existing.is_default);
+      const resolvedDefault = hasIsDefault ? nextIsDefault : Boolean(existing.is_primary ?? existing.is_default);
       await client.query(
-        `UPDATE cashboxes SET name = $1, type = $2, is_default = $3 WHERE id = $4`,
+        `UPDATE cashboxes SET name = $1, type = $2, is_default = $3, is_primary = $3 WHERE id = $4`,
         [resolvedName, resolvedType, resolvedDefault, cleanId]
       );
       return {
@@ -6939,6 +6978,8 @@ export async function updateCashbox(id, updates, actor) {
         openingBalance: Number(existing.opening_balance || 0),
         currentBalance: Number(existing.current_balance || 0),
         isDefault: resolvedDefault,
+        isPrimary: resolvedDefault,
+        isArchived: Boolean(existing.is_archived),
       };
     });
   } else {
@@ -6948,20 +6989,31 @@ export async function updateCashbox(id, updates, actor) {
         throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
       }
       if (nextIsDefault === true) {
+        if (cb.isArchived || (cb.status && cb.status !== 'active')) {
+          throw new AppError(400, 'لا يمكن تعيين خزينة موقوفة أو مؤرشفة كخزينة رئيسية', 'PRIMARY_CASHBOX_MUST_BE_ACTIVE');
+        }
         db.cashboxes.forEach((c) => {
           c.isDefault = false;
+          c.isPrimary = false;
         });
+      } else if (nextIsDefault === false && Boolean(cb.isPrimary ?? cb.isDefault)) {
+        throw new AppError(409, 'لا يمكن إلغاء الخزينة الرئيسية قبل اختيار خزينة رئيسية بديلة', 'PRIMARY_CASHBOX_PROTECTED');
       }
       if (nextName !== undefined) cb.name = nextName;
       if (nextType !== undefined) cb.type = nextType;
-      if (hasIsDefault) cb.isDefault = nextIsDefault;
+      if (hasIsDefault) {
+        cb.isDefault = nextIsDefault;
+        cb.isPrimary = nextIsDefault;
+      }
       return {
         id: cb.id,
         name: cb.name,
         type: cb.type,
         openingBalance: Number(cb.openingBalance || 0),
         currentBalance: Number(cb.currentBalance || 0),
-        isDefault: Boolean(cb.isDefault),
+        isDefault: Boolean(cb.isPrimary ?? cb.isDefault),
+        isPrimary: Boolean(cb.isPrimary ?? cb.isDefault),
+        isArchived: Boolean(cb.isArchived),
       };
     });
   }
@@ -8079,9 +8131,6 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
   const cashboxId = String(payload.cashboxId || '').trim();
   const targetCashboxId = String(payload.targetCashboxId || '').trim();
   if (!cashboxId) throw new AppError(400, 'يرجى تحديد الخزينة أو الحساب', 'CASHBOX_REQUIRED');
-  if (cashboxId === IN_TRANSIT_ACCOUNT_ID || targetCashboxId === IN_TRANSIT_ACCOUNT_ID) {
-    throw new AppError(400, 'تم إيقاف حساب أموال بالطريق ولا يمكن تنفيذ عمليات جديدة عليه', 'LEGACY_ACCOUNT_RETIRED');
-  }
   if (opType === 'cashbox_transfer' && (!targetCashboxId || targetCashboxId === cashboxId)) {
     throw new AppError(400, 'يرجى تحديد خزينة وجهة مختلفة للترحيل', 'INVALID_TARGET_CASHBOX');
   }
@@ -8167,6 +8216,8 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
       const cbRes = await client.query('SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE', [cashboxId]);
       const cb = cbRes.rows[0];
       if (!cb) throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
+      if (cb.subtype === 'in_transit') throw new AppError(400, 'لا يمكن تنفيذ عمليات جديدة على حساب وسيط متوقف', 'LEGACY_ACCOUNT_RETIRED');
+      if (cb.is_archived || (cb.status && cb.status !== 'active')) throw new AppError(400, 'الخزينة موقوفة أو مؤرشفة حالياً', 'ACCOUNT_SUSPENDED');
 
       const curBal = Number(cb.current_balance || 0);
       if (isOutflow && curBal < amt) {
@@ -8178,6 +8229,8 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
         const tRes = await client.query('SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE', [targetCashboxId]);
         targetCb = tRes.rows[0];
         if (!targetCb) throw new AppError(404, 'الخزينة الوجهة غير موجودة', 'CASHBOX_NOT_FOUND');
+        if (targetCb.subtype === 'in_transit') throw new AppError(400, 'لا يمكن التحويل إلى حساب وسيط متوقف', 'LEGACY_ACCOUNT_RETIRED');
+        if (targetCb.is_archived || (targetCb.status && targetCb.status !== 'active')) throw new AppError(400, 'الخزينة الوجهة موقوفة أو مؤرشفة حالياً', 'ACCOUNT_SUSPENDED');
         const nextTargetBal = round2(Number(targetCb.current_balance || 0) + amt);
         await client.query('UPDATE cashboxes SET current_balance = $1 WHERE id = $2', [nextTargetBal, targetCashboxId]);
       }
@@ -8308,6 +8361,8 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
 
     const cb = db.cashboxes.find((c) => c.id === cashboxId);
     if (!cb) throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
+    if (cb.subtype === 'in_transit') throw new AppError(400, 'لا يمكن تنفيذ عمليات جديدة على حساب وسيط متوقف', 'LEGACY_ACCOUNT_RETIRED');
+    if (cb.isArchived || (cb.status && cb.status !== 'active')) throw new AppError(400, 'الخزينة موقوفة أو مؤرشفة حالياً', 'ACCOUNT_SUSPENDED');
     const curBal = Number(cb.currentBalance || 0);
     if (isOutflow && curBal < amt) {
       throw new AppError(409, `الرصيد المتاح في (${cb.name}) هو ${curBal} ولا يكفي لتنفيذ عملية بقيمة ${amt}`, 'INSUFFICIENT_CASHBOX');
@@ -8317,6 +8372,8 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
     if (opType === 'cashbox_transfer') {
       targetCb = db.cashboxes.find((c) => c.id === targetCashboxId);
       if (!targetCb) throw new AppError(404, 'الخزينة الوجهة غير موجودة', 'CASHBOX_NOT_FOUND');
+      if (targetCb.subtype === 'in_transit') throw new AppError(400, 'لا يمكن التحويل إلى حساب وسيط متوقف', 'LEGACY_ACCOUNT_RETIRED');
+      if (targetCb.isArchived || (targetCb.status && targetCb.status !== 'active')) throw new AppError(400, 'الخزينة الوجهة موقوفة أو مؤرشفة حالياً', 'ACCOUNT_SUSPENDED');
       targetCb.currentBalance = round2(Number(targetCb.currentBalance || 0) + amt);
     }
     cb.currentBalance = isOutflow ? round2(curBal - amt) : round2(curBal + amt);
@@ -12290,6 +12347,108 @@ export async function getSyncSourceDocument(docType, docId, actor) {
     const doc = (boot.invoiceReturns || []).find((x) => x.id === cleanId);
     if (!doc) return null;
     return { docType: cleanType, document: doc };
+  }
+  if (cleanType === 'expense_income' || cleanType === 'expense') {
+    const doc = (boot.expenseIncomes || []).find((x) => x.id === cleanId);
+    if (!doc) return null;
+    return { docType: 'expense_income', document: doc };
+  }
+  const repOwner = actor.role === 'representative' ? await getRepresentativeByUserId(actor.id) : null;
+  if (cleanType === 'custody_expense' || cleanType === 'rep_custody_expense') {
+    let doc = null;
+    if (await isPgMode()) {
+      const r = await getPool().query(`SELECT * FROM rep_custody_expenses WHERE id = $1 LIMIT 1`, [cleanId]);
+      const row = r.rows[0];
+      if (row) {
+        doc = {
+          id: row.id,
+          expenseNumber: row.expense_number,
+          representativeId: row.representative_id,
+          representativeName: row.representative_name || '',
+          category: row.category || '',
+          amount: round2(row.amount || 0),
+          date: row.expense_date ? String(row.expense_date).slice(0, 10) : '',
+          status: row.status,
+          notes: row.notes || '',
+          linkedRepTransferId: row.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
+          createdBy: row.requested_by_name || '',
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      doc = (readJsonDatabase().repCustodyExpenses || []).find((x) => x.id === cleanId) || null;
+    }
+    if (!doc) return null;
+    if (actor.role === 'representative' && (!repOwner || doc.representativeId !== repOwner.id)) return null;
+    return { docType: 'custody_expense', document: doc };
+  }
+  if (cleanType === 'invoice_payment' || cleanType === 'collection') {
+    let doc = null;
+    if (await isPgMode()) {
+      const r = await getPool().query(
+        `SELECT p.*, i.representative_id, i.customer_name FROM invoice_payments p LEFT JOIN invoices i ON i.id = p.invoice_id WHERE p.id = $1 LIMIT 1`,
+        [cleanId]
+      );
+      const row = r.rows[0];
+      if (row) {
+        doc = {
+          id: row.id,
+          invoiceId: row.invoice_id,
+          invoiceNumber: row.invoice_number,
+          representativeId: row.representative_id || undefined,
+          partyName: row.customer_name || '',
+          amount: round2(row.amount || 0),
+          date: row.date ? String(row.date).slice(0, 10) : '',
+          paymentMethod: row.payment_method || 'cash',
+          notes: row.notes || '',
+          linkedRepTransferId: row.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
+          createdBy: row.created_by || '',
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      const db = readJsonDatabase();
+      const row = (db.invoicePayments || []).find((x) => x.id === cleanId);
+      if (row) {
+        const inv = (db.invoices || []).find((i) => i.id === row.invoiceId);
+        doc = { ...row, representativeId: inv?.representativeId, partyName: inv?.customerName || '' };
+      }
+    }
+    if (!doc) return null;
+    if (actor.role === 'representative' && (!repOwner || doc.representativeId !== repOwner.id)) return null;
+    return { docType: 'invoice_payment', document: doc };
+  }
+  if (cleanType === 'custody_collection' || cleanType === 'rep_custody_ledger') {
+    let doc = null;
+    if (await isPgMode()) {
+      const r = await getPool().query(`SELECT * FROM rep_custody_ledger WHERE id = $1 LIMIT 1`, [cleanId]);
+      const row = r.rows[0];
+      if (row) {
+        doc = {
+          id: row.id,
+          entryNumber: row.entry_number,
+          representativeId: row.representative_id,
+          representativeName: row.representative_name || '',
+          entryType: row.entry_type,
+          amount: round2(row.amount || 0),
+          date: row.entry_date ? String(row.entry_date).slice(0, 10) : '',
+          partyName: row.related_customer_name || '',
+          status: row.status,
+          notes: row.notes || '',
+          linkedRepTransferId: row.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
+          createdBy: row.created_by_name || '',
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      doc = (readJsonDatabase().repCustodyLedger || []).find((x) => x.id === cleanId) || null;
+    }
+    if (!doc) return null;
+    if (actor.role === 'representative' && (!repOwner || doc.representativeId !== repOwner.id)) return null;
+    return { docType: 'custody_collection', document: doc };
   }
 
   return null;

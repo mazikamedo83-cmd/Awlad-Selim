@@ -10,7 +10,8 @@ import { useAuth } from '../../../context/AuthContext';
 import { useShortcuts } from '../../../context/ShortcutsContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber, translateSystemEntityName } from '../../../i18n/translator';
-import { CustomerItemOrderRequest, CustomerPriceHistoryEntry, Invoice, SaleChannel } from '../../../types';
+import { CustomerItemOrderRequest, CustomerPriceHistoryEntry, Invoice, MinOrderPolicy, SaleChannel } from '../../../types';
+import { fetchMyMinOrderApi } from '../../../services/api';
 import { Modal } from '../../common/Modal';
 import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { DualInvoicePrintModal } from '../../common/DualInvoicePrintModal';
@@ -386,6 +387,33 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     map: Record<string, Array<CustomerPriceHistoryEntry | number>>;
   }>({ customerId: '', map: {} });
   const [isLoadingPriceHistory, setIsLoadingPriceHistory] = useState(false);
+  const [customerMinOrderPolicy, setCustomerMinOrderPolicy] = useState<{
+    customerId: string;
+    policy: MinOrderPolicy | null;
+  }>({ customerId: '', policy: null });
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isOpen || !selectedCustomerId) {
+      setCustomerMinOrderPolicy({ customerId: '', policy: null });
+      return;
+    }
+    const targetCid = selectedCustomerId;
+    fetchMyMinOrderApi(targetCid)
+      .then((res) => {
+        if (!cancelled) {
+          setCustomerMinOrderPolicy({ customerId: targetCid, policy: res?.policy || null });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCustomerMinOrderPolicy({ customerId: targetCid, policy: null });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, selectedCustomerId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -732,6 +760,28 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     [grossSubtotal, totalDiscount]
   );
 
+  // الحد الأدنى الإلزامي لقيمة فاتورة العميل (صافي الفاتورة = إجمالي الأصناف − الخصم اليدوي، بدون الرصيد السابق)
+  const activeCustomerMinOrder = useMemo(() => {
+    const pol =
+      selectedCustomerId && customerMinOrderPolicy.customerId === selectedCustomerId
+        ? customerMinOrderPolicy.policy
+        : null;
+    if (
+      !pol ||
+      pol.isEnabled === false ||
+      pol.applies !== true ||
+      pol.source !== 'customer_override' ||
+      !(Number(pol.effectiveMinAmount || 0) > 0)
+    ) {
+      return null;
+    }
+    const minAmount = roundCurrency(Number(pol.effectiveMinAmount));
+    const netAmount = grandTotal;
+    const met = netAmount + 1e-9 >= minAmount;
+    const shortfall = met ? 0 : roundCurrency(Math.max(0, minAmount - netAmount));
+    return { minAmount, netAmount, met, shortfall };
+  }, [selectedCustomerId, customerMinOrderPolicy, grandTotal]);
+
   const appliedAdvance = useMemo(() => {
     if (!sourceOrder) return 0;
     return Math.min(grandTotal, Math.max(0, Number(sourceOrder.advancePaidAmount || 0)));
@@ -894,6 +944,16 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
           t(
             `لا يمكن اعتماد الفاتورة لعدم كفاية الرصيد في (${wh?.name || 'المستودع المحدد'}): ${names}. يمكنك الحفظ كمسودة أو تنفيذ تحويل مخزني أولاً.`,
             `Cannot confirm invoice due to insufficient stock in (${wh?.name ? translateSystemEntityName(wh.name) : t('المستودع المحدد', 'Selected Warehouse')}): ${names}. You can save as draft or make a stock transfer first.`
+          )
+        );
+        return;
+      }
+
+      if (targetMode === 'confirmed' && activeCustomerMinOrder && !activeCustomerMinOrder.met) {
+        setError(
+          t(
+            `لا يمكن اعتماد فاتورة البيع: صافي الفاتورة بعد الخصم اليدوي (${formatLocaleNumber(activeCustomerMinOrder.netAmount)} ${currencyLabel}) أقل من الحد الأدنى المطلوب للعميل (${formatLocaleNumber(activeCustomerMinOrder.minAmount)} ${currencyLabel}). قيمة النقص: ${formatLocaleNumber(activeCustomerMinOrder.shortfall)} ${currencyLabel}.`,
+            `Cannot confirm sales invoice: net total after manual discount (${formatLocaleNumber(activeCustomerMinOrder.netAmount)} ${currencyLabel}) is below customer minimum (${formatLocaleNumber(activeCustomerMinOrder.minAmount)} ${currencyLabel}). Shortfall: ${formatLocaleNumber(activeCustomerMinOrder.shortfall)} ${currencyLabel}.`
           )
         );
         return;
@@ -2030,7 +2090,36 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
                   </span>
                 </div>
               )}
+              {activeCustomerMinOrder && (
+                <div className="flex justify-between text-[11px] text-[#003589] font-bold">
+                  <span>{t('الحد الأدنى لفاتورة العميل:', 'Customer Min Invoice:')}</span>
+                  <span className="font-mono">
+                    {formatLocaleNumber(activeCustomerMinOrder.minAmount)} {currencyLabel}
+                  </span>
+                </div>
+              )}
             </div>
+
+            {activeCustomerMinOrder && (
+              <div
+                data-testid="sale-min-order-status"
+                className={`p-1.5 rounded border text-[11px] font-bold ${
+                  activeCustomerMinOrder.met
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                    : 'bg-rose-50 border-rose-300 text-rose-800'
+                }`}
+              >
+                {activeCustomerMinOrder.met
+                  ? t(
+                      `الفاتورة مستوفية للحد الأدنى للعميل (${formatLocaleNumber(activeCustomerMinOrder.minAmount)} ${currencyLabel}).`,
+                      `Invoice meets customer minimum (${formatLocaleNumber(activeCustomerMinOrder.minAmount)} ${currencyLabel}).`
+                    )
+                  : t(
+                      `غير مستوفية للحد الأدنى (${formatLocaleNumber(activeCustomerMinOrder.minAmount)} ${currencyLabel}) — قيمة النقص: ${formatLocaleNumber(activeCustomerMinOrder.shortfall)} ${currencyLabel}.`,
+                      `Below minimum (${formatLocaleNumber(activeCustomerMinOrder.minAmount)} ${currencyLabel}) — Shortfall: ${formatLocaleNumber(activeCustomerMinOrder.shortfall)} ${currencyLabel}.`
+                    )}
+              </div>
+            )}
 
             {selectedCustomer &&
               invoiceStatusMode === 'confirmed' &&

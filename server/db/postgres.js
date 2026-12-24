@@ -4159,6 +4159,9 @@ export async function initializeSchema(customPool = null, options = {}) {
         `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS allowed_user_ids JSONB NOT NULL DEFAULT '[]'::jsonb`,
         `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT ''`,
         `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_system BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_primary BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ`,
         `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
         `CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_account_code_unique ON cashboxes(account_code)`,
         `CREATE INDEX IF NOT EXISTS idx_cashboxes_subtype_status ON cashboxes(subtype, status)`,
@@ -4166,7 +4169,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         `CREATE INDEX IF NOT EXISTS idx_cashboxes_employee ON cashboxes(employee_id)`,
         `CREATE INDEX IF NOT EXISTS idx_cashboxes_branch ON cashboxes(branch_id)`,
         `UPDATE cashboxes SET subtype = 'bank' WHERE type = 'bank' AND (subtype IS NULL OR subtype = '' OR subtype = 'main_cashbox')`,
-        `UPDATE cashboxes SET subtype = 'in_transit', is_system = TRUE, status = 'suspended' WHERE id = 'cb-in-transit'`,
+        `UPDATE cashboxes SET is_system = FALSE, subtype = CASE WHEN subtype = 'in_transit' THEN 'sub_cashbox' ELSE subtype END WHERE id = 'cb-in-transit' AND (COALESCE(is_system, FALSE) = TRUE OR subtype = 'in_transit')`,
         `CREATE TABLE IF NOT EXISTS treasury_transfers (
           id VARCHAR(64) PRIMARY KEY,
           transfer_number VARCHAR(64) UNIQUE NOT NULL,
@@ -4560,6 +4563,71 @@ export async function initializeSchema(customPool = null, options = {}) {
           if (!isInMemoryPartialIndexLimit && !isIdempotentDdlError(err, 'CREATE UNIQUE INDEX IF NOT EXISTS')) {
             console.error('[postgres] Failed to create idx_cashboxes_rep_personal_unique:', err);
             throw err;
+          }
+        }
+      }
+    });
+
+    await runTrackedMigrationStep('09n_v35_flexible_primary_cashboxes', 'v35', async () => {
+      // Ensure columns exist even on pre-v35 databases upgraded partially
+      for (const ddl of [
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_primary BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ`,
+      ]) {
+        try {
+          await currentPool.query(ddl);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, ddl)) {
+            throw attachPgErrorDiagnostics(err, ddl, '09n_v35_flexible_primary_cashboxes');
+          }
+        }
+      }
+      // Convert any legacy system-locked cb-in-transit row into a normal manageable cashbox without deleting data or balances
+      try {
+        await currentPool.query(
+          `UPDATE cashboxes SET is_system = FALSE, subtype = CASE WHEN subtype = 'in_transit' THEN 'sub_cashbox' ELSE subtype END WHERE id = 'cb-in-transit' AND (COALESCE(is_system, FALSE) = TRUE OR subtype = 'in_transit')`
+        );
+      } catch {
+        // non-fatal on minimal schemas
+      }
+      // Ensure at most one primary cashbox exists, synchronized with is_default
+      const cbRes = await currentPool.query(
+        `SELECT id, subtype, status, is_primary, is_default, is_archived, created_at FROM cashboxes ORDER BY created_at ASC, id ASC`
+      );
+      const rows = cbRes.rows || [];
+      if (rows.length > 0) {
+        const currentPrimaries = rows.filter((r) => Boolean(r.is_primary) && !r.is_archived && r.status !== 'suspended');
+        let chosen = currentPrimaries[0] || null;
+        if (!chosen) {
+          const eligible = rows.filter(
+            (r) =>
+              !r.is_archived &&
+              r.status !== 'suspended' &&
+              r.id !== 'cb-in-transit' &&
+              !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(r.subtype || '').toLowerCase())
+          );
+          chosen = eligible.find((r) => Boolean(r.is_default)) || eligible[0] || null;
+        }
+        if (chosen) {
+          await currentPool.query(`UPDATE cashboxes SET is_primary = FALSE, is_default = FALSE WHERE id <> $1 AND (COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE)`, [chosen.id]);
+          await currentPool.query(`UPDATE cashboxes SET is_primary = TRUE, is_default = TRUE WHERE id = $1 AND (COALESCE(is_primary, FALSE) = FALSE OR COALESCE(is_default, FALSE) = FALSE)`, [chosen.id]);
+        } else {
+          await currentPool.query(`UPDATE cashboxes SET is_primary = FALSE, is_default = FALSE WHERE (COALESCE(is_archived, FALSE) = TRUE OR COALESCE(status, 'active') <> 'active' OR subtype = 'in_transit') AND (COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE)`);
+        }
+      }
+      // Guarded partial unique indexes (safe on both real PostgreSQL and pg-mem)
+      for (const idxSql of [
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_single_primary ON cashboxes(is_primary) WHERE is_primary = TRUE`,
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_emp_personal_unique ON cashboxes(employee_id) WHERE subtype = 'employee_cashbox' AND employee_id IS NOT NULL`,
+      ]) {
+        try {
+          await currentPool.query(idxSql);
+        } catch (err) {
+          const msg = String(err?.message || '');
+          const isInMemoryPartialIndexLimit = !err?.code && /pg-mem|partial index|not supported|where/i.test(msg);
+          if (!isInMemoryPartialIndexLimit && !isIdempotentDdlError(err, 'CREATE UNIQUE INDEX IF NOT EXISTS')) {
+            console.warn('[postgres] Skipped partial index in v35:', idxSql, msg);
           }
         }
       }

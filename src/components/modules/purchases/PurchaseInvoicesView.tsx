@@ -436,6 +436,7 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
         inv.invoiceNumber.toLowerCase().includes(q) ||
         (inv.supplierName && inv.supplierName.toLowerCase().includes(q)) ||
         (inv.representativeName && inv.representativeName.toLowerCase().includes(q)) ||
+        (inv.linkedRepTransferNumber && inv.linkedRepTransferNumber.toLowerCase().includes(q)) ||
         (inv.sentBy && inv.sentBy.toLowerCase().includes(q));
       const matchSupplier = supplierFilter === 'all' ? true : inv.supplierId === supplierFilter;
       const matchStatus =
@@ -1383,7 +1384,16 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
             sortable: true,
             sortValue: (inv) => inv.invoiceNumber,
             exportValue: (inv) => inv.invoiceNumber,
-            render: (inv) => <span className="font-mono font-bold text-blue-900">{inv.invoiceNumber}</span>,
+            render: (inv) => (
+              <div className="flex flex-col items-start gap-0.5">
+                <span className="font-mono font-bold text-blue-900">{inv.invoiceNumber}</span>
+                {inv.linkedRepTransferNumber && (
+                  <span className="inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono">
+                    {t('عهدة:', 'Custody:')} {inv.linkedRepTransferNumber}
+                  </span>
+                )}
+              </div>
+            ),
           },
           {
             key: 'date',

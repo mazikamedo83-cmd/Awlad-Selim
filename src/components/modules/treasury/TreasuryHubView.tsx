@@ -21,6 +21,9 @@ import {
   History,
   Scale,
   Search,
+  Star,
+  Trash2,
+  Archive,
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
@@ -168,6 +171,10 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     'overview' | 'balances' | 'transfers' | 'open_custody' | 'custody_moves' | 'deposits' | 'bank_ops' | 'in_transit' | 'reconciliations' | 'audit'
   >('overview');
 
+  // Accounts filter
+  const [accountFilter, setAccountFilter] = useState<'all' | 'active' | 'archived' | 'company' | 'rep' | 'employee'>('all');
+  const [accountSearch, setAccountSearch] = useState('');
+
   // Modals
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<TreasuryAccount | null>(null);
@@ -178,7 +185,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     openingBalance: '0',
     responsibleUserName: '',
     notes: '',
+    isPrimary: false,
   });
+  const [deleteTarget, setDeleteTarget] = useState<TreasuryAccount | null>(null);
 
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [trfForm, setTrfForm] = useState({
@@ -275,10 +284,18 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     setTimeout(() => setNotice(''), 4000);
   };
 
+  const primaryAccount = useMemo(
+    () =>
+      accounts.find((a) => a.isPrimary && !a.isArchived && a.status === 'active') ||
+      accounts.find((a) => a.isDefault && !a.isArchived && a.status === 'active') ||
+      null,
+    [accounts]
+  );
+
   const operationalAccounts = useMemo(
     () =>
       accounts.filter(
-        (a) => !a.isSystem && a.subtype !== 'in_transit' && a.id !== 'cb-in-transit' && a.status === 'active'
+        (a) => !a.isSystem && !a.isArchived && a.subtype !== 'in_transit' && a.status === 'active'
       ),
     [accounts]
   );
@@ -287,12 +304,28 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     [operationalAccounts]
   );
 
+  const filteredAccounts = useMemo(() => {
+    const q = accountSearch.trim().toLowerCase();
+    return accounts.filter((a) => {
+      if (accountFilter === 'active' && (a.isArchived || a.status !== 'active')) return false;
+      if (accountFilter === 'archived' && !a.isArchived) return false;
+      if (accountFilter === 'company' && (a.isArchived || !['main_cashbox', 'sub_cashbox', 'branch_cashbox', 'bank', 'ewallet'].includes(a.subtype))) return false;
+      if (accountFilter === 'rep' && (a.isArchived || a.subtype !== 'rep_cashbox')) return false;
+      if (accountFilter === 'employee' && (a.isArchived || a.subtype !== 'employee_cashbox')) return false;
+      if (q) {
+        const hay = `${a.name} ${a.accountCode || ''} ${a.accountNumber || ''} ${a.responsibleUserName || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [accounts, accountFilter, accountSearch]);
+
   const loadCore = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
       const [accRes, trfRes, expRes, stlRes] = await Promise.all([
-        treasuryApi.listAccounts(false),
+        treasuryApi.listAccounts(false, true),
         treasuryApi.listTransfers({
           status: transferStatusFilter || undefined,
           search: transferSearch || undefined,
@@ -375,17 +408,18 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
 
   // --- Summary Totals ---
   const summaryTotals = useMemo(() => {
-    const cash = accounts
-      .filter((a) => !a.isSystem && ['main_cashbox', 'sub_cashbox', 'branch_cashbox'].includes(a.subtype))
+    const active = accounts.filter((a) => !a.isSystem && !a.isArchived);
+    const cash = active
+      .filter((a) => ['main_cashbox', 'sub_cashbox', 'branch_cashbox'].includes(a.subtype))
       .reduce((s, a) => s + a.currentBalance, 0);
-    const bank = accounts
-      .filter((a) => !a.isSystem && ['bank', 'ewallet'].includes(a.subtype))
+    const bank = active
+      .filter((a) => ['bank', 'ewallet'].includes(a.subtype))
       .reduce((s, a) => s + a.currentBalance, 0);
-    const rep = accounts
-      .filter((a) => !a.isSystem && a.subtype === 'rep_cashbox')
+    const rep = active
+      .filter((a) => a.subtype === 'rep_cashbox')
       .reduce((s, a) => s + a.currentBalance, 0);
-    const employee = accounts
-      .filter((a) => !a.isSystem && a.subtype === 'employee_cashbox')
+    const employee = active
+      .filter((a) => a.subtype === 'employee_cashbox')
       .reduce((s, a) => s + a.currentBalance, 0);
     return { cash, bank, rep, employee, total: cash + bank + rep + employee };
   }, [accounts]);
@@ -401,8 +435,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           accountNumber: accForm.accountNumber,
           responsibleUserName: accForm.responsibleUserName,
           notes: accForm.notes,
+          ...(accForm.isPrimary ? { isPrimary: true } : {}),
         });
-        showNotice('تم تحديث بيانات الحساب بنجاح');
+        showNotice('تم تحديث بيانات الخزينة بنجاح');
       } else {
         await treasuryApi.createAccount({
           name: accForm.name,
@@ -411,8 +446,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           openingBalance: Number(accForm.openingBalance || 0),
           responsibleUserName: accForm.responsibleUserName,
           notes: accForm.notes,
+          isPrimary: accForm.isPrimary,
         });
-        showNotice('تم إنشاء الخزينة / الحساب البنكي بنجاح');
+        showNotice(accForm.isPrimary ? 'تم إنشاء الخزينة وتعيينها كخزنة رئيسية بنجاح' : 'تم إنشاء الخزينة / الحساب البنكي بنجاح');
       }
       setAccountModalOpen(false);
       setEditingAccount(null);
@@ -422,14 +458,40 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     }
   };
 
+  const handleSetPrimary = async (acc: TreasuryAccount) => {
+    try {
+      await treasuryApi.setPrimaryAccount(acc.id);
+      showNotice(`تم تعيين «${acc.name}» كخزنة رئيسية للنظام بنجاح`);
+      await refreshAll();
+    } catch (err: any) {
+      setError(err?.message || 'تعذر تعيين الخزنة الرئيسية');
+    }
+  };
+
   const handleToggleAccountStatus = async (acc: TreasuryAccount) => {
     try {
-      const next = acc.status === 'active' ? 'suspended' : 'active';
+      const next = acc.status === 'active' && !acc.isArchived ? 'suspended' : 'active';
       await treasuryApi.setAccountStatus(acc.id, next);
-      showNotice(next === 'suspended' ? 'تم إيقاف الحساب مع حفظ كامل السجل التاريخي' : 'تم إعادة تفعيل الحساب');
+      showNotice(next === 'suspended' ? 'تم إيقاف الخزينة مع حفظ كامل السجل التاريخي' : 'تم إعادة تفعيل الخزينة');
       await refreshAll();
     } catch (err: any) {
       setError(err?.message || 'فشل تغيير حالة الحساب');
+    }
+  };
+
+  const handleDeleteOrArchiveAccount = async (acc: TreasuryAccount) => {
+    try {
+      const res = await treasuryApi.deleteAccount(acc.id);
+      setDeleteTarget(null);
+      if (res.mode === 'archived') {
+        showNotice(`تمت أرشفة «${acc.name}» مع الحفاظ الكامل على سجل حركاتها السابق`);
+      } else {
+        showNotice(`تم حذف الخزينة الفارغة «${acc.name}» بنجاح`);
+      }
+      await refreshAll();
+    } catch (err: any) {
+      setDeleteTarget(null);
+      setError(err?.message || 'تعذر حذف أو أرشفة الخزينة');
     }
   };
 
@@ -616,7 +678,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
               نظام إدارة الخزائن والعهد والتحويلات المالية
             </h1>
             <p className="text-slate-300 text-xs sm:text-sm mt-1">
-              {settings?.companyName || 'تجارتي ستور'} — دفتر قيد مزدوج آمن: الدرج الرئيسي + خزائن الموظفين + خزائن المندوبين
+              {settings?.companyName || 'تجارتي ستور'} — إدارة مرنة للخزائن · الخزنة الرئيسية الحالية:{' '}
+              <span className="text-amber-300 font-bold">{primaryAccount?.name || 'غير محددة'}</span>
             </p>
           </div>
           <button
@@ -632,7 +695,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mt-5">
           <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-            <div className="text-[11px] text-slate-300">الدرج والخزائن</div>
+            <div className="text-[11px] text-slate-300">الخزائن النقدية</div>
             <div className="text-base sm:text-lg font-bold mt-1">{fmtMoney(summaryTotals.cash)}</div>
           </div>
           <div className="bg-white/10 rounded-xl p-3 border border-white/10">
@@ -699,7 +762,12 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
       {tab === 'accounts' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-slate-900">الخزائن والحسابات البنكية والمحافظ</h2>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">الخزائن والحسابات البنكية والمحافظ</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                تحكم كامل: إنشاء، تعديل اسم وإعدادات، تعيين أي خزينة نشطة كرئيسية، استعراض الحركات، وأرشفة أو حذف آمن.
+              </p>
+            </div>
             {canCreateCashbox && (
               <button
                 onClick={() => {
@@ -711,6 +779,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     openingBalance: '0',
                     responsibleUserName: '',
                     notes: '',
+                    isPrimary: !primaryAccount,
                   });
                   setAccountModalOpen(true);
                 }}
@@ -721,6 +790,42 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
               </button>
             )}
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {([
+                ['all', `الكل (${accounts.length})`],
+                ['active', `النشطة (${accounts.filter((a) => !a.isArchived && a.status === 'active').length})`],
+                ['company', 'خزائن وبنوك الشركة'],
+                ['rep', 'خزائن المندوبين'],
+                ['employee', 'خزائن الموظفين'],
+                ['archived', `المؤرشفة (${accounts.filter((a) => a.isArchived).length})`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setAccountFilter(key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                    accountFilter === key
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2" />
+              <input
+                value={accountSearch}
+                onChange={(e) => setAccountSearch(e.target.value)}
+                placeholder="بحث باسم الخزينة أو الكود..."
+                className="pr-9 pl-3 py-1.5 border border-slate-300 rounded-xl text-xs"
+              />
+            </div>
+          </div>
+
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-right border-collapse">
               <thead>
@@ -737,72 +842,126 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {accounts.map((acc) => (
-                  <tr key={acc.id} className="hover:bg-slate-50/70">
-                    <td className="p-3 font-mono text-xs text-slate-600">{acc.accountCode || '-'}</td>
-                    <td className="p-3 font-semibold text-slate-900">
-                      {acc.name}
-                      {acc.isSystem && (
-                        <span className="mr-2 text-[10px] px-2 py-0.5 rounded bg-indigo-100 text-indigo-700">حساب نظام</span>
-                      )}
-                    </td>
-                    <td className="p-3 text-slate-600">{SUBTYPE_LABELS[acc.subtype] || acc.subtype}</td>
-                    <td className="p-3 font-mono text-xs text-slate-500">{acc.accountNumber || '-'}</td>
-                    <td className="p-3 text-slate-600">{acc.responsibleUserName || '-'}</td>
-                    <td className="p-3">{fmtMoney(acc.openingBalance)}</td>
-                    <td className="p-3 font-bold text-slate-900">{fmtMoney(acc.currentBalance)}</td>
-                    <td className="p-3">
-                      <span
-                        className={`text-xs px-2 py-1 rounded-lg font-medium ${
-                          acc.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-                        }`}
-                      >
-                        {acc.status === 'active' ? 'نشط' : 'موقوف'}
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      {!acc.isSystem && canCreateCashbox ? (
-                        <div className="flex items-center gap-1.5">
+                {filteredAccounts.map((acc) => {
+                  const isPrimary = Boolean(acc.isPrimary);
+                  const isArchived = Boolean(acc.isArchived);
+                  return (
+                    <tr key={acc.id} className={`hover:bg-slate-50/70 ${isPrimary ? 'bg-amber-50/40' : isArchived ? 'opacity-70 bg-slate-50/40' : ''}`}>
+                      <td className="p-3 font-mono text-xs text-slate-600">{acc.accountCode || '-'}</td>
+                      <td className="p-3 font-semibold text-slate-900">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{acc.name}</span>
+                          {isPrimary && (
+                            <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 font-bold">
+                              <Star className="w-3 h-3 fill-amber-500 text-amber-600" />
+                              رئيسية
+                            </span>
+                          )}
+                          {isArchived && (
+                            <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">
+                              <Archive className="w-3 h-3" />
+                              مؤرشفة
+                            </span>
+                          )}
+                          {acc.isSystem && (
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-100 text-indigo-700">حساب نظام</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-3 text-slate-600">{SUBTYPE_LABELS[acc.subtype] || acc.subtype}</td>
+                      <td className="p-3 font-mono text-xs text-slate-500">{acc.accountNumber || '-'}</td>
+                      <td className="p-3 text-slate-600">{acc.responsibleUserName || '-'}</td>
+                      <td className="p-3">{fmtMoney(acc.openingBalance)}</td>
+                      <td className="p-3 font-bold text-slate-900">{fmtMoney(acc.currentBalance)}</td>
+                      <td className="p-3">
+                        <span
+                          className={`text-xs px-2 py-1 rounded-lg font-medium ${
+                            isArchived
+                              ? 'bg-slate-200 text-slate-700'
+                              : acc.status === 'active'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-rose-100 text-rose-700'
+                          }`}
+                        >
+                          {isArchived ? 'مؤرشفة' : acc.status === 'active' ? 'نشط' : 'موقوف'}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             onClick={() => {
-                              setEditingAccount(acc);
-                              setAccForm({
-                                name: acc.name,
-                                subtype: acc.subtype,
-                                accountNumber: acc.accountNumber || '',
-                                openingBalance: String(acc.openingBalance),
-                                responsibleUserName: acc.responsibleUserName || '',
-                                notes: acc.notes || '',
-                              });
-                              setAccountModalOpen(true);
+                              setMovementCashboxId(acc.id);
+                              setTab('movements');
                             }}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                            title="تعديل"
+                            className="p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 cursor-pointer"
+                            title="عرض الحركات والسجل"
                           >
-                            <Edit2 className="w-3.5 h-3.5" />
+                            <Activity className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            onClick={() => handleToggleAccountStatus(acc)}
-                            className={`p-1.5 rounded-lg cursor-pointer ${
-                              acc.status === 'active'
-                                ? 'bg-rose-50 hover:bg-rose-100 text-rose-700'
-                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
-                            }`}
-                            title={acc.status === 'active' ? 'إيقاف (مع حفظ السجل)' : 'تفعيل'}
-                          >
-                            {acc.status === 'active' ? <PauseCircle className="w-3.5 h-3.5" /> : <PlayCircle className="w-3.5 h-3.5" />}
-                          </button>
+                          {!acc.isSystem && canCreateCashbox && (
+                            <>
+                              {!isPrimary && !isArchived && acc.status === 'active' && acc.subtype !== 'in_transit' && (
+                                <button
+                                  onClick={() => handleSetPrimary(acc)}
+                                  className="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                  title="تعيين كخزنة رئيسية للنظام"
+                                >
+                                  <Star className="w-3 h-3" />
+                                  تعيين كرئيسية
+                                </button>
+                              )}
+                              <button
+                                onClick={() => {
+                                  setEditingAccount(acc);
+                                  setAccForm({
+                                    name: acc.name,
+                                    subtype: acc.subtype === 'in_transit' ? 'sub_cashbox' : acc.subtype,
+                                    accountNumber: acc.accountNumber || '',
+                                    openingBalance: String(acc.openingBalance),
+                                    responsibleUserName: acc.responsibleUserName || '',
+                                    notes: acc.notes || '',
+                                    isPrimary: Boolean(acc.isPrimary),
+                                  });
+                                  setAccountModalOpen(true);
+                                }}
+                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                                title="تعديل الاسم والإعدادات"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              {!isPrimary && (
+                                <button
+                                  onClick={() => handleToggleAccountStatus(acc)}
+                                  className={`p-1.5 rounded-lg cursor-pointer ${
+                                    acc.status === 'active' && !isArchived
+                                      ? 'bg-rose-50 hover:bg-rose-100 text-rose-700'
+                                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
+                                  }`}
+                                  title={acc.status === 'active' && !isArchived ? 'تعطيل الخزينة' : 'إعادة تفعيل'}
+                                >
+                                  {acc.status === 'active' && !isArchived ? <PauseCircle className="w-3.5 h-3.5" /> : <PlayCircle className="w-3.5 h-3.5" />}
+                                </button>
+                              )}
+                              {!isArchived && (
+                                <button
+                                  onClick={() => setDeleteTarget(acc)}
+                                  className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
+                                  title="حذف / أرشفة آمنة"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </>
+                          )}
                         </div>
-                      ) : (
-                        <span className="text-xs text-slate-400">محمي</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {accounts.length === 0 && (
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredAccounts.length === 0 && (
                   <tr>
                     <td colSpan={9} className="p-6 text-center text-slate-400">
-                      لا توجد حسابات متاحة للعرض حسب صلاحياتك
+                      لا توجد خزائن مطابقة للفلتر الحالي
                     </td>
                   </tr>
                 )}
@@ -1546,7 +1705,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
               {reportSubTab === 'overview' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                   <div className="p-4 rounded-xl bg-slate-50 border">
-                    <div className="text-xs text-slate-500">الدرج والخزائن</div>
+                    <div className="text-xs text-slate-500">
+                      الخزائن النقدية {reports.primaryCashboxName ? `(الرئيسية: ${reports.primaryCashboxName})` : ''}
+                    </div>
                     <div className="text-lg font-bold mt-1">{fmtMoney(reports.totalFundsBreakdown.companyCashBalance)}</div>
                   </div>
                   <div className="p-4 rounded-xl bg-sky-50 border border-sky-200">
@@ -1670,8 +1831,96 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           )}
           <input value={accForm.responsibleUserName} onChange={(e) => setAccForm({ ...accForm, responsibleUserName: e.target.value })} placeholder="اسم المسؤول عن الخزينة" className="w-full px-3 py-2 border rounded-xl text-sm" />
           <textarea value={accForm.notes} onChange={(e) => setAccForm({ ...accForm, notes: e.target.value })} placeholder="ملاحظات" className="w-full px-3 py-2 border rounded-xl text-sm" rows={2} />
+          <label className="flex items-center gap-2 text-sm text-slate-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl cursor-pointer">
+            <input
+              type="checkbox"
+              checked={accForm.isPrimary}
+              disabled={Boolean(editingAccount && (editingAccount.isArchived || editingAccount.status !== 'active'))}
+              onChange={(e) => setAccForm({ ...accForm, isPrimary: e.target.checked })}
+            />
+            <Star className="w-4 h-4 text-amber-600" />
+            <span className="font-semibold">تعيين كخزنة رئيسية للنظام</span>
+          </label>
           <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer">حفظ</button>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title={deleteTarget ? `حذف / أرشفة الخزينة «${deleteTarget.name}»` : ''}
+      >
+        {deleteTarget && (
+          <div className="space-y-4 text-sm" dir="rtl">
+            {deleteTarget.isPrimary ? (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900">
+                <div className="font-bold">لا يمكن حذف أو أرشفة الخزنة الرئيسية الحالية</div>
+                <p className="mt-1 text-xs">
+                  يرجى تعيين خزينة نشطة أخرى كخزنة رئيسية أولًا قبل حذف أو أرشفة «{deleteTarget.name}».
+                </p>
+              </div>
+            ) : Math.abs(deleteTarget.currentBalance) > 0.009 ? (
+              <div className="space-y-3">
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900">
+                  <div className="font-bold">لا يمكن حذف خزينة تحتوي على رصيد غير صفري</div>
+                  <p className="mt-1 text-xs">
+                    الرصيد الحالي: <strong className="font-mono">{fmtMoney(deleteTarget.currentBalance)}</strong>. يرجى تحويل الرصيد إلى خزينة أخرى أولًا لتصفيرها.
+                  </p>
+                </div>
+                {canCreateTransfer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const src = deleteTarget;
+                      setDeleteTarget(null);
+                      const fallbackTarget = operationalAccounts.find((a) => a.id !== src.id && !a.isArchived)?.id || '';
+                      setTrfForm({
+                        transferType: 'cashbox_to_cashbox',
+                        sourceCashboxId: src.id,
+                        targetCashboxId: fallbackTarget,
+                        sourceRepId: '',
+                        targetRepId: '',
+                        amount: String(Math.abs(src.currentBalance)),
+                        feeAmount: '0',
+                        transferDate: todayStr(),
+                        notes: `تصفية رصيد الخزينة «${src.name}» قبل الأرشفة`,
+                        attachmentName: '',
+                        sendNow: true,
+                        confirmImmediately: canConfirmReceipt,
+                      });
+                      setTransferModalOpen(true);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-semibold cursor-pointer"
+                  >
+                    تحويل الرصيد لتصفير الخزينة الآن
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-xs leading-relaxed">
+                  رصيد الخزينة صفري ({fmtMoney(0)}). إذا كانت لها حركات سابقة فسيتم <strong>أرشفتها بأمان</strong> مع الحفاظ الكامل على سجلها التاريخي؛ وإذا كانت فارغة تمامًا فسيتم حذفها نهائيًا.
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteOrArchiveAccount(deleteTarget)}
+                    className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold cursor-pointer"
+                  >
+                    تأكيد الحذف / الأرشفة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(null)}
+                    className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </Modal>
 
       <Modal isOpen={transferModalOpen} onClose={() => setTransferModalOpen(false)} title="إنشاء تحويل مالي جديد">

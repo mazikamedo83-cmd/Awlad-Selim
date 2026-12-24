@@ -407,8 +407,8 @@ async function runSuite(label) {
         true
       );
 
-      // Internal sales invoice below minimum unaffected
-      const inv = await req(baseUrl, 'POST', '/api/invoices/sales', {
+      // Confirmed sales invoice below customer's explicit custom minimum (2500 EGP) MUST be rejected per Master Prompt Section 7
+      const invBlocked = await req(baseUrl, 'POST', '/api/invoices/sales', {
         token: adminToken,
         body: {
           type: 'sales',
@@ -420,7 +420,10 @@ async function runSuite(label) {
           items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 100 }],
         },
       });
-      assert.equal(inv.status, 201, JSON.stringify(inv.json));
+      assert.equal(invBlocked.status, 400, JSON.stringify(invBlocked.json));
+      assert.equal(invBlocked.json.code, 'MIN_ORDER_NOT_MET');
+      assert.equal(invBlocked.json.details.minOrderAmount, 2500);
+      assert.equal(invBlocked.json.details.remainingAmount, 2400);
     });
 
     await test(`[${label}] 7. Invalid scopeMode rejected & audit log records new actions`, async () => {

@@ -88,6 +88,7 @@ const SYSTEM_ENTITY_AR_TO_EN: Record<string, string> = {
   'مخزن رئيسي': 'Main Warehouse',
   'المستودع المحدد': 'Selected Warehouse',
   'الخزينة الرئيسية': 'Main Cashbox',
+  'الدرج': 'Main Drawer',
   'الفرع الرئيسي': 'Main Branch',
   'الفرع الرئيسي (الخزينة)': 'Main Branch (Cashbox)',
   'الفرع الرئيسي - أولاد سليم': 'Main Branch - TEJARTY STORE',

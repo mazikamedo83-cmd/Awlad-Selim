@@ -2558,6 +2558,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const tpl = data.settings?.extraSettings?.invoiceTemplate;
     setActivePrintTemplateConfig({
       showLogo: tpl?.showLogo,
+      showCompanyName: tpl?.showCompanyName,
+      showCompanyAddress: tpl?.showCompanyAddress,
+      showCompanyPhones: tpl?.showCompanyPhones,
       footerText: tpl?.footerText || data.settings?.invoiceNotes,
       repPhoneConfig: tpl?.repPhoneConfig,
       customPrintFields: tpl?.customPrintFields,

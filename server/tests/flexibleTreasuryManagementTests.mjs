@@ -1,0 +1,486 @@
+/**
+ * TEJARTY STORE — Flexible Treasury Management Comprehensive Tests
+ *
+ * Covers ALL 13 mandatory user scenarios against BOTH:
+ *   1. PostgreSQL SQL engine (via pg-mem in-memory PostgreSQL dialect)
+ *   2. Isolated temporary JSON ledger (never touches server/data/database.json)
+ *
+ * Run: node server/tests/flexibleTreasuryManagementTests.mjs
+ */
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { newDb } from 'pg-mem';
+
+function createPgMemPool() {
+  const mem = newDb({ autoCreateForeignKeyIndices: true });
+  mem.public.registerFunction({
+    name: 'clock_timestamp',
+    args: [],
+    returns: 'timestamptz',
+    implementation: () => new Date(),
+  });
+  const pgAdapter = mem.adapters.createPg();
+  const basePool = new pgAdapter.Pool();
+  const origQuery = basePool.query.bind(basePool);
+  const patchClient = (client) => {
+    const cq = client.query.bind(client);
+    client.query = async (text, params) => {
+      if (typeof text === 'string' && text.includes('pg_advisory_xact_lock')) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (typeof text === 'string') {
+        text = text.replace(/\bFOR\s+UPDATE\b/gi, '');
+        text = text.replace(/::\s*text\[\]/gi, '');
+      }
+      return cq(text, params);
+    };
+    return client;
+  };
+  basePool.query = async (text, params) => {
+    if (typeof text === 'string' && text.includes('pg_advisory_xact_lock')) {
+      return { rows: [], rowCount: 0 };
+    }
+    if (typeof text === 'string') {
+      text = text.replace(/\bFOR\s+UPDATE\b/gi, '');
+      text = text.replace(/::\s*text\[\]/gi, '');
+    }
+    return origQuery(text, params);
+  };
+  const origConnect = basePool.connect.bind(basePool);
+  basePool.connect = async () => patchClient(await origConnect());
+  return basePool;
+}
+
+const origTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty-flex-treasury-'));
+process.env.AWLAD_DATA_DIR = origTempDir;
+process.env.DATABASE_URL = '';
+process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = 'test-flex-treasury-secret-2026';
+
+const pgMod = await import('../db/postgres.js');
+const modeMod = await import('../db/stores/mode.js');
+const jsonMod = await import('../db/jsonLedger.js');
+const authMod = await import('../db/stores/authStore.js');
+const treasuryMod = await import('../db/stores/treasuryStore.js');
+const invAdminMod = await import('../db/stores/inventoryAdminStore.js');
+const transferSettleMod = await import('../db/stores/transferSettlementStore.js');
+
+const {
+  setInjectedPool,
+  getPool,
+  initializeSchema,
+} = pgMod;
+const { resetPgModeCache } = modeMod;
+const {
+  listTreasuryAccounts,
+  createTreasuryAccount,
+  updateTreasuryAccount,
+  setPrimaryTreasuryAccount,
+  setTreasuryAccountStatus,
+  archiveTreasuryAccount,
+  deleteTreasuryAccount,
+  createTreasuryTransfer,
+  listMoneyMovements,
+  getTreasuryReports,
+  ensureRepCustodyCashboxPg,
+  ensureRepCustodyCashboxJson,
+  ensureEmployeeCashboxPg,
+  ensureEmployeeCashboxJson,
+} = treasuryMod;
+const { bootstrapAdmin } = authMod;
+const { addRepresentative, updateRepresentative, addEmployee, updateEmployee } = invAdminMod;
+const { resolveMainDrawerCashboxPg, resolveMainDrawerCashboxJson } = transferSettleMod;
+
+const results = [];
+async function runTest(name, fn) {
+  try {
+    await fn();
+    results.push({ name, ok: true });
+    console.log(`  [PASS] ${name}`);
+  } catch (err) {
+    results.push({ name, ok: false, err });
+    console.error(`  [FAIL] ${name}:`, err?.message || err);
+  }
+}
+
+async function runAll13Scenarios(modeLabel, mode) {
+  console.log(`\n=== Running 13 Mandatory Scenarios [${modeLabel}] ===`);
+  let adminActor = null;
+  let ahmedId = '';
+  let mohamedId = '';
+  let emptyId = '';
+  let transferId = '';
+
+  if (mode === 'pg') {
+    const pool = createPgMemPool();
+    setInjectedPool(pool);
+    resetPgModeCache();
+    await initializeSchema();
+    adminActor = await bootstrapAdmin({
+      companyName: 'تجارتي ستور',
+      fullName: 'مدير النظام',
+      username: 'flex_admin_pg',
+      password: 'FlexPassword#2026',
+    });
+  } else {
+    const dbPath = path.join(origTempDir, 'database.json');
+    if (fs.existsSync(dbPath)) fs.unlinkSync(dbPath);
+    setInjectedPool(null);
+    resetPgModeCache();
+    jsonMod.readJsonDatabase();
+    adminActor = await bootstrapAdmin({
+      companyName: 'تجارتي ستور',
+      fullName: 'مدير النظام',
+      username: 'flex_admin_json',
+      password: 'FlexPassword#2026',
+    });
+  }
+
+  const actor = {
+    id: adminActor.id,
+    fullName: adminActor.fullName || 'مدير النظام',
+    username: adminActor.username,
+    role: 'admin',
+    permissions: {
+      canCreateCashbox: true,
+      canCreateTreasuryTransfer: true,
+      canApproveTreasuryTransfer: true,
+      canConfirmTreasuryReceipt: true,
+      canViewTreasuryReports: true,
+      canViewAllCashboxes: true,
+      canManageCashboxes: true,
+    },
+  };
+
+  // Scenario 10 (Fresh DB check first): cb-in-transit must NEVER be auto-created
+  await runTest(`${modeLabel} #10: Fresh DB never auto-creates cb-in-transit (أموال بالطريق)`, async () => {
+    const accounts = await listTreasuryAccounts(actor, { includeSystem: true, includeArchived: true });
+    assert.equal(accounts.some((a) => a.id === 'cb-in-transit'), false, 'cb-in-transit must never be auto-created');
+    assert.equal(accounts.some((a) => String(a.name || '').includes('بالطريق')), false, 'No cashbox named أموال بالطريق may be auto-created');
+    assert.equal(accounts.filter((a) => a.isPrimary).length, 1, 'Fresh DB must have exactly one primary cashbox');
+  });
+
+  // Scenario 1: Create cashbox "أحمد"
+  await runTest(`${modeLabel} #1: Create cashbox "أحمد"`, async () => {
+    const ahmed = await createTreasuryAccount({
+      name: 'أحمد',
+      subtype: 'sub_cashbox',
+      openingBalance: 15000,
+      responsibleUserName: 'أحمد',
+    }, actor);
+    ahmedId = ahmed.id;
+    assert.equal(ahmed.name, 'أحمد');
+    assert.equal(Number(ahmed.currentBalance), 15000);
+    assert.equal(ahmed.isPrimary, false);
+    assert.equal(ahmed.isArchived, false);
+  });
+
+  // Scenario 2: Set "أحمد" as primary
+  await runTest(`${modeLabel} #2: Set "أحمد" as primary`, async () => {
+    const updated = await setPrimaryTreasuryAccount(ahmedId, actor);
+    assert.equal(updated.id, ahmedId);
+    assert.equal(updated.isPrimary, true);
+    assert.equal(updated.isDefault, true);
+  });
+
+  // Scenario 3: Verify primary moved to "أحمد" & only one primary exists
+  await runTest(`${modeLabel} #3: Verify only "أحمد" is primary and synced with is_default`, async () => {
+    const accounts = await listTreasuryAccounts(actor, { includeArchived: true });
+    const primaries = accounts.filter((a) => a.isPrimary);
+    const defaults = accounts.filter((a) => a.isDefault);
+    assert.equal(primaries.length, 1, 'Exactly one primary cashbox allowed');
+    assert.equal(primaries[0].id, ahmedId);
+    assert.equal(defaults.length, 1, 'isDefault must stay synced with isPrimary');
+    assert.equal(defaults[0].id, ahmedId);
+  });
+
+  // Scenario 4: Create cashbox "محمد"
+  await runTest(`${modeLabel} #4: Create cashbox "محمد"`, async () => {
+    const mohamed = await createTreasuryAccount({
+      name: 'محمد',
+      subtype: 'sub_cashbox',
+      openingBalance: 5000,
+      responsibleUserName: 'محمد',
+    }, actor);
+    mohamedId = mohamed.id;
+    assert.equal(mohamed.name, 'محمد');
+    assert.equal(mohamed.isPrimary, false);
+  });
+
+  // Scenario 5: Switch primary from "أحمد" to "محمد"
+  await runTest(`${modeLabel} #5: Switch primary from "أحمد" to "محمد"`, async () => {
+    await setPrimaryTreasuryAccount(mohamedId, actor);
+    const accounts = await listTreasuryAccounts(actor, { includeArchived: true });
+    const primaries = accounts.filter((a) => a.isPrimary);
+    assert.equal(primaries.length, 1);
+    assert.equal(primaries[0].id, mohamedId);
+    const ahmed = accounts.find((a) => a.id === ahmedId);
+    assert.equal(ahmed.isPrimary, false);
+    assert.equal(ahmed.isDefault, false);
+  });
+
+  // Scenario 7 (before rename to verify old transactions survive rename in #6): Transfer between cashboxes
+  await runTest(`${modeLabel} #7: Direct transfer between cashboxes (no in-transit, idempotent)`, async () => {
+    const idemKey = `flex-trf-${mode}-001`;
+    const trf1 = await createTreasuryTransfer({
+      transferType: 'cashbox_to_cashbox',
+      sourceCashboxId: ahmedId,
+      targetCashboxId: mohamedId,
+      amount: 3000,
+      clientUuid: idemKey,
+      sendNow: true,
+      confirmImmediately: true,
+      notes: 'تحويل مباشر من أحمد إلى محمد',
+    }, actor, { idempotencyKey: idemKey });
+    transferId = trf1.id;
+    assert.equal(trf1.inTransitAmount, 0, 'Must never route through in-transit');
+    assert.equal(trf1.status, 'completed');
+
+    // Repeat with same idempotency key — must not double charge
+    const trfDup = await createTreasuryTransfer({
+      transferType: 'cashbox_to_cashbox',
+      sourceCashboxId: ahmedId,
+      targetCashboxId: mohamedId,
+      amount: 3000,
+      clientUuid: idemKey,
+      sendNow: true,
+      confirmImmediately: true,
+    }, actor, { idempotencyKey: idemKey });
+    assert.equal(trfDup.id, trf1.id);
+
+    const accounts = await listTreasuryAccounts(actor, { includeArchived: true });
+    assert.equal(Number(accounts.find((a) => a.id === ahmedId).currentBalance), 12000);
+    assert.equal(Number(accounts.find((a) => a.id === mohamedId).currentBalance), 8000);
+  });
+
+  // Scenario 6: Rename cashboxes and verify previous transactions stay intact
+  await runTest(`${modeLabel} #6: Rename cashboxes & verify past ledger/transactions stay linked by ID`, async () => {
+    await updateTreasuryAccount(ahmedId, { name: 'خزنة أحمد الفرعية الجديدة' }, actor);
+    await updateTreasuryAccount(mohamedId, { name: 'خزنة محمد الرئيسية' }, actor);
+
+    const movesAhmed = await listMoneyMovements(actor, { cashboxId: ahmedId });
+    const movesMohamed = await listMoneyMovements(actor, { cashboxId: mohamedId });
+    assert.ok(movesAhmed.length >= 1, 'Previous ledger movements for renamed ahmed cashbox must remain');
+    assert.ok(movesMohamed.length >= 1, 'Previous ledger movements for renamed mohamed cashbox must remain');
+    assert.ok(movesAhmed.some((m) => m.credit === 3000 || m.debit === 3000 || m.cashboxId === ahmedId));
+
+    const accounts = await listTreasuryAccounts(actor, { includeArchived: true });
+    assert.equal(accounts.find((a) => a.id === ahmedId).name, 'خزنة أحمد الفرعية الجديدة');
+    assert.equal(accounts.find((a) => a.id === mohamedId).name, 'خزنة محمد الرئيسية');
+    assert.equal(Number(accounts.find((a) => a.id === ahmedId).currentBalance), 12000);
+    assert.equal(Number(accounts.find((a) => a.id === mohamedId).currentBalance), 8000);
+  });
+
+  // Scenario 8: Block deleting/archiving cashbox with balance & protect primary from disable/delete
+  await runTest(`${modeLabel} #8: Block deleting non-zero balance & protect primary cashbox`, async () => {
+    // Non-zero balance must reject delete & archive
+    await assert.rejects(
+      () => deleteTreasuryAccount(ahmedId, actor),
+      (e) => e?.code === 'CASHBOX_HAS_BALANCE'
+    );
+    await assert.rejects(
+      () => archiveTreasuryAccount(ahmedId, actor),
+      (e) => e?.code === 'CASHBOX_HAS_BALANCE'
+    );
+
+    // Primary cashbox must reject delete, archive, and suspend
+    await assert.rejects(
+      () => deleteTreasuryAccount(mohamedId, actor),
+      (e) => e?.code === 'PRIMARY_CASHBOX_PROTECTED'
+    );
+    await assert.rejects(
+      () => archiveTreasuryAccount(mohamedId, actor),
+      (e) => e?.code === 'PRIMARY_CASHBOX_PROTECTED'
+    );
+    await assert.rejects(
+      () => setTreasuryAccountStatus(mohamedId, 'suspended', actor),
+      (e) => e?.code === 'PRIMARY_CASHBOX_PROTECTED'
+    );
+  });
+
+  // Scenario 9: Settle balance to zero -> archive (with history); empty zero-balance -> physical delete
+  await runTest(`${modeLabel} #9: Archive cashbox after zeroing balance & physically delete truly empty cashbox`, async () => {
+    // Transfer remaining 12000 out of ahmed to mohamed
+    await createTreasuryTransfer({
+      transferType: 'cashbox_to_cashbox',
+      sourceCashboxId: ahmedId,
+      targetCashboxId: mohamedId,
+      amount: 12000,
+      clientUuid: `flex-zero-${mode}`,
+      sendNow: true,
+      confirmImmediately: true,
+    }, actor, { idempotencyKey: `flex-zero-${mode}` });
+
+    const delRes = await deleteTreasuryAccount(ahmedId, actor);
+    assert.equal(delRes.mode, 'archived', 'Cashbox with historical ledger entries must be archived, never physically deleted');
+    assert.equal(delRes.account.isArchived, true);
+    assert.equal(delRes.account.status, 'suspended');
+
+    const movesAfterArchive = await listMoneyMovements(actor, { cashboxId: ahmedId });
+    assert.ok(movesAfterArchive.length >= 2, 'Archived cashbox history must remain intact');
+
+    // Now test truly empty cashbox with 0 balance & 0 references -> physical delete
+    const emptyCb = await createTreasuryAccount({
+      name: 'خزينة مؤقتة فارغة',
+      subtype: 'sub_cashbox',
+      openingBalance: 0,
+    }, actor);
+    emptyId = emptyCb.id;
+    const emptyDel = await deleteTreasuryAccount(emptyId, actor);
+    assert.equal(emptyDel.mode, 'deleted', 'Truly empty cashbox with 0 history should be physically deleted');
+    const afterAll = await listTreasuryAccounts(actor, { includeArchived: true });
+    assert.equal(afterAll.some((a) => a.id === emptyId), false);
+  });
+
+  // Scenario 11: Create representative -> exactly 1 personal cashbox, not primary, not duplicated, preserved on deactivate
+  await runTest(`${modeLabel} #11: Representative gets 1 personal non-primary cashbox (no duplicate, preserved on deactivate)`, async () => {
+    const repRes = await addRepresentative({
+      name: 'مندوب اختبار مرن',
+      phone: mode === 'pg' ? '01099110011' : '01099110022',
+      status: 'active',
+    }, actor);
+    const repId = repRes.representative?.id || repRes.id;
+    assert.ok(repId, 'Rep ID must exist');
+
+    if (mode === 'pg') {
+      const pool = getPool();
+      const client = await pool.connect();
+      try {
+        await ensureRepCustodyCashboxPg(client, repId, 'مندوب اختبار مرن');
+        await ensureRepCustodyCashboxPg(client, repId, 'مندوب اختبار مرن');
+      } finally {
+        client.release();
+      }
+    } else {
+      await jsonMod.withJsonTransaction((db) => {
+        ensureRepCustodyCashboxJson(db, repId);
+        ensureRepCustodyCashboxJson(db, repId);
+      });
+    }
+
+    let accounts = await listTreasuryAccounts(actor, { includeArchived: true });
+    let repCbs = accounts.filter((a) => a.subtype === 'rep_cashbox' && a.representativeId === repId);
+    assert.equal(repCbs.length, 1, 'Rep must have exactly 1 personal cashbox');
+    assert.equal(repCbs[0].isPrimary, false, 'Rep personal cashbox must never become primary automatically');
+
+    // Deactivate rep -> personal cashbox must NOT be deleted
+    await updateRepresentative(repId, { name: 'مندوب اختبار مرن', status: 'inactive' }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeArchived: true });
+    repCbs = accounts.filter((a) => a.subtype === 'rep_cashbox' && a.representativeId === repId);
+    assert.equal(repCbs.length, 1, 'Deactivating rep must not delete their personal cashbox');
+  });
+
+  // Scenario 12: Create employee -> exactly 1 personal cashbox, not primary, not duplicated, preserved on deactivate
+  await runTest(`${modeLabel} #12: Employee gets 1 personal non-primary cashbox (no duplicate, preserved on deactivate)`, async () => {
+    const empRes = await addEmployee({
+      name: 'موظف اختبار مرن',
+      code: mode === 'pg' ? 'EMP-FLX-PG' : 'EMP-FLX-JS',
+      jobTitle: 'محاسب',
+      phone: mode === 'pg' ? '01188220011' : '01188220022',
+      status: 'active',
+    }, actor);
+    const empId = empRes.employee?.id || empRes.id;
+    assert.ok(empId, 'Employee ID must exist');
+
+    if (mode === 'pg') {
+      const pool = getPool();
+      const client = await pool.connect();
+      try {
+        await ensureEmployeeCashboxPg(client, empId, 'موظف اختبار مرن');
+        await ensureEmployeeCashboxPg(client, empId, 'موظف اختبار مرن');
+      } finally {
+        client.release();
+      }
+    } else {
+      await jsonMod.withJsonTransaction((db) => {
+        ensureEmployeeCashboxJson(db, empId);
+        ensureEmployeeCashboxJson(db, empId);
+      });
+    }
+
+    let accounts = await listTreasuryAccounts(actor, { includeArchived: true });
+    let empCbs = accounts.filter((a) => a.subtype === 'employee_cashbox' && a.employeeId === empId);
+    assert.equal(empCbs.length, 1, 'Employee must have exactly 1 personal cashbox');
+    assert.equal(empCbs[0].isPrimary, false, 'Employee personal cashbox must never become primary automatically');
+
+    // Deactivate employee -> personal cashbox must NOT be deleted
+    await updateEmployee(empId, { name: 'موظف اختبار مرن', status: 'inactive' }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeArchived: true });
+    empCbs = accounts.filter((a) => a.subtype === 'employee_cashbox' && a.employeeId === empId);
+    assert.equal(empCbs.length, 1, 'Deactivating employee must not delete their personal cashbox');
+  });
+
+  // Scenario 13: Verify reports, balances, and default drawer resolver reflect the new primary cashbox
+  await runTest(`${modeLabel} #13: Reports, balances & default drawer resolver match selected primary cashbox`, async () => {
+    const reports = await getTreasuryReports(actor);
+    assert.equal(reports.primaryCashboxId, mohamedId, 'Reports must point to the newly chosen primary cashbox');
+    assert.equal(reports.primaryCashboxName, 'خزنة محمد الرئيسية');
+    assert.equal(Number(reports.totalFundsBreakdown.companyCashBalance), 20000, 'Total company cash must equal 15000 + 5000 after transfers');
+    assert.equal(Number(reports.totalFundsBreakdown.inTransitBalance), 0, 'In-transit balance must remain 0');
+
+    if (mode === 'pg') {
+      const pool = getPool();
+      const client = await pool.connect();
+      try {
+        const resolved = await resolveMainDrawerCashboxPg(client, '');
+        assert.equal(resolved.id, mohamedId, 'Transfer settlement resolver must follow selected primary cashbox');
+      } finally {
+        client.release();
+      }
+    } else {
+      await jsonMod.withJsonTransaction((db) => {
+        const resolved = resolveMainDrawerCashboxJson(db, '');
+        assert.equal(resolved.id, mohamedId, 'JSON transfer settlement resolver must follow selected primary cashbox');
+      });
+    }
+  });
+}
+
+// Legacy cb-in-transit upgrade test (PG SQL engine)
+async function runLegacyInTransitUnlockTest() {
+  console.log('\n=== Legacy cb-in-transit Migration Check [pg-mem] ===');
+  await runTest('pg-mem: Existing legacy cb-in-transit converts to manageable non-system cashbox with balance preserved', async () => {
+    const pool = createPgMemPool();
+    setInjectedPool(pool);
+    resetPgModeCache();
+    await initializeSchema();
+    // Simulate a legacy DB containing system-locked cb-in-transit with historical balance
+    await pool.query(
+      `INSERT INTO cashboxes (id, name, type, account_code, subtype, opening_balance, current_balance, is_default, is_primary, is_system, status, is_archived)
+       VALUES ('cb-in-transit', 'أموال بالطريق', 'cashbox', 'INTRANSIT-0001', 'in_transit', 1000, 750.25, TRUE, TRUE, TRUE, 'suspended', FALSE)`
+    );
+    // Re-run migration step by re-initializing schema (idempotent)
+    await pool.query(`DELETE FROM schema_migrations WHERE version = '09n_v35_flexible_primary_cashboxes'`);
+    await initializeSchema();
+
+    const row = (await pool.query(`SELECT id, name, subtype, is_system, is_primary, is_default, current_balance FROM cashboxes WHERE id = 'cb-in-transit'`)).rows[0];
+    assert.ok(row, 'Legacy row must be preserved');
+    assert.equal(Number(row.current_balance), 750.25, 'Legacy balance must remain untouched');
+    assert.equal(row.is_system, false, 'Legacy cb-in-transit must be unlocked (is_system=false)');
+    assert.equal(row.subtype, 'sub_cashbox', 'Legacy cb-in-transit must be converted to sub_cashbox');
+
+    // Now test renaming & transferring out using normal treasury APIs
+    const actor = {
+      id: 'usr-admin-leg',
+      fullName: 'مدير النظام',
+      role: 'admin',
+      permissions: { canCreateCashbox: true, canCreateTreasuryTransfer: true, canConfirmTreasuryReceipt: true, canViewAllCashboxes: true },
+    };
+    const renamed = await updateTreasuryAccount('cb-in-transit', { name: 'خزنة تسوية قديمة' }, actor);
+    assert.equal(renamed.name, 'خزنة تسوية قديمة');
+  });
+}
+
+await runAll13Scenarios('pg-mem', 'pg');
+await runAll13Scenarios('json', 'json');
+await runLegacyInTransitUnlockTest();
+
+fs.rmSync(origTempDir, { recursive: true, force: true });
+
+const passed = results.filter((r) => r.ok).length;
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\nSUMMARY: ${passed} PASS | ${failed} FAIL (Total: ${results.length})`);
+if (failed > 0) process.exit(1);

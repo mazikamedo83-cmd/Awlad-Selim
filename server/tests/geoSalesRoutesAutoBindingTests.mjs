@@ -357,7 +357,7 @@ async function runSuite(modeName, setupFn) {
       // Activate customer & log in
       const actRes = await req(baseUrl, 'POST', `/api/customers/${custBound.id}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active' },
+        body: { accountStatus: 'active', minOrderAmount: 100 },
       });
       assert.equal(actRes.status, 200);
 

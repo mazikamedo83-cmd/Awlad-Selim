@@ -779,7 +779,7 @@ async function runFullModeAudit(modeName) {
       // New customer registration starts pending_activation; Admin approves explicitly before portal login
       const actRes = await req(baseUrl, 'POST', `/api/customers/${custUnassignedToRep1Id}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active' },
+        body: { accountStatus: 'active', minOrderAmount: 10 },
       });
       assert.equal(actRes.status, 200);
 
@@ -1056,7 +1056,7 @@ async function runFullModeAudit(modeName) {
       assert.equal(cust2Reg.customerProfile?.id, cust2Id);
       const actCust2 = await req(baseUrl, 'POST', `/api/customers/${cust2Id}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active' },
+        body: { accountStatus: 'active', minOrderAmount: 10 },
       });
       assert.equal(actCust2.status, 200);
 

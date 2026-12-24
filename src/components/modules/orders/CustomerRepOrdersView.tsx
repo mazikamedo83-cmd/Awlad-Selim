@@ -76,7 +76,10 @@ export const CustomerRepOrdersView: React.FC = () => {
     hasPermission('canManageCashboxes') ||
     hasPermission('canManageAccounts');
 
-  const defaultCashboxId = (cashboxes.find((cb) => cb.isDefault) || cashboxes[0])?.id || 'cb-main';
+  const activeCashboxes = cashboxes.filter(
+    (cb) => !cb.isArchived && (cb.status || 'active') === 'active' && !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(cb.subtype || ''))
+  );
+  const defaultCashboxId = (activeCashboxes.find((cb) => cb.isPrimary) || activeCashboxes.find((cb) => cb.isDefault) || activeCashboxes[0] || cashboxes[0])?.id || 'cb-main';
   const defaultWarehouseId = (warehouses.find((wh) => wh.isDefault) || warehouses[0])?.id || 'wh-main';
 
   const getStatusLabel = (status: string) => {

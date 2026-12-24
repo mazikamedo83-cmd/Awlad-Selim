@@ -83,8 +83,7 @@ function deriveLegacyType(subtype, rawType) {
   return 'cashbox';
 }
 
-function deriveSubtype(rawSubtype, rawType, id = '') {
-  if (id === IN_TRANSIT_ACCOUNT_ID) return 'in_transit';
+function deriveSubtype(rawSubtype, rawType) {
   const clean = cleanStr(rawSubtype, 32);
   if (ACCOUNT_SUBTYPES.includes(clean)) return clean;
   return rawType === 'bank' ? 'bank' : 'main_cashbox';
@@ -118,18 +117,19 @@ function ensureJsonTreasuryState(db) {
   }
 
   // Upgrade legacy cashbox rows lazily without mutating balances or deleting history.
-  // Retired cb-in-transit is NEVER auto-created on fresh databases; existing historical rows are preserved as suspended.
+  // cb-in-transit is NEVER auto-created on fresh databases; existing historical rows are treated as normal manageable cashboxes.
   let cbIdx = db.cashboxes.length;
   for (const cb of db.cashboxes) {
-    if (!cb.subtype) cb.subtype = deriveSubtype('', cb.type, cb.id);
-    if (cb.id === IN_TRANSIT_ACCOUNT_ID || cb.subtype === 'in_transit') {
-      cb.isSystem = true;
-      cb.status = 'suspended';
-    } else if (!cb.status) {
-      cb.status = 'active';
+    if (!cb.subtype) cb.subtype = deriveSubtype('', cb.type);
+    if (cb.id === IN_TRANSIT_ACCOUNT_ID && cb.isSystem) {
+      cb.isSystem = false;
+      if (cb.subtype === 'in_transit') cb.subtype = 'sub_cashbox';
     }
+    if (!cb.status) cb.status = 'active';
     if (!Array.isArray(cb.allowedUserIds)) cb.allowedUserIds = [];
-    if (cb.isSystem === undefined) cb.isSystem = cb.id === IN_TRANSIT_ACCOUNT_ID;
+    if (cb.isSystem === undefined) cb.isSystem = false;
+    if (cb.isPrimary === undefined) cb.isPrimary = Boolean(cb.isDefault);
+    if (cb.isArchived === undefined) cb.isArchived = false;
     if (!cb.accountCode) {
       const pfx = SUBTYPE_CODE_PREFIX[cb.subtype] || 'CB';
       cb.accountCode = `${pfx}-${String(cbIdx++).padStart(4, '0')}`;
@@ -169,7 +169,8 @@ function formatYearDocNo(prefix, n, width = 5) {
 
 function mapPgCashbox(r) {
   if (!r) return null;
-  const subtype = deriveSubtype(r.subtype, r.type, r.id);
+  const subtype = deriveSubtype(r.subtype, r.type);
+  const isPrimary = Boolean(r.is_primary !== undefined ? r.is_primary : r.is_default);
   return {
     id: r.id,
     name: r.name,
@@ -185,8 +186,11 @@ function mapPgCashbox(r) {
     status: r.status === 'suspended' ? 'suspended' : 'active',
     allowedUserIds: Array.isArray(r.allowed_user_ids) ? r.allowed_user_ids.map(String) : [],
     notes: r.notes || '',
-    isSystem: Boolean(r.is_system || r.id === IN_TRANSIT_ACCOUNT_ID),
-    isDefault: Boolean(r.is_default),
+    isSystem: Boolean(r.is_system),
+    isPrimary,
+    isDefault: Boolean(isPrimary || r.is_default),
+    isArchived: Boolean(r.is_archived),
+    archivedAt: r.archived_at ? isoTimestamp(r.archived_at) : null,
     openingBalance: round2(Number(r.opening_balance || 0)),
     currentBalance: round2(Number(r.current_balance || 0)),
     createdAt: r.created_at ? isoTimestamp(r.created_at) : nowIso(),
@@ -196,7 +200,8 @@ function mapPgCashbox(r) {
 
 function mapJsonCashbox(cb) {
   if (!cb) return null;
-  const subtype = deriveSubtype(cb.subtype, cb.type, cb.id);
+  const subtype = deriveSubtype(cb.subtype, cb.type);
+  const isPrimary = Boolean(cb.isPrimary !== undefined ? cb.isPrimary : cb.isDefault);
   return {
     id: cb.id,
     name: cb.name,
@@ -212,8 +217,11 @@ function mapJsonCashbox(cb) {
     status: cb.status === 'suspended' ? 'suspended' : 'active',
     allowedUserIds: Array.isArray(cb.allowedUserIds) ? cb.allowedUserIds.map(String) : [],
     notes: cb.notes || '',
-    isSystem: Boolean(cb.isSystem || cb.id === IN_TRANSIT_ACCOUNT_ID),
-    isDefault: Boolean(cb.isDefault),
+    isSystem: Boolean(cb.isSystem),
+    isPrimary,
+    isDefault: Boolean(isPrimary || cb.isDefault),
+    isArchived: Boolean(cb.isArchived),
+    archivedAt: cb.archivedAt || null,
     openingBalance: round2(Number(cb.openingBalance || 0)),
     currentBalance: round2(Number(cb.currentBalance || 0)),
     createdAt: cb.createdAt || nowIso(),
@@ -491,20 +499,7 @@ async function resolveRepProfilePg(client, actor) {
   return res.rows[0] || null;
 }
 
-async function ensureInTransitAccountPg(client) {
-  const existing = await client.query(`SELECT * FROM cashboxes WHERE id = $1 LIMIT 1`, [IN_TRANSIT_ACCOUNT_ID]);
-  if (existing.rows[0]) return mapPgCashbox(existing.rows[0]);
-  await client.query(
-    `INSERT INTO cashboxes (
-      id, name, type, account_code, subtype, opening_balance, current_balance,
-      is_default, is_system, status, notes
-    ) VALUES ($1, $2, 'cashbox', 'INTRANSIT-0001', 'in_transit', 0, 0, FALSE, TRUE, 'active', $3)
-    ON CONFLICT (id) DO NOTHING`,
-    [IN_TRANSIT_ACCOUNT_ID, 'أموال بالطريق', 'حساب وسيط لحفظ الأموال المحولة قبل تأكيد الاستلام']
-  );
-  const res = await client.query(`SELECT * FROM cashboxes WHERE id = $1 LIMIT 1`, [IN_TRANSIT_ACCOUNT_ID]);
-  return mapPgCashbox(res.rows[0]);
-}
+
 
 export async function ensureRepCustodyCashboxPg(client, repId, repNameFallback = '') {
   const repRes = await client.query(`SELECT id, name, user_id FROM representatives WHERE id = $1 LIMIT 1`, [repId]);
@@ -555,8 +550,8 @@ export async function ensureRepCustodyCashboxPg(client, repId, repNameFallback =
   await client.query(
     `INSERT INTO cashboxes (
       id, name, type, account_code, subtype, representative_id, responsible_user_id, responsible_user_name,
-      allowed_user_ids, opening_balance, current_balance, is_default, is_system, status, notes
-    ) VALUES ($1, $2, 'cashbox', $3, 'rep_cashbox', $4, $5, $6, $7::jsonb, 0, 0, FALSE, FALSE, 'active', 'خزينة عهدة مالية مستقلة للمندوب')
+      allowed_user_ids, opening_balance, current_balance, is_primary, is_default, is_system, is_archived, status, notes
+    ) VALUES ($1, $2, 'cashbox', $3, 'rep_cashbox', $4, $5, $6, $7::jsonb, 0, 0, FALSE, FALSE, FALSE, FALSE, 'active', 'خزينة عهدة مالية مستقلة للمندوب')
     ON CONFLICT (id) DO NOTHING`,
     [id, name, code, rep.id, rep.user_id || null, rep.name || repNameFallback || '', JSON.stringify(allowedUserIds)]
   );
@@ -602,6 +597,8 @@ export function ensureRepCustodyCashboxJson(db, repId) {
     allowedUserIds: rep.userId ? [rep.userId] : [],
     notes: 'خزينة عهدة مالية مستقلة للمندوب',
     isSystem: false,
+    isPrimary: false,
+    isArchived: false,
     openingBalance: 0,
     currentBalance: 0,
     isDefault: false,
@@ -654,8 +651,8 @@ export async function ensureEmployeeCashboxPg(client, employeeId, employeeNameFa
   await client.query(
     `INSERT INTO cashboxes (
       id, name, type, account_code, subtype, employee_id, responsible_user_id, responsible_user_name,
-      allowed_user_ids, opening_balance, current_balance, is_default, is_system, status, notes
-    ) VALUES ($1, $2, 'cashbox', $3, 'employee_cashbox', $4, $5, $6, $7::jsonb, 0, 0, FALSE, FALSE, 'active', 'خزينة شخصية مستقلة للموظف')
+      allowed_user_ids, opening_balance, current_balance, is_primary, is_default, is_system, is_archived, status, notes
+    ) VALUES ($1, $2, 'cashbox', $3, 'employee_cashbox', $4, $5, $6, $7::jsonb, 0, 0, FALSE, FALSE, FALSE, FALSE, 'active', 'خزينة شخصية مستقلة للموظف')
     ON CONFLICT (id) DO NOTHING`,
     [id, name, code, emp.id, linkedUserId, displayName, JSON.stringify(allowedUserIds)]
   );
@@ -697,6 +694,8 @@ export function ensureEmployeeCashboxJson(db, employeeId) {
     allowedUserIds: emp.userId ? [emp.userId] : [],
     notes: 'خزينة شخصية مستقلة للموظف',
     isSystem: false,
+    isPrimary: false,
+    isArchived: false,
     openingBalance: 0,
     currentBalance: 0,
     isDefault: false,
@@ -1051,7 +1050,7 @@ function resolveOptionalRepTransferJson(db, rawId, rawNumber = '') {
 
 export async function listTreasuryAccounts(
   actor,
-  { includeSystem = false, includeSuspended = true, includeLegacyInTransit = false, subtype = '' } = {}
+  { includeSystem = false, includeSuspended = true, includeArchived = true, includeLegacyInTransit = false, subtype = '' } = {}
 ) {
   const showRetiredInTransit = Boolean(includeLegacyInTransit);
   if (await isPgMode()) {
@@ -1064,16 +1063,21 @@ export async function listTreasuryAccounts(
     const params = [];
     const wheres = [];
     if (!showRetiredInTransit) {
-      wheres.push(`id <> '${IN_TRANSIT_ACCOUNT_ID}' AND COALESCE(subtype, 'main_cashbox') <> 'in_transit'`);
+      wheres.push(`(id <> '${IN_TRANSIT_ACCOUNT_ID}' OR COALESCE(is_system, FALSE) = FALSE)`);
+      wheres.push(`COALESCE(subtype, 'main_cashbox') <> 'in_transit'`);
     }
     if (!includeSystem && !showRetiredInTransit) wheres.push(`COALESCE(is_system, FALSE) = FALSE`);
     if (!includeSuspended) wheres.push(`COALESCE(status, 'active') = 'active'`);
+    if (!includeArchived) wheres.push(`COALESCE(is_archived, FALSE) = FALSE`);
     if (subtype) {
       params.push(subtype);
       wheres.push(`subtype = $${params.length}`);
     }
     const whereSql = wheres.length ? `WHERE ${wheres.join(' AND ')}` : '';
-    const res = await pool.query(`SELECT * FROM cashboxes ${whereSql} ORDER BY is_system ASC, is_default DESC, created_at ASC`, params);
+    const res = await pool.query(
+      `SELECT * FROM cashboxes ${whereSql} ORDER BY COALESCE(is_archived, FALSE) ASC, COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, is_system ASC, created_at ASC`,
+      params
+    );
     const all = res.rows.map(mapPgCashbox);
     return all.filter((acc) => canActorSeeAccount(acc, actor, repProfileId));
   }
@@ -1083,11 +1087,18 @@ export async function listTreasuryAccounts(
   const repProfileId = resolveRepIdForActor(actor, db.representatives);
   return db.cashboxes
     .map(mapJsonCashbox)
-    .filter((acc) => (showRetiredInTransit ? true : acc.id !== IN_TRANSIT_ACCOUNT_ID && acc.subtype !== 'in_transit'))
+    .filter((acc) => (showRetiredInTransit ? true : (acc.id !== IN_TRANSIT_ACCOUNT_ID || !acc.isSystem) && acc.subtype !== 'in_transit'))
     .filter((acc) => (includeSystem || showRetiredInTransit ? true : !acc.isSystem))
     .filter((acc) => (includeSuspended ? true : acc.status === 'active'))
+    .filter((acc) => (includeArchived ? true : !acc.isArchived))
     .filter((acc) => (subtype ? acc.subtype === subtype : true))
-    .filter((acc) => canActorSeeAccount(acc, actor, repProfileId));
+    .filter((acc) => canActorSeeAccount(acc, actor, repProfileId))
+    .sort((a, b) => {
+      if (Boolean(a.isArchived) !== Boolean(b.isArchived)) return a.isArchived ? 1 : -1;
+      if (Boolean(a.isPrimary) !== Boolean(b.isPrimary)) return a.isPrimary ? -1 : 1;
+      if (Boolean(a.isDefault) !== Boolean(b.isDefault)) return a.isDefault ? -1 : 1;
+      return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
 }
 
 export async function createTreasuryAccount(input, actor) {
@@ -1098,13 +1109,14 @@ export async function createTreasuryAccount(input, actor) {
   if (!name) throw new AppError(400, 'اسم الخزينة أو الحساب البنكي مطلوب', 'VALIDATION_ERROR');
   const subtype = deriveSubtype(input.subtype, input.type);
   if (subtype === 'in_transit') {
-    throw new AppError(400, 'لا يمكن إنشاء حساب وسيط للنظام يدويًا', 'INVALID_SUBTYPE');
+    throw new AppError(400, 'تم إلغاء نوع حساب أموال بالطريق ولا يمكن إنشاء خزنة بهذا النوع', 'INVALID_SUBTYPE');
   }
   const legacyType = deriveLegacyType(subtype, input.type);
   const openingBalance = nonNegAmount(input.openingBalance ?? 0, 'الرصيد الافتتاحي');
   const accountNumber = cleanStr(input.accountNumber, 128);
   const branchId = cleanStr(input.branchId, 64) || null;
   const representativeId = cleanStr(input.representativeId, 64) || null;
+  const employeeId = cleanStr(input.employeeId, 64) || null;
   const responsibleUserId = cleanStr(input.responsibleUserId, 64) || null;
   const responsibleUserName = cleanStr(input.responsibleUserName, 160);
   const allowedUserIds = Array.isArray(input.allowedUserIds)
@@ -1112,6 +1124,10 @@ export async function createTreasuryAccount(input, actor) {
     : [];
   const notes = cleanStr(input.notes, 1000);
   const status = input.status === 'suspended' ? 'suspended' : 'active';
+  const requestedPrimary = Boolean(input.isPrimary || input.isDefault);
+  if (requestedPrimary && status !== 'active') {
+    throw new AppError(400, 'لا يمكن تعيين خزنة موقوفة كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
+  }
 
   if (await isPgMode()) {
     return withTransaction(async (client) => {
@@ -1124,21 +1140,33 @@ export async function createTreasuryAccount(input, actor) {
           throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا المندوب ولا يمكن إنشاء خزنتين لنفس المندوب', 'DUPLICATE_REP_CASHBOX');
         }
       }
+      if (subtype === 'employee_cashbox' && employeeId) {
+        const dupEmpCb = await client.query(
+          `SELECT id FROM cashboxes WHERE employee_id = $1 AND subtype = 'employee_cashbox' LIMIT 1`,
+          [employeeId]
+        );
+        if (dupEmpCb.rows[0]) {
+          throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا الموظف ولا يمكن إنشاء خزنتين لنفس الموظف', 'DUPLICATE_EMPLOYEE_CASHBOX');
+        }
+      }
+      if (requestedPrimary) {
+        await client.query(`UPDATE cashboxes SET is_primary = FALSE, is_default = FALSE WHERE COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE`);
+      }
       const prefix = SUBTYPE_CODE_PREFIX[subtype] || 'CB';
       const accountCode = cleanStr(input.accountCode, 64) || await allocateUniquePgAccountCode(client, prefix);
       const id = generateServerId(subtype === 'bank' ? 'BNK' : subtype === 'ewallet' ? 'EW' : 'CB');
 
       const inserted = await client.query(
         `INSERT INTO cashboxes (
-          id, name, type, account_code, subtype, account_number, branch_id, representative_id,
+          id, name, type, account_code, subtype, account_number, branch_id, representative_id, employee_id,
           responsible_user_id, responsible_user_name, status, allowed_user_ids, notes,
-          is_system, is_default, opening_balance, current_balance
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,FALSE,FALSE,$14,$14)
+          is_system, is_primary, is_default, is_archived, opening_balance, current_balance
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,FALSE,$15,$15,FALSE,$16,$16)
         RETURNING *`,
         [
-          id, name, legacyType, accountCode, subtype, accountNumber, branchId, representativeId,
+          id, name, legacyType, accountCode, subtype, accountNumber, branchId, representativeId, employeeId,
           responsibleUserId, responsibleUserName, status, JSON.stringify(allowedUserIds), notes,
-          openingBalance,
+          requestedPrimary, openingBalance,
         ]
       );
       const account = mapPgCashbox(inserted.rows[0]);
@@ -1168,7 +1196,7 @@ export async function createTreasuryAccount(input, actor) {
         module: 'treasury',
         recordId: id,
         newValues: account,
-        notes: `إنشاء حساب خزينة/بنك جديد: ${name} (${accountCode})`,
+        notes: `إنشاء حساب خزينة/بنك جديد: ${name} (${accountCode})${requestedPrimary ? ' وتعيينه كخزنة رئيسية' : ''}`,
       });
       return account;
     });
@@ -1179,6 +1207,17 @@ export async function createTreasuryAccount(input, actor) {
     if (subtype === 'rep_cashbox' && representativeId) {
       if (db.cashboxes.some((c) => c.representativeId === representativeId && c.subtype === 'rep_cashbox')) {
         throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا المندوب ولا يمكن إنشاء خزنتين لنفس المندوب', 'DUPLICATE_REP_CASHBOX');
+      }
+    }
+    if (subtype === 'employee_cashbox' && employeeId) {
+      if (db.cashboxes.some((c) => c.employeeId === employeeId && c.subtype === 'employee_cashbox')) {
+        throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا الموظف ولا يمكن إنشاء خزنتين لنفس الموظف', 'DUPLICATE_EMPLOYEE_CASHBOX');
+      }
+    }
+    if (requestedPrimary) {
+      for (const existing of db.cashboxes) {
+        existing.isPrimary = false;
+        existing.isDefault = false;
       }
     }
     const seq = nextJsonSeq(db, 'treasuryAccountCode');
@@ -1197,13 +1236,17 @@ export async function createTreasuryAccount(input, actor) {
       accountNumber,
       branchId,
       representativeId,
+      employeeId,
       responsibleUserId,
       responsibleUserName,
       status,
       allowedUserIds,
       notes,
       isSystem: false,
-      isDefault: false,
+      isPrimary: requestedPrimary,
+      isDefault: requestedPrimary,
+      isArchived: false,
+      archivedAt: null,
       openingBalance,
       currentBalance: openingBalance,
       createdAt: nowIso(),
@@ -1238,21 +1281,22 @@ export async function updateTreasuryAccount(accountId, input, actor) {
   }
   const id = cleanStr(accountId, 64);
   if (!id) throw new AppError(400, 'معرّف الحساب مطلوب', 'VALIDATION_ERROR');
-  if (id === IN_TRANSIT_ACCOUNT_ID) {
-    throw new AppError(400, 'لا يمكن تعديل حساب النظام الوسيط (أموال بالطريق)', 'SYSTEM_ACCOUNT_LOCKED');
-  }
 
   if (await isPgMode()) {
     return withTransaction(async (client) => {
       const existingRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [id]);
       if (!existingRes.rows[0]) throw new AppError(404, 'الخزينة أو الحساب غير موجود', 'NOT_FOUND');
       const oldAcc = mapPgCashbox(existingRes.rows[0]);
-      if (oldAcc.isSystem) throw new AppError(400, 'حساب النظام محمي ولا يمكن تعديله', 'SYSTEM_ACCOUNT_LOCKED');
+      if (oldAcc.isSystem && oldAcc.id !== IN_TRANSIT_ACCOUNT_ID) {
+        throw new AppError(400, 'حساب النظام محمي ولا يمكن تعديله', 'SYSTEM_ACCOUNT_LOCKED');
+      }
 
       const name = input.name !== undefined ? cleanStr(input.name, 160) : oldAcc.name;
       if (!name) throw new AppError(400, 'الاسم مطلوب', 'VALIDATION_ERROR');
       const subtype = input.subtype !== undefined ? deriveSubtype(input.subtype, input.type || oldAcc.type) : oldAcc.subtype;
-      if (subtype === 'in_transit') throw new AppError(400, 'نوع غير مسموح', 'INVALID_SUBTYPE');
+      if (subtype === 'in_transit' && oldAcc.subtype !== 'in_transit') {
+        throw new AppError(400, 'نوع غير مسموح', 'INVALID_SUBTYPE');
+      }
       if (subtype === 'rep_cashbox' && oldAcc.representativeId && oldAcc.subtype !== 'rep_cashbox') {
         const dupRepCb = await client.query(
           `SELECT id FROM cashboxes WHERE representative_id = $1 AND subtype = 'rep_cashbox' AND id <> $2 LIMIT 1`,
@@ -1260,6 +1304,15 @@ export async function updateTreasuryAccount(accountId, input, actor) {
         );
         if (dupRepCb.rows[0]) {
           throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا المندوب ولا يمكن إنشاء خزنتين لنفس المندوب', 'DUPLICATE_REP_CASHBOX');
+        }
+      }
+      if (subtype === 'employee_cashbox' && oldAcc.employeeId && oldAcc.subtype !== 'employee_cashbox') {
+        const dupEmpCb = await client.query(
+          `SELECT id FROM cashboxes WHERE employee_id = $1 AND subtype = 'employee_cashbox' AND id <> $2 LIMIT 1`,
+          [oldAcc.employeeId, id]
+        );
+        if (dupEmpCb.rows[0]) {
+          throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا الموظف ولا يمكن إنشاء خزنتين لنفس الموظف', 'DUPLICATE_EMPLOYEE_CASHBOX');
         }
       }
       const type = deriveLegacyType(subtype, oldAcc.type);
@@ -1272,17 +1325,32 @@ export async function updateTreasuryAccount(accountId, input, actor) {
         : oldAcc.allowedUserIds;
       const notes = input.notes !== undefined ? cleanStr(input.notes, 1000) : oldAcc.notes;
       const status = input.status === 'suspended' ? 'suspended' : input.status === 'active' ? 'active' : oldAcc.status;
+      const wantsPrimary = input.isPrimary === true || input.isDefault === true;
+      const nextPrimary = wantsPrimary ? true : oldAcc.isPrimary;
+      const nextArchived = status === 'active' ? false : oldAcc.isArchived;
+      const nextArchivedAt = status === 'active' ? null : oldAcc.archivedAt;
+
+      if (oldAcc.isPrimary && status === 'suspended') {
+        throw new AppError(400, 'لا يمكن تعطيل الخزنة الرئيسية قبل تعيين خزنة رئيسية بديلة', 'PRIMARY_CASHBOX_PROTECTED');
+      }
+      if (wantsPrimary && status !== 'active') {
+        throw new AppError(400, 'يجب تفعيل الخزنة أولًا قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
+      }
+      if (wantsPrimary) {
+        await client.query(`UPDATE cashboxes SET is_primary = FALSE, is_default = FALSE WHERE id <> $1 AND (COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE)`, [id]);
+      }
 
       const updatedRes = await client.query(
         `UPDATE cashboxes SET
           name = $1, type = $2, subtype = $3, account_number = $4, branch_id = $5,
           responsible_user_id = $6, responsible_user_name = $7, allowed_user_ids = $8::jsonb,
-          notes = $9, status = $10, updated_at = NOW()
-        WHERE id = $11 RETURNING *`,
+          notes = $9, status = $10, is_system = FALSE, is_primary = $11, is_default = $11,
+          is_archived = $12, archived_at = $13, updated_at = NOW()
+        WHERE id = $14 RETURNING *`,
         [
           name, type, subtype, accountNumber, branchId,
           responsibleUserId, responsibleUserName, JSON.stringify(allowedUserIds),
-          notes, status, id,
+          notes, status, nextPrimary, nextArchived, nextArchivedAt, id,
         ]
       );
       const updated = mapPgCashbox(updatedRes.rows[0]);
@@ -1290,12 +1358,12 @@ export async function updateTreasuryAccount(accountId, input, actor) {
         client,
         userId: actor?.id,
         userName: actor?.fullName || actor?.username,
-        action: 'treasury_account_updated',
+        action: wantsPrimary && !oldAcc.isPrimary ? 'treasury_primary_changed' : 'treasury_account_updated',
         module: 'treasury',
         recordId: id,
         oldValues: oldAcc,
         newValues: updated,
-        notes: `تعديل حساب ${updated.name}`,
+        notes: `تعديل حساب ${updated.name}${wantsPrimary && !oldAcc.isPrimary ? ' وتعيينه كخزنة رئيسية' : ''}`,
       });
       return updated;
     });
@@ -1305,7 +1373,17 @@ export async function updateTreasuryAccount(accountId, input, actor) {
     ensureJsonTreasuryState(db);
     const cb = db.cashboxes.find((c) => c.id === id);
     if (!cb) throw new AppError(404, 'الخزينة أو الحساب غير موجود', 'NOT_FOUND');
-    if (cb.isSystem) throw new AppError(400, 'حساب النظام محمي ولا يمكن تعديله', 'SYSTEM_ACCOUNT_LOCKED');
+    if (cb.isSystem && cb.id !== IN_TRANSIT_ACCOUNT_ID) {
+      throw new AppError(400, 'حساب النظام محمي ولا يمكن تعديله', 'SYSTEM_ACCOUNT_LOCKED');
+    }
+    const nextStatus = input.status === 'suspended' ? 'suspended' : input.status === 'active' ? 'active' : cb.status;
+    if ((cb.isPrimary || cb.isDefault) && nextStatus === 'suspended') {
+      throw new AppError(400, 'لا يمكن تعطيل الخزنة الرئيسية قبل تعيين خزنة رئيسية بديلة', 'PRIMARY_CASHBOX_PROTECTED');
+    }
+    const wantsPrimary = input.isPrimary === true || input.isDefault === true;
+    if (wantsPrimary && nextStatus !== 'active') {
+      throw new AppError(400, 'يجب تفعيل الخزنة أولًا قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
+    }
     if (input.name !== undefined) {
       const nextName = cleanStr(input.name, 160);
       if (!nextName) throw new AppError(400, 'الاسم مطلوب', 'VALIDATION_ERROR');
@@ -1313,7 +1391,7 @@ export async function updateTreasuryAccount(accountId, input, actor) {
     }
     if (input.subtype !== undefined) {
       const nextSub = deriveSubtype(input.subtype, input.type || cb.type);
-      if (nextSub === 'in_transit') throw new AppError(400, 'نوع غير مسموح', 'INVALID_SUBTYPE');
+      if (nextSub === 'in_transit' && cb.subtype !== 'in_transit') throw new AppError(400, 'نوع غير مسموح', 'INVALID_SUBTYPE');
       if (nextSub === 'rep_cashbox' && cb.representativeId && cb.subtype !== 'rep_cashbox') {
         if (db.cashboxes.some((c) => c.id !== id && c.representativeId === cb.representativeId && c.subtype === 'rep_cashbox')) {
           throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا المندوب ولا يمكن إنشاء خزنتين لنفس المندوب', 'DUPLICATE_REP_CASHBOX');
@@ -1330,7 +1408,20 @@ export async function updateTreasuryAccount(accountId, input, actor) {
       cb.allowedUserIds = Array.from(new Set(input.allowedUserIds.map((u) => cleanStr(u, 64)).filter(Boolean)));
     }
     if (input.notes !== undefined) cb.notes = cleanStr(input.notes, 1000);
-    if (input.status === 'suspended' || input.status === 'active') cb.status = input.status;
+    cb.isSystem = false;
+    cb.status = nextStatus;
+    if (nextStatus === 'active') {
+      cb.isArchived = false;
+      cb.archivedAt = null;
+    }
+    if (wantsPrimary) {
+      for (const other of db.cashboxes) {
+        other.isPrimary = false;
+        other.isDefault = false;
+      }
+      cb.isPrimary = true;
+      cb.isDefault = true;
+    }
     cb.updatedAt = nowIso();
     return mapJsonCashbox(cb);
   });
@@ -1340,6 +1431,285 @@ export async function setTreasuryAccountStatus(accountId, status, actor) {
   const cleanStatus = status === 'suspended' ? 'suspended' : status === 'active' ? 'active' : null;
   if (!cleanStatus) throw new AppError(400, 'حالة الحساب غير صالحة', 'INVALID_STATUS');
   return updateTreasuryAccount(accountId, { status: cleanStatus }, actor);
+}
+
+export async function setPrimaryTreasuryAccount(accountId, actor) {
+  if (!actor || (actor.role !== 'admin' && !hasGranularPermission(actor, 'canCreateCashbox'))) {
+    throw new AppError(403, 'تعيين الخزنة الرئيسية مخصص لمدير النظام فقط', 'FORBIDDEN');
+  }
+  const id = cleanStr(accountId, 64);
+  if (!id) throw new AppError(400, 'معرّف الخزنة مطلوب', 'VALIDATION_ERROR');
+
+  if (await isPgMode()) {
+    return withTransaction(async (client) => {
+      const targetRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [id]);
+      if (!targetRes.rows[0]) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
+      const target = mapPgCashbox(targetRes.rows[0]);
+      if (target.isArchived || target.status !== 'active') {
+        throw new AppError(400, 'يجب تفعيل الخزنة وإخراجها من الأرشيف قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
+      }
+      if (target.subtype === 'in_transit') {
+        throw new AppError(400, 'لا يمكن تعيين حساب أموال بالطريق الملغى كخزنة رئيسية', 'INVALID_PRIMARY_CASHBOX');
+      }
+      const prevRes = await client.query(`SELECT id, name FROM cashboxes WHERE COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE`);
+      const prevPrimary = prevRes.rows[0] || null;
+      await client.query(`UPDATE cashboxes SET is_primary = FALSE, is_default = FALSE, updated_at = NOW() WHERE COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE`);
+      const updRes = await client.query(
+        `UPDATE cashboxes SET is_primary = TRUE, is_default = TRUE, is_system = FALSE, updated_at = NOW() WHERE id = $1 RETURNING *`,
+        [id]
+      );
+      const updated = mapPgCashbox(updRes.rows[0]);
+      await recordAuditLog({
+        client,
+        userId: actor.id,
+        userName: actor.fullName || actor.username,
+        action: 'treasury_primary_changed',
+        module: 'treasury',
+        recordId: id,
+        oldValues: prevPrimary,
+        newValues: { id: updated.id, name: updated.name },
+        notes: `تعيين الخزنة «${updated.name}» كخزنة رئيسية بدلًا من «${prevPrimary?.name || 'غير محدد'}»`,
+      });
+      return updated;
+    });
+  }
+
+  return withJsonTransaction((db) => {
+    ensureJsonTreasuryState(db);
+    const target = db.cashboxes.find((c) => c.id === id);
+    if (!target) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
+    if (target.isArchived || target.status !== 'active') {
+      throw new AppError(400, 'يجب تفعيل الخزنة وإخراجها من الأرشيف قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
+    }
+    if (target.subtype === 'in_transit') {
+      throw new AppError(400, 'لا يمكن تعيين حساب أموال بالطريق الملغى كخزنة رئيسية', 'INVALID_PRIMARY_CASHBOX');
+    }
+    for (const c of db.cashboxes) {
+      c.isPrimary = false;
+      c.isDefault = false;
+    }
+    target.isPrimary = true;
+    target.isDefault = true;
+    target.isSystem = false;
+    target.updatedAt = nowIso();
+    return mapJsonCashbox(target);
+  });
+}
+
+async function countPgCashboxReferences(client, cashboxId) {
+  const checks = [
+    [`SELECT COUNT(*)::int AS c FROM treasury_transfers WHERE source_cashbox_id = $1 OR target_cashbox_id = $1`, [cashboxId]],
+    [`SELECT COUNT(*)::int AS c FROM treasury_ledger_entries WHERE cashbox_id = $1`, [cashboxId]],
+    [`SELECT COUNT(*)::int AS c FROM rep_custody_ledger WHERE custody_cashbox_id = $1`, [cashboxId]],
+    [`SELECT COUNT(*)::int AS c FROM rep_custody_expenses WHERE custody_cashbox_id = $1`, [cashboxId]],
+    [`SELECT COUNT(*)::int AS c FROM rep_custody_settlements WHERE custody_cashbox_id = $1 OR counterparty_cashbox_id = $1`, [cashboxId]],
+    [`SELECT COUNT(*)::int AS c FROM treasury_reconciliations WHERE cashbox_id = $1`, [cashboxId]],
+    [`SELECT COUNT(*)::int AS c FROM financial_transactions WHERE cashbox_id = $1`, [cashboxId]],
+    [`SELECT COUNT(*)::int AS c FROM invoices WHERE cashbox_id = $1`, [cashboxId]],
+    [`SELECT COUNT(*)::int AS c FROM expense_incomes WHERE cashbox_id = $1`, [cashboxId]],
+    [`SELECT COUNT(*)::int AS c FROM order_advance_payments WHERE cashbox_id = $1`, [cashboxId]],
+  ];
+  let total = 0;
+  for (const [sql, params] of checks) {
+    try {
+      const r = await client.query(sql, params);
+      total += Number(r.rows[0]?.c || 0);
+    } catch {
+      // Optional table may not exist in minimal schemas
+    }
+  }
+  return total;
+}
+
+function countJsonCashboxReferences(db, cashboxId) {
+  let total = 0;
+  total += (db.treasuryTransfers || []).filter((t) => t.sourceCashboxId === cashboxId || t.targetCashboxId === cashboxId).length;
+  total += (db.treasuryLedgerEntries || []).filter((e) => e.cashboxId === cashboxId).length;
+  total += (db.repCustodyLedger || []).filter((e) => e.custodyCashboxId === cashboxId).length;
+  total += (db.repCustodyExpenses || []).filter((e) => e.custodyCashboxId === cashboxId).length;
+  total += (db.repCustodySettlements || []).filter((e) => e.custodyCashboxId === cashboxId || e.counterpartyCashboxId === cashboxId).length;
+  total += (db.treasuryReconciliations || []).filter((e) => e.cashboxId === cashboxId).length;
+  total += (db.financialTransactions || []).filter((e) => e.cashboxId === cashboxId).length;
+  total += (db.invoices || []).filter((e) => e.cashboxId === cashboxId).length;
+  total += (db.expenseIncomes || []).filter((e) => e.cashboxId === cashboxId).length;
+  total += (db.orderAdvancePayments || []).filter((e) => e.cashboxId === cashboxId).length;
+  return total;
+}
+
+export async function archiveTreasuryAccount(accountId, actor, reason = '') {
+  if (!actor || (actor.role !== 'admin' && !hasGranularPermission(actor, 'canCreateCashbox'))) {
+    throw new AppError(403, 'أرشفة الخزينة مخصصة لمدير النظام فقط', 'FORBIDDEN');
+  }
+  const id = cleanStr(accountId, 64);
+  if (!id) throw new AppError(400, 'معرّف الخزينة مطلوب', 'VALIDATION_ERROR');
+  const cleanReason = cleanStr(reason, 500);
+
+  if (await isPgMode()) {
+    return withTransaction(async (client) => {
+      const existingRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [id]);
+      if (!existingRes.rows[0]) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
+      const acc = mapPgCashbox(existingRes.rows[0]);
+      if (acc.isPrimary) {
+        throw new AppError(400, 'لا يمكن أرشفة أو حذف الخزنة الرئيسية قبل تعيين خزنة رئيسية بديلة', 'PRIMARY_CASHBOX_PROTECTED');
+      }
+      if (Math.abs(round2(acc.currentBalance)) > 0.001) {
+        throw new AppError(
+          400,
+          `لا يمكن أرشفة الخزينة لوجود رصيد غير صفري (${round2(acc.currentBalance)}). يرجى تحويل وتسوية الرصيد إلى خزنة أخرى أولًا.`,
+          'CASHBOX_HAS_BALANCE'
+        );
+      }
+      const nextNotes = cleanReason ? [acc.notes, `أرشفة: ${cleanReason}`].filter(Boolean).join(' | ').slice(0, 1000) : acc.notes;
+      const updRes = await client.query(
+        `UPDATE cashboxes SET status = 'suspended', is_archived = TRUE, archived_at = NOW(), is_system = FALSE, notes = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
+        [nextNotes, id]
+      );
+      const updated = mapPgCashbox(updRes.rows[0]);
+      await recordAuditLog({
+        client,
+        userId: actor.id,
+        userName: actor.fullName || actor.username,
+        action: 'treasury_account_archived',
+        module: 'treasury',
+        recordId: id,
+        oldValues: acc,
+        newValues: updated,
+        notes: cleanReason || `أرشفة الخزينة ${updated.name} مع الاحتفاظ الكامل بالتاريخ`,
+      });
+      return { mode: 'archived', account: updated, message: `تمت أرشفة الخزينة «${updated.name}» مع الاحتفاظ بكامل سجلها التاريخي.` };
+    });
+  }
+
+  return withJsonTransaction((db) => {
+    ensureJsonTreasuryState(db);
+    const cb = db.cashboxes.find((c) => c.id === id);
+    if (!cb) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
+    if (cb.isPrimary || cb.isDefault) {
+      throw new AppError(400, 'لا يمكن أرشفة أو حذف الخزنة الرئيسية قبل تعيين خزنة رئيسية بديلة', 'PRIMARY_CASHBOX_PROTECTED');
+    }
+    if (Math.abs(round2(cb.currentBalance || 0)) > 0.001) {
+      throw new AppError(
+        400,
+        `لا يمكن أرشفة الخزينة لوجود رصيد غير صفري (${round2(cb.currentBalance)}). يرجى تحويل وتسوية الرصيد إلى خزنة أخرى أولًا.`,
+        'CASHBOX_HAS_BALANCE'
+      );
+    }
+    cb.status = 'suspended';
+    cb.isArchived = true;
+    cb.archivedAt = nowIso();
+    cb.isSystem = false;
+    if (cleanReason) cb.notes = [cb.notes, `أرشفة: ${cleanReason}`].filter(Boolean).join(' | ').slice(0, 1000);
+    cb.updatedAt = nowIso();
+    const mapped = mapJsonCashbox(cb);
+    return { mode: 'archived', account: mapped, message: `تمت أرشفة الخزينة «${mapped.name}» مع الاحتفاظ بكامل سجلها التاريخي.` };
+  });
+}
+
+export async function deleteTreasuryAccount(accountId, actor) {
+  if (!actor || (actor.role !== 'admin' && !hasGranularPermission(actor, 'canCreateCashbox'))) {
+    throw new AppError(403, 'حذف الخزينة مخصص لمدير النظام فقط', 'FORBIDDEN');
+  }
+  const id = cleanStr(accountId, 64);
+  if (!id) throw new AppError(400, 'معرّف الخزينة مطلوب', 'VALIDATION_ERROR');
+
+  if (await isPgMode()) {
+    return withTransaction(async (client) => {
+      const existingRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [id]);
+      if (!existingRes.rows[0]) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
+      const acc = mapPgCashbox(existingRes.rows[0]);
+      if (acc.isPrimary) {
+        throw new AppError(400, 'لا يمكن حذف الخزنة الرئيسية قبل تعيين خزنة رئيسية بديلة', 'PRIMARY_CASHBOX_PROTECTED');
+      }
+      if (Math.abs(round2(acc.currentBalance)) > 0.001) {
+        throw new AppError(
+          400,
+          `لا يمكن حذف الخزينة لوجود رصيد (${round2(acc.currentBalance)}). يرجى تسوية وتحويل الرصيد إلى خزنة أخرى أولًا ثم الأرشفة أو الحذف.`,
+          'CASHBOX_HAS_BALANCE'
+        );
+      }
+      const refCount = await countPgCashboxReferences(client, id);
+      if (refCount > 0) {
+        const updRes = await client.query(
+          `UPDATE cashboxes SET status = 'suspended', is_archived = TRUE, archived_at = NOW(), is_system = FALSE, updated_at = NOW() WHERE id = $1 RETURNING *`,
+          [id]
+        );
+        const archived = mapPgCashbox(updRes.rows[0]);
+        await recordAuditLog({
+          client,
+          userId: actor.id,
+          userName: actor.fullName || actor.username,
+          action: 'treasury_account_archived_instead_of_delete',
+          module: 'treasury',
+          recordId: id,
+          oldValues: acc,
+          newValues: archived,
+          notes: `أرشفة تلقائية للحفاظ على ${refCount} حركة/سجل مالي تاريخي مرتبط بالخزينة ${acc.name}`,
+        });
+        return {
+          mode: 'archived',
+          refCount,
+          account: archived,
+          message: `تحتوي الخزينة «${acc.name}» على ${refCount} سجل/حركة تاريخية؛ تم أرشفتها وتعطيلها بدل الحذف المادي للحفاظ على سلامة الحسابات.`,
+        };
+      }
+
+      await client.query(`DELETE FROM cashboxes WHERE id = $1`, [id]);
+      await recordAuditLog({
+        client,
+        userId: actor.id,
+        userName: actor.fullName || actor.username,
+        action: 'treasury_account_deleted',
+        module: 'treasury',
+        recordId: id,
+        oldValues: acc,
+        notes: `حذف خزينة فارغة بلا حركات: ${acc.name} (${acc.accountCode})`,
+      });
+      return {
+        mode: 'deleted',
+        refCount: 0,
+        deletedId: id,
+        message: `تم حذف الخزينة «${acc.name}» نهائيًا لعدم وجود أي رصيد أو حركات مرتبطة بها.`,
+      };
+    });
+  }
+
+  return withJsonTransaction((db) => {
+    ensureJsonTreasuryState(db);
+    const idx = db.cashboxes.findIndex((c) => c.id === id);
+    if (idx < 0) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
+    const cb = db.cashboxes[idx];
+    if (cb.isPrimary || cb.isDefault) {
+      throw new AppError(400, 'لا يمكن حذف الخزنة الرئيسية قبل تعيين خزنة رئيسية بديلة', 'PRIMARY_CASHBOX_PROTECTED');
+    }
+    if (Math.abs(round2(cb.currentBalance || 0)) > 0.001) {
+      throw new AppError(
+        400,
+        `لا يمكن حذف الخزينة لوجود رصيد (${round2(cb.currentBalance)}). يرجى تسوية وتحويل الرصيد إلى خزنة أخرى أولًا ثم الأرشفة أو الحذف.`,
+        'CASHBOX_HAS_BALANCE'
+      );
+    }
+    const refCount = countJsonCashboxReferences(db, id);
+    if (refCount > 0) {
+      cb.status = 'suspended';
+      cb.isArchived = true;
+      cb.archivedAt = nowIso();
+      cb.isSystem = false;
+      cb.updatedAt = nowIso();
+      return {
+        mode: 'archived',
+        refCount,
+        account: mapJsonCashbox(cb),
+        message: `تحتوي الخزينة «${cb.name}» على ${refCount} سجل/حركة تاريخية؛ تم أرشفتها وتعطيلها بدل الحذف المادي للحفاظ على سلامة الحسابات.`,
+      };
+    }
+    const removed = db.cashboxes.splice(idx, 1)[0];
+    return {
+      mode: 'deleted',
+      refCount: 0,
+      deletedId: removed.id,
+      message: `تم حذف الخزينة «${removed.name}» نهائيًا لعدم وجود أي رصيد أو حركات مرتبطة بها.`,
+    };
+  });
 }
 
 // =========================================================================
@@ -1612,9 +1982,6 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       if (sourceCashboxId === targetCashboxId) {
         throw new AppError(400, 'لا يمكن التحويل من نفس الحساب إلى نفسه', 'SAME_ACCOUNT_TRANSFER');
       }
-      if (sourceCashboxId === IN_TRANSIT_ACCOUNT_ID || targetCashboxId === IN_TRANSIT_ACCOUNT_ID) {
-        throw new AppError(400, 'تم إيقاف حساب أموال بالطريق ولا يمكن استخدامه في التحويلات الجديدة', 'LEGACY_ACCOUNT_RETIRED');
-      }
 
       // Lock ONLY source & target in deterministic order to avoid deadlocks
       const lockIds = [sourceCashboxId, targetCashboxId].sort();
@@ -1630,7 +1997,10 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
         throw new AppError(404, 'الخزينة المصدر أو المستهدفة غير موجودة', 'NOT_FOUND');
       }
       if (sourceCb.subtype === 'in_transit' || targetCb.subtype === 'in_transit') {
-        throw new AppError(400, 'تم إيقاف حساب أموال بالطريق ولا يمكن استخدامه في التحويلات الجديدة', 'LEGACY_ACCOUNT_RETIRED');
+        throw new AppError(400, 'لا يمكن استخدام هذا الحساب الوسيط في التحويلات الجديدة', 'LEGACY_ACCOUNT_RETIRED');
+      }
+      if (sourceCb.isArchived || targetCb.isArchived) {
+        throw new AppError(400, 'لا يمكن التحويل من أو إلى خزينة مؤرشفة', 'ACCOUNT_ARCHIVED');
       }
       if (sourceCb.status !== 'active' || targetCb.status !== 'active') {
         throw new AppError(400, 'أحد الحسابين موقوف حاليًا ولا يقبل تحويلات', 'ACCOUNT_SUSPENDED');
@@ -1870,15 +2240,15 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
     if (sourceCashboxId === targetCashboxId) {
       throw new AppError(400, 'لا يمكن التحويل من نفس الحساب إلى نفسه', 'SAME_ACCOUNT_TRANSFER');
     }
-    if (sourceCashboxId === IN_TRANSIT_ACCOUNT_ID || targetCashboxId === IN_TRANSIT_ACCOUNT_ID) {
-      throw new AppError(400, 'تم إيقاف حساب أموال بالطريق ولا يمكن استخدامه في التحويلات الجديدة', 'LEGACY_ACCOUNT_RETIRED');
-    }
 
     const sourceCb = db.cashboxes.find((c) => c.id === sourceCashboxId);
     const targetCb = db.cashboxes.find((c) => c.id === targetCashboxId);
     if (!sourceCb || !targetCb) throw new AppError(404, 'الخزينة المصدر أو المستهدفة غير موجودة', 'NOT_FOUND');
     if (sourceCb.subtype === 'in_transit' || targetCb.subtype === 'in_transit') {
-      throw new AppError(400, 'تم إيقاف حساب أموال بالطريق ولا يمكن استخدامه في التحويلات الجديدة', 'LEGACY_ACCOUNT_RETIRED');
+      throw new AppError(400, 'لا يمكن استخدام هذا الحساب الوسيط في التحويلات الجديدة', 'LEGACY_ACCOUNT_RETIRED');
+    }
+    if (sourceCb.isArchived || targetCb.isArchived) {
+      throw new AppError(400, 'لا يمكن التحويل من أو إلى خزينة مؤرشفة', 'ACCOUNT_ARCHIVED');
     }
     if (sourceCb.status !== 'active' || targetCb.status !== 'active') {
       throw new AppError(400, 'أحد الحسابين موقوف حاليًا ولا يقبل تحويلات', 'ACCOUNT_SUSPENDED');
@@ -4498,9 +4868,12 @@ export async function getTreasuryReports(actor, { dateFrom, dateTo } = {}) {
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   }
 
+  const primaryAccount = accounts.find((a) => a.isPrimary && !a.isArchived) || accounts.find((a) => a.isDefault && !a.isArchived) || null;
   return {
     generatedAt: nowIso(),
     filters: { dateFrom: dateFrom || '', dateTo: dateTo || '' },
+    primaryCashboxId: primaryAccount?.id || null,
+    primaryCashboxName: primaryAccount?.name || '',
     allCashboxesBalances: accounts,
     totalFundsBreakdown: {
       companyCashBalance,
