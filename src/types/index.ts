@@ -1393,6 +1393,7 @@ export interface MarketingOffer {
   targetBrandIds?: string[];
   targetCustomerIds?: string[];
   targetCustomerGroups?: string[];
+  isTargetedForCustomer?: boolean;
   resolvedProductIds?: string[];
   startsAt?: string | null;
   endsAt?: string | null;

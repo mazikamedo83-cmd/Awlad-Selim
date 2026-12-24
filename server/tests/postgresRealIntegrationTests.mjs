@@ -40,6 +40,9 @@ const { resetPgModeCache } = await import('../db/stores/mode.js');
 const { createApiApp } = await import('../app.js');
 const { loadFullReportDataset } = await import('../db/stores/reportsStore.js');
 const { resetAllRateLimitsForTests } = await import('../middleware/auth.js');
+const { getLegacyInTransitReview, ensureEmployeeCashboxPg, ensureRepCustodyCashboxPg } = await import('../db/stores/treasuryStore.js');
+const { computeReservedQtyByProductPgTx } = await import('../utils/stockAvailabilityGuard.js');
+const { getPublishedMarketingCatalogForActor } = await import('../db/stores/marketingStore.js');
 
 let passed = 0;
 
@@ -91,8 +94,16 @@ try {
 
     const pool = getPool();
     assert.ok(pool, 'Real PG pool must be initialized');
-    const verRes = await pool.query(`SELECT version() AS ver`);
-    console.log(`  [INFO] Connected PostgreSQL version: ${verRes.rows[0]?.ver || 'unknown'}`);
+    const verRes = await pool.query(`SELECT version() AS ver, current_setting('server_version_num')::int AS ver_num`);
+    const verText = String(verRes.rows[0]?.ver || '');
+    const verNum = Number(verRes.rows[0]?.ver_num || 0);
+    const actualMajor = Math.floor(verNum / 10000);
+    console.log(`  [INFO] Connected PostgreSQL version: ${verText || 'unknown'} (major=${actualMajor})`);
+    assert.match(verText, /^PostgreSQL\s+/i, 'Must connect to a real PostgreSQL server (not pg-mem/mock)');
+    const expectedMajor = String(process.env.EXPECTED_PG_MAJOR || '').trim();
+    if (expectedMajor) {
+      assert.equal(String(actualMajor), expectedMajor, `Expected PostgreSQL major ${expectedMajor}, got ${actualMajor}`);
+    }
 
     const tablesRes = await pool.query(`
       SELECT tablename FROM pg_tables WHERE schemaname = 'public'
@@ -221,6 +232,17 @@ try {
     assert.equal(loginAdmin.status, 200, 'Admin login after bootstrap must succeed');
     adminToken = loginAdmin.json.accessToken;
     assert.ok(adminToken, 'Admin accessToken must be present after login');
+
+    // Verify approved fresh-DB cashbox policy: ONLY cb-main exists, NEVER cb-in-transit
+    const cbAfterBoot = await getPool().query(
+      `SELECT id, subtype, is_default, is_system, status FROM cashboxes ORDER BY id`
+    );
+    assert.equal(cbAfterBoot.rows.length, 1, 'Fresh real PG bootstrap must create strictly cb-main');
+    assert.equal(cbAfterBoot.rows[0].id, 'cb-main');
+    assert.equal(cbAfterBoot.rows[0].is_default, true);
+    assert.equal(cbAfterBoot.rows[0].is_system, false);
+    assert.equal(cbAfterBoot.rows[0].status, 'active');
+    assert.equal(cbAfterBoot.rows.some((r) => r.id === 'cb-in-transit'), false, 'cb-in-transit must NEVER be seeded on fresh real PG DB');
 
     // Concurrent customer registration with identical normalized phone -> max 1 succeeds
     const [reg1, reg2] = await Promise.all([
@@ -525,23 +547,7 @@ try {
     assert.equal(relinkU.json.user.employeeId, e2.json.employee.id);
   });
 
-  await test('6. Closed/unreachable PostgreSQL in strict mode returns 503 DATABASE_UNAVAILABLE without JSON fallback', async () => {
-    await closePostgresPool();
-    setInjectedPool({
-      async query() {
-        throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED' });
-      },
-      async connect() {
-        throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED' });
-      },
-    });
-    resetPgModeCache();
-    const failRes = await req(baseUrl, 'GET', '/api/auth/status');
-    assert.equal(failRes.status, 503);
-    assert.equal(failRes.json?.code, 'DATABASE_UNAVAILABLE');
-  });
-
-  await test('7. Real PostgreSQL 16 v14 legacy Employee<->User migration preserves data, logs conflicts, backfills 1:1 pairs, and runs idempotently', async () => {
+  await test('6. Real PostgreSQL legacy v14 Employee<->User migration preserves data, logs conflicts, backfills 1:1 pairs, and runs idempotently', async () => {
     setInjectedPool(null);
     resetPgModeCache();
     const { Pool } = (await import('pg')).default;
@@ -632,7 +638,7 @@ try {
     }
   });
 
-  await test('8. Real PG 16 pre-upgrade backup blocks migration on backup failure and restores identically into a separate test DB (tables, FKs, indexes, sequences, balances)', async () => {
+  await test('7. Real PG pre-upgrade backup blocks migration on backup failure and restores identically into a separate test DB (tables, FKs, indexes, sequences, balances)', async () => {
     const srcPool = getPool();
     assert.ok(srcPool, 'Source PG pool must be active');
 
@@ -749,7 +755,7 @@ try {
     }
   });
 
-  await test('9. Full POST /api/orders/:id/stage lifecycle, warehouse transfer & rep custody/cash transfer reconcile on real PG 16', async () => {
+  await test('8. Full POST /api/orders/:id/stage lifecycle, warehouse transfer & rep custody/cash transfer reconcile on real PG', async () => {
     const boot0 = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
     const cbBefore = Number(boot0.cashboxes.find((c) => c.id === cbMainId).currentBalance);
     const custBefore = Number(boot0.customers.find((c) => c.id === customerId).currentBalance);
@@ -844,7 +850,7 @@ try {
     assert.equal(Number((custAfter - custBefore).toFixed(2)), 0); // +60 invoice - 60 collected
   });
 
-  await test('10. Real PostgreSQL pre-v24 upgrade (missing products.brand_id) preserves live data, adds FK/indexes, and supports full CRUD', async () => {
+  await test('9. Real PostgreSQL pre-v24 upgrade (missing products.brand_id) preserves live data, adds FK/indexes, and supports full CRUD', async () => {
     const { Pool } = (await import('pg')).default;
     const baseCfgUrl = new URL(process.env.DATABASE_URL || process.env.PG_CONNECTION_STRING);
     const preV24DbName = `awlad_pre_v24_${Date.now()}`;
@@ -898,7 +904,7 @@ try {
     }
   });
 
-  await test('11. Real PostgreSQL legacy v1 minimal schema upgrade via runDatabaseMigrations (pre-backup, 3x idempotent, restore + re-migrate)', async () => {
+  await test('10. Real PostgreSQL legacy v1 minimal schema upgrade via runDatabaseMigrations (pre-backup, 3x idempotent, restore + re-migrate)', async () => {
     const { Pool } = (await import('pg')).default;
     const { createRequire } = await import('node:module');
     const requireCjs = createRequire(import.meta.url);
@@ -1078,7 +1084,7 @@ try {
     }
   });
 
-  await test('12. Fresh empty DB via least-privilege role + live Brand/Collection/Product API CRUD on real PostgreSQL', async () => {
+  await test('11. Fresh empty DB via least-privilege role + live Brand/Collection/Product API CRUD on real PostgreSQL', async () => {
     const { Pool } = (await import('pg')).default;
     const { createRequire } = await import('node:module');
     const requireCjs = createRequire(import.meta.url);
@@ -1159,7 +1165,7 @@ try {
     }
   });
 
-  await test('11. Real PostgreSQL 16 atomic ROLLBACK on POST /api/orders/:id/stage mid-tx failure leaves order status unchanged & zero orphan history', async () => {
+  await test('12. Real PostgreSQL atomic ROLLBACK on POST /api/orders/:id/stage mid-tx failure leaves order status unchanged & zero orphan history', async () => {
     const rbOrdCreate = await req(baseUrl, 'POST', '/api/orders', {
       token: adminToken,
       body: {
@@ -1228,7 +1234,7 @@ try {
     }
   });
 
-  await test('12. Real PostgreSQL 16/18 unified rep assignment, transfer linking, conflict guards (409), idempotency & rep visibility', async () => {
+  await test('13. Real PostgreSQL unified rep assignment, transfer linking, conflict guards (409), idempotency & rep visibility', async () => {
     const trCreate = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
       token: adminToken,
       body: {
@@ -1319,7 +1325,7 @@ try {
     assert.equal(trRow?.linked_customer_order_id, ordId);
   });
 
-  await test('13. Real PostgreSQL 16/18 transfer order ledger & unified rep statement endpoints', async () => {
+  await test('14. Real PostgreSQL transfer order ledger & unified rep statement endpoints', async () => {
     const trList = await req(baseUrl, 'GET', '/api/inventory/rep-item-transfers', { token: adminToken });
     assert.equal(trList.status, 200, JSON.stringify(trList.json));
     const firstTr = (trList.json.transfers || trList.json.requests || [])[0];
@@ -1336,7 +1342,7 @@ try {
     assert.ok(stmtRes.json.statement?.representative?.id === repId);
   });
 
-  await test('14. Real PostgreSQL 16/18 cash sales return uses type sales_return_refund (never expense) & matches credit note balances', async () => {
+  await test('15. Real PostgreSQL cash sales return uses type sales_return_refund (never expense) & matches credit note balances', async () => {
     const invCreate = await req(baseUrl, 'POST', '/api/invoices', {
       token: adminToken,
       body: {
@@ -1410,6 +1416,262 @@ try {
       !(reportData.expenseIncomes || []).some((e) => String(e.category || '').includes('مرتجع مبيعات')),
       'Operating expenses must never contain sales return refunds'
     );
+  });
+
+  await test('16. Real PostgreSQL preserves historical cb-in-transit record & ledger balance as suspended (never deleted or zeroed)', async () => {
+    const { Pool } = (await import('pg')).default;
+    const baseCfgUrl = new URL(process.env.DATABASE_URL || process.env.PG_CONNECTION_STRING);
+    const histDbName = `tejarty_hist_transit_${Date.now()}`;
+    const adminPg = new Pool({ connectionString: baseCfgUrl.toString() });
+    let histPool = null;
+    try {
+      await adminPg.query(`CREATE DATABASE "${histDbName}"`);
+      const histUrl = new URL(baseCfgUrl.toString());
+      histUrl.pathname = `/${histDbName}`;
+      histPool = new Pool({ connectionString: histUrl.toString() });
+
+      const init1 = await initializeSchema(histPool, { preMigrationBackup: false });
+      assert.equal(init1.success, true, init1.error);
+
+      // Seed legacy pre-retirement cb-in-transit + ledger entry
+      await histPool.query(
+        `INSERT INTO cashboxes (id, name, type, account_code, subtype, opening_balance, current_balance, is_default, is_system, status)
+         VALUES ('cb-in-transit', 'أموال بالطريق', 'cashbox', 'INTRANSIT-0001', 'in_transit', 1000.00, 1250.50, FALSE, FALSE, 'active')`
+      );
+      await histPool.query(
+        `INSERT INTO treasury_ledger_entries (
+           id, entry_number, journal_group_id, cashbox_id, cashbox_name, entry_type, debit, credit, balance_after,
+           related_doc_type, related_doc_id, related_doc_number, description, entry_date
+         ) VALUES (
+           'TLE-PG-HIST-1', 'TLG-PG-HIST-0001', 'JRN-PG-HIST-1', 'cb-in-transit', 'أموال بالطريق', 'transfer_in', 1250.50, 0, 1250.50,
+           'treasury_transfer', 'TRF-OLD-PG-1', 'TRF-2025-0001', 'رصيد تاريخي محفوظ على PG', '2025-12-01'
+         )`
+      );
+
+      const init2 = await initializeSchema(histPool, { preMigrationBackup: false });
+      assert.equal(init2.success, true, init2.error);
+
+      const legRow = (await histPool.query(
+        `SELECT opening_balance, current_balance, subtype, is_system, status FROM cashboxes WHERE id = 'cb-in-transit'`
+      )).rows[0];
+      assert.ok(legRow, 'Historical cb-in-transit row must remain present');
+      assert.equal(Number(legRow.opening_balance), 1000.0);
+      assert.equal(Number(legRow.current_balance), 1250.5);
+      assert.equal(legRow.is_system, true);
+      assert.equal(legRow.status, 'suspended');
+
+      // Verify read-only review API against the isolated historical DB pool
+      setInjectedPool(histPool);
+      resetPgModeCache();
+      const review = await getLegacyInTransitReview(adminUser);
+      assert.equal(review.exists, true);
+      assert.equal(review.retired, true);
+      assert.equal(review.currentBalance, 1250.5);
+      assert.equal(review.hasHistoricalEntries, true);
+      assert.equal(review.historicalEntries[0].entryNumber, 'TLG-PG-HIST-0001');
+    } finally {
+      setInjectedPool(null);
+      resetPgModeCache();
+      if (histPool) await histPool.end().catch(() => {});
+      await adminPg.query(`DROP DATABASE IF EXISTS "${histDbName}" WITH (FORCE)`).catch(() => {});
+      await adminPg.end().catch(() => {});
+    }
+  });
+
+  await test('17. Real PostgreSQL 1:1 personal cashboxes, cb-in-transit transfer block, custody & sync.js idempotency', async () => {
+    const pool = getPool();
+    const empRow = (await pool.query(`SELECT id, full_name FROM employees LIMIT 1`)).rows[0];
+    assert.ok(empRow, 'At least one employee must exist');
+
+    const client = await pool.connect();
+    try {
+      const empCb1 = await ensureEmployeeCashboxPg(client, empRow.id, empRow.full_name);
+      const empCb2 = await ensureEmployeeCashboxPg(client, empRow.id, empRow.full_name);
+      assert.equal(empCb1.id, empCb2.id, 'Employee cashbox must be strictly 1:1');
+
+      const repCb1 = await ensureRepCustodyCashboxPg(client, repId);
+      const repCb2 = await ensureRepCustodyCashboxPg(client, repId);
+      assert.equal(repCb1.id, repCb2.id, 'Representative custody cashbox must be strictly 1:1');
+    } finally {
+      client.release();
+    }
+
+    // New transfer targeting/sourcing retired cb-in-transit must be rejected
+    const badTrf = await req(baseUrl, 'POST', '/api/treasury/transfers', {
+      token: adminToken,
+      body: { sourceCashboxId: cbMainId, targetCashboxId: 'cb-in-transit', amount: 100, transferType: 'cashbox_to_cashbox' },
+    });
+    assert.ok(badTrf.status >= 400, `Expected 4xx when routing new transfer through cb-in-transit, got ${badTrf.status}`);
+
+    // Custody expense & settlement HTTP idempotency
+    const expKey = `PG-EXP-IDEM-${Date.now()}`;
+    const e1 = await req(baseUrl, 'POST', '/api/treasury/custody/expenses', {
+      token: repToken,
+      headers: { 'Idempotency-Key': expKey },
+      body: { amount: 75, category: 'وقود', description: 'اختبار منع التكرار على PG' },
+    });
+    const e2 = await req(baseUrl, 'POST', '/api/treasury/custody/expenses', {
+      token: repToken,
+      headers: { 'Idempotency-Key': expKey },
+      body: { amount: 75, category: 'وقود', description: 'اختبار منع التكرار على PG' },
+    });
+    assert.equal(e1.status, 201, JSON.stringify(e1.json));
+    assert.equal(e2.status, 201, JSON.stringify(e2.json));
+    assert.equal(e1.json.expense.id, e2.json.expense.id);
+
+    const stlKey = `PG-STL-IDEM-${Date.now()}`;
+    const s1 = await req(baseUrl, 'POST', '/api/treasury/custody/settlements', {
+      token: adminToken,
+      headers: { 'Idempotency-Key': stlKey },
+      body: { representativeId: repId, amount: 50, settlementType: 'return_to_cashbox', counterpartyCashboxId: cbMainId, reason: 'تسوية PG' },
+    });
+    const s2 = await req(baseUrl, 'POST', '/api/treasury/custody/settlements', {
+      token: adminToken,
+      headers: { 'Idempotency-Key': stlKey },
+      body: { representativeId: repId, amount: 50, settlementType: 'return_to_cashbox', counterpartyCashboxId: cbMainId, reason: 'تسوية PG' },
+    });
+    assert.equal(s1.status, 201, JSON.stringify(s1.json));
+    assert.equal(s2.status, 201, JSON.stringify(s2.json));
+    assert.equal(s1.json.settlement.id, s2.json.settlement.id);
+
+    // /api/sync/send idempotency for rep_custody_expense & rep_custody_settlement
+    const syncOpExp = `PG-SYNC-EXP-${Date.now()}`;
+    const syncOpStl = `PG-SYNC-STL-${Date.now()}`;
+    const send1 = await req(baseUrl, 'POST', '/api/sync/send', {
+      token: repToken,
+      body: {
+        operations: [
+          { operationId: syncOpExp, operationType: 'rep_custody_expense', entityType: 'rep_custody_expense', payload: { amount: 40, category: 'شحن', description: 'مزامنة PG' } },
+          { operationId: syncOpStl, operationType: 'rep_custody_settlement', entityType: 'rep_custody_settlement', payload: { amount: 25, settlementType: 'return_to_cashbox', counterpartyCashboxId: cbMainId, reason: 'مزامنة تسوية PG' } },
+        ],
+      },
+    });
+    assert.equal(send1.status, 200, JSON.stringify(send1.json));
+    const send2 = await req(baseUrl, 'POST', '/api/sync/send', {
+      token: repToken,
+      body: {
+        operations: [
+          { operationId: syncOpExp, operationType: 'rep_custody_expense', entityType: 'rep_custody_expense', payload: { amount: 40, category: 'شحن', description: 'مزامنة PG' } },
+          { operationId: syncOpStl, operationType: 'rep_custody_settlement', entityType: 'rep_custody_settlement', payload: { amount: 25, settlementType: 'return_to_cashbox', counterpartyCashboxId: cbMainId, reason: 'مزامنة تسوية PG' } },
+        ],
+      },
+    });
+    assert.equal(send2.status, 200, JSON.stringify(send2.json));
+    const expCnt = Number((await pool.query(`SELECT COUNT(*)::int AS c FROM rep_custody_expenses WHERE client_uuid = $1`, [syncOpExp])).rows[0].c);
+    const stlCnt = Number((await pool.query(`SELECT COUNT(*)::int AS c FROM rep_custody_settlements WHERE client_uuid = $1`, [syncOpStl])).rows[0].c);
+    assert.equal(expCnt, 1, 'Synced rep_custody_expense must persist strictly once');
+    assert.equal(stlCnt, 1, 'Synced rep_custody_settlement must persist strictly once');
+  });
+
+  await test('18. Real PostgreSQL minimum order policy, targeted offer privacy & marketing offers report', async () => {
+    const minRes = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+      token: adminToken,
+      body: { isEnabled: true, scopeMode: 'all', defaultMinOrderAmount: 250 },
+    });
+    assert.equal(minRes.status, 200, JSON.stringify(minRes.json));
+
+    const minRead = await req(baseUrl, 'GET', '/api/storefront/admin/min-order', { token: adminToken });
+    assert.equal(minRead.status, 200, JSON.stringify(minRead.json));
+    assert.equal(Number(minRead.json.settings?.defaultMinOrderAmount ?? minRead.json.defaultMinOrderAmount), 250);
+
+    // Create a targeted offer strictly for customerId
+    const offRes = await req(baseUrl, 'POST', '/api/marketing/offers', {
+      token: adminToken,
+      body: {
+        title: 'عرض خاص بالعميل الأول PG',
+        offerType: 'single_product',
+        discountType: 'fixed_amount',
+        discountValue: 10,
+        targetCustomerIds: [customerId],
+        targetProductIds: [productId],
+        isActive: true,
+        isPublished: true,
+        status: 'published',
+      },
+    });
+    assert.ok([200, 201].includes(offRes.status), JSON.stringify(offRes.json));
+    const createdOfferId = offRes.json.offer?.id || offRes.json.id;
+    assert.ok(createdOfferId);
+
+    // Guest must NOT see targeted offer or targetCustomerIds
+    const guestCatalog = await getPublishedMarketingCatalogForActor(null);
+    assert.equal((guestCatalog.offers || []).some((o) => o.id === createdOfferId), false, 'Guest must never see customer-targeted offer');
+
+    // Authorized customer sees targeted offer with targetCustomerIds redacted
+    const targetCatalog = await getPublishedMarketingCatalogForActor({
+      user: { role: 'customer' },
+      customerProfile: { id: customerId },
+    });
+    const seenOffer = (targetCatalog.offers || []).find((o) => o.id === createdOfferId);
+    assert.ok(seenOffer, 'Targeted customer must see their offer');
+    assert.deepEqual(seenOffer.targetCustomerIds || [], [], 'targetCustomerIds must be redacted from customer view');
+    assert.equal(seenOffer.isTargetedForCustomer, true);
+
+    // Marketing offers report succeeds on real PG
+    const repOffers = await req(baseUrl, 'GET', '/api/marketing/offers-report', { token: adminToken });
+    assert.equal(repOffers.status, 200, JSON.stringify(repOffers.json));
+  });
+
+  await test('19. Real PostgreSQL stock reservation increases on approved order and releases cleanly on cancel', async () => {
+    const pool = getPool();
+    const resClient0 = await pool.connect();
+    let beforeQty = 0;
+    try {
+      const m0 = await computeReservedQtyByProductPgTx(resClient0, [productId]);
+      beforeQty = Number(m0.get(productId) || 0);
+    } finally {
+      resClient0.release();
+    }
+
+    const oRes = await req(baseUrl, 'POST', '/api/orders', {
+      token: adminToken,
+      body: {
+        customerId,
+        items: [{ productId, unit: 'كيس', unitFactor: 1, quantity: 3, unitPrice: 15 }],
+        notes: 'اختبار حجز المخزون على PG',
+      },
+    });
+    assert.equal(oRes.status, 201, JSON.stringify(oRes.json));
+    const oid = oRes.json.order.id;
+
+    assert.equal((await req(baseUrl, 'POST', `/api/orders/${oid}/approve`, { token: adminToken, body: {} })).status, 200);
+    const resClient1 = await pool.connect();
+    try {
+      const m1 = await computeReservedQtyByProductPgTx(resClient1, [productId]);
+      assert.equal(Number(m1.get(productId) || 0), beforeQty + 3, 'Approved order must reserve 3 units on real PG');
+    } finally {
+      resClient1.release();
+    }
+
+    assert.equal((await req(baseUrl, 'POST', `/api/orders/${oid}/stage`, { token: adminToken, body: { status: 'cancelled', reason: 'فك حجز PG' } })).status, 200);
+    const resClient2 = await pool.connect();
+    try {
+      const m2 = await computeReservedQtyByProductPgTx(resClient2, [productId]);
+      assert.equal(Number(m2.get(productId) || 0), beforeQty, 'Cancelled order must release reserved stock on real PG');
+    } finally {
+      resClient2.release();
+    }
+  });
+
+  await test('20. Closed/unreachable PostgreSQL in strict mode returns 503 DATABASE_UNAVAILABLE without JSON fallback', async () => {
+    try {
+      await closePostgresPool();
+      setInjectedPool({
+        async query() {
+          throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED' });
+        },
+        async connect() {
+          throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED' });
+        },
+      });
+      resetPgModeCache();
+      const failRes = await req(baseUrl, 'GET', '/api/auth/status');
+      assert.equal(failRes.status, 503);
+      assert.equal(failRes.json?.code, 'DATABASE_UNAVAILABLE');
+    } finally {
+      setInjectedPool(null);
+      resetPgModeCache();
+    }
   });
 
   console.log(`\n[SUCCESS] Real PostgreSQL integration suite passed (${passed} checks).\n`);

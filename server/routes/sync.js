@@ -125,6 +125,11 @@ import {
   registerCreatedLocalIdMapping,
   classifyAndLogSyncError,
 } from '../db/stores/syncDispatchStore.js';
+import {
+  createTreasuryTransfer,
+  createCustodyExpense,
+  createCustodySettlement,
+} from '../db/stores/treasuryStore.js';
 import { executeBulkExcelImport } from '../db/stores/excelImportStore.js';
 import { assertEntityImportPermission } from './import.js';
 
@@ -1079,6 +1084,33 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
     const needsUpdate = duplicateMode === 'update' || rows.some((r) => r?._action === 'update');
     assertEntityImportPermission(user, entityType, needsUpdate);
     return executeBulkExcelImport(payload, user, opId);
+  }
+
+  if (opType === 'rep_custody_expense' || opType === 'custody_expense') {
+    const idem = payload.idempotencyKey || payload.clientUuid || opId;
+    return createCustodyExpense(
+      { ...payload, clientUuid: payload.clientUuid || opId },
+      user,
+      { idempotencyKey: idem }
+    );
+  }
+
+  if (opType === 'rep_custody_settlement' || opType === 'custody_settlement') {
+    const idem = payload.idempotencyKey || payload.clientUuid || opId;
+    return createCustodySettlement(
+      { ...payload, clientUuid: payload.clientUuid || opId },
+      user,
+      { idempotencyKey: idem }
+    );
+  }
+
+  if (opType === 'treasury_transfer' || opType === 'create_treasury_transfer') {
+    const idem = payload.idempotencyKey || payload.clientUuid || opId;
+    return createTreasuryTransfer(
+      { ...payload, clientUuid: payload.clientUuid || opId },
+      user,
+      { idempotencyKey: idem }
+    );
   }
 
   throw new AppError(400, `نوع عملية المزامنة غير مدعوم (${opType})`, 'UNSUPPORTED_SYNC_OPERATION');

@@ -310,6 +310,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     () =>
       activeMarketingOffers.filter(
         (o) =>
+          Boolean(o.isTargetedForCustomer) ||
           (o.targetCustomerIds && o.targetCustomerIds.length > 0) ||
           (o.targetCustomerGroups && o.targetCustomerGroups.length > 0)
       ),

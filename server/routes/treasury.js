@@ -260,7 +260,7 @@ router.get(
 router.post(
   '/custody/settlements',
   asyncHandler(async (req, res) => {
-    const settlement = await createCustodySettlement(req.body || {}, req.auth.user);
+    const settlement = await createCustodySettlement(req.body || {}, req.auth.user, { idempotencyKey: getIdemKey(req) });
     res.status(201).json({ ok: true, settlement });
   })
 );
