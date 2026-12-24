@@ -43,21 +43,21 @@ export interface LastThreePriceEntry {
 }
 
 export const DEFAULT_CUSTOMER_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
-  marginTopMm: 4,
+  marginTopMm: 2,
   marginBottomMm: 6,
   marginRightMm: 2,
   marginLeftMm: 2,
-  fontSizePx: 10.5,
+  fontSizePx: 10,
   headerFontSizePx: 14,
-  metaFontSizePx: 9.5,
-  totalsFontSizePx: 10.5,
+  metaFontSizePx: 9.2,
+  totalsFontSizePx: 10,
   rowHeightPx: 24,
-  lineHeight: 1.4,
-  columnGapPx: 4,
+  lineHeight: 1.42,
+  columnGapPx: 3,
   spacingPx: 8,
   tableToTotalsSpacingPx: 8,
-  // 5 columns: م | المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
-  columnWidthsPct: [7, 37, 16, 16, 24],
+  // Exact 4 columns: المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
+  columnWidthsPct: [40, 18, 17, 25],
   textAlign: 'right',
   numberAlign: 'center',
   wrapText: true,
@@ -65,26 +65,102 @@ export const DEFAULT_CUSTOMER_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
 };
 
 export const DEFAULT_REP_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
-  marginTopMm: 4,
+  marginTopMm: 2,
   marginBottomMm: 6,
   marginRightMm: 2,
   marginLeftMm: 2,
-  fontSizePx: 9.5,
-  headerFontSizePx: 14,
-  metaFontSizePx: 9,
-  totalsFontSizePx: 10,
+  fontSizePx: 8.8,
+  headerFontSizePx: 13.5,
+  metaFontSizePx: 8.8,
+  totalsFontSizePx: 9.8,
   rowHeightPx: 22,
-  lineHeight: 1.38,
-  columnGapPx: 3,
+  lineHeight: 1.4,
+  columnGapPx: 2,
   spacingPx: 6,
   tableToTotalsSpacingPx: 8,
-  // 7 columns: م | الصنف | النوع/النكهة | الكمية | الوحدة | سعر الوحدة | الإجمالي
-  columnWidthsPct: [6, 28, 17, 10, 10, 14, 15],
+  // 7 columns proportioned for 72mm printable width: م | الصنف | النوع/النكهة | الكمية | الوحدة | سعر الوحدة | الإجمالي
+  columnWidthsPct: [5, 25, 14, 9, 11, 17, 19],
   textAlign: 'right',
   numberAlign: 'center',
   wrapText: true,
-  logoSizePx: 40,
+  logoSizePx: 38,
 };
+
+export interface InvoicePrintFinancials {
+  subtotal: number;
+  discountTotal: number;
+  showManualDiscount: boolean;
+  taxTotal: number;
+  showTax: boolean;
+  netTotal: number;
+  paidAmount: number;
+  previousBalance: number | undefined;
+  showPreviousBalance: boolean;
+  remainingAmount: number;
+  showRemainingAmount: boolean;
+  currentBalance: number | undefined;
+  showCurrentBalance: boolean;
+}
+
+/**
+ * Single shared source of truth for invoice print totals & mandatory visibility rules:
+ * - Manual discount: show ONLY if > 0
+ * - Previous balance: show ONLY if customer has previous debt > 0 (never 0, never credit/negative)
+ * - Remaining amount: netTotal - paidAmount; show ONLY if > 0 (hide if paid in full)
+ * - Current balance after invoice: show ONLY if > 0 (never 0, never credit/negative)
+ */
+export function computeInvoicePrintFinancials(params: {
+  subtotal?: number;
+  discountTotal?: number;
+  taxTotal?: number;
+  grandTotal: number;
+  paidAmount?: number;
+  remainingAmount?: number;
+  previousBalance?: number;
+  currentBalance?: number;
+}): InvoicePrintFinancials {
+  const EPS = 0.005;
+  const r = (v: unknown) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.round((n + Number.EPSILON) * 100) / 100 : 0;
+  };
+  const netTotal = r(params.grandTotal);
+  const discountTotal = Math.max(0, r(params.discountTotal));
+  const taxTotal = Math.max(0, r(params.taxTotal));
+  const subtotal =
+    params.subtotal !== undefined ? r(params.subtotal) : r(netTotal + discountTotal - taxTotal);
+  const paidAmount = Math.max(0, r(params.paidAmount));
+  const remainingAmount =
+    params.paidAmount !== undefined
+      ? Math.max(0, r(netTotal - paidAmount))
+      : params.remainingAmount !== undefined
+      ? Math.max(0, r(params.remainingAmount))
+      : 0;
+  const previousBalance =
+    params.previousBalance !== undefined && Number.isFinite(Number(params.previousBalance))
+      ? r(params.previousBalance)
+      : undefined;
+  const currentBalance =
+    params.currentBalance !== undefined && Number.isFinite(Number(params.currentBalance))
+      ? r(params.currentBalance)
+      : undefined;
+
+  return {
+    subtotal,
+    discountTotal,
+    showManualDiscount: discountTotal > EPS,
+    taxTotal,
+    showTax: taxTotal > EPS,
+    netTotal,
+    paidAmount,
+    previousBalance,
+    showPreviousBalance: previousBalance !== undefined && previousBalance > EPS,
+    remainingAmount,
+    showRemainingAmount: remainingAmount > EPS,
+    currentBalance,
+    showCurrentBalance: currentBalance !== undefined && currentBalance > EPS,
+  };
+}
 
 const PRINT_SETTINGS_STORAGE_KEY_PREFIX = 'tejarty_dual_print_settings_v1_';
 
@@ -102,10 +178,12 @@ export function normalizeCopyPrintSettings(
   if (Array.isArray(raw?.columnWidthsPct)) {
     if (raw!.columnWidthsPct.length === colCount) {
       candidateCols = raw!.columnWidthsPct.map((w, i) => clamp(w, 3, 70, base.columnWidthsPct[i]));
-    } else if (role === 'customer' && raw!.columnWidthsPct.length === 4) {
-      // Safe auto-migration from legacy 4-col customer layout to 5-col (adding م)
-      const [g, q, u, v] = raw!.columnWidthsPct.map((w, i) => clamp(w, 4, 70, base.columnWidthsPct[i + 1]));
-      candidateCols = [7, g * 0.93, q * 0.93, u * 0.93, v * 0.93];
+    } else if (role === 'customer' && raw!.columnWidthsPct.length === 5) {
+      // Safe auto-migration from legacy 5-col customer layout (with م) to exact 4-col layout
+      const [, g, q, u, v] = raw!.columnWidthsPct.map((w, i) =>
+        clamp(w, 4, 70, i === 0 ? 7 : base.columnWidthsPct[i - 1])
+      );
+      candidateCols = [g, q, u, v];
     } else if (role === 'rep' && raw!.columnWidthsPct.length === 8) {
       // Safe auto-migration from legacy 8-col rep layout to 7-col
       const [idx, name, brand, code, qty, unit, price, total] = raw!.columnWidthsPct.map((w) =>
@@ -712,7 +790,10 @@ export function buildDualInvoiceDocuments(
   const invoiceSubtotal = round2(invoice.subtotal !== undefined ? invoice.subtotal : sumLineGross);
   const invoiceGrandTotal = round2(invoice.grandTotal);
   const invoicePaid = round2(invoice.paidAmount || 0);
-  const invoiceRemaining = round2(invoice.remainingAmount || 0);
+  const invoiceRemaining =
+    invoice.paidAmount !== undefined
+      ? Math.max(0, round2(invoiceGrandTotal - invoicePaid))
+      : Math.max(0, round2(invoice.remainingAmount || 0));
 
   // Proportional exact allocation of invoice-level discount delta & tax & rounding adjustments
   const weights = orderedAggs.map((a) => (a.lineNetTotal > 0 ? a.lineNetTotal : Math.max(0, a.grossTotal)));
@@ -924,10 +1005,12 @@ function basePrintCss(
     table.invoice-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.5))}px; border: 1.5px solid #001868; }
     thead { display: table-header-group; }
     tr { page-break-inside: avoid; break-inside: avoid; }
-    table.invoice-table th { background: #001868; color: #fff; padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${Math.max(6.5, Math.round(basePx * 0.88 * fontScale * 10) / 10)}px; font-weight: 800; line-height: 1.25; ${wrapRule} }
+    table.invoice-table th { background: #001868; color: #fff; padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${Math.max(6.8, Math.round(basePx * (isThermal ? 0.86 : 0.88) * fontScale * 10) / 10)}px; font-weight: 800; line-height: 1.3; ${wrapRule} }
     table.invoice-table td { padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #94a3b8; text-align: ${textAlign}; vertical-align: middle; font-size: ${fontSize}; line-height: ${lineHeight}; ${ps ? `min-height: ${ps.rowHeightPx}px;` : ''} ${wrapRule} }
     table.invoice-table tbody tr:nth-child(even) td { background: #f8fafc; }
-    .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: ${numberAlign} !important; direction: ltr; unicode-bidi: isolate; }
+    .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: ${numberAlign} !important; direction: ltr; unicode-bidi: isolate; white-space: nowrap !important; word-break: keep-all !important; overflow-wrap: normal !important; }
+    table.invoice-table td.num, table.invoice-table th.num { white-space: nowrap !important; word-break: keep-all !important; overflow-wrap: normal !important; ${isThermal ? 'padding-left: 1px; padding-right: 1px;' : ''} }
+    table.invoice-table td.num { ${isThermal ? `font-size: ${Math.max(6.8, Math.round(basePx * 0.9 * fontScale * 10) / 10)}px;` : ''} }
     .prod-cell { display: flex; align-items: center; gap: 5px; }
     .prod-thumb { width: 24px; height: 24px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 3px; background: #fff; flex-shrink: 0; }
     .sub-detail { display: block; font-size: ${Math.max(6.5, Math.round(basePx * 0.82 * fontScale * 10) / 10)}px; color: #475569; margin-top: 1px; }
@@ -936,12 +1019,13 @@ function basePrintCss(
     .summary-wrap { display: flex; justify-content: space-between; align-items: flex-start; gap: ${sectionGap}px; margin-top: ${tableToTotalsGap}px; page-break-inside: avoid; break-inside: avoid; ${isThermal ? 'flex-direction: column;' : ''} }
     .notes-box { flex: 1; background: #f8fafc; border: 1px solid #94a3b8; border-radius: 4px; padding: 6px; font-size: ${metaFontPx}px; width: ${isThermal ? '100%' : 'auto'}; }
     .totals-box { width: ${isThermal ? '100%' : '290px'}; background: #f8fafc; border: 1.5px solid #001868; border-radius: 4px; padding: ${isThermal ? '5px 7px' : '7px 10px'}; }
-    .total-row { display: flex; justify-content: space-between; gap: 6px; padding: 2.5px 0; border-bottom: 1px dashed #cbd5e1; font-size: ${totalsFontPx}px; }
+    .total-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 3px 0; border-bottom: 1px dashed #cbd5e1; font-size: ${totalsFontPx}px; }
+    .total-row > span:first-child { flex: 1; min-width: 0; }
     .total-row:last-child { border-bottom: 0; }
     .total-row.grand { font-size: ${Math.round(totalsFontPx * 1.15 * 10) / 10}px; font-weight: 900; color: #001868; border-top: 1.5px solid #001868; border-bottom: 1px solid #94a3b8; margin-top: 2px; padding-top: 4px; padding-bottom: 4px; }
     .total-row.paid { color: #047857; font-weight: 800; }
     .total-row.rem { color: #b91c1c; font-weight: 800; }
-    .total-row.balance { background: #EEF3FA; padding: 3px 4px; border-radius: 3px; font-weight: 900; color: #001868; border-bottom: 0; margin-top: 2px; }
+    .total-row.balance { background: #EEF3FA; padding: 3px 5px; border-radius: 3px; font-weight: 900; color: #001868; border-bottom: 0; margin-top: 2px; }
     .price-hist-box { margin-top: ${Math.max(4, Math.round(tableToTotalsGap * 0.8))}px; border: 1px solid #94a3b8; border-radius: 4px; padding: 5px; background: #f8fafc; page-break-inside: avoid; break-inside: avoid; }
     .price-hist-title { font-weight: 900; color: #001868; font-size: ${Math.max(7.5, Math.round(metaFontPx * 1.02 * 10) / 10)}px; margin-bottom: 3px; }
     .price-hist-table { width: 100%; border-collapse: collapse; font-size: ${Math.max(6.5, Math.round(metaFontPx * 0.9 * 10) / 10)}px; }
@@ -971,17 +1055,38 @@ export function buildRepPreparationHtml(
 ): string {
   const lang: 'ar' | 'en' = options.lang === 'en' ? 'en' : 'ar';
   const dir: 'rtl' | 'ltr' = lang === 'en' ? 'ltr' : 'rtl';
-  const format: DualPrintFormat = options.format || 'thermal80';
+  const centralThermal = settings?.extraSettings?.thermalPrinter;
+  const centralTpl = settings?.extraSettings?.invoiceTemplate;
+  const rawFormat = options.format || settings?.defaultPrintMode;
+  const format: DualPrintFormat =
+    rawFormat === 'a4' || rawFormat === 'thermal58' || rawFormat === 'thermal80' ? rawFormat : 'thermal80';
   const isThermal = format !== 'a4';
-  const repPs = options.printSettings ? normalizeCopyPrintSettings(options.printSettings, 'rep') : null;
+  const rawRepPs = options.printSettings || settings?.extraSettings?.dualInvoicePrintSettings?.rep;
+  const repPs = rawRepPs ? normalizeCopyPrintSettings(rawRepPs, 'rep') : null;
+  const resolvedCssOpts: ThermalLayoutCssOptions = {
+    paperWidthMm: options.paperWidthMm ?? centralThermal?.paperWidthMm,
+    printableWidthMm: options.printableWidthMm ?? centralThermal?.printableWidthMm,
+    bottomFeedMm: options.bottomFeedMm ?? centralThermal?.bottomFeedMm,
+    fontScale: options.fontScale ?? centralThermal?.fontScale,
+    printSettings: repPs || undefined,
+    copyRole: 'rep',
+  };
   const repCols = repPs ? repPs.columnWidthsPct : DEFAULT_REP_PRINT_SETTINGS.columnWidthsPct;
+  const showCompanyName = centralTpl?.showCompanyName !== false;
+  const showCompanyAddress = centralTpl?.showCompanyAddress !== false;
+  const showCompanyPhones = centralTpl?.showCompanyPhones !== false;
   const companyName = resolveDisplayCompanyName(settings?.companyName, lang);
-  const companyPhones = [settings?.phone1, settings?.phone2].filter(Boolean).join(' / ');
+  const companyPhones = showCompanyPhones ? [settings?.phone1, settings?.phone2].filter(Boolean).join(' / ') : '';
   const companyExtraLine = [
     settings?.commercialRegistration ? `${lang === 'en' ? 'CR' : 'س.ت'}: ${settings.commercialRegistration}` : '',
     settings?.taxNumber ? `${lang === 'en' ? 'Tax ID' : 'ب.ض'}: ${settings.taxNumber}` : '',
     settings?.branchNumber ? `${lang === 'en' ? 'Branch' : 'فرع'}: ${settings.branchNumber}` : '',
   ].filter(Boolean).join(' · ');
+  const resolvedFooterText = (
+    centralTpl?.footerText ||
+    settings?.invoiceNotes ||
+    (lang === 'en' ? 'TEJARTY STORE — Internal Copy (1/2)' : 'تجارتي ستور — نسخة المندوب التفصيلية (1/2)')
+  );
   const logoSrc = getLogoSrc(settings);
   const printedAt = new Date().toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG');
 
@@ -1101,7 +1206,7 @@ export function buildRepPreparationHtml(
 <head>
   <meta charset="UTF-8" />
   <title>${escapeHtml(lang === 'en' ? 'Representative Preparation Invoice' : 'فاتورة تحضير المندوب')} - ${escapeHtml(doc.invoiceNumber)}</title>
-  <style>${basePrintCss(dir, format, { ...options, copyRole: 'rep' })}</style>
+  <style>${basePrintCss(dir, format, resolvedCssOpts)}</style>
 </head>
 <body>
   ${buildStatusBannerHtml(doc.status, lang)}
@@ -1110,10 +1215,10 @@ export function buildRepPreparationHtml(
     <div class="brand-block">
       ${logoSrc ? `<img class="brand-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(COMPANY_NAME_EN)}" onerror="this.style.display='none'" />` : ''}
       <div>
-        <h1 class="brand-name">${escapeHtml(companyName)}</h1>
+        ${showCompanyName ? `<h1 class="brand-name">${escapeHtml(companyName)}</h1>` : ''}
         ${settings?.companySubtitle ? `<p class="brand-sub">${escapeHtml(settings.companySubtitle)}</p>` : ''}
         ${companyPhones ? `<p class="brand-sub" dir="ltr">${escapeHtml(companyPhones)}</p>` : ''}
-        ${settings?.address ? `<p class="brand-sub">${escapeHtml(settings.address)}</p>` : ''}
+        ${showCompanyAddress && settings?.address ? `<p class="brand-sub">${escapeHtml(settings.address)}</p>` : ''}
         ${companyExtraLine ? `<p class="brand-sub">${escapeHtml(companyExtraLine)}</p>` : ''}
       </div>
     </div>
@@ -1138,18 +1243,23 @@ export function buildRepPreparationHtml(
 
   ${sectionsHtml}
 
-  <div class="summary-wrap">
+  ${(() => {
+    const fin = computeInvoicePrintFinancials(doc);
+    const cur = escapeHtml(doc.currencyLabel);
+    return `<div class="summary-wrap">
     ${doc.notes ? `<div class="notes-box"><strong>${lang === 'en' ? 'Notes:' : 'ملاحظات التجهيز:'}</strong> ${escapeHtml(doc.notes)}</div>` : '<div></div>'}
     <div class="totals-box">
-      <div class="total-row"><span>${lang === 'en' ? 'Subtotal Before Discount' : 'الإجمالي قبل الخصم'}</span><strong class="num">${doc.subtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
-      <div class="total-row"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">${doc.discountTotal > 0 ? '-' : ''}${doc.discountTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
-      <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${doc.grandTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      ${doc.previousBalance !== undefined ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق للعميل'}</span><strong class="num">${doc.previousBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
-      <div class="total-row paid"><span>${lang === 'en' ? 'Paid Amount' : 'المبلغ المدفوع'}</span><span class="num">${doc.paidAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      <div class="total-row rem"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة الحالية'}</span><span class="num">${doc.remainingAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      ${doc.currentBalance !== undefined ? `<div class="total-row balance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${doc.currentBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
+      <div class="total-row"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>
+      ${fin.showManualDiscount ? `<div class="total-row"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${fin.taxTotal.toFixed(2)} ${cur}</strong></div>` : ''}
+      <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>
+      <div class="total-row paid"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>
+      ${fin.showPreviousBalance ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${fin.showRemainingAmount ? `<div class="total-row rem"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${fin.remainingAmount.toFixed(2)} ${cur}</span></div>` : ''}
+      ${fin.showCurrentBalance ? `<div class="total-row balance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${fin.currentBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
     </div>
-  </div>
+  </div>`;
+  })()}
 
   ${priceHistoryHtml}
 
@@ -1161,7 +1271,7 @@ export function buildRepPreparationHtml(
     </div>` : ''}
 
   <div class="doc-footer">
-    <span>${escapeHtml(settings?.invoiceNotes || (lang === 'en' ? 'TEJARTY STORE — Internal Copy (1/2)' : 'تجارتي ستور — نسخة المندوب التفصيلية (1/2)'))}</span>
+    <span>${escapeHtml(resolvedFooterText)}</span>
     <span>${escapeHtml(printedAt)}</span>
   </div>
   ${isThermal ? '<div class="cut-safe-space"></div>' : ''}
@@ -1171,8 +1281,8 @@ export function buildRepPreparationHtml(
 
 /**
  * Generates an independent printable HTML document for the Customer Consolidated Invoice.
- * FINAL APPROVED RULE: Grouped strictly by المجموعة (Group/Category) with EXACT 5 columns:
- *   م | المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
+ * FINAL APPROVED RULE: Grouped strictly by المجموعة (Group/Category) with EXACT 4 columns:
+ *   المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
  * Zero individual product names, zero flavors/types, zero brand names, zero unit prices,
  * zero last-3-prices section, and zero merging of incompatible units into a single misleading number.
  */
@@ -1183,24 +1293,47 @@ export function buildCustomerConsolidatedHtml(
 ): string {
   const lang: 'ar' | 'en' = options.lang === 'en' ? 'en' : 'ar';
   const dir: 'rtl' | 'ltr' = lang === 'en' ? 'ltr' : 'rtl';
-  const format: DualPrintFormat = options.format || 'thermal80';
+  const centralThermal = settings?.extraSettings?.thermalPrinter;
+  const centralTpl = settings?.extraSettings?.invoiceTemplate;
+  const rawFormat = options.format || settings?.defaultPrintMode;
+  const format: DualPrintFormat =
+    rawFormat === 'a4' || rawFormat === 'thermal58' || rawFormat === 'thermal80' ? rawFormat : 'thermal80';
   const isThermal = format !== 'a4';
-  const custPs = options.printSettings ? normalizeCopyPrintSettings(options.printSettings, 'customer') : null;
+  const rawCustPs = options.printSettings || settings?.extraSettings?.dualInvoicePrintSettings?.customer;
+  const custPs = rawCustPs ? normalizeCopyPrintSettings(rawCustPs, 'customer') : null;
+  const resolvedCssOpts: ThermalLayoutCssOptions = {
+    paperWidthMm: options.paperWidthMm ?? centralThermal?.paperWidthMm,
+    printableWidthMm: options.printableWidthMm ?? centralThermal?.printableWidthMm,
+    bottomFeedMm: options.bottomFeedMm ?? centralThermal?.bottomFeedMm,
+    fontScale: options.fontScale ?? centralThermal?.fontScale,
+    printSettings: custPs || undefined,
+    copyRole: 'customer',
+  };
   const custCols = custPs
     ? custPs.columnWidthsPct
     : DEFAULT_CUSTOMER_PRINT_SETTINGS.columnWidthsPct;
+  const showCompanyName = centralTpl?.showCompanyName !== false;
+  const showCompanyAddress = centralTpl?.showCompanyAddress !== false;
+  const showCompanyPhones = centralTpl?.showCompanyPhones !== false;
   const companyName = resolveDisplayCompanyName(settings?.companyName, lang);
-  const companyPhones = [settings?.phone1, settings?.phone2].filter(Boolean).join(' / ');
+  const companyPhones = showCompanyPhones ? [settings?.phone1, settings?.phone2].filter(Boolean).join(' / ') : '';
   const companyExtraLine = [
     settings?.commercialRegistration ? `${lang === 'en' ? 'CR' : 'س.ت'}: ${settings.commercialRegistration}` : '',
     settings?.taxNumber ? `${lang === 'en' ? 'Tax ID' : 'ب.ض'}: ${settings.taxNumber}` : '',
     settings?.branchNumber ? `${lang === 'en' ? 'Branch' : 'فرع'}: ${settings.branchNumber}` : '',
   ].filter(Boolean).join(' · ');
+  const resolvedFooterText = (
+    centralTpl?.footerText ||
+    settings?.invoiceNotes ||
+    (lang === 'en' ? 'Thank you for choosing TEJARTY STORE' : 'شكراً لتعاملكم مع تجارتي ستور')
+  );
   const logoSrc = getLogoSrc(settings);
   const printedAt = new Date().toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG');
+  const fin = computeInvoicePrintFinancials(doc);
+  const cur = escapeHtml(doc.currencyLabel);
 
   const rowsHtml = doc.rows
-    .map((row, idx) => {
+    .map((row) => {
       const displayLabel = row.groupName || row.departmentName;
       const units = row.unitQuantities || [];
       const qtyCell =
@@ -1214,11 +1347,10 @@ export function buildCustomerConsolidatedHtml(
 
       return `
         <tr>
-          <td class="num">${idx + 1}</td>
           <td><strong>${escapeHtml(displayLabel)}</strong></td>
           <td class="num">${qtyCell}</td>
           <td>${unitCell}</td>
-          <td class="num"><strong>${row.netTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></td>
+          <td class="num"><strong>${row.netTotal.toFixed(2)} ${cur}</strong></td>
         </tr>`;
     })
     .join('');
@@ -1228,7 +1360,7 @@ export function buildCustomerConsolidatedHtml(
 <head>
   <meta charset="UTF-8" />
   <title>${escapeHtml(lang === 'en' ? 'Customer Consolidated Invoice' : 'فاتورة العميل المجمعة')} - ${escapeHtml(doc.invoiceNumber)}</title>
-  <style>${basePrintCss(dir, format, { ...options, copyRole: 'customer' })}</style>
+  <style>${basePrintCss(dir, format, resolvedCssOpts)}</style>
 </head>
 <body>
   ${buildStatusBannerHtml(doc.status, lang)}
@@ -1237,10 +1369,10 @@ export function buildCustomerConsolidatedHtml(
     <div class="brand-block">
       ${logoSrc ? `<img class="brand-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(COMPANY_NAME_EN)}" onerror="this.style.display='none'" />` : ''}
       <div>
-        <h1 class="brand-name">${escapeHtml(companyName)}</h1>
+        ${showCompanyName ? `<h1 class="brand-name">${escapeHtml(companyName)}</h1>` : ''}
         ${settings?.companySubtitle ? `<p class="brand-sub">${escapeHtml(settings.companySubtitle)}</p>` : ''}
         ${companyPhones ? `<p class="brand-sub" dir="ltr">${escapeHtml(companyPhones)}</p>` : ''}
-        ${settings?.address ? `<p class="brand-sub">${escapeHtml(settings.address)}</p>` : ''}
+        ${showCompanyAddress && settings?.address ? `<p class="brand-sub">${escapeHtml(settings.address)}</p>` : ''}
         ${companyExtraLine ? `<p class="brand-sub">${escapeHtml(companyExtraLine)}</p>` : ''}
       </div>
     </div>
@@ -1263,11 +1395,10 @@ export function buildCustomerConsolidatedHtml(
   <table class="invoice-table">
     <thead>
       <tr>
-        <th class="num" style="width:${custCols[0]}%;">${lang === 'en' ? '#' : 'م'}</th>
-        <th style="width:${custCols[1]}%;">${lang === 'en' ? 'Group' : 'المجموعة'}</th>
-        <th class="num" style="width:${custCols[2]}%;">${lang === 'en' ? 'Total Qty' : 'إجمالي الكمية'}</th>
-        <th style="width:${custCols[3]}%;">${lang === 'en' ? 'Unit' : 'الوحدة'}</th>
-        <th class="num" style="width:${custCols[4]}%;">${lang === 'en' ? 'Total Value' : 'إجمالي القيمة'}</th>
+        <th style="width:${custCols[0]}%;">${lang === 'en' ? 'Group' : 'المجموعة'}</th>
+        <th class="num" style="width:${custCols[1]}%;">${lang === 'en' ? 'Total Qty' : 'إجمالي الكمية'}</th>
+        <th style="width:${custCols[2]}%;">${lang === 'en' ? 'Unit' : 'الوحدة'}</th>
+        <th class="num" style="width:${custCols[3]}%;">${lang === 'en' ? 'Total Value' : 'إجمالي القيمة'}</th>
       </tr>
     </thead>
     <tbody>
@@ -1278,18 +1409,19 @@ export function buildCustomerConsolidatedHtml(
   <div class="summary-wrap">
     <div></div>
     <div class="totals-box">
-      <div class="total-row"><span>${lang === 'en' ? 'Subtotal Before Discount' : 'الإجمالي قبل الخصم'}</span><strong class="num">${doc.subtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
-      <div class="total-row"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">${doc.discountTotal > 0 ? '-' : ''}${doc.discountTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
-      <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${doc.grandTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      ${doc.previousBalance !== undefined ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق للعميل'}</span><strong class="num">${doc.previousBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
-      <div class="total-row paid"><span>${lang === 'en' ? 'Paid Amount' : 'المبلغ المدفوع'}</span><span class="num">${doc.paidAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      <div class="total-row rem"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة الحالية'}</span><span class="num">${doc.remainingAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      ${doc.currentBalance !== undefined ? `<div class="total-row balance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${doc.currentBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
+      <div class="total-row"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>
+      ${fin.showManualDiscount ? `<div class="total-row"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${fin.taxTotal.toFixed(2)} ${cur}</strong></div>` : ''}
+      <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>
+      <div class="total-row paid"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>
+      ${fin.showPreviousBalance ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${fin.showRemainingAmount ? `<div class="total-row rem"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${fin.remainingAmount.toFixed(2)} ${cur}</span></div>` : ''}
+      ${fin.showCurrentBalance ? `<div class="total-row balance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${fin.currentBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
     </div>
   </div>
 
   <div class="doc-footer">
-    <span>${escapeHtml(settings?.invoiceNotes || (lang === 'en' ? 'Thank you for choosing TEJARTY STORE' : 'شكراً لتعاملكم مع تجارتي ستور'))}</span>
+    <span>${escapeHtml(resolvedFooterText)}</span>
     <span>${escapeHtml(printedAt)}</span>
   </div>
   ${isThermal ? '<div class="cut-safe-space"></div>' : ''}

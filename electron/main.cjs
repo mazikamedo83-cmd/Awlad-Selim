@@ -997,7 +997,7 @@ function registerIpcHandlers() {
 
   ipcMain.handle('awlad:print-html-document', async (_event, payload = {}) => {
     const html = typeof payload?.html === 'string' ? payload.html : '';
-    const format = typeof payload?.format === 'string' ? payload.format : 'a4';
+    const format = typeof payload?.format === 'string' && payload.format.trim() ? payload.format.trim() : 'thermal80';
     const deviceName = typeof payload?.deviceName === 'string' && payload.deviceName.trim()
       ? payload.deviceName.trim()
       : undefined;
@@ -1053,8 +1053,9 @@ function registerIpcHandlers() {
         const done = () => {
           if (settled) return;
           settled = true;
-          // Allow Chromium compositor to paint styles/fonts/decoded images before spooling
-          setTimeout(resolve, 250);
+          // Allow Chromium compositor to finish Arabic font shaping, styles, and decoded images before spooling
+          // (javascript remains false in printWin for strict security)
+          setTimeout(resolve, 350);
         };
         printWin.webContents.once('did-finish-load', () => {
           if (!printWin || printWin.isDestroyed()) return done();

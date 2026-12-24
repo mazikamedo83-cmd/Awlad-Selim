@@ -298,8 +298,16 @@ function buildPageSizeCss(
       print-color-adjust: exact !important;
     }
     * {
+      box-sizing: border-box;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
+    }
+    .font-mono, .num {
+      white-space: nowrap !important;
+      word-break: keep-all !important;
+      overflow-wrap: normal !important;
+      direction: ltr !important;
+      unicode-bidi: isolate !important;
     }
     .tejarty-wysiwyg-page-wrapper {
       display: block !important;
@@ -546,7 +554,7 @@ export async function printStandaloneHtmlOnWebIframe(
     return { ok: false, confirmationLevel: 'failed', error: 'Printable document is empty' };
   }
 
-  const format: UnifiedPrintFormat = options.format || 'a4';
+  const format: UnifiedPrintFormat = options.format || 'thermal80';
   const frameWidth = format === 'thermal58' ? '58mm' : format === 'thermal80' ? '80mm' : '210mm';
   const frameHeight = format === 'a4' ? '297mm' : '400mm';
 

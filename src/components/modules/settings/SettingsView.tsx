@@ -294,8 +294,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   });
 
   const [printers, setPrinters] = useState<PrinterSettingItem[]>(extra.printers || [
-    { id: 'PRT-A4', name: t('طابعة الإدارة الرئيسية A4', 'Main Admin Printer A4'), role: 'a4', paperWidthMm: 210, ipOrPort: 'USB001', copies: 1, isDefault: true, isActive: true },
-    { id: 'PRT-POS80', name: t('طابعة كاشير حرارية 80مم', 'Thermal Cashier Printer 80mm'), role: 'cashier_thermal80', paperWidthMm: 80, ipOrPort: '192.168.1.201', copies: 1, isDefault: false, isActive: true },
+    { id: 'PRT-POS80', name: t('طابعة حرارية 80مم (Xprinter XP-Q805K)', 'Thermal Printer 80mm (Xprinter XP-Q805K)'), role: 'cashier_thermal80', paperWidthMm: 80, ipOrPort: 'USB001', copies: 1, isDefault: true, isActive: true },
+    { id: 'PRT-A4', name: t('طابعة الإدارة الرئيسية A4', 'Main Admin Printer A4'), role: 'a4', paperWidthMm: 210, ipOrPort: 'USB002', copies: 1, isDefault: false, isActive: true },
   ]);
   const [newPrinterName, setNewPrinterName] = useState('');
   const [newPrinterRole, setNewPrinterRole] = useState<PrinterSettingItem['role']>('cashier_thermal80');
@@ -311,6 +311,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
 
   const [invoiceTemplate, setInvoiceTemplate] = useState(() => ({
     showLogo: true,
+    showCompanyName: true,
+    showCompanyAddress: true,
+    showCompanyPhones: true,
     showPreviousBalance: true,
     showRemainingBalance: true,
     showSignatureBoxes: true,
@@ -382,6 +385,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
         setInvoiceTemplate({
           ...settings.extraSettings.invoiceTemplate,
           showLogo: settings.extraSettings.invoiceTemplate.showLogo ?? true,
+          showCompanyName: settings.extraSettings.invoiceTemplate.showCompanyName ?? true,
+          showCompanyAddress: settings.extraSettings.invoiceTemplate.showCompanyAddress ?? true,
+          showCompanyPhones: settings.extraSettings.invoiceTemplate.showCompanyPhones ?? true,
           showPreviousBalance: settings.extraSettings.invoiceTemplate.showPreviousBalance ?? true,
           showRemainingBalance: settings.extraSettings.invoiceTemplate.showRemainingBalance ?? true,
           showSignatureBoxes: settings.extraSettings.invoiceTemplate.showSignatureBoxes ?? true,
@@ -3613,7 +3619,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label className="flex items-center gap-2 p-2 bg-slate-50 dark:bg-[#132544] rounded-md border border-slate-200 dark:border-[#21375C] cursor-pointer">
                   <input type="checkbox" checked={invoiceTemplate.showLogo} onChange={(e) => setInvoiceTemplate({ ...invoiceTemplate, showLogo: e.target.checked })} />
-                  <span className="font-bold">{t('إظهار شعار تجارتي ستور في رأس الفاتورة', 'Show TEJARTY STORE Logo in Invoice Header')}</span>
+                  <span className="font-bold">{t('إظهار شعار تجارتي ستور في رأس الفاتورة', 'Show TEJARTY STORE Logo in Print Header')}</span>
+                </label>
+                <label className="flex items-center gap-2 p-2 bg-slate-50 dark:bg-[#132544] rounded-md border border-slate-200 dark:border-[#21375C] cursor-pointer">
+                  <input type="checkbox" checked={invoiceTemplate.showCompanyName !== false} onChange={(e) => setInvoiceTemplate({ ...invoiceTemplate, showCompanyName: e.target.checked })} />
+                  <span className="font-bold">{t('إظهار اسم المنشأة في جميع المطبوعات', 'Show Company Name on All Printouts')}</span>
+                </label>
+                <label className="flex items-center gap-2 p-2 bg-slate-50 dark:bg-[#132544] rounded-md border border-slate-200 dark:border-[#21375C] cursor-pointer">
+                  <input type="checkbox" checked={invoiceTemplate.showCompanyAddress !== false} onChange={(e) => setInvoiceTemplate({ ...invoiceTemplate, showCompanyAddress: e.target.checked })} />
+                  <span className="font-bold">{t('إظهار عنوان المنشأة في جميع المطبوعات', 'Show Company Address on All Printouts')}</span>
+                </label>
+                <label className="flex items-center gap-2 p-2 bg-slate-50 dark:bg-[#132544] rounded-md border border-slate-200 dark:border-[#21375C] cursor-pointer">
+                  <input type="checkbox" checked={invoiceTemplate.showCompanyPhones !== false} onChange={(e) => setInvoiceTemplate({ ...invoiceTemplate, showCompanyPhones: e.target.checked })} />
+                  <span className="font-bold">{t('إظهار أرقام هواتف المنشأة في جميع المطبوعات', 'Show Company Phones on All Printouts')}</span>
                 </label>
                 <label className="flex items-center gap-2 p-2 bg-slate-50 dark:bg-[#132544] rounded-md border border-slate-200 dark:border-[#21375C] cursor-pointer">
                   <input type="checkbox" checked={invoiceTemplate.showPreviousBalance} onChange={(e) => setInvoiceTemplate({ ...invoiceTemplate, showPreviousBalance: e.target.checked })} />

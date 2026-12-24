@@ -78,13 +78,17 @@ import { CustomerStorefrontHome, CustomerCartItem } from './CustomerStorefrontHo
 import { CustomerMoreScreen } from './CustomerMoreScreen';
 import { filterProductsByGroupCategory } from '../../common/LinkedGroupCategoryFilter';
 import {
+  clearTaxonomyMediaFailures,
   getCachedMarketingMediaMap,
   getCachedProductImageMap,
-  resolveMarketingAssetUrl,
+  getCachedTaxonomyImageMap,
   resolveProductMediaUrl,
+  TaxonomyMediaItem,
   warmMarketingMediaCache,
   warmProductMediaCache,
+  warmTaxonomyMediaCache,
 } from '../../../services/mediaCache';
+import { ResilientImage } from '../../common/ResilientImage';
 import { MarketingOfferDetailModal } from './MarketingOfferDetailModal';
 
 export type CustomerTabKey =
@@ -162,7 +166,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [selectedBrandId, setSelectedBrandId] = useState<string | null>(null);
   const [showAllSectionProducts, setShowAllSectionProducts] = useState<boolean>(false);
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
-  const [failedTaxonomyImages, setFailedTaxonomyImages] = useState<Record<string, boolean>>({});
   const [selectedMarketingOffer, setSelectedMarketingOffer] = useState<MarketingOffer | null>(null);
   const [selectedUnitsByProd, setSelectedUnitsByProd] = useState<Record<string, string>>({});
   const [isBarcodeScannerOpen, setIsBarcodeScannerOpen] = useState(false);
@@ -214,6 +217,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [cachedProductMedia, setCachedProductMedia] = useState<Record<string, string>>({});
   const [cachedMarketingMedia, setCachedMarketingMedia] = useState<Record<string, string>>({});
+  const [cachedTaxonomyMedia, setCachedTaxonomyMedia] = useState<Record<string, string>>({});
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -235,18 +239,68 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   }, [data.products]);
 
   useEffect(() => {
-    setFailedTaxonomyImages({});
-  }, [data.categories, data.productGroups, marketingCatalog?.version]);
+    clearTaxonomyMediaFailures();
+  }, [activeTab, data.categories, data.productGroups, marketingCatalog?.version]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOnline = () => {
       setFailedImageIds({});
-      setFailedTaxonomyImages({});
+      clearTaxonomyMediaFailures();
     };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
   }, []);
+
+  const taxonomyMediaItems = useMemo<TaxonomyMediaItem[]>(() => {
+    const items: TaxonomyMediaItem[] = [];
+    for (const g of data.productGroups || []) {
+      if (g?.id && g.image) {
+        items.push({ kind: 'group', id: g.id, rawUrl: g.image });
+      }
+    }
+    const overrideMap = new Map(
+      (storefront?.imageCategorySettings || []).map((s) => [s.categoryId, s])
+    );
+    for (const cat of data.categories || []) {
+      if (!cat?.id) continue;
+      const ov = overrideMap.get(cat.id);
+      const url = ov?.imageUrl || cat.image || '';
+      if (url) {
+        items.push({ kind: 'category', id: cat.id, rawUrl: url });
+      }
+    }
+    for (const dc of storefront?.displayCategories || []) {
+      if (dc?.id && dc.imageUrl) {
+        items.push({ kind: 'display', id: dc.id, rawUrl: dc.imageUrl });
+      }
+    }
+    return items;
+  }, [data.productGroups, data.categories, storefront?.imageCategorySettings, storefront?.displayCategories]);
+
+  useEffect(() => {
+    if (taxonomyMediaItems.length === 0) return;
+    const controller = new AbortController();
+    let active = true;
+    getCachedTaxonomyImageMap(taxonomyMediaItems).then((map) => {
+      if (active && Object.keys(map).length > 0) {
+        setCachedTaxonomyMedia((prev) => ({ ...prev, ...map }));
+      }
+    });
+    void warmTaxonomyMediaCache(
+      taxonomyMediaItems,
+      (mapKey, dataUrl) => {
+        if (active) {
+          setCachedTaxonomyMedia((prev) => (prev[mapKey] === dataUrl ? prev : { ...prev, [mapKey]: dataUrl }));
+        }
+      },
+      { signal: controller.signal }
+    );
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [taxonomyMediaItems]);
 
   const marketingAssetUrls = useMemo(() => {
     const urls: string[] = [];
@@ -268,20 +322,26 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   }, [marketingCatalog]);
 
   useEffect(() => {
-    let active = true;
     if (marketingAssetUrls.length === 0) return;
+    const controller = new AbortController();
+    let active = true;
     getCachedMarketingMediaMap(marketingAssetUrls).then((map) => {
       if (active && Object.keys(map).length > 0) {
         setCachedMarketingMedia((prev) => ({ ...prev, ...map }));
       }
     });
-    warmMarketingMediaCache(marketingAssetUrls, (rawUrl, dataUrl) => {
-      if (active) {
-        setCachedMarketingMedia((prev) => ({ ...prev, [rawUrl]: dataUrl }));
-      }
-    });
+    void warmMarketingMediaCache(
+      marketingAssetUrls,
+      (rawUrl, dataUrl) => {
+        if (active) {
+          setCachedMarketingMedia((prev) => (prev[rawUrl] === dataUrl ? prev : { ...prev, [rawUrl]: dataUrl }));
+        }
+      },
+      { signal: controller.signal }
+    );
     return () => {
       active = false;
+      controller.abort();
     };
   }, [marketingAssetUrls]);
 
@@ -1739,6 +1799,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           storefront={storefront}
           marketingCatalog={marketingCatalog}
           products={activeProducts}
+          productGroups={data.productGroups || []}
           categories={data.categories || []}
           warehouses={data.warehouses}
           availabilityRequests={data.stockAvailabilityRequests || []}
@@ -1875,16 +1936,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               {selectedMarketingCollection && (
                 <div className="flex items-center gap-2.5 p-2 rounded-lg bg-[#EEF3FA]/70 dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#2A436E]">
                   <div className="w-14 h-14 rounded-lg bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0">
-                    {selectedMarketingCollection.imageUrl ? (
-                      <img
-                        src={resolveMarketingAssetUrl(selectedMarketingCollection.imageUrl, cachedMarketingMedia)}
-                        alt={selectedMarketingCollection.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <FolderTree className="w-6 h-6 text-[#003589] dark:text-[#85B8FF]" />
-                    )}
+                    <ResilientImage
+                      rawUrl={selectedMarketingCollection.imageUrl}
+                      cacheKind="marketing"
+                      cachedMap={cachedMarketingMedia}
+                      alt={selectedMarketingCollection.name}
+                      className="w-full h-full object-cover"
+                      fallback={<FolderTree className="w-6 h-6 text-[#003589] dark:text-[#85B8FF]" />}
+                    />
                   </div>
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC] truncate">
@@ -1918,11 +1977,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     </p>
                   )}
                   <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
-                    {currentSubCollections.map((sub) => {
-                      const subImg = sub.imageUrl
-                        ? resolveMarketingAssetUrl(sub.imageUrl, cachedMarketingMedia)
-                        : '';
-                      return (
+                    {currentSubCollections.map((sub) => (
                         <button
                           key={sub.id}
                           type="button"
@@ -1937,24 +1992,20 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           className="group flex flex-col items-center gap-1.5 text-center cursor-pointer p-1"
                         >
                           <div className="w-full aspect-square rounded-full bg-white dark:bg-[#132544] border-2 border-slate-100 dark:border-[#21375C] group-hover:border-[#003589] shadow-xs overflow-hidden flex items-center justify-center transition-colors">
-                            {subImg ? (
-                              <img
-                                src={subImg}
-                                alt={sub.name}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                                loading="lazy"
-                              />
-                            ) : (
-                              <FolderTree className="w-7 h-7 text-[#003589]/70 dark:text-[#85B8FF]" />
-                            )}
+                            <ResilientImage
+                              rawUrl={sub.imageUrl}
+                              cacheKind="marketing"
+                              cachedMap={cachedMarketingMedia}
+                              alt={sub.name}
+                              className="w-full h-full object-cover"
+                              fallback={<FolderTree className="w-7 h-7 text-[#003589]/70 dark:text-[#85B8FF]" />}
+                            />
                           </div>
                           <span className="text-[11px] font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-tight min-h-[1.75rem]">
                             {sub.name}
                           </span>
                         </button>
-                      );
-                    })}
+                    ))}
                   </div>
                 </div>
               )}
@@ -1980,11 +2031,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     )}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                    {currentSectionBrands.map(({ brand, sectionProductCount }) => {
-                      const logoSrc = brand.logoUrl
-                        ? resolveMarketingAssetUrl(brand.logoUrl, cachedMarketingMedia)
-                        : '';
-                      return (
+                    {currentSectionBrands.map(({ brand, sectionProductCount }) => (
                         <button
                           key={brand.id}
                           type="button"
@@ -1995,17 +2042,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           className="p-2 rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[#003589] bg-slate-50/70 dark:bg-[#10203D] flex items-center gap-2 text-start cursor-pointer transition-colors"
                         >
                           <div className="w-10 h-10 rounded-md bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] overflow-hidden flex items-center justify-center shrink-0 p-0.5">
-                            {logoSrc ? (
-                              <img
-                                src={logoSrc}
-                                alt={brand.name}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-contain"
-                                loading="lazy"
-                              />
-                            ) : (
-                              <Building2 className="w-5 h-5 text-[#003589]/70 dark:text-[#85B8FF]" />
-                            )}
+                            <ResilientImage
+                              rawUrl={brand.logoUrl}
+                              cacheKind="marketing"
+                              cachedMap={cachedMarketingMedia}
+                              alt={brand.name}
+                              className="w-full h-full object-contain"
+                              fallback={<Building2 className="w-5 h-5 text-[#003589]/70 dark:text-[#85B8FF]" />}
+                            />
                           </div>
                           <div className="min-w-0 flex-1">
                             <span className="block text-xs font-black text-slate-900 dark:text-[#F3F7FC] truncate">
@@ -2016,8 +2060,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                             </span>
                           </div>
                         </button>
-                      );
-                    })}
+                    ))}
                   </div>
                 </div>
               )}
@@ -2108,12 +2151,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     </span>
                   </div>
                   <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
-                    {activeGroups.map((g) => {
-                      const imgKey = `grp-${g.id}`;
-                      const imgSrc = g.image && !failedTaxonomyImages[imgKey]
-                        ? resolveMarketingAssetUrl(g.image, cachedMarketingMedia)
-                        : '';
-                      return (
+                    {activeGroups.map((g) => (
                         <button
                           key={g.id}
                           type="button"
@@ -2126,25 +2164,21 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           className="group bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/90 dark:border-[#21375C] hover:border-[#003589] dark:hover:border-[#3B82F6] shadow-xs hover:shadow-md p-2.5 sm:p-3 flex flex-col items-center gap-2 text-center cursor-pointer transition-all"
                         >
                           <div className="w-full aspect-square rounded-xl bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] overflow-hidden flex items-center justify-center p-2">
-                            {imgSrc ? (
-                              <img
-                                src={imgSrc}
-                                alt={g.name}
-                                referrerPolicy="no-referrer"
-                                loading="lazy"
-                                className="w-full h-full object-contain group-hover:scale-105 transition-transform"
-                                onError={() => setFailedTaxonomyImages((prev) => ({ ...prev, [imgKey]: true }))}
-                              />
-                            ) : (
-                              <LayoutGrid className="w-8 h-8 text-[#003589]/45 dark:text-[#85B8FF]/60" />
-                            )}
+                            <ResilientImage
+                              rawUrl={g.image}
+                              cacheKind="group"
+                              cacheId={g.id}
+                              cachedMap={cachedTaxonomyMedia}
+                              alt={g.name}
+                              className="w-full h-full object-contain group-hover:scale-105 transition-transform"
+                              fallback={<LayoutGrid className="w-8 h-8 text-[#003589]/45 dark:text-[#85B8FF]/60" />}
+                            />
                           </div>
                           <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-tight min-h-[2rem] flex items-center justify-center">
                             {g.name}
                           </span>
                         </button>
-                      );
-                    })}
+                    ))}
                   </div>
                 </div>
               )}
@@ -2179,10 +2213,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         ? activeDepartmentCategories
                         : imageCategoryTiles
                       ).map((tile) => {
-                        const imgKey = `cat-${tile.id}`;
-                        const imgSrc = tile.imageUrl && !failedTaxonomyImages[imgKey]
-                          ? resolveMarketingAssetUrl(tile.imageUrl, cachedMarketingMedia)
-                          : '';
+                        const isDisplay = Boolean(tile.productIds);
+                        const taxId = isDisplay ? String(tile.id).replace(/^disp-/, '') : tile.id;
                         return (
                           <button
                             key={tile.id}
@@ -2201,18 +2233,15 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                             className="group bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/90 dark:border-[#21375C] hover:border-[#003589] dark:hover:border-[#3B82F6] shadow-xs hover:shadow-md p-2.5 sm:p-3 flex flex-col items-center gap-2 text-center cursor-pointer transition-all"
                           >
                             <div className="w-full aspect-square rounded-xl bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] overflow-hidden flex items-center justify-center p-2">
-                              {imgSrc ? (
-                                <img
-                                  src={imgSrc}
-                                  alt={tile.name}
-                                  referrerPolicy="no-referrer"
-                                  loading="lazy"
-                                  className="w-full h-full object-contain group-hover:scale-105 transition-transform"
-                                  onError={() => setFailedTaxonomyImages((prev) => ({ ...prev, [imgKey]: true }))}
-                                />
-                              ) : (
-                                <FolderTree className="w-8 h-8 text-[#003589]/45 dark:text-[#85B8FF]/60" />
-                              )}
+                              <ResilientImage
+                                rawUrl={tile.imageUrl}
+                                cacheKind={isDisplay ? 'display' : 'category'}
+                                cacheId={taxId}
+                                cachedMap={cachedTaxonomyMedia}
+                                alt={tile.name}
+                                className="w-full h-full object-contain group-hover:scale-105 transition-transform"
+                                fallback={<FolderTree className="w-8 h-8 text-[#003589]/45 dark:text-[#85B8FF]/60" />}
+                              />
                             </div>
                             <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-tight min-h-[2rem] flex items-center justify-center">
                               {tile.name}
@@ -2237,12 +2266,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
                       {(storefront?.displayCategories || [])
                         .filter((dc) => dc.isActive !== false && dc.name)
-                        .map((dc) => {
-                          const imgKey = `disp-${dc.id}`;
-                          const imgSrc = dc.imageUrl && !failedTaxonomyImages[imgKey]
-                            ? resolveMarketingAssetUrl(dc.imageUrl, cachedMarketingMedia)
-                            : '';
-                          return (
+                        .map((dc) => (
                             <button
                               key={dc.id}
                               type="button"
@@ -2254,25 +2278,21 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                               className="group bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/90 dark:border-[#21375C] hover:border-[#003589] shadow-xs hover:shadow-md p-2.5 sm:p-3 flex flex-col items-center gap-2 text-center cursor-pointer transition-all"
                             >
                               <div className="w-full aspect-square rounded-xl bg-slate-50 dark:bg-[#132544] border border-slate-100 dark:border-[#21375C] overflow-hidden flex items-center justify-center p-2">
-                                {imgSrc ? (
-                                  <img
-                                    src={imgSrc}
-                                    alt={dc.name}
-                                    referrerPolicy="no-referrer"
-                                    loading="lazy"
-                                    className="w-full h-full object-contain group-hover:scale-105 transition-transform"
-                                    onError={() => setFailedTaxonomyImages((prev) => ({ ...prev, [imgKey]: true }))}
-                                  />
-                                ) : (
-                                  <LayoutGrid className="w-8 h-8 text-[#003589]/45 dark:text-[#85B8FF]/60" />
-                                )}
+                                <ResilientImage
+                                  rawUrl={dc.imageUrl}
+                                  cacheKind="display"
+                                  cacheId={dc.id}
+                                  cachedMap={cachedTaxonomyMedia}
+                                  alt={dc.name}
+                                  className="w-full h-full object-contain group-hover:scale-105 transition-transform"
+                                  fallback={<LayoutGrid className="w-8 h-8 text-[#003589]/45 dark:text-[#85B8FF]/60" />}
+                                />
                               </div>
                               <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] line-clamp-2 leading-tight min-h-[2rem] flex items-center justify-center">
                                 {dc.name}
                               </span>
                             </button>
-                          );
-                        })}
+                        ))}
                     </div>
                   </div>
                 )}
@@ -2349,9 +2369,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 })
                 .map((offer) => {
                   const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
-                  const coverSrc = cover?.imageUrl
-                    ? resolveMarketingAssetUrl(cover.imageUrl, cachedMarketingMedia)
-                    : '';
                   return (
                     <button
                       key={offer.id}
@@ -2360,16 +2377,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] hover:border-[#003589] overflow-hidden text-start flex flex-col cursor-pointer transition-colors"
                     >
                       <div className="relative w-full aspect-[16/9] bg-[#06183A] overflow-hidden flex items-center justify-center">
-                        {coverSrc ? (
-                          <img
-                            src={coverSrc}
-                            alt={offer.title}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-contain"
-                          />
-                        ) : (
-                          <Tag className="w-7 h-7 text-[#85B8FF]" />
-                        )}
+                        <ResilientImage
+                          rawUrl={cover?.imageUrl}
+                          cacheKind="marketing"
+                          cachedMap={cachedMarketingMedia}
+                          alt={offer.title}
+                          className="w-full h-full object-contain"
+                          fallback={<Tag className="w-7 h-7 text-[#85B8FF]" />}
+                        />
                         {offer.badgeText && (
                           <span className="absolute top-2 start-2 bg-[#C81E1E] text-white text-[10px] font-black px-2 py-0.5 rounded shadow-xs">
                             {offer.badgeText}

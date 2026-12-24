@@ -27,6 +27,14 @@ import {
   getTransferOrderLedger,
   getUnifiedRepAccountStatement,
 } from '../db/stores/transferLedgerStore.js';
+import {
+  getPendingRepOperationsSummary,
+  sendAllPendingRepOperations,
+  listRepSettlementBatches,
+  getRepSettlementBatchDetails,
+  receiveAndSettleBatch,
+  getTransferOrdersIntegratedReport,
+} from '../db/stores/transferSettlementStore.js';
 import { getSupplierProductPriceHistory } from '../db/stores/catalogStore.js';
 import {
   requireAuth,
@@ -190,6 +198,38 @@ router.post(
 );
 
 router.get(
+  '/rep-item-transfers/report',
+  asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    if (
+      u.role !== 'representative' &&
+      u.role !== 'admin' &&
+      u.role !== 'manager' &&
+      !u.permissions?.canManageReps &&
+      !u.permissions?.canManageTransfers &&
+      !u.permissions?.canManageInventory &&
+      !u.permissions?.canManageSales &&
+      !u.permissions?.canManageAccounts &&
+      !u.permissions?.canViewReports
+    ) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'ليس لديك صلاحية عرض تقرير أوامر التحويل' });
+    }
+    const report = await getTransferOrdersIntegratedReport(
+      {
+        representativeId: typeof req.query.representativeId === 'string' ? req.query.representativeId : undefined,
+        dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
+        dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        lifecycleStatus: typeof req.query.lifecycleStatus === 'string' ? req.query.lifecycleStatus : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+      },
+      u
+    );
+    res.json({ ok: true, ...report });
+  })
+);
+
+router.get(
   '/rep-item-transfers/:id/ledger',
   asyncHandler(async (req, res) => {
     const u = req.auth.user;
@@ -207,6 +247,64 @@ router.get(
     }
     const ledger = await getTransferOrderLedger(req.params.id, u);
     res.json({ ok: true, ledger });
+  })
+);
+
+router.get(
+  '/rep-settlements/pending-summary',
+  asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    const summary = await getPendingRepOperationsSummary(
+      {
+        representativeId: typeof req.query.representativeId === 'string' ? req.query.representativeId : undefined,
+        transferOrderId: typeof req.query.transferOrderId === 'string' ? req.query.transferOrderId : undefined,
+      },
+      u
+    );
+    res.json({ ok: true, summary });
+  })
+);
+
+router.post(
+  '/rep-settlements/send-all',
+  asyncHandler(async (req, res) => {
+    const idemKey = String(req.get('idempotency-key') || req.body?.idempotencyKey || '').trim();
+    const result = await sendAllPendingRepOperations(req.body || {}, req.auth.user, idemKey);
+    res.status(result.deduplicated ? 200 : 201).json({ ok: true, ...result });
+  })
+);
+
+router.get(
+  '/rep-settlements',
+  asyncHandler(async (req, res) => {
+    const batches = await listRepSettlementBatches(
+      {
+        representativeId: typeof req.query.representativeId === 'string' ? req.query.representativeId : undefined,
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
+        dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+      },
+      req.auth.user
+    );
+    res.json({ ok: true, batches });
+  })
+);
+
+router.get(
+  '/rep-settlements/:id',
+  asyncHandler(async (req, res) => {
+    const batch = await getRepSettlementBatchDetails(req.params.id, req.auth.user);
+    res.json({ ok: true, batch });
+  })
+);
+
+router.post(
+  '/rep-settlements/:id/settle',
+  asyncHandler(async (req, res) => {
+    const idemKey = String(req.get('idempotency-key') || req.body?.idempotencyKey || '').trim();
+    const result = await receiveAndSettleBatch(req.params.id, req.body || {}, req.auth.user, idemKey);
+    res.json({ ok: true, ...result });
   })
 );
 

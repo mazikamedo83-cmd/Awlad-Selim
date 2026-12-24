@@ -67,7 +67,7 @@ const parseStrict = (raw: string): number | null => {
 };
 
 /**
- * Independent Rep (7 cols) & Customer (5 cols) Dual Invoice print layout editor.
+ * Independent Rep (7 cols) & Customer (4 cols) Dual Invoice print layout editor.
  * Lives EXCLUSIVELY inside «المنشأة والطباعة» (`SettingsView` general tab).
  * Uses pure string Draft State — zero clamping or snapping back while typing.
  */
@@ -220,7 +220,6 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
   const columnLabels =
     activeRole === 'customer'
       ? [
-          t('م', '#'),
           t('المجموعة', 'Group'),
           t('إجمالي الكمية', 'Total Qty'),
           t('الوحدة', 'Unit'),
@@ -431,7 +430,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
         <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-slate-700 dark:text-[#CBD9EE]">
           <span>
             {activeRole === 'customer'
-              ? t('عرض كل عمود لفاتورة العميل المجمعة (%) — 5 أعمدة', 'Customer Invoice Column Widths (%) — 5 Columns')
+              ? t('عرض كل عمود لفاتورة العميل المجمعة (%) — 4 أعمدة', 'Customer Invoice Column Widths (%) — 4 Columns')
               : t('عرض كل عمود لفاتورة المندوب التفصيلية (%) — 7 أعمدة', 'Rep Invoice Column Widths (%) — 7 Columns')}
           </span>
           <span
@@ -443,7 +442,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
             {Math.abs(colSumDisplay - 100) > 1 ? t(' (سيُوزّع تناسبياً عند الحفظ)', ' (scaled proportionally on save)') : ''}
           </span>
         </div>
-        <div className={`grid grid-cols-2 ${activeRole === 'customer' ? 'sm:grid-cols-5' : 'sm:grid-cols-4 lg:grid-cols-7'} gap-2`}>
+        <div className={`grid grid-cols-2 ${activeRole === 'customer' ? 'sm:grid-cols-4' : 'sm:grid-cols-4 lg:grid-cols-7'} gap-2`}>
           {columnLabels.map((label, idx) => {
             const err = errors[`${activeRole}.col.${idx}`];
             return (

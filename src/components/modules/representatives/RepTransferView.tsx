@@ -8,7 +8,8 @@ import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
-import { RepTransfer, RepItemTransferRequest, Representative, RepCustodyStatementResponse, UserPermissions } from '../../../types';
+import { RepTransfer, RepItemTransferRequest, Representative, RepCustodyStatementResponse, UserPermissions, TransferOrderIntegratedReportRow } from '../../../types';
+import { apiRequest } from '../../../services/api';
 import { Modal } from '../../common/Modal';
 import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
@@ -141,6 +142,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
   const [itemReqTargetWhId, setItemReqTargetWhId] = useState<string>('');
   const [itemReqTransferMode, setItemReqTransferMode] = useState<'transfer' | 'custody_dispatch' | 'rep_to_rep'>('transfer');
   const [itemReqAutoDispatch, setItemReqAutoDispatch] = useState<boolean>(true);
+  const [itemReqAttachedCash, setItemReqAttachedCash] = useState<string>('');
+  const [itemReqCashboxId, setItemReqCashboxId] = useState<string>('');
   const [itemReqNotes, setItemReqNotes] = useState<string>('');
   const [itemReqBarcodeInput, setItemReqBarcodeInput] = useState<string>('');
   const [selectedItemsForReq, setSelectedItemsForReq] = useState<Array<{
@@ -152,8 +155,19 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
     requestedQty: number;
     availableInVanQty: number;
     shortageQty: number;
+    referencePrice: number;
     notes?: string;
   }>>([]);
+  // Integrated Transfer Report state
+  const [reportRows, setReportRows] = useState<TransferOrderIntegratedReportRow[]>([]);
+  const [reportTotals, setReportTotals] = useState<Record<string, number> | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportRepId, setReportRepId] = useState<string>('');
+  const [reportDateFrom, setReportDateFrom] = useState<string>('');
+  const [reportDateTo, setReportDateTo] = useState<string>('');
+  const [reportLifecycle, setReportLifecycle] = useState<string>('all');
+  const [reportSearch, setReportSearch] = useState<string>('');
+  const [showIntegratedReport, setShowIntegratedReport] = useState<boolean>(false);
   const [itemReqGroupFilter, setItemReqGroupFilter] = useState<string>('');
   const [itemReqCatFilter, setItemReqCatFilter] = useState<string>('');
   const [tempProdId, setTempProdId] = useState<string>('');
@@ -285,6 +299,56 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
     }
   }, [activeTab, custodyRepId, loadCustodyStatement]);
 
+  const operationalMainCashboxes = useMemo(() => {
+    return (cashboxes || []).filter((c) => {
+      const id = String(c.id || '').toLowerCase();
+      const sub = String((c as any).subtype || '').toLowerCase();
+      if (id === 'cb-in-transit' || sub === 'in_transit' || sub === 'rep_cashbox' || sub === 'employee_cashbox') {
+        return false;
+      }
+      if (String(c.name || '').includes('بالطريق')) return false;
+      return true;
+    });
+  }, [cashboxes]);
+
+  const defaultDrawerCashbox = useMemo(() => {
+    return (
+      operationalMainCashboxes.find((c) => String(c.name || '').trim() === 'الدرج') ||
+      operationalMainCashboxes.find((c) => String(c.name || '').includes('الدرج')) ||
+      operationalMainCashboxes.find((c) => (c as any).isDefault) ||
+      operationalMainCashboxes[0] ||
+      null
+    );
+  }, [operationalMainCashboxes]);
+
+  const loadIntegratedReport = useCallback(async () => {
+    setReportLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (reportRepId) qs.set('representativeId', reportRepId);
+      if (reportDateFrom) qs.set('dateFrom', reportDateFrom);
+      if (reportDateTo) qs.set('dateTo', reportDateTo);
+      if (reportLifecycle && reportLifecycle !== 'all') qs.set('lifecycleStatus', reportLifecycle);
+      if (reportSearch.trim()) qs.set('search', reportSearch.trim());
+      const res = await apiRequest<{ ok: boolean; rows: TransferOrderIntegratedReportRow[]; totals: Record<string, number> }>(
+        `/api/inventory/rep-item-transfers/report${qs.toString() ? `?${qs.toString()}` : ''}`
+      );
+      setReportRows(Array.isArray(res?.rows) ? res.rows : []);
+      setReportTotals(res?.totals || null);
+    } catch {
+      setReportRows([]);
+      setReportTotals(null);
+    } finally {
+      setReportLoading(false);
+    }
+  }, [reportRepId, reportDateFrom, reportDateTo, reportLifecycle, reportSearch]);
+
+  useEffect(() => {
+    if (activeTab === 'item-transfers' && showIntegratedReport) {
+      void loadIntegratedReport();
+    }
+  }, [activeTab, showIntegratedReport, loadIntegratedReport, repItemTransfers.length]);
+
   const filteredTransfers = useMemo(() => {
     return repTransfers.filter(t => {
       if (isRepUser && myRepProfile) {
@@ -321,6 +385,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
     setItemReqError(null);
     setSavedItemReqSnap(null);
     setSelectedItemsForReq([]);
+    setItemReqAttachedCash('');
+    setItemReqCashboxId(defaultDrawerCashbox?.id || '');
     setItemReqNotes('');
     setTempProdId('');
     setTempUnitName('');
@@ -526,10 +592,14 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
 
   const buildItemTransferPrintData = (req: RepItemTransferRequest): PrintData => {
     const isUnapproved = req.status !== 'received' && req.status !== 'executed';
+    const computedGoodsTotal =
+      Number(req.goodsTotalValue || 0) > 0
+        ? Number(req.goodsTotalValue || 0)
+        : req.items.reduce((s, it) => s + Number(it.lineTotal ?? Number(it.referencePrice || 0) * Number(it.requestedQty || 0)), 0);
     return {
       title: t('إذن تحويل أصناف وعهدة سيارة مندوب', 'Rep Goods Transfer & Van Custody Voucher'),
-      docNumber: req.requestNumber,
-      docType: t('إذن تحويل أصناف', 'Item Transfer Permit'),
+      docNumber: req.goodsTransferInvoiceNumber || req.requestNumber,
+      docType: t('فاتورة تحويل أصناف', 'Item Transfer Invoice'),
       date: req.date,
       partyName: req.representativeName,
       warehouseName: `${req.sourceWarehouseName} -> ${req.targetWarehouseName}`,
@@ -540,20 +610,27 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
         t('الصنف', 'Item'),
         t('الوحدة', 'Unit'),
         t('الكمية المطلوبة', 'Requested Qty'),
-        t('المتاح بالسيارة', 'Available in Van'),
-        t('العجز', 'Shortage'),
-        t('المعتمد', 'Approved'),
+        t('السعر المرجعي', 'Ref Price'),
+        t('القيمة', 'Line Total'),
       ],
-      items: req.items.map((it) => ({
-        name: it.productName,
-        unit: t(it.unit),
-        quantity: it.requestedQty,
-        price: it.availableInVanQty,
-        discount: it.shortageQty,
-        total: it.approvedQty ?? it.requestedQty,
-      })),
-      grandTotal: req.items.reduce((s, it) => s + Number(it.requestedQty || 0), 0),
+      items: req.items.map((it) => {
+        const refPrice = Number(it.referencePrice || 0);
+        const lineTotal = Number(it.lineTotal ?? refPrice * Number(it.requestedQty || 0));
+        return {
+          name: it.productName,
+          unit: t(it.unit),
+          quantity: it.requestedQty,
+          price: refPrice,
+          discount: 0,
+          total: lineTotal,
+        };
+      }),
+      grandTotal: computedGoodsTotal > 0 ? computedGoodsTotal : req.items.reduce((s, it) => s + Number(it.requestedQty || 0), 0),
       notes: [
+        req.requestNumber ? `${t('رقم أمر التحويل:', 'Transfer Order:')} ${req.requestNumber}` : '',
+        req.goodsTransferInvoiceNumber ? `${t('فاتورة التحويل:', 'Goods Invoice:')} ${req.goodsTransferInvoiceNumber}` : '',
+        req.financialVoucherNumber ? `${t('السند المالي المرفق:', 'Cash Voucher:')} ${req.financialVoucherNumber} (${formatLocaleNumber(req.attachedCashAmount || 0)} ${t(settings.currency)})` : '',
+        req.settlementBatchNumber ? `${t('دفعة التسوية:', 'Settlement Batch:')} ${req.settlementBatchNumber}` : '',
         req.invoiceNumber ? `${t('الفاتورة المرتبطة:', 'Linked Invoice:')} ${req.invoiceNumber}` : '',
         req.notes || '',
       ].filter(Boolean).join(' | '),
@@ -636,6 +713,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           };
         });
       }
+      const refPrice = Math.round(Number(unitMatch?.sellingPrice ?? matched.sellingPrice ?? matched.purchasePrice ?? 0) * 100) / 100;
       return [
         ...prev,
         {
@@ -647,6 +725,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           requestedQty: 1,
           availableInVanQty: targetWhStock,
           shortageQty: Math.max(0, roundQty3(reqBase - targetWhStock)),
+          referencePrice: refPrice,
         },
       ];
     });
@@ -683,6 +762,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           };
         });
       }
+      const unitObj = prod.units?.find((u) => u.name === effectiveUnit);
+      const refPrice = Math.round(Number(unitObj?.sellingPrice ?? (prod.sellingPrice ?? prod.purchasePrice ?? 0) * unitFactor) * 100) / 100;
       return [
         ...prev,
         {
@@ -694,6 +775,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           requestedQty: qtyVal,
           availableInVanQty: vanStock,
           shortageQty: shortage,
+          referencePrice: refPrice,
         },
       ];
     });
@@ -802,6 +884,10 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
     }));
     const snapshotGrandTotal = selectedItemsForReq.reduce((s, it) => s + Number(it.requestedQty || 0), 0);
 
+    const attachedCashNum = !isRepUser ? Math.max(0, Number(itemReqAttachedCash || 0)) : 0;
+    const goodsTotalValueNum = Math.round(
+      selectedItemsForReq.reduce((s, it) => s + Number(it.referencePrice || 0) * Number(it.requestedQty || 0), 0) * 100
+    ) / 100;
     setIsSubmittingItemReq(true);
     try {
       const res = await createRepItemTransfer({
@@ -818,15 +904,24 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
         targetWarehouseName: targetWh?.name || `سيارة المندوب - ${targetRep.name}`,
         transferMode: effectiveMode,
         autoDispatch: autoDispatchFlag,
-        items: selectedItemsForReq.map(it => ({
-          productId: it.productId,
-          productName: it.productName,
-          unit: it.unit,
-          requestedQty: it.requestedQty,
-          approvedQty: it.requestedQty,
-          availableInVanQty: it.availableInVanQty,
-          shortageQty: it.shortageQty,
-        })),
+        goodsTotalValue: goodsTotalValueNum,
+        attachedCashAmount: attachedCashNum > 0 ? attachedCashNum : undefined,
+        cashboxId: attachedCashNum > 0 ? (itemReqCashboxId || defaultDrawerCashbox?.id || undefined) : undefined,
+        items: selectedItemsForReq.map(it => {
+          const rp = Math.max(0, Math.round(Number(it.referencePrice || 0) * 100) / 100);
+          const lt = Math.round(rp * Number(it.requestedQty || 0) * 100) / 100;
+          return {
+            productId: it.productId,
+            productName: it.productName,
+            unit: it.unit,
+            requestedQty: it.requestedQty,
+            approvedQty: it.requestedQty,
+            availableInVanQty: it.availableInVanQty,
+            shortageQty: it.shortageQty,
+            referencePrice: rp,
+            lineTotal: lt,
+          };
+        }),
         notes: combinedNotes,
       });
 
@@ -1284,20 +1379,28 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
     }
   };
 
-  const getItemReqStatusBadge = (status: RepItemTransferRequest['status']) => {
+  const getItemReqStatusBadge = (status: RepItemTransferRequest['status'], lifecycleStatus?: RepItemTransferRequest['lifecycleStatus']) => {
+    if (lifecycleStatus === 'settled') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-400 text-[10px] font-black">
+          <CheckCircle2 className="w-3 h-3" />
+          <span>{t('تمت التسوية النهائية', 'Settled')}</span>
+        </span>
+      );
+    }
     switch (status) {
       case 'received':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-300 text-[10px] font-bold">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-300 text-[10px] font-bold">
             <CheckCircle2 className="w-3 h-3" />
-            <span>{t('تم الاستلام الفعلي في سيارة المندوب', 'Received in Representative Van')}</span>
+            <span>{t('مستلم بعهدة المندوب', 'Received in Rep Custody')}</span>
           </span>
         );
       case 'executed':
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#EEF3FA] text-[#003589] border border-[#DCE6F5] text-[10px] font-bold">
             <Check className="w-3 h-3" />
-            <span>{t('تم الصرف من المخزن — بانتظار تأكيد استلام المندوب', 'Dispatched — Awaiting Rep Receipt')}</span>
+            <span>{t('مرسل — بانتظار استلام المندوب', 'Sent — Awaiting Rep Receipt')}</span>
           </span>
         );
       case 'approved':
@@ -1314,12 +1417,19 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
             <span>{t('مرفوض من الإدارة', 'Rejected by Management')}</span>
           </span>
         );
+      case 'cancelled':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-bold">
+            <XCircle className="w-3 h-3" />
+            <span>{t('ملغي', 'Cancelled')}</span>
+          </span>
+        );
       case 'pending':
       default:
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300 text-[10px] font-bold">
             <Clock className="w-3 h-3" />
-            <span>{t('قيد المراجعة الإدارية', 'Pending Review')}</span>
+            <span>{t('مسودة / قيد المراجعة', 'Draft / Pending Review')}</span>
           </span>
         );
     }
@@ -1677,19 +1787,209 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
       {/* TAB 2: Item Transfer Requests Linked to Invoice (Section 16) */}
       {activeTab === 'item-transfers' && (
         <div className="space-y-2">
-          <div className="bg-[#EEF3FA] border border-[#DCE6F5] px-3 py-2 rounded-lg text-xs text-[#011E58] flex items-start gap-2.5">
-            <Truck className="w-4 h-4 text-[#003589] shrink-0 mt-0.5" />
-            <div>
-              <h4 className="font-black text-xs">{t('دورة عمل طلبات تحويل أصناف وعهدة المندوب المعتمدة:', 'Approved Rep Item Transfer & Custody Workflow:')}</h4>
-              <p className="mt-0.5 leading-relaxed text-[#002160] text-[11px]">
-                {t(
-                  'عند إصدار المندوب فاتورة مبيعات لعميل جملة ويوجد عجز في كميات السيارة، يتم إنشاء طلب تحويل أصناف مرتبط برقم الفاتورة الأصلية.',
-                  'When a rep issues a wholesale invoice with insufficient van stock, an item transfer request linked to the original invoice is created.'
-                )}{' '}
-                <strong>{t('لا يتم خصم المخزن الرئيسي إلا بعد مراجعة الإدارة والموافقة والتنفيذ الفعلي للتحويل.', 'Main warehouse stock is only deducted after management review, approval, and actual execution.')}</strong>
-              </p>
+          <div className="bg-[#EEF3FA] border border-[#DCE6F5] px-3 py-2 rounded-lg text-xs text-[#011E58] flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Truck className="w-4 h-4 text-[#003589] shrink-0 mt-0.5" />
+              <div>
+                <h4 className="font-black text-xs">{t('دورة عمل أوامر تحويل الأصناف والعهدة المالية:', 'Transfer Orders & Custody Workflow:')}</h4>
+                <p className="mt-0.5 leading-relaxed text-[#002160] text-[11px]">
+                  {t(
+                    'يصدر كل أمر تحويل برقم فاتورة بضاعة (TINV) ورقم سند مالي (TVCH) عند إرفاق نقدية من خزينة الدرج. لا تدخل البضاعة أو النقدية عهدة المندوب إلا بعد ضغط المندوب «استلام».',
+                    'Each transfer order issues a goods invoice (TINV) and optional financial voucher (TVCH) from the main drawer cashbox. Goods and cash only enter rep custody upon clicking Receive.'
+                  )}
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowIntegratedReport((v) => !v)}
+              className={`h-8 px-3 rounded-md text-xs font-black border cursor-pointer shrink-0 ${
+                showIntegratedReport
+                  ? 'bg-[#011E58] text-white border-[#011E58]'
+                  : 'bg-white text-[#011E58] border-[#B8CAE8] hover:bg-blue-50'
+              }`}
+            >
+              {showIntegratedReport
+                ? t('إخفاء التقرير المتكامل', 'Hide Integrated Report')
+                : t('سجل وتقرير أوامر التحويل المتكامل', 'Integrated Transfer Log & Report')}
+            </button>
           </div>
+
+          {showIntegratedReport && (
+            <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5 text-xs shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-black text-[#011E58]">
+                  {t('سجل وتقرير أوامر التحويل المتكامل', 'Integrated Transfer Orders Log & Report')}
+                </h4>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void loadIntegratedReport()}
+                    disabled={reportLoading}
+                    className="h-7 px-2.5 rounded border border-slate-300 bg-white hover:bg-slate-50 font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${reportLoading ? 'animate-spin' : ''}`} />
+                    <span>{t('تحديث', 'Refresh')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reportRows.length === 0}
+                    onClick={() => {
+                      const headers = [
+                        t('رقم التحويل', 'Transfer #'),
+                        t('فاتورة التحويل', 'Goods Inv #'),
+                        t('السند المالي', 'Cash Voucher #'),
+                        t('المندوب', 'Rep'),
+                        t('الإنشاء', 'Created'),
+                        t('الإرسال', 'Sent'),
+                        t('الاستلام', 'Received'),
+                        t('التسوية', 'Settled'),
+                        t('الكميات', 'Qty'),
+                        t('قيمة البضاعة', 'Goods Value'),
+                        t('النقدية المرفقة', 'Attached Cash'),
+                        t('التحصيلات', 'Collections'),
+                        t('المصروفات', 'Expenses'),
+                        t('المرتجعات', 'Returns'),
+                        t('صافي التسوية', 'Net Settlement'),
+                        t('الحالة', 'Lifecycle'),
+                      ];
+                      exportToExcel(
+                        'تقرير_أوامر_التحويل_المتكامل',
+                        headers,
+                        reportRows.map((r) => [
+                          r.requestNumber,
+                          r.goodsTransferInvoiceNumber || '',
+                          r.financialVoucherNumber || '',
+                          r.representativeName,
+                          r.createdAt || r.date,
+                          r.sentAt || '',
+                          r.receivedAt || '',
+                          r.settledAt || '',
+                          r.totalRequestedQty,
+                          r.goodsTotalValue || 0,
+                          r.attachedCashAmount || 0,
+                          r.collectionsTotal || 0,
+                          r.expensesTotal || 0,
+                          r.returnsTotal || 0,
+                          r.netSettlementAmount || 0,
+                          r.lifecycleStatus || r.status,
+                        ])
+                      );
+                    }}
+                    className="h-7 px-2.5 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Excel</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                <select
+                  value={reportRepId}
+                  onChange={(e) => setReportRepId(e.target.value)}
+                  className="h-8 px-2 rounded border border-slate-300 bg-white font-bold"
+                >
+                  <option value="">{t('جميع المناديب', 'All Reps')}</option>
+                  {allRepOptions.map((r) => (
+                    <option key={r.id} value={r.id}>{r.name}</option>
+                  ))}
+                </select>
+                <input type="date" value={reportDateFrom} onChange={(e) => setReportDateFrom(e.target.value)} className="h-8 px-2 rounded border border-slate-300 font-mono" />
+                <input type="date" value={reportDateTo} onChange={(e) => setReportDateTo(e.target.value)} className="h-8 px-2 rounded border border-slate-300 font-mono" />
+                <select
+                  value={reportLifecycle}
+                  onChange={(e) => setReportLifecycle(e.target.value)}
+                  className="h-8 px-2 rounded border border-slate-300 bg-white font-bold"
+                >
+                  <option value="all">{t('كل الحالات', 'All Statuses')}</option>
+                  <option value="draft">{t('مسودة', 'Draft')}</option>
+                  <option value="sent">{t('مرسل', 'Sent')}</option>
+                  <option value="received">{t('مستلم', 'Received')}</option>
+                  <option value="settled">{t('تمت التسوية', 'Settled')}</option>
+                  <option value="rejected">{t('مرفوض', 'Rejected')}</option>
+                  <option value="cancelled">{t('ملغي', 'Cancelled')}</option>
+                </select>
+                <input
+                  type="text"
+                  value={reportSearch}
+                  onChange={(e) => setReportSearch(e.target.value)}
+                  placeholder={t('بحث برقم أمر/فاتورة/صنف...', 'Search order/TINV/item...')}
+                  className="h-8 px-2 rounded border border-slate-300"
+                />
+              </div>
+
+              {reportTotals && (
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 tabular-nums">
+                  <div className="p-2 rounded bg-slate-50 border border-slate-200"><div className="text-[10px] text-slate-500">{t('عدد الأوامر', 'Count')}</div><div className="font-black text-[#011E58]">{formatLocaleNumber(reportTotals.count || 0)}</div></div>
+                  <div className="p-2 rounded bg-slate-50 border border-slate-200"><div className="text-[10px] text-slate-500">{t('قيمة البضاعة', 'Goods')}</div><div className="font-black text-[#011E58]">{formatLocaleNumber(reportTotals.totalGoodsValue || 0)}</div></div>
+                  <div className="p-2 rounded bg-slate-50 border border-slate-200"><div className="text-[10px] text-slate-500">{t('نقدية مرفقة', 'Attached Cash')}</div><div className="font-black text-emerald-700">{formatLocaleNumber(reportTotals.totalAttachedCash || 0)}</div></div>
+                  <div className="p-2 rounded bg-slate-50 border border-slate-200"><div className="text-[10px] text-slate-500">{t('التحصيلات', 'Collections')}</div><div className="font-black text-blue-700">{formatLocaleNumber(reportTotals.totalCollections || 0)}</div></div>
+                  <div className="p-2 rounded bg-slate-50 border border-slate-200"><div className="text-[10px] text-slate-500">{t('المصروفات / المرتجعات', 'Exp / Ret')}</div><div className="font-black text-rose-700">{formatLocaleNumber((reportTotals.totalExpenses || 0) + (reportTotals.totalReturns || 0))}</div></div>
+                  <div className="p-2 rounded bg-emerald-50 border border-emerald-200"><div className="text-[10px] text-emerald-700">{t('صافي التسوية', 'Net Settlement')}</div><div className="font-black text-emerald-900">{formatLocaleNumber(reportTotals.totalNetSettlement || 0)}</div></div>
+                </div>
+              )}
+
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-[11px] text-right border-collapse">
+                  <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                    <tr>
+                      <th className="p-2">{t('أمر التحويل / TINV / TVCH', 'Order / TINV / TVCH')}</th>
+                      <th className="p-2">{t('المندوب', 'Rep')}</th>
+                      <th className="p-2">{t('التواريخ (إنشاء/إرسال/استلام/تسوية)', 'Dates')}</th>
+                      <th className="p-2">{t('الأصناف والكميات', 'Items & Qty')}</th>
+                      <th className="p-2 text-left">{t('قيمة البضاعة', 'Goods')}</th>
+                      <th className="p-2 text-left">{t('النقدية المرفقة', 'Cash')}</th>
+                      <th className="p-2 text-left">{t('التحصيلات', 'Collections')}</th>
+                      <th className="p-2 text-left">{t('المصروفات', 'Expenses')}</th>
+                      <th className="p-2 text-left">{t('المرتجعات', 'Returns')}</th>
+                      <th className="p-2 text-left">{t('صافي التسوية', 'Net')}</th>
+                      <th className="p-2 text-center">{t('الحالة', 'Status')}</th>
+                      <th className="p-2">{t('المستخدمون', 'Users')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 tabular-nums">
+                    {reportRows.length === 0 ? (
+                      <tr><td colSpan={12} className="p-4 text-center text-slate-500 font-bold">{reportLoading ? t('جاري التحميل...', 'Loading...') : t('لا توجد سجلات مطابقة', 'No matching rows')}</td></tr>
+                    ) : (
+                      reportRows.map((r) => (
+                        <tr key={r.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setLedgerTransferId(r.id)}>
+                          <td className="p-2 font-mono">
+                            <div className="font-black text-[#011E58]">{r.requestNumber}</div>
+                            {r.goodsTransferInvoiceNumber && <div className="text-[10px] text-[#003589]">{r.goodsTransferInvoiceNumber}</div>}
+                            {r.financialVoucherNumber && <div className="text-[10px] text-emerald-700">{r.financialVoucherNumber}</div>}
+                          </td>
+                          <td className="p-2 font-bold">{r.representativeName}</td>
+                          <td className="p-2 font-mono text-[10px] space-y-0.5">
+                            <div>{t('إ:', 'C:')} {r.date}</div>
+                            {r.sentAt && <div>{t('ر:', 'S:')} {String(r.sentAt).slice(0, 10)}</div>}
+                            {r.receivedAt && <div>{t('ت:', 'R:')} {String(r.receivedAt).slice(0, 10)}</div>}
+                            {r.settledAt && <div className="text-emerald-700 font-bold">{t('س:', 'F:')} {String(r.settledAt).slice(0, 10)}</div>}
+                          </td>
+                          <td className="p-2 max-w-[180px] truncate" title={(r.items || []).map((i) => `${i.productName} (${i.requestedQty})`).join(' · ')}>
+                            <span className="font-mono font-bold">{formatLocaleNumber(r.totalRequestedQty)}</span> · {(r.items || []).map((i) => i.productName).join('، ')}
+                          </td>
+                          <td className="p-2 text-left font-bold">{formatLocaleNumber(r.goodsTotalValue || 0)}</td>
+                          <td className="p-2 text-left font-bold text-emerald-700">{formatLocaleNumber(r.attachedCashAmount || 0)}</td>
+                          <td className="p-2 text-left">{formatLocaleNumber(r.collectionsTotal || 0)}</td>
+                          <td className="p-2 text-left text-rose-700">{formatLocaleNumber(r.expensesTotal || 0)}</td>
+                          <td className="p-2 text-left text-amber-700">{formatLocaleNumber(r.returnsTotal || 0)}</td>
+                          <td className="p-2 text-left font-black text-[#011E58]">{formatLocaleNumber(r.netSettlementAmount || 0)}</td>
+                          <td className="p-2 text-center">{getItemReqStatusBadge(r.status, r.lifecycleStatus)}</td>
+                          <td className="p-2 text-[10px] text-slate-600 space-y-0.5">
+                            {r.createdBy && <div>{t('إنشاء:', 'C:')} {r.createdBy}</div>}
+                            {r.sentBy && <div>{t('إرسال:', 'S:')} {r.sentBy}</div>}
+                            {r.receivedBy && <div>{t('استلام:', 'R:')} {r.receivedBy}</div>}
+                            {r.settledBy && <div className="text-emerald-700 font-bold">{t('تسوية:', 'F:')} {r.settledBy}</div>}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           <UnifiedDataTable<RepItemTransferRequest>
             compact
@@ -1717,6 +2017,14 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                 render: (req) => (
                   <div className="font-bold font-mono text-[#011E58]">
                     <div>{req.requestNumber}</div>
+                    {req.goodsTransferInvoiceNumber && (
+                      <div className="text-[10px] text-[#003589] font-mono">{req.goodsTransferInvoiceNumber}</div>
+                    )}
+                    {req.financialVoucherNumber && (
+                      <div className="text-[10px] text-emerald-700 font-mono">
+                        {req.financialVoucherNumber} · {formatLocaleNumber(req.attachedCashAmount || 0)}
+                      </div>
+                    )}
                     {req.transferMode === 'custody_dispatch' && (
                       <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-[#DCE6F5] text-[#002160] border border-[#B8CAE8] text-[9px] font-sans font-bold">
                         {t('صرف عهدة مباشر', 'Direct Custody Dispatch')}
@@ -1798,7 +2106,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                 sortable: true,
                 sortValue: (req) => req.status,
                 exportValue: (req) => req.status,
-                render: (req) => getItemReqStatusBadge(req.status),
+                render: (req) => getItemReqStatusBadge(req.status, req.lifecycleStatus),
               },
               {
                 key: 'actions',
@@ -2880,8 +3188,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                 unit: item.unit,
                 unitFactor: item.unitFactor,
                 quantity: item.requestedQty,
-                unitPrice: 0,
-                total: 0,
+                unitPrice: item.referencePrice || 0,
+                total: Math.round(Number(item.referencePrice || 0) * Number(item.requestedQty || 0) * 100) / 100,
                 availableStock: item.availableInVanQty,
                 secondaryBadge:
                   item.shortageQty > 0
@@ -2891,18 +3199,18 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
               products={products}
               warehouses={warehouses}
               currency={settings.currency}
-              priceMode="none"
-              showPriceColumns={false}
+              priceMode="selling"
+              showPriceColumns
               showStockColumn
               stockColumnLabel={t('المتاح بالوجهة', 'Available')}
               qtyColumnLabel={t('الكمية المطلوبة', 'Requested Qty')}
               allowUnitEdit
               allowQtyEdit
-              allowPriceEdit={false}
+              allowPriceEdit
               hideCostInfo={isRepUser}
               recalcPriceOnUnitChange={false}
               onUpdateRow={(idx, patch) => {
-                if (patch.quantity !== undefined && patch.unit === undefined) {
+                if (patch.quantity !== undefined && patch.unit === undefined && patch.unitPrice === undefined) {
                   handleUpdateReqRowQty(idx, patch.quantity);
                   return;
                 }
@@ -2911,6 +3219,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                     if (i !== idx) return it;
                     const nextUnit = patch.unit ?? it.unit;
                     const nextFactor = patch.unitFactor ?? it.unitFactor ?? 1;
+                    const nextRefPrice =
+                      patch.unitPrice !== undefined ? Math.max(0, Math.round(Number(patch.unitPrice || 0) * 100) / 100) : it.referencePrice;
                     const safeQty =
                       patch.quantity !== undefined ? Math.max(0.001, roundQty3(patch.quantity)) : it.requestedQty;
                     const prod = products.find((p) => p.id === it.productId);
@@ -2921,6 +3231,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                       unit: nextUnit,
                       unitFactor: nextFactor,
                       requestedQty: safeQty,
+                      referencePrice: nextRefPrice,
                       availableInVanQty: vanStock,
                       shortageQty: Math.max(0, roundQty3(reqBase - vanStock)),
                     };
@@ -2944,6 +3255,52 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
               emptyStateText={t('لم يتم إضافة أصناف للتحويل بعد', 'No items added to transfer yet')}
             />
 
+            {/* Totals & Optional Attached Cash Voucher (Admin / Non-Rep only) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 bg-emerald-50/60 border border-emerald-200 rounded-lg">
+              <div>
+                <span className="block text-[10px] font-bold text-slate-600">{t('إجمالي قيمة البضاعة (مرجعي):', 'Goods Total Value (Ref):')}</span>
+                <span className="font-mono font-black text-sm text-[#011E58]">
+                  {formatLocaleNumber(
+                    Math.round(selectedItemsForReq.reduce((s, it) => s + Number(it.referencePrice || 0) * Number(it.requestedQty || 0), 0) * 100) / 100
+                  )} {t(settings.currency)}
+                </span>
+              </div>
+              {!isRepUser && itemReqTransferMode !== 'rep_to_rep' && (
+                <>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                      {t('مبلغ مالي مرفق (اختياري — يُنشئ سند TVCH):', 'Attached Cash (Optional — issues TVCH):')}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={itemReqAttachedCash}
+                      onChange={(e) => setItemReqAttachedCash(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full h-8 px-2 rounded-md border border-emerald-300 bg-white font-mono font-bold text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                      {t('الخزينة الرئيسية المصدر للنقدية (الدرج):', 'Source Main Cashbox (Drawer):')}
+                    </label>
+                    <select
+                      value={itemReqCashboxId || defaultDrawerCashbox?.id || ''}
+                      onChange={(e) => setItemReqCashboxId(e.target.value)}
+                      className="w-full h-8 px-2 rounded-md border border-emerald-300 bg-white text-xs font-bold"
+                    >
+                      {operationalMainCashboxes.map((cb) => (
+                        <option key={cb.id} value={cb.id}>
+                          {cb.balanceHidden ? cb.name : `${cb.name} (${formatLocaleNumber(cb.currentBalance ?? 0)} ${t(settings.currency)})`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              )}
+            </div>
+
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('ملاحظات التحويل:', 'Transfer Notes:')}</label>
               <input
@@ -2966,7 +3323,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           title={`${t('تفاصيل طلب تحويل أصناف رقم:', 'Item Transfer Request Details #:')} ${activeItemReqDetail.requestNumber}`}
           footer={
             <div className="flex flex-wrap justify-between items-center gap-2 text-xs">
-              <div>{getItemReqStatusBadge(activeItemReqDetail.status)}</div>
+              <div>{getItemReqStatusBadge(activeItemReqDetail.status, activeItemReqDetail.lifecycleStatus)}</div>
               <div className="flex flex-wrap items-center gap-2">
                 {canPrintDoc && (
                   <button
@@ -3017,7 +3374,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           }
         >
           <div className="space-y-3 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-2.5 bg-slate-50 rounded-lg border border-slate-200">
               <div>
                 <p className="text-slate-500">{t('المندوب:', 'Representative:')} <strong className="text-slate-800">{activeItemReqDetail.representativeName}</strong></p>
                 <p className="text-slate-500">{t('المستودع المصدر:', 'Source Warehouse:')} <strong className="text-slate-800">{activeItemReqDetail.sourceWarehouseName}</strong></p>
@@ -3025,6 +3382,11 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
               <div>
                 <p className="text-slate-500">{t('التاريخ:', 'Date:')} <strong className="font-mono text-slate-800">{activeItemReqDetail.date}</strong></p>
                 <p className="text-slate-500">{t('الفاتورة المرتبطة:', 'Linked Invoice:')} <strong className="text-blue-900">{activeItemReqDetail.invoiceNumber || t('تحويل مباشر', 'Direct Transfer')}</strong></p>
+              </div>
+              <div>
+                <p className="text-slate-500">{t('فاتورة التحويل:', 'Goods Inv:')} <strong className="font-mono text-[#003589]">{activeItemReqDetail.goodsTransferInvoiceNumber || '-'}</strong></p>
+                <p className="text-slate-500">{t('السند المالي المرفق:', 'Cash Voucher:')} <strong className="font-mono text-emerald-700">{activeItemReqDetail.financialVoucherNumber ? `${activeItemReqDetail.financialVoucherNumber} (${formatLocaleNumber(activeItemReqDetail.attachedCashAmount || 0)})` : '-'}</strong></p>
+                <p className="text-slate-500">{t('قيمة البضاعة:', 'Goods Value:')} <strong className="font-mono text-[#011E58]">{formatLocaleNumber(activeItemReqDetail.goodsTotalValue || 0)} {t(settings.currency)}</strong></p>
               </div>
             </div>
 

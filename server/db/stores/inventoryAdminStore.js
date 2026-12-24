@@ -10,6 +10,16 @@ import {
   ensureRepCustodyCashboxJson,
 } from './treasuryStore.js';
 import {
+  deriveTransferLifecycleStatus,
+  resolveMainDrawerCashboxPg,
+  resolveMainDrawerCashboxJson,
+  nextTransferDocNumberPg,
+  appendRepCustodyLedgerPgTx,
+  appendRepCustodyLedgerJsonTx,
+  settleAttachedCashOnTransferReceivePgTx,
+  settleAttachedCashOnTransferReceiveJsonTx,
+} from './transferSettlementStore.js';
+import {
   withJsonTransaction,
   readJsonDatabase,
   writeJsonDatabase,
@@ -540,6 +550,8 @@ export async function getStaffBootstrapData(actor) {
         executedQty: it.executed_qty ?? undefined,
         receivedQty: it.received_qty !== null && it.received_qty !== undefined ? Number(it.received_qty) : undefined,
         discrepancyQty: it.discrepancy_qty !== null && it.discrepancy_qty !== undefined ? Number(it.discrepancy_qty) : undefined,
+        referencePrice: it.reference_price !== null && it.reference_price !== undefined ? round2(it.reference_price) : 0,
+        lineTotal: it.line_total !== null && it.line_total !== undefined ? round2(it.line_total) : 0,
       });
       ritItemsMap.set(it.transfer_id, list);
     }
@@ -819,6 +831,20 @@ export async function getStaffBootstrapData(actor) {
           transferMode: rit.transfer_mode || 'transfer',
           items: ritItemsMap.get(rit.id) || [],
           status: rit.status,
+          lifecycleStatus: deriveTransferLifecycleStatus(rit.status, rit.lifecycle_status),
+          goodsTransferInvoiceNumber: rit.goods_transfer_invoice_number || undefined,
+          financialVoucherNumber: rit.financial_voucher_number || undefined,
+          goodsTotalValue: round2(rit.goods_total_value || 0),
+          attachedCashAmount: round2(rit.attached_cash_amount || 0),
+          attachedCashTransferId: rit.attached_cash_transfer_id || undefined,
+          attachedCashTransferNumber: rit.attached_cash_transfer_number || undefined,
+          cashboxId: rit.cashbox_id || undefined,
+          cashboxName: rit.cashbox_name || '',
+          settlementBatchId: rit.settlement_batch_id || undefined,
+          settlementBatchNumber: rit.settlement_batch_number || undefined,
+          settledBy: rit.settled_by || undefined,
+          settledAt: rit.settled_at ? isoTimestamp(rit.settled_at) : undefined,
+          settlementSummary: rit.settlement_summary && typeof rit.settlement_summary === 'object' ? rit.settlement_summary : undefined,
           rejectionReason: rit.rejection_reason || undefined,
           notes: rit.notes || '',
           createdBy: rit.created_by,
@@ -1931,6 +1957,31 @@ export async function confirmRepTransfer(transferId, { note = '' } = {}, actor, 
             const curRepBal = Number(repRes.rows[0].current_balance || 0);
             const nextRepBal = tr.direction === 'rep_to_owner' ? round2(curRepBal - amount) : round2(curRepBal + amount);
             await client.query('UPDATE representatives SET current_balance = $1 WHERE id = $2', [nextRepBal, repId]);
+            // Keep rep's 1:1 personal custody cashbox & ledger in strict sync
+            const repCb = await ensureRepCustodyCashboxPg(client, repId, repRes.rows[0].name);
+            const repCbLocked = (await client.query('SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE', [repCb.id])).rows[0];
+            const nextRepCbBal =
+              tr.direction === 'rep_to_owner'
+                ? round2(Number(repCbLocked.current_balance || 0) - amount)
+                : round2(Number(repCbLocked.current_balance || 0) + amount);
+            await client.query('UPDATE cashboxes SET current_balance = $1 WHERE id = $2', [nextRepCbBal, repCbLocked.id]);
+            await appendRepCustodyLedgerPgTx(client, {
+              sourceKey: `rep_transfer:${tr.id}:${tr.direction}`,
+              representativeId: repId,
+              representativeName: repRes.rows[0].name || '',
+              custodyCashboxId: repCbLocked.id,
+              entryType: tr.direction === 'rep_to_owner' ? 'deposit_out' : 'handover_in',
+              direction: tr.direction === 'rep_to_owner' ? 'out' : 'in',
+              amount,
+              balanceAfter: nextRepCbBal,
+              relatedTransferId: tr.id,
+              relatedTransferNumber: tr.transfer_number,
+              linkedRepTransferId: tr.linked_rep_transfer_id || null,
+              linkedRepTransferNumber: tr.linked_rep_transfer_number || '',
+              entryDate: dateStr,
+              notes: note || tr.notes || `اعتماد تحويل مالي ${tr.transfer_number}`,
+              actor,
+            });
           }
         }
 
@@ -2028,6 +2079,28 @@ export async function confirmRepTransfer(transferId, { note = '' } = {}, actor, 
       const rep = db.representatives.find((r) => r.id === repId);
       if (rep) {
         rep.currentBalance = tr.direction === 'rep_to_owner' ? round2(rep.currentBalance - amount) : round2(rep.currentBalance + amount);
+        const repCb = ensureRepCustodyCashboxJson(db, repId);
+        repCb.currentBalance =
+          tr.direction === 'rep_to_owner'
+            ? round2(Number(repCb.currentBalance || 0) - amount)
+            : round2(Number(repCb.currentBalance || 0) + amount);
+        appendRepCustodyLedgerJsonTx(db, {
+          sourceKey: `rep_transfer:${tr.id}:${tr.direction}`,
+          representativeId: repId,
+          representativeName: rep.name || '',
+          custodyCashboxId: repCb.id,
+          entryType: tr.direction === 'rep_to_owner' ? 'deposit_out' : 'handover_in',
+          direction: tr.direction === 'rep_to_owner' ? 'out' : 'in',
+          amount,
+          balanceAfter: repCb.currentBalance,
+          relatedTransferId: tr.id,
+          relatedTransferNumber: tr.transferNumber,
+          linkedRepTransferId: tr.linkedRepTransferId || null,
+          linkedRepTransferNumber: tr.linkedRepTransferNumber || '',
+          entryDate: dateStr,
+          notes: note || tr.notes || `اعتماد تحويل مالي ${tr.transferNumber}`,
+          actor,
+        });
       }
       cb.currentBalance = tr.direction === 'rep_to_owner' ? round2(cb.currentBalance + amount) : round2(cb.currentBalance - amount);
       const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
@@ -2259,7 +2332,8 @@ async function applyRepItemTransferStatusPgTx(
 
   const isCustodyDispatch = req.transfer_mode === 'custody_dispatch';
   const isRepToRep = req.transfer_mode === 'rep_to_rep';
-  const isTwoStageDispatch = isCustodyDispatch || isRepToRep;
+  const isStandardRepTransfer = !req.transfer_mode || req.transfer_mode === 'transfer';
+  const isTwoStageDispatch = isCustodyDispatch || isRepToRep || isStandardRepTransfer;
 
   if (isRepActor) {
     if (status === 'executed') {
@@ -2654,9 +2728,12 @@ async function applyRepItemTransferStatusPgTx(
       }
     }
     const confirmNotes = String(notes || '').trim();
+    // Atomically confirm & post any attached cash voucher from "الدرج" -> rep personal custody cashbox (once only)
+    const cashSettlement = await settleAttachedCashOnTransferReceivePgTx(client, req, actor, now, dateStr);
     await client.query(
       `UPDATE rep_item_transfers
        SET status = 'received',
+           lifecycle_status = 'received',
            notes = CASE WHEN $1 <> '' THEN $1 ELSE notes END,
            received_by = $2,
            received_at = $3,
@@ -2665,6 +2742,11 @@ async function applyRepItemTransferStatusPgTx(
        WHERE id = $5`,
       [confirmNotes, actorName, now, actor.id, requestId]
     );
+    const resPayloadRec = { ok: true, requestId, status: 'received', lifecycleStatus: 'received', discrepancies, ...(cashSettlement ? { cashSettlement } : {}) };
+    if (scopedIdem) {
+      await savePgIdempotency(client, scopedIdem, actor, endpoint, resPayloadRec);
+    }
+    return { deduplicated: false, ...resPayloadRec };
   } else {
     let calcDuration = null;
     if (status === 'executed') {
@@ -2673,9 +2755,11 @@ async function applyRepItemTransferStatusPgTx(
       const rawDiff = Number.isFinite(nowMs) && Number.isFinite(createdMs) ? nowMs - createdMs : 0;
       calcDuration = Math.min(MAX_INT4_MS, Math.max(0, Math.round(rawDiff)));
     }
+    const nextLifecycle = deriveTransferLifecycleStatus(status);
     await client.query(
       `UPDATE rep_item_transfers
        SET status = $1::text,
+           lifecycle_status = $7::text,
            notes = CASE WHEN $2 <> '' THEN $2 ELSE notes END,
            reviewed_by = $3,
            reviewed_at = $4::timestamptz,
@@ -2686,10 +2770,10 @@ async function applyRepItemTransferStatusPgTx(
            sent_at = CASE WHEN $1::text = 'executed' THEN $4::timestamptz ELSE sent_at END,
            duration_ms = CASE WHEN $1::text = 'executed' THEN $5::int ELSE duration_ms END
        WHERE id = $6`,
-      [status, String(notes || ''), actorName, now, calcDuration, requestId]
+      [status, String(notes || ''), actorName, now, calcDuration, requestId, nextLifecycle]
     );
   }
-  const resPayload = { ok: true, requestId, status, discrepancies };
+  const resPayload = { ok: true, requestId, status, lifecycleStatus: deriveTransferLifecycleStatus(status), discrepancies };
   if (scopedIdem) {
     await savePgIdempotency(client, scopedIdem, actor, endpoint, resPayload);
   }
@@ -2730,7 +2814,8 @@ function applyRepItemTransferStatusJsonTx(
 
   const isCustodyDispatch = req.transferMode === 'custody_dispatch';
   const isRepToRep = req.transferMode === 'rep_to_rep';
-  const isTwoStageDispatch = isCustodyDispatch || isRepToRep;
+  const isStandardRepTransfer = !req.transferMode || req.transferMode === 'transfer';
+  const isTwoStageDispatch = isCustodyDispatch || isRepToRep || isStandardRepTransfer;
 
   if (isRepActor) {
     if (status === 'executed') {
@@ -3072,8 +3157,11 @@ function applyRepItemTransferStatusJsonTx(
   }
 
   req.status = status;
+  req.lifecycleStatus = deriveTransferLifecycleStatus(status);
   if (notes) req.notes = String(notes);
+  let cashSettlement = null;
   if (status === 'received') {
+    cashSettlement = settleAttachedCashOnTransferReceiveJsonTx(db, req, actor, now, dateStr);
     req.receivedBy = actorName;
     req.receivedAt = now;
     req.confirmedByUserId = actor.id;
@@ -3092,7 +3180,7 @@ function applyRepItemTransferStatusJsonTx(
       }
     }
   }
-  const resPayload = { ok: true, requestId, status, discrepancies };
+  const resPayload = { ok: true, requestId, status, lifecycleStatus: req.lifecycleStatus, discrepancies, ...(cashSettlement ? { cashSettlement } : {}) };
   if (scopedIdem) {
     saveJsonIdempotency(scopedIdem, resPayload);
   }
@@ -3147,6 +3235,15 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
         throw new AppError(400, 'لا يمكن تحويل البضاعة لنفس المندوب', 'SAME_REP_TRANSFER');
       }
     }
+  }
+
+  const rawAttachedCash = Number(payload?.attachedCashAmount ?? payload?.cashAmount ?? 0);
+  if (!Number.isFinite(rawAttachedCash) || rawAttachedCash < 0) {
+    throw new AppError(400, 'المبلغ المالي المرفق بأمر التحويل غير صالح', 'INVALID_ATTACHED_CASH');
+  }
+  const attachedCashAmount = round2(rawAttachedCash);
+  if (attachedCashAmount > 0 && actor.role === 'representative') {
+    throw new AppError(403, 'صرف النقدية المرفقة بأمر التحويل متاح للإدارة فقط', 'FORBIDDEN_ATTACHED_CASH');
   }
 
   const isAutoDisp = (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') && payload.autoDispatch === true;
@@ -3249,16 +3346,21 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
           if (!repTargetWhName) repTargetWhName = dstWhRow.name;
 
           const resolvedItems = [];
+          let goodsTotalValue = 0;
           for (let i = 0; i < items.length; i++) {
             const it = items[i];
             const reqQty = parseFinitePositiveQty(it.requestedQty, 'بيانات الصنف أو الكمية المطلوبة غير صالحة', 'INVALID_TRANSFER_ITEM');
             const prodId = String(it.productId).trim();
             const prodRow = (
-              await client.query('SELECT id, name, barcode, base_unit FROM products WHERE id = $1 LIMIT 1', [prodId])
+              await client.query('SELECT id, name, barcode, base_unit, selling_price, purchase_price FROM products WHERE id = $1 LIMIT 1', [prodId])
             ).rows[0];
             if (!prodRow) {
               throw new AppError(404, `الصنف (${prodId}) غير موجود`, 'PRODUCT_NOT_FOUND');
             }
+            const rawRefPrice = it.referencePrice ?? it.unitPrice ?? prodRow.selling_price ?? prodRow.purchase_price ?? 0;
+            const referencePrice = Number.isFinite(Number(rawRefPrice)) && Number(rawRefPrice) >= 0 ? round2(Number(rawRefPrice)) : 0;
+            const lineTotal = round2(reqQty * referencePrice);
+            goodsTotalValue = round2(goodsTotalValue + lineTotal);
             resolvedItems.push({
               id: `${id}-RITI-${i + 1}`,
               productId: prodId,
@@ -3270,6 +3372,8 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
               shortageQty: safeNonNegativeMeta(it.shortageQty),
               approvedQty: safeOptionalNonNegativeMeta(it.approvedQty),
               executedQty: isAutoDisp ? reqQty : safeOptionalNonNegativeMeta(it.executedQty),
+              referencePrice,
+              lineTotal,
             });
           }
 
@@ -3294,14 +3398,40 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
 
           const rtrSeqRes = await client.query(`SELECT nextval('seq_rep_item_transfer_no') AS n`);
           const requestNumber = `RTR-${String(rtrSeqRes.rows[0].n).padStart(5, '0')}`;
+          const goodsTransferInvoiceNumber = await nextTransferDocNumberPg(client, 'seq_transfer_goods_invoice_no', 'TINV');
+          let financialVoucherNumber = null;
+          let attachedCashTransferId = null;
+          let attachedCashTransferNumber = null;
+          let mainCbId = null;
+          let mainCbName = '';
+          if (attachedCashAmount > 0) {
+            const mainCb = await resolveMainDrawerCashboxPg(client, payload.cashboxId);
+            mainCbId = mainCb.id;
+            mainCbName = mainCb.name;
+            financialVoucherNumber = await nextTransferDocNumberPg(client, 'seq_transfer_fin_voucher_no', 'TVCH');
+            attachedCashTransferId = generateServerId('TRN');
+            const trSeqRes = await client.query(`SELECT nextval('seq_rep_transfer_no') AS n`);
+            attachedCashTransferNumber = `TRN-${new Date().getFullYear()}-${String(trSeqRes.rows[0].n).padStart(5, '0')}`;
+          }
           const actorCtx = await resolveActorIdentityPgTx(client, actor);
           const resolvedOrdId = linkedOrdRow?.id || null;
           const resolvedOrdNo = linkedOrdRow?.request_number || null;
           const resolvedInvoiceId = cleanInvoiceId || linkedOrdRow?.invoice_id || null;
           const resolvedInvoiceNo = cleanInvoiceNumber || linkedOrdRow?.invoice_number || null;
           await client.query(
-            `INSERT INTO rep_item_transfers (id, request_number, date, representative_id, representative_name, sender_representative_id, sender_representative_name, invoice_id, invoice_number, linked_customer_order_id, linked_customer_order_number, source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name, transfer_mode, status, notes, idempotency_key, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending',$17,$18,$19,$20,$21,$22,$23)`,
+            `INSERT INTO rep_item_transfers (
+              id, request_number, date, representative_id, representative_name, sender_representative_id, sender_representative_name,
+              invoice_id, invoice_number, linked_customer_order_id, linked_customer_order_number,
+              source_warehouse_id, source_warehouse_name, target_warehouse_id, target_warehouse_name,
+              transfer_mode, status, lifecycle_status,
+              goods_transfer_invoice_number, financial_voucher_number, goods_total_value,
+              attached_cash_amount, attached_cash_transfer_id, attached_cash_transfer_number,
+              cashbox_id, cashbox_name,
+              notes, idempotency_key, created_by, actor_identity_id, actor_employee_id, acting_role, created_at
+            ) VALUES (
+              $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending','draft',
+              $17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31
+            )`,
             [
               id,
               requestNumber,
@@ -3319,6 +3449,14 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
               repTargetWhId,
               repTargetWhName || '',
               transferMode,
+              goodsTransferInvoiceNumber,
+              financialVoucherNumber,
+              goodsTotalValue,
+              attachedCashAmount,
+              attachedCashTransferId,
+              attachedCashTransferNumber,
+              mainCbId,
+              mainCbName,
               String(payload.notes || ''),
               cleanIdem ? (cleanIdem.length <= 128 ? cleanIdem : scopedIdem) : null,
               actorName,
@@ -3328,10 +3466,44 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
               now,
             ]
           );
+          if (attachedCashAmount > 0 && attachedCashTransferId) {
+            // Pending financial voucher: does NOT touch main cashbox ("الدرج") or rep custody until rep receives!
+            await client.query(
+              `INSERT INTO rep_transfers (
+                id, transfer_number, representative_id, representative_name, direction,
+                sender_id, sender_name, receiver_id, receiver_name, type, amount,
+                cashbox_id, cashbox_name, date, status, notes,
+                linked_rep_transfer_id, linked_rep_transfer_number,
+                sent_at, audit_trail, created_by, actor_identity_id, actor_employee_id, acting_role, created_at
+              ) VALUES (
+                $1,$2,$3,$4,'owner_to_rep','OWNER','الفرع الرئيسي (الخزينة)',$3,$4,'owner_to_rep',$5,
+                $6,$7,$8,'awaiting_receipt',$9,$10,$11,$12,$13,$14,$15,$16,$17,$12
+              )`,
+              [
+                attachedCashTransferId,
+                attachedCashTransferNumber,
+                representativeId,
+                representativeName,
+                attachedCashAmount,
+                mainCbId,
+                mainCbName,
+                dateStr,
+                `سند مالي مرفق بأمر التحويل ${requestNumber} (رقم السند ${financialVoucherNumber}) — لا يدخل العهدة قبل الاستلام`,
+                id,
+                requestNumber,
+                now,
+                JSON.stringify([{ timestamp: now, action: `إصدار سند مالي مرفق بأمر التحويل ${requestNumber}`, user: actorName, note: financialVoucherNumber }]),
+                actorName,
+                actorCtx.actorIdentityId || null,
+                actorCtx.actorEmployeeId || null,
+                (actorCtx.actingRole || actor.role) ? String(actorCtx.actingRole || actor.role).slice(0, 32) : null,
+              ]
+            );
+          }
           for (const rItem of resolvedItems) {
             await client.query(
-              `INSERT INTO rep_item_transfer_items (id, transfer_id, product_id, product_name, barcode, unit, requested_qty, available_in_van_qty, shortage_qty, approved_qty, executed_qty)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+              `INSERT INTO rep_item_transfer_items (id, transfer_id, product_id, product_name, barcode, unit, requested_qty, available_in_van_qty, shortage_qty, approved_qty, executed_qty, reference_price, line_total)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
               [
                 rItem.id,
                 id,
@@ -3344,6 +3516,8 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
                 rItem.shortageQty,
                 rItem.approvedQty,
                 null,
+                rItem.referencePrice,
+                rItem.lineTotal,
               ]
             );
           }
@@ -3415,6 +3589,15 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
             requestNumber,
             date: dateStr,
             status: isAutoDisp ? 'executed' : 'pending',
+            lifecycleStatus: isAutoDisp ? 'sent' : 'draft',
+            goodsTransferInvoiceNumber,
+            financialVoucherNumber: financialVoucherNumber || undefined,
+            goodsTotalValue,
+            attachedCashAmount,
+            attachedCashTransferId: attachedCashTransferId || undefined,
+            attachedCashTransferNumber: attachedCashTransferNumber || undefined,
+            cashboxId: mainCbId || undefined,
+            cashboxName: mainCbName || '',
             dispatchedBy: isAutoDisp ? actorName : undefined,
             dispatchedAt: isAutoDisp ? dispatchedAtIso : undefined,
             sentBy: isAutoDisp ? actorName : undefined,
@@ -3543,12 +3726,17 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
     if (!srcWhName) srcWhName = srcWhRow.name;
     if (!repTargetWhName) repTargetWhName = dstWhRow.name;
 
+    let goodsTotalValueJson = 0;
     const clonedItems = items.map((it, i) => {
       const reqQty = parseFinitePositiveQty(it.requestedQty, 'بيانات الصنف أو الكمية المطلوبة غير صالحة', 'INVALID_TRANSFER_ITEM');
       const prodRow = (db.products || []).find((p) => p.id === it.productId);
       if (!prodRow) {
         throw new AppError(404, `الصنف (${it.productId}) غير موجود`, 'PRODUCT_NOT_FOUND');
       }
+      const rawRefPrice = it.referencePrice ?? it.unitPrice ?? prodRow.sellingPrice ?? prodRow.purchasePrice ?? 0;
+      const referencePrice = Number.isFinite(Number(rawRefPrice)) && Number(rawRefPrice) >= 0 ? round2(Number(rawRefPrice)) : 0;
+      const lineTotal = round2(reqQty * referencePrice);
+      goodsTotalValueJson = round2(goodsTotalValueJson + lineTotal);
       return {
         ...it,
         id: it.id || `${id}-RITI-${i + 1}`,
@@ -3556,6 +3744,8 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
         barcode: String(it.barcode ?? prodRow.barcode ?? ''),
         unit: String(it.unit || prodRow.baseUnit || 'قطعة'),
         requestedQty: reqQty,
+        referencePrice,
+        lineTotal,
       };
     });
 
@@ -3581,6 +3771,44 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
     const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
     const rtrSeqJson = nextJsonSequence(db, 'repItemTransferNo', db.repItemTransfers || [], 'requestNumber', /^RTR-(\d+)$/i);
     const requestNumber = `RTR-${String(rtrSeqJson).padStart(5, '0')}`;
+    const tinvSeqJson = nextJsonSequence(db, 'transferGoodsInvoiceNo', db.repItemTransfers || [], 'goodsTransferInvoiceNumber', /(\d+)$/);
+    const goodsTransferInvoiceNumberJson = `TINV-${new Date().getFullYear()}-${String(tinvSeqJson).padStart(5, '0')}`;
+    let financialVoucherNumberJson;
+    let attachedCashTransferIdJson;
+    let attachedCashTransferNumberJson;
+    let mainCbJson = null;
+    if (attachedCashAmount > 0) {
+      mainCbJson = resolveMainDrawerCashboxJson(db, payload.cashboxId);
+      const tvchSeqJson = nextJsonSequence(db, 'transferFinVoucherNo', db.repItemTransfers || [], 'financialVoucherNumber', /(\d+)$/);
+      financialVoucherNumberJson = `TVCH-${new Date().getFullYear()}-${String(tvchSeqJson).padStart(5, '0')}`;
+      attachedCashTransferIdJson = generateServerId('TRN');
+      const trSeqJson = nextJsonSequence(db, 'repTransferNo', db.repTransfers || [], 'transferNumber', /(\d+)$/);
+      attachedCashTransferNumberJson = `TRN-${new Date().getFullYear()}-${String(trSeqJson).padStart(5, '0')}`;
+      if (!Array.isArray(db.repTransfers)) db.repTransfers = [];
+      db.repTransfers.unshift({
+        id: attachedCashTransferIdJson,
+        transferNumber: attachedCashTransferNumberJson,
+        representativeId,
+        representativeName,
+        date: dateStr,
+        timestamp: now,
+        direction: 'owner_to_rep',
+        senderId: 'OWNER',
+        senderName: 'الفرع الرئيسي (الخزينة)',
+        receiverId: representativeId,
+        receiverName: representativeName,
+        amount: attachedCashAmount,
+        cashboxId: mainCbJson.id,
+        cashboxName: mainCbJson.name,
+        notes: `سند مالي مرفق بأمر التحويل ${requestNumber} (رقم السند ${financialVoucherNumberJson}) — لا يدخل العهدة قبل الاستلام`,
+        linkedRepTransferId: id,
+        linkedRepTransferNumber: requestNumber,
+        status: 'awaiting_receipt',
+        sentAt: now,
+        createdBy: actorName,
+        auditTrail: [{ timestamp: now, action: `إصدار سند مالي مرفق بأمر التحويل ${requestNumber}`, user: actorName, note: financialVoucherNumberJson }],
+      });
+    }
     const resolvedOrdIdJson = linkedOrdJson?.id || undefined;
     const resolvedOrdNoJson = linkedOrdJson?.requestNumber || undefined;
     const resolvedInvoiceIdJson = payload.invoiceId || linkedOrdJson?.invoiceId || undefined;
@@ -3605,6 +3833,15 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       requestNumber,
       date: dateStr,
       status: 'pending',
+      lifecycleStatus: 'draft',
+      goodsTransferInvoiceNumber: goodsTransferInvoiceNumberJson,
+      financialVoucherNumber: financialVoucherNumberJson,
+      goodsTotalValue: goodsTotalValueJson,
+      attachedCashAmount,
+      attachedCashTransferId: attachedCashTransferIdJson,
+      attachedCashTransferNumber: attachedCashTransferNumberJson,
+      cashboxId: mainCbJson?.id,
+      cashboxName: mainCbJson?.name || '',
       notes: String(payload.notes || ''),
       idempotencyKey: cleanIdem || undefined,
       createdBy: actorName,
@@ -3681,6 +3918,15 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
       requestNumber,
       date: dateStr,
       status: isAutoDisp ? 'executed' : 'pending',
+      lifecycleStatus: isAutoDisp ? 'sent' : 'draft',
+      goodsTransferInvoiceNumber: goodsTransferInvoiceNumberJson,
+      financialVoucherNumber: financialVoucherNumberJson,
+      goodsTotalValue: goodsTotalValueJson,
+      attachedCashAmount,
+      attachedCashTransferId: attachedCashTransferIdJson,
+      attachedCashTransferNumber: attachedCashTransferNumberJson,
+      cashboxId: mainCbJson?.id,
+      cashboxName: mainCbJson?.name || '',
       dispatchedBy: isAutoDisp ? actorName : undefined,
       dispatchedAt: isAutoDisp ? dispatchedAtIso : undefined,
       sentBy: isAutoDisp ? actorName : undefined,

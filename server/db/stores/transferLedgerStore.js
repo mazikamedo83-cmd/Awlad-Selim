@@ -198,6 +198,31 @@ export async function getTransferOrderLedger(transferId, actor) {
       targetWarehouseName: trRow.target_warehouse_name || '',
       transferMode: trRow.transfer_mode || 'transfer',
       status: trRow.status,
+      lifecycleStatus:
+        trRow.lifecycle_status === 'settled'
+          ? 'settled'
+          : trRow.status === 'received'
+          ? 'received'
+          : trRow.status === 'executed' || trRow.status === 'sent'
+          ? 'sent'
+          : trRow.status === 'rejected'
+          ? 'rejected'
+          : trRow.status === 'cancelled'
+          ? 'cancelled'
+          : 'draft',
+      goodsTransferInvoiceNumber: trRow.goods_transfer_invoice_number || undefined,
+      financialVoucherNumber: trRow.financial_voucher_number || undefined,
+      goodsTotalValue: round2(trRow.goods_total_value || 0),
+      attachedCashAmount: round2(trRow.attached_cash_amount || 0),
+      attachedCashTransferId: trRow.attached_cash_transfer_id || undefined,
+      attachedCashTransferNumber: trRow.attached_cash_transfer_number || undefined,
+      cashboxId: trRow.cashbox_id || undefined,
+      cashboxName: trRow.cashbox_name || '',
+      settlementBatchId: trRow.settlement_batch_id || undefined,
+      settlementBatchNumber: trRow.settlement_batch_number || undefined,
+      settledBy: trRow.settled_by || undefined,
+      settledAt: trRow.settled_at ? isoTimestamp(trRow.settled_at) : undefined,
+      settlementSummary: trRow.settlement_summary && typeof trRow.settlement_summary === 'object' ? trRow.settlement_summary : undefined,
       notes: trRow.notes || '',
       rejectionReason: trRow.rejection_reason || undefined,
       createdBy: trRow.created_by || '',
@@ -222,6 +247,8 @@ export async function getTransferOrderLedger(transferId, actor) {
         executedQty: it.executed_qty !== null && it.executed_qty !== undefined ? Number(it.executed_qty) : null,
         receivedQty: it.received_qty !== null && it.received_qty !== undefined ? Number(it.received_qty) : null,
         discrepancyQty: it.discrepancy_qty !== null && it.discrepancy_qty !== undefined ? Number(it.discrepancy_qty) : null,
+        referencePrice: round2(it.reference_price || 0),
+        lineTotal: round2(it.line_total || 0),
       })),
     };
     assertRepOwnership(transfer);
@@ -719,7 +746,24 @@ export async function getTransferOrderLedger(transferId, actor) {
     if (!trRow) {
       throw new AppError(404, 'أمر التحويل غير موجود', 'TRANSFER_ORDER_NOT_FOUND');
     }
-    transfer = { ...trRow };
+    const rawStatus = String(trRow.status || 'pending');
+    const lifecycleStatus =
+      trRow.lifecycleStatus ||
+      (rawStatus === 'executed'
+        ? 'sent'
+        : rawStatus === 'received'
+        ? 'received'
+        : rawStatus === 'rejected'
+        ? 'rejected'
+        : rawStatus === 'cancelled'
+        ? 'cancelled'
+        : 'draft');
+    transfer = {
+      ...trRow,
+      lifecycleStatus,
+      goodsTotalValue: round2(Number(trRow.goodsTotalValue || 0)),
+      attachedCashAmount: round2(Number(trRow.attachedCashAmount || 0)),
+    };
     assertRepOwnership(transfer);
 
     const tid = transfer.id;
@@ -879,9 +923,9 @@ export async function getTransferOrderLedger(transferId, actor) {
     docNumber: transfer.requestNumber,
     date: transfer.date,
     createdAt: transfer.createdAt,
-    amount: 0,
-    status: transfer.status,
-    label: `أمر تحويل (${transfer.sourceWarehouseName} ← ${transfer.targetWarehouseName})`,
+    amount: round2(Number(transfer.goodsTotalValue || 0) + Number(transfer.attachedCashAmount || 0)),
+    status: transfer.lifecycleStatus || transfer.status,
+    label: `أمر تحويل (${transfer.sourceWarehouseName} ← ${transfer.targetWarehouseName})${transfer.goodsTransferInvoiceNumber ? ` · فاتورة ${transfer.goodsTransferInvoiceNumber}` : ''}${Number(transfer.attachedCashAmount || 0) > 0 ? ` · نقدية مرفقة ${round2(transfer.attachedCashAmount)}` : ''}`,
   });
   for (const inv of invoices) {
     timeline.push({

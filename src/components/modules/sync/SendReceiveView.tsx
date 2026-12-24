@@ -25,12 +25,15 @@ import {
   XCircle,
 } from 'lucide-react';
 import type {
+  PendingRepOperationsSummary,
   ReceivePreviewResponse,
+  RepSettlementBatch,
   SendReceiveActivityLogResponse,
   SendReceiveHistoryEntry,
   SyncConflictRecord,
   SyncQueueItem,
 } from '../../../types';
+import { apiRequest } from '../../../services/api';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
 import { usePreferences } from '../../../context/PreferencesContext';
@@ -137,6 +140,8 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
     representatives = [],
     repItemTransfers = [],
     repCustodyReturnRequests = [],
+    cashboxes = [],
+    refreshData,
     settings,
   } = useData();
   const { t, dir, isRtl } = usePreferences();
@@ -179,6 +184,227 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
     type: 'success' | 'error' | 'warning' | 'info';
     text: string;
   } | null>(null);
+
+  // Rep Custody Settlement Batches («إرسال جميع العمليات للإدارة» & «استلام وتسوية»)
+  const isRepActor = currentUser?.role === 'representative';
+  const isAdminOrManager =
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'manager' ||
+    Boolean(currentUser?.permissions?.canManageTransfers) ||
+    Boolean(currentUser?.permissions?.canManageReps);
+  const myRepId = useMemo(() => {
+    if (!isRepActor) return '';
+    const match = (representatives || []).find((r) => r.userId && r.userId === currentUser?.id);
+    return match?.id || '';
+  }, [isRepActor, representatives, currentUser?.id]);
+  const [selectedSettlementRepId, setSelectedSettlementRepId] = useState<string>('');
+  const [pendingSummary, setPendingSummary] = useState<PendingRepOperationsSummary | null>(null);
+  const [loadingPendingSummary, setLoadingPendingSummary] = useState(false);
+  const [sendingAllOps, setSendingAllOps] = useState(false);
+  const [sendAllNotes, setSendAllNotes] = useState('');
+  const sendAllIdemRef = useRef<string | null>(null);
+
+  const [settlementBatches, setSettlementBatches] = useState<RepSettlementBatch[]>([]);
+  const [loadingBatches, setLoadingBatches] = useState(false);
+  const [activeSettleBatch, setActiveSettleBatch] = useState<RepSettlementBatch | null>(null);
+  const [settleCashAmount, setSettleCashAmount] = useState<string>('');
+  const [settleCashboxId, setSettleCashboxId] = useState<string>('');
+  const [settleNotes, setSettleNotes] = useState<string>('');
+  const [settlingBatch, setSettlingBatch] = useState(false);
+  const settleIdemMapRef = useRef<Record<string, string>>({});
+
+  const mainDrawerCashboxes = useMemo(() => {
+    return (cashboxes || []).filter((c) => {
+      const id = String(c.id || '').toLowerCase();
+      const sub = String((c as any).subtype || '').toLowerCase();
+      if (id === 'cb-in-transit' || sub === 'in_transit' || sub === 'rep_cashbox' || sub === 'employee_cashbox') {
+        return false;
+      }
+      if (String(c.name || '').includes('بالطريق')) return false;
+      return true;
+    });
+  }, [cashboxes]);
+
+  const defaultDrawerCb = useMemo(() => {
+    return (
+      mainDrawerCashboxes.find((c) => String(c.name || '').trim() === 'الدرج') ||
+      mainDrawerCashboxes.find((c) => String(c.name || '').includes('الدرج')) ||
+      mainDrawerCashboxes.find((c) => (c as any).isDefault) ||
+      mainDrawerCashboxes[0] ||
+      null
+    );
+  }, [mainDrawerCashboxes]);
+
+  const loadSettlementBatches = useCallback(async () => {
+    setLoadingBatches(true);
+    try {
+      const qs = new URLSearchParams();
+      if (filterRepId !== 'all') qs.set('representativeId', filterRepId);
+      const res = await apiRequest<{ ok: boolean; batches: RepSettlementBatch[] }>(
+        `/api/inventory/rep-settlements${qs.toString() ? `?${qs.toString()}` : ''}`
+      );
+      setSettlementBatches(Array.isArray(res?.batches) ? res.batches : []);
+    } catch {
+      setSettlementBatches([]);
+    } finally {
+      setLoadingBatches(false);
+    }
+  }, [filterRepId]);
+
+  useEffect(() => {
+    void loadSettlementBatches();
+  }, [loadSettlementBatches]);
+
+  const handleOpenSendAllPreview = async () => {
+    if (loadingPendingSummary || sendingAllOps) return;
+    setBanner(null);
+    const targetRepId = isRepActor ? myRepId : selectedSettlementRepId;
+    setLoadingPendingSummary(true);
+    try {
+      const qs = new URLSearchParams();
+      if (targetRepId) qs.set('representativeId', targetRepId);
+      const res = await apiRequest<{ ok: boolean; summary: PendingRepOperationsSummary }>(
+        `/api/inventory/rep-settlements/pending-summary${qs.toString() ? `?${qs.toString()}` : ''}`
+      );
+      if (res?.summary) {
+        setPendingSummary(res.summary);
+        setSendAllNotes('');
+        if (!sendAllIdemRef.current) {
+          sendAllIdemRef.current = `SALL-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+        }
+      }
+    } catch (err: any) {
+      setBanner({
+        type: 'error',
+        text: err?.message || t('تعذر تجميع العمليات المعلقة للمندوب.', 'Could not load pending representative operations.'),
+      });
+    } finally {
+      setLoadingPendingSummary(false);
+    }
+  };
+
+  const handleConfirmSendAllOperations = async () => {
+    if (!pendingSummary || sendingAllOps) return;
+    setSendingAllOps(true);
+    setBanner(null);
+    const idemKey =
+      sendAllIdemRef.current ||
+      `SALL-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    sendAllIdemRef.current = idemKey;
+    try {
+      const res = await apiRequest<{ ok: boolean; deduplicated?: boolean; batch?: RepSettlementBatch }>(
+        '/api/inventory/rep-settlements/send-all',
+        {
+          method: 'POST',
+          idempotencyKey: idemKey,
+          body: {
+            representativeId: pendingSummary.representative.id,
+            transferOrderId: pendingSummary.transferOrder?.id || undefined,
+            notes: sendAllNotes.trim() || undefined,
+            idempotencyKey: idemKey,
+          },
+        }
+      );
+      // Clear idempotency key only once server confirms receipt so retries stay safe after disconnect
+      sendAllIdemRef.current = null;
+      setPendingSummary(null);
+      setBanner({
+        type: 'success',
+        text: res.deduplicated
+          ? t(
+              `تم تأكيد الدفعة مسبقاً (${res.batch?.batchNumber || ''}) دون تكرار.`,
+              `Batch already recorded (${res.batch?.batchNumber || ''}) with zero duplication.`
+            )
+          : t(
+              `تم إرسال جميع العمليات للإدارة بنجاح في دفعة رقم ${res.batch?.batchNumber || ''} مع حفظ نسخة لدى المندوب حتى إتمام التسوية النهائية.`,
+              `All pending operations sent to management in batch ${res.batch?.batchNumber || ''}; rep copy retained until final settlement.`
+            ),
+      });
+      await Promise.all([loadSettlementBatches(), loadActivityLog(), refreshData()]);
+    } catch (err: any) {
+      setBanner({
+        type: 'error',
+        text:
+          err?.message ||
+          t(
+            'تعذر إتمام الإرسال — تم الاحتفاظ بمفتاح منع التكرار، يمكنك إعادة المحاولة بأمان.',
+            'Send failed — idempotency key retained so you can retry safely.'
+          ),
+      });
+    } finally {
+      setSendingAllOps(false);
+    }
+  };
+
+  const handleOpenSettleBatch = async (batch: RepSettlementBatch) => {
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ ok: boolean; batch: RepSettlementBatch }>(
+        `/api/inventory/rep-settlements/${encodeURIComponent(batch.id)}`
+      );
+      const fullBatch = res?.batch || batch;
+      setActiveSettleBatch(fullBatch);
+      setSettleCashAmount(String(fullBatch.cashOwedAmount > 0 ? fullBatch.cashOwedAmount : 0));
+      setSettleCashboxId(fullBatch.targetCashboxId || defaultDrawerCb?.id || '');
+      setSettleNotes('');
+      if (!settleIdemMapRef.current[fullBatch.id]) {
+        settleIdemMapRef.current[fullBatch.id] = `SSTL-${fullBatch.id.slice(-6)}-${Date.now().toString(36).toUpperCase()}`;
+      }
+    } catch (err: any) {
+      setBanner({
+        type: 'error',
+        text: err?.message || t('تعذر تحميل تفاصيل دفعة التسوية.', 'Failed to load settlement batch details.'),
+      });
+    }
+  };
+
+  const handleConfirmSettleBatch = async () => {
+    if (!activeSettleBatch || settlingBatch) return;
+    setSettlingBatch(true);
+    setBanner(null);
+    const batchId = activeSettleBatch.id;
+    const idemKey =
+      settleIdemMapRef.current[batchId] ||
+      `SSTL-${batchId.slice(-6)}-${Date.now().toString(36).toUpperCase()}`;
+    settleIdemMapRef.current[batchId] = idemKey;
+    try {
+      const res = await apiRequest<{ ok: boolean; deduplicated?: boolean; cashSettledAmount?: number; batch?: RepSettlementBatch }>(
+        `/api/inventory/rep-settlements/${encodeURIComponent(batchId)}/settle`,
+        {
+          method: 'POST',
+          idempotencyKey: idemKey,
+          body: {
+            cashSettledAmount: Math.max(0, Number(settleCashAmount || 0)),
+            targetCashboxId: settleCashboxId || defaultDrawerCb?.id || undefined,
+            notes: settleNotes.trim() || undefined,
+            idempotencyKey: idemKey,
+          },
+        }
+      );
+      delete settleIdemMapRef.current[batchId];
+      setActiveSettleBatch(null);
+      setBanner({
+        type: 'success',
+        text: res.deduplicated
+          ? t(
+              `تم استلام وتسوية هذه الدفعة مسبقاً (${res.batch?.batchNumber || ''}) دون تكرار.`,
+              `Batch already settled (${res.batch?.batchNumber || ''}) with zero duplication.`
+            )
+          : t(
+              `تم استلام وتسوية الدفعة ${res.batch?.batchNumber || ''} وربط كافة المستندات بأمر التحويل الأصلي وتوريد ${formatLocaleNumber(res.cashSettledAmount || 0)} ${currencyLabel} إلى خزينة الدرج.`,
+              `Settled batch ${res.batch?.batchNumber || ''}, linked all documents to the original transfer order, and deposited ${formatLocaleNumber(res.cashSettledAmount || 0)} ${currencyLabel} to main drawer cashbox.`
+            ),
+      });
+      await Promise.all([loadSettlementBatches(), loadActivityLog(), refreshData()]);
+    } catch (err: any) {
+      setBanner({
+        type: 'error',
+        text: err?.message || t('تعذر إتمام التسوية — يمكنك إعادة المحاولة بأمان دون تكرار.', 'Settlement failed — safe to retry without duplication.'),
+      });
+    } finally {
+      setSettlingBatch(false);
+    }
+  };
 
   const loadActivityLog = useCallback(async () => {
     setLoadingLog(true);
@@ -983,6 +1209,166 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
           </div>
         </section>
       </div>
+
+      {/* REP CUSTODY SETTLEMENT SECTION: «إرسال جميع العمليات للإدارة» & «استلام وتسوية» */}
+      <section
+        aria-label={t('تسوية وإرسال جميع عمليات المندوب للإدارة', 'Representative Operations Settlement')}
+        data-testid="rep-settlement-section"
+        className="rounded-lg bg-white dark:bg-[#0E1C36] border border-[#C6D5EE] dark:border-[#24437A] p-3.5 space-y-3 shadow-xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 dark:border-[#1E3357] pb-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-md bg-[#011E58] text-white flex items-center justify-center shrink-0">
+              <Send className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-black text-[#011E58] dark:text-[#F3F7FC]">
+                {t('إرسال جميع العمليات للإدارة وتسوية العهدة', 'Send All Operations to Management & Settle Custody')}
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-[#9AB0D2]">
+                {t(
+                  'تجميع كل فواتير البيع والشراء والتحصيلات والمرتجعات والمصروفات والتحويلات غير المرسلة في دفعة تسوية ذرية واحدة مع ربطها بأمر التحويل الأصلي',
+                  'Bundle all pending sales, purchases, collections, returns, expenses, and transfers in one atomic settlement batch linked to the original transfer order'
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!isRepActor && (
+              <select
+                value={selectedSettlementRepId}
+                onChange={(e) => setSelectedSettlementRepId(e.target.value)}
+                className="h-9 px-2.5 rounded-md border border-slate-300 dark:border-[#2B436E] bg-white dark:bg-[#0A162B] text-xs font-bold"
+              >
+                <option value="">{t('-- اختر المندوب --', '-- Select Rep --')}</option>
+                {representatives.map((r) => (
+                  <option key={r.id} value={r.id}>{r.name}</option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              data-testid="send-all-settlement-btn"
+              disabled={loadingPendingSummary || sendingAllOps || (!isRepActor && !selectedSettlementRepId)}
+              onClick={() => void handleOpenSendAllPreview()}
+              className="h-9 px-4 rounded-md bg-[#011E58] hover:bg-[#003589] disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+            >
+              {loadingPendingSummary ? (
+                <RefreshCw className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
+              <span>{t('إرسال جميع العمليات للإدارة', 'Send All Operations to Management')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Incoming / Sent Settlement Batches Table */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-black text-[#011E58] dark:text-[#DCE6F5]">
+              {isRepActor
+                ? t('دفعات التسوية المرسلة (تُحفظ نسخة لديك حتى التسوية النهائية)', 'My Sent Settlement Batches (Copy Retained Until Settled)')
+                : t('دفعات التسوية الواردة من المناديب — مراجعة واستلام وتسوية', 'Incoming Rep Settlement Batches — Review & Settle')}
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadSettlementBatches()}
+              disabled={loadingBatches}
+              className="h-7 px-2.5 rounded border border-slate-300 dark:border-[#2B436E] bg-white dark:bg-[#0A162B] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <RefreshCw className={`w-3 h-3 ${loadingBatches ? 'animate-spin' : ''}`} />
+              <span>{t('تحديث', 'Refresh')}</span>
+            </button>
+          </div>
+
+          {settlementBatches.length === 0 ? (
+            <div className="rounded-md border border-dashed border-slate-300 dark:border-[#24437A] p-3 text-center text-[11px] font-bold text-slate-500">
+              {loadingBatches
+                ? t('جاري تحميل دفعات التسوية...', 'Loading settlement batches...')
+                : t('لا توجد دفعات تسوية مسجلة حتى الآن.', 'No settlement batches recorded yet.')}
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-md border border-slate-200 dark:border-[#21375C]">
+              <table className="w-full text-[11px] text-start border-collapse tabular-nums">
+                <thead className="bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] border-b border-slate-200 dark:border-[#21375C]">
+                  <tr>
+                    <th className="p-2 text-start">{t('رقم الدفعة', 'Batch #')}</th>
+                    <th className="p-2 text-start">{t('المندوب', 'Rep')}</th>
+                    <th className="p-2 text-start">{t('أمر التحويل', 'Transfer #')}</th>
+                    <th className="p-2 text-center">{t('العمليات', 'Ops')}</th>
+                    <th className="p-2 text-left">{t('التحصيلات', 'Collections')}</th>
+                    <th className="p-2 text-left">{t('المصروفات', 'Expenses')}</th>
+                    <th className="p-2 text-left">{t('المرتجعات', 'Returns')}</th>
+                    <th className="p-2 text-left">{t('صافي التسوية', 'Net')}</th>
+                    <th className="p-2 text-center">{t('الحالة', 'Status')}</th>
+                    <th className="p-2 text-center">{t('إجراء', 'Action')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-[#1E3357]">
+                  {settlementBatches.map((b) => (
+                    <tr key={b.id} className="hover:bg-slate-50 dark:hover:bg-[#13264A]/40">
+                      <td className="p-2 font-mono font-black text-[#003589] dark:text-[#7FB2FF]">{b.batchNumber}</td>
+                      <td className="p-2 font-bold">{b.representativeName}</td>
+                      <td className="p-2 font-mono">{b.transferOrderNumber || '-'}</td>
+                      <td className="p-2 text-center font-mono font-bold">{fmt(b.operationsCount)}</td>
+                      <td className="p-2 text-left text-emerald-700 font-bold">{fmt(b.totalCollectionsAmount)}</td>
+                      <td className="p-2 text-left text-rose-700">{fmt(b.totalExpensesAmount)}</td>
+                      <td className="p-2 text-left text-amber-700">{fmt(b.totalReturnsAmount)}</td>
+                      <td className="p-2 text-left font-black text-[#011E58] dark:text-white">{fmt(b.netSettlementAmount)}</td>
+                      <td className="p-2 text-center">
+                        <div className="flex flex-col items-center gap-0.5">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                            b.lifecycleStatus === 'settled'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              : b.lifecycleStatus === 'sent'
+                              ? 'bg-blue-50 text-blue-800 border-blue-300'
+                              : 'bg-slate-100 text-slate-700 border-slate-300'
+                          }`}>
+                            {b.lifecycleStatus === 'settled'
+                              ? t('تمت التسوية', 'Settled')
+                              : b.lifecycleStatus === 'sent'
+                              ? t('مرسل للإدارة', 'Sent to Admin')
+                              : b.lifecycleStatus === 'received'
+                              ? t('مستلم', 'Received')
+                              : t(b.lifecycleStatus)}
+                          </span>
+                          {b.repCopyRetained && (
+                            <span className="text-[9px] text-amber-700 font-bold">
+                              {t('نسخة محفوظة لدى المندوب', 'Copy retained by rep')}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-2 text-center">
+                        {isAdminOrManager && !isRepActor && b.lifecycleStatus !== 'settled' ? (
+                          <button
+                            type="button"
+                            data-testid={`settle-batch-btn-${b.batchNumber}`}
+                            onClick={() => void handleOpenSettleBatch(b)}
+                            className="h-7 px-2.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
+                          >
+                            {t('استلام وتسوية', 'Receive & Settle')}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenSettleBatch(b)}
+                            className="h-7 px-2.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] text-[11px] font-bold cursor-pointer"
+                          >
+                            {t('عرض الكشف', 'View')}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* UNIFIED SECTION: سجل الإرسال والاستلام (أ، ب، ج، د، هـ) */}
       <section
@@ -1795,6 +2181,227 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
             ))
           )}
         </div>
+      </Modal>
+
+      {/* SEND ALL OPERATIONS PREVIEW & CONFIRM MODAL */}
+      <Modal
+        isOpen={Boolean(pendingSummary)}
+        onClose={() => !sendingAllOps && setPendingSummary(null)}
+        title={t('كشف إرسال جميع العمليات للإدارة', 'Send All Pending Operations Statement')}
+        maxWidth="3xl"
+      >
+        {pendingSummary && (
+          <div data-testid="send-all-confirm-modal" className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-2.5 rounded-lg bg-[#EEF3FA] border border-[#DCE6F5] tabular-nums">
+              <div><div className="text-[10px] text-slate-500">{t('المندوب', 'Rep')}</div><div className="font-black text-[#011E58]">{pendingSummary.representative.name}</div></div>
+              <div><div className="text-[10px] text-slate-500">{t('أمر التحويل المرتبط', 'Transfer Order')}</div><div className="font-mono font-bold text-[#003589]">{pendingSummary.transferOrder?.requestNumber || t('بدون', 'None')}</div></div>
+              <div><div className="text-[10px] text-slate-500">{t('عدد العمليات غير المرسلة', 'Pending Ops')}</div><div className="font-black text-[#011E58]">{fmt(pendingSummary.counts.totalOperations)}</div></div>
+              <div><div className="text-[10px] text-slate-500">{t('النقدية بعهدة المندوب', 'Cash Owed')}</div><div className="font-black text-emerald-700">{fmt(pendingSummary.totals.cashOwedAmount)} {currencyLabel}</div></div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 tabular-nums">
+              <div className="p-2 rounded border border-slate-200"><div className="text-[10px] text-slate-500">{t('مبيعات', 'Sales')} ({fmt(pendingSummary.counts.salesInvoices)})</div><div className="font-bold">{fmt(pendingSummary.totals.totalSalesAmount)}</div></div>
+              <div className="p-2 rounded border border-slate-200"><div className="text-[10px] text-slate-500">{t('مشتريات', 'Purchases')} ({fmt(pendingSummary.counts.purchaseInvoices)})</div><div className="font-bold">{fmt(pendingSummary.totals.totalPurchasesAmount)}</div></div>
+              <div className="p-2 rounded border border-slate-200"><div className="text-[10px] text-slate-500">{t('تحصيلات', 'Collections')} ({fmt(pendingSummary.counts.collections)})</div><div className="font-bold text-emerald-700">{fmt(pendingSummary.totals.totalCollectionsAmount)}</div></div>
+              <div className="p-2 rounded border border-slate-200"><div className="text-[10px] text-slate-500">{t('مصروفات', 'Expenses')} ({fmt(pendingSummary.counts.expenses)})</div><div className="font-bold text-rose-700">{fmt(pendingSummary.totals.totalExpensesAmount)}</div></div>
+              <div className="p-2 rounded border border-slate-200"><div className="text-[10px] text-slate-500">{t('مرتجعات', 'Returns')} ({fmt(pendingSummary.counts.returns)})</div><div className="font-bold text-amber-700">{fmt(pendingSummary.totals.totalReturnsAmount)}</div></div>
+            </div>
+
+            {pendingSummary.operations.length > 0 && (
+              <div className="max-h-52 overflow-y-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-[11px] text-start border-collapse tabular-nums">
+                  <thead className="bg-slate-50 text-slate-700 sticky top-0 border-b border-slate-200">
+                    <tr>
+                      <th className="p-2 text-start">{t('المستند', 'Doc #')}</th>
+                      <th className="p-2 text-start">{t('النوع', 'Type')}</th>
+                      <th className="p-2 text-start">{t('البيان', 'Description')}</th>
+                      <th className="p-2 text-start">{t('التاريخ', 'Date')}</th>
+                      <th className="p-2 text-start">{t('المستخدم', 'Created By')}</th>
+                      <th className="p-2 text-left">{t('القيمة', 'Amount')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pendingSummary.operations.map((op) => (
+                      <tr key={op.key}>
+                        <td className="p-2 font-mono font-bold text-[#003589]">{op.docNumber || op.docId}</td>
+                        <td className="p-2">{op.kind}</td>
+                        <td className="p-2">{op.label || op.partyName || '-'}</td>
+                        <td className="p-2 font-mono">{op.date}</td>
+                        <td className="p-2">{op.createdBy || '-'}</td>
+                        <td className="p-2 text-left font-bold">{fmt(op.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {pendingSummary.remainingGoods.length > 0 && (
+              <div className="rounded-lg border border-slate-200 p-2">
+                <div className="font-bold text-slate-700 mb-1">
+                  {t('البضاعة المتبقية في سيارة المندوب:', 'Remaining Van Goods:')} {fmt(pendingSummary.totals.remainingGoodsQty)} ({fmt(pendingSummary.totals.remainingGoodsValue)} {currencyLabel})
+                </div>
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  {pendingSummary.remainingGoods.map((g) => (
+                    <span key={g.productId} className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-bold">
+                      {g.productName}: {fmt(g.remainingQty)} {t(g.unit)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-0.5">{t('ملاحظات المندوب (اختياري):', 'Rep Notes (Optional):')}</label>
+              <input
+                type="text"
+                value={sendAllNotes}
+                onChange={(e) => setSendAllNotes(e.target.value)}
+                className="w-full h-8 px-2.5 rounded border border-slate-300 bg-white text-xs"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-amber-800 font-bold">
+                {t('سيتم الاحتفاظ بنسخة من الكشف لدى المندوب حتى استلام وتسوية الإدارة.', 'A copy is retained by the rep until admin receives and settles the batch.')}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={sendingAllOps}
+                  onClick={() => setPendingSummary(null)}
+                  className="h-9 px-3 rounded border border-slate-300 bg-white font-bold cursor-pointer"
+                >
+                  {t('إلغاء', 'Cancel')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="confirm-send-all-btn"
+                  disabled={sendingAllOps || pendingSummary.counts.totalOperations === 0}
+                  onClick={() => void handleConfirmSendAllOperations()}
+                  className="h-9 px-4 rounded bg-[#011E58] hover:bg-[#003589] disabled:opacity-50 text-white font-black flex items-center gap-1.5 cursor-pointer"
+                >
+                  {sendingAllOps ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  <span>{t('تأكيد إرسال جميع العمليات للإدارة', 'Confirm Send All')}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* ADMIN RECEIVE & SETTLE BATCH MODAL */}
+      <Modal
+        isOpen={Boolean(activeSettleBatch)}
+        onClose={() => !settlingBatch && setActiveSettleBatch(null)}
+        title={
+          activeSettleBatch
+            ? t(`كشف دفعة التسوية: ${activeSettleBatch.batchNumber}`, `Settlement Batch Statement: ${activeSettleBatch.batchNumber}`)
+            : t('دفعة التسوية', 'Settlement Batch')
+        }
+        maxWidth="3xl"
+      >
+        {activeSettleBatch && (
+          <div data-testid="settle-batch-modal" className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-2.5 rounded-lg bg-[#EEF3FA] border border-[#DCE6F5] tabular-nums">
+              <div><div className="text-[10px] text-slate-500">{t('المندوب', 'Rep')}</div><div className="font-black text-[#011E58]">{activeSettleBatch.representativeName}</div></div>
+              <div><div className="text-[10px] text-slate-500">{t('أمر التحويل الأصلي', 'Original Transfer')}</div><div className="font-mono font-bold text-[#003589]">{activeSettleBatch.transferOrderNumber || '-'}</div></div>
+              <div><div className="text-[10px] text-slate-500">{t('صافي التسوية', 'Net Settlement')}</div><div className="font-black text-emerald-700">{fmt(activeSettleBatch.netSettlementAmount)} {currencyLabel}</div></div>
+              <div><div className="text-[10px] text-slate-500">{t('الحالة', 'Status')}</div><div className="font-black">{activeSettleBatch.lifecycleStatus === 'settled' ? t('تمت التسوية', 'Settled') : t('مرسل بانتظار التسوية', 'Pending Settlement')}</div></div>
+            </div>
+
+            {Array.isArray(activeSettleBatch.operationsSnapshot) && activeSettleBatch.operationsSnapshot.length > 0 && (
+              <div className="max-h-52 overflow-y-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-[11px] text-start border-collapse tabular-nums">
+                  <thead className="bg-slate-50 text-slate-700 sticky top-0 border-b border-slate-200">
+                    <tr>
+                      <th className="p-2 text-start">{t('المستند', 'Doc #')}</th>
+                      <th className="p-2 text-start">{t('النوع', 'Type')}</th>
+                      <th className="p-2 text-start">{t('البيان', 'Description')}</th>
+                      <th className="p-2 text-start">{t('التاريخ', 'Date')}</th>
+                      <th className="p-2 text-left">{t('القيمة', 'Amount')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {activeSettleBatch.operationsSnapshot.map((op) => (
+                      <tr key={op.key}>
+                        <td className="p-2 font-mono font-bold text-[#003589]">{op.docNumber || op.docId}</td>
+                        <td className="p-2">{op.kind}</td>
+                        <td className="p-2">{op.label || op.partyName || '-'}</td>
+                        <td className="p-2 font-mono">{op.date}</td>
+                        <td className="p-2 text-left font-bold">{fmt(op.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {isAdminOrManager && !isRepActor && activeSettleBatch.lifecycleStatus !== 'settled' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                    {t('مبلغ التوريد النقدي إلى الدرج:', 'Cash Settled to Main Drawer:')}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={settleCashAmount}
+                    onChange={(e) => setSettleCashAmount(e.target.value)}
+                    className="w-full h-8 px-2 rounded border border-emerald-300 bg-white font-mono font-bold text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                    {t('الخزينة الرئيسية المستلمة (الدرج):', 'Target Main Cashbox (Drawer):')}
+                  </label>
+                  <select
+                    value={settleCashboxId || defaultDrawerCb?.id || ''}
+                    onChange={(e) => setSettleCashboxId(e.target.value)}
+                    className="w-full h-8 px-2 rounded border border-emerald-300 bg-white font-bold text-xs"
+                  >
+                    {mainDrawerCashboxes.map((cb) => (
+                      <option key={cb.id} value={cb.id}>{cb.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 mb-0.5">{t('ملاحظات التسوية:', 'Settlement Notes:')}</label>
+                  <input
+                    type="text"
+                    value={settleNotes}
+                    onChange={(e) => setSettleNotes(e.target.value)}
+                    className="w-full h-8 px-2 rounded border border-emerald-300 bg-white text-xs"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={settlingBatch}
+                onClick={() => setActiveSettleBatch(null)}
+                className="h-9 px-3 rounded border border-slate-300 bg-white font-bold cursor-pointer"
+              >
+                {t('إغلاق', 'Close')}
+              </button>
+              {isAdminOrManager && !isRepActor && activeSettleBatch.lifecycleStatus !== 'settled' && (
+                <button
+                  type="button"
+                  data-testid="confirm-settle-batch-btn"
+                  disabled={settlingBatch}
+                  onClick={() => void handleConfirmSettleBatch()}
+                  className="h-9 px-4 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black flex items-center gap-1.5 cursor-pointer"
+                >
+                  {settlingBatch ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                  <span>{t('استلام وتسوية', 'Receive & Settle')}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </Modal>
 
       <OriginalSourceDocumentModal target={sourceDocTarget} onClose={() => setSourceDocTarget(null)} />

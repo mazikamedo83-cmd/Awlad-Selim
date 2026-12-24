@@ -10,18 +10,24 @@ import { useAuth } from '../../../context/AuthContext';
 import { useShortcuts } from '../../../context/ShortcutsContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { useRegisterUnsavedChanges } from '../../../context/UnsavedChangesContext';
-import { checkProductDuplicateGetApi } from '../../../services/api';
+import { checkProductDuplicateGetApi, resolveAuthenticatedApiUrl } from '../../../services/api';
 import { getOrCreatePersistentDeviceId } from '../../../services/native';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import { Product, ProductCategory, ProductGroup, ProductUnit, UnitCatalogItem, Warehouse, WholesalePriceTier } from '../../../types';
 import { compressImageFileToDataUrl, isSupportedImageFile } from '../../../utils/image';
 import { generateClientUniqueProductCode } from '../../../utils/productCode';
-import { getCachedProductImageMap, resolveMarketingAssetUrl, resolveProductMediaUrl, warmProductMediaCache } from '../../../services/mediaCache';
+import {
+  clearTaxonomyFailureForItem,
+  getCachedProductImageMap,
+  resolveProductMediaUrl,
+  warmProductMediaCache,
+} from '../../../services/mediaCache';
 import { handleFormEnterAdvance } from '../../../utils/keyboardForm';
 import { Modal } from '../../common/Modal';
 import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { ImageUploadCropModal } from '../../common/ImageUploadCropModal';
 import { ProductImagePicker } from '../../common/ProductImagePicker';
+import { ResilientImage } from '../../common/ResilientImage';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { QuickAddProductModal } from '../../common/QuickAddProductModal';
 import { ProductSearchSelect } from '../../common/ProductSearchSelect';
@@ -1862,6 +1868,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
       }
       const res = await updateProductGroup(editingGroup.id, payload);
       if (res.success) {
+        if (payload.image !== undefined || payload.clearImage) {
+          clearTaxonomyFailureForItem('group', editingGroup.id);
+        }
         setStatusBanner({
           type: 'success',
           text: `${t('تم تحديث القسم الرئيسي بنجاح:', 'Department updated:')} (${editGroupName.trim()})`,
@@ -1930,6 +1939,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         payload.image = editCatImage;
       }
       await updateCategory(editingCategory.id, payload);
+      if (payload.image !== undefined || payload.clearImage) {
+        clearTaxonomyFailureForItem('category', editingCategory.id);
+      }
       setStatusBanner({
         type: 'success',
         text: `${t('تم تحديث المجموعة وربطها بالقسم الرئيسي بنجاح:', 'Group updated successfully:')} (${editCatName.trim()})`,
@@ -2152,7 +2164,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 const linkedCatsCount = categoryList.filter((c) => (c.groupId || '') === grp.id).length;
                 const linkedProdsCount = products.filter((p) => p.groupId === grp.id || p.groupName === grp.name).length;
                 const isSelected = selectedCategoryGroupFilter === grp.id;
-                const grpImg = grp.image ? resolveMarketingAssetUrl(grp.image) : '';
+                const grpRawImg = grp.image || '';
                 return (
                   <div
                     key={grp.id}
@@ -2169,11 +2181,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                         className="text-start flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer"
                       >
                         <div className="w-12 h-12 rounded-lg bg-slate-50 dark:bg-[#0B172C] border border-slate-200 dark:border-[#2A436E] overflow-hidden flex items-center justify-center shrink-0">
-                          {grpImg ? (
-                            <img src={grpImg} alt={grp.name} className="w-full h-full object-contain p-0.5" referrerPolicy="no-referrer" />
-                          ) : (
-                            <Layers className="w-5 h-5 text-slate-400" />
-                          )}
+                          <ResilientImage
+                            rawUrl={grpRawImg}
+                            cacheKind="group"
+                            cacheId={grp.id}
+                            alt={grp.name}
+                            className="w-full h-full object-contain p-0.5"
+                            fallback={<Layers className="w-5 h-5 text-slate-400" />}
+                          />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="font-black text-[#011E58] dark:text-[#F3F7FC] flex items-center gap-1.5 flex-wrap">
@@ -2376,15 +2391,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               sortValue: (cat) => cat.name,
               exportValue: (cat) => t(cat.name),
               render: (cat) => {
-                const catImg = cat.image ? resolveMarketingAssetUrl(cat.image) : '';
+                const catRawImg = cat.image || '';
                 return (
                   <div className="flex items-center gap-2">
                     <div className="w-9 h-9 rounded-md bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
-                      {catImg ? (
-                        <img src={catImg} alt={cat.name} className="w-full h-full object-contain p-0.5" referrerPolicy="no-referrer" />
-                      ) : (
-                        <Tag className="w-4 h-4 text-slate-400" />
-                      )}
+                      <ResilientImage
+                        rawUrl={catRawImg}
+                        cacheKind="category"
+                        cacheId={cat.id}
+                        alt={cat.name}
+                        className="w-full h-full object-contain p-0.5"
+                        fallback={<Tag className="w-4 h-4 text-slate-400" />}
+                      />
                     </div>
                     <span className="font-black text-slate-900 dark:text-[#F3F7FC]">{t(cat.name)}</span>
                   </div>
@@ -2557,6 +2575,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 <label className="block font-bold mb-1">{t('صورة القسم الرئيسي (مستقلة):', 'Department Image (Independent):')}</label>
                 <ProductImagePicker
                   value={editGroupClearImage ? '' : editGroupImage}
+                  previewSrc={
+                    editGroupClearImage
+                      ? ''
+                      : editGroupImage && !/^(?:data:|blob:)/i.test(editGroupImage)
+                      ? resolveAuthenticatedApiUrl(editGroupImage)
+                      : editGroupImage
+                  }
                   productName={editGroupName}
                   onChange={(nextUrl, cleared) => {
                     setEditGroupImage(nextUrl);
@@ -2622,6 +2647,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                 <label className="block font-bold mb-1">{t('صورة المجموعة (مستقلة):', 'Group Image (Independent):')}</label>
                 <ProductImagePicker
                   value={editCatClearImage ? '' : editCatImage}
+                  previewSrc={
+                    editCatClearImage
+                      ? ''
+                      : editCatImage && !/^(?:data:|blob:)/i.test(editCatImage)
+                      ? resolveAuthenticatedApiUrl(editCatImage)
+                      : editCatImage
+                  }
                   productName={editCatName}
                   onChange={(nextUrl, cleared) => {
                     setEditCatImage(nextUrl);

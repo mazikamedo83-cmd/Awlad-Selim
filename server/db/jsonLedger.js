@@ -106,6 +106,7 @@ export function createEmptyDatabaseState() {
     syncConflicts: [],
     syncOperationLogs: [],
     syncDispatchBatches: [],
+    repSettlementBatches: [],
     userSyncStates: {},
     repCustodyOperations: [],
     repCustodyReturnRequests: [],

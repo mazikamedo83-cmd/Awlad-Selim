@@ -4,8 +4,11 @@ import { usePreferences } from '../../context/PreferencesContext';
 import { hasCameraMediaSupport, isMobileAppPlatform } from '../../services/native';
 import { compressImageFileToDataUrl, isSupportedImageFile } from '../../utils/image';
 
+import { ResilientImage } from './ResilientImage';
+
 export interface ProductImagePickerProps {
   value: string;
+  previewSrc?: string;
   productName?: string;
   disabled?: boolean;
   canEdit?: boolean;
@@ -18,6 +21,7 @@ export interface ProductImagePickerProps {
 
 export const ProductImagePicker: React.FC<ProductImagePickerProps> = ({
   value,
+  previewSrc,
   productName,
   disabled = false,
   canEdit = true,
@@ -150,11 +154,15 @@ export const ProductImagePicker: React.FC<ProductImagePickerProps> = ({
       <div className="flex items-center gap-2.5 flex-wrap">
         {value ? (
           <div className={`relative ${thumbSizeClass} rounded-lg border border-slate-300 dark:border-[#2A436E] overflow-hidden bg-white shrink-0`}>
-            <img
-              src={value}
+            <ResilientImage
+              rawUrl={previewSrc || value}
               alt={productName || t('صورة الصنف', 'Product Photo')}
-              referrerPolicy="no-referrer"
               className="w-full h-full object-contain p-0.5"
+              fallback={
+                <div className="w-full h-full flex items-center justify-center text-slate-400">
+                  <Package className="w-5 h-5" />
+                </div>
+              }
             />
             {canDelete && !disabled && (
               <button

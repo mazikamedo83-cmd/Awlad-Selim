@@ -1105,6 +1105,9 @@ export interface ExtraSettingsConfig {
   printers?: PrinterSettingItem[];
   invoiceTemplate?: {
     showLogo: boolean;
+    showCompanyName?: boolean;
+    showCompanyAddress?: boolean;
+    showCompanyPhones?: boolean;
     showPreviousBalance: boolean;
     showRemainingBalance: boolean;
     showSignatureBoxes: boolean;
@@ -2055,9 +2058,15 @@ export interface RepTransferItem {
   shortageQty: number;
   approvedQty?: number;
   executedQty?: number;
+  receivedQty?: number;
+  discrepancyQty?: number;
+  referencePrice?: number;
+  lineTotal?: number;
 }
 
 export type RepItemTransferStatus = 'pending' | 'approved' | 'rejected' | 'executed' | 'received' | 'cancelled';
+
+export type RepTransferLifecycleStatus = 'draft' | 'sent' | 'received' | 'settled' | 'rejected' | 'cancelled';
 
 export interface RepItemTransferRequest {
   id: string;
@@ -2077,7 +2086,22 @@ export interface RepItemTransferRequest {
   targetWarehouseName: string;
   items: RepTransferItem[];
   status: RepItemTransferStatus;
+  lifecycleStatus?: RepTransferLifecycleStatus;
   transferMode?: 'transfer' | 'custody_dispatch' | 'rep_to_rep';
+  goodsTransferInvoiceNumber?: string;
+  financialVoucherNumber?: string;
+  goodsTotalValue?: number;
+  attachedCashAmount?: number;
+  attachedCashTransferId?: string;
+  attachedCashTransferNumber?: string;
+  cashboxId?: string;
+  cashboxName?: string;
+  settlementBatchId?: string;
+  settlementBatchNumber?: string;
+  settledBy?: string;
+  settledByUserId?: string;
+  settledAt?: string;
+  settlementSummary?: Record<string, unknown> | null;
   rejectionReason?: string;
   notes?: string;
   createdBy: string;
@@ -2097,6 +2121,119 @@ export interface RepItemTransferRequest {
   confirmedByUserId?: string;
   confirmationNotes?: string;
   syncStatus?: SyncQueueStatus | 'synced';
+}
+
+export interface PendingRepOperationItem {
+  key: string;
+  kind: 'sales_invoice' | 'purchase_invoice' | 'collection' | 'return' | 'expense' | 'transfer';
+  sourceTable?: string;
+  docId: string;
+  docNumber: string;
+  date: string;
+  amount: number;
+  label?: string;
+  partyName?: string;
+  createdBy?: string;
+  status?: string;
+  linkedTransferOrderId?: string;
+  linkedTransferOrderNumber?: string;
+}
+
+export interface PendingRepRemainingGood {
+  productId: string;
+  productName: string;
+  unit: string;
+  remainingQty: number;
+  referencePrice: number;
+  estimatedValue: number;
+}
+
+export interface PendingRepOperationsSummary {
+  representative: { id: string; name: string; warehouseId?: string; currentBalance?: number };
+  transferOrder: {
+    id: string;
+    requestNumber: string;
+    goodsTransferInvoiceNumber?: string;
+    financialVoucherNumber?: string;
+    goodsTotalValue?: number;
+    attachedCashAmount?: number;
+    lifecycleStatus?: RepTransferLifecycleStatus;
+  } | null;
+  custodyCashbox: { id?: string; name: string; currentBalance: number };
+  counts: {
+    totalOperations: number;
+    salesInvoices: number;
+    purchaseInvoices: number;
+    collections: number;
+    returns: number;
+    expenses: number;
+    transfers: number;
+  };
+  totals: {
+    totalSalesAmount: number;
+    totalPurchasesAmount: number;
+    totalCollectionsAmount: number;
+    totalReturnsAmount: number;
+    totalExpensesAmount: number;
+    totalTransfersAmount: number;
+    goodsValueAmount: number;
+    attachedCashAmount: number;
+    remainingGoodsQty: number;
+    remainingGoodsValue: number;
+    cashOwedAmount: number;
+    netSettlementAmount: number;
+  };
+  operations: PendingRepOperationItem[];
+  remainingGoods: PendingRepRemainingGood[];
+}
+
+export interface RepSettlementBatch {
+  id: string;
+  batchNumber: string;
+  representativeId: string;
+  representativeName: string;
+  transferOrderId?: string | null;
+  transferOrderNumber?: string | null;
+  lifecycleStatus: 'draft' | 'sent' | 'received' | 'settled' | 'cancelled';
+  repCopyRetained: boolean;
+  totalSalesAmount: number;
+  totalPurchasesAmount: number;
+  totalCollectionsAmount: number;
+  totalReturnsAmount: number;
+  totalExpensesAmount: number;
+  totalTransfersAmount: number;
+  goodsValueAmount: number;
+  attachedCashAmount: number;
+  remainingGoodsQty: number;
+  remainingGoodsValue: number;
+  cashOwedAmount: number;
+  cashSettledAmount: number;
+  netSettlementAmount: number;
+  operationsCount: number;
+  operationsSnapshot?: PendingRepOperationItem[];
+  remainingGoodsSnapshot?: PendingRepRemainingGood[];
+  targetCashboxId?: string | null;
+  targetCashboxName?: string | null;
+  sentBy?: string;
+  sentByUserId?: string;
+  sentAt?: string;
+  receivedBy?: string;
+  receivedByUserId?: string;
+  receivedAt?: string;
+  settledBy?: string;
+  settledByUserId?: string;
+  settledAt?: string;
+  notes?: string;
+  createdAt?: string;
+}
+
+export interface TransferOrderIntegratedReportRow extends RepItemTransferRequest {
+  totalRequestedQty: number;
+  totalReceivedQty: number;
+  collectionsTotal: number;
+  expensesTotal: number;
+  returnsTotal: number;
+  netSettlementAmount: number;
 }
 
 export interface RepCustodyReturnRequestItem {

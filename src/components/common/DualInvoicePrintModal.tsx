@@ -158,15 +158,21 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     if (!invoice || !customerRecord) return { previousBalance: undefined, currentBalance: undefined };
     const bal = Number(customerRecord.currentBalance);
     if (!Number.isFinite(bal)) return { previousBalance: undefined, currentBalance: undefined };
-    const rem = Number(invoice.remainingAmount || 0);
     const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    const appliedAdv = Math.max(0, Number(invoice.appliedAdvanceAmount || 0));
+    const rem =
+      invoice.paidAmount !== undefined
+        ? Math.max(0, round(Number(invoice.grandTotal || 0) - Number(invoice.paidAmount || 0)))
+        : Math.max(0, Number(invoice.remainingAmount || 0));
+    // Matches invoicesStore.js: customer balance delta = remainingAmount + appliedAdvanceAmount
+    const customerBalanceDelta = round(rem + appliedAdv);
     if (invoice.status === 'confirmed') {
       const currentBalance = round(bal);
-      const previousBalance = round(currentBalance - rem);
+      const previousBalance = round(currentBalance - customerBalanceDelta);
       return { previousBalance, currentBalance };
     }
     const previousBalance = round(bal);
-    const currentBalance = round(previousBalance + rem);
+    const currentBalance = round(previousBalance + customerBalanceDelta);
     return { previousBalance, currentBalance };
   }, [invoice, customerRecord]);
 
@@ -596,7 +602,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {(['a4', 'thermal80', 'thermal58'] as DualPrintFormat[]).map((fmt) => (
+            {(['thermal80', 'thermal58', 'a4'] as DualPrintFormat[]).map((fmt) => (
               <button
                 key={fmt}
                 type="button"
@@ -607,11 +613,11 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
                     : 'bg-white dark:bg-[#0D1A33] text-slate-600 dark:text-[#CBD9EE] border border-slate-200 dark:border-[#2A436E] hover:bg-slate-50'
                 }`}
               >
-                {fmt === 'a4'
-                  ? t('A4 قياسي', 'A4 Standard')
-                  : fmt === 'thermal80'
-                  ? t('حراري 80 مم', '80mm Thermal')
-                  : t('حراري 58 مم', '58mm Thermal')}
+                {fmt === 'thermal80'
+                  ? t('حراري 80 مم (افتراضي)', '80mm Thermal (Default)')
+                  : fmt === 'thermal58'
+                  ? t('حراري 58 مم', '58mm Thermal')
+                  : t('A4 قياسي', 'A4 Standard')}
               </button>
             ))}
           </div>
@@ -640,8 +646,8 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
 
         <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
           {t(
-            'تُستخرج الفاتورتان من عملية بيع واحدة فقط دون إنشاء أي حركة مخزون أو قيد محاسبي أو مديونية مكررة. تعرض فاتورة العميل (م | المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة) فقط دون تفاصيل الأصناف الفردية أو النكهات أو سعر الوحدة أو سجل الأسعار.',
-            'Both copies are generated from ONE single sales invoice with zero duplicate stock movement, revenue, profit, or customer balance. The customer copy displays (# | Group | Total Qty | Unit | Total Value) only — without item names, flavors, unit prices, or price history.'
+            'تُستخرج الفاتورتان من عملية بيع واحدة فقط دون إنشاء أي حركة مخزون أو قيد محاسبي أو مديونية مكررة. تعرض فاتورة العميل (المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة) فقط دون تفاصيل الأصناف الفردية أو النكهات أو سعر الوحدة أو سجل الأسعار.',
+            'Both copies are generated from ONE single sales invoice with zero duplicate stock movement, revenue, profit, or customer balance. The customer copy displays (Group | Total Qty | Unit | Total Value) only — without item names, flavors, unit prices, or price history.'
           )}
         </p>
 
