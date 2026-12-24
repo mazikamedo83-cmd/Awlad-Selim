@@ -26,6 +26,8 @@ import {
 import {
   measureElementHeightMm,
 } from '../../services/thermalPrintService';
+import { computeInvoicePrintFinancials } from '../../utils/dualInvoicePrint';
+import { resolveGlobalPrintConfig } from '../../utils/globalPrintConfig';
 
 export interface PrintStatementRow {
   date: string;
@@ -92,17 +94,19 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   const registerHandler = shortcutsCtx?.registerHandler ?? noopRegisterHandler;
   const { t, dir, locale } = usePreferences();
 
-  const thermalCfg = useMemo(
-    () => resolveEffectivePrinterSettings(settings),
+  const globalPrintCfg = useMemo(
+    () => resolveGlobalPrintConfig(settings, 'customer'),
     [settings, isOpen]
   );
+  const thermalCfg = globalPrintCfg.thermal;
+  const layoutCfg = globalPrintCfg.layout;
 
   const [printFormat, setPrintFormat] = useState<'a4' | 'thermal80' | 'thermal58'>(
     settings.defaultPrintMode || 'thermal80'
   );
   // Read printer name, copies & silent-print exclusively from Settings & Backup
   const configuredPrinterName = (thermalCfg.defaultPrinterName || '').trim() || undefined;
-  const configuredCopies = Math.max(1, Math.min(5, Number(thermalCfg.copies) || 1));
+  const configuredCopies = Math.max(1, Math.min(20, Number(thermalCfg.copies) || 1));
   const [isPrinting, setIsPrinting] = useState(false);
   const [printError, setPrintError] = useState<string | null>(null);
   const [printNotice, setPrintNotice] = useState<string | null>(null);
@@ -111,17 +115,57 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   const displayCurrency = settings.currency === 'ج.م' ? t('ج.م', 'EGP') : settings.currency;
 
   const isThermal = printFormat === 'thermal80' || printFormat === 'thermal58';
+  const effectivePaperMm =
+    printFormat === 'thermal58'
+      ? 58
+      : printFormat === 'thermal80'
+      ? (thermalCfg.paperWidthMm >= 59 && thermalCfg.paperWidthMm < 180 ? thermalCfg.paperWidthMm : 80)
+      : 210;
   const effectiveInnerMm =
     printFormat === 'thermal58'
-      ? Math.min(54, thermalCfg.paperWidthMm === 58 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_58)
+      ? Math.max(20, Math.min(58, thermalCfg.paperWidthMm === 58 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_58))
       : printFormat === 'thermal80'
-      ? Math.min(76, thermalCfg.paperWidthMm === 80 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_80)
+      ? Math.max(
+          20,
+          Math.min(
+            effectivePaperMm,
+            thermalCfg.paperWidthMm >= 59 && thermalCfg.paperWidthMm < 180
+              ? thermalCfg.printableWidthMm
+              : XPRINTER_PRINT_WIDTH_MM_80
+          )
+        )
       : 210;
   const fontScale = thermalCfg.fontScale || 1;
   const bottomFeedMm = Math.max(4, thermalCfg.bottomFeedMm ?? 8);
+  const baseFontScaleRatio = Math.max(0.7, Math.min(1.8, (layoutCfg.fontSizePx || 10) / 10));
+  const effectiveFontMultiplier = fontScale * baseFontScaleRatio;
+  const sheetPaddingStyle = isThermal
+    ? {
+        paddingTop: `${layoutCfg.marginTopMm}mm`,
+        paddingRight: `${Math.max(0.5, layoutCfg.marginRightMm)}mm`,
+        paddingBottom: `${Math.max(bottomFeedMm, layoutCfg.marginBottomMm)}mm`,
+        paddingLeft: `${Math.max(0.5, layoutCfg.marginLeftMm)}mm`,
+        lineHeight: layoutCfg.lineHeight,
+        textAlign: layoutCfg.textAlign,
+        fontFamily: globalPrintCfg.fontFamily,
+      }
+    : {
+        paddingTop: `${layoutCfg.marginTopMm}mm`,
+        paddingRight: `${layoutCfg.marginRightMm}mm`,
+        paddingBottom: `${layoutCfg.marginBottomMm}mm`,
+        paddingLeft: `${layoutCfg.marginLeftMm}mm`,
+        lineHeight: layoutCfg.lineHeight,
+        textAlign: layoutCfg.textAlign,
+        fontSize: `${globalPrintCfg.fontSizePx}px`,
+        fontFamily: globalPrintCfg.fontFamily,
+      };
+  const headerLogoMaxH = Math.max(16, Math.min(110, layoutCfg.logoSizePx || 40));
 
   const tpl = settings.extraSettings?.invoiceTemplate;
   const showLogo = tpl?.showLogo !== false;
+  const showCompanyName = tpl?.showCompanyName !== false;
+  const showCompanyAddress = tpl?.showCompanyAddress !== false;
+  const showCompanyPhones = tpl?.showCompanyPhones !== false;
   const showPreviousBalance = tpl?.showPreviousBalance !== false;
   const showRemainingBalance = tpl?.showRemainingBalance !== false;
   const showSignatureBoxes = tpl?.showSignatureBoxes !== false;
@@ -146,8 +190,10 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
     repPhoneConfig?.defaultPhone ||
     ''
   ).trim();
-  const resolvedPhonesStr = [settings.phone1?.trim(), settings.phone2?.trim()].filter(Boolean).join(' / ');
-  const resolvedAddressStr = (settings.address || '').trim();
+  const resolvedPhonesStr = showCompanyPhones
+    ? [settings.phone1?.trim(), settings.phone2?.trim()].filter(Boolean).join(' / ')
+    : '';
+  const resolvedAddressStr = showCompanyAddress ? (settings.address || '').trim() : '';
   const branchLabelStr = [
     resolvedBranchName,
     resolvedBranchNumber ? `${t('فرع رقم:', 'Branch No:')} ${resolvedBranchNumber}` : '',
@@ -314,7 +360,17 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   if (!isOpen || !data) return null;
 
   const fmtMoney = (n: number) => Number(n || 0).toFixed(2);
-  const thermalFontSizePx = (base: number) => `${Math.round(base * fontScale * 10) / 10}px`;
+  const thermalFontSizePx = (base: number) => `${Math.round(base * effectiveFontMultiplier * 10) / 10}px`;
+  const fin = computeInvoicePrintFinancials({
+    subtotal: data.subtotal,
+    discountTotal: data.discountTotal,
+    taxTotal: data.taxTotal,
+    grandTotal: data.grandTotal,
+    paidAmount: data.paidAmount,
+    remainingAmount: data.remainingAmount,
+    previousBalance: data.previousBalance,
+    currentBalance: data.currentBalance,
+  });
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto print-isolation-root">
@@ -409,7 +465,11 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto p-2 sm:p-5 bg-slate-100 flex flex-col items-start sm:items-center print-container">
             {/* A4 FORMAT */}
             {printFormat === 'a4' && (
-              <div ref={previewSheetRef} className="print-sheet w-[210mm] max-w-none shrink-0 mx-auto min-h-[297mm] bg-white p-5 sm:p-8 shadow-md border border-slate-300 text-slate-900 rounded-sm text-sm print:p-0 print:border-none print:shadow-none print:w-full">
+              <div
+                ref={previewSheetRef}
+                style={sheetPaddingStyle}
+                className="print-sheet a4-sheet w-[210mm] max-w-none shrink-0 mx-auto min-h-[297mm] bg-white p-5 sm:p-8 shadow-md border border-slate-300 text-slate-900 rounded-sm text-sm print:p-0 print:border-none print:shadow-none print:w-full"
+              >
                 {data.isDraft && (
                   <div className="mb-3 px-3 py-1.5 rounded-lg border-2 border-dashed border-amber-500 bg-amber-50 text-amber-900 text-center text-xs font-black">
                     {t('مسودة غير معتمدة — للمراجعة فقط ولا يُعتد بها كفاتورة أو سند نهائي', 'UNAPPROVED DRAFT — FOR REVIEW ONLY, NOT A FINAL DOCUMENT')}
@@ -423,20 +483,23 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
                 {/* Header with Official Logo */}
-                <div className="flex items-center justify-between border-b-2 border-[#001868] pb-5">
+                <div className="flex items-center justify-between border-b-2 border-[#001868] pb-5" style={{ paddingBottom: `${Math.max(6, layoutCfg.spacingPx)}px`, marginBottom: `${Math.max(6, layoutCfg.spacingPx)}px` }}>
                   {showLogo ? (
                     <div className="w-48">
                       <img
                         src={OFFICIAL_LOGO_PATH}
                         alt={COMPANY_NAME_EN}
-                        className="max-h-20 object-contain"
+                        style={{ maxHeight: `${headerLogoMaxH}px` }}
+                        className="object-contain"
                       />
                     </div>
                   ) : (
                     <div className="w-16" />
                   )}
                   <div className="text-center flex-1 px-4">
-                    <h1 className="text-2xl font-black text-[#001868] tracking-tight">{displayCompanyName}</h1>
+                    {showCompanyName && (
+                      <h1 className="font-black text-[#001868] tracking-tight" style={{ fontSize: `${globalPrintCfg.headerFontSizePx}px` }}>{displayCompanyName}</h1>
+                    )}
                     {settings.companySubtitle?.trim() && (
                       <p className="text-xs font-semibold text-slate-600 mt-1">{settings.companySubtitle}</p>
                     )}
@@ -543,51 +606,66 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
 
                   <div className="w-72 bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-2">
-                    {showPreviousBalance && data.previousBalance !== undefined && (
-                      <div className="flex justify-between text-slate-600">
-                        <span>{t('الرصيد السابق:', 'Previous Balance:')}</span>
-                        <span className="font-semibold font-mono" dir="ltr">{fmtMoney(data.previousBalance)} {displayCurrency}</span>
-                      </div>
-                    )}
-                    {data.subtotal !== undefined && (
-                      <div className="flex justify-between text-slate-600">
-                        <span>{t('المجموع الفرعي:', 'Subtotal:')}</span>
-                        <span className="font-semibold font-mono" dir="ltr">{fmtMoney(data.subtotal)} {displayCurrency}</span>
-                      </div>
-                    )}
-                    {data.discountTotal !== undefined && data.discountTotal > 0 && (
-                      <div className="flex justify-between text-red-600">
-                        <span>{t('إجمالي الخصم:', 'Total Discount:')}</span>
-                        <span className="font-semibold font-mono" dir="ltr">-{fmtMoney(data.discountTotal)} {displayCurrency}</span>
-                      </div>
-                    )}
-                    {data.taxTotal !== undefined && data.taxTotal > 0 && (
-                      <div className="flex justify-between text-slate-700">
-                        <span>{t('الضريبة:', 'Tax:')}</span>
-                        <span className="font-semibold font-mono" dir="ltr">{fmtMoney(data.taxTotal)} {displayCurrency}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between text-sm font-black text-blue-950 pt-2 border-t border-slate-300">
-                      <span>{t('الصافي الإجمالي:', 'Grand Total:')}</span>
-                      <span className="font-mono" dir="ltr">{fmtMoney(data.grandTotal)} {displayCurrency}</span>
-                    </div>
-                    {data.paidAmount !== undefined && (
-                      <div className="flex justify-between text-emerald-700 font-bold pt-1">
-                        <span>{t('المبلغ المدفوع:', 'Paid Amount:')}</span>
-                        <span className="font-mono" dir="ltr">{fmtMoney(data.paidAmount)} {displayCurrency}</span>
-                      </div>
-                    )}
-                    {showRemainingBalance && data.remainingAmount !== undefined && (
-                      <div className="flex justify-between text-red-700 font-bold pt-1">
-                        <span>{t('المبلغ المتبقي:', 'Remaining Amount:')}</span>
-                        <span className="font-mono" dir="ltr">{fmtMoney(data.remainingAmount)} {displayCurrency}</span>
-                      </div>
-                    )}
-                    {data.currentBalance !== undefined && (
-                      <div className="flex justify-between text-slate-900 font-black pt-1 border-t border-dashed border-slate-300">
-                        <span>{t('الرصيد الحالي:', 'Current Balance:')}</span>
-                        <span className="font-mono" dir="ltr">{fmtMoney(data.currentBalance)} {displayCurrency}</span>
-                      </div>
+                    {isStatementDoc ? (
+                      <>
+                        {showPreviousBalance && data.previousBalance !== undefined && (
+                          <div className="flex justify-between text-slate-600">
+                            <span>{t('الرصيد السابق:', 'Previous Balance:')}</span>
+                            <span className="font-semibold font-mono whitespace-nowrap" dir="ltr">{fmtMoney(data.previousBalance)} {displayCurrency}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between text-sm font-black text-blue-950 pt-2 border-t border-slate-300">
+                          <span>{t('الرصيد الحالي:', 'Current Balance:')}</span>
+                          <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex justify-between gap-2 text-slate-600">
+                          <span>{t('إجمالي الفاتورة:', 'Subtotal:')}</span>
+                          <span className="font-semibold font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.subtotal)} {displayCurrency}</span>
+                        </div>
+                        {fin.showManualDiscount && (
+                          <div className="flex justify-between gap-2 text-red-600">
+                            <span>{t('الخصم اليدوي:', 'Manual Discount:')}</span>
+                            <span className="font-semibold font-mono whitespace-nowrap" dir="ltr">-{fmtMoney(fin.discountTotal)} {displayCurrency}</span>
+                          </div>
+                        )}
+                        {fin.showTax && (
+                          <div className="flex justify-between gap-2 text-slate-700">
+                            <span>{t('الضريبة:', 'Tax:')}</span>
+                            <span className="font-semibold font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.taxTotal)} {displayCurrency}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between gap-2 text-sm font-black text-blue-950 pt-2 border-t border-slate-300">
+                          <span>{t('صافي الفاتورة:', 'Net Total:')}</span>
+                          <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.netTotal)} {displayCurrency}</span>
+                        </div>
+                        {data.paidAmount !== undefined && (
+                          <div className="flex justify-between gap-2 text-emerald-700 font-bold pt-1">
+                            <span>{t('المدفوع:', 'Paid:')}</span>
+                            <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.paidAmount)} {displayCurrency}</span>
+                          </div>
+                        )}
+                        {showPreviousBalance && fin.showPreviousBalance && (
+                          <div className="flex justify-between gap-2 text-slate-700 font-semibold pt-1">
+                            <span>{t('الرصيد السابق:', 'Previous Balance:')}</span>
+                            <span className="font-semibold font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.previousBalance!)} {displayCurrency}</span>
+                          </div>
+                        )}
+                        {showRemainingBalance && fin.showRemainingAmount && (
+                          <div className="flex justify-between gap-2 text-red-700 font-bold pt-1">
+                            <span>{t('المتبقي من الفاتورة:', 'Remaining from Invoice:')}</span>
+                            <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.remainingAmount)} {displayCurrency}</span>
+                          </div>
+                        )}
+                        {fin.showCurrentBalance && (
+                          <div className="flex justify-between gap-2 text-slate-900 font-black pt-1 border-t border-dashed border-slate-300">
+                            <span>{t('الرصيد الحالي بعد الفاتورة:', 'Current Balance After Invoice:')}</span>
+                            <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.currentBalance!)} {displayCurrency}</span>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -632,7 +710,12 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
             {printFormat === 'thermal80' && (
               <div
                 ref={previewSheetRef}
-                style={{ width: `${effectiveInnerMm}mm`, maxWidth: `${effectiveInnerMm}mm`, paddingBottom: `${bottomFeedMm}mm`, fontSize: thermalFontSizePx(11) }}
+                style={{
+                  width: `${effectiveInnerMm}mm`,
+                  maxWidth: `${effectiveInnerMm}mm`,
+                  fontSize: thermalFontSizePx(11),
+                  ...sheetPaddingStyle,
+                }}
                 className="print-sheet thermal-80 mx-auto shrink-0 bg-white px-1.5 pt-2 shadow-md border border-slate-300 text-black rounded-sm font-sans leading-snug"
               >
                 {data.isDraft && (
@@ -649,15 +732,18 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 )}
 
                 {/* Header */}
-                <div className="text-center pb-2 border-b-2 border-black">
+                <div className="text-center pb-2 border-b-2 border-black" style={{ paddingBottom: `${Math.max(4, layoutCfg.spacingPx)}px`, marginBottom: `${Math.max(4, layoutCfg.spacingPx)}px` }}>
                   {showLogo && (
                     <img
                       src={OFFICIAL_LOGO_PATH}
                       alt={COMPANY_NAME_EN}
-                      className="max-h-12 mx-auto object-contain mb-1"
+                      style={{ maxHeight: `${headerLogoMaxH}px` }}
+                      className="mx-auto object-contain mb-1"
                     />
                   )}
-                  <h2 className="font-black" style={{ fontSize: thermalFontSizePx(14) }}>{displayCompanyName}</h2>
+                  {showCompanyName && (
+                    <h2 className="font-black" style={{ fontSize: `${globalPrintCfg.headerFontSizePx}px` }}>{displayCompanyName}</h2>
+                  )}
                   {branchLabelStr && <p className="font-bold" style={{ fontSize: thermalFontSizePx(9.5) }}>{branchLabelStr}</p>}
                   {resolvedPhonesStr && <p dir="ltr" className="font-mono font-semibold" style={{ fontSize: thermalFontSizePx(9.5) }}>{resolvedPhonesStr}</p>}
                   {resolvedAddressStr && <p className="break-words" style={{ fontSize: thermalFontSizePx(9) }}>{resolvedAddressStr}</p>}
@@ -739,11 +825,11 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   ))}
                 </div>
 
-                {/* Previous Balance before items / statement */}
-                {showPreviousBalance && data.previousBalance !== undefined && (
+                {/* Previous Balance before statement rows (invoices display it inside ordered totals block below) */}
+                {isStatementDoc && showPreviousBalance && data.previousBalance !== undefined && (
                   <div className="flex justify-between gap-2 py-1 border-b border-dashed border-black font-bold" style={{ fontSize: thermalFontSizePx(10.5) }}>
                     <span>{t('الرصيد السابق:', 'Previous Balance:')}</span>
-                    <span className="font-mono" dir="ltr">{fmtMoney(data.previousBalance)} {displayCurrency}</span>
+                    <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(data.previousBalance)} {displayCurrency}</span>
                   </div>
                 )}
 
@@ -805,47 +891,60 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
-                {/* Complete Totals Block */}
+                {/* Complete Totals Block — Mandatory Order 1→7 & Strict >0 Visibility */}
                 <div className="pt-1 space-y-1" style={{ fontSize: thermalFontSizePx(10.5) }}>
-                  {!isStatementDoc && data.subtotal !== undefined && (
-                    <div className="flex justify-between gap-2">
-                      <span>{t('المجموع الفرعي:', 'Subtotal:')}</span>
-                      <span className="font-mono font-bold" dir="ltr">{fmtMoney(data.subtotal)}</span>
+                  {isStatementDoc ? (
+                    <div className="flex justify-between gap-2 font-black border-t border-black pt-1" style={{ fontSize: thermalFontSizePx(12.5) }}>
+                      <span>{t('الرصيد الحالي:', 'Current Balance:')}</span>
+                      <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
                     </div>
-                  )}
-                  {!isStatementDoc && data.discountTotal !== undefined && data.discountTotal > 0 && (
-                    <div className="flex justify-between gap-2 font-bold">
-                      <span>{t('إجمالي الخصم:', 'Discount:')}</span>
-                      <span className="font-mono" dir="ltr">-{fmtMoney(data.discountTotal)}</span>
-                    </div>
-                  )}
-                  {!isStatementDoc && data.taxTotal !== undefined && data.taxTotal > 0 && (
-                    <div className="flex justify-between gap-2">
-                      <span>{t('الضريبة:', 'Tax:')}</span>
-                      <span className="font-mono font-bold" dir="ltr">{fmtMoney(data.taxTotal)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between gap-2 font-black border-t border-black pt-1" style={{ fontSize: thermalFontSizePx(13) }}>
-                    <span>{isStatementDoc ? t('الرصيد الحالي:', 'Current Balance:') : t('الصافي الإجمالي:', 'Net Total:')}</span>
-                    <span className="font-mono shrink-0" dir="ltr">{fmtMoney(isStatementDoc && data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
-                  </div>
-                  {data.paidAmount !== undefined && (
-                    <div className="flex justify-between gap-2 font-bold">
-                      <span>{t('المدفوع:', 'Paid:')}</span>
-                      <span className="font-mono" dir="ltr">{fmtMoney(data.paidAmount)} {displayCurrency}</span>
-                    </div>
-                  )}
-                  {showRemainingBalance && data.remainingAmount !== undefined && (
-                    <div className="flex justify-between gap-2 font-black">
-                      <span>{t('المتبقي:', 'Remaining:')}</span>
-                      <span className="font-mono" dir="ltr">{fmtMoney(data.remainingAmount)} {displayCurrency}</span>
-                    </div>
-                  )}
-                  {!isStatementDoc && data.currentBalance !== undefined && (
-                    <div className="flex justify-between gap-2 font-black border-t border-dashed border-black pt-1">
-                      <span>{t('الرصيد الحالي بعد الفاتورة:', 'Balance After:')}</span>
-                      <span className="font-mono" dir="ltr">{fmtMoney(data.currentBalance)} {displayCurrency}</span>
-                    </div>
+                  ) : (
+                    <>
+                      <div className="flex justify-between gap-2">
+                        <span>{t('إجمالي الفاتورة:', 'Subtotal:')}</span>
+                        <span className="font-mono font-bold whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(fin.subtotal)} {displayCurrency}</span>
+                      </div>
+                      {fin.showManualDiscount && (
+                        <div className="flex justify-between gap-2 font-bold">
+                          <span>{t('الخصم اليدوي:', 'Manual Discount:')}</span>
+                          <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">-{fmtMoney(fin.discountTotal)} {displayCurrency}</span>
+                        </div>
+                      )}
+                      {fin.showTax && (
+                        <div className="flex justify-between gap-2">
+                          <span>{t('الضريبة:', 'Tax:')}</span>
+                          <span className="font-mono font-bold whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(fin.taxTotal)} {displayCurrency}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between gap-2 font-black border-t border-black pt-1" style={{ fontSize: thermalFontSizePx(12.5) }}>
+                        <span>{t('صافي الفاتورة:', 'Net Total:')}</span>
+                        <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(fin.netTotal)} {displayCurrency}</span>
+                      </div>
+                      {data.paidAmount !== undefined && (
+                        <div className="flex justify-between gap-2 font-bold">
+                          <span>{t('المدفوع:', 'Paid:')}</span>
+                          <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(fin.paidAmount)} {displayCurrency}</span>
+                        </div>
+                      )}
+                      {showPreviousBalance && fin.showPreviousBalance && (
+                        <div className="flex justify-between gap-2 font-bold">
+                          <span>{t('الرصيد السابق:', 'Previous Balance:')}</span>
+                          <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(fin.previousBalance!)} {displayCurrency}</span>
+                        </div>
+                      )}
+                      {showRemainingBalance && fin.showRemainingAmount && (
+                        <div className="flex justify-between gap-2 font-black">
+                          <span>{t('المتبقي من الفاتورة:', 'Remaining:')}</span>
+                          <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(fin.remainingAmount)} {displayCurrency}</span>
+                        </div>
+                      )}
+                      {fin.showCurrentBalance && (
+                        <div className="flex justify-between gap-2 font-black border-t border-dashed border-black pt-1">
+                          <span>{t('الرصيد الحالي بعد الفاتورة:', 'Balance After:')}</span>
+                          <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(fin.currentBalance!)} {displayCurrency}</span>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -886,7 +985,12 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
             {printFormat === 'thermal58' && (
               <div
                 ref={previewSheetRef}
-                style={{ width: `${effectiveInnerMm}mm`, maxWidth: `${effectiveInnerMm}mm`, paddingBottom: `${bottomFeedMm}mm`, fontSize: thermalFontSizePx(9.5) }}
+                style={{
+                  width: `${effectiveInnerMm}mm`,
+                  maxWidth: `${effectiveInnerMm}mm`,
+                  fontSize: thermalFontSizePx(9.5),
+                  ...sheetPaddingStyle,
+                }}
                 className="print-sheet thermal-58 mx-auto shrink-0 bg-white px-1 pt-1.5 shadow-md border border-slate-300 text-black rounded-sm font-sans leading-snug"
               >
                 {data.isDraft && (
@@ -900,7 +1004,17 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
                 <div className="text-center pb-1 border-b border-dashed border-black">
-                  <h3 className="font-black" style={{ fontSize: thermalFontSizePx(11.5) }}>{displayCompanyName}</h3>
+                  {showLogo && (
+                    <img
+                      src={OFFICIAL_LOGO_PATH}
+                      alt={COMPANY_NAME_EN}
+                      style={{ maxHeight: `${Math.min(headerLogoMaxH, 36)}px` }}
+                      className="mx-auto object-contain mb-0.5"
+                    />
+                  )}
+                  {showCompanyName && (
+                    <h3 className="font-black" style={{ fontSize: thermalFontSizePx(11.5) }}>{displayCompanyName}</h3>
+                  )}
                   {resolvedBranchNumber && <p className="font-bold" style={{ fontSize: thermalFontSizePx(8.5) }}>{t('فرع رقم:', 'Branch No:')} {resolvedBranchNumber}</p>}
                   {resolvedPhonesStr && <p dir="ltr" className="font-mono" style={{ fontSize: thermalFontSizePx(8) }}>{resolvedPhonesStr}</p>}
                   {showRepPhone && repPhonePlacement === 'header' && resolvedRepPhone && (
@@ -941,10 +1055,10 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </p>
                 ))}
 
-                {showPreviousBalance && data.previousBalance !== undefined && (
+                {isStatementDoc && showPreviousBalance && data.previousBalance !== undefined && (
                   <div className="flex justify-between gap-1 border-t border-dashed border-black pt-0.5 font-bold" style={{ fontSize: thermalFontSizePx(8.8) }}>
                     <span>{t('السابق:', 'Prev:')}</span>
-                    <span className="font-mono" dir="ltr">{fmtMoney(data.previousBalance)}</span>
+                    <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(data.previousBalance)}</span>
                   </div>
                 )}
 
@@ -977,33 +1091,58 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 )}
 
                 <div className="pt-1 font-bold space-y-0.5" style={{ fontSize: thermalFontSizePx(9.5) }}>
-                  {!isStatementDoc && data.subtotal !== undefined && (
-                    <div className="flex justify-between">
-                      <span>{t('الفرعي:', 'Sub:')}</span>
-                      <span className="font-mono" dir="ltr">{fmtMoney(data.subtotal)}</span>
+                  {isStatementDoc ? (
+                    <div className="flex justify-between gap-1 font-black border-t border-black pt-0.5" style={{ fontSize: thermalFontSizePx(10.5) }}>
+                      <span>{t('الحالي:', 'Bal:')}</span>
+                      <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
                     </div>
-                  )}
-                  {!isStatementDoc && data.discountTotal !== undefined && data.discountTotal > 0 && (
-                    <div className="flex justify-between">
-                      <span>{t('الخصم:', 'Disc:')}</span>
-                      <span className="font-mono" dir="ltr">-{fmtMoney(data.discountTotal)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between font-black border-t border-black pt-0.5" style={{ fontSize: thermalFontSizePx(10.5) }}>
-                    <span>{isStatementDoc ? t('الحالي:', 'Bal:') : t('الإجمالي:', 'Total:')}</span>
-                    <span className="font-mono" dir="ltr">{fmtMoney(isStatementDoc && data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
-                  </div>
-                  {data.paidAmount !== undefined && (
-                    <div className="flex justify-between">
-                      <span>{t('المدفوع:', 'Paid:')}</span>
-                      <span className="font-mono" dir="ltr">{fmtMoney(data.paidAmount)}</span>
-                    </div>
-                  )}
-                  {showRemainingBalance && data.remainingAmount !== undefined && (
-                    <div className="flex justify-between font-black">
-                      <span>{t('المتبقي:', 'Rem:')}</span>
-                      <span className="font-mono" dir="ltr">{fmtMoney(data.remainingAmount)}</span>
-                    </div>
+                  ) : (
+                    <>
+                      <div className="flex justify-between gap-1">
+                        <span>{t('إجمالي الفاتورة:', 'Sub:')}</span>
+                        <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.subtotal)}</span>
+                      </div>
+                      {fin.showManualDiscount && (
+                        <div className="flex justify-between gap-1">
+                          <span>{t('الخصم:', 'Disc:')}</span>
+                          <span className="font-mono whitespace-nowrap" dir="ltr">-{fmtMoney(fin.discountTotal)}</span>
+                        </div>
+                      )}
+                      {fin.showTax && (
+                        <div className="flex justify-between gap-1">
+                          <span>{t('الضريبة:', 'Tax:')}</span>
+                          <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.taxTotal)}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between gap-1 font-black border-t border-black pt-0.5" style={{ fontSize: thermalFontSizePx(10.5) }}>
+                        <span>{t('صافي الفاتورة:', 'Net:')}</span>
+                        <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.netTotal)} {displayCurrency}</span>
+                      </div>
+                      {data.paidAmount !== undefined && (
+                        <div className="flex justify-between gap-1">
+                          <span>{t('المدفوع:', 'Paid:')}</span>
+                          <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.paidAmount)}</span>
+                        </div>
+                      )}
+                      {showPreviousBalance && fin.showPreviousBalance && (
+                        <div className="flex justify-between gap-1">
+                          <span>{t('السابق:', 'Prev:')}</span>
+                          <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.previousBalance!)}</span>
+                        </div>
+                      )}
+                      {showRemainingBalance && fin.showRemainingAmount && (
+                        <div className="flex justify-between gap-1 font-black">
+                          <span>{t('المتبقي:', 'Rem:')}</span>
+                          <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.remainingAmount)}</span>
+                        </div>
+                      )}
+                      {fin.showCurrentBalance && (
+                        <div className="flex justify-between gap-1 font-black border-t border-dashed border-black pt-0.5">
+                          <span>{t('الحالي:', 'Bal:')}</span>
+                          <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.currentBalance!)}</span>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 

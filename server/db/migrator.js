@@ -410,7 +410,7 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
             s.taxNumber || '',
             s.branchNumber || s.extraSettings?.branchNumber || '',
             s.currency || 'ج.م',
-            s.defaultPrintMode || 'a4',
+            s.defaultPrintMode || 'thermal80',
             s.invoiceNotes || '',
             Boolean(s.allowNegativeStock),
             JSON.stringify(s.extraSettings || {}),

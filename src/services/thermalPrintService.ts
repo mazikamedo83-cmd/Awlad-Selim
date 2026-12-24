@@ -13,6 +13,7 @@ import {
   type DispatchPrintResult,
   type UnifiedPrintFormat,
 } from '../utils/wysiwygPrint';
+import { resolveGlobalPrintConfig } from '../utils/globalPrintConfig';
 import type { SystemSettings, ThermalPrinterSettings } from '../types';
 
 export interface PrinterDiscoverySnapshot {
@@ -169,15 +170,22 @@ export async function runThermalTestPrint(params: {
   connectionLabel?: string;
   lang?: 'ar' | 'en';
 }): Promise<DispatchPrintResult> {
-  const cfg = params.printerSettings || resolveEffectivePrinterSettings(params.settings);
+  const globalCfg = resolveGlobalPrintConfig(params.settings, 'customer');
+  const cfg = params.printerSettings || globalCfg.thermal;
   const html = buildThermalTestReceiptHtml({
-    companyName: params.settings?.companyName,
+    companyName: params.settings?.companyName || globalCfg.company.companyName || undefined,
     settings: cfg,
     printerName: params.printerName || cfg.defaultPrinterName || cfg.targetModel,
     connectionLabel: params.connectionLabel,
     lang: params.lang,
+    marginTopMm: globalCfg.marginTopMm,
+    marginBottomMm: globalCfg.marginBottomMm,
+    fontSizePx: globalCfg.layout.fontSizePx,
+    footerText: globalCfg.visibility.footerText || undefined,
+    showLogo: globalCfg.visibility.showLogo,
+    logoSizePx: globalCfg.logoSizePx,
   });
-  const format: UnifiedPrintFormat = cfg.paperWidthMm === 58 ? 'thermal58' : 'thermal80';
+  const format: UnifiedPrintFormat = cfg.paperWidthMm <= 60 ? 'thermal58' : 'thermal80';
   return dispatchStandaloneHtmlPrint({
     html,
     jobName: `TEJARTY-TEST-${cfg.paperWidthMm}MM`,

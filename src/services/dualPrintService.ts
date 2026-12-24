@@ -10,6 +10,7 @@ import {
   dispatchStandaloneHtmlPrint,
   hasPrintableContent,
 } from '../utils/wysiwygPrint';
+import { resolveGlobalPrintConfig } from '../utils/globalPrintConfig';
 
 export type PrintDocRole = 'rep' | 'customer';
 export type SingleDocPrintState = 'idle' | 'printing' | 'sent' | 'failed';
@@ -210,9 +211,18 @@ export async function executeOneClickDualPrint(
 ): Promise<DualPrintExecutionResult> {
   const invoiceId = bundle.repInvoice.invoiceId;
   const invoiceNumber = bundle.repInvoice.invoiceNumber;
-  const format: DualPrintFormat = options.format || 'a4';
+  const repGlobal = resolveGlobalPrintConfig(options.settings, 'rep', { formatOverride: options.format });
+  const custGlobal = resolveGlobalPrintConfig(options.settings, 'customer', { formatOverride: options.format });
+  const format: DualPrintFormat = options.format || repGlobal.format;
   const lang: 'ar' | 'en' = options.lang === 'en' ? 'en' : 'ar';
   const platform = getAppPlatform();
+  const isThermal = format !== 'a4';
+  const effectiveDeviceName = options.deviceName ?? (repGlobal.defaultPrinterName || undefined);
+  const effectiveSilent = options.silent ?? Boolean(effectiveDeviceName && repGlobal.silentPrint);
+  const effectiveCopies = options.copies ?? repGlobal.copies;
+  const effectivePrintableWidth = options.printableWidthMm ?? (isThermal ? repGlobal.printableWidthMm : undefined);
+  const effectiveAutoCut = options.autoCut ?? (isThermal ? repGlobal.autoCut : false);
+  const effectiveBottomFeed = options.bottomFeedMm ?? (isThermal ? repGlobal.bottomFeedMm : undefined);
 
   if (activePrintLocks.has(invoiceId)) {
     const lockedRes: SingleDocPrintResult = {
@@ -239,10 +249,26 @@ export async function executeOneClickDualPrint(
   try {
     const repHtml =
       options.preRenderedHtml?.rep ||
-      buildRepPreparationHtml(bundle.repInvoice, options.settings, { format, lang });
+      buildRepPreparationHtml(bundle.repInvoice, options.settings, {
+        format,
+        lang,
+        paperWidthMm: isThermal ? repGlobal.paperWidthMm : undefined,
+        printableWidthMm: effectivePrintableWidth,
+        bottomFeedMm: effectiveBottomFeed,
+        fontScale: isThermal ? repGlobal.fontScale : undefined,
+        printSettings: repGlobal.layout,
+      });
     const customerHtml =
       options.preRenderedHtml?.customer ||
-      buildCustomerConsolidatedHtml(bundle.customerInvoice, options.settings, { format, lang });
+      buildCustomerConsolidatedHtml(bundle.customerInvoice, options.settings, {
+        format,
+        lang,
+        paperWidthMm: isThermal ? custGlobal.paperWidthMm : undefined,
+        printableWidthMm: effectivePrintableWidth,
+        bottomFeedMm: effectiveBottomFeed,
+        fontScale: isThermal ? custGlobal.fontScale : undefined,
+        printSettings: custGlobal.layout,
+      });
 
     // Step 1: Send Representative Preparation Invoice as standalone document
     options.onStatusChange?.('rep', 'printing');
@@ -251,12 +277,12 @@ export async function executeOneClickDualPrint(
       html: repHtml,
       jobName: `TEJARTY-REP-${invoiceNumber}`,
       format,
-      deviceName: options.deviceName,
-      silent: options.silent,
-      copies: options.copies,
-      printableWidthMm: options.printableWidthMm,
-      autoCut: options.autoCut,
-      bottomFeedMm: options.bottomFeedMm,
+      deviceName: effectiveDeviceName,
+      silent: effectiveSilent,
+      copies: effectiveCopies,
+      printableWidthMm: effectivePrintableWidth,
+      autoCut: effectiveAutoCut,
+      bottomFeedMm: effectiveBottomFeed,
     });
     options.onStatusChange?.('rep', repResult.status, repResult);
 
@@ -268,12 +294,12 @@ export async function executeOneClickDualPrint(
       html: customerHtml,
       jobName: `TEJARTY-CUSTOMER-${invoiceNumber}`,
       format,
-      deviceName: options.deviceName,
-      silent: options.silent,
-      copies: options.copies,
-      printableWidthMm: options.printableWidthMm,
-      autoCut: options.autoCut,
-      bottomFeedMm: options.bottomFeedMm,
+      deviceName: effectiveDeviceName,
+      silent: effectiveSilent,
+      copies: effectiveCopies,
+      printableWidthMm: effectivePrintableWidth,
+      autoCut: effectiveAutoCut,
+      bottomFeedMm: effectiveBottomFeed,
     });
     options.onStatusChange?.('customer', customerResult.status, customerResult);
 
@@ -313,9 +339,17 @@ export async function reprintSingleDualDocument(
 ): Promise<SingleDocPrintResult> {
   const invoiceId = bundle.repInvoice.invoiceId;
   const invoiceNumber = bundle.repInvoice.invoiceNumber;
-  const format: DualPrintFormat = options.format || 'a4';
+  const roleGlobal = resolveGlobalPrintConfig(options.settings, role, { formatOverride: options.format });
+  const format: DualPrintFormat = options.format || roleGlobal.format;
   const lang: 'ar' | 'en' = options.lang === 'en' ? 'en' : 'ar';
   const platform = getAppPlatform();
+  const isThermal = format !== 'a4';
+  const effectiveDeviceName = options.deviceName ?? (roleGlobal.defaultPrinterName || undefined);
+  const effectiveSilent = options.silent ?? Boolean(effectiveDeviceName && roleGlobal.silentPrint);
+  const effectiveCopies = options.copies ?? roleGlobal.copies;
+  const effectivePrintableWidth = options.printableWidthMm ?? (isThermal ? roleGlobal.printableWidthMm : undefined);
+  const effectiveAutoCut = options.autoCut ?? (isThermal ? roleGlobal.autoCut : false);
+  const effectiveBottomFeed = options.bottomFeedMm ?? (isThermal ? roleGlobal.bottomFeedMm : undefined);
 
   if (activePrintLocks.has(invoiceId)) {
     return {
@@ -335,9 +369,25 @@ export async function reprintSingleDualDocument(
     const html =
       role === 'rep'
         ? options.preRenderedHtml?.rep ||
-          buildRepPreparationHtml(bundle.repInvoice, options.settings, { format, lang })
+          buildRepPreparationHtml(bundle.repInvoice, options.settings, {
+            format,
+            lang,
+            paperWidthMm: isThermal ? roleGlobal.paperWidthMm : undefined,
+            printableWidthMm: effectivePrintableWidth,
+            bottomFeedMm: effectiveBottomFeed,
+            fontScale: isThermal ? roleGlobal.fontScale : undefined,
+            printSettings: roleGlobal.layout,
+          })
         : options.preRenderedHtml?.customer ||
-          buildCustomerConsolidatedHtml(bundle.customerInvoice, options.settings, { format, lang });
+          buildCustomerConsolidatedHtml(bundle.customerInvoice, options.settings, {
+            format,
+            lang,
+            paperWidthMm: isThermal ? roleGlobal.paperWidthMm : undefined,
+            printableWidthMm: effectivePrintableWidth,
+            bottomFeedMm: effectiveBottomFeed,
+            fontScale: isThermal ? roleGlobal.fontScale : undefined,
+            printSettings: roleGlobal.layout,
+          });
 
     options.onStatusChange?.(role, 'printing');
     const result = await dispatch({
@@ -345,12 +395,12 @@ export async function reprintSingleDualDocument(
       html,
       jobName: `TEJARTY-${role === 'rep' ? 'REP' : 'CUSTOMER'}-${invoiceNumber}`,
       format,
-      deviceName: options.deviceName,
-      silent: options.silent,
-      copies: options.copies,
-      printableWidthMm: options.printableWidthMm,
-      autoCut: options.autoCut,
-      bottomFeedMm: options.bottomFeedMm,
+      deviceName: effectiveDeviceName,
+      silent: effectiveSilent,
+      copies: effectiveCopies,
+      printableWidthMm: effectivePrintableWidth,
+      autoCut: effectiveAutoCut,
+      bottomFeedMm: effectiveBottomFeed,
     });
     options.onStatusChange?.(role, result.status, result);
 

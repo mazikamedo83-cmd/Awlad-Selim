@@ -149,6 +149,42 @@ export function findStoredTaxonomyImageFile(kind, entityId) {
  *   - null when explicitly cleared (`clearImage: true` or `image: null | ''`)
  *   - canonical URL `/api/products/<kind>/<id>/image?v=<hash>` or safe http/https URL
  */
+function sanitizeCanonicalTaxonomyUrl(rawUrl, cleanKind) {
+  const value = String(rawUrl || '').trim();
+  if (!value) return null;
+  const pathPattern = new RegExp(`^(\\/api\\/products\\/${cleanKind}\\/[^/?#]+\\/image)(\\?[^#]*)?$`, 'i');
+
+  const tryExtractFromPathAndQuery = (pathname, search = '') => {
+    if (!new RegExp(`^\\/api\\/products\\/${cleanKind}\\/[^/?#]+\\/image$`, 'i').test(pathname)) {
+      return null;
+    }
+    if (!search) return pathname;
+    const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+    params.delete('token');
+    params.delete('access_token');
+    const qs = params.toString();
+    return qs ? `${pathname}?${qs}` : pathname;
+  };
+
+  const directMatch = value.match(pathPattern);
+  if (directMatch) {
+    return tryExtractFromPathAndQuery(directMatch[1], directMatch[2] || '');
+  }
+
+  if (/^https?:\/\//i.test(value) && !/[<>]/.test(value)) {
+    try {
+      const parsed = new URL(value);
+      const canonical = tryExtractFromPathAndQuery(parsed.pathname, parsed.search);
+      if (canonical) return canonical;
+    } catch {
+      return null;
+    }
+    return value;
+  }
+
+  return null;
+}
+
 export function resolveTaxonomyImageInput(kind, entityId, input = {}, existingImage = null) {
   const cleanKind = normalizeKind(kind);
   const labelAr = cleanKind === 'groups' ? 'القسم الرئيسي' : 'المجموعة';
@@ -217,13 +253,9 @@ export function resolveTaxonomyImageInput(kind, entityId, input = {}, existingIm
     return `/api/products/${cleanKind}/${encodeURIComponent(entityId)}/image?v=${hash}`;
   }
 
-  const canonicalRe = new RegExp(`^\\/api\\/products\\/${cleanKind}\\/[^/]+\\/image(\\?.*)?$`, 'i');
-  if (canonicalRe.test(trimmed)) {
-    return trimmed;
-  }
-
-  if (/^https?:\/\//i.test(trimmed) && !/[<>]/.test(trimmed)) {
-    return trimmed;
+  const sanitizedCanonical = sanitizeCanonicalTaxonomyUrl(trimmed, cleanKind);
+  if (sanitizedCanonical) {
+    return sanitizedCanonical;
   }
 
   throw new AppError(400, `رابط أو بيانات صورة ${labelAr} غير صالحة.`, 'INVALID_TAXONOMY_IMAGE');

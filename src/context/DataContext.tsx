@@ -5,6 +5,7 @@ import {
   generateId,
 } from '../services/storage';
 import { setActivePrintTemplateConfig } from '../components/common/PdfExporter';
+import { setActiveGlobalPrintSettings } from '../utils/globalPrintConfig';
 import {
   apiRequest,
   getConfiguredApiBaseUrl,
@@ -362,7 +363,7 @@ export interface DataContextType extends DatabaseState {
   toggleProductGroupStatus: (id: string) => Promise<{ success: boolean; error?: string }>;
   categories: ProductCategory[];
   addCategory: (name: string, description?: string, groupId?: string, image?: string) => Promise<{ success: boolean; category?: ProductCategory; queuedOffline?: boolean; error?: string }>;
-  updateCategory: (id: string, updates: Partial<ProductCategory>) => Promise<{ success?: boolean; queuedOffline?: boolean } | void>;
+  updateCategory: (id: string, updates: Partial<ProductCategory>) => Promise<{ success?: boolean; category?: ProductCategory; queuedOffline?: boolean } | void>;
   reorderProductCategories: (orderedIds: string[]) => Promise<{ success: boolean; error?: string }>;
   deleteCategory: (id: string) => Promise<{ success: boolean; error?: string }>;
   toggleCategoryStatus: (id: string) => Promise<void>;
@@ -2553,6 +2554,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [sendProgressStage, setSendProgressStage] = useState<string>('');
 
   useEffect(() => {
+    setActiveGlobalPrintSettings(data.settings);
     const tpl = data.settings?.extraSettings?.invoiceTemplate;
     setActivePrintTemplateConfig({
       showLogo: tpl?.showLogo,
@@ -5910,6 +5912,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         method: 'POST',
         body: { name, description, ...(image ? { image } : {}) },
       });
+      if (res?.productGroup) {
+        setData((prev) => ({
+          ...prev,
+          productGroups: [...(prev.productGroups || []).filter((g) => g.id !== res.productGroup.id), res.productGroup],
+        }));
+      }
       await loadRoleScopedData();
       return { success: true, productGroup: res.productGroup };
     } catch (err: any) {
@@ -5944,6 +5952,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         method: 'PUT',
         body: updates,
       });
+      if (res?.productGroup) {
+        setData((prev) => ({
+          ...prev,
+          productGroups: (prev.productGroups || []).map((g) => (g.id === id ? res.productGroup : g)),
+        }));
+      }
       await loadRoleScopedData();
       return { success: true, productGroup: res.productGroup };
     } catch (err: any) {
@@ -6015,6 +6029,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         method: 'POST',
         body: { name, description, ...(groupId ? { groupId } : {}), ...(image ? { image } : {}) },
       });
+      if (res?.category) {
+        setData((prev) => ({
+          ...prev,
+          categories: [...(prev.categories || []).filter((c) => c.id !== res.category.id), res.category],
+        }));
+      }
       await loadRoleScopedData();
       return { success: true, category: res.category };
     } catch (err: any) {
@@ -6041,9 +6061,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return queueLocalUpdateCategory();
     }
     try {
-      await apiRequest(`/api/products/categories/${id}`, { method: 'PUT', body: updates });
+      const res = await apiRequest<{ ok: boolean; category?: ProductCategory }>(`/api/products/categories/${id}`, { method: 'PUT', body: updates });
+      if (res?.category) {
+        setData((prev) => ({
+          ...prev,
+          categories: (prev.categories || []).map((c) => (c.id === id ? res.category! : c)),
+        }));
+      }
       await loadRoleScopedData();
-      return { success: true };
+      return { success: true, category: res?.category };
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
         return queueLocalUpdateCategory();

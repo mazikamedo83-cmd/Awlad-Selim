@@ -290,6 +290,12 @@ export function buildThermalTestReceiptHtml(params: {
   printerName?: string;
   connectionLabel?: string;
   lang?: 'ar' | 'en';
+  marginTopMm?: number;
+  marginBottomMm?: number;
+  fontSizePx?: number;
+  footerText?: string;
+  showLogo?: boolean;
+  logoSizePx?: number;
 }): string {
   const lang = params.lang === 'en' ? 'en' : 'ar';
   const dir = lang === 'en' ? 'ltr' : 'rtl';
@@ -298,10 +304,21 @@ export function buildThermalTestReceiptHtml(params: {
   const innerMm = cfg.printableWidthMm;
   const sideMarginMm = Math.max(0, Math.round(((paperMm - innerMm) / 2) * 10) / 10);
   const scale = cfg.fontScale;
+  const baseFontPx = params.fontSizePx !== undefined ? params.fontSizePx : 11;
+  const padTopMm = params.marginTopMm !== undefined ? params.marginTopMm : 2;
+  const padBottomMm = Math.max(
+    4,
+    params.marginBottomMm !== undefined ? params.marginBottomMm : cfg.bottomFeedMm
+  );
   const nowStr = new Date().toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG');
   const title = (params.companyName || 'تجارتي ستور').replace(/</g, '&lt;');
   const printerLabel = (params.printerName || cfg.targetModel).replace(/</g, '&lt;');
   const connLabel = (params.connectionLabel || 'USB / Driver').replace(/</g, '&lt;');
+  const footerNote = params.footerText ? params.footerText.replace(/</g, '&lt;') : '';
+  const logoHtml =
+    params.showLogo && typeof params.logoSizePx === 'number'
+      ? `<img src="/official-logo.png" alt="Logo" style="max-height:${params.logoSizePx}px;margin:0 auto 4px;display:block;object-fit:contain;" onerror="this.style.display='none'" />`
+      : '';
 
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
@@ -325,17 +342,17 @@ export function buildThermalTestReceiptHtml(params: {
       width: ${innerMm}mm;
       max-width: ${innerMm}mm;
       margin: 0 auto;
-      padding: 2mm 1mm ${Math.max(4, cfg.bottomFeedMm)}mm 1mm;
+      padding: ${padTopMm}mm 1mm ${padBottomMm}mm 1mm;
       border-left: 2px solid #000;
       border-right: 2px solid #000;
-      font-size: ${Math.round(11 * scale * 10) / 10}px;
+      font-size: ${Math.round(baseFontPx * scale * 10) / 10}px;
       line-height: 1.45;
     }
     .hdr { text-align: center; border-bottom: 2px solid #000; padding-bottom: 5px; margin-bottom: 6px; }
     .hdr h1 { margin: 0; font-size: ${Math.round(16 * scale)}px; font-weight: 900; }
     .hdr p { margin: 2px 0 0; font-size: ${Math.round(10 * scale)}px; font-weight: 700; }
     .row { display: flex; justify-content: space-between; gap: 6px; padding: 2px 0; border-bottom: 1px dashed #666; }
-    .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; font-weight: 800; }
+    .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; font-weight: 800; white-space: nowrap; word-break: keep-all; overflow-wrap: normal; }
     .box { border: 1.5px solid #000; padding: 5px; margin: 6px 0; text-align: center; }
     .ruler { display: flex; justify-content: space-between; font-size: 9px; font-weight: 900; border-top: 2px solid #000; padding-top: 2px; margin-top: 6px; }
     .cut-line { text-align: center; margin-top: 8px; padding-top: 5px; border-top: 1px dashed #000; font-size: 9.5px; font-weight: 800; }
@@ -344,9 +361,11 @@ export function buildThermalTestReceiptHtml(params: {
 <body>
   <div class="sheet">
     <div class="hdr">
+      ${logoHtml}
       <h1>${title}</h1>
       <p>TEJARTY STORE — اختبار الطابعة الحرارية</p>
     </div>
+    ${footerNote ? `<div style="text-align:center;font-size:${Math.round(9 * scale)}px;margin-bottom:4px;">${footerNote}</div>` : ''}
     <div class="row"><span>الطابعة:</span><strong>${printerLabel}</strong></div>
     <div class="row"><span>الاتصال:</span><strong>${connLabel}</strong></div>
     <div class="row"><span>مقاس الورق:</span><span class="num">${paperMm}mm / ${innerMm}mm</span></div>

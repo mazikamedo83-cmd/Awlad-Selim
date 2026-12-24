@@ -25,6 +25,7 @@ import {
 import {
   Product,
   ProductCategory,
+  ProductGroup,
   StorefrontConfig,
   MarketingCatalogSnapshot,
   MarketingOffer,
@@ -40,13 +41,18 @@ import {
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import {
+  clearTaxonomyMediaFailures,
   getCachedMarketingMediaMap,
   getCachedProductImageMap,
+  getCachedTaxonomyImageMap,
   resolveMarketingAssetUrl,
   resolveProductMediaUrl,
+  TaxonomyMediaItem,
   warmMarketingMediaCache,
   warmProductMediaCache,
+  warmTaxonomyMediaCache,
 } from '../../../services/mediaCache';
+import { ResilientImage } from '../../common/ResilientImage';
 import { MarketingOfferDetailModal } from './MarketingOfferDetailModal';
 import { FontSizeControls } from '../../common/FontSizeControls';
 import {
@@ -71,6 +77,7 @@ interface CustomerStorefrontHomeProps {
   storefront: StorefrontConfig;
   marketingCatalog?: MarketingCatalogSnapshot;
   products: Product[];
+  productGroups?: ProductGroup[];
   categories: ProductCategory[];
   warehouses?: Warehouse[];
   availabilityRequests?: StockAvailabilityRequest[];
@@ -101,6 +108,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   storefront,
   marketingCatalog,
   products,
+  productGroups = [],
   categories,
   warehouses,
   availabilityRequests = [],
@@ -137,8 +145,8 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   const [bannerTick, setBannerTick] = useState(0);
   const [cachedProductMedia, setCachedProductMedia] = useState<Record<string, string>>({});
   const [cachedMarketingMedia, setCachedMarketingMedia] = useState<Record<string, string>>({});
+  const [cachedTaxonomyMedia, setCachedTaxonomyMedia] = useState<Record<string, string>>({});
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
-  const [failedBannerIds, setFailedBannerIds] = useState<Record<string, boolean>>({});
 
   const effectiveSearchQuery = searchQuery !== undefined ? searchQuery : localSearchQuery;
   const setEffectiveSearchQuery = (q: string) => {
@@ -170,18 +178,68 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   }, [products]);
 
   useEffect(() => {
-    setFailedBannerIds({});
-  }, [marketingCatalog?.version, storefront?.version]);
+    clearTaxonomyMediaFailures();
+  }, [categories, productGroups, marketingCatalog?.version, storefront?.version]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOnline = () => {
       setFailedImageIds({});
-      setFailedBannerIds({});
+      clearTaxonomyMediaFailures();
     };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
   }, []);
+
+  const taxonomyMediaItems = useMemo<TaxonomyMediaItem[]>(() => {
+    const items: TaxonomyMediaItem[] = [];
+    for (const g of productGroups || []) {
+      if (g?.id && g.image) {
+        items.push({ kind: 'group', id: g.id, rawUrl: g.image });
+      }
+    }
+    const overrideMap = new Map(
+      (storefront.imageCategorySettings || []).map((s) => [s.categoryId, s])
+    );
+    for (const cat of categories || []) {
+      if (!cat?.id) continue;
+      const ov = overrideMap.get(cat.id);
+      const url = ov?.imageUrl || cat.image || '';
+      if (url) {
+        items.push({ kind: 'category', id: cat.id, rawUrl: url });
+      }
+    }
+    for (const dc of storefront.displayCategories || []) {
+      if (dc?.id && dc.imageUrl) {
+        items.push({ kind: 'display', id: dc.id, rawUrl: dc.imageUrl });
+      }
+    }
+    return items;
+  }, [productGroups, categories, storefront.imageCategorySettings, storefront.displayCategories]);
+
+  useEffect(() => {
+    if (taxonomyMediaItems.length === 0) return;
+    const controller = new AbortController();
+    let active = true;
+    getCachedTaxonomyImageMap(taxonomyMediaItems).then((map) => {
+      if (active && Object.keys(map).length > 0) {
+        setCachedTaxonomyMedia((prev) => ({ ...prev, ...map }));
+      }
+    });
+    void warmTaxonomyMediaCache(
+      taxonomyMediaItems,
+      (mapKey, dataUrl) => {
+        if (active) {
+          setCachedTaxonomyMedia((prev) => (prev[mapKey] === dataUrl ? prev : { ...prev, [mapKey]: dataUrl }));
+        }
+      },
+      { signal: controller.signal }
+    );
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [taxonomyMediaItems]);
 
   const marketingAssetUrls = useMemo(() => {
     const urls: string[] = [];
@@ -200,20 +258,26 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   }, [marketingCatalog]);
 
   useEffect(() => {
-    let active = true;
     if (marketingAssetUrls.length === 0) return;
+    const controller = new AbortController();
+    let active = true;
     getCachedMarketingMediaMap(marketingAssetUrls).then((map) => {
       if (active && Object.keys(map).length > 0) {
         setCachedMarketingMedia((prev) => ({ ...prev, ...map }));
       }
     });
-    warmMarketingMediaCache(marketingAssetUrls, (rawUrl, dataUrl) => {
-      if (active) {
-        setCachedMarketingMedia((prev) => ({ ...prev, [rawUrl]: dataUrl }));
-      }
-    });
+    void warmMarketingMediaCache(
+      marketingAssetUrls,
+      (rawUrl, dataUrl) => {
+        if (active) {
+          setCachedMarketingMedia((prev) => (prev[rawUrl] === dataUrl ? prev : { ...prev, [rawUrl]: dataUrl }));
+        }
+      },
+      { signal: controller.signal }
+    );
     return () => {
       active = false;
+      controller.abort();
     };
   }, [marketingAssetUrls]);
 
@@ -872,10 +936,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   // Mid-banner resolver (strictly real home_mid banner OR real featured active offer)
   const renderMidBannerSlot = () => {
     if (midBanner) {
-      const mImg =
-        midBanner.imageUrl && !failedBannerIds[midBanner.id]
-          ? resolveMarketingAssetUrl(midBanner.imageUrl, cachedMarketingMedia)
-          : '';
+      const mImg = String(midBanner.imageUrl || '').trim();
       return (
         <div
           key="mid-banner-slot"
@@ -884,12 +945,13 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
         >
           {mImg ? (
             <div className="relative aspect-[21/7] sm:aspect-[24/6] bg-[#06183A]">
-              <img
-                src={mImg}
+              <ResilientImage
+                rawUrl={midBanner.imageUrl}
+                cacheKind="marketing"
+                cachedMap={cachedMarketingMedia}
                 alt={midBanner.title}
-                referrerPolicy="no-referrer"
-                onError={() => setFailedBannerIds((prev) => ({ ...prev, [midBanner.id]: true }))}
                 className="w-full h-full object-cover"
+                fallback={<div className="w-full h-full bg-gradient-to-l from-[#0B3C91] via-[#124EB8] to-[#082B6B]" />}
               />
               {(midBanner.title || midBanner.ctaText) && (
                 <div className="absolute inset-0 bg-gradient-to-l from-black/70 via-black/30 to-transparent flex items-center justify-between p-4 text-white">
@@ -1075,10 +1137,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                       style={{ transform: `translateX(-${activeBannerIdx * 100}%)` }}
                     >
                       {heroBanners.map((bnr) => {
-                        const bnrImg =
-                          bnr.imageUrl && !failedBannerIds[bnr.id]
-                            ? resolveMarketingAssetUrl(bnr.imageUrl, cachedMarketingMedia)
-                            : '';
+                        const bnrImg = String(bnr.imageUrl || '').trim();
                         return (
                           <div
                             key={bnr.id}
@@ -1089,14 +1148,22 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                             className="relative w-full h-full shrink-0 cursor-pointer flex items-center justify-center bg-gradient-to-l from-[#0B3C91] via-[#124EB8] to-[#082B6B]"
                           >
                             {bnrImg ? (
-                              <img
-                                src={bnrImg}
+                              <ResilientImage
+                                rawUrl={bnr.imageUrl}
+                                cacheKind="marketing"
+                                cachedMap={cachedMarketingMedia}
                                 alt={bnr.title}
-                                referrerPolicy="no-referrer"
-                                onError={() =>
-                                  setFailedBannerIds((prev) => ({ ...prev, [bnr.id]: true }))
-                                }
                                 className="w-full h-full object-cover"
+                                fallback={
+                                  <div className="w-full h-full flex flex-col justify-center px-6 sm:px-10 text-white space-y-2">
+                                    {bnr.badgeText && (
+                                      <span className="self-start px-3 py-0.5 rounded-full bg-[#E02424] text-white text-[11px] font-black shadow-sm">
+                                        {bnr.badgeText}
+                                      </span>
+                                    )}
+                                    <h3 className="text-lg sm:text-2xl font-black leading-tight">{bnr.title}</h3>
+                                  </div>
+                                }
                               />
                             ) : (
                               <div className="w-full h-full flex flex-col justify-center px-6 sm:px-10 text-white space-y-2">
@@ -1241,11 +1308,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                   })}
 
                   <div className="grid grid-rows-3 grid-flow-col auto-cols-[88px] gap-2.5 overflow-x-auto no-scrollbar pb-1 md:grid-flow-row md:grid-rows-3 md:grid-cols-6 lg:grid-cols-8 md:auto-cols-auto md:overflow-x-visible">
-                    {rootMarketingCollections.map((col) => {
-                      const colImg = col.imageUrl
-                        ? resolveMarketingAssetUrl(col.imageUrl, cachedMarketingMedia)
-                        : '';
-                      return (
+                    {rootMarketingCollections.map((col) => (
                         <button
                           key={`col-${col.id}`}
                           type="button"
@@ -1259,32 +1322,27 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                           className="group w-full flex flex-col items-center gap-1.5 text-center cursor-pointer"
                         >
                           <div className="w-full aspect-square rounded-2xl bg-[#EEF4FF] dark:bg-[#132544] border border-[#DCE6FA] dark:border-[#21375C] group-hover:border-[#0B3C91] shadow-2xs overflow-hidden flex items-center justify-center p-1.5 transition-all">
-                            {colImg ? (
-                              <img
-                                src={colImg}
-                                alt={col.name}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-contain rounded-xl"
-                                loading="lazy"
-                              />
-                            ) : (
-                              <LayoutGrid className="w-7 h-7 text-[#0B3C91]/70 dark:text-[#85B8FF]" />
-                            )}
+                            <ResilientImage
+                              rawUrl={col.imageUrl}
+                              cacheKind="marketing"
+                              cachedMap={cachedMarketingMedia}
+                              alt={col.name}
+                              className="w-full h-full object-contain rounded-xl"
+                              fallback={<LayoutGrid className="w-7 h-7 text-[#0B3C91]/70 dark:text-[#85B8FF]" />}
+                            />
                           </div>
                           <span className="text-[11px] font-black text-[#0B2A6B] dark:text-[#DCE6F5] line-clamp-2 leading-tight">
                             {col.name}
                           </span>
                         </button>
-                      );
-                    })}
+                    ))}
 
                     {rootMarketingCollections.length === 0 &&
                       imageCategoryTiles
                         .slice(0, 24)
                         .map((tile) => {
-                          const tileImg = tile.imageUrl
-                            ? resolveMarketingAssetUrl(tile.imageUrl, cachedMarketingMedia)
-                            : '';
+                          const isDisplay = tile.id.startsWith('disp-');
+                          const taxId = isDisplay ? tile.id.replace(/^disp-/, '') : tile.id;
                           return (
                             <button
                               key={tile.id}
@@ -1293,17 +1351,15 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                               className="group w-full flex flex-col items-center gap-1.5 text-center cursor-pointer"
                             >
                               <div className="w-full aspect-square rounded-2xl bg-[#EEF4FF] dark:bg-[#132544] border border-[#DCE6FA] dark:border-[#21375C] group-hover:border-[#0B3C91] shadow-2xs overflow-hidden flex items-center justify-center p-1.5 transition-all">
-                                {tileImg ? (
-                                  <img
-                                    src={tileImg}
-                                    alt={tile.name}
-                                    referrerPolicy="no-referrer"
-                                    className="w-full h-full object-contain rounded-xl"
-                                    loading="lazy"
-                                  />
-                                ) : (
-                                  <LayoutGrid className="w-7 h-7 text-[#0B3C91]/70 dark:text-[#85B8FF]" />
-                                )}
+                                <ResilientImage
+                                  rawUrl={tile.imageUrl}
+                                  cacheKind={isDisplay ? 'display' : 'category'}
+                                  cacheId={taxId}
+                                  cachedMap={cachedTaxonomyMedia}
+                                  alt={tile.name}
+                                  className="w-full h-full object-contain rounded-xl"
+                                  fallback={<LayoutGrid className="w-7 h-7 text-[#0B3C91]/70 dark:text-[#85B8FF]" />}
+                                />
                               </div>
                               <span className="text-[11px] font-black text-[#0B2A6B] dark:text-[#DCE6F5] line-clamp-2 leading-tight">
                                 {tile.name}
@@ -1430,9 +1486,6 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                   <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
                     {customerTargetedOffers.map((offer) => {
                       const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
-                      const coverSrc = cover?.imageUrl
-                        ? resolveMarketingAssetUrl(cover.imageUrl, cachedMarketingMedia)
-                        : '';
                       return (
                         <button
                           key={`cust-offer-${offer.id}`}
@@ -1441,16 +1494,14 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                           className="min-w-[225px] max-w-[260px] shrink-0 bg-gradient-to-br from-[#EEF3FA] to-white dark:from-[#132544] dark:to-[#0E1C36] rounded-2xl border border-[#0B3C91]/25 dark:border-[#3B82F6]/40 overflow-hidden text-start flex flex-col cursor-pointer shadow-xs"
                         >
                           <div className="relative w-full aspect-[16/9] bg-[#0B3C91] overflow-hidden flex items-center justify-center">
-                            {coverSrc ? (
-                              <img
-                                src={coverSrc}
-                                alt={offer.title}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-contain"
-                              />
-                            ) : (
-                              <Tag className="w-7 h-7 text-[#FACC15]" />
-                            )}
+                            <ResilientImage
+                              rawUrl={cover?.imageUrl}
+                              cacheKind="marketing"
+                              cachedMap={cachedMarketingMedia}
+                              alt={offer.title}
+                              className="w-full h-full object-contain"
+                              fallback={<Tag className="w-7 h-7 text-[#FACC15]" />}
+                            />
                             <span className="absolute top-2 start-2 bg-[#FACC15] text-[#0B2A6B] text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs">
                               {offer.badgeText || t('حصري لك', 'Exclusive')}
                             </span>
@@ -1488,9 +1539,6 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                     <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
                       {activeMarketingOffers.slice(0, 8).map((offer) => {
                         const cover = offer.images?.find((i) => i.isPrimary) || offer.images?.[0];
-                        const coverSrc = cover?.imageUrl
-                          ? resolveMarketingAssetUrl(cover.imageUrl, cachedMarketingMedia)
-                          : '';
                         return (
                           <button
                             key={offer.id}
@@ -1499,16 +1547,14 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                             className="min-w-[215px] max-w-[245px] shrink-0 bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] overflow-hidden text-start flex flex-col cursor-pointer hover:border-[#0B3C91] shadow-2xs transition-colors"
                           >
                             <div className="relative w-full aspect-[16/9] bg-[#0B3C91] overflow-hidden flex items-center justify-center">
-                              {coverSrc ? (
-                                <img
-                                  src={coverSrc}
-                                  alt={offer.title}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-contain"
-                                />
-                              ) : (
-                                <Tag className="w-7 h-7 text-[#FACC15]" />
-                              )}
+                              <ResilientImage
+                                rawUrl={cover?.imageUrl}
+                                cacheKind="marketing"
+                                cachedMap={cachedMarketingMedia}
+                                alt={offer.title}
+                                className="w-full h-full object-contain"
+                                fallback={<Tag className="w-7 h-7 text-[#FACC15]" />}
+                              />
                               {offer.badgeText && (
                                 <span className="absolute top-2 start-2 bg-[#E02424] text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs">
                                   {offer.badgeText}

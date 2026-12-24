@@ -40,6 +40,20 @@ interface TransferLedgerResponse {
     targetWarehouseName: string;
     transferMode?: string;
     status: string;
+    lifecycleStatus?: string;
+    goodsTransferInvoiceNumber?: string;
+    financialVoucherNumber?: string;
+    goodsTotalValue?: number;
+    attachedCashAmount?: number;
+    attachedCashTransferId?: string;
+    attachedCashTransferNumber?: string;
+    cashboxId?: string;
+    cashboxName?: string;
+    settlementBatchId?: string;
+    settlementBatchNumber?: string;
+    settledBy?: string;
+    settledAt?: string;
+    settlementSummary?: Record<string, unknown> | null;
     notes?: string;
     rejectionReason?: string;
     createdBy?: string;
@@ -53,6 +67,8 @@ interface TransferLedgerResponse {
       executedQty?: number | null;
       receivedQty?: number | null;
       discrepancyQty?: number | null;
+      referencePrice?: number;
+      lineTotal?: number;
     }>;
   };
   customerOrder: {
@@ -134,10 +150,11 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
     setLoading(true);
     setError(null);
     try {
-      const res = await apiRequest<TransferLedgerResponse>(
+      const res = await apiRequest<{ ok?: boolean; ledger?: TransferLedgerResponse } & Partial<TransferLedgerResponse>>(
         `/api/inventory/rep-item-transfers/${encodeURIComponent(transferId)}/ledger`
       );
-      setData(res);
+      const unwrapped = (res && res.ledger ? res.ledger : res) as TransferLedgerResponse;
+      setData(unwrapped && unwrapped.transfer ? unwrapped : null);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('تعذر تحميل دفتر أمر التحويل', 'Failed to load transfer order ledger'));
       setData(null);
@@ -302,33 +319,70 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
         {!loading && data && (
           <div className="space-y-3 text-xs">
             {/* Header links */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 p-3 rounded-xl bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#21375C]">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-2 p-3 rounded-xl bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#21375C]">
               <div>
                 <div className="text-[11px] text-slate-500">{t('أمر التحويل الأصلي', 'Original Transfer')}</div>
                 <div className="font-mono font-black text-[#011E58] dark:text-white">{data.transfer.requestNumber}</div>
-                <div className="text-[11px] text-slate-600 dark:text-[#A9BCD9] mt-0.5">
-                  {t('الحالة:', 'Status:')} <span className="font-bold">{data.transfer.status}</span> · {data.transfer.date}
+                <div className="text-[11px] text-slate-600 dark:text-[#A9BCD9] mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
+                    data.transfer.lifecycleStatus === 'settled'
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                      : data.transfer.lifecycleStatus === 'received'
+                      ? 'bg-teal-100 text-teal-800 border border-teal-300'
+                      : data.transfer.lifecycleStatus === 'sent'
+                      ? 'bg-blue-100 text-blue-800 border border-blue-300'
+                      : data.transfer.lifecycleStatus === 'rejected' || data.transfer.lifecycleStatus === 'cancelled'
+                      ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                      : 'bg-amber-100 text-amber-800 border border-amber-300'
+                  }`}>
+                    {data.transfer.lifecycleStatus === 'settled'
+                      ? t('تمت التسوية', 'Settled')
+                      : data.transfer.lifecycleStatus === 'received'
+                      ? t('مستلم', 'Received')
+                      : data.transfer.lifecycleStatus === 'sent'
+                      ? t('مرسل', 'Sent')
+                      : data.transfer.lifecycleStatus === 'rejected'
+                      ? t('مرفوض', 'Rejected')
+                      : data.transfer.lifecycleStatus === 'cancelled'
+                      ? t('ملغي', 'Cancelled')
+                      : t('مسودة', 'Draft')}
+                  </span>
+                  <span>{data.transfer.date}</span>
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500">{t('طلب العميل المرتبط', 'Linked Customer Order')}</div>
-                {data.customerOrder ? (
-                  <>
-                    <div className="font-mono font-black text-[#003589]">{data.customerOrder.requestNumber}</div>
-                    <div className="text-[11px] text-slate-600 dark:text-[#A9BCD9] mt-0.5">
-                      {data.customerOrder.customerName} · {data.customerOrder.status}
-                    </div>
-                  </>
-                ) : (
-                  <div className="text-[11px] text-slate-500 mt-0.5">{t('غير مربوط بطلب عميل', 'Not linked to a customer order')}</div>
-                )}
+                <div className="text-[11px] text-slate-500">{t('فاتورة التحويل / السند المالي', 'Goods Inv / Cash Voucher')}</div>
+                <div className="font-mono font-bold text-[#003589] text-[11px]">
+                  {data.transfer.goodsTransferInvoiceNumber || t('بدون رقم فاتورة تحويل', 'No TINV #')}
+                </div>
+                <div className="font-mono text-[11px] text-emerald-700 mt-0.5">
+                  {data.transfer.financialVoucherNumber
+                    ? `${data.transfer.financialVoucherNumber} · ${fmtMoney(data.transfer.attachedCashAmount || 0)}`
+                    : t('بدون مبلغ مالي مرفق', 'No attached cash')}
+                </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500">{t('الفاتورة الأساسية المرتبطة', 'Primary Linked Invoice')}</div>
-                {data.transfer.invoiceNumber ? (
-                  <div className="font-mono font-black text-emerald-700">{data.transfer.invoiceNumber}</div>
+                <div className="text-[11px] text-slate-500">{t('قيمة البضاعة والتسوية', 'Goods Value & Settlement')}</div>
+                <div className="font-bold text-[#011E58] dark:text-white">
+                  {t('البضاعة:', 'Goods:')} {fmtMoney(data.transfer.goodsTotalValue || 0)}
+                </div>
+                <div className="text-[11px] text-slate-600 dark:text-[#A9BCD9] mt-0.5">
+                  {data.transfer.settlementBatchNumber
+                    ? `${t('دفعة التسوية:', 'Batch:')} ${data.transfer.settlementBatchNumber}${data.transfer.settledBy ? ` (${data.transfer.settledBy})` : ''}`
+                    : t('لم تتم التسوية النهائية بعد', 'Not settled yet')}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">{t('طلب العميل / الفاتورة المرتبطة', 'Linked Order / Invoice')}</div>
+                {data.customerOrder ? (
+                  <div className="font-mono font-bold text-[#003589] text-[11px]">
+                    {data.customerOrder.requestNumber} · {data.customerOrder.customerName}
+                  </div>
                 ) : (
-                  <div className="text-[11px] text-slate-500 mt-0.5">{t('لا توجد فاتورة أساسية مرتبطة', 'No primary invoice linked')}</div>
+                  <div className="text-[11px] text-slate-500">{t('غير مربوط بطلب عميل', 'No customer order')}</div>
+                )}
+                {data.transfer.invoiceNumber && (
+                  <div className="font-mono font-bold text-emerald-700 text-[11px] mt-0.5">{data.transfer.invoiceNumber}</div>
                 )}
               </div>
             </div>
@@ -384,6 +438,8 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                     <th className="p-2 text-center">{t('المطلوب', 'Requested')}</th>
                     <th className="p-2 text-center">{t('المصروف', 'Executed')}</th>
                     <th className="p-2 text-center">{t('المستلم', 'Received')}</th>
+                    <th className="p-2 text-left">{t('السعر المرجعي', 'Ref Price')}</th>
+                    <th className="p-2 text-left">{t('الإجمالي', 'Line Total')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 tabular-nums">
@@ -394,6 +450,8 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                       <td className="p-2 text-center font-mono">{formatLocaleNumber(it.requestedQty)}</td>
                       <td className="p-2 text-center font-mono">{it.executedQty != null ? formatLocaleNumber(it.executedQty) : '-'}</td>
                       <td className="p-2 text-center font-mono font-bold text-emerald-700">{it.receivedQty != null ? formatLocaleNumber(it.receivedQty) : '-'}</td>
+                      <td className="p-2 text-left font-mono">{it.referencePrice != null ? fmtMoney(it.referencePrice) : '-'}</td>
+                      <td className="p-2 text-left font-bold text-[#011E58]">{it.lineTotal != null ? fmtMoney(it.lineTotal) : '-'}</td>
                     </tr>
                   ))}
                 </tbody>

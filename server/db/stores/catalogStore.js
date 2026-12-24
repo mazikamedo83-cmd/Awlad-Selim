@@ -2340,7 +2340,9 @@ export async function listProductGroups() {
   return [...(readJsonDatabase().productGroups || [])]
     .map((g, idx) => ({
       ...g,
+      image: g.image || undefined,
       sortOrder: Number.isFinite(Number(g.sortOrder)) ? Number(g.sortOrder) : idx,
+      updatedAt: g.updatedAt || g.createdAt,
     }))
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
 }
@@ -2353,7 +2355,8 @@ export async function createProductGroup(payload, actor) {
   const description = String(payload?.description || '').trim();
   const status = payload?.status === 'suspended' ? 'suspended' : 'active';
   const hasImagePayload = payload?.image !== undefined || payload?.imageUrl !== undefined;
-  if (hasImagePayload && payload.image && !hasGranularPermission(actor, 'canChangeTaxonomyImages', 'canManageInventory')) {
+  const rawImageVal = payload?.image !== undefined ? payload.image : payload?.imageUrl;
+  if (hasImagePayload && rawImageVal && !hasGranularPermission(actor, 'canChangeTaxonomyImages', 'canManageInventory')) {
     throw new AppError(403, 'ليس لديك صلاحية إضافة أو تغيير صورة القسم الرئيسي', 'FORBIDDEN_TAXONOMY_IMAGE');
   }
   const now = nowIso();
@@ -2603,7 +2606,9 @@ export async function listCategories() {
   return [...(readJsonDatabase().categories || [])]
     .map((c, idx) => ({
       ...c,
+      image: c.image || undefined,
       sortOrder: Number.isFinite(Number(c.sortOrder)) ? Number(c.sortOrder) : idx,
+      updatedAt: c.updatedAt || c.createdAt,
     }))
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
 }
@@ -2617,7 +2622,8 @@ export async function createCategory(payload, actor) {
   const description = String(payload?.description || '').trim();
   const status = payload?.status === 'suspended' ? 'suspended' : 'active';
   const hasImagePayload = payload?.image !== undefined || payload?.imageUrl !== undefined;
-  if (hasImagePayload && payload.image && !hasGranularPermission(actor, 'canChangeTaxonomyImages', 'canManageInventory')) {
+  const rawImageVal = payload?.image !== undefined ? payload.image : payload?.imageUrl;
+  if (hasImagePayload && rawImageVal && !hasGranularPermission(actor, 'canChangeTaxonomyImages', 'canManageInventory')) {
     throw new AppError(403, 'ليس لديك صلاحية إضافة أو تغيير صورة المجموعة', 'FORBIDDEN_TAXONOMY_IMAGE');
   }
   const now = nowIso();

@@ -88,7 +88,9 @@ function createTaxonomyImageGetHandler(kind) {
       // Fallback if stat fails
     }
     res.setHeader('Content-Type', found.mimeType);
-    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Cache-Control', 'private, max-age=3600, must-revalidate');
+    res.setHeader('Vary', 'Authorization');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.sendFile(found.filePath);
   });
