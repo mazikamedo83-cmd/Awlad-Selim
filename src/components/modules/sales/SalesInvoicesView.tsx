@@ -280,6 +280,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
         inv.invoiceNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (inv.customerName && inv.customerName.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (inv.representativeName && inv.representativeName.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (inv.linkedRepTransferNumber && inv.linkedRepTransferNumber.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (inv.convertedFromQuoteNumber && inv.convertedFromQuoteNumber.toLowerCase().includes(searchTerm.toLowerCase()));
 
       const matchCustomer = selectedCustomerFilter ? inv.customerId === selectedCustomerFilter : true;

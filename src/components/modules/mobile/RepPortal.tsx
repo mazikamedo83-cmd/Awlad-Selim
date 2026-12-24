@@ -11682,7 +11682,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   { key: 'requestNumber', header: t('رقم الطلب', 'Request #'), render: (tr) => <span className="font-mono font-black text-blue-950">{tr.requestNumber}</span> },
                   {
                     key: 'items',
-                    header: t('الأصناف', 'Items'),
+                    header: t('الأصناف والقيمة', 'Items & Value'),
                     render: (tr) => (
                       <div className="space-y-0.5 text-[11px] text-slate-700">
                         {tr.items.map((it, i) => (
@@ -11690,6 +11690,17 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                             {it.productName}: <span className="font-mono font-bold">{formatLocaleNumber(it.approvedQty ?? it.requestedQty)} {t(it.unit)}</span>
                           </div>
                         ))}
+                        {Number(tr.goodsTotalValue || 0) > 0 && (
+                          <div className="text-[10px] font-bold text-blue-900 pt-0.5">
+                            {t('قيمة البضاعة:', 'Goods Value:')} {formatLocaleNumber(tr.goodsTotalValue || 0)} {t(data.settings.currency)}
+                          </div>
+                        )}
+                        {Number(tr.attachedCashAmount || 0) > 0 && (
+                          <div className="text-[10px] font-bold text-emerald-700">
+                            {t('مبلغ مالي مرفق:', 'Attached Cash:')} {formatLocaleNumber(tr.attachedCashAmount || 0)} {t(data.settings.currency)}
+                            {tr.financialVoucherNumber ? ` (${tr.financialVoucherNumber})` : ''}
+                          </div>
+                        )}
                       </div>
                     ),
                   },
@@ -11699,14 +11710,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     align: 'center',
                     render: (tr) => (
                       <span className="font-bold text-slate-700">
-                        {tr.status === 'pending'
-                          ? t('قيد مراجعة الإدارة', 'Pending Admin Review')
+                        {tr.lifecycleStatus === 'settled'
+                          ? t('تمت التسوية والاستلام النهائي', 'Settled & Finalized')
+                          : tr.status === 'pending'
+                          ? t('مسودة / قيد مراجعة الإدارة', 'Draft / Pending Admin Review')
                           : tr.status === 'approved'
                           ? t('معتمد — بانتظار الصرف', 'Approved — Awaiting Dispatch')
                           : tr.status === 'executed'
-                          ? t('تم الصرف — بانتظار تأكيد استلامك', 'Dispatched — Confirm Receipt')
+                          ? t('في انتظار استلام المندوب', 'Awaiting Rep Receipt')
                           : tr.status === 'received'
-                          ? t('تم الاستلام الفعلي', 'Physically Received')
+                          ? t('استلم المندوب', 'Received by Rep')
                           : t('مرفوض', 'Rejected')}
                       </span>
                     ),
@@ -11725,7 +11738,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                             onClick={() => handleConfirmItemReceived(tr.id, tr.requestNumber)}
                             className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer whitespace-nowrap disabled:opacity-50"
                           >
-                            {receivingTransferId === tr.id ? t('جاري التأكيد...', 'Confirming...') : t('تأكيد استلام الأصناف فعلياً', 'Confirm Physical Receipt')}
+                            {receivingTransferId === tr.id ? t('جاري الاستلام...', 'Receiving...') : t('استلام التحويل', 'Receive Transfer')}
                           </button>
                         )}
                         <button

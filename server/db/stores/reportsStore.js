@@ -449,8 +449,8 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
     ] = await Promise.all([
       pool.query('SELECT * FROM warehouses ORDER BY created_at ASC'),
       isRep
-        ? pool.query('SELECT id, name, type, is_default FROM cashboxes ORDER BY created_at ASC')
-        : pool.query('SELECT * FROM cashboxes ORDER BY created_at ASC'),
+        ? pool.query('SELECT id, name, type, subtype, status, is_primary, is_default, is_archived, account_code FROM cashboxes ORDER BY COALESCE(is_archived, FALSE) ASC, COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC')
+        : pool.query('SELECT * FROM cashboxes ORDER BY COALESCE(is_archived, FALSE) ASC, COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC'),
       pool.query('SELECT * FROM product_categories ORDER BY name ASC'),
       pool.query('SELECT * FROM products ORDER BY created_at DESC'),
       pool.query('SELECT * FROM product_units'),
@@ -748,9 +748,14 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
             id: c.id,
             name: c.name,
             type: c.type || 'cashbox',
+            accountCode: c.account_code || '',
+            subtype: c.subtype || (c.type === 'bank' ? 'bank' : 'main_cashbox'),
+            status: c.status === 'suspended' ? 'suspended' : 'active',
             openingBalance: c.opening_balance !== undefined ? Number(c.opening_balance || 0) : undefined,
             currentBalance: c.current_balance !== undefined ? Number(c.current_balance || 0) : undefined,
-            isDefault: Boolean(c.is_default),
+            isPrimary: Boolean(c.is_primary !== undefined ? c.is_primary : c.is_default),
+            isDefault: Boolean(c.is_primary !== undefined ? c.is_primary : c.is_default),
+            isArchived: Boolean(c.is_archived),
           },
           actor
         )
@@ -1289,8 +1294,8 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
   const [whRes, cbRes, custRes, suppRes, repRes, prodRes, unitRes, empRes, userRes] = await Promise.all([
     pool.query('SELECT * FROM warehouses ORDER BY created_at ASC'),
     isRep
-      ? pool.query('SELECT id, name, type, is_default FROM cashboxes ORDER BY created_at ASC')
-      : pool.query('SELECT * FROM cashboxes ORDER BY created_at ASC'),
+      ? pool.query('SELECT id, name, type, subtype, status, is_primary, is_default, is_archived, account_code FROM cashboxes ORDER BY COALESCE(is_archived, FALSE) ASC, COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC')
+      : pool.query('SELECT * FROM cashboxes ORDER BY COALESCE(is_archived, FALSE) ASC, COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC'),
     pool.query('SELECT * FROM customers ORDER BY created_at DESC'),
     isRep && !isRepCanPurchase ? Promise.resolve({ rows: [] }) : pool.query('SELECT * FROM suppliers ORDER BY created_at DESC'),
     isRep
@@ -1324,9 +1329,14 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
         id: c.id,
         name: c.name,
         type: c.type || 'cashbox',
+        accountCode: c.account_code || '',
+        subtype: c.subtype || (c.type === 'bank' ? 'bank' : 'main_cashbox'),
+        status: c.status === 'suspended' ? 'suspended' : 'active',
         openingBalance: c.opening_balance !== undefined ? Number(c.opening_balance || 0) : undefined,
         currentBalance: c.current_balance !== undefined ? Number(c.current_balance || 0) : undefined,
-        isDefault: Boolean(c.is_default),
+        isPrimary: Boolean(c.is_primary !== undefined ? c.is_primary : c.is_default),
+        isDefault: Boolean(c.is_primary !== undefined ? c.is_primary : c.is_default),
+        isArchived: Boolean(c.is_archived),
       },
       actor
     )

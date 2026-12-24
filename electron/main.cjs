@@ -193,15 +193,27 @@ function buildApplicationMenu(lang = desktopLang) {
                     const hasPreview = Boolean(document.querySelector('.print-sheet') || document.querySelector('[data-testid="dual-invoice-print-btn"]'));
                     if (hasPreview) {
                       window.dispatchEvent(new CustomEvent('tejarty:print-active-document'));
-                      return true;
+                      return { handled: true };
                     }
-                    return false;
+                    const cfg = window.__TEJARTY_ACTIVE_PRINT_CFG__ || null;
+                    return { handled: false, cfg };
                   })()`,
                   true
                 )
-                .then((handled) => {
-                  if (!handled && mainWindow && !mainWindow.isDestroyed()) {
-                    mainWindow.webContents.print({ printBackground: true });
+                .then((res) => {
+                  if ((!res || !res.handled) && mainWindow && !mainWindow.isDestroyed()) {
+                    const cfg = res && res.cfg ? res.cfg : null;
+                    const deviceName = cfg && typeof cfg.defaultPrinterName === 'string' && cfg.defaultPrinterName.trim()
+                      ? cfg.defaultPrinterName.trim()
+                      : undefined;
+                    const copies = cfg ? Math.max(1, Math.min(20, Math.floor(Number(cfg.copies || 1)))) : 1;
+                    const silent = Boolean(deviceName && cfg && cfg.silentPrint);
+                    mainWindow.webContents.print({
+                      printBackground: true,
+                      copies,
+                      silent,
+                      ...(deviceName ? { deviceName } : {}),
+                    });
                   }
                 })
                 .catch(() => {
@@ -1002,7 +1014,7 @@ function registerIpcHandlers() {
       ? payload.deviceName.trim()
       : undefined;
     const silent = Boolean(payload?.silent);
-    const copies = Math.max(1, Math.min(5, Math.floor(Number(payload?.copies || 1))));
+    const copies = Math.max(1, Math.min(20, Math.floor(Number(payload?.copies || 1))));
     const requestedHeightMm = Number(payload?.contentHeightMm);
     const dynamicHeightMm = Number.isFinite(requestedHeightMm) && requestedHeightMm >= 40
       ? Math.min(3000, Math.ceil(requestedHeightMm))

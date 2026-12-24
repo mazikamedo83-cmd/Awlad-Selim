@@ -896,12 +896,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   };
 
   const filteredTransactions = useMemo(() => {
+    const q = searchTerm.toLowerCase();
     return financialTransactions.filter(
       (tx) =>
-        tx.transactionNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        tx.cashboxName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        tx.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        tx.description.toLowerCase().includes(searchTerm.toLowerCase())
+        tx.transactionNumber.toLowerCase().includes(q) ||
+        tx.cashboxName.toLowerCase().includes(q) ||
+        tx.category.toLowerCase().includes(q) ||
+        tx.description.toLowerCase().includes(q) ||
+        (tx.linkedRepTransferNumber || '').toLowerCase().includes(q)
     );
   }, [financialTransactions, searchTerm]);
 
@@ -915,6 +917,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
         rec.category.toLowerCase().includes(q) ||
         rec.cashboxName.toLowerCase().includes(q) ||
         (rec.recipientOrPayer || '').toLowerCase().includes(q) ||
+        (rec.linkedRepTransferNumber || '').toLowerCase().includes(q) ||
         (rec.notes || '').toLowerCase().includes(q);
       return matchType && matchSearch;
     });
@@ -1496,7 +1499,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               sortable: true,
               sortValue: (tx) => tx.transactionNumber,
               exportValue: (tx) => tx.transactionNumber,
-              render: (tx) => <span className="font-mono font-bold text-blue-900">{tx.transactionNumber}</span>,
+              render: (tx) => (
+                <div className="flex flex-col items-start gap-0.5">
+                  <span className="font-mono font-bold text-blue-900">{tx.transactionNumber}</span>
+                  {tx.linkedRepTransferNumber && (
+                    <span className="inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono">
+                      {t('عهدة:', 'Custody:')} {tx.linkedRepTransferNumber}
+                    </span>
+                  )}
+                </div>
+              ),
             },
             {
               key: 'date',
@@ -1608,7 +1620,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               sortable: true,
               sortValue: (rec) => rec.recordNumber,
               exportValue: (rec) => rec.recordNumber,
-              render: (rec) => <span className="font-mono font-bold text-blue-900">{rec.recordNumber}</span>,
+              render: (rec) => (
+                <div className="flex flex-col items-start gap-0.5">
+                  <span className="font-mono font-bold text-blue-900">{rec.recordNumber}</span>
+                  {rec.linkedRepTransferNumber && (
+                    <span className="inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono">
+                      {t('عهدة:', 'Custody:')} {rec.linkedRepTransferNumber}
+                    </span>
+                  )}
+                </div>
+              ),
             },
             {
               key: 'date',

@@ -69,6 +69,9 @@ export const OriginalSourceDocumentModal: React.FC<OriginalSourceDocumentModalPr
     loadedDoc?.transferNumber ||
     loadedDoc?.invoiceNumber ||
     loadedDoc?.returnNumber ||
+    loadedDoc?.voucherNumber ||
+    loadedDoc?.expenseNumber ||
+    loadedDoc?.entryNumber ||
     loadedDoc?.batchNumber ||
     target?.docNumber ||
     target?.docId ||
@@ -84,6 +87,9 @@ export const OriginalSourceDocumentModal: React.FC<OriginalSourceDocumentModalPr
     if (dt === 'rep_transfer') return t('سند تحويل نقدي', 'Cash Transfer Document');
     if (dt === 'dispatch_batch' || dt === 'sync_dispatch_batch') return t('دفعة إرسال مستندات', 'Document Dispatch Batch');
     if (dt === 'sales_invoice' || dt === 'purchase_invoice' || dt === 'invoice') return t('الفاتورة الأصلية', 'Original Invoice');
+    if (dt === 'sales_return' || dt === 'purchase_return' || dt === 'invoice_return') return t('مستند المرتجع الأصلي', 'Original Return Document');
+    if (dt === 'expense_income' || dt === 'custody_expense') return t('سند المصروف الأصلي', 'Original Expense Voucher');
+    if (dt === 'invoice_payment' || dt === 'custody_collection') return t('إيصال التحصيل الأصلي', 'Original Collection Receipt');
     return t('المستند الأصلي', 'Original Document');
   };
 

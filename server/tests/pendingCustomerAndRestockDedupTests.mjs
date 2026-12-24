@@ -241,7 +241,7 @@ async function runSuite(modeLabel, pgPool = null) {
     await test(`[${modeLabel}] 3. Admin approval enables login, refresh, API; moving back to rejected revokes active sessions`, async () => {
       const act = await req(baseUrl, 'POST', `/api/customers/${custId}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active', activationNotes: 'معتمد' },
+        body: { accountStatus: 'active', minOrderAmount: 100, activationNotes: 'معتمد' },
       });
       assert.equal(act.status, 200);
 
@@ -274,7 +274,7 @@ async function runSuite(modeLabel, pgPool = null) {
         (
           await req(baseUrl, 'POST', `/api/customers/${custId}/account-status`, {
             token: adminToken,
-            body: { accountStatus: 'active' },
+            body: { accountStatus: 'active', minOrderAmount: 100 },
           })
         ).status,
         200
@@ -297,7 +297,7 @@ async function runSuite(modeLabel, pgPool = null) {
       });
       await req(baseUrl, 'POST', `/api/customers/${regB.json.customerProfile.id}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active' },
+        body: { accountStatus: 'active', minOrderAmount: 100 },
       });
       custBToken = (
         await req(baseUrl, 'POST', '/api/auth/login', {

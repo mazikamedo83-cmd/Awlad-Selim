@@ -148,6 +148,14 @@ function generateDiagnosticReport({ paths, port = 3000, extra = {} } = {}) {
     '',
   ];
 
+  if (Array.isArray(ctx.diagnosticsChecklist) && ctx.diagnosticsChecklist.length > 0) {
+    reportSections.push('--- Provisioning Checklist (PASS/FAIL) ---');
+    for (const item of ctx.diagnosticsChecklist) {
+      reportSections.push(`${safeVal(item.label).padEnd(28)}: ${safeVal(item.value)}`);
+    }
+    reportSections.push('');
+  }
+
   if (ctx.stackTrace) {
     reportSections.push('--- Direct Stack Trace ---');
     reportSections.push(redactSecrets(String(ctx.stackTrace)));

@@ -258,23 +258,65 @@ function escapeHtmlAttr(value: string): string {
 function buildPageSizeCss(
   format: UnifiedPrintFormat,
   dir: 'rtl' | 'ltr',
-  opts: { printableWidthMm?: number; bottomFeedMm?: number; fontScale?: number } = {}
+  opts: {
+    paperWidthMm?: number;
+    printableWidthMm?: number;
+    marginTopMm?: number;
+    marginBottomMm?: number;
+    marginRightMm?: number;
+    marginLeftMm?: number;
+    bottomFeedMm?: number;
+    fontScale?: number;
+    fontSizePx?: number;
+    lineHeight?: number;
+    skipFontScaleMultiply?: boolean;
+  } = {}
 ): string {
   const isThermal = format === 'thermal80' || format === 'thermal58';
-  const paperMm = format === 'thermal58' ? 58 : 80;
+  const defaultPaperMm = format === 'thermal58' ? 58 : 80;
+  const paperMm = isThermal
+    ? Math.max(42, Math.min(180, Number(opts.paperWidthMm || defaultPaperMm)))
+    : 210;
   const defaultInnerMm = format === 'thermal58' ? 48 : 72; // XP-Q805K: 72mm / 576 dots @ 203 DPI
   const sheetMm = isThermal
-    ? Math.max(42, Math.min(paperMm - 2, Number(opts.printableWidthMm || defaultInnerMm)))
+    ? Math.max(30, Math.min(paperMm, Number(opts.printableWidthMm || defaultInnerMm)))
     : 210;
   const sideMarginMm = isThermal ? Math.max(0, Math.round(((paperMm - sheetMm) / 2) * 10) / 10) : 8;
-  const bottomFeedMm = isThermal ? Math.max(4, Math.min(25, Number(opts.bottomFeedMm ?? 8))) : 0;
-  const fontScale = Number.isFinite(Number(opts.fontScale))
-    ? Math.max(0.85, Math.min(1.35, Number(opts.fontScale)))
+  const mTop = Number.isFinite(Number(opts.marginTopMm)) ? Math.max(0, Math.min(40, Number(opts.marginTopMm))) : isThermal ? 1.5 : 8;
+  const mBottom = Number.isFinite(Number(opts.marginBottomMm)) ? Math.max(0, Math.min(50, Number(opts.marginBottomMm))) : isThermal ? 4 : 8;
+  const mRight = Number.isFinite(Number(opts.marginRightMm)) ? Math.max(0, Math.min(40, Number(opts.marginRightMm))) : isThermal ? 1 : 8;
+  const mLeft = Number.isFinite(Number(opts.marginLeftMm)) ? Math.max(0, Math.min(40, Number(opts.marginLeftMm))) : isThermal ? 1 : 8;
+  const bottomFeedMm = isThermal ? Math.max(mBottom, Math.min(50, Number(opts.bottomFeedMm ?? 8))) : 0;
+  const maxSafeInnerSideMm = isThermal ? Math.max(0, (sheetMm - 32) / 2) : mRight;
+  const innerPadRightMm = isThermal ? Math.min(mRight, maxSafeInnerSideMm) : 0;
+  const innerPadLeftMm = isThermal ? Math.min(mLeft, maxSafeInnerSideMm) : 0;
+  const fontScale = opts.skipFontScaleMultiply
+    ? 1
+    : Number.isFinite(Number(opts.fontScale))
+    ? Math.max(0.6, Math.min(2.0, Number(opts.fontScale)))
     : 1;
+  const lineHeightRule = Number.isFinite(Number(opts.lineHeight))
+    ? `line-height: ${Math.max(1, Math.min(2.4, Number(opts.lineHeight)))};`
+    : '';
+  const sheetFontSizeRule =
+    Number.isFinite(Number(opts.fontSizePx)) && Number(opts.fontSizePx) > 0
+      ? `${Math.round(Number(opts.fontSizePx) * fontScale * 10) / 10}px`
+      : isThermal
+      ? `${Math.round(fontScale * 100)}%`
+      : 'inherit';
   const pageSize =
-    format === 'thermal80' ? '80mm auto' : format === 'thermal58' ? '58mm auto' : 'A4';
-  const pageMargin = isThermal ? `0mm ${sideMarginMm}mm` : '8mm';
+    format === 'thermal80'
+      ? `${paperMm}mm auto`
+      : format === 'thermal58'
+      ? `${paperMm}mm auto`
+      : 'A4';
+  const pageMargin = isThermal
+    ? `0mm ${sideMarginMm}mm`
+    : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
   const sheetWidth = isThermal ? `${sheetMm}mm` : '100%';
+  const sheetPadding = isThermal
+    ? `${mTop}mm ${innerPadRightMm}mm ${bottomFeedMm}mm ${innerPadLeftMm}mm`
+    : '0';
 
   return `
     @page {
@@ -324,14 +366,15 @@ function buildPageSizeCss(
       min-height: 0 !important;
       height: auto !important;
       margin: ${isThermal ? '0 auto' : '0'} !important;
-      padding: ${isThermal ? `1.5mm 1mm ${bottomFeedMm}mm 1mm` : '0'} !important;
+      padding: ${sheetPadding} !important;
       border: none !important;
       border-radius: 0 !important;
       box-shadow: none !important;
       overflow: visible !important;
       background: #ffffff !important;
       color: #000000 !important;
-      font-size: ${isThermal ? `${Math.round(fontScale * 100)}%` : 'inherit'};
+      font-size: ${sheetFontSizeRule};
+      ${lineHeightRule}
       visibility: visible !important;
       opacity: 1 !important;
     }
@@ -364,6 +407,7 @@ function buildPageSizeCss(
         border: none !important;
         border-radius: 0 !important;
         min-height: 0 !important;
+        padding: ${sheetPadding} !important;
       }
     }
   `;
@@ -431,9 +475,17 @@ export interface CapturePreviewOptions {
   dir: 'rtl' | 'ltr';
   lang: string;
   title: string;
+  paperWidthMm?: number;
   printableWidthMm?: number;
+  marginTopMm?: number;
+  marginBottomMm?: number;
+  marginRightMm?: number;
+  marginLeftMm?: number;
   bottomFeedMm?: number;
   fontScale?: number;
+  fontSizePx?: number;
+  lineHeight?: number;
+  skipFontScaleMultiply?: boolean;
 }
 
 /**
@@ -494,9 +546,17 @@ export async function captureElementAsStandaloneHtml(
   const stylesCss = collectActiveStylesCss();
   const externalLinks = collectExternalStylesheetLinks();
   const pageCss = buildPageSizeCss(options.format, options.dir, {
+    paperWidthMm: options.paperWidthMm,
     printableWidthMm: options.printableWidthMm,
+    marginTopMm: options.marginTopMm,
+    marginBottomMm: options.marginBottomMm,
+    marginRightMm: options.marginRightMm,
+    marginLeftMm: options.marginLeftMm,
     bottomFeedMm: options.bottomFeedMm,
     fontScale: options.fontScale,
+    fontSizePx: options.fontSizePx,
+    lineHeight: options.lineHeight,
+    skipFontScaleMultiply: options.skipFontScaleMultiply,
   });
   const safeTitle = escapeHtmlAttr(options.title || 'TEJARTY STORE');
   const safeLang = escapeHtmlAttr(options.lang || 'ar');

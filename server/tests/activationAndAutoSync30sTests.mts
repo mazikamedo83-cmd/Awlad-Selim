@@ -409,7 +409,7 @@ async function runModeSuite(label: string) {
     await test(`[${label}] 3. Admin activates customer -> DB customer.account_status=active AND user.is_active=true`, async () => {
       const act = await req(baseUrl, 'POST', `/api/customers/${encodeURIComponent(custId)}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active' },
+        body: { accountStatus: 'active', minOrderAmount: 100 },
       });
       assert.equal(act.status, 200, JSON.stringify(act.json));
       assert.equal(act.json.ok, true);

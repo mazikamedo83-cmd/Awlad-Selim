@@ -960,8 +960,13 @@ function basePrintCss(
     : 1;
   const pageSize = isThermal ? `${paperMm}mm auto` : 'A4';
   const pageMargin = isThermal
-    ? `${hasCustomSettings ? mTop : 0}mm ${hasCustomSettings ? mRight : sideMarginMm}mm ${hasCustomSettings ? mBottom : 0}mm ${hasCustomSettings ? mLeft : sideMarginMm}mm`
+    ? `0mm ${sideMarginMm}mm`
     : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
+  const maxSafeThermalInnerSide = isThermal ? Math.max(0, (innerMm - 32) / 2) : mRight;
+  const innerPadRightMm = isThermal ? Math.min(hasCustomSettings ? mRight : 0.5, maxSafeThermalInnerSide) : mRight;
+  const innerPadLeftMm = isThermal ? Math.min(hasCustomSettings ? mLeft : 0.5, maxSafeThermalInnerSide) : mLeft;
+  const innerPadTopMm = isThermal ? (hasCustomSettings ? mTop : 1.5) : mTop;
+  const innerPadBottomMm = isThermal ? Math.max(bottomFeedMm, hasCustomSettings ? mBottom : 0) : mBottom;
   const bodyWidth = isThermal ? `${innerMm}mm` : '100%';
   const basePx = ps ? ps.fontSizePx : format === 'thermal58' ? 8.5 : format === 'thermal80' ? 9.5 : 11;
   const fontSize = `${Math.round(basePx * fontScale * 10) / 10}px`;
@@ -985,7 +990,7 @@ function basePrintCss(
     * { box-sizing: border-box; font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; }
     html, body { margin: 0; padding: 0; height: auto !important; overflow: visible !important; background: #fff; color: #000; color-scheme: light; direction: ${dir}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    body { width: ${bodyWidth}; max-width: ${bodyWidth}; margin: 0 auto; padding: ${isThermal ? `${hasCustomSettings ? mTop : 1.5}mm ${hasCustomSettings ? mRight : 0.5}mm ${bottomFeedMm}mm ${hasCustomSettings ? mLeft : 0.5}mm` : `${hasCustomSettings ? `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm` : '6px'}`}; font-size: ${fontSize}; line-height: ${lineHeight}; }
+    body { width: ${bodyWidth}; max-width: ${bodyWidth}; margin: 0 auto; padding: ${isThermal ? `${innerPadTopMm}mm ${innerPadRightMm}mm ${innerPadBottomMm}mm ${innerPadLeftMm}mm` : `${hasCustomSettings ? `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm` : '6px'}`}; font-size: ${fontSize}; line-height: ${lineHeight}; }
     .doc-header { display: flex; justify-content: space-between; align-items: center; gap: ${sectionGap}px; border-bottom: 2px solid #001868; padding-bottom: 5px; margin-bottom: ${sectionGap}px; ${isThermal ? 'flex-direction: column; text-align: center; border-bottom-color: #000;' : ''} }
     .brand-block { display: flex; align-items: center; gap: ${sectionGap}px; ${isThermal ? 'flex-direction: column; justify-content: center; gap: 2px;' : ''} }
     .brand-logo { max-height: ${logoMaxH}px; max-width: ${Math.round(logoMaxH * 2.6)}px; object-fit: contain; }
@@ -1031,14 +1036,14 @@ function basePrintCss(
     .price-hist-table { width: 100%; border-collapse: collapse; font-size: ${Math.max(6.5, Math.round(metaFontPx * 0.9 * 10) / 10)}px; }
     .price-hist-table th, .price-hist-table td { border: 1px solid #cbd5e1; padding: 2px 3px; text-align: ${textAlign}; }
     .price-hist-table th { background: #e2e8f0; color: #0f172a; font-weight: 800; }
-    .doc-footer { margin-top: ${Math.max(6, sectionGap)}px; padding-top: 5px; border-top: 1px solid #94a3b8; display: flex; justify-content: space-between; gap: 6px; font-size: ${isThermal ? '7.5px' : '9.5px'}; color: #475569; page-break-inside: avoid; break-inside: avoid; }
+    .doc-footer { margin-top: ${Math.max(6, sectionGap)}px; padding-top: 5px; border-top: 1px solid #94a3b8; display: flex; justify-content: space-between; gap: 6px; font-size: ${Math.max(6.8, Math.round(metaFontPx * 0.88 * 10) / 10)}px; color: #475569; page-break-inside: avoid; break-inside: avoid; }
     .sigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; text-align: center; margin-top: 22px; font-size: 10.5px; page-break-inside: avoid; break-inside: avoid; }
     .sig-line { border-top: 1px solid #64748b; margin-top: 24px; padding-top: 3px; color: #475569; }
     .reprint-tag { display: inline-block; border: 1px dashed #000; padding: 1px 6px; font-size: 9px; font-weight: 900; margin-bottom: 4px; }
     .cut-safe-space { height: ${bottomFeedMm}mm; width: 100%; }
     @media print {
       html, body { height: auto !important; overflow: visible !important; background: #fff !important; color: #000 !important; }
-      body { width: ${bodyWidth} !important; margin: 0 auto !important; }
+      body { width: ${bodyWidth} !important; margin: 0 auto !important; padding: ${isThermal ? `${innerPadTopMm}mm ${innerPadRightMm}mm ${innerPadBottomMm}mm ${innerPadLeftMm}mm` : '0'} !important; }
       .no-print { display: none !important; }
     }
   `;

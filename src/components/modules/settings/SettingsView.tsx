@@ -1776,7 +1776,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                         : 'bg-white text-slate-700 border-slate-300'
                     }`}
                   >
-                    {t('فاتورة العميل (5 أعمدة)', 'Customer Invoice (5 cols)')}
+                    {t('فاتورة العميل (4 أعمدة)', 'Customer Invoice (4 cols)')}
                   </button>
                   <select
                     value={previewFormat}

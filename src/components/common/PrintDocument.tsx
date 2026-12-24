@@ -238,9 +238,17 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
       dir,
       lang: brandLang,
       title: `${t(data.docType)} - ${data.docNumber}`,
+      paperWidthMm: isThermal ? globalPrintCfg.paperWidthMm : undefined,
       printableWidthMm: isThermal ? effectiveInnerMm : undefined,
+      marginTopMm: layoutCfg.marginTopMm,
+      marginBottomMm: layoutCfg.marginBottomMm,
+      marginRightMm: layoutCfg.marginRightMm,
+      marginLeftMm: layoutCfg.marginLeftMm,
       bottomFeedMm: isThermal ? bottomFeedMm : undefined,
       fontScale: isThermal ? fontScale : undefined,
+      fontSizePx: globalPrintCfg.fontSizePx,
+      lineHeight: layoutCfg.lineHeight,
+      skipFontScaleMultiply: true,
     });
   };
 
@@ -309,12 +317,17 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
           title: `${t(data.docType)} - ${data.docNumber}`,
         });
       } else {
+        const sheetEl = previewSheetRef.current;
+        const measuredHeightMm = isThermal ? measureElementHeightMm(sheetEl) : 297;
         const result = await dispatchStandaloneHtmlPrint({
           html,
           jobName: `TEJARTY-PDF-${data.docNumber || 'DOC'}`,
           format: printFormat,
           silent: false,
+          copies: configuredCopies,
           printableWidthMm: isThermal ? effectiveInnerMm : undefined,
+          contentHeightMm: measuredHeightMm,
+          autoCut: isThermal ? thermalCfg.autoCut : false,
           bottomFeedMm: isThermal ? bottomFeedMm : undefined,
         });
         if (!result.ok) {
@@ -538,9 +551,17 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 </div>
 
                 {/* Document & Party Meta */}
-                <div className="grid grid-cols-2 gap-4 my-4 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs">
+                <div
+                  className="grid grid-cols-2 my-4 p-3 bg-slate-50 rounded-xl border border-slate-200"
+                  style={{
+                    gap: `${Math.max(4, layoutCfg.columnGapPx * 2)}px`,
+                    marginTop: `${Math.max(4, layoutCfg.spacingPx)}px`,
+                    marginBottom: `${Math.max(4, layoutCfg.spacingPx)}px`,
+                    fontSize: `${globalPrintCfg.metaFontSizePx}px`,
+                  }}
+                >
                   <div className="space-y-1.5">
-                    <div className="flex"><span className="text-slate-500 w-28">{t('العميل / الطرف:', 'Customer / Party:')}</span><strong className="text-slate-800 text-sm">{data.partyName ? translateSystemEntityName(data.partyName) : t('نقدي / عام', 'Cash / Walk-in')}</strong></div>
+                    <div className="flex"><span className="text-slate-500 w-28">{t('العميل / الطرف:', 'Customer / Party:')}</span><strong className="text-slate-800">{data.partyName ? translateSystemEntityName(data.partyName) : t('نقدي / عام', 'Cash / Walk-in')}</strong></div>
                     {data.partyPhone && <div className="flex"><span className="text-slate-500 w-28">{t('رقم الهاتف:', 'Phone:')}</span><span dir="ltr">{data.partyPhone}</span></div>}
                     {data.partyAddress && <div className="flex"><span className="text-slate-500 w-28">{t('العنوان:', 'Address:')}</span><span>{data.partyAddress}</span></div>}
                     {data.representativeName && <div className="flex"><span className="text-slate-500 w-28">{t('المندوب المسؤول:', 'Representative:')}</span><strong className="text-blue-800">{data.representativeName}</strong></div>}
@@ -566,37 +587,51 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
                 {/* Items / Statement Table */}
                 {data.items && data.items.length > 0 && (
-                  <table className="w-full text-start border-collapse text-xs my-4">
+                  <table
+                    className="w-full border-collapse my-4"
+                    style={{
+                      fontSize: `${globalPrintCfg.fontSizePx}px`,
+                      textAlign: layoutCfg.textAlign,
+                      marginBottom: `${Math.max(4, layoutCfg.tableToTotalsSpacingPx)}px`,
+                    }}
+                  >
                     <thead>
                       <tr className="bg-blue-950 text-white font-bold">
-                        <th className="p-2 border border-blue-900 text-center w-10">{data.tableHeaders?.[0] || t('م', '#')}</th>
-                        <th className="p-2 border border-blue-900">{data.tableHeaders?.[1] || t('بيان الصنف والسلعة الغذائية', 'Item Description')}</th>
-                        <th className="p-2 border border-blue-900 text-center w-24">{data.tableHeaders?.[2] || t('الوحدة', 'Unit')}</th>
-                        <th className="p-2 border border-blue-900 text-center w-20">{data.tableHeaders?.[3] || t('الكمية', 'Qty')}</th>
-                        <th className="p-2 border border-blue-900 text-center w-24">{data.tableHeaders?.[4] || t('سعر الوحدة', 'Unit Price')}</th>
-                        <th className="p-2 border border-blue-900 text-center w-20">{data.tableHeaders?.[5] || t('الخصم', 'Discount')}</th>
-                        <th className="p-2 border border-blue-900 text-center w-28">{data.tableHeaders?.[6] || t('الإجمالي', 'Total')}</th>
+                        <th className="border border-blue-900 w-10" style={{ padding: `${Math.max(3, Math.round((layoutCfg.rowHeightPx - globalPrintCfg.fontSizePx) / 2))}px ${Math.max(2, layoutCfg.columnGapPx)}px`, textAlign: layoutCfg.numberAlign }}>{data.tableHeaders?.[0] || t('م', '#')}</th>
+                        <th className="border border-blue-900" style={{ padding: `${Math.max(3, Math.round((layoutCfg.rowHeightPx - globalPrintCfg.fontSizePx) / 2))}px ${Math.max(2, layoutCfg.columnGapPx)}px`, textAlign: layoutCfg.textAlign }}>{data.tableHeaders?.[1] || t('بيان الصنف والسلعة الغذائية', 'Item Description')}</th>
+                        <th className="border border-blue-900 w-24" style={{ padding: `${Math.max(3, Math.round((layoutCfg.rowHeightPx - globalPrintCfg.fontSizePx) / 2))}px ${Math.max(2, layoutCfg.columnGapPx)}px`, textAlign: layoutCfg.textAlign }}>{data.tableHeaders?.[2] || t('الوحدة', 'Unit')}</th>
+                        <th className="border border-blue-900 w-20" style={{ padding: `${Math.max(3, Math.round((layoutCfg.rowHeightPx - globalPrintCfg.fontSizePx) / 2))}px ${Math.max(2, layoutCfg.columnGapPx)}px`, textAlign: layoutCfg.numberAlign }}>{data.tableHeaders?.[3] || t('الكمية', 'Qty')}</th>
+                        <th className="border border-blue-900 w-24" style={{ padding: `${Math.max(3, Math.round((layoutCfg.rowHeightPx - globalPrintCfg.fontSizePx) / 2))}px ${Math.max(2, layoutCfg.columnGapPx)}px`, textAlign: layoutCfg.numberAlign }}>{data.tableHeaders?.[4] || t('سعر الوحدة', 'Unit Price')}</th>
+                        <th className="border border-blue-900 w-20" style={{ padding: `${Math.max(3, Math.round((layoutCfg.rowHeightPx - globalPrintCfg.fontSizePx) / 2))}px ${Math.max(2, layoutCfg.columnGapPx)}px`, textAlign: layoutCfg.numberAlign }}>{data.tableHeaders?.[5] || t('الخصم', 'Discount')}</th>
+                        <th className="border border-blue-900 w-28" style={{ padding: `${Math.max(3, Math.round((layoutCfg.rowHeightPx - globalPrintCfg.fontSizePx) / 2))}px ${Math.max(2, layoutCfg.columnGapPx)}px`, textAlign: layoutCfg.numberAlign }}>{data.tableHeaders?.[6] || t('الإجمالي', 'Total')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {data.items.map((item, idx) => (
-                        <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
-                          <td className="p-2 border border-slate-200 text-center font-bold text-slate-500">{idx + 1}</td>
-                          <td className="p-2 border border-slate-200 font-semibold break-words">{item.name}</td>
-                          <td className="p-2 border border-slate-200 text-center text-slate-600">{t(item.unit)}</td>
-                          <td className="p-2 border border-slate-200 text-center font-bold">{item.quantity}</td>
-                          <td className="p-2 border border-slate-200 text-center font-mono" dir="ltr">{fmtMoney(item.price)}</td>
-                          <td className="p-2 border border-slate-200 text-center text-slate-500 font-mono" dir="ltr">{item.discount ? fmtMoney(item.discount) : '-'}</td>
-                          <td className="p-2 border border-slate-200 text-center font-bold text-blue-950 font-mono" dir="ltr">{fmtMoney(item.total)}</td>
-                        </tr>
-                      ))}
+                      {data.items.map((item, idx) => {
+                        const cellStyle = {
+                          padding: `${Math.max(3, Math.round((layoutCfg.rowHeightPx - globalPrintCfg.fontSizePx) / 2))}px ${Math.max(2, layoutCfg.columnGapPx)}px`,
+                          lineHeight: layoutCfg.lineHeight,
+                          whiteSpace: (layoutCfg.wrapText ? 'normal' : 'nowrap') as 'normal' | 'nowrap',
+                        };
+                        return (
+                          <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                            <td className="border border-slate-200 font-bold text-slate-500" style={{ ...cellStyle, textAlign: layoutCfg.numberAlign }}>{idx + 1}</td>
+                            <td className="border border-slate-200 font-semibold break-words" style={{ ...cellStyle, textAlign: layoutCfg.textAlign }}>{item.name}</td>
+                            <td className="border border-slate-200 text-slate-600" style={{ ...cellStyle, textAlign: layoutCfg.textAlign }}>{t(item.unit)}</td>
+                            <td className="border border-slate-200 font-bold" style={{ ...cellStyle, textAlign: layoutCfg.numberAlign }}>{item.quantity}</td>
+                            <td className="border border-slate-200 font-mono" style={{ ...cellStyle, textAlign: layoutCfg.numberAlign }} dir="ltr">{fmtMoney(item.price)}</td>
+                            <td className="border border-slate-200 text-slate-500 font-mono" style={{ ...cellStyle, textAlign: layoutCfg.numberAlign }} dir="ltr">{item.discount ? fmtMoney(item.discount) : '-'}</td>
+                            <td className="border border-slate-200 font-bold text-blue-950 font-mono" style={{ ...cellStyle, textAlign: layoutCfg.numberAlign }} dir="ltr">{fmtMoney(item.total)}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 )}
 
                 {/* Totals Summary */}
-                <div className="flex justify-between items-start gap-6 mt-4">
-                  <div className="flex-1 text-xs text-slate-600 border border-slate-200 rounded-xl p-3 bg-slate-50">
+                <div className="flex justify-between items-start gap-6" style={{ marginTop: `${Math.max(6, layoutCfg.tableToTotalsSpacingPx)}px` }}>
+                  <div className="flex-1 text-slate-600 border border-slate-200 rounded-xl p-3 bg-slate-50" style={{ fontSize: `${globalPrintCfg.metaFontSizePx}px` }}>
                     <p className="font-bold text-slate-800 mb-1">{t('ملاحظات وشروط الفاتورة:', 'Invoice Notes & Terms:')}</p>
                     <p className="leading-relaxed">{data.notes || resolvedFooterText}</p>
                     <div className="mt-3 pt-3 border-t border-slate-200 flex flex-wrap justify-between gap-2 text-[11px] text-slate-500 font-mono">
@@ -605,7 +640,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                     </div>
                   </div>
 
-                  <div className="w-72 bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-2">
+                  <div className="w-72 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2" style={{ fontSize: `${globalPrintCfg.totalsFontSizePx}px` }}>
                     {isStatementDoc ? (
                       <>
                         {showPreviousBalance && data.previousBalance !== undefined && (

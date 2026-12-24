@@ -11,7 +11,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { useShortcuts } from '../../../context/ShortcutsContext';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
-import { apiRequest } from '../../../services/api';
+import { apiRequest, fetchMyMinOrderApi, setCustomerMinOrderApi } from '../../../services/api';
 import {
   getCurrentLocationSafe,
   GpsCaptureResult,
@@ -20,7 +20,7 @@ import {
   parseLatLngCoords,
   reverseGeocodeCoords,
 } from '../../../services/native';
-import { Customer, CustomerPhoneEntry, Invoice, CustomerItemOrderRequest } from '../../../types';
+import { Customer, CustomerPhoneEntry, Invoice, CustomerItemOrderRequest, MinOrderPolicy } from '../../../types';
 import { Modal } from '../../common/Modal';
 import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
@@ -138,6 +138,35 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
     () => customers.filter((c) => c.accountStatus === 'pending_activation' || c.accountStatus === 'pending_review').length,
     [customers]
   );
+
+  // Per-customer minimum invoice value state
+  const [customerMinOrderInfo, setCustomerMinOrderInfo] = useState<MinOrderPolicy | null>(null);
+  const [isEditingCustomerMinOrder, setIsEditingCustomerMinOrder] = useState(false);
+  const [editMinOrderInput, setEditMinOrderInput] = useState('');
+  const [isSavingMinOrder, setIsSavingMinOrder] = useState(false);
+  const canManageCustomerMinOrder =
+    currentUser?.role === 'admin' || hasPermission('canManageSettings');
+
+  useEffect(() => {
+    let cancelled = false;
+    setIsEditingCustomerMinOrder(false);
+    if (!selectedCustomerId) {
+      setCustomerMinOrderInfo(null);
+      return;
+    }
+    fetchMyMinOrderApi(selectedCustomerId)
+      .then((res) => {
+        if (!cancelled) {
+          setCustomerMinOrderInfo(res?.policy || null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCustomerMinOrderInfo(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCustomerId]);
 
   // Customer-User 1:1 Linking & Inline Creation State
   const [linkingCustomer, setLinkingCustomer] = useState<Customer | null>(null);
@@ -1310,6 +1339,101 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                       {t('الحد الائتماني:', 'Credit Limit:')} {formatLocaleNumber(selectedCustomer.creditLimit)} {t(settings.currency)}
                     </span>
                   ) : null}
+                  {customerMinOrderInfo && (
+                    <span
+                      data-testid="customer-profile-min-order"
+                      className="inline-flex items-center gap-1.5 text-[11px] font-black px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 border border-emerald-200"
+                    >
+                      <span className="font-mono">
+                        {t('الحد الأدنى للفاتورة:', 'Min Invoice:')}{' '}
+                        {customerMinOrderInfo.customMinAmount !== null && customerMinOrderInfo.customMinAmount !== undefined
+                          ? `${formatLocaleNumber(Number(customerMinOrderInfo.customMinAmount))} ${t(settings.currency)}`
+                          : customerMinOrderInfo.applies
+                          ? `${formatLocaleNumber(Number(customerMinOrderInfo.effectiveMinAmount))} ${t(settings.currency)}`
+                          : t('غير محدد', 'Not set')}
+                      </span>
+                      {canManageCustomerMinOrder && !isEditingCustomerMinOrder && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const existingVal =
+                              customerMinOrderInfo.customMinAmount ?? customerMinOrderInfo.effectiveMinAmount ?? '';
+                            setEditMinOrderInput(existingVal ? String(existingVal) : '');
+                            setIsEditingCustomerMinOrder(true);
+                          }}
+                          className="text-[#003589] hover:underline font-bold cursor-pointer ms-1"
+                        >
+                          {t('تعديل', 'Edit')}
+                        </button>
+                      )}
+                    </span>
+                  )}
+                  {isEditingCustomerMinOrder && canManageCustomerMinOrder && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const parsed = Number(editMinOrderInput.trim());
+                        if (!editMinOrderInput.trim() || !Number.isFinite(parsed) || parsed <= 0) {
+                          setCustomerBanner({
+                            type: 'error',
+                            text: t('يرجى إدخال قيمة صحيحة أكبر من صفر للحد الأدنى للفاتورة.', 'Please enter a valid positive minimum invoice value.'),
+                          });
+                          return;
+                        }
+                        setIsSavingMinOrder(true);
+                        try {
+                          await setCustomerMinOrderApi(
+                            selectedCustomer.id,
+                            Math.round(parsed * 100) / 100,
+                            t('تعديل من ملف العميل', 'Updated from customer profile')
+                          );
+                          const refreshed = await fetchMyMinOrderApi(selectedCustomer.id);
+                          setCustomerMinOrderInfo(refreshed?.policy || null);
+                          setIsEditingCustomerMinOrder(false);
+                          setCustomerBanner({
+                            type: 'success',
+                            text: t(
+                              `تم تحديث الحد الأدنى لفاتورة العميل (${selectedCustomer.name}) إلى ${formatLocaleNumber(Math.round(parsed * 100) / 100)} ${t(settings.currency)}.`,
+                              `Updated minimum invoice for ${selectedCustomer.name} to ${formatLocaleNumber(Math.round(parsed * 100) / 100)} ${t(settings.currency)}.`
+                            ),
+                          });
+                        } catch (err: any) {
+                          setCustomerBanner({
+                            type: 'error',
+                            text: err?.message || t('تعذر حفظ الحد الأدنى للفاتورة', 'Failed to save minimum invoice value'),
+                          });
+                        } finally {
+                          setIsSavingMinOrder(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1"
+                    >
+                      <input
+                        type="number"
+                        min={1}
+                        step="any"
+                        value={editMinOrderInput}
+                        onChange={(e) => setEditMinOrderInput(e.target.value)}
+                        className="w-24 h-6 px-1.5 rounded border border-emerald-400 bg-white text-[11px] font-mono font-bold text-slate-900"
+                        placeholder={t('ج.م', 'EGP')}
+                        autoFocus
+                      />
+                      <button
+                        type="submit"
+                        disabled={isSavingMinOrder}
+                        className="h-6 px-2 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('حفظ', 'Save')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingCustomerMinOrder(false)}
+                        className="h-6 px-2 rounded border border-slate-300 bg-white text-slate-700 text-[10px] font-bold cursor-pointer"
+                      >
+                        {t('إلغاء', 'Cancel')}
+                      </button>
+                    </form>
+                  )}
                 </div>
 
                 {/* Direct Call (all phones) & Google Maps Buttons */}

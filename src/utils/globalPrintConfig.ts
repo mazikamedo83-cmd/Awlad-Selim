@@ -87,8 +87,37 @@ export interface GlobalPrintConfig {
 // Avoids duplicate tables or stale settings across non-React print helpers (PdfExporter, dualPrintService, etc.).
 let activeGlobalPrintSettings: Partial<SystemSettings> | null = null;
 
+function syncWindowPrintSnapshot(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const resolved = resolveGlobalPrintConfig(activeGlobalPrintSettings, 'customer');
+    (window as unknown as Record<string, unknown>).__TEJARTY_ACTIVE_PRINT_CFG__ = {
+      format: resolved.format,
+      paperWidthMm: resolved.paperWidthMm,
+      printableWidthMm: resolved.printableWidthMm,
+      copies: resolved.copies,
+      defaultPrinterName: resolved.defaultPrinterName,
+      silentPrint: resolved.silentPrint,
+      autoCut: resolved.autoCut,
+      bottomFeedMm: resolved.bottomFeedMm,
+      marginTopMm: resolved.marginTopMm,
+      marginBottomMm: resolved.marginBottomMm,
+      marginRightMm: resolved.marginRightMm,
+      marginLeftMm: resolved.marginLeftMm,
+      fontSizePx: resolved.fontSizePx,
+      showLogo: resolved.visibility.showLogo,
+      showCompanyName: resolved.visibility.showCompanyName,
+      showCompanyAddress: resolved.visibility.showCompanyAddress,
+      showCompanyPhones: resolved.visibility.showCompanyPhones,
+    };
+  } catch {
+    // ignore snapshot sync errors in restricted contexts
+  }
+}
+
 export function setActiveGlobalPrintSettings(settings?: Partial<SystemSettings> | null): void {
   activeGlobalPrintSettings = settings ? { ...settings } : null;
+  syncWindowPrintSnapshot();
 }
 
 export function getActiveGlobalPrintSettings(): Partial<SystemSettings> | null {
@@ -99,6 +128,12 @@ export function mergeActiveGlobalPrintTemplatePatch(
   patch?: Partial<NonNullable<ExtraSettingsConfig['invoiceTemplate']>> | null
 ): void {
   if (!patch) return;
+  const sanitizedPatch: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined) {
+      sanitizedPatch[key] = value;
+    }
+  }
   const current = activeGlobalPrintSettings || {};
   const prevExtra = current.extraSettings || {};
   const prevTpl = prevExtra.invoiceTemplate || {
@@ -114,10 +149,11 @@ export function mergeActiveGlobalPrintTemplatePatch(
       ...prevExtra,
       invoiceTemplate: {
         ...prevTpl,
-        ...patch,
+        ...sanitizedPatch,
       },
     },
   };
+  syncWindowPrintSnapshot();
 }
 
 function normalizeFormat(raw?: unknown): DualPrintFormat {

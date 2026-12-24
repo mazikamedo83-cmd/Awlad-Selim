@@ -389,8 +389,14 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
     ? 'overflow-wrap: anywhere; word-break: break-word; white-space: normal;'
     : 'white-space: nowrap; overflow: hidden;';
   const pageSizeCss = isThermal ? `${globalCfg.paperWidthMm}mm auto` : 'A4';
-  const pageMarginCss = `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
+  const pageMarginCss = isThermal
+    ? `0mm ${globalCfg.sideMarginMm}mm`
+    : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
   const bodyWidthCss = isThermal ? `${globalCfg.printableWidthMm}mm` : '100%';
+  const maxSafeThermalInnerSide = isThermal ? Math.max(0, (globalCfg.printableWidthMm - 32) / 2) : mRight;
+  const thermalPadRight = isThermal ? Math.min(mRight, maxSafeThermalInnerSide) : mRight;
+  const thermalPadLeft = isThermal ? Math.min(mLeft, maxSafeThermalInnerSide) : mLeft;
+  const thermalPadBottom = isThermal ? Math.max(mBottom, Math.max(4, globalCfg.bottomFeedMm)) : mBottom;
   const tableFontPx = isThermal ? Math.max(7, Math.round((baseFontPx - 0.8) * 10) / 10) : Math.max(8, Math.round((baseFontPx - 0.5) * 10) / 10);
 
   return `<!DOCTYPE html>
@@ -404,7 +410,7 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
     * { box-sizing: border-box; font-family: ${globalCfg.fontFamily}; }
     html, body {
       margin: 0 auto;
-      padding: ${isThermal ? `1.5mm 0.8mm ${Math.max(4, globalCfg.bottomFeedMm)}mm 0.8mm` : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`};
+      padding: ${isThermal ? `${mTop}mm ${thermalPadRight}mm ${thermalPadBottom}mm ${thermalPadLeft}mm` : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`};
       width: ${bodyWidthCss};
       max-width: ${bodyWidthCss};
       color: ${isThermal ? '#000' : '#0f172a'};
@@ -415,7 +421,7 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
       text-align: ${textAlignCss};
     }
     @media print {
-      body { margin: 0 auto !important; padding: ${isThermal ? `0 0 ${Math.max(4, globalCfg.bottomFeedMm)}mm 0` : '0'} !important; }
+      body { margin: 0 auto !important; padding: ${isThermal ? `${mTop}mm ${thermalPadRight}mm ${thermalPadBottom}mm ${thermalPadLeft}mm` : '0'} !important; }
     }
     .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; white-space: nowrap; word-break: keep-all; overflow-wrap: normal; }
     .reprint-tag { display: inline-block; padding: 2px 8px; border: 1px dashed ${isThermal ? '#000' : '#475569'}; font-size: ${Math.max(8, baseFontPx - 1)}px; font-weight: 800; margin-bottom: ${Math.max(3, globalCfg.spacingPx / 2)}px; border-radius: 3px; }

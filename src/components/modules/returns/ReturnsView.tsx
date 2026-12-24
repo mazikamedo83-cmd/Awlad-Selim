@@ -431,7 +431,8 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
       const matchSearch = 
         r.returnNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
         r.originalInvoiceNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        r.partyName.toLowerCase().includes(searchTerm.toLowerCase());
+        r.partyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (r.linkedRepTransferNumber || '').toLowerCase().includes(searchTerm.toLowerCase());
       return matchType && matchSearch;
     });
   }, [invoiceReturns, returnTypeFilter, searchTerm]);
@@ -732,7 +733,16 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
             header: t('رقم المرتجع', 'Return #'),
             sortValue: (r) => r.returnNumber,
             exportValue: (r) => r.returnNumber,
-            render: (r) => <span className="font-mono font-bold text-blue-900">{r.returnNumber}</span>,
+            render: (r) => (
+              <div className="flex flex-col items-start gap-0.5">
+                <span className="font-mono font-bold text-blue-900">{r.returnNumber}</span>
+                {r.linkedRepTransferNumber && (
+                  <span className="inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono">
+                    {t('عهدة:', 'Custody:')} {r.linkedRepTransferNumber}
+                  </span>
+                )}
+              </div>
+            ),
           },
           {
             key: 'type',

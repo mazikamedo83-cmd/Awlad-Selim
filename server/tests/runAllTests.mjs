@@ -2254,7 +2254,7 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(
         (await req(baseUrl, 'POST', `/api/customers/${regCust.json.customerProfile.id}/account-status`, {
           token: adminToken,
-          body: { accountStatus: 'active' },
+          body: { accountStatus: 'active', minOrderAmount: 100 },
         })).status,
         200
       );

@@ -69,6 +69,10 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [rejectTarget, setRejectTarget] = useState<Customer | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [activateTarget, setActivateTarget] = useState<Customer | null>(null);
+  const [activateMinOrder, setActivateMinOrder] = useState('');
+  const [activateNotes, setActivateNotes] = useState('');
+  const [activateError, setActivateError] = useState('');
 
   const loadRequests = useCallback(async () => {
     setIsLoading(true);
@@ -98,13 +102,15 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
   const handleStatusChange = async (
     customer: Customer,
     accountStatus: CustomerAccountStatus,
-    reason?: string
+    reason?: string,
+    minOrderAmount?: number
   ) => {
     setBusyId(customer.id);
     setBanner(null);
     try {
       await updateCustomerAccountStatusApi(customer.id, {
         accountStatus,
+        minOrderAmount: accountStatus === 'active' ? minOrderAmount : undefined,
         reason: reason || undefined,
         rejectionReason: accountStatus === 'rejected' ? reason : undefined,
         notes: reason || undefined,
@@ -113,13 +119,20 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
         type: 'success',
         text:
           accountStatus === 'active'
-            ? t(`تم تفعيل حساب العميل (${customer.name}) وإرسال إشعار فوري له.`, `Activated ${customer.name} and notified customer.`)
+            ? t(
+                `تم تفعيل حساب العميل (${customer.name}) بحد أدنى ${formatLocaleNumber(minOrderAmount || 0)} ج.م وإرسال إشعار فوري له.`,
+                `Activated ${customer.name} with minimum invoice ${formatLocaleNumber(minOrderAmount || 0)} EGP and notified customer.`
+              )
             : accountStatus === 'rejected'
             ? t(`تم رفض تفعيل حساب (${customer.name}) وإبلاغه بالسبب.`, `Rejected ${customer.name} with reason.`)
             : t(`تم تحديث حالة حساب (${customer.name}).`, `Updated account status for ${customer.name}.`),
       });
       setRejectTarget(null);
       setRejectReason('');
+      setActivateTarget(null);
+      setActivateMinOrder('');
+      setActivateNotes('');
+      setActivateError('');
       await loadRequests();
       onStatusUpdated?.();
     } catch (err: any) {
@@ -130,6 +143,28 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
     } finally {
       setBusyId(null);
     }
+  };
+
+  const handleConfirmActivate = () => {
+    if (!activateTarget) return;
+    const raw = activateMinOrder.trim();
+    const parsed = Number(raw);
+    if (!raw || !Number.isFinite(parsed) || parsed <= 0) {
+      setActivateError(
+        t(
+          'يجب إدخال الحد الأدنى الإلزامي لقيمة الفاتورة (رقم أكبر من صفر جنيه مصري).',
+          'You must enter a mandatory minimum invoice value greater than 0 EGP.'
+        )
+      );
+      return;
+    }
+    setActivateError('');
+    void handleStatusChange(
+      activateTarget,
+      'active',
+      activateNotes.trim() || undefined,
+      Math.round(parsed * 100) / 100
+    );
   };
 
   return (
@@ -205,6 +240,91 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
             </button>
           </div>
         </div>
+
+        {/* Inline Mandatory Minimum Invoice Activation Panel */}
+        {activateTarget && (
+          <div className="p-3 rounded-md border border-emerald-300 bg-emerald-50 space-y-2.5">
+            <div className="font-black text-emerald-900 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+              <span>
+                {t(
+                  `اعتماد وتفعيل حساب العميل (${activateTarget.name})`,
+                  `Approve & Activate Customer (${activateTarget.name})`
+                )}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-black text-emerald-950 mb-1">
+                  {t('الحد الأدنى للفاتورة (جنيه مصري) *', 'Minimum Invoice Value (EGP) *')}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  step="any"
+                  required
+                  autoFocus
+                  data-testid="activation-min-order-input"
+                  value={activateMinOrder}
+                  onChange={(e) => {
+                    setActivateMinOrder(e.target.value);
+                    if (activateError) setActivateError('');
+                  }}
+                  placeholder={t('مثال: 1000', 'e.g. 1000')}
+                  className="w-full h-8 rounded-md border border-emerald-400 bg-white px-2.5 text-xs font-mono font-bold text-slate-900 outline-hidden focus:border-emerald-700"
+                />
+                <p className="text-[10px] text-emerald-800 font-semibold mt-0.5">
+                  {t(
+                    'حقل إلزامي: لا يُسمح بتفعيل الحساب دون تحديد الحد الأدنى لقيمة فاتورة هذا العميل.',
+                    'Required: Account cannot be activated without setting this customer’s minimum invoice value.'
+                  )}
+                </p>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-emerald-950 mb-1">
+                  {t('ملاحظات التفعيل (اختياري)', 'Activation Notes (optional)')}
+                </label>
+                <input
+                  type="text"
+                  value={activateNotes}
+                  onChange={(e) => setActivateNotes(e.target.value)}
+                  placeholder={t('مثال: عميل جملة منطقة وسط', 'Optional note...')}
+                  className="w-full h-8 rounded-md border border-emerald-300 bg-white px-2.5 text-xs font-medium text-slate-900 outline-hidden focus:border-emerald-700"
+                />
+              </div>
+            </div>
+            {activateError && (
+              <div className="p-1.5 rounded bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{activateError}</span>
+              </div>
+            )}
+            <div className="flex items-center gap-1.5 justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setActivateTarget(null);
+                  setActivateMinOrder('');
+                  setActivateNotes('');
+                  setActivateError('');
+                }}
+                className="h-7 px-3 rounded-md border border-slate-300 bg-white text-slate-700 font-bold cursor-pointer"
+              >
+                {t('إلغاء', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-activate-customer-btn"
+                disabled={busyId === activateTarget.id}
+                onClick={handleConfirmActivate}
+                className="h-7 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-50 cursor-pointer flex items-center gap-1"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{t('تأكيد التفعيل وحفظ الحد الأدنى', 'Confirm Activation & Save Minimum')}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Inline Reject Reason Panel */}
         {rejectTarget && (
@@ -282,6 +402,11 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
                           ? `${t('خط السير:', 'Route:')} ${cust.salesRouteName || cust.salesRouteId}`
                           : t('بدون خط سير', 'No route')}
                       </span>
+                      {cust.minOrderAmount !== null && cust.minOrderAmount !== undefined && Number(cust.minOrderAmount) > 0 && (
+                        <span className="px-1.5 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-900 text-[10px] font-bold font-mono">
+                          {t('الحد الأدنى:', 'Min:')} {formatLocaleNumber(Number(cust.minOrderAmount))} {t('ج.م', 'EGP')}
+                        </span>
+                      )}
                       {Number(cust.contactRequestCount || 0) > 0 && (
                         <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-900 text-[10px] font-bold inline-flex items-center gap-1">
                           <MessageSquare className="w-3 h-3" />
@@ -323,7 +448,17 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => void handleStatusChange(cust, 'active')}
+                        onClick={() => {
+                          setRejectTarget(null);
+                          setActivateTarget(cust);
+                          setActivateMinOrder(
+                            cust.minOrderAmount !== null && cust.minOrderAmount !== undefined && Number(cust.minOrderAmount) > 0
+                              ? String(cust.minOrderAmount)
+                              : ''
+                          );
+                          setActivateNotes('');
+                          setActivateError('');
+                        }}
                         className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />

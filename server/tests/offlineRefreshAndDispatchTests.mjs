@@ -333,7 +333,7 @@ async function runDualBackendSuite(label, isPg) {
       assert.equal(regCust.status, 201);
       const actCust = await req(baseUrl, 'POST', `/api/customers/${regCust.json.customerProfile.id}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active' },
+        body: { accountStatus: 'active', minOrderAmount: 100 },
       });
       assert.equal(actCust.status, 200);
       const custLogin = await req(baseUrl, 'POST', '/api/auth/login', {

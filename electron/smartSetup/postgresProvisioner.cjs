@@ -631,8 +631,11 @@ $procs = @(Get-CimInstance Win32_Process -Filter "Name = 'postgres.exe'" | Selec
   );
   const binDir = baseDir ? path.join(baseDir, 'bin') : '';
   const psqlPath = binDir && fs.existsSync(path.join(binDir, 'psql.exe')) ? path.join(binDir, 'psql.exe') : '';
+  const pgDumpPath = binDir && fs.existsSync(path.join(binDir, 'pg_dump.exe')) ? path.join(binDir, 'pg_dump.exe') : '';
+  const pgRestorePath = binDir && fs.existsSync(path.join(binDir, 'pg_restore.exe')) ? path.join(binDir, 'pg_restore.exe') : '';
   const pgCtlPath = binDir && fs.existsSync(path.join(binDir, 'pg_ctl.exe')) ? path.join(binDir, 'pg_ctl.exe') : '';
   const pgIsReadyPath = binDir && fs.existsSync(path.join(binDir, 'pg_isready.exe')) ? path.join(binDir, 'pg_isready.exe') : '';
+  const hasCommandLineTools = Boolean(psqlPath && pgDumpPath && pgRestorePath);
 
   const candidateServiceName = matchedService?.Name || matchedInstall?.ServiceId || '';
   const hasRegisteredService = Boolean(
@@ -703,14 +706,24 @@ $procs = @(Get-CimInstance Win32_Process -Filter "Name = 'postgres.exe'" | Selec
   return {
     installed: true,
     compatible: true,
+    arch: process.arch,
     serviceName: serviceName || 'postgresql-local',
+    serviceState: matchedService?.State || (ready ? 'Running' : 'Unknown'),
+    serviceRunning: ready,
     version: parsedVer.raw || verString || 'detected',
     majorVersion: parsedVer.major || 16,
     baseDir,
     dataDir,
     binDir,
     psqlPath,
+    pgDumpPath,
+    pgRestorePath,
     pgIsReadyPath,
+    hasPsql: Boolean(psqlPath),
+    hasPgDump: Boolean(pgDumpPath),
+    hasPgRestore: Boolean(pgRestorePath),
+    hasCommandLineTools,
+    candidateCount: Array.isArray(selection.allCandidates) ? selection.allCandidates.length : 1,
     port,
   };
 }
@@ -1059,7 +1072,13 @@ async function downloadPostgreSQLIfNeeded({
   return { skipped: false, installerPath: targetFile, sha256: verification.sha256 };
 }
 
-async function installPostgreSQLSilently({ installerPath, detectResult, paths = resolveProgramDataPaths(), logger }) {
+async function installPostgreSQLSilently({
+  installerPath,
+  detectResult,
+  suppliedSuperPassword = '',
+  paths = resolveProgramDataPaths(),
+  logger,
+}) {
   if (detectResult?.installed) {
     logger?.info('تخطي التثبيت لأن PostgreSQL موجود ويعمل.');
     return {
@@ -1084,7 +1103,11 @@ async function installPostgreSQLSilently({ installerPath, detectResult, paths = 
   const dataDir = 'C:\\Program Files\\PostgreSQL\\16\\data';
   const serviceName = 'postgresql-x64-16';
   const serverPort = 5432;
-  const superPassword = generateStrongSecret(24, true);
+  const userChosenSuper =
+    typeof suppliedSuperPassword === 'string' && suppliedSuperPassword.trim().length >= 8
+      ? suppliedSuperPassword.trim()
+      : '';
+  const superPassword = userChosenSuper || generateStrongSecret(24, true);
   logger?.registerSecret(superPassword);
 
   const optionsFile = path.join(paths.secretsDir, `pg-unattended-${process.pid}.opts`);
@@ -1094,7 +1117,7 @@ async function installPostgreSQLSilently({ installerPath, detectResult, paths = 
   const optionsContent = [
     'mode=unattended',
     'unattendedmodeui=none',
-    'disable-components=pgadmin,stackbuilder',
+    'disable-components=stackbuilder',
     `prefix=${installPrefix}`,
     `datadir=${dataDir}`,
     `serverport=${serverPort}`,
@@ -1105,7 +1128,7 @@ async function installPostgreSQLSilently({ installerPath, detectResult, paths = 
 
   try {
     fs.writeFileSync(optionsFile, optionsContent, { encoding: 'utf8', mode: 0o600 });
-    logger?.info('بدء التثبيت الصامت لخادم PostgreSQL 16 (المكونات الأساسية فقط)...');
+    logger?.info('بدء التثبيت الصامت لخادم PostgreSQL 16 (Server + Command Line Tools + pgAdmin)...');
 
     await new Promise((resolve, reject) => {
       const child = spawn(installerPath, ['--optionfile', optionsFile], {
@@ -1214,16 +1237,18 @@ async function transferSchemaOwnershipAndPrivileges({
   port = 5432,
   database,
   targetUser,
+  adminUser = 'postgres',
   adminPasswords = [],
   logger,
 }) {
   const safeUser = quotePgIdent(targetUser);
+  const effectiveAdminUser = normalizePgIdentifier(adminUser, 'postgres');
   const { Pool } = require('pg');
   const candidates = adminPasswords.filter((x, i, a) => typeof x === 'string' && a.indexOf(x) === i);
   if (!candidates.includes('')) candidates.push('');
   let dbAdminPool = null;
   for (const pw of candidates) {
-    const p = new Pool({ host, port: Number(port), user: 'postgres', password: pw, database, max: 2 });
+    const p = new Pool({ host, port: Number(port), user: effectiveAdminUser, password: pw, database, max: 2 });
     try {
       await p.query('SELECT 1');
       dbAdminPool = p;
@@ -1277,8 +1302,9 @@ async function transferSchemaOwnershipAndPrivileges({
   }
 }
 
-async function connectAsPgAdmin({ host = '127.0.0.1', port = 5432, adminPasswords = [] }) {
+async function connectAsPgAdmin({ host = '127.0.0.1', port = 5432, adminUser = 'postgres', adminPasswords = [] }) {
   const { Pool } = require('pg');
+  const effectiveAdminUser = normalizePgIdentifier(adminUser, 'postgres');
   const tried = [];
   const candidates = [];
   for (const pw of adminPasswords) {
@@ -1289,11 +1315,12 @@ async function connectAsPgAdmin({ host = '127.0.0.1', port = 5432, adminPassword
   }
   candidates.push(''); // Final fallback: check local trust/SSPI if pre-configured on existing PG
 
+  let lastAuthErr = null;
   for (const password of candidates) {
     const pool = new Pool({
       host,
       port: Number(port),
-      user: 'postgres',
+      user: effectiveAdminUser,
       password,
       database: 'postgres',
       max: 2,
@@ -1302,14 +1329,22 @@ async function connectAsPgAdmin({ host = '127.0.0.1', port = 5432, adminPassword
     try {
       await pool.query('SELECT 1');
       return pool;
-    } catch {
+    } catch (err) {
+      lastAuthErr = err;
       await pool.end().catch(() => {});
     }
   }
   const err = new Error(
-    'تم اكتشاف PostgreSQL مثبت مسبقًا ومحمي بكلمة مرور للمستخدم postgres. يرجى إدخال كلمة مرور postgres لإنشاء قاعدة بيانات تجارتي ستور ومستخدمها المخصص.'
+    tried.length > 0
+      ? `فشل الاتصال بخادم PostgreSQL (${host}:${port}) بالمستخدم (${effectiveAdminUser}). تأكد من كلمة مرور خادم PostgreSQL (وليست كلمة مرور pgAdmin الرئيسية) ومن رقم المنفذ ثم أعد المحاولة.`
+      : `تم اكتشاف PostgreSQL مثبت مسبقًا على المنفذ ${port} ومحمي بكلمة مرور للمستخدم ${effectiveAdminUser}. يرجى إدخال كلمة مرور خادم PostgreSQL لإنشاء قاعدة بيانات تجارتي ستور ومستخدمها المخصص.`
   );
   err.code = 'PG_ADMIN_PASSWORD_REQUIRED';
+  err.authAttempted = tried.length > 0;
+  err.pgErrorCode = lastAuthErr?.code || null;
+  err.detectedHost = host;
+  err.detectedPort = Number(port);
+  err.detectedAdminUser = effectiveAdminUser;
   throw err;
 }
 
@@ -1317,14 +1352,21 @@ async function provisionDatabaseAndRole({
   pgInfo,
   freshSuperPassword = '',
   suppliedAdminPassword = '',
+  suppliedAdminUser = 'postgres',
+  suppliedPort = null,
   paths = resolveProgramDataPaths(),
   logger,
   dpapiAdapter = {},
 }) {
+  const effectiveSuppliedPort =
+    suppliedPort !== null && suppliedPort !== undefined && suppliedPort !== ''
+      ? normalizePgPort(suppliedPort, pgInfo?.port ?? 5432)
+      : null;
+  const effectiveAdminUser = normalizePgIdentifier(suppliedAdminUser, 'postgres');
   const unified = resolveUnifiedPgConfig({
     env: process.env,
     pgHost: pgInfo?.host || null,
-    pgPort: pgInfo?.port ?? null,
+    pgPort: effectiveSuppliedPort ?? pgInfo?.port ?? null,
     pgDatabase: pgInfo?.database || null,
     pgUser: pgInfo?.appUser || null,
   });
@@ -1365,6 +1407,7 @@ async function provisionDatabaseAndRole({
               port: preservedPort,
               database: preservedDb,
               targetUser: preservedUser,
+              adminUser: effectiveAdminUser,
               adminPasswords: [freshSuperPassword, suppliedAdminPassword],
               logger,
             });
@@ -1428,6 +1471,7 @@ async function provisionDatabaseAndRole({
   const adminPool = await connectAsPgAdmin({
     host: pgHost,
     port: pgPort,
+    adminUser: effectiveAdminUser,
     adminPasswords: [freshSuperPassword, suppliedAdminPassword],
   });
 
@@ -1485,7 +1529,7 @@ async function provisionDatabaseAndRole({
   const dbAdminPool = await (async () => {
     const candidates = [freshSuperPassword, suppliedAdminPassword, ''].filter((x, i, a) => a.indexOf(x) === i);
     for (const pw of candidates) {
-      const p = new Pool({ host: pgHost, port: pgPort, user: 'postgres', password: pw, database: pgDatabase, max: 2 });
+      const p = new Pool({ host: pgHost, port: pgPort, user: effectiveAdminUser, password: pw, database: pgDatabase, max: 2 });
       try {
         await p.query('SELECT 1');
         return p;

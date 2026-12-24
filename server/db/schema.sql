@@ -2512,17 +2512,25 @@ ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS status VARCHAR(24) NOT NULL DEFAU
 ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS allowed_user_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT '';
 ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_system BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_primary BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
 ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_account_code_unique ON cashboxes(account_code);
 CREATE INDEX IF NOT EXISTS idx_cashboxes_subtype_status ON cashboxes(subtype, status);
 CREATE INDEX IF NOT EXISTS idx_cashboxes_rep ON cashboxes(representative_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_rep_personal_unique ON cashboxes(representative_id) WHERE subtype = 'rep_cashbox' AND representative_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_emp_personal_unique ON cashboxes(employee_id) WHERE subtype = 'employee_cashbox' AND employee_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_cashboxes_employee ON cashboxes(employee_id);
 CREATE INDEX IF NOT EXISTS idx_cashboxes_branch ON cashboxes(branch_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_single_primary ON cashboxes(is_primary) WHERE is_primary = TRUE;
 
--- إيقاف استخدام حساب "أموال بالطريق" في العمليات الجديدة مع الإبقاء التام على أي سجل أو رصيد تاريخي للمراجعة
-UPDATE cashboxes SET subtype = 'in_transit', is_system = TRUE, status = 'suspended' WHERE id = 'cb-in-transit';
+-- تحويل حساب "أموال بالطريق" القديم إن وجد إلى خزنة عادية قابلة للإدارة دون حذف أي سجل أو رصيد تاريخي
+UPDATE cashboxes
+SET is_system = FALSE,
+    subtype = CASE WHEN subtype = 'in_transit' THEN 'sub_cashbox' ELSE subtype END
+WHERE id = 'cb-in-transit' AND (COALESCE(is_system, FALSE) = TRUE OR subtype = 'in_transit');
 
 -- جدول التحويلات المالية المستقلة (يغطي الأنواع السبعة + دورة الحياة الكاملة)
 CREATE TABLE IF NOT EXISTS treasury_transfers (

@@ -189,7 +189,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.ok(!regCust.json.accessToken, 'Pending customer must not receive token');
       const actRes = await req(baseUrl, 'POST', `/api/customers/${regCust.json.customerProfile.id}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active' },
+        body: { accountStatus: 'active', minOrderAmount: 100 },
       });
       assert.equal(actRes.status, 200);
       const custLogin = await req(baseUrl, 'POST', '/api/auth/login', {

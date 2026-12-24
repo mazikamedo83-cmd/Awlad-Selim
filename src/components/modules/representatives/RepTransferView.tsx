@@ -301,20 +301,18 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
 
   const operationalMainCashboxes = useMemo(() => {
     return (cashboxes || []).filter((c) => {
-      const id = String(c.id || '').toLowerCase();
       const sub = String((c as any).subtype || '').toLowerCase();
-      if (id === 'cb-in-transit' || sub === 'in_transit' || sub === 'rep_cashbox' || sub === 'employee_cashbox') {
+      if (c.isArchived || (c.status && c.status !== 'active')) return false;
+      if (sub === 'in_transit' || sub === 'rep_cashbox' || sub === 'employee_cashbox') {
         return false;
       }
-      if (String(c.name || '').includes('بالطريق')) return false;
       return true;
     });
   }, [cashboxes]);
 
   const defaultDrawerCashbox = useMemo(() => {
     return (
-      operationalMainCashboxes.find((c) => String(c.name || '').trim() === 'الدرج') ||
-      operationalMainCashboxes.find((c) => String(c.name || '').includes('الدرج')) ||
+      operationalMainCashboxes.find((c) => (c as any).isPrimary) ||
       operationalMainCashboxes.find((c) => (c as any).isDefault) ||
       operationalMainCashboxes[0] ||
       null
@@ -3283,7 +3281,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                      {t('الخزينة الرئيسية المصدر للنقدية (الدرج):', 'Source Main Cashbox (Drawer):')}
+                      {t('الخزنة المصدر للنقدية:', 'Source Cashbox:')}
                     </label>
                     <select
                       value={itemReqCashboxId || defaultDrawerCashbox?.id || ''}

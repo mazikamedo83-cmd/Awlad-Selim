@@ -412,6 +412,11 @@
         <div class="summary-row" id="summaryChips"></div>
       </div>
 
+      <div id="diagChecklistCard" class="progress-card" style="display:none; padding:11px 14px;">
+        <div style="font-size:12.5px; font-weight:800; color:#001868; margin-bottom:6px;">تقرير الفحص والتشخيص</div>
+        <div id="diagChecklistGrid" style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; font-size:11.5px;"></div>
+      </div>
+
       <div class="logs-wrap">
         <div id="logsToggle" class="logs-head">
           <span>سجل خطوات التثبيت والتشخيص التفصيلي</span>
@@ -435,10 +440,23 @@
 
   <div id="pgPassModal" class="modal-backdrop">
     <form id="pgPassForm" class="modal-card">
-      <h2 class="modal-title">كلمة مرور خادم PostgreSQL الحالي</h2>
+      <h2 class="modal-title">بيانات اتصال خادم PostgreSQL الحالي</h2>
       <p class="modal-desc">
-        تم اكتشاف خادم PostgreSQL مثبت مسبقًا على هذا الجهاز. يرجى إدخال كلمة مرور المستخدم الرئيسي (<strong>postgres</strong>) لإنشاء قاعدة بيانات <strong>tejarty_store</strong> ومستخدم النظام تلقائيًا دون المساس بأي قواعد بيانات أخرى.
+        تم اكتشاف خادم PostgreSQL مثبت مسبقًا على هذا الجهاز. يرجى إدخال بيانات اتصال مستخدم الخادم لإنشاء قاعدة بيانات <strong>tejarty_store</strong> وحساب <strong>tejarty_store_app</strong> تلقائيًا دون المساس بأي قواعد بيانات أخرى.
+        <br />
+        <strong style="color:#92400e;">تنبيه مهم:</strong> المطلوب هو كلمة مرور <strong>خادم PostgreSQL</strong> وليست كلمة مرور <em>Master Password</em> الخاصة ببرنامج pgAdmin.
       </p>
+      <div style="display:grid; grid-template-columns:1fr 110px; gap:8px;">
+        <div>
+          <label for="pgUserInput" style="display:block; font-size:11.5px; font-weight:700; color:#334155; margin-bottom:3px;">اسم المستخدم</label>
+          <input id="pgUserInput" class="input-field" type="text" value="postgres" autocomplete="off" required />
+        </div>
+        <div>
+          <label for="pgPortInput" style="display:block; font-size:11.5px; font-weight:700; color:#334155; margin-bottom:3px;">المنفذ (Port)</label>
+          <input id="pgPortInput" class="input-field" type="number" min="1" max="65535" value="5432" autocomplete="off" required />
+        </div>
+      </div>
+      <label for="pgPassInput" style="display:block; font-size:11.5px; font-weight:700; color:#334155; margin-bottom:3px;">كلمة مرور خادم PostgreSQL</label>
       <input
         id="pgPassInput"
         class="input-field"
@@ -450,7 +468,7 @@
       <p id="pgPassHint" class="modal-desc" style="color:#b91c1c; display:none; margin-top:-6px;"></p>
       <div class="btn-row" style="justify-content:flex-end;">
         <button id="pgPassCancel" type="button" class="btn-secondary">إلغاء</button>
-        <button type="submit" class="btn-primary">متابعة التهيئة</button>
+        <button type="submit" class="btn-primary">اختبار الاتصال والمتابعة</button>
       </div>
     </form>
   </div>
@@ -484,9 +502,13 @@
     const versionBadge = document.getElementById('versionBadge');
     const pgPassModal = document.getElementById('pgPassModal');
     const pgPassForm = document.getElementById('pgPassForm');
+    const pgUserInput = document.getElementById('pgUserInput');
+    const pgPortInput = document.getElementById('pgPortInput');
     const pgPassInput = document.getElementById('pgPassInput');
     const pgPassHint = document.getElementById('pgPassHint');
     const pgPassCancel = document.getElementById('pgPassCancel');
+    const diagChecklistCard = document.getElementById('diagChecklistCard');
+    const diagChecklistGrid = document.getElementById('diagChecklistGrid');
 
     let autoLaunchScheduled = false;
     let submittedPgPassOnce = false;
@@ -543,11 +565,19 @@
     pgPassForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const val = pgPassInput.value;
+      const userVal = pgUserInput ? pgUserInput.value.trim() || 'postgres' : 'postgres';
+      const portVal = pgPortInput && Number(pgPortInput.value) >= 1 && Number(pgPortInput.value) <= 65535
+        ? Number(pgPortInput.value)
+        : 5432;
       submittedPgPassOnce = true;
       pgPassModal.classList.remove('show');
       pgPassInput.value = '';
       retryBtn.disabled = true;
-      window.awladSetup.retry({ suppliedAdminPassword: val });
+      window.awladSetup.retry({
+        suppliedAdminPassword: val,
+        suppliedAdminUser: userVal,
+        suppliedPort: portVal,
+      });
     });
 
     function appendLogEntry(entry) {
@@ -708,9 +738,17 @@
         launchBtn.style.display = 'none';
 
         if (state.errorCode === 'PG_ADMIN_PASSWORD_REQUIRED') {
+          if (state.detectedPgInfo) {
+            if (pgPortInput && state.detectedPgInfo.port) {
+              pgPortInput.value = String(state.detectedPgInfo.port);
+            }
+            if (pgUserInput && state.detectedPgInfo.adminUser) {
+              pgUserInput.value = String(state.detectedPgInfo.adminUser);
+            }
+          }
           if (pgPassHint) {
             if (submittedPgPassOnce) {
-              pgPassHint.textContent = 'كلمة المرور المدخلة غير صحيحة أو لا تملك صلاحية كافية. يرجى المحاولة مرة أخرى.';
+              pgPassHint.textContent = 'كلمة المرور أو المنفذ غير صحيح (تذكر: ليست كلمة مرور pgAdmin). يمكنك تعديل البيانات وإعادة المحاولة دون تغيير إعدادات الخادم.';
               pgPassHint.style.display = 'block';
             } else {
               pgPassHint.textContent = '';
@@ -723,6 +761,36 @@
       } else {
         errorBox.classList.remove('show');
         retryBtn.style.display = 'none';
+      }
+
+      if (diagChecklistCard && diagChecklistGrid && Array.isArray(state.diagnosticsChecklist) && state.diagnosticsChecklist.length > 0) {
+        diagChecklistCard.style.display = 'block';
+        diagChecklistGrid.innerHTML = '';
+        for (const item of state.diagnosticsChecklist) {
+          const row = document.createElement('div');
+          row.style.display = 'flex';
+          row.style.justifyContent = 'space-between';
+          row.style.alignItems = 'center';
+          row.style.padding = '4px 8px';
+          row.style.borderRadius = '6px';
+          row.style.border = '1px solid ' + (item.status === 'PASS' ? '#bbf7d0' : item.status === 'FAIL' ? '#fecaca' : '#e2e8f0');
+          row.style.background = item.status === 'PASS' ? '#f0fdf4' : item.status === 'FAIL' ? '#fef2f2' : '#f8fafc';
+          const lbl = document.createElement('span');
+          lbl.style.fontFamily = 'Consolas, monospace';
+          lbl.style.direction = 'ltr';
+          lbl.style.color = '#0f172a';
+          lbl.textContent = item.label;
+          const val = document.createElement('span');
+          val.style.fontFamily = 'Consolas, monospace';
+          val.style.fontWeight = '800';
+          val.style.color = item.status === 'PASS' ? '#166534' : item.status === 'FAIL' ? '#991b1b' : '#475569';
+          val.textContent = item.value;
+          row.appendChild(lbl);
+          row.appendChild(val);
+          diagChecklistGrid.appendChild(row);
+        }
+      } else if (diagChecklistCard) {
+        diagChecklistCard.style.display = 'none';
       }
 
       if (state.completed && state.summary) {

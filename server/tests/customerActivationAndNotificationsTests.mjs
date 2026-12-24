@@ -331,7 +331,7 @@ async function runModeSuite(label) {
     await test(`[${label}] 4. Admin approval enables customer login, catalog access, and welcome notifications`, async () => {
       const actA = await req(baseUrl, 'POST', `/api/customers/${custAId}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active', notes: 'تفعيل أولي' },
+        body: { accountStatus: 'active', minOrderAmount: 100, notes: 'تفعيل أولي' },
       });
       assert.equal(actA.status, 200);
 
@@ -344,7 +344,7 @@ async function runModeSuite(label) {
 
       const actB = await req(baseUrl, 'POST', `/api/customers/${custBId}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active', notes: 'تفعيل للاختبار المعزول' },
+        body: { accountStatus: 'active', minOrderAmount: 100, notes: 'تفعيل للاختبار المعزول' },
       });
       assert.equal(actB.status, 200);
       custBToken = (
@@ -401,14 +401,14 @@ async function runModeSuite(label) {
     await test(`[${label}] 6. Security: Customer cannot self-activate or access admin activation/delivery APIs`, async () => {
       const selfEdit = await req(baseUrl, 'PUT', '/api/customers/me', {
         token: custAToken,
-        body: { accountStatus: 'active' },
+        body: { accountStatus: 'active', minOrderAmount: 100 },
       });
       assert.equal(selfEdit.status, 403);
       assert.equal(selfEdit.json.code, 'FORBIDDEN_CUSTOMER_FIELD_EDIT');
 
       const selfAct = await req(baseUrl, 'POST', `/api/customers/${custAId}/account-status`, {
         token: custAToken,
-        body: { accountStatus: 'active' },
+        body: { accountStatus: 'active', minOrderAmount: 100 },
       });
       assert.equal(selfAct.status, 403);
 
@@ -484,7 +484,7 @@ async function runModeSuite(label) {
       process.env.FCM_LEGACY_ENDPOINT = mockFcm.url;
       const act = await req(baseUrl, 'POST', `/api/customers/${custAId}/account-status`, {
         token: adminToken,
-        body: { accountStatus: 'active', notes: 'تم التحقق والتفعيل' },
+        body: { accountStatus: 'active', minOrderAmount: 100, notes: 'تم التحقق والتفعيل' },
       });
       assert.equal(act.status, 200);
       assert.equal(act.json.customer.accountStatus, 'active');

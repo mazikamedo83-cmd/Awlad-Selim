@@ -387,6 +387,7 @@ export interface Customer {
   routeAssignmentStatus?: 'auto_assigned' | 'manual_assigned' | 'unassigned';
   proposedRouteId?: string;
   accountStatus?: CustomerAccountStatus;
+  minOrderAmount?: number | null;
   nationalId?: string;
   activationNotes?: string;
   activatedByUserId?: string;
@@ -721,8 +722,9 @@ export interface InvoiceReturn {
   cashboxId?: string;
   reason: string;
   notes?: string;
+  linkedRepTransferId?: string;
+  linkedRepTransferNumber?: string;
   syncStatus?: SyncQueueStatus | 'synced';
-  originDeviceId?: string;
   createdBy: string;
   createdByUserId?: string;
   createdAt: string;
@@ -816,11 +818,17 @@ export interface Cashbox {
   id: string;
   name: string;
   type: 'cashbox' | 'bank';
+  accountCode?: string;
+  subtype?: string;
+  status?: 'active' | 'suspended';
   accountNumber?: string;
   openingBalance?: number;
   currentBalance?: number;
   balanceHidden?: boolean;
   isDefault: boolean;
+  isPrimary?: boolean;
+  isArchived?: boolean;
+  archivedAt?: string;
 }
 
 export type FinancialTransactionType =
@@ -854,6 +862,8 @@ export interface FinancialTransaction {
   paymentMethod?: 'cash' | 'bank' | 'cheque';
   description: string;
   notes?: string;
+  linkedRepTransferId?: string;
+  linkedRepTransferNumber?: string;
   syncStatus?: SyncQueueStatus | 'synced';
   createdBy: string;
   createdByUserId?: string;
@@ -958,6 +968,8 @@ export interface RepTransfer {
   rejectedAt?: string;
   rejectionReason?: string;
   confirmedBy?: string;
+  linkedRepTransferId?: string;
+  linkedRepTransferNumber?: string;
   syncStatus?: SyncQueueStatus | 'synced';
   auditTrail: Array<{
     timestamp: string;
@@ -995,6 +1007,8 @@ export interface ExpenseIncomeRecord {
   recipientOrPayer: string;
   notes?: string;
   attachmentName?: string;
+  linkedRepTransferId?: string;
+  linkedRepTransferNumber?: string;
   syncStatus?: SyncQueueStatus | 'synced';
   createdBy: string;
   createdAt: string;
@@ -1171,6 +1185,41 @@ export interface DualInvoiceCopyLayoutConfig {
 export type ThermalTransportMode = 'auto' | 'driver' | 'escpos_raster';
 export type ThermalConnectionType = 'usb' | 'usb_otg' | 'lan' | 'bluetooth' | 'virtual' | 'system' | 'unknown';
 
+export interface ThermalLayoutProfile {
+  /** Page margins in mm (effective on thermal & preview) */
+  marginTopMm: number;
+  marginBottomMm: number;
+  marginLeftMm: number;
+  marginRightMm: number;
+  /** Base body font size in px */
+  fontSizePx: number;
+  /** Table header font size in px */
+  tableHeaderSizePx: number;
+  /** Table row vertical padding / minimum height in px */
+  rowHeightPx: number;
+  /** Gap between item blocks / rows in px */
+  rowGapPx: number;
+  /** Horizontal gap between columns in px */
+  columnGapPx: number;
+  /** Spacing between header and items table in px */
+  headerToTableGapPx: number;
+  /** Spacing between items table and totals box in px */
+  tableToTotalsGapPx: number;
+  /** Spacing between sections/groups in px */
+  sectionGapPx: number;
+  /** Default text alignment */
+  textAlign: 'right' | 'center' | 'left';
+  /** Allow long Arabic product/customer names to wrap without clipping */
+  wrapLongNames: boolean;
+  /** Column width percentages summing ~100% */
+  colWidths: {
+    itemPct: number;
+    qtyPct: number;
+    pricePct: number;
+    totalPct: number;
+  };
+}
+
 export interface ThermalPrinterSettings {
   /** Target hardware profile identifier */
   targetModel: string;
@@ -1198,6 +1247,10 @@ export interface ThermalPrinterSettings {
   silentPrint: boolean;
   /** Printer resolution in DPI (203 DPI standard on XP-Q805K) */
   dpi: number;
+  /** Independent layout profile for Representative Preparation Invoice */
+  repLayout?: ThermalLayoutProfile;
+  /** Independent layout profile for Customer Invoice */
+  customerLayout?: ThermalLayoutProfile;
   updatedAt?: string;
 }
 
@@ -2126,24 +2179,40 @@ export interface RepItemTransferRequest {
 export interface PendingRepOperationItem {
   key: string;
   kind: 'sales_invoice' | 'purchase_invoice' | 'collection' | 'return' | 'expense' | 'transfer';
+  kindLabel?: string;
   sourceTable?: string;
-  docId: string;
+  id?: string;
+  docId?: string;
   docNumber: string;
   date: string;
+  createdAt?: string;
   amount: number;
+  paidAmount?: number;
+  remainingAmount?: number;
   label?: string;
   partyName?: string;
   createdBy?: string;
   status?: string;
+  reference?: string;
   linkedTransferOrderId?: string;
   linkedTransferOrderNumber?: string;
+  linkedRepTransferId?: string;
 }
 
 export interface PendingRepRemainingGood {
   productId: string;
   productName: string;
   unit: string;
+  openingQty?: number;
+  receivedQty?: number;
+  purchasedQty?: number;
+  soldQty?: number;
+  returnedQty?: number;
+  inboundReturnQty?: number;
+  outboundReturnQty?: number;
+  adjustedQty?: number;
   remainingQty: number;
+  reconciledRemainingQty?: number;
   referencePrice: number;
   estimatedValue: number;
 }
@@ -2174,6 +2243,8 @@ export interface PendingRepOperationsSummary {
     totalPurchasesAmount: number;
     totalCollectionsAmount: number;
     totalReturnsAmount: number;
+    cashSalesReturnsAmount?: number;
+    creditReturnsAmount?: number;
     totalExpensesAmount: number;
     totalTransfersAmount: number;
     goodsValueAmount: number;
@@ -2194,7 +2265,7 @@ export interface RepSettlementBatch {
   representativeName: string;
   transferOrderId?: string | null;
   transferOrderNumber?: string | null;
-  lifecycleStatus: 'draft' | 'sent' | 'received' | 'settled' | 'cancelled';
+  lifecycleStatus: 'draft' | 'sent' | 'received' | 'settled' | 'rejected' | 'cancelled';
   repCopyRetained: boolean;
   totalSalesAmount: number;
   totalPurchasesAmount: number;
@@ -2211,19 +2282,25 @@ export interface RepSettlementBatch {
   netSettlementAmount: number;
   operationsCount: number;
   operationsSnapshot?: PendingRepOperationItem[];
+  operationKeys?: string[];
   remainingGoodsSnapshot?: PendingRepRemainingGood[];
+  mainCashboxId?: string | null;
+  mainCashboxName?: string | null;
   targetCashboxId?: string | null;
   targetCashboxName?: string | null;
   sentBy?: string;
   sentByUserId?: string;
   sentAt?: string;
   receivedBy?: string;
+  receivedByName?: string;
   receivedByUserId?: string;
   receivedAt?: string;
   settledBy?: string;
+  settledByName?: string;
   settledByUserId?: string;
   settledAt?: string;
   notes?: string;
+  settlementNotes?: string;
   createdAt?: string;
 }
 
