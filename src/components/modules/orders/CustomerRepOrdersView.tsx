@@ -381,8 +381,8 @@ export const CustomerRepOrdersView: React.FC = () => {
           <h1 className="text-sm font-black text-slate-900">{t('طلبات العملاء والمندوبين', 'Customer & Representative Orders')}</h1>
           <p className="text-[11px] text-slate-500">
             {t(
-              'مراجعة واعتماد طلبات الأصناف، إسناد مناديب التوصيل، الدفعات المقدمة، والتحويل لفواتير مبيعات',
-              'Review and approve item orders, assign delivery reps, record advance payments, and convert to sales invoices'
+              'مسار مبسّط من مرحلتين: (1) مراجعة الطلب والتحقق من الكميات والأسعار ← (2) الاعتماد وتحويل الطلب إلى فاتورة بيع واحدة.',
+              'Simplified 2-stage workflow: (1) Review order items, quantities & prices → (2) Approve & create a single sales invoice.'
             )}
           </p>
         </div>
@@ -412,25 +412,25 @@ export const CustomerRepOrdersView: React.FC = () => {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-slate-200 border border-slate-200 rounded-md overflow-hidden">
         <div className="bg-white px-2.5 py-1.5 flex items-center justify-between">
           <span className="text-[11px] text-amber-800 font-bold flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5" /> {t('طلبات جديدة', 'New Requests')}
+            <Clock className="w-3.5 h-3.5" /> {t('قيد المراجعة', 'Pending Review')}
           </span>
           <span className="text-sm font-black text-amber-950 font-mono tabular-nums">{stats.pending}</span>
         </div>
         <div className="bg-white px-2.5 py-1.5 flex items-center justify-between">
           <span className="text-[11px] text-blue-800 font-bold flex items-center gap-1">
-            <ClipboardList className="w-3.5 h-3.5" /> {t('مراجعة واعتماد', 'Review & Approval')}
+            <ClipboardList className="w-3.5 h-3.5" /> {t('تمت المراجعة', 'Reviewed')}
           </span>
           <span className="text-sm font-black text-blue-950 font-mono tabular-nums">{stats.inProgress}</span>
         </div>
         <div className="bg-white px-2.5 py-1.5 flex items-center justify-between">
           <span className="text-[11px] text-[#003589] font-bold flex items-center gap-1">
-            <Truck className="w-3.5 h-3.5" /> {t('قيد التوصيل', 'In Delivery')}
+            <Truck className="w-3.5 h-3.5" /> {t('بانتظار الإسناد / الفوترة', 'Awaiting Invoice/Rep')}
           </span>
           <span className="text-sm font-black text-[#011E58] font-mono tabular-nums">{stats.delivery}</span>
         </div>
         <div className="bg-white px-2.5 py-1.5 flex items-center justify-between">
           <span className="text-[11px] text-emerald-800 font-bold flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" /> {t('مسلمة / مفوترة', 'Delivered / Invoiced')}
+            <CheckCircle2 className="w-3.5 h-3.5" /> {t('تم اعتماد الفاتورة', 'Invoice Approved')}
           </span>
           <span className="text-sm font-black text-emerald-950 font-mono tabular-nums">{stats.done}</span>
         </div>
@@ -455,7 +455,7 @@ export const CustomerRepOrdersView: React.FC = () => {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-7 flex-1 min-w-[135px] lg:min-w-0 px-1.5 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
+              className="h-7 flex-1 min-w-[155px] px-2 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
             >
               <option value="all">{t('كل الحالات', 'All Statuses')}</option>
               {Object.entries(STATUS_META).map(([key, meta]) => (
@@ -467,7 +467,7 @@ export const CustomerRepOrdersView: React.FC = () => {
             <select
               value={requesterFilter}
               onChange={(e) => setRequesterFilter(e.target.value as any)}
-              className="h-7 flex-1 min-w-[135px] lg:min-w-0 px-1.5 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
+              className="h-7 flex-1 min-w-[155px] px-2 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
             >
               <option value="all">{t('كل المصادر', 'All Sources')}</option>
               <option value="customer">{t('طلبات العملاء', 'Customer Orders')}</option>
@@ -476,7 +476,7 @@ export const CustomerRepOrdersView: React.FC = () => {
             <select
               value={routeFilter}
               onChange={(e) => setRouteFilter(e.target.value)}
-              className="h-7 flex-1 min-w-[135px] lg:min-w-0 px-1.5 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
+              className="h-7 flex-1 min-w-[155px] px-2 rounded-md border border-slate-300 font-bold bg-white text-[11px]"
             >
               <option value="all">{t('كل خطوط السير', 'All Routes')}</option>
               <option value="__unassigned__">{t('بدون خط سير', 'No Route')}</option>
@@ -638,22 +638,36 @@ export const CustomerRepOrdersView: React.FC = () => {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => runAction(() => reviewCustomerItemOrder(ord.id), t('تم بدء مراجعة الطلب', 'Order review started'))}
+                    onClick={() => runAction(() => reviewCustomerItemOrder(ord.id), t('تمت مراجعة الطلب بنجاح', 'Order reviewed'))}
                     className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold cursor-pointer"
                   >
-                    {t('مراجعة', 'Review')}
+                    {t('مراجعة الطلب', 'Review')}
                   </button>
                 )}
 
-                {canManageSales && ['pending', 'under_review'].includes(ord.status) && (
+                {canManageSales && ['pending', 'under_review'].includes(ord.status) && !ord.invoiceId && (
                   <>
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => runAction(() => approveCustomerItemOrder(ord.id), t('تم اعتماد الطلب', 'Order approved'))}
+                      onClick={async () => {
+                        const ok = await runAction(
+                          () => approveCustomerItemOrder(ord.id),
+                          t('تم اعتماد الطلب — يمكنك الآن إصدار الفاتورة الواحدة', 'Order approved — ready to create invoice')
+                        );
+                        if (!ok) return;
+                        setSavedConvertSnap(null);
+                        setConvertModalOrder(ord);
+                        setConvertWarehouseId(defaultWarehouseId);
+                        setConvertCashboxId(defaultCashboxId);
+                        setConvertPaid(0);
+                        setConvertDiscount(0);
+                        setConvertPaymentType(hasTreasuryAccess ? 'cash' : 'credit');
+                        setConvertNotes(ord.notes || '');
+                      }}
                       className="px-2 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
                     >
-                      {t('اعتماد', 'Approve')}
+                      {t('اعتماد وإنشاء فاتورة', 'Approve & Invoice')}
                     </button>
                     <button
                       type="button"
@@ -674,73 +688,6 @@ export const CustomerRepOrdersView: React.FC = () => {
                     ord.status
                   ) && (
                     <>
-                      {['approved', 'invoiced'].includes(ord.status) && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            runAction(() => advanceOrderStage(ord.id, { status: 'preparing' }), t('تم بدء تجهيز الطلب', 'Order preparation started'))
-                          }
-                          className="px-2 py-1 rounded-md bg-[#0049B0] hover:bg-[#003589] text-white font-bold cursor-pointer"
-                        >
-                          {t('بدء التجهيز', 'Start Preparing')}
-                        </button>
-                      )}
-                      {['preparing', 'rep_assigned'].includes(ord.status) && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            runAction(
-                              () => advanceOrderStage(ord.id, { status: 'out_for_delivery' }),
-                              t('تم إخراج الطلب للتوصيل', 'Order dispatched for delivery')
-                            )
-                          }
-                          className="px-2 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
-                        >
-                          {t('خروج للتوصيل', 'Out for Delivery')}
-                        </button>
-                      )}
-                      {ord.status === 'out_for_delivery' && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            runAction(() => advanceOrderStage(ord.id, { status: 'delivered' }), t('تم تسليم الطلب بنجاح', 'Order marked as delivered'))
-                          }
-                          className="px-2 py-1 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-bold cursor-pointer"
-                        >
-                          {t('تم التسليم', 'Mark Delivered')}
-                        </button>
-                      )}
-                      {(ord.status === 'delivered' || (ord.status === 'collected' && ord.paymentStatus !== 'paid')) && canAdvanceStage && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSavedCollectSnap(null);
-                            setCollectStageOrder(ord);
-                            setCollectAmount(Number(ord.invoiceRemainingAmount ?? ord.remainingAmount ?? 0));
-                            setCollectCashboxId(defaultCashboxId);
-                            setCollectMethod('cash');
-                            setCollectNotes('');
-                          }}
-                          className="px-2 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
-                        >
-                          {t('تحصيل الدفعة', 'Collect Payment')}
-                        </button>
-                      )}
-                      {['delivered', 'collected'].includes(ord.status) && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            runAction(() => advanceOrderStage(ord.id, { status: 'closed' }), t('تم إغلاق دورة الطلب بنجاح', 'Order cycle closed successfully'))
-                          }
-                          className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-900 text-white font-bold cursor-pointer"
-                        >
-                          {t('إغلاق الطلب', 'Close Order')}
-                        </button>
-                      )}
                       {['approved', 'invoiced', 'preparing', 'rep_assigned', 'out_for_delivery'].includes(ord.status) && (
                         <button
                           type="button"
@@ -789,7 +736,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                             className="px-2 py-1 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-bold flex items-center gap-1 cursor-pointer"
                           >
                             <FileText className="w-3.5 h-3.5" />
-                            <span>{t('تحويل لفاتورة', 'Convert to Invoice')}</span>
+                            <span>{t('إنشاء الفاتورة', 'Create Invoice')}</span>
                           </button>
                         </>
                       )}
@@ -845,7 +792,11 @@ export const CustomerRepOrdersView: React.FC = () => {
               </div>
               {canManageSales &&
                 ['approved', 'invoiced', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected'].includes(selectedOrder.status) && (
-                  <div className="flex flex-wrap gap-1.5">
+                  <details className="group">
+                    <summary className="h-8 px-2.5 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold inline-flex items-center cursor-pointer list-none select-none">
+                      {t('مراحل التسليم المتقدمة (اختياري)', 'Advanced Delivery Stages (Optional)')}
+                    </summary>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
                     {['approved', 'invoiced'].includes(selectedOrder.status) && (
                       <button
                         type="button"
@@ -935,7 +886,8 @@ export const CustomerRepOrdersView: React.FC = () => {
                         {t('إلغاء الطلب', 'Cancel Order')}
                       </button>
                     )}
-                  </div>
+                    </div>
+                  </details>
                 )}
             </div>
           ) : undefined

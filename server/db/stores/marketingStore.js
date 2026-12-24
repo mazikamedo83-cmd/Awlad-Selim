@@ -3770,7 +3770,7 @@ export async function evaluateCartPricingPreview(payload = {}, authContext = nul
     const pool = getPool();
     const sRes = await pool.query("SELECT extra_settings FROM system_settings WHERE id = 'default' LIMIT 1");
     const mobileCfg = sRes.rows[0]?.extra_settings?.mobileConfig || {};
-    allowPriceView = !isCustomer || Boolean(mobileCfg.allowCustomerPriceView);
+    allowPriceView = !isCustomer || mobileCfg.allowCustomerPriceView !== false;
 
     if (targetCustomerId && (!customer || customer.id !== targetCustomerId)) {
       const cRes = await pool.query(`SELECT * FROM customers WHERE id = $1 LIMIT 1`, [targetCustomerId]);
@@ -3854,7 +3854,7 @@ export async function evaluateCartPricingPreview(payload = {}, authContext = nul
   } else {
     const db = readJsonDatabase();
     const mobileCfg = db.settings?.extraSettings?.mobileConfig || {};
-    allowPriceView = !isCustomer || Boolean(mobileCfg.allowCustomerPriceView);
+    allowPriceView = !isCustomer || mobileCfg.allowCustomerPriceView !== false;
     if (targetCustomerId && !customer) {
       customer = (db.customers || []).find((c) => c.id === targetCustomerId) || null;
     }
@@ -4116,7 +4116,7 @@ export async function getPublishedMarketingCatalogForActor(
 
       return {
         products: prods,
-        allowCustomerPriceView: Boolean(mobileCfg.allowCustomerPriceView),
+        allowCustomerPriceView: mobileCfg.allowCustomerPriceView !== false,
         demandByProductId,
         usageStats,
       };
@@ -4142,7 +4142,7 @@ export async function getPublishedMarketingCatalogForActor(
     const usageStats = loadOfferUsageStatsJson(db, offerIds, customerId);
     return {
       products: prods,
-      allowCustomerPriceView: Boolean(mobileCfg.allowCustomerPriceView),
+      allowCustomerPriceView: mobileCfg.allowCustomerPriceView !== false,
       demandByProductId,
       usageStats,
     };

@@ -2000,8 +2000,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           {/* Controls Strip */}
           <div className="bg-white dark:bg-[#0D1A32] p-1.5 rounded-lg border border-slate-200 dark:border-[#233961] shadow-xs text-xs">
             <div className="awlad-filter-row justify-between" data-testid="rep-custody-filter-row">
-              <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 lg:gap-1 flex-1 min-w-0">
-                <label className="inline-flex items-center gap-1 h-7 px-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] flex-1 min-w-[140px] lg:min-w-[100px]">
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                <label className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#10203D] flex-1 min-w-[160px]">
                   <span className="text-[10px] font-bold text-slate-500 dark:text-[#9CB0D4] shrink-0">{t('المندوب:', 'Rep:')}</span>
                   <select
                     aria-label={t('المندوب', 'Representative')}

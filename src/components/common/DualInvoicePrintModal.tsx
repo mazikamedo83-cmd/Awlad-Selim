@@ -8,9 +8,6 @@ import {
   Loader2,
   Printer,
   RefreshCw,
-  RotateCcw,
-  SlidersHorizontal,
-  TestTube2,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -23,12 +20,11 @@ import {
   buildCustomerConsolidatedHtml,
   buildDualInvoiceDocuments,
   buildRepPreparationHtml,
-  loadCopyPrintSettings,
-  resetCopyPrintSettings,
-  saveCopyPrintSettings,
+  resolveEffectiveCopyPrintSettings,
   type DualPrintFormat,
-  type InvoiceCopyPrintSettings,
+  type LastThreePriceEntry,
 } from '../../utils/dualInvoicePrint';
+import { deriveCustomerPriceHistoryFromLocalData } from '../../utils/customerPriceHistory';
 import {
   executeOneClickDualPrint,
   getDualPrintHistory,
@@ -42,13 +38,7 @@ import {
   resolveEffectivePrinterSettings,
   XPRINTER_PRINT_WIDTH_MM_58,
   XPRINTER_PRINT_WIDTH_MM_80,
-  XPRINTER_TARGET_MODEL,
-  type DetectedPrinterInfo,
 } from '../../utils/thermalPrinterConfig';
-import {
-  discoverAvailablePrinters,
-  runThermalTestPrint,
-} from '../../services/thermalPrintService';
 
 export interface DualInvoicePrintModalProps {
   isOpen: boolean;
@@ -86,6 +76,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     representatives,
     warehouses,
     invoiceReturns,
+    invoices,
     customers,
     settings,
   } = useData();
@@ -101,13 +92,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
 
   const [activeTab, setActiveTab] = useState<PrintDocRole>('rep');
   const [format, setFormat] = useState<DualPrintFormat>(resolvedDefaultFormat);
-  const [printers, setPrinters] = useState<DetectedPrinterInfo[]>([]);
-  const [canEnumeratePrinters, setCanEnumeratePrinters] = useState<boolean>(false);
-  const [selectedPrinter, setSelectedPrinter] = useState<string>(thermalCfg.defaultPrinterName || '');
-  const [matchedReason, setMatchedReason] = useState<string>('not_found');
-  const [silentPrint, setSilentPrint] = useState<boolean>(thermalCfg.silentPrint);
-  const [copies, setCopies] = useState<number>(thermalCfg.copies || 1);
-  const [testPrintMessage, setTestPrintMessage] = useState<string | null>(null);
 
   const [repState, setRepState] = useState<SingleDocPrintState>('idle');
   const [customerState, setCustomerState] = useState<SingleDocPrintState>('idle');
@@ -115,61 +99,42 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const [customerResult, setCustomerResult] = useState<SingleDocPrintResult | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const [showPrintLayoutSettings, setShowPrintLayoutSettings] = useState(false);
-  const [repPrintSettings, setRepPrintSettings] = useState<InvoiceCopyPrintSettings>(() =>
-    loadCopyPrintSettings('rep')
-  );
-  const [customerPrintSettings, setCustomerPrintSettings] = useState<InvoiceCopyPrintSettings>(() =>
-    loadCopyPrintSettings('customer')
-  );
   const [history, setHistory] = useState<DualPrintLogEntry[]>([]);
   const printClickGuardRef = useRef(false);
 
-  const activePrintSettings = activeTab === 'rep' ? repPrintSettings : customerPrintSettings;
-  const updateActivePrintSettings = (patch: Partial<InvoiceCopyPrintSettings>) => {
-    if (activeTab === 'rep') {
-      setRepPrintSettings((prev) => {
-        const next = { ...prev, ...patch };
-        saveCopyPrintSettings('rep', next);
-        return next;
-      });
-    } else {
-      setCustomerPrintSettings((prev) => {
-        const next = { ...prev, ...patch };
-        saveCopyPrintSettings('customer', next);
-        return next;
-      });
-    }
-  };
-  const updateActiveColumnWidth = (index: number, value: number) => {
-    const safe = Math.max(4, Math.min(70, Number(value) || 4));
-    const nextCols = [...activePrintSettings.columnWidthsPct];
-    nextCols[index] = safe;
-    updateActivePrintSettings({ columnWidthsPct: nextCols });
-  };
-  const handleResetActivePrintSettings = () => {
-    const defaults = resetCopyPrintSettings(activeTab);
-    if (activeTab === 'rep') setRepPrintSettings(defaults);
-    else setCustomerPrintSettings(defaults);
-  };
+  // Exclusively read saved settings from «الإعدادات والنسخ الاحتياطي» (never edited inside invoice modal)
+  const repPrintSettings = useMemo(
+    () => resolveEffectiveCopyPrintSettings('rep', settings),
+    [settings, isOpen]
+  );
+  const customerPrintSettings = useMemo(
+    () => resolveEffectiveCopyPrintSettings('customer', settings),
+    [settings, isOpen]
+  );
+  const effectivePrinterName = (thermalCfg.defaultPrinterName || '').trim() || undefined;
+  const effectiveCopies = Math.max(1, Math.min(20, Number(thermalCfg.copies) || 1));
+  const effectiveSilentPrint = Boolean(effectivePrinterName && thermalCfg.silentPrint && isElectron);
 
   const isThermal = format === 'thermal80' || format === 'thermal58';
+  const effectivePaperMm =
+    format === 'thermal58'
+      ? (thermalCfg.paperWidthMm === 58 ? 58 : 58)
+      : format === 'thermal80'
+      ? (thermalCfg.paperWidthMm >= 59 ? thermalCfg.paperWidthMm : 80)
+      : 210;
   const effectiveInnerMm =
     format === 'thermal58'
-      ? Math.min(54, thermalCfg.paperWidthMm === 58 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_58)
+      ? Math.max(20, Math.min(58, thermalCfg.paperWidthMm === 58 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_58))
       : format === 'thermal80'
-      ? Math.min(76, thermalCfg.paperWidthMm === 80 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_80)
+      ? Math.max(20, Math.min(effectivePaperMm, thermalCfg.paperWidthMm >= 59 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_80))
       : 210;
-  const bottomFeedMm = Math.max(4, thermalCfg.bottomFeedMm ?? 8);
+  const bottomFeedMm = Math.max(0, thermalCfg.bottomFeedMm ?? 8);
   const fontScale = thermalCfg.fontScale || 1;
 
   useEffect(() => {
     if (!isOpen) return;
     setFormat(resolvedDefaultFormat);
     setActiveTab('rep');
-    setCopies(thermalCfg.copies || 1);
-    setSilentPrint(thermalCfg.silentPrint);
-    setTestPrintMessage(null);
     setRepState('idle');
     setCustomerState('idle');
     setRepResult(null);
@@ -182,31 +147,54 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     } else {
       setHistory([]);
     }
-  }, [isOpen, invoice?.id, resolvedDefaultFormat, thermalCfg.copies, thermalCfg.silentPrint]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    let active = true;
-    discoverAvailablePrinters(thermalCfg.defaultPrinterName || undefined).then((snap) => {
-      if (!active) return;
-      setCanEnumeratePrinters(snap.canEnumerateHardware);
-      setPrinters(snap.printers);
-      setMatchedReason(snap.matchReason);
-      if (snap.matchedPrinter?.name) {
-        setSelectedPrinter((prev) => prev || snap.matchedPrinter!.name);
-      } else {
-        setSelectedPrinter((prev) => prev || thermalCfg.defaultPrinterName || '');
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [isOpen, thermalCfg.defaultPrinterName]);
+  }, [isOpen, invoice?.id, resolvedDefaultFormat]);
 
   const customerRecord = useMemo(
     () => (invoice?.customerId ? customers.find((c) => c.id === invoice.customerId) : undefined),
     [customers, invoice?.customerId]
   );
+
+  const realBalances = useMemo(() => {
+    if (!invoice || !customerRecord) return { previousBalance: undefined, currentBalance: undefined };
+    const bal = Number(customerRecord.currentBalance);
+    if (!Number.isFinite(bal)) return { previousBalance: undefined, currentBalance: undefined };
+    const rem = Number(invoice.remainingAmount || 0);
+    const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    if (invoice.status === 'confirmed') {
+      const currentBalance = round(bal);
+      const previousBalance = round(currentBalance - rem);
+      return { previousBalance, currentBalance };
+    }
+    const previousBalance = round(bal);
+    const currentBalance = round(previousBalance + rem);
+    return { previousBalance, currentBalance };
+  }, [invoice, customerRecord]);
+
+  const lastThreePricesByProduct = useMemo<Record<string, LastThreePriceEntry[]>>(() => {
+    if (!invoice?.customerId) return {};
+    const histMap = deriveCustomerPriceHistoryFromLocalData({
+      customerId: invoice.customerId,
+      invoices: (invoices || []).filter((i) => i.id !== invoice.id),
+      invoiceReturns,
+      customer: customerRecord,
+    });
+    const out: Record<string, LastThreePriceEntry[]> = {};
+    for (const [pid, entries] of Object.entries(histMap)) {
+      if (!Array.isArray(entries) || entries.length === 0) continue;
+      // entries are stored [oldest..newest] — reverse for newest → oldest on Rep copy
+      out[pid] = [...entries]
+        .reverse()
+        .slice(0, 3)
+        .map((e) => ({
+          date: String(e.date || '').split('T')[0],
+          unitPrice: Number(e.price || 0),
+          quantity: Number(e.quantity || 0),
+          unit: String(e.unit || ''),
+          invoiceNumber: String(e.invoiceNumber || ''),
+        }));
+    }
+    return out;
+  }, [invoice?.id, invoice?.customerId, invoices, invoiceReturns, customerRecord]);
 
   const bundle = useMemo(() => {
     if (!invoice) return null;
@@ -219,6 +207,9 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       invoiceReturns,
       customerPhone: customerRecord?.phone,
       customerAddress: customerRecord?.address,
+      previousBalance: realBalances.previousBalance,
+      currentBalance: realBalances.currentBalance,
+      lastThreePricesByProduct,
       lang,
       currencyLabel: t(settings.currency),
       groupBy: 'group',
@@ -233,6 +224,9 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     invoiceReturns,
     customerRecord?.phone,
     customerRecord?.address,
+    realBalances.previousBalance,
+    realBalances.currentBalance,
+    lastThreePricesByProduct,
     lang,
     settings.currency,
     t,
@@ -243,24 +237,26 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     return buildRepPreparationHtml(bundle.repInvoice, settings, {
       format,
       lang,
+      paperWidthMm: isThermal ? effectivePaperMm : undefined,
       printableWidthMm: isThermal ? effectiveInnerMm : undefined,
       bottomFeedMm: isThermal ? bottomFeedMm : undefined,
       fontScale: isThermal ? fontScale : undefined,
       printSettings: repPrintSettings,
     });
-  }, [bundle, settings, format, lang, isThermal, effectiveInnerMm, bottomFeedMm, fontScale, repPrintSettings]);
+  }, [bundle, settings, format, lang, isThermal, effectivePaperMm, effectiveInnerMm, bottomFeedMm, fontScale, repPrintSettings]);
 
   const customerHtml = useMemo(() => {
     if (!bundle) return '';
     return buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, {
       format,
       lang,
+      paperWidthMm: isThermal ? effectivePaperMm : undefined,
       printableWidthMm: isThermal ? effectiveInnerMm : undefined,
       bottomFeedMm: isThermal ? bottomFeedMm : undefined,
       fontScale: isThermal ? fontScale : undefined,
       printSettings: customerPrintSettings,
     });
-  }, [bundle, settings, format, lang, isThermal, effectiveInnerMm, bottomFeedMm, fontScale, customerPrintSettings]);
+  }, [bundle, settings, format, lang, isThermal, effectivePaperMm, effectiveInnerMm, bottomFeedMm, fontScale, customerPrintSettings]);
 
   const activeHtml = activeTab === 'rep' ? repHtml : customerHtml;
 
@@ -285,9 +281,9 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         lang,
         settings,
         preRenderedHtml: { rep: repHtml, customer: customerHtml },
-        deviceName: selectedPrinter || undefined,
-        silent: Boolean(selectedPrinter && silentPrint && isElectron),
-        copies: Math.max(1, Math.min(5, copies)),
+        deviceName: effectivePrinterName,
+        silent: effectiveSilentPrint,
+        copies: effectiveCopies,
         printableWidthMm: isThermal ? effectiveInnerMm : undefined,
         autoCut: isThermal ? thermalCfg.autoCut : false,
         bottomFeedMm: isThermal ? bottomFeedMm : undefined,
@@ -330,9 +326,9 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         lang,
         settings,
         preRenderedHtml: { rep: repHtml, customer: customerHtml },
-        deviceName: selectedPrinter || undefined,
-        silent: Boolean(selectedPrinter && silentPrint && isElectron),
-        copies: Math.max(1, Math.min(5, copies)),
+        deviceName: effectivePrinterName,
+        silent: effectiveSilentPrint,
+        copies: effectiveCopies,
         printableWidthMm: isThermal ? effectiveInnerMm : undefined,
         autoCut: isThermal ? thermalCfg.autoCut : false,
         bottomFeedMm: isThermal ? bottomFeedMm : undefined,
@@ -360,34 +356,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     }
   };
 
-  const handleTestPrint = async () => {
-    if (isPrinting || printClickGuardRef.current) return;
-    printClickGuardRef.current = true;
-    setIsPrinting(true);
-    setTestPrintMessage(null);
-    try {
-      const res = await runThermalTestPrint({
-        settings,
-        printerSettings: {
-          ...thermalCfg,
-          paperWidthMm: format === 'thermal58' ? 58 : 80,
-          printableWidthMm: isThermal ? effectiveInnerMm : XPRINTER_PRINT_WIDTH_MM_80,
-          copies: 1,
-        },
-        printerName: selectedPrinter || undefined,
-        lang,
-      });
-      setTestPrintMessage(
-        res.ok
-          ? t('تم إرسال إيصال اختبار Xprinter XP-Q805K.', 'Xprinter XP-Q805K test receipt sent.')
-          : res.error || t('فشل إرسال إيصال الاختبار.', 'Test print failed.')
-      );
-    } finally {
-      setIsPrinting(false);
-      printClickGuardRef.current = false;
-    }
-  };
-
   useEffect(() => {
     if (!isOpen || !bundle) return;
     const onGlobalPrint = () => {
@@ -397,7 +365,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     return () => {
       window.removeEventListener('tejarty:print-active-document', onGlobalPrint);
     };
-  }, [isOpen, bundle, activeTab, repHtml, customerHtml, format, selectedPrinter, silentPrint, printers.length]);
+  }, [isOpen, bundle, activeTab, repHtml, customerHtml, format, effectivePrinterName, effectiveSilentPrint]);
 
   const renderDocStatusBadge = (
     role: PrintDocRole,
@@ -649,200 +617,10 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
           </div>
         </div>
 
-        {/* Printer Selection & Thermal Controls */}
-        {(canEnumeratePrinters || isThermal) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0F1F3A] px-3 py-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold text-[#001868] dark:text-[#85B8FF]">
-                {XPRINTER_TARGET_MODEL} ({format === 'thermal58' ? '58' : '80'}mm / {effectiveInnerMm}mm)
-              </span>
-              {canEnumeratePrinters && (
-                <select
-                  value={selectedPrinter}
-                  onChange={(e) => setSelectedPrinter(e.target.value)}
-                  className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 text-xs font-semibold text-slate-800 dark:text-[#F3F7FC]"
-                >
-                  <option value="">{t('نافذة النظام الافتراضية', 'OS Default Print Dialog')}</option>
-                  {printers.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.displayName || p.name}{' '}
-                      {p.isXpQ805k ? '★ XP-Q805K' : p.isXprinter ? '(Thermal)' : ''}
-                      {p.portName ? ` [${p.portName}]` : ''}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {canEnumeratePrinters && matchedReason === 'not_found' && (
-                <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                  {t('لم يُرصد XP-Q805K تلقائيًا — لن يتم التبديل لطابعة غير مناسبة', 'XP-Q805K not detected — no silent switch to unrelated printer')}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                <span>{t('النسخ:', 'Copies:')}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={5}
-                  value={copies}
-                  onChange={(e) => setCopies(Math.max(1, Math.min(5, Number(e.target.value) || 1)))}
-                  className="w-12 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-1.5 py-0.5 text-center font-mono text-xs"
-                />
-              </label>
-              {isElectron && (
-                <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-[#CBD9EE] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={silentPrint}
-                    onChange={(e) => setSilentPrint(e.target.checked)}
-                    className="rounded border-slate-300"
-                  />
-                  <span>
-                    {t('طباعة صامتة', 'Silent print')}
-                  </span>
-                </label>
-              )}
-              {isThermal && (
-                <button
-                  type="button"
-                  disabled={isPrinting}
-                  onClick={() => void handleTestPrint()}
-                  className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#132544] px-2 py-1 text-[11px] font-bold text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 cursor-pointer disabled:opacity-50"
-                >
-                  <TestTube2 className="w-3 h-3" />
-                  <span>{t('اختبار الطابعة', 'Test Print')}</span>
-                </button>
-              )}
-            </div>
-            {testPrintMessage && (
-              <div className="w-full text-[11px] font-bold text-blue-900 dark:text-blue-200 pt-0.5">
-                {testPrintMessage}
-              </div>
-            )}
-          </div>
-        )}
-
         {/* Independent Status Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {renderDocStatusBadge('rep', repState, repResult)}
           {renderDocStatusBadge('customer', customerState, customerResult)}
-        </div>
-
-        {/* Independent Print Layout Settings (Customer vs Rep) */}
-        <div className="rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0F1F3A]">
-          <button
-            type="button"
-            onClick={() => setShowPrintLayoutSettings((v) => !v)}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-bold text-[#001868] dark:text-[#85B8FF] hover:bg-slate-50 dark:hover:bg-[#132544] cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              {activeTab === 'customer'
-                ? t('إعدادات طباعة فاتورة العميل (مستقلة)', 'Customer Invoice Print Settings (Independent)')
-                : t('إعدادات طباعة فاتورة المندوب (مستقلة)', 'Rep Invoice Print Settings (Independent)')}
-            </span>
-            <span className="text-[10.5px] font-semibold text-slate-500">
-              {showPrintLayoutSettings ? t('إخفاء', 'Hide') : t('تعديل الهوامش والخطوط والأعمدة', 'Adjust Margins, Fonts & Columns')}
-            </span>
-          </button>
-          {showPrintLayoutSettings && (
-            <div className="border-t border-slate-200 dark:border-[#21375C] p-3 space-y-2.5 text-[11px]">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  <span>{t('هامش أعلى (مم)', 'Top Margin (mm)')}</span>
-                  <input type="number" min={0} max={40} value={activePrintSettings.marginTopMm} onChange={(e) => updateActivePrintSettings({ marginTopMm: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
-                </label>
-                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  <span>{t('هامش أسفل (مم)', 'Bottom Margin (mm)')}</span>
-                  <input type="number" min={0} max={40} value={activePrintSettings.marginBottomMm} onChange={(e) => updateActivePrintSettings({ marginBottomMm: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
-                </label>
-                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  <span>{t('هامش يمين (مم)', 'Right Margin (mm)')}</span>
-                  <input type="number" min={0} max={40} value={activePrintSettings.marginRightMm} onChange={(e) => updateActivePrintSettings({ marginRightMm: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
-                </label>
-                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  <span>{t('هامش يسار (مم)', 'Left Margin (mm)')}</span>
-                  <input type="number" min={0} max={40} value={activePrintSettings.marginLeftMm} onChange={(e) => updateActivePrintSettings({ marginLeftMm: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
-                </label>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  <span>{t('حجم الخط (px)', 'Font Size (px)')}</span>
-                  <input type="number" min={7} max={18} step={0.5} value={activePrintSettings.fontSizePx} onChange={(e) => updateActivePrintSettings({ fontSizePx: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
-                </label>
-                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  <span>{t('حجم العنوان (px)', 'Header Size (px)')}</span>
-                  <input type="number" min={10} max={28} value={activePrintSettings.headerFontSizePx} onChange={(e) => updateActivePrintSettings({ headerFontSizePx: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
-                </label>
-                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  <span>{t('ارتفاع الصف (px)', 'Row Height (px)')}</span>
-                  <input type="number" min={14} max={56} value={activePrintSettings.rowHeightPx} onChange={(e) => updateActivePrintSettings({ rowHeightPx: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
-                </label>
-                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  <span>{t('المسافات (px)', 'Spacing (px)')}</span>
-                  <input type="number" min={0} max={28} value={activePrintSettings.spacingPx} onChange={(e) => updateActivePrintSettings({ spacingPx: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
-                </label>
-                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  <span>{t('حجم الشعار (px)', 'Logo Size (px)')}</span>
-                  <input type="number" min={18} max={96} value={activePrintSettings.logoSizePx} onChange={(e) => updateActivePrintSettings({ logoSizePx: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1 font-mono" />
-                </label>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
-                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  <span>{t('محاذاة النص', 'Text Align')}</span>
-                  <select value={activePrintSettings.textAlign} onChange={(e) => updateActivePrintSettings({ textAlign: e.target.value as 'right' | 'center' | 'left' })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1">
-                    <option value="right">{t('يمين', 'Right')}</option>
-                    <option value="center">{t('وسط', 'Center')}</option>
-                    <option value="left">{t('يسار', 'Left')}</option>
-                  </select>
-                </label>
-                <label className="flex flex-col gap-0.5 font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  <span>{t('محاذاة الأرقام', 'Number Align')}</span>
-                  <select value={activePrintSettings.numberAlign} onChange={(e) => updateActivePrintSettings({ numberAlign: e.target.value as 'right' | 'center' | 'left' })} className="rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 py-1">
-                    <option value="right">{t('يمين', 'Right')}</option>
-                    <option value="center">{t('وسط', 'Center')}</option>
-                    <option value="left">{t('يسار', 'Left')}</option>
-                  </select>
-                </label>
-                <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-[#CBD9EE] py-1 cursor-pointer">
-                  <input type="checkbox" checked={activePrintSettings.wrapText} onChange={(e) => updateActivePrintSettings({ wrapText: e.target.checked })} className="rounded border-slate-300" />
-                  <span>{t('التفاف النص داخل الخلية', 'Wrap cell text')}</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={handleResetActivePrintSettings}
-                  className="inline-flex items-center justify-center gap-1 rounded border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#132544] px-2 py-1 font-bold text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>{t('إعادة ضبط الافتراضي', 'Reset Defaults')}</span>
-                </button>
-              </div>
-              <div className="space-y-1">
-                <div className="font-semibold text-slate-700 dark:text-[#CBD9EE]">
-                  {t('نسب عرض الأعمدة (%)', 'Column Widths (%)')}
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {(activeTab === 'customer'
-                    ? [t('المجموعة', 'Group'), t('إجمالي الكمية', 'Total Qty'), t('الوحدة', 'Unit'), t('إجمالي القيمة', 'Total Value')]
-                    : ['#', t('الصنف', 'Product'), t('الشركة', 'Brand'), t('الكود', 'Code'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')]
-                  ).map((label, idx) => (
-                    <label key={label} className="flex items-center justify-between gap-1 rounded border border-slate-200 dark:border-[#21375C] px-2 py-1 bg-slate-50 dark:bg-[#132544]">
-                      <span className="truncate">{label}</span>
-                      <input
-                        type="number"
-                        min={4}
-                        max={70}
-                        value={Math.round(activePrintSettings.columnWidthsPct[idx] ?? 10)}
-                        onChange={(e) => updateActiveColumnWidth(idx, Number(e.target.value))}
-                        className="w-12 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#0D1A33] px-1 py-0.5 text-center font-mono"
-                      />
-                    </label>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Sandboxed Live Preview Matching Exact Print Output */}
@@ -862,8 +640,8 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
 
         <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
           {t(
-            'تُستخرج الفاتورتان من عملية بيع واحدة فقط دون إنشاء أي حركة مخزون أو قيد محاسبي أو مديونية مكررة. تعرض فاتورة العميل المجموعة وإجمالي الكمية والوحدة وإجمالي القيمة فقط دون تفاصيل الأصناف الفردية أو النكهات أو سعر الوحدة.',
-            'Both copies are generated from ONE single sales invoice with zero duplicate stock movement, revenue, profit, or customer balance. The customer copy displays Group, Total Qty, Unit, and Total Value only — without item names, flavors, or unit prices.'
+            'تُستخرج الفاتورتان من عملية بيع واحدة فقط دون إنشاء أي حركة مخزون أو قيد محاسبي أو مديونية مكررة. تعرض فاتورة العميل (م | المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة) فقط دون تفاصيل الأصناف الفردية أو النكهات أو سعر الوحدة أو سجل الأسعار.',
+            'Both copies are generated from ONE single sales invoice with zero duplicate stock movement, revenue, profit, or customer balance. The customer copy displays (# | Group | Total Qty | Unit | Total Value) only — without item names, flavors, unit prices, or price history.'
           )}
         </p>
 

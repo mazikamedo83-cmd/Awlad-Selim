@@ -277,6 +277,9 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
             badge: t('الموردون', 'Suppliers'),
             permission: ['canManageAccounts', 'canManageCashboxes'],
           },
+          { key: 'treasury-hub', label: t('إدارة الخزائن والبنوك (مطور)', 'Advanced Treasury & Banks'), permission: ['canManageCashboxes', 'canViewCashboxes'] },
+          { key: 'financial-transfers', label: t('التحويلات المالية', 'Financial Transfers'), permission: ['canManageCashboxes', 'canCreateTreasuryTransfer'] },
+          { key: 'money-movements', label: t('حركة الأموال المركزية', 'Central Money Movements'), permission: ['canManageCashboxes', 'canViewCashboxes', 'canManageAccounts'] },
           { key: 'cashboxes', label: t('الخزائن والبنوك والحركة النقدية', 'Cashboxes, Banks & Cash Flow'), permission: 'canManageCashboxes' },
           { key: 'cashbox-transfer', label: t('تحويل بين الخزائن', 'Cashbox Transfer'), permission: 'canManageCashboxes' },
           { key: 'expenses', label: t('المصروفات والإيرادات', 'Expenses & Revenues'), permission: 'canManageCashboxes' },
@@ -309,6 +312,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
           },
           { key: 'reps', label: t('قائمة المناديب والعهد', 'Representatives & Custody'), permission: 'canManageReps' },
           { key: 'rep-transfers', label: t('التحويلات النقدية للمناديب', 'Rep Cash Transfers'), permission: 'canManageTransfers' },
+          { key: 'rep-financial-custody', label: t('العهد المالية وكشف الحساب', 'Rep Financial Custody'), permission: ['canManageReps', 'canManageCashboxes', 'canDeliverCustody', 'canReceiveCustody'] },
         ],
       },
       {

@@ -157,7 +157,7 @@ export function createEmptyDatabaseState() {
       commercialRegistration: '',
       taxNumber: '',
       currency: 'ج.م',
-      defaultPrintMode: 'a4',
+      defaultPrintMode: 'thermal80',
       invoiceNotes: 'شكرًا لتعاملكم معنا',
       allowNegativeStock: false,
       customerServicePhone: '',

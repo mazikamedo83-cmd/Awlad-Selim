@@ -61,7 +61,7 @@ router.get(
     const sanitizedCust = cust
       ? {
           ...cust,
-          priceHistory: settings.mobileConfig?.allowCustomerPriceView ? cust.priceHistory : {},
+          priceHistory: settings.mobileConfig?.allowCustomerPriceView !== false ? cust.priceHistory : {},
         }
       : null;
     res.json({
@@ -89,7 +89,7 @@ router.put(
       ok: true,
       customer: {
         ...updated,
-        priceHistory: settings.mobileConfig?.allowCustomerPriceView ? updated.priceHistory : {},
+        priceHistory: settings.mobileConfig?.allowCustomerPriceView !== false ? updated.priceHistory : {},
       },
     });
   })
@@ -111,7 +111,7 @@ router.get(
       throw new AppError(404, req.auth.linkWarning || 'حسابك غير مربوط بملف عميل', 'CUSTOMER_PROFILE_REQUIRED');
     }
     const statement = await getCustomerStatementData(cust.id, {
-      allowPriceView: Boolean(settings.mobileConfig?.allowCustomerPriceView),
+      allowPriceView: settings.mobileConfig?.allowCustomerPriceView !== false,
       actor: req.auth.user,
     });
     res.json({ ok: true, ...statement, mobileConfig: settings.mobileConfig });

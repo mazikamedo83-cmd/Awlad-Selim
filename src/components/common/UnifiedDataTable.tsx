@@ -322,7 +322,7 @@ export function UnifiedDataTable<T>({
                 </div>
               )}
               {toolbarFilters && (
-                <div className="w-full md:w-auto flex flex-nowrap overflow-x-auto no-scrollbar touch-pan-x md:overflow-visible md:flex-wrap lg:flex-nowrap items-center gap-1.5 lg:gap-1 md:flex-[2.5] min-w-0 [&>*]:min-w-0 [&>*]:shrink-0 md:[&>*]:shrink">
+                <div className="w-full md:w-auto flex flex-nowrap overflow-x-auto no-scrollbar touch-pan-x md:overflow-visible md:flex-wrap items-center gap-2 md:flex-[2.5] min-w-0 [&>*]:min-w-0 [&>*]:shrink-0 md:[&>*]:shrink">
                   {toolbarFilters}
                 </div>
               )}

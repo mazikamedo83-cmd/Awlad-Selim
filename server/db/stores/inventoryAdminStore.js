@@ -569,7 +569,7 @@ export async function getStaffBootstrapData(actor) {
           taxNumber: sRow.tax_number || '',
           branchNumber: sRow.branch_number || rawExtra.branchNumber || '',
           currency: sRow.currency || 'ج.م',
-          defaultPrintMode: sRow.default_print_mode || 'a4',
+          defaultPrintMode: sRow.default_print_mode || 'thermal80',
           invoiceNotes: sRow.invoice_notes || '',
           allowNegativeStock: Boolean(sRow.allow_negative_stock),
           extraSettings: enrichedExtra,
@@ -4699,6 +4699,7 @@ export async function createAdminUser(payload, actor) {
           now,
         });
       }
+      let resolvedLinkedRepCashboxId;
       if (resolvedLinkedRepId) {
         await attachRecordToIdentityPgTx(client, {
           entityType: 'representative',
@@ -4710,6 +4711,8 @@ export async function createAdminUser(payload, actor) {
           explicitIdentityId: sharedIdentityId,
           now,
         });
+        const repCashbox = await ensureRepCustodyCashboxPg(client, resolvedLinkedRepId, fullName);
+        resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
       }
 
       const r = await client.query('SELECT * FROM users WHERE id = $1', [id]);
@@ -4721,6 +4724,7 @@ export async function createAdminUser(payload, actor) {
         ...(linkedEmployeeId ? { linkedEmployeeId } : {}),
         ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
         ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
+        ...(resolvedLinkedRepCashboxId ? { linkedCashboxId: resolvedLinkedRepCashboxId } : {}),
       };
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إنشاء حساب مستخدم (${username})`, module: 'المستخدمون', recordId: id });
@@ -4898,6 +4902,7 @@ export async function createAdminUser(payload, actor) {
         now,
       });
     }
+    let resolvedLinkedRepCashboxId;
     if (resolvedLinkedRepId) {
       attachRecordToIdentityJsonTx(db, {
         entityType: 'representative',
@@ -4909,6 +4914,8 @@ export async function createAdminUser(payload, actor) {
         explicitIdentityId: sharedIdentityIdJson,
         now,
       });
+      const repCashbox = ensureRepCustodyCashboxJson(db, resolvedLinkedRepId);
+      resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
     }
 
     const sanitized = sanitizeUser(newUser);
@@ -4918,6 +4925,7 @@ export async function createAdminUser(payload, actor) {
       ...(linkedEmployeeId ? { linkedEmployeeId, employeeId: linkedEmployeeId } : {}),
       ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
       ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
+      ...(resolvedLinkedRepCashboxId ? { linkedCashboxId: resolvedLinkedRepCashboxId } : {}),
     };
   });
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إنشاء حساب مستخدم (${username})`, module: 'المستخدمون', recordId: id });
@@ -5286,6 +5294,7 @@ export async function updateAdminUser(userId, updates, actor) {
           now,
         });
       }
+      let resolvedLinkedRepCashboxId;
       if (resolvedLinkedRepId) {
         await attachRecordToIdentityPgTx(client, {
           entityType: 'representative',
@@ -5296,6 +5305,10 @@ export async function updateAdminUser(userId, updates, actor) {
           explicitIdentityId: sharedUpdIdentityId,
           now,
         });
+        if ((updates.isActive ?? cur.is_active) !== false) {
+          const repCashbox = await ensureRepCustodyCashboxPg(client, resolvedLinkedRepId, updates.fullName ?? cur.full_name);
+          resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
+        }
       }
 
       const next = await client.query('SELECT * FROM users WHERE id = $1', [userId]);
@@ -5306,6 +5319,7 @@ export async function updateAdminUser(userId, updates, actor) {
           identityId: sanitized.identityId || sharedUpdIdentityId,
           ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
           ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
+          ...(resolvedLinkedRepCashboxId ? { linkedCashboxId: resolvedLinkedRepCashboxId } : {}),
         },
         oldSnapshot: {
           role: cur.role,
@@ -5622,6 +5636,7 @@ export async function updateAdminUser(userId, updates, actor) {
         now,
       });
     }
+    let resolvedLinkedRepCashboxId;
     if (resolvedLinkedRepId) {
       attachRecordToIdentityJsonTx(db, {
         entityType: 'representative',
@@ -5632,6 +5647,10 @@ export async function updateAdminUser(userId, updates, actor) {
         explicitIdentityId: sharedUpdJsonIdentityId,
         now,
       });
+      if (db.users[idx].isActive !== false) {
+        const repCashbox = ensureRepCustodyCashboxJson(db, resolvedLinkedRepId);
+        resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
+      }
     }
 
     const sanitized = sanitizeUser(db.users[idx]);
@@ -5641,6 +5660,7 @@ export async function updateAdminUser(userId, updates, actor) {
         identityId: sharedUpdJsonIdentityId,
         ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
         ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
+        ...(resolvedLinkedRepCashboxId ? { linkedCashboxId: resolvedLinkedRepCashboxId } : {}),
       },
       oldSnapshot: oldSnapshotJson,
       newSnapshot: newSnapshotJson,
@@ -8458,7 +8478,7 @@ export async function updateSystemSettings(updates, actor) {
             updates.taxNumber || '',
             nextBranchNumber,
             updates.currency || 'ج.م',
-            updates.defaultPrintMode || 'a4',
+            updates.defaultPrintMode || 'thermal80',
             updates.invoiceNotes || '',
             Boolean(updates.allowNegativeStock),
             nextCsPhone,
@@ -8649,7 +8669,7 @@ export async function updateSalesIndicatorsSettings(payload = {}, actor) {
             taxNumber: cur.tax_number || '',
             branchNumber: cur.branch_number || mergedExtra.branchNumber || '',
             currency: cur.currency || 'ج.م',
-            defaultPrintMode: cur.default_print_mode || 'a4',
+            defaultPrintMode: cur.default_print_mode || 'thermal80',
             invoiceNotes: cur.invoice_notes || '',
             allowNegativeStock: Boolean(cur.allow_negative_stock),
             extraSettings: mergedExtra,
@@ -8665,7 +8685,7 @@ export async function updateSalesIndicatorsSettings(payload = {}, actor) {
       const extraSettings = { salesIndicators: nextIndicators };
       await client.query(
         `INSERT INTO system_settings (id, company_name, company_subtitle, phone1, phone2, address, commercial_registration, tax_number, branch_number, currency, default_print_mode, invoice_notes, allow_negative_stock, customer_service_phone, customer_service_whatsapp, customer_service_message, extra_settings, updated_at)
-         VALUES ('default','تجارتي ستور','شركة تجارتي ستور لتجارة الجملة والتوزيع','','','','','','','ج.م','a4','',FALSE,'','','',$1,$2)`,
+         VALUES ('default','تجارتي ستور','شركة تجارتي ستور لتجارة الجملة والتوزيع','','','','','','','ج.م','thermal80','',FALSE,'','','',$1,$2)`,
         [JSON.stringify(extraSettings), now]
       );
       return {

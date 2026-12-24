@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Printer, X, FileDown, Loader2, RefreshCw, AlertTriangle, CheckCircle2, TestTube2 } from 'lucide-react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Printer, X, FileDown, Loader2 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useOptionalShortcuts } from '../../context/ShortcutsContext';
 import { usePreferences } from '../../context/PreferencesContext';
@@ -22,13 +22,9 @@ import {
   resolveEffectivePrinterSettings,
   XPRINTER_PRINT_WIDTH_MM_58,
   XPRINTER_PRINT_WIDTH_MM_80,
-  XPRINTER_TARGET_MODEL,
-  type DetectedPrinterInfo,
 } from '../../utils/thermalPrinterConfig';
 import {
-  discoverAvailablePrinters,
   measureElementHeightMm,
-  runThermalTestPrint,
 } from '../../services/thermalPrintService';
 
 export interface PrintStatementRow {
@@ -104,12 +100,9 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   const [printFormat, setPrintFormat] = useState<'a4' | 'thermal80' | 'thermal58'>(
     settings.defaultPrintMode || 'thermal80'
   );
-  const [copies, setCopies] = useState<number>(thermalCfg.copies || 1);
-  const [printers, setPrinters] = useState<DetectedPrinterInfo[]>([]);
-  const [selectedPrinter, setSelectedPrinter] = useState<string>(thermalCfg.defaultPrinterName || '');
-  const [matchedReason, setMatchedReason] = useState<string>('not_found');
-  const [canEnumeratePrinters, setCanEnumeratePrinters] = useState<boolean>(false);
-  const [isRefreshingPrinters, setIsRefreshingPrinters] = useState<boolean>(false);
+  // Read printer name, copies & silent-print exclusively from Settings & Backup
+  const configuredPrinterName = (thermalCfg.defaultPrinterName || '').trim() || undefined;
+  const configuredCopies = Math.max(1, Math.min(5, Number(thermalCfg.copies) || 1));
   const [isPrinting, setIsPrinting] = useState(false);
   const [printError, setPrintError] = useState<string | null>(null);
   const [printNotice, setPrintNotice] = useState<string | null>(null);
@@ -179,39 +172,15 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   const isStatementDoc = Boolean(data?.statementRows && data.statementRows.length > 0);
   const effectiveIsReprint = Boolean(data?.isReprint || (data?.reprintCount && data.reprintCount > 0));
 
-  const refreshPrinters = useCallback(async () => {
-    setIsRefreshingPrinters(true);
-    try {
-      const snap = await discoverAvailablePrinters(thermalCfg.defaultPrinterName || undefined);
-      setCanEnumeratePrinters(snap.canEnumerateHardware);
-      setPrinters(snap.printers);
-      setMatchedReason(snap.matchReason);
-      if (snap.matchedPrinter?.name) {
-        setSelectedPrinter((prev) => prev || snap.matchedPrinter!.name);
-      } else if (thermalCfg.defaultPrinterName) {
-        setSelectedPrinter(thermalCfg.defaultPrinterName);
-      }
-    } finally {
-      setIsRefreshingPrinters(false);
-    }
-  }, [thermalCfg.defaultPrinterName]);
-
   useEffect(() => {
     if (isOpen) {
       setPrintFormat(settings.defaultPrintMode || 'thermal80');
-      setCopies(thermalCfg.copies || 1);
       setPrintError(null);
       setPrintNotice(null);
       setIsPrinting(false);
       printLockRef.current = false;
-      void refreshPrinters();
     }
-  }, [isOpen, settings.defaultPrintMode, thermalCfg.copies, refreshPrinters]);
-
-  const activePrinterObj = useMemo(
-    () => printers.find((p) => p.name === selectedPrinter),
-    [printers, selectedPrinter]
-  );
+  }, [isOpen, settings.defaultPrintMode]);
 
   const capturePreviewHtml = async (): Promise<string> => {
     const sheetEl = previewSheetRef.current;
@@ -240,15 +209,15 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
       const measuredHeightMm = isThermal ? measureElementHeightMm(sheetEl) : 297;
       const html = await capturePreviewHtml();
       const jobName = `TEJARTY-${data.docNumber || 'DOC'}`;
-      const chosenDevice = selectedPrinter || undefined;
-      const useSilent = Boolean(chosenDevice && thermalCfg.silentPrint && !activePrinterObj?.isVirtual);
+      const chosenDevice = configuredPrinterName;
+      const useSilent = Boolean(chosenDevice && thermalCfg.silentPrint);
       const result = await dispatchStandaloneHtmlPrint({
         html,
         jobName,
         format: printFormat,
         deviceName: chosenDevice,
         silent: useSilent,
-        copies: Math.max(1, Math.min(5, copies)),
+        copies: configuredCopies,
         printableWidthMm: isThermal ? effectiveInnerMm : undefined,
         contentHeightMm: measuredHeightMm,
         autoCut: isThermal ? thermalCfg.autoCut : false,
@@ -267,40 +236,6 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
       }
     } catch (err: any) {
       setPrintError(err?.message || t('تعذر تجهيز المستند للطباعة', 'Unable to prepare document for printing'));
-    } finally {
-      setIsPrinting(false);
-      printLockRef.current = false;
-    }
-  };
-
-  const handleTestPrint = async () => {
-    if (printLockRef.current) return;
-    printLockRef.current = true;
-    setIsPrinting(true);
-    setPrintError(null);
-    setPrintNotice(null);
-    try {
-      const res = await runThermalTestPrint({
-        settings,
-        printerSettings: {
-          ...thermalCfg,
-          paperWidthMm: printFormat === 'thermal58' ? 58 : 80,
-          printableWidthMm: isThermal ? effectiveInnerMm : XPRINTER_PRINT_WIDTH_MM_80,
-          copies: 1,
-        },
-        printerName: selectedPrinter || undefined,
-        connectionLabel: activePrinterObj
-          ? `${activePrinterObj.connectionType.toUpperCase()}${activePrinterObj.portName ? ` (${activePrinterObj.portName})` : ''}`
-          : undefined,
-        lang: brandLang,
-      });
-      if (!res.ok) {
-        setPrintError(res.error || t('فشل إرسال إيصال الاختبار', 'Test receipt failed'));
-      } else {
-        setPrintNotice(t('تم إرسال إيصال اختبار Xprinter XP-Q805K بنجاح.', 'Xprinter XP-Q805K test receipt dispatched.'));
-      }
-    } catch (err: any) {
-      setPrintError(err?.message || t('تعذر تنفيذ الطباعة التجريبية', 'Failed to run test print'));
     } finally {
       setIsPrinting(false);
       printLockRef.current = false;
@@ -365,8 +300,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
     isOpen,
     data,
     printFormat,
-    copies,
-    selectedPrinter,
+    configuredCopies,
+    configuredPrinterName,
     dir,
     brandLang,
     registerHandler,
@@ -424,18 +359,6 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-end">
-              {isThermal && (
-                <button
-                  type="button"
-                  disabled={isPrinting}
-                  onClick={() => void handleTestPrint()}
-                  className="flex items-center gap-1 bg-[#002888] hover:bg-[#0038A0] text-white text-[11px] font-bold px-2 py-1.5 rounded-lg transition-all cursor-pointer disabled:opacity-60"
-                  title={t('طباعة إيصال اختبار للطابعة الحرارية', 'Print thermal test receipt')}
-                >
-                  <TestTube2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t('اختبار', 'Test')}</span>
-                </button>
-              )}
               <button
                 type="button"
                 disabled={isPrinting}
@@ -464,79 +387,6 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
               </button>
             </div>
           </div>
-
-          {/* Printer Status & Copies Toolbar (no-print) */}
-          {isThermal && (
-            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-slate-50 border-b border-slate-200 px-3 py-1.5 text-[11px] text-slate-700 no-print">
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className="font-bold text-[#001868] whitespace-nowrap">
-                  {XPRINTER_TARGET_MODEL} ({printFormat === 'thermal58' ? '58' : '80'}mm / {effectiveInnerMm}mm)
-                </span>
-                {canEnumeratePrinters ? (
-                  <>
-                    <select
-                      value={selectedPrinter}
-                      onChange={(e) => setSelectedPrinter(e.target.value)}
-                      className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800 max-w-[210px]"
-                    >
-                      <option value="">{t('— نافذة النظام الافتراضية —', '— OS Print Dialog —')}</option>
-                      {printers.map((p) => (
-                        <option key={p.name} value={p.name}>
-                          {p.displayName} {p.isXpQ805k ? '★ XP-Q805K' : p.isXprinter ? '(Thermal)' : ''}
-                          {p.portName ? ` [${p.portName}]` : ''}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => void refreshPrinters()}
-                      disabled={isRefreshingPrinters}
-                      className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 cursor-pointer"
-                      title={t('تحديث قائمة الطابعات', 'Refresh printers')}
-                    >
-                      <RefreshCw className={`w-3 h-3 ${isRefreshingPrinters ? 'animate-spin' : ''}`} />
-                    </button>
-                    {activePrinterObj && !activePrinterObj.isVirtual ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
-                        <CheckCircle2 className="w-3 h-3" />
-                        {activePrinterObj.isXpQ805k
-                          ? t('متصلة (XP-Q805K)', 'Connected (XP-Q805K)')
-                          : matchedReason === 'user_selected'
-                          ? t('طابعة محددة', 'Selected')
-                          : t('طابعة حرارية', 'Thermal')}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-amber-700 font-bold">
-                        <AlertTriangle className="w-3 h-3" />
-                        {t('لم يُرصد اتصال مباشر بـ XP-Q805K — ستُفتح نافذة النظام', 'XP-Q805K not detected — OS dialog fallback')}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <span className="text-slate-500">
-                    {t('طباعة عبر نافذة النظام بمقاس حراري مضبوط', 'Printing via OS dialog with thermal page size')}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <label className="inline-flex items-center gap-1 font-bold">
-                  <span>{t('النسخ:', 'Copies:')}</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={5}
-                    value={copies}
-                    onChange={(e) => setCopies(Math.max(1, Math.min(5, Number(e.target.value) || 1)))}
-                    className="w-12 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-center font-mono text-[11px]"
-                  />
-                </label>
-                <span className="text-slate-500 font-semibold">
-                  {thermalCfg.autoCut ? t('قص تلقائي: مفعّل', 'Auto-Cut: ON') : t('قص تلقائي: معطّل', 'Auto-Cut: OFF')}
-                </span>
-              </div>
-            </div>
-          )}
 
           {printError && (
             <div className="shrink-0 bg-rose-50 border-b border-rose-200 text-rose-800 px-3 py-1.5 text-xs font-bold flex items-center justify-between gap-2 no-print">

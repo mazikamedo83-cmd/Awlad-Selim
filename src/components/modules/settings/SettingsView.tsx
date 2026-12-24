@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   Settings, Save, Download, Upload, Database, RefreshCw,
   Printer, Building2, ShieldCheck, Check, AlertCircle, Trash2, RotateCcw,
@@ -31,6 +31,7 @@ import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { PairingAndDevicesPanel } from './PairingAndDevicesPanel';
 import { DiagnosticLogsPanel } from './DiagnosticLogsPanel';
 import { ThermalPrinterSettingsPanel } from './ThermalPrinterSettingsPanel';
+import { DualInvoiceLayoutSettingsPanel } from './DualInvoiceLayoutSettingsPanel';
 import { SalesRoutesModal } from '../customers/SalesRoutesModal';
 import {
   OFFICIAL_LOGO_PATH,
@@ -45,7 +46,26 @@ import {
   TunnelRuntimeStatus, PairedDevicesSummary,
   RepPhonePrintConfig, RepPhonePrintPlacement,
   CustomPrintField, CustomPrintFieldType, CustomPrintFieldPlacement, CustomPrintDocType,
+  ThermalPrinterSettings, Invoice,
 } from '../../../types';
+import {
+  DEFAULT_THERMAL_PRINTER_SETTINGS,
+  resolveEffectivePrinterSettings,
+  saveLocalPrinterSettings,
+  normalizeThermalPrinterSettings,
+} from '../../../utils/thermalPrinterConfig';
+import {
+  DEFAULT_REP_PRINT_SETTINGS,
+  DEFAULT_CUSTOMER_PRINT_SETTINGS,
+  resolveEffectiveCopyPrintSettings,
+  saveCopyPrintSettings,
+  buildDualInvoiceDocuments,
+  buildRepPreparationHtml,
+  buildCustomerConsolidatedHtml,
+  type DualPrintFormat,
+  type InvoiceCopyPrintSettings,
+} from '../../../utils/dualInvoicePrint';
+import { dispatchStandaloneHtmlPrint } from '../../../utils/wysiwygPrint';
 
 export type SettingsTabKey =
   | 'account'
@@ -167,11 +187,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
     }
   }, []);
 
-  // General Settings Form
+  // General Settings Form + Pure Draft State for Printer & Dual Invoice Layout
   const [formData, setFormData] = useState({
     ...settings,
     companyName: resolveDisplayCompanyName(settings.companyName, language),
   });
+  const [isCompanyDirty, setIsCompanyDirty] = useState(false);
+  const isCompanyDirtyRef = useRef(false);
+  const [defaultPrintModeDraft, setDefaultPrintModeDraft] = useState<'a4' | 'thermal80' | 'thermal58'>(
+    settings.defaultPrintMode || 'thermal80'
+  );
+  const [isPrintModeDirty, setIsPrintModeDirty] = useState(false);
+  const isPrintModeDirtyRef = useRef(false);
+
+  const [savedThermalConfig, setSavedThermalConfig] = useState<ThermalPrinterSettings>(() =>
+    resolveEffectivePrinterSettings(settings)
+  );
+  const [savedRepLayout, setSavedRepLayout] = useState<InvoiceCopyPrintSettings>(() =>
+    resolveEffectiveCopyPrintSettings('rep', settings)
+  );
+  const [savedCustomerLayout, setSavedCustomerLayout] = useState<InvoiceCopyPrintSettings>(() =>
+    resolveEffectiveCopyPrintSettings('customer', settings)
+  );
+
+  const [thermalDraft, setThermalDraft] = useState<ThermalPrinterSettings | null>(() =>
+    resolveEffectivePrinterSettings(settings)
+  );
+  const [thermalErrors, setThermalErrors] = useState<Record<string, string>>({});
+  const [thermalDirty, setThermalDirty] = useState(false);
+
+  const [repLayoutDraft, setRepLayoutDraft] = useState<InvoiceCopyPrintSettings | null>(() =>
+    resolveEffectiveCopyPrintSettings('rep', settings)
+  );
+  const [customerLayoutDraft, setCustomerLayoutDraft] = useState<InvoiceCopyPrintSettings | null>(() =>
+    resolveEffectiveCopyPrintSettings('customer', settings)
+  );
+  const [layoutErrors, setLayoutErrors] = useState<Record<string, string>>({});
+  const [layoutDirty, setLayoutDirty] = useState(false);
+
+  const [layoutResetSignal, setLayoutResetSignal] = useState(0);
+  const [previewRole, setPreviewRole] = useState<'rep' | 'customer'>('rep');
+  const [previewFormat, setPreviewFormat] = useState<DualPrintFormat>(settings.defaultPrintMode || 'thermal80');
+  const [isPrintingPreview, setIsPrintingPreview] = useState(false);
+  const [showResetPrinterConfirm, setShowResetPrinterConfirm] = useState(false);
+
   const [isSaved, setIsSaved] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string>(() => t('تم حفظ الإعدادات بنجاح', 'Settings saved successfully'));
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -179,6 +238,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   const [isSavingExtra, setIsSavingExtra] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [restoreSuccess, setRestoreSuccess] = useState<string | null>(null);
+
+  const handleThermalDraftChange = useCallback(
+    (parsed: ThermalPrinterSettings | null, errors: Record<string, string>, isDirty: boolean) => {
+      setThermalDraft(parsed);
+      setThermalErrors(errors);
+      setThermalDirty(isDirty);
+    },
+    []
+  );
+
+  const handleLayoutDraftChange = useCallback(
+    (payload: {
+      rep: InvoiceCopyPrintSettings | null;
+      customer: InvoiceCopyPrintSettings | null;
+      errors: Record<string, string>;
+      isDirty: boolean;
+    }) => {
+      setRepLayoutDraft(payload.rep);
+      setCustomerLayoutDraft(payload.customer);
+      setLayoutErrors(payload.errors);
+      setLayoutDirty(payload.isDirty);
+    },
+    []
+  );
+
+  const handleDefaultPrintModeSelect = useCallback((mode: 'a4' | 'thermal80' | 'thermal58') => {
+    setDefaultPrintModeDraft(mode);
+    setPreviewFormat(mode);
+    isPrintModeDirtyRef.current = true;
+    setIsPrintModeDirty(true);
+    setFormData((prev) => ({ ...prev, defaultPrintMode: mode }));
+  }, []);
 
   // Extra Control Panel Settings State
   const extra: ExtraSettingsConfig = settings.extraSettings || {};
@@ -264,10 +355,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   });
 
   useEffect(() => {
-    setFormData({
-      ...settings,
-      companyName: resolveDisplayCompanyName(settings.companyName, language),
-    });
+    // Dirty guard: never overwrite active user edits on background sync/refresh.
+    if (!isCompanyDirtyRef.current) {
+      setFormData((prev) => ({
+        ...settings,
+        companyName: resolveDisplayCompanyName(settings.companyName, language),
+        defaultPrintMode: isPrintModeDirtyRef.current ? prev.defaultPrintMode : settings.defaultPrintMode,
+      }));
+    }
+    if (!isPrintModeDirtyRef.current && settings.defaultPrintMode) {
+      setDefaultPrintModeDraft(settings.defaultPrintMode);
+    }
+    if (!thermalDirty) {
+      const nextThermal = resolveEffectivePrinterSettings(settings);
+      setSavedThermalConfig(nextThermal);
+    }
+    if (!layoutDirty) {
+      setSavedRepLayout(resolveEffectiveCopyPrintSettings('rep', settings));
+      setSavedCustomerLayout(resolveEffectiveCopyPrintSettings('customer', settings));
+    }
     if (settings.extraSettings) {
       if (settings.extraSettings.branches) setBranches(settings.extraSettings.branches);
       if (settings.extraSettings.barcodeConfig) setBarcodeConfig(settings.extraSettings.barcodeConfig);
@@ -532,7 +638,157 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
     return Array.from(map.values());
   }, [importedProductsList, t]);
 
-  // 1. General Settings Handlers
+  // 1. General Company & Print Settings Handlers (Single Source of Truth)
+  const samplePreviewBundle = useMemo(() => {
+    const sampleInvoice: Invoice = {
+      id: 'PREVIEW-SAMPLE',
+      invoiceNumber: 'INV-PREVIEW-001',
+      type: 'sales',
+      status: 'confirmed',
+      date: new Date().toISOString().slice(0, 10),
+      customerId: 'PREVIEW-CUST',
+      customerName: t('عميل تجريبي للمعاينة', 'Sample Preview Customer'),
+      representativeName: t('مندوب تجريبي', 'Sample Rep'),
+      paymentType: 'partial',
+      items: [
+        {
+          productId: 'pv-1',
+          productName: t('بطاطس فلامنكو حار', 'Flamenco Spicy Chips'),
+          barcode: '6220001001',
+          groupName: t('سناكس ومقرمشات', 'Snacks'),
+          categoryName: t('سناكس ومقرمشات', 'Snacks'),
+          unit: t('كرتونة', 'Carton'),
+          unitFactor: 1,
+          quantity: 3,
+          unitPrice: 120,
+          purchasePriceAtTime: 95,
+          discount: 0,
+          total: 360,
+        },
+        {
+          productId: 'pv-2',
+          productName: t('بطاطس فلامنكو جبنة', 'Flamenco Cheese Chips'),
+          barcode: '6220001002',
+          groupName: t('سناكس ومقرمشات', 'Snacks'),
+          categoryName: t('سناكس ومقرمشات', 'Snacks'),
+          unit: t('كرتونة', 'Carton'),
+          unitFactor: 1,
+          quantity: 2,
+          unitPrice: 120,
+          purchasePriceAtTime: 95,
+          discount: 0,
+          total: 240,
+        },
+        {
+          productId: 'pv-3',
+          productName: t('عصير طبيعي مانجو', 'Mango Natural Juice'),
+          barcode: '6220001003',
+          groupName: t('عصائر ومشروبات', 'Juices'),
+          categoryName: t('عصائر ومشروبات', 'Juices'),
+          unit: t('باكتة', 'Pack'),
+          unitFactor: 1,
+          quantity: 5,
+          unitPrice: 80,
+          purchasePriceAtTime: 62,
+          discount: 0,
+          total: 400,
+        },
+      ],
+      subtotal: 1000,
+      discountTotal: 50,
+      taxTotal: 0,
+      grandTotal: 950,
+      paidAmount: 600,
+      remainingAmount: 350,
+      warehouseId: 'PREVIEW-WH',
+      warehouseName: t('المخزن الرئيسي', 'Main Warehouse'),
+      paymentMethod: 'cash',
+      cashboxId: 'PREVIEW-CB',
+      createdBy: currentUser?.fullName || currentUser?.username || t('الإدارة', 'Admin'),
+      createdAt: new Date().toISOString(),
+    };
+
+    return buildDualInvoiceDocuments(sampleInvoice, {
+      lang: language === 'en' ? 'en' : 'ar',
+      currencyLabel: formData.currency || (language === 'en' ? 'EGP' : 'ج.م'),
+      products: [
+        { id: 'pv-1', name: t('بطاطس فلامنكو حار', 'Flamenco Spicy Chips'), classification: t('حار', 'Spicy'), brand: t('تجارتي', 'Tejarty'), groupName: t('سناكس ومقرمشات', 'Snacks') },
+        { id: 'pv-2', name: t('بطاطس فلامنكو جبنة', 'Flamenco Cheese Chips'), classification: t('جبنة', 'Cheese'), brand: t('تجارتي', 'Tejarty'), groupName: t('سناكس ومقرمشات', 'Snacks') },
+        { id: 'pv-3', name: t('عصير طبيعي مانجو', 'Mango Natural Juice'), classification: t('مانجو 1 لتر', 'Mango 1L'), brand: t('تجارتي', 'Tejarty'), groupName: t('عصائر ومشروبات', 'Juices') },
+      ] as any,
+      previousBalance: 1250,
+      currentBalance: 1600,
+      lastThreePricesByProduct: {
+        'pv-1': [
+          { date: '2026-04-10', unitPrice: 120, quantity: 2, unit: t('كرتونة', 'Carton'), invoiceNumber: 'INV-1042' },
+          { date: '2026-03-28', unitPrice: 118, quantity: 4, unit: t('كرتونة', 'Carton'), invoiceNumber: 'INV-0998' },
+          { date: '2026-03-12', unitPrice: 115, quantity: 3, unit: t('كرتونة', 'Carton'), invoiceNumber: 'INV-0941' },
+        ],
+      },
+    });
+  }, [language, formData.currency, t]);
+
+  const effectivePreviewThermal = thermalDraft || savedThermalConfig;
+  const effectivePreviewRepLayout = repLayoutDraft || savedRepLayout;
+  const effectivePreviewCustomerLayout = customerLayoutDraft || savedCustomerLayout;
+
+  const livePreviewHtml = useMemo(() => {
+    const commonOpts = {
+      format: previewFormat,
+      lang: (language === 'en' ? 'en' : 'ar') as 'ar' | 'en',
+      paperWidthMm: effectivePreviewThermal.paperWidthMm,
+      printableWidthMm: effectivePreviewThermal.printableWidthMm,
+      bottomFeedMm: effectivePreviewThermal.bottomFeedMm,
+      fontScale: effectivePreviewThermal.fontScale,
+    };
+    if (previewRole === 'rep') {
+      return buildRepPreparationHtml(samplePreviewBundle.repInvoice, formData, {
+        ...commonOpts,
+        printSettings: effectivePreviewRepLayout,
+      });
+    }
+    return buildCustomerConsolidatedHtml(samplePreviewBundle.customerInvoice, formData, {
+      ...commonOpts,
+      printSettings: effectivePreviewCustomerLayout,
+    });
+  }, [
+    previewRole,
+    previewFormat,
+    language,
+    formData,
+    samplePreviewBundle,
+    effectivePreviewThermal,
+    effectivePreviewRepLayout,
+    effectivePreviewCustomerLayout,
+  ]);
+
+  const handlePrintLivePreview = async () => {
+    if (isPrintingPreview) return;
+    setIsPrintingPreview(true);
+    try {
+      const res = await dispatchStandaloneHtmlPrint({
+        html: livePreviewHtml,
+        jobName: previewRole === 'rep' ? 'TejartyStore-Preview-Rep' : 'TejartyStore-Preview-Customer',
+        format: previewFormat,
+        deviceName: effectivePreviewThermal.defaultPrinterName || undefined,
+        silent: false,
+        copies: 1,
+        printableWidthMm: effectivePreviewThermal.printableWidthMm,
+        autoCut: effectivePreviewThermal.autoCut,
+        bottomFeedMm: effectivePreviewThermal.bottomFeedMm,
+      });
+      if (!res.ok) {
+        setSettingsError(
+          res.error || t('تعذر إرسال المعاينة للطباعة.', 'Failed to send preview to printer.')
+        );
+      }
+    } catch (err: any) {
+      setSettingsError(err?.message || t('تعذر إرسال المعاينة للطباعة.', 'Failed to send preview to printer.'));
+    } finally {
+      setIsPrintingPreview(false);
+    }
+  };
+
   const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSavingGeneral) return;
@@ -541,14 +797,123 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       setSettingsError(t('يرجى إدخال اسم المنشأة / الشركة أولاً.', 'Please enter the company name first.'));
       return;
     }
+    const allErrors = { ...thermalErrors, ...layoutErrors };
+    const firstErr = Object.values(allErrors)[0];
+    if (firstErr || !thermalDraft || !repLayoutDraft || !customerLayoutDraft) {
+      setIsSaved(false);
+      setSettingsError(
+        firstErr ||
+          t(
+            'يرجى تصحيح القيم غير الصالحة في إعدادات الطابعة أو تصميم الفاتورة قبل الحفظ.',
+            'Please fix invalid values in printer or invoice layout settings before saving.'
+          )
+      );
+      return;
+    }
     setIsSavingGeneral(true);
     setSettingsError(null);
     try {
-      await updateSettings(formData);
-      showSavedBanner(t('تم حفظ إعدادات المنشأة والطباعة بنجاح', 'Company and printing settings saved successfully'));
+      const nowIso = new Date().toISOString();
+      const nextThermal: ThermalPrinterSettings = normalizeThermalPrinterSettings({
+        ...thermalDraft,
+        updatedAt: nowIso,
+      });
+      const nextDualLayouts = {
+        rep: repLayoutDraft,
+        customer: customerLayoutDraft,
+      };
+      const mergedExtra: ExtraSettingsConfig = {
+        ...(settings.extraSettings || {}),
+        ...(formData.extraSettings || {}),
+        thermalPrinter: nextThermal,
+        dualInvoicePrintSettings: nextDualLayouts,
+      };
+      await updateSettings({
+        ...formData,
+        defaultPrintMode: defaultPrintModeDraft,
+        extraSettings: mergedExtra,
+      });
+      saveLocalPrinterSettings(nextThermal);
+      saveCopyPrintSettings('rep', repLayoutDraft);
+      saveCopyPrintSettings('customer', customerLayoutDraft);
+      setSavedThermalConfig(nextThermal);
+      setSavedRepLayout(repLayoutDraft);
+      setSavedCustomerLayout(customerLayoutDraft);
+      isCompanyDirtyRef.current = false;
+      setIsCompanyDirty(false);
+      isPrintModeDirtyRef.current = false;
+      setIsPrintModeDirty(false);
+      setThermalDirty(false);
+      setLayoutDirty(false);
+      setLayoutResetSignal((s) => s + 1);
+      showSavedBanner(
+        t(
+          'تم حفظ بيانات المنشأة وإعدادات الطابعة وتصميم الفواتير في قاعدة البيانات بنجاح.',
+          'Company profile, printer settings, and invoice layouts saved to database successfully.'
+        )
+      );
     } catch (err: any) {
       setIsSaved(false);
-      setSettingsError(err?.message ? t(err.message) : t('تعذر حفظ إعدادات المنشأة.', 'Failed to save company settings.'));
+      setSettingsError(err?.message ? t(err.message) : t('تعذر حفظ إعدادات المنشأة والطباعة.', 'Failed to save company and printing settings.'));
+    } finally {
+      setIsSavingGeneral(false);
+    }
+  };
+
+  const handleConfirmResetPrinterDefaults = async () => {
+    setShowResetPrinterConfirm(false);
+    setIsSavingGeneral(true);
+    setSettingsError(null);
+    try {
+      const nowIso = new Date().toISOString();
+      const resetThermal: ThermalPrinterSettings = {
+        ...DEFAULT_THERMAL_PRINTER_SETTINGS,
+        updatedAt: nowIso,
+      };
+      const resetRep: InvoiceCopyPrintSettings = {
+        ...DEFAULT_REP_PRINT_SETTINGS,
+        columnWidthsPct: [...DEFAULT_REP_PRINT_SETTINGS.columnWidthsPct],
+      };
+      const resetCust: InvoiceCopyPrintSettings = {
+        ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+        columnWidthsPct: [...DEFAULT_CUSTOMER_PRINT_SETTINGS.columnWidthsPct],
+      };
+      const mergedExtra: ExtraSettingsConfig = {
+        ...(settings.extraSettings || {}),
+        thermalPrinter: resetThermal,
+        dualInvoicePrintSettings: { rep: resetRep, customer: resetCust },
+      };
+      await updateSettings({
+        defaultPrintMode: 'thermal80',
+        extraSettings: mergedExtra,
+      });
+      saveLocalPrinterSettings(resetThermal);
+      saveCopyPrintSettings('rep', resetRep);
+      saveCopyPrintSettings('customer', resetCust);
+      setDefaultPrintModeDraft('thermal80');
+      setPreviewFormat('thermal80');
+      setFormData((prev) => ({ ...prev, defaultPrintMode: 'thermal80', extraSettings: mergedExtra }));
+      setSavedThermalConfig(resetThermal);
+      setSavedRepLayout(resetRep);
+      setSavedCustomerLayout(resetCust);
+      setThermalDraft(resetThermal);
+      setRepLayoutDraft(resetRep);
+      setCustomerLayoutDraft(resetCust);
+      setThermalErrors({});
+      setLayoutErrors({});
+      isPrintModeDirtyRef.current = false;
+      setIsPrintModeDirty(false);
+      setThermalDirty(false);
+      setLayoutDirty(false);
+      setLayoutResetSignal((s) => s + 1);
+      showSavedBanner(
+        t(
+          'تمت استعادة الإعدادات الافتراضية للطابعة وتصميم الفواتير دون المساس ببيانات المنشأة.',
+          'Printer and invoice layout defaults restored without changing company data.'
+        )
+      );
+    } catch (err: any) {
+      setSettingsError(err?.message || t('تعذر استعادة الإعدادات الافتراضية.', 'Failed to restore default settings.'));
     } finally {
       setIsSavingGeneral(false);
     }
@@ -1264,7 +1629,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   type="text"
                   required
                   value={formData.companyName}
-                  onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
+                  onChange={(e) => { isCompanyDirtyRef.current = true; setIsCompanyDirty(true); setFormData({ ...formData, companyName: e.target.value }); }}
                   className="w-full h-8 border border-slate-300 rounded-md px-2.5"
                 />
               </div>
@@ -1274,7 +1639,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 <input
                   type="text"
                   value={formData.companySubtitle}
-                  onChange={(e) => setFormData({ ...formData, companySubtitle: e.target.value })}
+                  onChange={(e) => { isCompanyDirtyRef.current = true; setIsCompanyDirty(true); setFormData({ ...formData, companySubtitle: e.target.value }); }}
                   className="w-full h-8 border border-slate-300 rounded-md px-2.5"
                 />
               </div>
@@ -1285,7 +1650,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   type="text"
                   dir="ltr"
                   value={formData.phone1}
-                  onChange={(e) => setFormData({ ...formData, phone1: e.target.value })}
+                  onChange={(e) => { isCompanyDirtyRef.current = true; setIsCompanyDirty(true); setFormData({ ...formData, phone1: e.target.value }); }}
                   className="w-full h-8 border border-slate-300 rounded-md px-2.5 font-mono"
                 />
               </div>
@@ -1296,7 +1661,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   type="text"
                   dir="ltr"
                   value={formData.phone2}
-                  onChange={(e) => setFormData({ ...formData, phone2: e.target.value })}
+                  onChange={(e) => { isCompanyDirtyRef.current = true; setIsCompanyDirty(true); setFormData({ ...formData, phone2: e.target.value }); }}
                   className="w-full h-8 border border-slate-300 rounded-md px-2.5 font-mono"
                 />
               </div>
@@ -1307,7 +1672,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   type="text"
                   dir="ltr"
                   value={formData.branchNumber || ''}
-                  onChange={(e) => setFormData({ ...formData, branchNumber: e.target.value })}
+                  onChange={(e) => { isCompanyDirtyRef.current = true; setIsCompanyDirty(true); setFormData({ ...formData, branchNumber: e.target.value }); }}
                   className="w-full h-8 border border-slate-300 rounded-md px-2.5 font-mono"
                 />
               </div>
@@ -1317,7 +1682,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 <input
                   type="text"
                   value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  onChange={(e) => { isCompanyDirtyRef.current = true; setIsCompanyDirty(true); setFormData({ ...formData, address: e.target.value }); }}
                   className="w-full h-8 border border-slate-300 rounded-md px-2.5"
                 />
               </div>
@@ -1327,7 +1692,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 <input
                   type="text"
                   value={formData.commercialRegistration}
-                  onChange={(e) => setFormData({ ...formData, commercialRegistration: e.target.value })}
+                  onChange={(e) => { isCompanyDirtyRef.current = true; setIsCompanyDirty(true); setFormData({ ...formData, commercialRegistration: e.target.value }); }}
                   className="w-full h-8 border border-slate-300 rounded-md px-2.5"
                 />
               </div>
@@ -1338,57 +1703,114 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   type="text"
                   dir="ltr"
                   value={formData.taxNumber}
-                  onChange={(e) => setFormData({ ...formData, taxNumber: e.target.value })}
+                  onChange={(e) => { isCompanyDirtyRef.current = true; setIsCompanyDirty(true); setFormData({ ...formData, taxNumber: e.target.value }); }}
                   className="w-full h-8 border border-slate-300 rounded-md px-2.5 font-mono"
                 />
               </div>
             </div>
           </div>
 
-          {/* Printing & Operation Settings */}
-          <div className="bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200 shadow-xs space-y-2.5">
-            <h3 className="text-xs sm:text-sm font-black text-slate-900 border-b pb-1.5 flex items-center gap-1.5">
-              <Printer className="w-4 h-4 text-blue-900" />
-              <span>{t('إعدادات الفواتير والطباعة والعمليات', 'Invoices, Printing & Operations Settings')}</span>
-            </h3>
-
-            <div>
-              <label className="block text-[11px] font-bold mb-1">{t('نوع الطباعة الافتراضي عند إصدار الفاتورة:', 'Default Print Mode on Invoice Issue:')}</label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFormData({ ...formData, defaultPrintMode: 'a4' })}
-                  className={`py-1.5 px-2.5 border rounded-md font-bold transition-all cursor-pointer ${
-                    formData.defaultPrintMode === 'a4' ? 'bg-blue-900 text-white shadow-xs' : 'bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  {t('ورق قياسي A4 (مفصل)', 'Standard A4 Paper (Detailed)')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFormData({ ...formData, defaultPrintMode: 'thermal80' })}
-                  className={`py-1.5 px-2.5 border rounded-md font-bold transition-all cursor-pointer ${
-                    formData.defaultPrintMode === 'thermal80' ? 'bg-blue-900 text-white shadow-xs' : 'bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  {t('طابعة إيصالات حرارية 80 مم', 'Thermal Receipt Printer 80mm')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFormData({ ...formData, defaultPrintMode: 'thermal58' })}
-                  className={`py-1.5 px-2.5 border rounded-md font-bold transition-all cursor-pointer ${
-                    formData.defaultPrintMode === 'thermal58' ? 'bg-blue-900 text-white shadow-xs' : 'bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  {t('طابعة حرارية 58 مم (بلوتوث محمول)', 'Thermal Printer 58mm (Portable Bluetooth)')}
-                </button>
-              </div>
+          {/* Unified Primary Printer, Dual-Invoice Layout & Live WYSIWYG Preview (Single Source of Truth) */}
+          <div className="bg-white dark:bg-[#0E1C36] p-2.5 sm:p-3 rounded-lg border border-slate-200 dark:border-[#21375C] shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-[#21375C] pb-1.5">
+              <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5">
+                <Printer className="w-4 h-4 text-blue-900 dark:text-[#85B8FF]" />
+                <span>{t('إعدادات الطابعة ومقاس الورق وتصميم الفواتير (المصدر الوحيد المعتمد)', 'Printer, Paper & Dual-Invoice Layout Settings (Single Source of Truth)')}</span>
+              </h3>
+              {(isCompanyDirty || isPrintModeDirty || thermalDirty || layoutDirty) && (
+                <span className="text-[10px] font-black text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">
+                  {t('تعديلات غير محفوظة', 'Unsaved changes')}
+                </span>
+              )}
             </div>
 
             <ThermalPrinterSettingsPanel
-              formData={formData}
-              onChangeFormData={setFormData}
+              value={savedThermalConfig}
+              defaultPrintMode={defaultPrintModeDraft}
+              onDefaultPrintModeChange={handleDefaultPrintModeSelect}
+              companySettings={formData}
+              resetSignal={layoutResetSignal}
+              onDraftChange={handleThermalDraftChange}
             />
+
+            <DualInvoiceLayoutSettingsPanel
+              repValue={savedRepLayout}
+              customerValue={savedCustomerLayout}
+              resetSignal={layoutResetSignal}
+              activeRole={previewRole}
+              onActiveRoleChange={setPreviewRole}
+              onDraftChange={handleLayoutDraftChange}
+            />
+
+            {/* Live WYSIWYG Preview (Exact same HTML generator as print/PDF/HTML dispatch) */}
+            <div className="rounded-lg border border-slate-300 dark:border-[#21375C] bg-slate-50 dark:bg-[#081326] p-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-black text-[11px] text-slate-900 dark:text-[#F3F7FC]">
+                  <Eye className="w-3.5 h-3.5 text-[#001868] dark:text-[#85B8FF]" />
+                  <span>{t('معاينة حية مطابقة تماماً للطباعة (WYSIWYG)', 'Exact Live Print Preview (WYSIWYG)')}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewRole('rep')}
+                    className={`px-2.5 py-1 rounded text-[11px] font-black border cursor-pointer ${
+                      previewRole === 'rep'
+                        ? 'bg-[#001868] text-white border-[#001868]'
+                        : 'bg-white text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {t('فاتورة المندوب (7 أعمدة)', 'Rep Invoice (7 cols)')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewRole('customer')}
+                    className={`px-2.5 py-1 rounded text-[11px] font-black border cursor-pointer ${
+                      previewRole === 'customer'
+                        ? 'bg-[#001868] text-white border-[#001868]'
+                        : 'bg-white text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {t('فاتورة العميل (5 أعمدة)', 'Customer Invoice (5 cols)')}
+                  </button>
+                  <select
+                    value={previewFormat}
+                    onChange={(e) => setPreviewFormat(e.target.value as DualPrintFormat)}
+                    aria-label={t('مقاس المعاينة', 'Preview size')}
+                    className="h-7 px-2 rounded border border-slate-300 bg-white text-[11px] font-bold"
+                  >
+                    <option value="thermal80">80mm</option>
+                    <option value="thermal58">58mm</option>
+                    <option value="a4">A4</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handlePrintLivePreview}
+                    disabled={isPrintingPreview}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{isPrintingPreview ? t('جاري الإرسال...', 'Sending...') : t('معاينة الطباعة', 'Print Preview')}</span>
+                  </button>
+                </div>
+              </div>
+              <div className="overflow-auto flex justify-center bg-slate-200/70 dark:bg-slate-900 rounded p-2 max-h-[520px]">
+                <iframe
+                  key={`settings-preview-${previewRole}-${previewFormat}`}
+                  title={t('معاينة الفاتورة الحية', 'Live Invoice Preview')}
+                  sandbox=""
+                  srcDoc={livePreviewHtml}
+                  className="bg-white shadow-sm border border-slate-300 rounded-xs"
+                  style={{
+                    width:
+                      previewFormat === 'a4'
+                        ? '794px'
+                        : `${Math.max(180, Math.round((effectivePreviewThermal.paperWidthMm || (previewFormat === 'thermal58' ? 58 : 80)) * 3.78))}px`,
+                    minHeight: '420px',
+                    height: '480px',
+                  }}
+                />
+              </div>
+            </div>
 
             <div>
               <label className="block text-[11px] font-bold mb-0.5">{t('الشروط والملاحظات المطبوعة أسفل الفاتورة:', 'Terms & Notes Printed at Invoice Footer:')}</label>
@@ -1451,14 +1873,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 </span>
               </label>
 
-              <button
-                type="submit"
-                disabled={isSavingGeneral}
-                className="flex items-center gap-1.5 px-4 py-1.5 bg-blue-900 hover:bg-blue-950 text-white font-black rounded-md shadow-xs cursor-pointer disabled:opacity-50"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{isSavingGeneral ? t('جاري الحفظ...', 'Saving...') : t('حفظ الإعدادات', 'Save Settings')}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSavingGeneral}
+                  onClick={() => setShowResetPrinterConfirm(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold rounded-md cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{t('استعادة الإعدادات الافتراضية', 'Restore Default Settings')}</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingGeneral}
+                  className="flex items-center gap-1.5 px-4 py-1.5 bg-blue-900 hover:bg-blue-950 text-white font-black rounded-md shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{isSavingGeneral ? t('جاري الحفظ...', 'Saving...') : t('حفظ الإعدادات', 'Save Settings')}</span>
+                </button>
+              </div>
             </div>
           </div>
         </form>
@@ -2973,6 +3406,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       {/* TAB: Multi-Printers */}
       {activeTab === 'printers' && (
         <div className="space-y-2.5 text-xs">
+          <div className="bg-blue-50/70 dark:bg-[#0E1C36] border border-blue-200 dark:border-[#21375C] rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11px] font-bold text-slate-800 dark:text-[#F3F7FC]">
+              {t(
+                'تم توحيد جميع إعدادات الطابعة الأساسية ومقاس الورق وتصميم الفاتورتين حصرياً داخل قسم «المنشأة والطباعة».',
+                'All primary printer, paper size, and dual-invoice layout settings are managed exclusively inside "Company & Printing".'
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('general')}
+              className="px-3 py-1.5 rounded-md bg-[#001868] hover:bg-[#002888] text-white text-[11px] font-black cursor-pointer"
+            >
+              {t('فتح «المنشأة والطباعة»', 'Open "Company & Printing"')}
+            </button>
+          </div>
+
           <div className="bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200 shadow-xs space-y-2">
             <h3 className="text-xs sm:text-sm font-black text-slate-900 border-b pb-1.5 flex items-center gap-1.5">
               <Printer className="w-4 h-4 text-blue-900" />
@@ -3509,6 +3958,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   <span>{isSavingExtra ? t('جاري الحفظ...', 'Saving...') : t('حفظ إعدادات الفاتورة والطباعة', 'Save Invoice & Print Settings')}</span>
                 </button>
               </div>
+            </div>
+
+            <div className="bg-blue-50/70 dark:bg-[#0E1C36] border border-blue-200 dark:border-[#21375C] rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] font-bold text-slate-800 dark:text-[#F3F7FC]">
+                {t(
+                  'إعدادات هوامش وخطوط وأعمدة الفاتورتين (المندوب والعميل) موجودة حصرياً داخل قسم «المنشأة والطباعة».',
+                  'Margins, fonts, and column settings for Rep and Customer invoices are managed exclusively inside "Company & Printing".'
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('general')}
+                className="px-3 py-1.5 rounded-md bg-[#001868] hover:bg-[#002888] text-white text-[11px] font-black cursor-pointer"
+              >
+                {t('فتح «المنشأة والطباعة»', 'Open "Company & Printing"')}
+              </button>
             </div>
           </div>
         );
@@ -4157,6 +4622,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
         representatives={representatives || []}
         customers={customers || []}
         onRefreshData={() => { void refreshData(); }}
+      />
+      <ConfirmDialog
+        isOpen={showResetPrinterConfirm}
+        onClose={() => setShowResetPrinterConfirm(false)}
+        onConfirm={handleConfirmResetPrinterDefaults}
+        title={t('استعادة الإعدادات الافتراضية للطباعة', 'Restore Default Print Settings')}
+        message={t(
+          'سيتم إعادة إعدادات الطابعة الأساسية ومقاس الورق (80mm / 72mm) وتخطيط الفاتورتين فقط إلى القيم الافتراضية. لن تتأثر بيانات المنشأة أو الشعار أو الأرقام الضريبية.',
+          'Only primary printer, paper size (80mm / 72mm), and dual-invoice layout settings will be reset to defaults. Company profile, logo, and tax numbers will NOT be changed.'
+        )}
+        confirmLabel={t('نعم، استعادة الافتراضي', 'Yes, Restore Defaults')}
+        cancelLabel={t('إلغاء', 'Cancel')}
+        variant="warning"
       />
     </div>
   );

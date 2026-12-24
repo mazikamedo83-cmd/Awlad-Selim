@@ -695,7 +695,7 @@ export async function dispatchStandaloneHtmlPrint(params: {
     return { ok: false, confirmationLevel: 'failed', error: 'Printable document is empty' };
   }
 
-  const copies = Math.max(1, Math.min(5, Math.floor(Number(params.copies || 1))));
+  const copies = Math.max(1, Math.min(20, Math.floor(Number(params.copies || 1))));
   // Inline logo and same-origin images so Electron temp HTML and Android WebView never drop them
   const readyHtml = await inlineHtmlImages(params.html);
 

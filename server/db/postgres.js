@@ -4470,6 +4470,35 @@ export async function initializeSchema(customPool = null, options = {}) {
       }
     });
 
+    await runTrackedMigrationStep('09m_v34_rep_personal_cashbox_unique', 'v34', async () => {
+      const dupRes = await currentPool.query(
+        `SELECT representative_id, COUNT(*)::int AS cnt
+         FROM cashboxes
+         WHERE subtype = 'rep_cashbox' AND representative_id IS NOT NULL
+         GROUP BY representative_id`
+      );
+      const dupRows = (dupRes.rows || []).filter((r) => Number(r.cnt || 0) > 1);
+      if (dupRows.length > 0) {
+        console.warn(
+          '[postgres] Skipped idx_cashboxes_rep_personal_unique due to pre-existing duplicate rep_cashbox rows:',
+          dupRows
+        );
+      } else {
+        try {
+          await currentPool.query(
+            `CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_rep_personal_unique ON cashboxes(representative_id) WHERE subtype = 'rep_cashbox' AND representative_id IS NOT NULL`
+          );
+        } catch (err) {
+          const msg = String(err?.message || '');
+          const isInMemoryPartialIndexLimit = !err?.code && /pg-mem|partial index|not supported|where/i.test(msg);
+          if (!isInMemoryPartialIndexLimit && !isIdempotentDdlError(err, 'CREATE UNIQUE INDEX IF NOT EXISTS')) {
+            console.error('[postgres] Failed to create idx_cashboxes_rep_personal_unique:', err);
+            throw err;
+          }
+        }
+      }
+    });
+
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
       const tableSet = await listSchemaTables(currentPool, activeSchema);
       const missingTables = CORE_REQUIRED_TABLES.filter((t) => !tableSet.has(t));

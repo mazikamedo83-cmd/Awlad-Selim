@@ -263,7 +263,7 @@ export async function getSystemSettingsSafe() {
       taxNumber: s?.tax_number || '',
       branchNumber: s?.branch_number || extra.branchNumber || '',
       currency: s?.currency || 'ج.م',
-      defaultPrintMode: s?.default_print_mode || 'a4',
+      defaultPrintMode: s?.default_print_mode || 'thermal80',
       invoiceNotes: s?.invoice_notes || 'شكرًا لتعاملكم معنا',
       allowNegativeStock: Boolean(s?.allow_negative_stock),
       extraSettings: { ...extra, mobileConfig },
@@ -4419,7 +4419,14 @@ export async function getCustomerProductPriceHistoryPgQuery(dbClientOrPool, cust
         `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
          FROM invoices i
          JOIN invoice_items it ON it.invoice_id = i.id
-         WHERE i.customer_id = $1 AND i.type = 'sales' AND i.status = 'confirmed' AND it.product_id = $2
+         WHERE i.customer_id = $1
+           AND i.type = 'sales'
+           AND i.status = 'confirmed'
+           AND it.product_id = $2
+           AND COALESCE(it.is_free_gift, FALSE) = FALSE
+           AND it.applied_offer_id IS NULL
+           AND it.gift_source_offer_id IS NULL
+           AND COALESCE(it.offer_discount, 0) = 0
          ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
         [customerId, cleanProdId]
       )
@@ -4427,7 +4434,13 @@ export async function getCustomerProductPriceHistoryPgQuery(dbClientOrPool, cust
         `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
          FROM invoices i
          JOIN invoice_items it ON it.invoice_id = i.id
-         WHERE i.customer_id = $1 AND i.type = 'sales' AND i.status = 'confirmed'
+         WHERE i.customer_id = $1
+           AND i.type = 'sales'
+           AND i.status = 'confirmed'
+           AND COALESCE(it.is_free_gift, FALSE) = FALSE
+           AND it.applied_offer_id IS NULL
+           AND it.gift_source_offer_id IS NULL
+           AND COALESCE(it.offer_discount, 0) = 0
          ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
         [customerId]
       );
@@ -4473,6 +4486,7 @@ export function getCustomerProductPriceHistoryJsonDb(db, customerObj, productId 
   for (const inv of custInvoices) {
     for (const it of inv.items || []) {
       if (cleanProdId && it.productId !== cleanProdId) continue;
+      if (it.isFreeGift || it.appliedOfferId || it.giftSourceOfferId || Number(it.offerDiscount || 0) > 0) continue;
       confirmedItemsRows.push({
         id: inv.id,
         invoice_number: inv.invoiceNumber || '',
@@ -5064,6 +5078,12 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
     confirmedRaw.reduce((s, i) => s + Math.max(0, Number(i.paidAmount || 0) - Number(i.appliedAdvanceAmount || 0)), 0)
   );
   const totalPaid = round2(invoicePaidCash + standalonePaid);
+  const totalReturns = round2(
+    scopedReturnsRaw.reduce((s, r) => s + Number(r.grandTotal || 0), 0)
+  );
+  const totalInvoicesRemaining = round2(
+    confirmedRaw.reduce((s, i) => s + Math.max(0, Number(i.remainingAmount || 0)), 0)
+  );
   const sortedConfirmedByDate = [...confirmedRaw].sort((a, b) =>
     `${b.date || ''}-${b.createdAt || ''}`.localeCompare(`${a.date || ''}-${a.createdAt || ''}`)
   );
@@ -5108,6 +5128,8 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
       totalCredit: allowPriceView ? totalCredit : null,
       totalSales: allowPriceView ? totalSales : null,
       totalPaid: allowPriceView ? totalPaid : null,
+      totalReturns: allowPriceView ? totalReturns : null,
+      totalInvoicesRemaining: allowPriceView ? totalInvoicesRemaining : null,
       currentBalance: allowPriceView ? curBal : null,
       debtAmount: allowPriceView ? (curBal > 0 ? curBal : 0) : null,
       creditAmount: allowPriceView ? (curBal < 0 ? round2(Math.abs(curBal)) : 0) : null,
@@ -5123,6 +5145,7 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
       lastInvoiceDate: lastInv?.date || null,
       lastInvoiceNumber: lastInv?.invoiceNumber || null,
       lastPaymentDate: lastPay?.date || null,
+      lastPaymentAmount: allowPriceView ? (lastPay ? round2(lastPay.amount || 0) : null) : null,
       lastTransactionDate: lastEntry?.date || null,
     },
     entries,

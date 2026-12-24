@@ -81,7 +81,7 @@ export const LoginView: React.FC = () => {
     removeSavedAccountFromDevice,
   } = useAuth();
   const { language, dir, setLanguage, t } = usePreferences();
-  const [authMode, setAuthMode] = useState<'login' | 'register_customer' | 'register_rep'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register_customer'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -118,7 +118,6 @@ export const LoginView: React.FC = () => {
     phone?: string;
     whatsapp?: string;
   } | null>(null);
-  const [vehicleNumber, setVehicleNumber] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [bootstrapSecret, setBootstrapSecret] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -393,7 +392,7 @@ export const LoginView: React.FC = () => {
       return;
     }
 
-    if (!needsAdminSetup && (authMode === 'register_customer' || authMode === 'register_rep')) {
+    if (!needsAdminSetup && authMode === 'register_customer') {
       if (fullName.trim().length < 2) {
         setError(t('يرجى إدخال الاسم الكامل (حرفين على الأقل)', 'Please enter full name (at least 2 characters)'));
         return;
@@ -415,7 +414,6 @@ export const LoginView: React.FC = () => {
         return;
       }
       if (
-        authMode === 'register_customer' &&
         latitude !== undefined &&
         longitude !== undefined &&
         isZeroZeroLocation(latitude, longitude)
@@ -425,25 +423,24 @@ export const LoginView: React.FC = () => {
       }
       setIsLoading(true);
       const res = await registerAccount({
-        role: authMode === 'register_customer' ? 'customer' : 'representative',
+        role: 'customer',
         fullName: fullName.trim(),
         phone: phone.trim(),
         username: username.trim(),
         password,
         address: address.trim(),
-        shopName: authMode === 'register_customer' ? shopName.trim() : undefined,
-        governorate: authMode === 'register_customer' ? governorate.trim() : undefined,
-        governorateId: authMode === 'register_customer' && governorateId ? governorateId : undefined,
-        area: authMode === 'register_customer' ? (neighborhoodName.trim() || area.trim()) : undefined,
-        city: authMode === 'register_customer' ? (city.trim() || area.trim() || undefined) : undefined,
-        cityId: authMode === 'register_customer' && cityId ? cityId : undefined,
-        neighborhoodId: authMode === 'register_customer' && neighborhoodId ? neighborhoodId : undefined,
-        neighborhoodName: authMode === 'register_customer' && neighborhoodName ? neighborhoodName : undefined,
-        latitude: authMode === 'register_customer' ? latitude : undefined,
-        longitude: authMode === 'register_customer' ? longitude : undefined,
-        locationCapturedAt: authMode === 'register_customer' ? locationCapturedAt : undefined,
-        nationalId: authMode === 'register_customer' && nationalId.trim() ? nationalId.trim() : undefined,
-        vehicleNumber: authMode === 'register_rep' ? vehicleNumber.trim() : undefined,
+        shopName: shopName.trim(),
+        governorate: governorate.trim(),
+        governorateId: governorateId || undefined,
+        area: neighborhoodName.trim() || area.trim(),
+        city: city.trim() || area.trim() || undefined,
+        cityId: cityId || undefined,
+        neighborhoodId: neighborhoodId || undefined,
+        neighborhoodName: neighborhoodName || undefined,
+        latitude,
+        longitude,
+        locationCapturedAt,
+        nationalId: nationalId.trim() ? nationalId.trim() : undefined,
       });
       setIsLoading(false);
       if (!res.success) {
@@ -794,7 +791,7 @@ export const LoginView: React.FC = () => {
           )}
 
           {!needsAdminSetup && (
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#21375C]">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#21375C]">
               <button
                 type="button"
                 onClick={() => {
@@ -826,23 +823,6 @@ export const LoginView: React.FC = () => {
                 }`}
               >
                 {t('تسجيل عميل جديد', 'New Customer')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('register_rep');
-                  setError(null);
-                  setInfoNotice(null);
-                  setPassword('');
-                  setConfirmPassword('');
-                }}
-                className={`h-8 px-2 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                  authMode === 'register_rep'
-                    ? 'bg-[var(--tejarty-navy-900)] dark:bg-[#1659C8] text-white font-black'
-                    : 'text-slate-700 dark:text-[#A9BCD9] hover:bg-white dark:hover:bg-[#1A3461]'
-                }`}
-              >
-                {t('تسجيل مندوب جديد', 'New Representative')}
               </button>
             </div>
           )}
@@ -901,12 +881,10 @@ export const LoginView: React.FC = () => {
               </>
             )}
 
-            {!needsAdminSetup && (authMode === 'register_customer' || authMode === 'register_rep') && (
+            {!needsAdminSetup && authMode === 'register_customer' && (
               <div className="space-y-1.5 p-2.5 rounded-lg bg-blue-50/60 dark:bg-[#132544] border border-blue-200/80 dark:border-[#21375C]">
                 <p className="text-xs font-black text-blue-950 dark:text-[#85B8FF]">
-                  {authMode === 'register_customer'
-                    ? t('بيانات العميل الجديد (تُفعّل مباشرة للدخول والطلب)', 'New Customer Details (Activated immediately for ordering)')
-                    : t('بيانات المندوب الجديد (تُفعّل مباشرة مع مخزن سيارة خاص)', 'New Representative Details (Activated with dedicated van warehouse)')}
+                  {t('بيانات العميل الجديد (تُفعّل مباشرة للدخول والطلب)', 'New Customer Details (Activated immediately for ordering)')}
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   <div>
@@ -929,8 +907,7 @@ export const LoginView: React.FC = () => {
                       className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-blue-600 outline-hidden text-start"
                     />
                   </div>
-                  {authMode === 'register_customer' ? (
-                    <>
+                  <>
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('اسم المحل / النشاط', 'Shop / Business Name')}</label>
                         <input
@@ -1060,19 +1037,8 @@ export const LoginView: React.FC = () => {
                           </div>
                         </div>
                       )}
-                    </>
-                  ) : (
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('رقم السيارة / الخط', 'Vehicle / Route No.')}</label>
-                      <input
-                        type="text"
-                        value={vehicleNumber}
-                        onChange={(e) => setVehicleNumber(e.target.value)}
-                        className="w-full h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-blue-600 outline-hidden text-start"
-                      />
-                    </div>
-                  )}
-                  <div className={authMode === 'register_customer' ? 'sm:col-span-2' : ''}>
+                  </>
+                  <div className="sm:col-span-2">
                     <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">{t('العنوان', 'Address')}</label>
                     <div className="flex flex-wrap gap-1.5">
                       <input
@@ -1081,18 +1047,16 @@ export const LoginView: React.FC = () => {
                         onChange={(e) => setAddress(e.target.value)}
                         className="flex-1 min-w-[160px] h-8 rounded-md border border-slate-300 bg-white dark:bg-[#10203D] dark:border-[#2A436E] dark:text-[#F3F7FC] px-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-[var(--tejarty-royal-700)] outline-hidden text-start"
                       />
-                      {authMode === 'register_customer' && (
-                        <button
-                          type="button"
-                          onClick={() => setShowLocationPicker(true)}
-                          className="h-8 px-2.5 rounded-md bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] text-white text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
-                        >
-                          <MapPin className="w-3.5 h-3.5" />
-                          <span>{latitude !== undefined ? t('تعديل الموقع على الخريطة', 'Edit Map Location') : t('تحديد الموقع على الخريطة', 'Pin Location on Map')}</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowLocationPicker(true)}
+                        className="h-8 px-2.5 rounded-md bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] text-white text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>{latitude !== undefined ? t('تعديل الموقع على الخريطة', 'Edit Map Location') : t('تحديد الموقع على الخريطة', 'Pin Location on Map')}</span>
+                      </button>
                     </div>
-                    {authMode === 'register_customer' && latitude !== undefined && longitude !== undefined && (
+                    {latitude !== undefined && longitude !== undefined && (
                       <p className="text-[11px] font-bold text-emerald-700 mt-1" dir="ltr">
                         {t('تم تحديد الموقع:', 'Location set:')} {latitude.toFixed(5)}, {longitude.toFixed(5)}
                       </p>
@@ -1155,7 +1119,7 @@ export const LoginView: React.FC = () => {
               </div>
             </div>
 
-            {(needsAdminSetup || authMode === 'register_customer' || authMode === 'register_rep') && (
+            {(needsAdminSetup || authMode === 'register_customer') && (
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">
                   {t('تأكيد كلمة المرور:', 'Confirm Password:')}
@@ -1187,8 +1151,6 @@ export const LoginView: React.FC = () => {
                   ? t('إنشاء حساب المدير العام والدخول', 'Create Admin Account & Sign In')
                   : authMode === 'register_customer'
                   ? t('إنشاء حساب العميل والدخول', 'Create Customer Account & Sign In')
-                  : authMode === 'register_rep'
-                  ? t('إنشاء حساب المندوب والدخول', 'Create Rep Account & Sign In')
                   : t('دخول النظام', 'Sign In')}
               </span>
             </button>

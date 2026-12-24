@@ -1157,7 +1157,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     <div className="flex-1 flex flex-col min-h-0 text-slate-900 dark:text-[#EEF4FC] select-none sm:select-text" dir={dir}>
       {/* Slim Top Mode + Quick Period Presets + Export Strip (Single Horizontal Row, No Offscreen Clipping) */}
       <div className="bg-[#EEF3FA] dark:bg-[#132544] border border-slate-300 dark:border-[#21375C] border-b-slate-300/80 rounded-t-md px-1.5 py-1 awlad-filter-row justify-between">
-        <div className="flex flex-wrap lg:flex-nowrap items-center gap-1 flex-1 min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
           <button
             type="button"
             onClick={() => setViewMode('unified_grid')}
@@ -1200,7 +1200,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           <div className="hidden lg:block h-4 w-px bg-slate-300 dark:bg-[#2A436E] mx-0.5 shrink-0" />
 
           {/* Quick Period Presets */}
-          <div className="tejarty-mobile-filter-strip flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap lg:flex-nowrap md:overflow-visible items-center gap-1 text-[10.5px] min-w-0 w-full md:w-auto">
+          <div className="tejarty-mobile-filter-strip flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap md:overflow-visible items-center gap-1.5 text-[10.5px] min-w-0 w-full md:w-auto">
             {[
               { id: 'today', label: t('تقرير اليوم', "Today's Report") },
               { id: 'this_month', label: t('الشهر الحالي', 'This Month') },

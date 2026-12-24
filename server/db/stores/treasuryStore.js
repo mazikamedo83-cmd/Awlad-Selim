@@ -517,11 +517,33 @@ export async function ensureRepCustodyCashboxPg(client, repId, repNameFallback =
     [rep.id]
   );
   if (existing.rows[0]) {
-    // Re-activating rep never duplicates the cashbox; just keep linked name/user updated if empty
+    // Re-activating or linking rep never duplicates the cashbox; sync linked user & keep history intact
     const cur = mapPgCashbox(existing.rows[0]);
-    if (cur.status === 'suspended') {
-      await client.query(`UPDATE cashboxes SET status = 'active', updated_at = NOW() WHERE id = $1`, [cur.id]);
-      cur.status = 'active';
+    const nextResponsibleUserId = rep.user_id ? String(rep.user_id) : (cur.responsibleUserId || null);
+    const nextResponsibleUserName = cur.responsibleUserName || rep.name || repNameFallback || '';
+    const nextAllowed = Array.isArray(cur.allowedUserIds) ? [...cur.allowedUserIds] : [];
+    const userNeedsLink = Boolean(rep.user_id) && !nextAllowed.includes(String(rep.user_id));
+    if (userNeedsLink) nextAllowed.push(String(rep.user_id));
+    const shouldReactivate = cur.status === 'suspended' && rep.status !== 'inactive';
+    const needsSync =
+      shouldReactivate ||
+      userNeedsLink ||
+      (Boolean(rep.user_id) && cur.responsibleUserId !== String(rep.user_id)) ||
+      (!cur.responsibleUserName && Boolean(nextResponsibleUserName));
+    if (needsSync) {
+      const nextStatus = shouldReactivate ? 'active' : cur.status;
+      const upd = await client.query(
+        `UPDATE cashboxes
+         SET status = $1,
+             responsible_user_id = $2,
+             responsible_user_name = $3,
+             allowed_user_ids = $4::jsonb,
+             updated_at = NOW()
+         WHERE id = $5
+         RETURNING *`,
+        [nextStatus, nextResponsibleUserId, nextResponsibleUserName, JSON.stringify(Array.from(new Set(nextAllowed))), cur.id]
+      );
+      if (upd.rows[0]) return mapPgCashbox(upd.rows[0]);
     }
     return cur;
   }
@@ -550,7 +572,17 @@ export function ensureRepCustodyCashboxJson(db, repId) {
   }
   let cb = db.cashboxes.find((c) => c.representativeId === rep.id && c.subtype === 'rep_cashbox');
   if (cb) {
-    if (cb.status === 'suspended') cb.status = 'active';
+    if (cb.status === 'suspended' && rep.status !== 'inactive') cb.status = 'active';
+    if (rep.userId) {
+      cb.responsibleUserId = rep.userId;
+      const allowed = Array.isArray(cb.allowedUserIds) ? [...cb.allowedUserIds] : [];
+      if (!allowed.includes(rep.userId)) {
+        allowed.push(rep.userId);
+        cb.allowedUserIds = allowed;
+      }
+    }
+    if (!cb.responsibleUserName && rep.name) cb.responsibleUserName = rep.name;
+    cb.updatedAt = nowIso();
     return cb;
   }
   const seq = nextJsonSeq(db, 'treasuryAccountCode');
@@ -1083,6 +1115,15 @@ export async function createTreasuryAccount(input, actor) {
 
   if (await isPgMode()) {
     return withTransaction(async (client) => {
+      if (subtype === 'rep_cashbox' && representativeId) {
+        const dupRepCb = await client.query(
+          `SELECT id FROM cashboxes WHERE representative_id = $1 AND subtype = 'rep_cashbox' LIMIT 1`,
+          [representativeId]
+        );
+        if (dupRepCb.rows[0]) {
+          throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا المندوب ولا يمكن إنشاء خزنتين لنفس المندوب', 'DUPLICATE_REP_CASHBOX');
+        }
+      }
       const prefix = SUBTYPE_CODE_PREFIX[subtype] || 'CB';
       const accountCode = cleanStr(input.accountCode, 64) || await allocateUniquePgAccountCode(client, prefix);
       const id = generateServerId(subtype === 'bank' ? 'BNK' : subtype === 'ewallet' ? 'EW' : 'CB');
@@ -1135,6 +1176,11 @@ export async function createTreasuryAccount(input, actor) {
 
   return withJsonTransaction((db) => {
     ensureJsonTreasuryState(db);
+    if (subtype === 'rep_cashbox' && representativeId) {
+      if (db.cashboxes.some((c) => c.representativeId === representativeId && c.subtype === 'rep_cashbox')) {
+        throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا المندوب ولا يمكن إنشاء خزنتين لنفس المندوب', 'DUPLICATE_REP_CASHBOX');
+      }
+    }
     const seq = nextJsonSeq(db, 'treasuryAccountCode');
     const prefix = SUBTYPE_CODE_PREFIX[subtype] || 'CB';
     const accountCode = cleanStr(input.accountCode, 64) || `${prefix}-${String(seq).padStart(4, '0')}`;
@@ -1207,6 +1253,15 @@ export async function updateTreasuryAccount(accountId, input, actor) {
       if (!name) throw new AppError(400, 'الاسم مطلوب', 'VALIDATION_ERROR');
       const subtype = input.subtype !== undefined ? deriveSubtype(input.subtype, input.type || oldAcc.type) : oldAcc.subtype;
       if (subtype === 'in_transit') throw new AppError(400, 'نوع غير مسموح', 'INVALID_SUBTYPE');
+      if (subtype === 'rep_cashbox' && oldAcc.representativeId && oldAcc.subtype !== 'rep_cashbox') {
+        const dupRepCb = await client.query(
+          `SELECT id FROM cashboxes WHERE representative_id = $1 AND subtype = 'rep_cashbox' AND id <> $2 LIMIT 1`,
+          [oldAcc.representativeId, id]
+        );
+        if (dupRepCb.rows[0]) {
+          throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا المندوب ولا يمكن إنشاء خزنتين لنفس المندوب', 'DUPLICATE_REP_CASHBOX');
+        }
+      }
       const type = deriveLegacyType(subtype, oldAcc.type);
       const accountNumber = input.accountNumber !== undefined ? cleanStr(input.accountNumber, 128) : oldAcc.accountNumber;
       const branchId = input.branchId !== undefined ? (cleanStr(input.branchId, 64) || null) : oldAcc.branchId;
@@ -1259,6 +1314,11 @@ export async function updateTreasuryAccount(accountId, input, actor) {
     if (input.subtype !== undefined) {
       const nextSub = deriveSubtype(input.subtype, input.type || cb.type);
       if (nextSub === 'in_transit') throw new AppError(400, 'نوع غير مسموح', 'INVALID_SUBTYPE');
+      if (nextSub === 'rep_cashbox' && cb.representativeId && cb.subtype !== 'rep_cashbox') {
+        if (db.cashboxes.some((c) => c.id !== id && c.representativeId === cb.representativeId && c.subtype === 'rep_cashbox')) {
+          throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا المندوب ولا يمكن إنشاء خزنتين لنفس المندوب', 'DUPLICATE_REP_CASHBOX');
+        }
+      }
       cb.subtype = nextSub;
       cb.type = deriveLegacyType(nextSub, cb.type);
     }
