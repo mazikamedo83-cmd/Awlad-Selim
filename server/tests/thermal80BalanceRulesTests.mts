@@ -144,7 +144,16 @@ console.log('=== TEJARTY STORE 80mm Thermal & Mandatory Balance Rules Acceptance
 await test('0. Default 80mm thermal is enforced across all runtime fallbacks and seed files', () => {
   const dualSvc = fs.readFileSync(path.join(root, 'src/services/dualPrintService.ts'), 'utf8');
   assert.ok(!dualSvc.includes("options.format || 'a4'"), 'dualPrintService must never fall back to A4');
-  assert.ok(dualSvc.includes("options.format || 'thermal80'"));
+  assert.ok(
+    dualSvc.includes("options.format || 'thermal80'") ||
+      dualSvc.includes('options.format || repGlobal.format'),
+    'dualPrintService must default via centralized print config'
+  );
+  const globalCfg = fs.readFileSync(path.join(root, 'src/utils/globalPrintConfig.ts'), 'utf8');
+  assert.ok(
+    globalCfg.includes("return 'thermal80';"),
+    'globalPrintConfig normalizeFormat must default to thermal80'
+  );
 
   const wysiwyg = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
   assert.ok(!wysiwyg.includes("options.format || 'a4'"), 'wysiwygPrint must never fall back to A4');

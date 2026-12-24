@@ -420,8 +420,8 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
               `Batch already settled (${res.batch?.batchNumber || ''}) with zero duplication.`
             )
           : t(
-              `تم استلام وتسوية الدفعة ${res.batch?.batchNumber || ''} وربط كافة المستندات بأمر التحويل الأصلي وتوريد ${formatLocaleNumber(res.cashSettledAmount || 0)} ${currencyLabel} إلى خزينة الدرج.`,
-              `Settled batch ${res.batch?.batchNumber || ''}, linked all documents to the original transfer order, and deposited ${formatLocaleNumber(res.cashSettledAmount || 0)} ${currencyLabel} to main drawer cashbox.`
+              `تم استلام وتسوية الدفعة ${res.batch?.batchNumber || ''} وربط كافة المستندات بأمر التحويل الأصلي وتوريد ${formatLocaleNumber(res.cashSettledAmount || 0)} ${currencyLabel} إلى الخزينة الرئيسية.`,
+              `Settled batch ${res.batch?.batchNumber || ''}, linked all documents to the original transfer order, and deposited ${formatLocaleNumber(res.cashSettledAmount || 0)} ${currencyLabel} to the primary cashbox.`
             ),
       });
       await Promise.all([loadSettlementBatches(), loadActivityLog(), refreshData()]);

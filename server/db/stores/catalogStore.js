@@ -1561,9 +1561,17 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
       if (requestedCashboxId) {
         cbRes = await client.query('SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE', [requestedCashboxId]);
       } else {
-        const defRes = await client.query('SELECT id FROM cashboxes ORDER BY is_default DESC LIMIT 1');
+        const defRes = await client.query(
+          `SELECT id FROM cashboxes
+           WHERE COALESCE(is_archived, FALSE) = FALSE
+             AND COALESCE(status, 'active') = 'active'
+             AND id <> 'cb-in-transit'
+             AND COALESCE(subtype, 'main_cashbox') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox')
+           ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC, id ASC
+           LIMIT 1`
+        );
         const defId = defRes.rows[0]?.id;
-        if (!defId) throw new AppError(400, 'لا توجد خزينة متاحة', 'CASHBOX_REQUIRED');
+        if (!defId) throw new AppError(400, 'لا توجد خزينة رئيسية نشطة متاحة', 'CASHBOX_REQUIRED');
         cbRes = await client.query('SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE', [defId]);
       }
       if (!cbRes.rows[0]) throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
@@ -1832,9 +1840,18 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
     const cust = db.customers.find((c) => c.id === customerId);
     if (!cust) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
     const requestedCashboxId = actor?.role === 'representative' ? undefined : cashboxId;
+    const activeOperational = (db.cashboxes || []).filter(
+      (c) =>
+        !c.isArchived &&
+        (c.status || 'active') === 'active' &&
+        c.id !== 'cb-in-transit' &&
+        !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '').toLowerCase())
+    );
     const cb = requestedCashboxId
       ? db.cashboxes.find((c) => c.id === requestedCashboxId)
-      : db.cashboxes.find((c) => c.isDefault) || db.cashboxes[0];
+      : activeOperational.find((c) => c.isPrimary) ||
+        activeOperational.find((c) => c.isDefault) ||
+        activeOperational[0];
     if (!cb) throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
 
     const prevCbBalance = round2(Number(cb.currentBalance || 0));

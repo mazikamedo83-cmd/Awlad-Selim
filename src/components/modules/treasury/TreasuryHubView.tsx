@@ -274,6 +274,14 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     notes: '',
   });
 
+  const [legacySettleModalOpen, setLegacySettleModalOpen] = useState(false);
+  const [legacySettleForm, setLegacySettleForm] = useState({
+    targetCashboxId: '',
+    amount: '',
+    reason: 'تسوية رصيد تاريخي من الحساب الملغى إلى خزينة نشطة',
+  });
+  const [settlingLegacy, setSettlingLegacy] = useState(false);
+
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
@@ -286,8 +294,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
 
   const primaryAccount = useMemo(
     () =>
-      accounts.find((a) => a.isPrimary && !a.isArchived && a.status === 'active') ||
-      accounts.find((a) => a.isDefault && !a.isArchived && a.status === 'active') ||
+      accounts.find((a) => a.isPrimary && !a.isArchived && a.status === 'active' && a.id !== 'cb-in-transit' && a.subtype !== 'in_transit') ||
+      accounts.find((a) => a.isDefault && !a.isArchived && a.status === 'active' && a.id !== 'cb-in-transit' && a.subtype !== 'in_transit') ||
       null,
     [accounts]
   );
@@ -295,7 +303,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
   const operationalAccounts = useMemo(
     () =>
       accounts.filter(
-        (a) => !a.isSystem && !a.isArchived && a.subtype !== 'in_transit' && a.status === 'active'
+        (a) => !a.isSystem && !a.isArchived && a.id !== 'cb-in-transit' && a.subtype !== 'in_transit' && a.status === 'active'
       ),
     [accounts]
   );
@@ -642,6 +650,26 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     }
   };
 
+  const handleSettleLegacyInTransit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (settlingLegacy) return;
+    setSettlingLegacy(true);
+    try {
+      const res = await treasuryApi.settleLegacyInTransit({
+        targetCashboxId: legacySettleForm.targetCashboxId,
+        amount: Number(legacySettleForm.amount),
+        reason: legacySettleForm.reason.trim() || undefined,
+      });
+      setLegacySettleModalOpen(false);
+      showNotice(`تمت تسوية ${fmtMoney(res.settledAmount)} بنجاح (مرجع: ${res.referenceNumber})`);
+      await refreshAll();
+    } catch (err: any) {
+      setError(err?.message || 'تعذر تسوية الرصيد التاريخي');
+    } finally {
+      setSettlingLegacy(false);
+    }
+  };
+
   const exportStatementExcel = () => {
     if (!statement) return;
     const headers = ['التاريخ', 'رقم الحركة', 'نوع الحركة', 'داخل (+)', 'خارج (-)', 'الرصيد بعد', 'المرجع', 'ملاحظات'];
@@ -900,7 +928,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                           </button>
                           {!acc.isSystem && canCreateCashbox && (
                             <>
-                              {!isPrimary && !isArchived && acc.status === 'active' && acc.subtype !== 'in_transit' && (
+                              {!isPrimary && !isArchived && acc.status === 'active' && acc.id !== 'cb-in-transit' && acc.subtype !== 'in_transit' && (
                                 <button
                                   onClick={() => handleSetPrimary(acc)}
                                   className="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
@@ -1700,6 +1728,22 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                       {' — لم يتم حذف أو تعديل أي سجل تلقائياً.'}
                     </div>
                   </div>
+                  {currentUser?.role === 'admin' && reports.legacyInTransitReview.currentBalance > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLegacySettleForm({
+                          targetCashboxId: primaryAccount?.id || companyCashAndBanks[0]?.id || '',
+                          amount: String(reports.legacyInTransitReview!.currentBalance),
+                          reason: 'تسوية رصيد تاريخي من الحساب الملغى إلى خزينة نشطة',
+                        });
+                        setLegacySettleModalOpen(true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold cursor-pointer shrink-0"
+                    >
+                      تسوية الرصيد إلى خزينة نشطة
+                    </button>
+                  )}
                 </div>
               )}
               {reportSubTab === 'overview' && (
@@ -2090,6 +2134,64 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
         <form onSubmit={handleConfirmReasonAction} className="space-y-3" dir="rtl">
           <textarea required value={reasonText} onChange={(e) => setReasonText(e.target.value)} placeholder="اكتب السبب الموثّق..." className="w-full px-3 py-2 border rounded-xl text-sm" rows={3} />
           <button type="submit" className="w-full py-2.5 rounded-xl bg-rose-600 text-white font-semibold cursor-pointer">تأكيد التنفيذ</button>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={legacySettleModalOpen}
+        onClose={() => setLegacySettleModalOpen(false)}
+        title="تسوية الرصيد التاريخي للحساب الملغى"
+      >
+        <form onSubmit={handleSettleLegacyInTransit} className="space-y-3 text-sm" dir="rtl">
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
+            سيتم إنشاء قيد تسوية محاسبي مزدوج موثّق لنقل الرصيد من السجل التاريخي القديم إلى الخزينة النشطة المختارة دون حذف أي حركات سابقة.
+          </div>
+          <div>
+            <label className="block text-xs font-bold mb-1">الخزينة المستهدفة النشطة</label>
+            <select
+              required
+              value={legacySettleForm.targetCashboxId}
+              onChange={(e) => setLegacySettleForm({ ...legacySettleForm, targetCashboxId: e.target.value })}
+              className="w-full px-3 py-2 border rounded-xl text-sm"
+            >
+              <option value="">-- اختر الخزينة --</option>
+              {companyCashAndBanks.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} ({fmtMoney(a.currentBalance)})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-bold mb-1">مبلغ التسوية</label>
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              max={reports?.legacyInTransitReview?.currentBalance || undefined}
+              required
+              value={legacySettleForm.amount}
+              onChange={(e) => setLegacySettleForm({ ...legacySettleForm, amount: e.target.value })}
+              className="w-full px-3 py-2 border rounded-xl text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold mb-1">السبب / البيان</label>
+            <textarea
+              required
+              value={legacySettleForm.reason}
+              onChange={(e) => setLegacySettleForm({ ...legacySettleForm, reason: e.target.value })}
+              className="w-full px-3 py-2 border rounded-xl text-sm"
+              rows={2}
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={settlingLegacy}
+            className="w-full py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white font-semibold cursor-pointer"
+          >
+            {settlingLegacy ? 'جاري التنفيذ...' : 'تأكيد التسوية الموثّقة'}
+          </button>
         </form>
       </Modal>
 

@@ -3853,7 +3853,7 @@ export async function evaluateCartPricingPreview(payload = {}, authContext = nul
     );
   } else {
     const db = readJsonDatabase();
-    const mobileCfg = db.settings?.extraSettings?.mobileConfig || {};
+    const mobileCfg = db.settings?.extraSettings?.mobileConfig || db.settings?.mobileConfig || {};
     allowPriceView = !isCustomer || mobileCfg.allowCustomerPriceView !== false;
     if (targetCustomerId && !customer) {
       customer = (db.customers || []).find((c) => c.id === targetCustomerId) || null;
@@ -4123,7 +4123,7 @@ export async function getPublishedMarketingCatalogForActor(
     }
     const db = readJsonDatabase();
     const prods = (db.products || []).filter((p) => p.status === 'active');
-    const mobileCfg = db.settings?.extraSettings?.mobileConfig || {};
+    const mobileCfg = db.settings?.extraSettings?.mobileConfig || db.settings?.mobileConfig || {};
     const demandByProductId = new Map();
     for (const inv of db.invoices || []) {
       if (inv.type !== 'sales' || inv.status !== 'confirmed') continue;

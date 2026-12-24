@@ -4583,37 +4583,55 @@ export async function initializeSchema(customPool = null, options = {}) {
           }
         }
       }
-      // Convert any legacy system-locked cb-in-transit row into a normal manageable cashbox without deleting data or balances
+      // Convert any legacy system-locked cb-in-transit or subtype='in_transit' row into a normal manageable cashbox without deleting data or balances
       try {
         await currentPool.query(
-          `UPDATE cashboxes SET is_system = FALSE, subtype = CASE WHEN subtype = 'in_transit' THEN 'sub_cashbox' ELSE subtype END WHERE id = 'cb-in-transit' AND (COALESCE(is_system, FALSE) = TRUE OR subtype = 'in_transit')`
+          `UPDATE cashboxes
+           SET is_system = FALSE,
+               is_primary = FALSE,
+               is_default = FALSE,
+               subtype = CASE WHEN subtype = 'in_transit' THEN 'sub_cashbox' ELSE subtype END
+           WHERE (id = 'cb-in-transit' OR subtype = 'in_transit')
+             AND (
+               COALESCE(is_system, FALSE) = TRUE
+               OR subtype = 'in_transit'
+               OR COALESCE(is_primary, FALSE) = TRUE
+               OR COALESCE(is_default, FALSE) = TRUE
+             )`
         );
       } catch {
         // non-fatal on minimal schemas
       }
-      // Ensure at most one primary cashbox exists, synchronized with is_default
+      // Ensure at most one eligible operational primary cashbox exists, synchronized with is_default
       const cbRes = await currentPool.query(
         `SELECT id, subtype, status, is_primary, is_default, is_archived, created_at FROM cashboxes ORDER BY created_at ASC, id ASC`
       );
       const rows = cbRes.rows || [];
       if (rows.length > 0) {
-        const currentPrimaries = rows.filter((r) => Boolean(r.is_primary) && !r.is_archived && r.status !== 'suspended');
+        const isEligiblePrimary = (r) =>
+          !r.is_archived &&
+          (r.status || 'active') === 'active' &&
+          r.id !== 'cb-in-transit' &&
+          !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(r.subtype || '').toLowerCase());
+        const currentPrimaries = rows.filter((r) => Boolean(r.is_primary) && isEligiblePrimary(r));
         let chosen = currentPrimaries[0] || null;
         if (!chosen) {
-          const eligible = rows.filter(
-            (r) =>
-              !r.is_archived &&
-              r.status !== 'suspended' &&
-              r.id !== 'cb-in-transit' &&
-              !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(r.subtype || '').toLowerCase())
-          );
+          const eligible = rows.filter(isEligiblePrimary);
           chosen = eligible.find((r) => Boolean(r.is_default)) || eligible[0] || null;
         }
         if (chosen) {
-          await currentPool.query(`UPDATE cashboxes SET is_primary = FALSE, is_default = FALSE WHERE id <> $1 AND (COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE)`, [chosen.id]);
-          await currentPool.query(`UPDATE cashboxes SET is_primary = TRUE, is_default = TRUE WHERE id = $1 AND (COALESCE(is_primary, FALSE) = FALSE OR COALESCE(is_default, FALSE) = FALSE)`, [chosen.id]);
+          await currentPool.query(
+            `UPDATE cashboxes SET is_primary = FALSE, is_default = FALSE WHERE id <> $1 AND (COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE)`,
+            [chosen.id]
+          );
+          await currentPool.query(
+            `UPDATE cashboxes SET is_primary = TRUE, is_default = TRUE WHERE id = $1 AND (COALESCE(is_primary, FALSE) = FALSE OR COALESCE(is_default, FALSE) = FALSE)`,
+            [chosen.id]
+          );
         } else {
-          await currentPool.query(`UPDATE cashboxes SET is_primary = FALSE, is_default = FALSE WHERE (COALESCE(is_archived, FALSE) = TRUE OR COALESCE(status, 'active') <> 'active' OR subtype = 'in_transit') AND (COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE)`);
+          await currentPool.query(
+            `UPDATE cashboxes SET is_primary = FALSE, is_default = FALSE WHERE (COALESCE(is_archived, FALSE) = TRUE OR COALESCE(status, 'active') <> 'active' OR id = 'cb-in-transit' OR subtype IN ('in_transit', 'rep_cashbox', 'employee_cashbox')) AND (COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE)`
+          );
         }
       }
       // Guarded partial unique indexes (safe on both real PostgreSQL and pg-mem)

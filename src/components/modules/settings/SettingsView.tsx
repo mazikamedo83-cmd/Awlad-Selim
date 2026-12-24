@@ -273,8 +273,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
 
   // Extra Control Panel Settings State
   const extra: ExtraSettingsConfig = settings.extraSettings || {};
+  const activeOperationalCashboxes = cashboxes.filter(
+    (cb) =>
+      !cb.isArchived &&
+      (cb.status || 'active') === 'active' &&
+      cb.id !== 'cb-in-transit' &&
+      !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(cb.subtype || ''))
+  );
+  const defaultPrimaryCashboxId =
+    (activeOperationalCashboxes.find((cb) => cb.isPrimary) ||
+      activeOperationalCashboxes.find((cb) => cb.isDefault) ||
+      activeOperationalCashboxes[0])?.id || '';
   const [branches, setBranches] = useState<BranchSettingItem[]>(extra.branches || [
-    { id: 'BR-MAIN', name: t('الفرع الرئيسي - تجارتي ستور', 'Main Branch - TEJARTY STORE'), code: 'MAIN', warehouseId: warehouses[0]?.id, cashboxId: cashboxes[0]?.id, isDefault: true, isActive: true },
+    { id: 'BR-MAIN', name: t('الفرع الرئيسي - تجارتي ستور', 'Main Branch - TEJARTY STORE'), code: 'MAIN', warehouseId: warehouses[0]?.id, cashboxId: defaultPrimaryCashboxId || undefined, isDefault: true, isActive: true },
   ]);
   const [newBranchName, setNewBranchName] = useState('');
   const [newBranchCode, setNewBranchCode] = useState('');
@@ -282,7 +293,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   const [newBranchPhone, setNewBranchPhone] = useState('');
   const [newBranchAddress, setNewBranchAddress] = useState('');
   const [newBranchWarehouseId, setNewBranchWarehouseId] = useState(warehouses[0]?.id || '');
-  const [newBranchCashboxId, setNewBranchCashboxId] = useState(cashboxes[0]?.id || '');
+  const [newBranchCashboxId, setNewBranchCashboxId] = useState(defaultPrimaryCashboxId);
 
   const [barcodeConfig, setBarcodeConfig] = useState(extra.barcodeConfig || {
     labelWidthMm: 50,

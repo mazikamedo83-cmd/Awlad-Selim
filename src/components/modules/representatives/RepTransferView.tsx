@@ -1792,8 +1792,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
                 <h4 className="font-black text-xs">{t('دورة عمل أوامر تحويل الأصناف والعهدة المالية:', 'Transfer Orders & Custody Workflow:')}</h4>
                 <p className="mt-0.5 leading-relaxed text-[#002160] text-[11px]">
                   {t(
-                    'يصدر كل أمر تحويل برقم فاتورة بضاعة (TINV) ورقم سند مالي (TVCH) عند إرفاق نقدية من خزينة الدرج. لا تدخل البضاعة أو النقدية عهدة المندوب إلا بعد ضغط المندوب «استلام».',
-                    'Each transfer order issues a goods invoice (TINV) and optional financial voucher (TVCH) from the main drawer cashbox. Goods and cash only enter rep custody upon clicking Receive.'
+                    'يصدر كل أمر تحويل برقم فاتورة بضاعة (TINV) ورقم سند مالي (TVCH) عند إرفاق نقدية من الخزينة الرئيسية. لا تدخل البضاعة أو النقدية عهدة المندوب إلا بعد ضغط المندوب «استلام».',
+                    'Each transfer order issues a goods invoice (TINV) and optional financial voucher (TVCH) from the primary cashbox. Goods and cash only enter rep custody upon clicking Receive.'
                   )}
                 </p>
               </div>

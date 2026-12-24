@@ -54,13 +54,44 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   const [expenseTypeFilter, setExpenseTypeFilter] = useState<'all' | 'expense' | 'income'>('all');
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  const activeOperationalCashboxes = useMemo(
+    () =>
+      cashboxes.filter(
+        (c) =>
+          !c.isArchived &&
+          (c.status || 'active') === 'active' &&
+          c.id !== 'cb-in-transit' &&
+          !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '').toLowerCase())
+      ),
+    [cashboxes]
+  );
+  const selectableActiveCashboxes = useMemo(
+    () =>
+      cashboxes.filter(
+        (c) =>
+          !c.isArchived &&
+          (c.status || 'active') === 'active' &&
+          c.id !== 'cb-in-transit' &&
+          String(c.subtype || '').toLowerCase() !== 'in_transit'
+      ),
+    [cashboxes]
+  );
+  const primaryCashbox = useMemo(
+    () =>
+      activeOperationalCashboxes.find((c) => c.isPrimary) ||
+      activeOperationalCashboxes.find((c) => c.isDefault) ||
+      activeOperationalCashboxes[0] ||
+      null,
+    [activeOperationalCashboxes]
+  );
+
   // Customer Accounts Filter / Sort / Modals
   const [custSearch, setCustSearch] = useState('');
   const [custDirFilter, setCustDirFilter] = useState<'all' | 'debt' | 'credit' | 'settled'>('all');
   const [custSort, setCustSort] = useState<'balance_desc' | 'balance_asc' | 'name'>('balance_desc');
   const [custPaymentTarget, setCustPaymentTarget] = useState<Customer | null>(null);
   const [custPayAmount, setCustPayAmount] = useState<number>(0);
-  const [custPayCashboxId, setCustPayCashboxId] = useState<string>(cashboxes[0]?.id || '');
+  const [custPayCashboxId, setCustPayCashboxId] = useState<string>(primaryCashbox?.id || '');
   const [custPayMethod, setCustPayMethod] = useState<'cash' | 'bank' | 'cheque'>('cash');
   const [custPayNotes, setCustPayNotes] = useState<string>('');
   const [custPayError, setCustPayError] = useState<string | null>(null);
@@ -77,7 +108,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   const [suppSort, setSuppSort] = useState<'balance_desc' | 'balance_asc' | 'name'>('balance_desc');
   const [suppPaymentTarget, setSuppPaymentTarget] = useState<Supplier | null>(null);
   const [suppPayAmount, setSuppPayAmount] = useState<number>(0);
-  const [suppPayCashboxId, setSuppPayCashboxId] = useState<string>(cashboxes[0]?.id || '');
+  const [suppPayCashboxId, setSuppPayCashboxId] = useState<string>(primaryCashbox?.id || '');
   const [suppPayNotes, setSuppPayNotes] = useState<string>('');
   const [suppPayError, setSuppPayError] = useState<string | null>(null);
   const [isSubmittingSuppPay, setIsSubmittingSuppPay] = useState(false);
@@ -109,8 +140,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
 
   // Transfer modal
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(initialTab === 'transfer');
-  const [fromCbId, setFromCbId] = useState(cashboxes[0]?.id || '');
-  const [toCbId, setToCbId] = useState(cashboxes[1]?.id || cashboxes[0]?.id || '');
+  const [fromCbId, setFromCbId] = useState(primaryCashbox?.id || '');
+  const [toCbId, setToCbId] = useState(
+    selectableActiveCashboxes.find((c) => c.id !== primaryCashbox?.id)?.id || primaryCashbox?.id || ''
+  );
   const [transferAmount, setTransferAmount] = useState<number | ''>('');
   const [transferNotes, setTransferNotes] = useState('');
   const [transferError, setTransferError] = useState<string | null>(null);
@@ -1437,14 +1470,34 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               sortable: true,
               sortValue: (cb) => cb.name,
               exportValue: (cb) => cb.name,
-              render: (cb) => (
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded bg-blue-50 text-blue-900 flex items-center justify-center shrink-0">
-                    {cb.type === 'bank' ? <Landmark className="w-3.5 h-3.5" /> : <Wallet className="w-3.5 h-3.5" />}
-                  </span>
-                  <span className="font-bold text-slate-900">{cb.name}</span>
-                </div>
-              ),
+              render: (cb) => {
+                const isPrimary = Boolean(cb.isPrimary && !cb.isArchived && (cb.status || 'active') === 'active' && cb.id !== 'cb-in-transit');
+                const isArchived = Boolean(cb.isArchived);
+                const isSuspended = !isArchived && cb.status === 'suspended';
+                return (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="w-6 h-6 rounded bg-blue-50 text-blue-900 flex items-center justify-center shrink-0">
+                      {cb.type === 'bank' ? <Landmark className="w-3.5 h-3.5" /> : <Wallet className="w-3.5 h-3.5" />}
+                    </span>
+                    <span className="font-bold text-slate-900">{cb.name}</span>
+                    {isPrimary && (
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">
+                        {t('رئيسية', 'Primary')}
+                      </span>
+                    )}
+                    {isArchived && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                        {t('مؤرشفة', 'Archived')}
+                      </span>
+                    )}
+                    {isSuspended && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700">
+                        {t('موقوفة', 'Suspended')}
+                      </span>
+                    )}
+                  </div>
+                );
+              },
             },
             {
               key: 'type',
@@ -2406,7 +2459,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 onChange={(e) => setCustPayCashboxId(e.target.value)}
                 className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
               >
-                {cashboxes.map((cb) => (
+                {selectableActiveCashboxes.map((cb) => (
                   <option key={cb.id} value={cb.id}>
                     {cb.balanceHidden
                       ? `${cb.name} (${t('رصيد محجوب', 'Balance hidden')})`
@@ -2552,7 +2605,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 onChange={(e) => setSuppPayCashboxId(e.target.value)}
                 className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
               >
-                {cashboxes.map((cb) => (
+                {selectableActiveCashboxes.map((cb) => (
                   <option key={cb.id} value={cb.id}>
                     {cb.balanceHidden
                       ? `${cb.name} (${t('رصيد محجوب', 'Balance hidden')})`
@@ -2735,7 +2788,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               onChange={(e) => setFromCbId(e.target.value)}
               className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
             >
-              {cashboxes.map((c) => (
+              {selectableActiveCashboxes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({t('رصيدها:', 'Balance:')} {c.balanceHidden ? t('محجوب', 'Hidden') : formatLocaleNumber(c.currentBalance ?? 0)})
                 </option>
@@ -2751,7 +2804,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               onChange={(e) => setToCbId(e.target.value)}
               className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
             >
-              {cashboxes.map((c) => (
+              {selectableActiveCashboxes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({t('رصيدها:', 'Balance:')} {c.balanceHidden ? t('محجوب', 'Hidden') : formatLocaleNumber(c.currentBalance ?? 0)})
                 </option>
@@ -2937,7 +2990,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               onChange={(e) => setSelectedCashboxId(e.target.value)}
               className="w-full h-8 border border-slate-300 rounded-md px-2.5 py-1 font-bold disabled:bg-slate-100"
             >
-              {cashboxes.map((c) => (
+              {selectableActiveCashboxes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({t('رصيدها:', 'Balance:')} {c.balanceHidden ? t('محجوب', 'Hidden') : formatLocaleNumber(c.currentBalance ?? 0)})
                 </option>

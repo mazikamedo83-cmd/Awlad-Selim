@@ -68,7 +68,7 @@ export function createEmptyDatabaseState() {
     cashboxes: [
       {
         id: 'cb-main',
-        name: 'الخزنة الرئيسية',
+        name: 'الدرج',
         type: 'cashbox',
         accountCode: 'CB-0001',
         subtype: 'main_cashbox',
