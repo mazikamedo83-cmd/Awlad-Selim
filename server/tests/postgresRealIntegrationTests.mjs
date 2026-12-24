@@ -1234,45 +1234,111 @@ try {
     }
   });
 
-  await test('13. Real PostgreSQL unified rep assignment, transfer linking, conflict guards (409), idempotency & rep visibility', async () => {
+  await test('13. Real PostgreSQL unified rep assignment, full transfer lifecycle, linking, conflict guards (409), idempotency, rep visibility & rollback/retry', async () => {
+    const pool = getPool();
+    const readProdStock = async () => {
+      const r = (await pool.query('SELECT stock_per_warehouse FROM products WHERE id = $1', [productId])).rows[0];
+      return r?.stock_per_warehouse || {};
+    };
+    const stockBefore = await readProdStock();
+    const mainBefore = Number(stockBefore[mainWhId] || 0);
+    const vanBefore = Number(stockBefore[repVanWhId] || 0);
+
+    // 1. Create transfer order using official API contract (requestedQty) + Idempotency-Key
+    const trIdemKey = `PG-TR-IDEM-${Date.now()}`;
     const trCreate = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
       token: adminToken,
+      headers: { 'Idempotency-Key': trIdemKey },
       body: {
         representativeId: repId,
         sourceWarehouseId: mainWhId,
         targetWarehouseId: repVanWhId,
-        items: [{ productId, unit: 'قطعة', quantity: 1 }],
-        notes: 'أمر تحويل لاختبار الربط على PostgreSQL',
+        items: [{ productId, unit: 'كيس', requestedQty: 1 }],
+        notes: 'أمر تحويل لاختبار الدورة الكاملة على PostgreSQL',
       },
     });
-    assert.ok([200, 201].includes(trCreate.status), JSON.stringify(trCreate.json));
-    const trObj = trCreate.json.transfer || trCreate.json.request || trCreate.json;
+    assert.equal(trCreate.status, 201, JSON.stringify(trCreate.json));
+    const trObj = trCreate.json.request;
     assert.ok(trObj?.id, 'Transfer order must have an id');
+    // 2. Verify generated request number format & rep/warehouse links
+    assert.match(String(trObj.requestNumber || ''), /^RTR-\d{5,}$/, `Unexpected transfer requestNumber: ${trObj.requestNumber}`);
+    assert.equal(trObj.representativeId, repId);
+    assert.equal(trObj.sourceWarehouseId, mainWhId);
+    assert.equal(trObj.targetWarehouseId, repVanWhId);
+    assert.equal(trObj.status, 'pending');
 
+    const trDbInitial = (
+      await pool.query(
+        'SELECT id, request_number, representative_id, source_warehouse_id, target_warehouse_id, status FROM rep_item_transfers WHERE id = $1',
+        [trObj.id]
+      )
+    ).rows[0];
+    assert.equal(trDbInitial?.request_number, trObj.requestNumber);
+    assert.equal(trDbInitial?.representative_id, repId);
+    assert.equal(trDbInitial?.source_warehouse_id, mainWhId);
+    assert.equal(trDbInitial?.target_warehouse_id, repVanWhId);
+
+    // 3. Idempotency check on POST /api/inventory/rep-item-transfers (no duplicate row)
+    const trRetry = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+      token: adminToken,
+      headers: { 'Idempotency-Key': trIdemKey },
+      body: {
+        representativeId: repId,
+        sourceWarehouseId: mainWhId,
+        targetWarehouseId: repVanWhId,
+        items: [{ productId, unit: 'كيس', requestedQty: 1 }],
+        notes: 'إعادة محاولة بنفس مفتاح عدم التكرار',
+      },
+    });
+    assert.equal(trRetry.status, 200, JSON.stringify(trRetry.json));
+    assert.equal(trRetry.json?.request?.deduplicated, true);
+    assert.equal(trRetry.json?.request?.id, trObj.id);
+    assert.equal(trRetry.json?.request?.requestNumber, trObj.requestNumber);
+    const trDupCnt = Number(
+      (await pool.query('SELECT COUNT(*)::int AS cnt FROM rep_item_transfers WHERE idempotency_key = $1', [trIdemKey])).rows[0].cnt
+    );
+    assert.equal(trDupCnt, 1, 'Idempotent retry must create strictly 1 rep_item_transfers row');
+
+    // Create customer order for linking tests
     const ordCreate = await req(baseUrl, 'POST', '/api/orders', {
       token: adminToken,
       body: {
         customerId,
-        items: [{ productId, unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 20 }],
-        notes: 'طلب عميل لاختبار إسناد المندوب على PostgreSQL',
+        items: [{ productId, unit: 'كيس', unitFactor: 1, quantity: 1, unitPrice: 20 }],
+        notes: 'طلب عميل لاختبار إسناد المندوب والربط على PostgreSQL',
       },
     });
     assert.equal(ordCreate.status, 201, JSON.stringify(ordCreate.json));
     const ordId = ordCreate.json.order.id;
 
-    // Create a second rep to verify mismatch conflict (409)
-    const rep2Create = await req(baseUrl, 'POST', '/api/representatives', {
+    // Register a second representative (with token) to verify mismatch conflict (409) & RBAC visibility isolation
+    const rep2Reg = await req(baseUrl, 'POST', '/api/auth/register', {
+      body: {
+        role: 'representative',
+        fullName: 'مندوب ثاني اختبار تعارض',
+        username: `pg_rep2_${Date.now()}`,
+        phone: `010${Math.floor(10000000 + Math.random() * 89999999)}`,
+        password: 'PgRep2Password!2026',
+        area: 'المعادي',
+      },
+    });
+    assert.equal(rep2Reg.status, 201, JSON.stringify(rep2Reg.json));
+    const rep2Id = rep2Reg.json.representativeProfile.id;
+    const rep2Token = rep2Reg.json.accessToken;
+
+    // Also verify POST /api/admin/representatives (official admin route) works cleanly
+    const rep3Create = await req(baseUrl, 'POST', '/api/admin/representatives', {
       token: adminToken,
       body: {
-        name: 'مندوب ثاني اختبار تعارض',
+        name: 'مندوب ثالث إدارة PG',
         phone: `010${Math.floor(10000000 + Math.random() * 89999999)}`,
         commissionRate: 0,
       },
     });
-    assert.ok([200, 201].includes(rep2Create.status), JSON.stringify(rep2Create.json));
-    const rep2Id = (rep2Create.json.representative || rep2Create.json).id;
+    assert.equal(rep3Create.status, 201, JSON.stringify(rep3Create.json));
+    assert.ok(rep3Create.json?.representative?.id, 'Admin representative creation must return representative.id');
 
-    // Mismatched rep + transfer must fail 409
+    // 4. Mismatched rep + transfer must fail 409
     const badAssign = await req(baseUrl, 'POST', `/api/orders/${ordId}/assign-rep`, {
       token: adminToken,
       body: { repId: rep2Id, linkedRepTransferId: trObj.id },
@@ -1280,7 +1346,7 @@ try {
     assert.equal(badAssign.status, 409, `Expected 409 on rep/transfer mismatch, got ${badAssign.status}`);
     assert.equal(badAssign.json?.code, 'REP_TRANSFER_REP_MISMATCH');
 
-    // Valid assign + bidirectional link
+    // 5. Valid assign + bidirectional link
     const okAssign = await req(baseUrl, 'POST', `/api/orders/${ordId}/assign-rep`, {
       token: adminToken,
       body: { repId, linkedRepTransferId: trObj.id, notes: 'إسناد وربط متزامن' },
@@ -1290,9 +1356,9 @@ try {
     assert.equal(okAssign.json.order.deliveryRepId, repId);
     const ver1 = Number(okAssign.json.order.version || 1);
 
-    // Idempotent retry must NOT bump version or duplicate history
+    // 6. Idempotent retry of assign-rep must NOT bump version or duplicate history
     const histBefore = Number(
-      (await getPool().query('SELECT COUNT(*)::int AS cnt FROM order_status_history WHERE order_id = $1', [ordId])).rows[0].cnt
+      (await pool.query('SELECT COUNT(*)::int AS cnt FROM order_status_history WHERE order_id = $1', [ordId])).rows[0].cnt
     );
     const retryAssign = await req(baseUrl, 'POST', `/api/orders/${ordId}/assign-rep`, {
       token: adminToken,
@@ -1301,11 +1367,52 @@ try {
     assert.equal(retryAssign.status, 200, JSON.stringify(retryAssign.json));
     assert.equal(Number(retryAssign.json.order.version || 1), ver1);
     const histAfter = Number(
-      (await getPool().query('SELECT COUNT(*)::int AS cnt FROM order_status_history WHERE order_id = $1', [ordId])).rows[0].cnt
+      (await pool.query('SELECT COUNT(*)::int AS cnt FROM order_status_history WHERE order_id = $1', [ordId])).rows[0].cnt
     );
     assert.equal(histAfter, histBefore);
 
-    // Changing rep without resolving linked transfer must fail 409
+    // 7. Transfer row in PostgreSQL must carry reverse link
+    const trRow = (
+      await pool.query('SELECT linked_customer_order_id FROM rep_item_transfers WHERE id = $1', [trObj.id])
+    ).rows[0];
+    assert.equal(trRow?.linked_customer_order_id, ordId);
+
+    // 8. Prevent linking the same customer order to a SECOND transfer (via create & via link-transfer)
+    const secondTrBlocked = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+      token: adminToken,
+      body: {
+        representativeId: repId,
+        sourceWarehouseId: mainWhId,
+        targetWarehouseId: repVanWhId,
+        linkedCustomerOrderId: ordId,
+        items: [{ productId, unit: 'كيس', requestedQty: 1 }],
+      },
+    });
+    assert.equal(secondTrBlocked.status, 409, `Expected 409 when creating second transfer for linked order, got ${secondTrBlocked.status}`);
+    assert.equal(secondTrBlocked.json?.code, 'ORDER_ALREADY_LINKED_TO_TRANSFER');
+
+    const unlinkedTrRes = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+      token: adminToken,
+      body: {
+        representativeId: repId,
+        sourceWarehouseId: mainWhId,
+        targetWarehouseId: repVanWhId,
+        transferMode: 'custody_dispatch',
+        items: [{ productId, unit: 'كيس', requestedQty: 2 }],
+        notes: 'إرسال عهدة بمرحلتين لاختبار الاستلام الكامل',
+      },
+    });
+    assert.equal(unlinkedTrRes.status, 201, JSON.stringify(unlinkedTrRes.json));
+    const dispatchTr = unlinkedTrRes.json.request;
+
+    const secondLinkBlocked = await req(baseUrl, 'POST', `/api/orders/${ordId}/link-transfer`, {
+      token: adminToken,
+      body: { transferId: dispatchTr.id },
+    });
+    assert.equal(secondLinkBlocked.status, 409, `Expected 409 on linking order to a second transfer, got ${secondLinkBlocked.status}`);
+    assert.equal(secondLinkBlocked.json?.code, 'ORDER_ALREADY_LINKED_TO_TRANSFER');
+
+    // 9. Changing rep without resolving linked transfer must fail 409
     const conflictReassign = await req(baseUrl, 'POST', `/api/orders/${ordId}/assign-rep`, {
       token: adminToken,
       body: { repId: rep2Id },
@@ -1313,23 +1420,238 @@ try {
     assert.equal(conflictReassign.status, 409, `Expected 409 on linked order rep change, got ${conflictReassign.status}`);
     assert.equal(conflictReassign.json?.code, 'ORDER_REP_TRANSFER_CONFLICT');
 
-    // Rep sees the assigned order via repToken
+    // 10. Visibility isolation: rep1 sees assigned order & transfer; rep2 does NOT
     const repOrders = await req(baseUrl, 'GET', '/api/orders', { token: repToken });
     assert.equal(repOrders.status, 200, JSON.stringify(repOrders.json));
-    assert.ok((repOrders.json.orders || []).some((o) => o.id === ordId), 'Assigned order must appear in rep order list');
+    assert.ok((repOrders.json.orders || []).some((o) => o.id === ordId), 'Assigned order must appear in rep1 order list');
 
-    // Transfer row in PostgreSQL must carry reverse link
-    const trRow = (
-      await getPool().query('SELECT linked_customer_order_id FROM rep_item_transfers WHERE id = $1', [trObj.id])
+    const rep1Pull = await req(baseUrl, 'GET', '/api/sync/pull', { token: repToken });
+    assert.equal(rep1Pull.status, 200, JSON.stringify(rep1Pull.json));
+    assert.ok((rep1Pull.json.repItemTransfers || []).some((t) => t.id === trObj.id), 'Transfer must appear in rep1 sync pull');
+
+    const rep2Pull = await req(baseUrl, 'GET', '/api/sync/pull', { token: rep2Token });
+    assert.equal(rep2Pull.status, 200, JSON.stringify(rep2Pull.json));
+    assert.equal((rep2Pull.json.repItemTransfers || []).some((t) => t.id === trObj.id), false, 'rep2 must NEVER see rep1 transfer');
+
+    const rep2LedgerDenied = await req(baseUrl, 'GET', `/api/inventory/rep-item-transfers/${trObj.id}/ledger`, { token: rep2Token });
+    assert.equal(rep2LedgerDenied.status, 403, `Expected 403 for rep2 reading rep1 transfer ledger, got ${rep2LedgerDenied.status}`);
+    assert.equal(rep2LedgerDenied.json?.code, 'FORBIDDEN_REP_TRANSFER_ACCESS');
+
+    // 11. Full lifecycle on standard transfer: pending -> approved -> executed -> received (+ guards & stock/finance integrity)
+    const repApproveDenied = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${trObj.id}/status`, {
+      token: repToken,
+      body: { status: 'approved' },
+    });
+    assert.equal(repApproveDenied.status, 403, `Expected 403 when rep tries to approve transfer, got ${repApproveDenied.status}`);
+    assert.equal(repApproveDenied.json?.code, 'FORBIDDEN_REP_TRANSFER_APPROVAL');
+
+    const recvBeforeExec = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${trObj.id}/status`, {
+      token: adminToken,
+      body: { status: 'received' },
+    });
+    assert.equal(recvBeforeExec.status, 409, `Expected 409 when receiving before execution, got ${recvBeforeExec.status}`);
+    assert.equal(recvBeforeExec.json?.code, 'TRANSFER_NOT_EXECUTED_YET');
+
+    const approveTr = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${trObj.id}/status`, {
+      token: adminToken,
+      body: { status: 'approved', approvedItems: [{ productId, unit: 'كيس', approvedQty: 1 }], notes: 'اعتماد التحويل' },
+    });
+    assert.equal(approveTr.status, 200, JSON.stringify(approveTr.json));
+    assert.equal(approveTr.json.status, 'approved');
+
+    const execIdemKey = `PG-TR-EXEC-${Date.now()}`;
+    const execTr1 = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${trObj.id}/status`, {
+      token: adminToken,
+      headers: { 'Idempotency-Key': execIdemKey },
+      body: { status: 'executed', approvedItems: [{ productId, unit: 'كيس', approvedQty: 1 }], notes: 'تنفيذ التحويل' },
+    });
+    assert.equal(execTr1.status, 200, JSON.stringify(execTr1.json));
+    assert.equal(execTr1.json.status, 'executed');
+
+    const execTrIdemRetry = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${trObj.id}/status`, {
+      token: adminToken,
+      headers: { 'Idempotency-Key': execIdemKey },
+      body: { status: 'executed' },
+    });
+    assert.equal(execTrIdemRetry.status, 200, JSON.stringify(execTrIdemRetry.json));
+    assert.equal(execTrIdemRetry.json.deduplicated, true);
+
+    const execTrDup = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${trObj.id}/status`, {
+      token: adminToken,
+      body: { status: 'executed' },
+    });
+    assert.equal(execTrDup.status, 409, `Expected 409 on duplicate transfer execution, got ${execTrDup.status}`);
+    assert.equal(execTrDup.json?.code, 'ALREADY_EXECUTED');
+
+    const stockAfterStdExec = await readProdStock();
+    assert.equal(Number(stockAfterStdExec[mainWhId]), mainBefore - 1, 'Standard transfer execution must deduct 1 from main warehouse');
+    assert.equal(Number(stockAfterStdExec[repVanWhId]), vanBefore + 1, 'Standard transfer execution must add 1 to rep van warehouse');
+
+    const recvTr1 = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${trObj.id}/status`, {
+      token: repToken,
+      body: { status: 'received', receivedItems: [{ productId, unit: 'كيس', actualReceivedQty: 1 }], notes: 'تم الاستلام بالكامل' },
+    });
+    assert.equal(recvTr1.status, 200, JSON.stringify(recvTr1.json));
+    assert.equal(recvTr1.json.status, 'received');
+
+    const recvTrDup = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${trObj.id}/status`, {
+      token: repToken,
+      body: { status: 'received' },
+    });
+    assert.equal(recvTrDup.status, 409, `Expected 409 on duplicate receipt, got ${recvTrDup.status}`);
+    assert.equal(recvTrDup.json?.code, 'ALREADY_RECEIVED');
+
+    // Verify zero duplicate stock movements & zero bogus financial documents for transfer 1
+    const stdMvCnt = Number(
+      (await pool.query(`SELECT COUNT(*)::int AS cnt FROM stock_movements WHERE related_doc_type = 'rep_item_transfer' AND related_doc_id = $1`, [trObj.id])).rows[0].cnt
+    );
+    assert.equal(stdMvCnt, 2, 'Standard transfer must create strictly 2 stock_movements (transfer_out + transfer_in)');
+    const stdFinCnt = Number(
+      (await pool.query(`SELECT COUNT(*)::int AS cnt FROM financial_transactions WHERE related_doc_id = $1`, [trObj.id])).rows[0].cnt
+    );
+    assert.equal(stdFinCnt, 0, 'Item transfer must NOT create any financial_transactions');
+
+    // 12. Two-stage custody_dispatch lifecycle: execute (out only) -> rep2 blocked (403) -> rep1 receive (in) + idempotency
+    const execDisp = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${dispatchTr.id}/status`, {
+      token: adminToken,
+      body: { status: 'executed', notes: 'صرف عهدة بانتظار الاستلام' },
+    });
+    assert.equal(execDisp.status, 200, JSON.stringify(execDisp.json));
+    const stockAfterDispExec = await readProdStock();
+    assert.equal(Number(stockAfterDispExec[mainWhId]), mainBefore - 3, 'Custody dispatch must deduct 2 more from main warehouse');
+    assert.equal(Number(stockAfterDispExec[repVanWhId]), vanBefore + 1, 'Custody dispatch must NOT credit rep van before receipt');
+
+    const rep2RecvDenied = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${dispatchTr.id}/status`, {
+      token: rep2Token,
+      body: { status: 'received' },
+    });
+    assert.equal(rep2RecvDenied.status, 403, `Expected 403 when rep2 tries to receive rep1 custody dispatch, got ${rep2RecvDenied.status}`);
+    assert.equal(rep2RecvDenied.json?.code, 'FORBIDDEN_REP_TRANSFER_OWNER');
+
+    const dispRecvIdemKey = `PG-DISP-RECV-${Date.now()}`;
+    const dispRecv1 = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${dispatchTr.id}/status`, {
+      token: repToken,
+      headers: { 'Idempotency-Key': dispRecvIdemKey },
+      body: { status: 'received', receivedItems: [{ productId, unit: 'كيس', actualReceivedQty: 2 }] },
+    });
+    assert.equal(dispRecv1.status, 200, JSON.stringify(dispRecv1.json));
+    assert.equal(dispRecv1.json.status, 'received');
+
+    const dispRecvRetry = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${dispatchTr.id}/status`, {
+      token: repToken,
+      headers: { 'Idempotency-Key': dispRecvIdemKey },
+      body: { status: 'received', receivedItems: [{ productId, unit: 'كيس', actualReceivedQty: 2 }] },
+    });
+    assert.equal(dispRecvRetry.status, 200, JSON.stringify(dispRecvRetry.json));
+    assert.equal(dispRecvRetry.json.deduplicated, true);
+
+    const stockAfterDispRecv = await readProdStock();
+    assert.equal(Number(stockAfterDispRecv[repVanWhId]), vanBefore + 3, 'Confirmed custody receipt must credit 2 units to rep van');
+    const dispMvCnt = Number(
+      (await pool.query(`SELECT COUNT(*)::int AS cnt FROM stock_movements WHERE related_doc_type = 'rep_item_transfer' AND related_doc_id = $1`, [dispatchTr.id])).rows[0].cnt
+    );
+    assert.equal(dispMvCnt, 2, 'Two-stage custody_dispatch must create strictly 2 stock_movements across execute+receive');
+    const dispFinCnt = Number(
+      (await pool.query(`SELECT COUNT(*)::int AS cnt FROM financial_transactions WHERE related_doc_id = $1`, [dispatchTr.id])).rows[0].cnt
+    );
+    assert.equal(dispFinCnt, 0, 'Custody dispatch must NOT create any financial_transactions');
+
+    // 13. Real PostgreSQL atomic ROLLBACK on transfer item insert failure + clean idempotent retry
+    const rbTrOrd = await req(baseUrl, 'POST', '/api/orders', {
+      token: adminToken,
+      body: {
+        customerId,
+        items: [{ productId, unit: 'كيس', unitFactor: 1, quantity: 1, unitPrice: 20 }],
+        notes: 'طلب عميل لاختبار تراجع التحويل على PostgreSQL',
+      },
+    });
+    assert.equal(rbTrOrd.status, 201, JSON.stringify(rbTrOrd.json));
+    const rbTrOrdId = rbTrOrd.json.order.id;
+    const rbTrIdemKey = `PG-TR-RB-${Date.now()}`;
+    const fnName = 'tejarty_test_fail_transfer_item_insert';
+    const trigName = 'tejarty_test_fail_transfer_item_trig';
+
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION ${fnName}() RETURNS trigger AS $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM rep_item_transfers
+          WHERE id = NEW.transfer_id AND idempotency_key = '${rbTrIdemKey.replace(/'/g, "''")}'
+        ) THEN
+          RAISE EXCEPTION 'SIMULATED_PG_TRANSFER_ITEM_FAILURE';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+    `);
+    await pool.query(`
+      DROP TRIGGER IF EXISTS ${trigName} ON rep_item_transfer_items;
+      CREATE TRIGGER ${trigName}
+      BEFORE INSERT ON rep_item_transfer_items
+      FOR EACH ROW EXECUTE FUNCTION ${fnName}();
+    `);
+
+    try {
+      const failedTr = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+        token: adminToken,
+        headers: { 'Idempotency-Key': rbTrIdemKey },
+        body: {
+          representativeId: repId,
+          sourceWarehouseId: mainWhId,
+          targetWarehouseId: repVanWhId,
+          linkedCustomerOrderId: rbTrOrdId,
+          items: [{ productId, unit: 'كيس', requestedQty: 1 }],
+          notes: 'يجب أن يتراجع التحويل بالكامل عند فشل إدراج الأصناف',
+        },
+      });
+      assert.equal(failedTr.status, 500, `Expected 500 on forced transfer item insert failure, got ${failedTr.status}`);
+      const errText = JSON.stringify(failedTr.json || {});
+      assert.ok(!/SIMULATED_PG_TRANSFER_ITEM_FAILURE|INSERT INTO|SELECT /i.test(errText), 'Raw SQL/DB exception must never leak to HTTP response');
+
+      const rolledBackTrCnt = Number(
+        (await pool.query('SELECT COUNT(*)::int AS cnt FROM rep_item_transfers WHERE idempotency_key = $1', [rbTrIdemKey])).rows[0].cnt
+      );
+      assert.equal(rolledBackTrCnt, 0, 'Rolled-back transfer must leave zero orphan rep_item_transfers rows');
+      const ordAfterRb = (
+        await pool.query('SELECT linked_rep_transfer_id FROM customer_item_orders WHERE id = $1', [rbTrOrdId])
+      ).rows[0];
+      assert.equal(ordAfterRb?.linked_rep_transfer_id ?? null, null, 'Rolled-back transfer must leave order unlinked');
+    } finally {
+      await pool.query(`DROP TRIGGER IF EXISTS ${trigName} ON rep_item_transfer_items`).catch(() => {});
+      await pool.query(`DROP FUNCTION IF EXISTS ${fnName}()`).catch(() => {});
+    }
+
+    // Retry exact same transfer & Idempotency-Key after clearing simulated failure -> must succeed cleanly once
+    const retryAfterRb = await req(baseUrl, 'POST', '/api/inventory/rep-item-transfers', {
+      token: adminToken,
+      headers: { 'Idempotency-Key': rbTrIdemKey },
+      body: {
+        representativeId: repId,
+        sourceWarehouseId: mainWhId,
+        targetWarehouseId: repVanWhId,
+        linkedCustomerOrderId: rbTrOrdId,
+        items: [{ productId, unit: 'كيس', requestedQty: 1 }],
+        notes: 'إعادة المحاولة بعد زوال الخطأ',
+      },
+    });
+    assert.equal(retryAfterRb.status, 201, JSON.stringify(retryAfterRb.json));
+    const retriedTr = retryAfterRb.json.request;
+    assert.equal(retriedTr?.linkedCustomerOrderId, rbTrOrdId);
+    const finalRbCnt = Number(
+      (await pool.query('SELECT COUNT(*)::int AS cnt FROM rep_item_transfers WHERE idempotency_key = $1', [rbTrIdemKey])).rows[0].cnt
+    );
+    assert.equal(finalRbCnt, 1, 'Retry after rollback must persist strictly 1 transfer row');
+    const ordAfterRetry = (
+      await pool.query('SELECT linked_rep_transfer_id FROM customer_item_orders WHERE id = $1', [rbTrOrdId])
     ).rows[0];
-    assert.equal(trRow?.linked_customer_order_id, ordId);
+    assert.equal(ordAfterRetry?.linked_rep_transfer_id, retriedTr.id);
   });
 
   await test('14. Real PostgreSQL transfer order ledger & unified rep statement endpoints', async () => {
-    const trList = await req(baseUrl, 'GET', '/api/inventory/rep-item-transfers', { token: adminToken });
-    assert.equal(trList.status, 200, JSON.stringify(trList.json));
-    const firstTr = (trList.json.transfers || trList.json.requests || [])[0];
-    assert.ok(firstTr?.id, 'At least one transfer order must exist');
+    const firstTr = (
+      await getPool().query('SELECT id FROM rep_item_transfers ORDER BY created_at DESC LIMIT 1')
+    ).rows[0];
+    assert.ok(firstTr?.id, 'At least one transfer order must exist in PostgreSQL');
 
     const ledgerRes = await req(baseUrl, 'GET', `/api/inventory/rep-item-transfers/${firstTr.id}/ledger`, { token: adminToken });
     assert.equal(ledgerRes.status, 200, JSON.stringify(ledgerRes.json));
@@ -1343,16 +1665,16 @@ try {
   });
 
   await test('15. Real PostgreSQL cash sales return uses type sales_return_refund (never expense) & matches credit note balances', async () => {
-    const invCreate = await req(baseUrl, 'POST', '/api/invoices', {
+    const invCreate = await req(baseUrl, 'POST', '/api/invoices/sales', {
       token: adminToken,
       body: {
-        type: 'sales',
         customerId,
         warehouseId: mainWhId,
         cashboxId: cbMainId,
+        paymentType: 'cash',
+        status: 'confirmed',
         paidAmount: 200,
-        paymentMethod: 'cash',
-        items: [{ productId, unit: 'قطعة', unitFactor: 1, quantity: 2, unitPrice: 100, sellingPrice: 100 }],
+        items: [{ productId, unit: 'كيس', unitFactor: 1, quantity: 2, unitPrice: 100, sellingPrice: 100 }],
         notes: 'فاتورة لاختبار تصنيف رد المرتجع النقدي على PostgreSQL',
       },
     });
@@ -1372,7 +1694,7 @@ try {
         cashboxId: cbMainId,
         refundType: 'cash',
         reason: 'اختبار تصنيف رد نقدي PG',
-        items: [{ productId, unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 100 }],
+        items: [{ productId, unit: 'كيس', unitFactor: 1, quantity: 1, unitPrice: 100 }],
       },
     });
     assert.ok([200, 201].includes(cashRet.status), JSON.stringify(cashRet.json));
@@ -1401,7 +1723,7 @@ try {
         warehouseId: mainWhId,
         refundType: 'balance',
         reason: 'اختبار إشعار دائن PG',
-        items: [{ productId, unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 100 }],
+        items: [{ productId, unit: 'كيس', unitFactor: 1, quantity: 1, unitPrice: 100 }],
       },
     });
     assert.ok([200, 201].includes(balRet.status), JSON.stringify(balRet.json));
