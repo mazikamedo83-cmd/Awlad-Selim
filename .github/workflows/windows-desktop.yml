@@ -132,3 +132,4 @@ jobs:
             dist-electron/*.exe
             dist-electron/*.zip
           if-no-files-found: error
+          retention-days: 30

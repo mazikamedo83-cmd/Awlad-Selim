@@ -141,7 +141,7 @@ function assertTotalsOrder(html: string, expectedLabels: string[]) {
 console.log('=== TEJARTY STORE 80mm Thermal & Mandatory Balance Rules Acceptance Suite ===');
 
 // Default 80mm persistence checks across codebase
-await test('0. Default 80mm thermal is enforced across all runtime fallbacks and seed files', () => {
+await test('0. Default 80mm thermal is enforced across all runtime fallbacks and seed files', async () => {
   const dualSvc = fs.readFileSync(path.join(root, 'src/services/dualPrintService.ts'), 'utf8');
   assert.ok(!dualSvc.includes("options.format || 'a4'"), 'dualPrintService must never fall back to A4');
   assert.ok(
@@ -170,8 +170,28 @@ await test('0. Default 80mm thermal is enforced across all runtime fallbacks and
   assert.ok(css.includes('@page {\n    size: 80mm auto;'), 'Default CSS @page must be 80mm auto');
   assert.ok(css.includes('@page a4 {'), 'A4 must be an explicit optional named page');
 
-  const dbJson = JSON.parse(fs.readFileSync(path.join(root, 'server/data/database.json'), 'utf8'));
-  assert.equal(dbJson.settings.defaultPrintMode, 'thermal80');
+  const schemaSql = fs.readFileSync(path.join(root, 'server/db/schema.sql'), 'utf8');
+  assert.ok(
+    schemaSql.includes("default_print_mode VARCHAR(16) NOT NULL DEFAULT 'thermal80'"),
+    'schema.sql system_settings.default_print_mode must default to thermal80'
+  );
+
+  const authStoreSrc = fs.readFileSync(path.join(root, 'server/db/stores/authStore.js'), 'utf8');
+  assert.ok(
+    authStoreSrc.includes("'ج.م', 'thermal80'"),
+    'authStore bootstrap must seed default_print_mode as thermal80'
+  );
+
+  const storageSrc = fs.readFileSync(path.join(root, 'src/services/storage.ts'), 'utf8');
+  assert.ok(
+    storageSrc.includes("defaultPrintMode: 'thermal80'"),
+    'storage.ts default settings must use thermal80'
+  );
+
+  // Verify fresh initial JSON database state factory without reading gitignored server/data/database.json
+  const { createEmptyDatabaseState } = await import('../db/jsonLedger.js');
+  const freshState = createEmptyDatabaseState();
+  assert.equal(freshState.settings.defaultPrintMode, 'thermal80');
 });
 
 // Case 1: No previous balance, paid in full -> hide previous, remaining, current

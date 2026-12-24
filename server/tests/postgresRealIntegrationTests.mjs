@@ -7,11 +7,12 @@ import http from 'node:http';
 const hasPgEnv = Boolean(
   (process.env.DATABASE_URL || process.env.PG_CONNECTION_STRING || process.env.PGHOST || process.env.DB_HOST || '').trim()
 );
-const isStrictPgRequired = process.env.AWLAD_REQUIRE_POSTGRES === 'true';
+const isStrictPgRequired =
+  process.env.TEJARTY_REQUIRE_POSTGRES === 'true' || process.env.AWLAD_REQUIRE_POSTGRES === 'true';
 
 if (!hasPgEnv) {
   if (isStrictPgRequired) {
-    console.error('[FAIL] AWLAD_REQUIRE_POSTGRES=true but DATABASE_URL / PGHOST is missing.');
+    console.error('[FAIL] Strict PostgreSQL mode requested (TEJARTY_REQUIRE_POSTGRES/AWLAD_REQUIRE_POSTGRES=true) but DATABASE_URL / PGHOST is missing.');
     process.exit(1);
   }
   console.log('[SKIP] postgresRealIntegrationTests.mjs skipped (no local PostgreSQL 16/18 connection env configured; pg-mem/JSON Ledger do NOT substitute for live PostgreSQL).');
