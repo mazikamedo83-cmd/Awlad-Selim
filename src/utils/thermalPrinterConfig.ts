@@ -53,11 +53,16 @@ export function clampNumber(value: unknown, min: number, max: number, fallback: 
 export function normalizeThermalPrinterSettings(
   raw?: Partial<ThermalPrinterSettings> | null
 ): ThermalPrinterSettings {
-  const paperWidthMm: 80 | 58 = Number(raw?.paperWidthMm) === 58 ? 58 : 80;
-  const maxPrintable = paperWidthMm === 58 ? 54 : 76;
-  const minPrintable = paperWidthMm === 58 ? 42 : 60;
+  const rawPaper = Number(raw?.paperWidthMm);
+  const paperWidthMm = Number.isFinite(rawPaper) && rawPaper > 0
+    ? Math.round(clampNumber(rawPaper, 20, 420, 80) * 10) / 10
+    : 80;
+  // Allow user to set printable width freely (e.g. 55mm on 80mm paper!) up to nominal paper width.
+  // Never force an artificial minimum like 60mm that reverts 55 back to 60 or 72.
+  const minPrintable = 20;
+  const maxPrintable = Math.max(minPrintable, paperWidthMm);
   const defaultPrintable =
-    paperWidthMm === 58 ? XPRINTER_PRINT_WIDTH_MM_58 : XPRINTER_PRINT_WIDTH_MM_80;
+    paperWidthMm <= 60 ? XPRINTER_PRINT_WIDTH_MM_58 : paperWidthMm >= 180 ? Math.min(190, paperWidthMm - 20) : XPRINTER_PRINT_WIDTH_MM_80;
 
   const densityRaw = Math.round(clampNumber(raw?.density, 1, 4, 2));
   const density = (densityRaw >= 1 && densityRaw <= 4 ? densityRaw : 2) as 1 | 2 | 3 | 4;
@@ -67,22 +72,27 @@ export function normalizeThermalPrinterSettings(
       ? raw.transportMode
       : 'auto';
 
+  const rawPrintable = Number(raw?.printableWidthMm);
+  const printableWidthMm = Number.isFinite(rawPrintable) && rawPrintable > 0
+    ? Math.round(clampNumber(rawPrintable, minPrintable, maxPrintable, defaultPrintable) * 10) / 10
+    : defaultPrintable;
+
   return {
     targetModel: typeof raw?.targetModel === 'string' && raw.targetModel.trim()
       ? raw.targetModel.trim()
       : XPRINTER_TARGET_MODEL,
     defaultPrinterName: typeof raw?.defaultPrinterName === 'string' ? raw.defaultPrinterName.trim() : '',
     paperWidthMm,
-    printableWidthMm: Math.round(clampNumber(raw?.printableWidthMm, minPrintable, maxPrintable, defaultPrintable) * 10) / 10,
-    fontScale: Math.round(clampNumber(raw?.fontScale, 0.85, 1.35, 1) * 100) / 100,
+    printableWidthMm,
+    fontScale: Math.round(clampNumber(raw?.fontScale, 0.6, 2.0, 1) * 100) / 100,
     density,
-    copies: Math.round(clampNumber(raw?.copies, 1, 5, 1)),
+    copies: Math.round(clampNumber(raw?.copies, 1, 20, 1)),
     autoCut: raw?.autoCut !== false,
-    bottomFeedMm: Math.round(clampNumber(raw?.bottomFeedMm, 0, 25, 8)),
+    bottomFeedMm: Math.round(clampNumber(raw?.bottomFeedMm, 0, 50, 8) * 10) / 10,
     transportMode,
     useArabicRasterForEscPos: raw?.useArabicRasterForEscPos !== false,
     silentPrint: raw?.silentPrint !== false,
-    dpi: Math.round(clampNumber(raw?.dpi, 180, 300, XPRINTER_DPI)),
+    dpi: Math.round(clampNumber(raw?.dpi, 120, 600, XPRINTER_DPI)),
     updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : undefined,
   };
 }
@@ -104,7 +114,7 @@ export function saveLocalPrinterSettings(next: ThermalPrinterSettings): void {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(
       LOCAL_PRINTER_SETTINGS_KEY,
-      JSON.stringify({ ...normalizeThermalPrinterSettings(next), updatedAt: new Date().toISOString() })
+      JSON.stringify({ ...normalizeThermalPrinterSettings(next), updatedAt: next.updatedAt || new Date().toISOString() })
     );
   } catch {
     // Non-fatal: browser storage quota errors never block printing
@@ -113,20 +123,28 @@ export function saveLocalPrinterSettings(next: ThermalPrinterSettings): void {
 
 /**
  * Resolves effective thermal printer configuration:
- * 1. Device-local override (so each PC / Android tablet keeps its own physically attached printer)
- * 2. Global system settings (extraSettings.printer)
- * 3. Xprinter XP-Q805K 80mm / 72mm safe defaults
+ * 1. Central PostgreSQL system settings (`settings.extraSettings.thermalPrinter`) — PRIMARY source of truth
+ * 2. Device-local cache (`localStorage`) — ONLY used when central settings are absent (e.g. offline cold start)
+ * 3. Xprinter XP-Q805K 80mm / 72mm clean-install defaults
  */
 export function resolveEffectivePrinterSettings(
   settings?: Partial<SystemSettings> | null
 ): ThermalPrinterSettings {
-  const globalCfg = settings?.extraSettings?.thermalPrinter || {};
-  const localCfg = loadLocalPrinterSettings() || {};
-  return normalizeThermalPrinterSettings({
-    ...DEFAULT_THERMAL_PRINTER_SETTINGS,
-    ...globalCfg,
-    ...localCfg,
-  });
+  const globalCfg = settings?.extraSettings?.thermalPrinter;
+  const localCfg = loadLocalPrinterSettings();
+  if (globalCfg && typeof globalCfg === 'object' && Object.keys(globalCfg).length > 0) {
+    return normalizeThermalPrinterSettings({
+      ...DEFAULT_THERMAL_PRINTER_SETTINGS,
+      ...globalCfg,
+    });
+  }
+  if (localCfg && typeof localCfg === 'object') {
+    return normalizeThermalPrinterSettings({
+      ...DEFAULT_THERMAL_PRINTER_SETTINGS,
+      ...localCfg,
+    });
+  }
+  return normalizeThermalPrinterSettings(DEFAULT_THERMAL_PRINTER_SETTINGS);
 }
 
 export function mmToDots(mm: number, dpi = XPRINTER_DPI): number {

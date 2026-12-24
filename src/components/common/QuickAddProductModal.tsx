@@ -587,7 +587,7 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
           status,
           notes: notes.trim(),
           version: editProduct.version ?? 1,
-          ...(canChangeTaxImages
+          ...(canSubmit
             ? clearImage
               ? { image: '', clearImage: true }
               : hasNewDataUrl
@@ -638,7 +638,7 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
         stockPerWarehouse,
         status: 'active',
         notes: notes.trim(),
-        image: canChangeTaxImages && !clearImage ? image || undefined : undefined,
+        image: canSubmit && !clearImage ? image || undefined : undefined,
         idempotencyKey: idempotencyKeyRef.current || undefined,
       });
 
@@ -1623,7 +1623,7 @@ export const QuickAddProductModal: React.FC<QuickAddProductModalProps> = ({
             </div>
           )}
 
-          {canChangeTaxImages && (
+          {canSubmit && (
             <div className="pt-2 border-t border-slate-200 dark:border-[#21375C]">
               <label className="block font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">
                 {t('صورة الصنف المستقلة (رفع أو كاميرا أو حذف)', 'Product Image (Upload, Camera, or Remove)')}

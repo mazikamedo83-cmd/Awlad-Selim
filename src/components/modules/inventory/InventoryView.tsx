@@ -4254,8 +4254,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
                   compact
                   value={formData.image && !formData.clearImage ? formData.image : ''}
                   productName={formData.name}
-                  canEdit={(editingProduct ? canEditProduct : canAddProduct) && canChangeTaxImages}
-                  canDelete={(editingProduct ? canEditProduct : canAddProduct) && canChangeTaxImages}
+                  canEdit={editingProduct ? canEditProduct : canAddProduct}
+                  canDelete={editingProduct ? canEditProduct : canAddProduct}
                   onChange={(nextUrl, clearFlag) => {
                     updateProductField((prev) => ({
                       ...prev,

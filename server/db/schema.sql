@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS system_settings (
   tax_number VARCHAR(64),
   branch_number VARCHAR(64),
   currency VARCHAR(16) NOT NULL DEFAULT 'ج.م',
-  default_print_mode VARCHAR(16) NOT NULL DEFAULT 'a4',
+  default_print_mode VARCHAR(16) NOT NULL DEFAULT 'thermal80',
   invoice_notes TEXT,
   allow_negative_stock BOOLEAN NOT NULL DEFAULT FALSE,
   extra_settings JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -2517,6 +2517,7 @@ ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL D
 CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_account_code_unique ON cashboxes(account_code);
 CREATE INDEX IF NOT EXISTS idx_cashboxes_subtype_status ON cashboxes(subtype, status);
 CREATE INDEX IF NOT EXISTS idx_cashboxes_rep ON cashboxes(representative_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cashboxes_rep_personal_unique ON cashboxes(representative_id) WHERE subtype = 'rep_cashbox' AND representative_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_cashboxes_employee ON cashboxes(employee_id);
 CREATE INDEX IF NOT EXISTS idx_cashboxes_branch ON cashboxes(branch_id);
 

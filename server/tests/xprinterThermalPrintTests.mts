@@ -133,8 +133,11 @@ await test('1. Single-item sales invoice on XP-Q805K 80mm / 72mm (576 dots @ 203
   assert.ok(html.includes('كاشير 1'));
   assert.ok(html.includes('1500.50'));
   assert.ok(html.includes('1976.25'));
-  assert.ok(html.includes('thermal-item-block'));
+  assert.ok(html.includes('invoice-table'));
   assert.ok(html.includes('cut-safe-space'));
+  // Verify Rep copy has exact 7 table columns on thermal80
+  const repThMatches = html.match(/<th\b[^>]*>.*?<\/th>/g) || [];
+  assert.equal(repThMatches.length, 7, 'Rep invoice must have EXACTLY 7 columns on thermal80');
 });
 
 // 2. 50-item invoice without truncation & dynamic height > 297mm
@@ -363,13 +366,27 @@ await test('15. Disconnect safety blocks silent fallback to PDF/unrelated printe
   assert.equal(matched.printer?.isUsb, true);
   assert.equal(matched.reason, 'auto_xp_q805k');
 
-  // Settings clamping safety
+  // Settings clamping safety (flexible printableWidthMm up to paperWidthMm, copies 1..20, fontScale 0.6..2.0)
   const norm = normalizeThermalPrinterSettings({ paperWidthMm: 80, printableWidthMm: 999, copies: 99, density: 10 as any, fontScale: 5, bottomFeedMm: -10 });
-  assert.equal(norm.printableWidthMm, 76);
-  assert.equal(norm.copies, 5);
+  assert.equal(norm.printableWidthMm, 80);
+  assert.equal(norm.copies, 20);
   assert.equal(norm.density, 4);
-  assert.equal(norm.fontScale, 1.35);
+  assert.equal(norm.fontScale, 2.0);
   assert.equal(norm.bottomFeedMm, 0);
+
+  // Critical regression test: changing printableWidthMm from 72 to 55 on 80mm paper MUST stay 55!
+  const narrowed = normalizeThermalPrinterSettings({ paperWidthMm: 80, printableWidthMm: 55 });
+  assert.equal(narrowed.paperWidthMm, 80);
+  assert.equal(narrowed.printableWidthMm, 55, '55mm printable width on 80mm paper must NEVER snap back to 60 or 72');
+  const bundle55 = buildDualInvoiceDocuments(makeSalesInvoice(), { lang: 'ar', currencyLabel: 'ج.م' });
+  const html55 = buildCustomerConsolidatedHtml(bundle55.customerInvoice, settings, {
+    format: 'thermal80',
+    lang: 'ar',
+    paperWidthMm: 80,
+    printableWidthMm: 55,
+  });
+  assert.ok(html55.includes('width: 55mm'), 'Rendered thermal HTML must honor 55mm printable width');
+  assert.ok(html55.includes('size: 80mm auto'), 'Nominal paper width must remain 80mm');
 });
 
 // 16. Windows Electron bridge structural checks

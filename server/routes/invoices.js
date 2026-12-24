@@ -71,7 +71,7 @@ router.get(
       return res.json({ ok: true, invoices: [], returns: [], mobileConfig: settings.mobileConfig });
     }
     const statement = await getCustomerStatementData(cust.id, {
-      allowPriceView: Boolean(settings.mobileConfig?.allowCustomerPriceView),
+      allowPriceView: settings.mobileConfig?.allowCustomerPriceView !== false,
       actor: req.auth.user,
     });
     res.json({
@@ -379,7 +379,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const isCustomer = req.auth.user.role === 'customer';
     const allowPriceView = isCustomer
-      ? Boolean((await getSystemSettingsSafe()).mobileConfig?.allowCustomerPriceView)
+      ? (await getSystemSettingsSafe()).mobileConfig?.allowCustomerPriceView !== false
       : true;
     const invoice = await getInvoiceById(req.params.id, req.auth.user, {
       customerProfile: req.auth.customerProfile || null,

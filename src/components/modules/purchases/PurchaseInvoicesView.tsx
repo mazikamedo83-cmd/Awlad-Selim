@@ -1336,8 +1336,8 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
         pdfTitle={t('سجل فواتير المشتريات', 'Purchase Invoices Log')}
         emptyTitle={t('لا توجد فواتير مشتريات مسجلة', 'No purchase invoices recorded')}
         toolbarFilters={
-          <div className="tejarty-mobile-filter-strip md:flex-wrap lg:flex-nowrap md:overflow-visible items-center gap-1.5 lg:gap-1 text-xs flex-1 min-w-0">
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-[110px]">
+          <div className="tejarty-mobile-filter-strip md:flex-wrap md:overflow-visible items-center gap-2 text-xs flex-1 min-w-0">
+            <div className="w-full sm:w-auto sm:flex-1 min-w-[155px]">
               <SearchableFilterSelect
                 id="purchase-filter-supplier"
                 inlinePrefix={t('المورد', 'Supplier')}

@@ -2662,7 +2662,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
         pdfTitle={t('دليل العملاء والأرصدة', 'Customers & Balances Directory')}
         onRowClick={(cust) => setSelectedCustomerId(cust.id)}
         toolbarFilters={
-          <div className="tejarty-mobile-filter-strip md:flex-wrap lg:flex-nowrap md:overflow-visible items-center gap-1.5 flex-1 min-w-0">
+          <div className="tejarty-mobile-filter-strip md:flex-wrap md:overflow-visible items-center gap-2 flex-1 min-w-0">
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}

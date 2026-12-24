@@ -4588,6 +4588,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (payload?.entity === 'account_status') {
           void refreshAuthContext();
           void refreshMobileNotifications();
+          void refreshCustomerStatement();
           // Live activation: immediately pull full storefront, groups, categories, products, images & prices
           void triggerTechnicalOutboxSync({
             forceRetryFailed: false,

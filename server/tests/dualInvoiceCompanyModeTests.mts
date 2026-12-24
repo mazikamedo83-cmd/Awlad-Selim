@@ -172,7 +172,7 @@ test('1. Groups strictly by product group (المجموعة), ignoring legacy co
   assert.equal(b.customerInvoice.isReconciled, true);
 });
 
-test('2. Customer invoice HTML has exact 4 columns and zero leakage across A4, 80mm, 58mm', () => {
+test('2. Customer invoice HTML has exact 5 columns and zero leakage across A4, 80mm, 58mm', () => {
   const inv = makeInvoice();
   const b = buildDualInvoiceDocuments(inv, { products, groupBy: 'company', companyPriceOverrides: { 'co:BR-TIGER::كرتونة': 99 } });
 
@@ -181,13 +181,15 @@ test('2. Customer invoice HTML has exact 4 columns and zero leakage across A4, 8
 
   for (const fmt of ['a4', 'thermal80', 'thermal58'] as const) {
     const custHtml = buildCustomerConsolidatedHtml(b.customerInvoice, settings, { format: fmt, lang: 'ar' });
-    // Exact 4 table headers
+    // Exact 5 table headers: م | المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
     const thMatches = custHtml.match(/<th\b[^>]*>.*?<\/th>/g) || [];
-    assert.equal(thMatches.length, 4, `${fmt}: Customer invoice must have EXACTLY 4 columns`);
+    assert.equal(thMatches.length, 5, `${fmt}: Customer invoice must have EXACTLY 5 columns`);
+    assert.ok(custHtml.includes('>م<') || custHtml.includes('م</th>'));
     assert.ok(custHtml.includes('المجموعة'));
     assert.ok(custHtml.includes('إجمالي الكمية'));
     assert.ok(custHtml.includes('الوحدة'));
     assert.ok(custHtml.includes('إجمالي القيمة'));
+    assert.ok(!custHtml.includes('الضريبة المضافة') && !custHtml.includes('قيمة الضريبة'), `${fmt}: must not include automatic tax row`);
 
     // Zero leakage of company mode, unit prices, item names, or flavors
     assert.ok(!custHtml.includes('سعر الوحدة'), `${fmt}: must not include unit price column`);

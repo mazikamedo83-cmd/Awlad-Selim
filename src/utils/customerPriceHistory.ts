@@ -90,6 +90,7 @@ export function deriveCustomerPriceHistoryFromLocalData({
     for (const it of inv.items || []) {
       const prodId = String(it.productId || '').trim();
       if (!prodId || (cleanProdId && prodId !== cleanProdId)) continue;
+      if (it.isFreeGift || it.appliedOfferId || it.giftSourceOfferId || Number(it.offerDiscount || 0) > 0) continue;
       const factor = Math.max(0.0001, Number(it.unitFactor || 1) || 1);
       const rawQty = Number(it.quantity || 0);
       const soldBase = round3Qty(rawQty * factor);

@@ -1138,6 +1138,31 @@ export interface ExtraSettingsConfig {
   storefrontPublished?: StorefrontConfig;
   salesIndicators?: SalesIndicatorsSettings;
   thermalPrinter?: ThermalPrinterSettings;
+  dualInvoicePrintSettings?: {
+    rep?: DualInvoiceCopyLayoutConfig;
+    customer?: DualInvoiceCopyLayoutConfig;
+  };
+}
+
+export interface DualInvoiceCopyLayoutConfig {
+  marginTopMm: number;
+  marginBottomMm: number;
+  marginRightMm: number;
+  marginLeftMm: number;
+  fontSizePx: number;
+  headerFontSizePx: number;
+  metaFontSizePx?: number;
+  totalsFontSizePx?: number;
+  rowHeightPx: number;
+  lineHeight?: number;
+  columnGapPx?: number;
+  spacingPx: number;
+  tableToTotalsSpacingPx?: number;
+  columnWidthsPct: number[];
+  textAlign: 'right' | 'center' | 'left';
+  numberAlign: 'right' | 'center' | 'left';
+  wrapText: boolean;
+  logoSizePx: number;
 }
 
 export type ThermalTransportMode = 'auto' | 'driver' | 'escpos_raster';
@@ -1148,15 +1173,15 @@ export interface ThermalPrinterSettings {
   targetModel: string;
   /** Selected OS / USB printer identifier (empty = auto-detect XP-Q805K or ask user; never silently hijack unrelated printer) */
   defaultPrinterName: string;
-  /** Paper roll width in mm (80mm standard for Xprinter XP-Q805K) */
-  paperWidthMm: 80 | 58;
-  /** Actual printable inner width in mm (~72mm at 203 DPI / 576 dots on XP-Q805K) */
+  /** Nominal paper roll / sheet width in mm (80mm default for Xprinter XP-Q805K, 58mm, or 210mm A4) */
+  paperWidthMm: number;
+  /** Actual printable inner width in mm (~72mm default on XP-Q805K; freely editable e.g. 55mm without clamping to 60) */
   printableWidthMm: number;
-  /** Font scale multiplier applied identically to preview & print output (0.85 – 1.35) */
+  /** Font scale multiplier applied identically to preview & print output (0.6 – 2.0) */
   fontScale: number;
   /** Print density level (1=light, 2=normal, 3=dark, 4=extra dark) for thermal raster/driver */
   density: 1 | 2 | 3 | 4;
-  /** Default number of copies (1 – 5) */
+  /** Default number of copies (1 – 20) */
   copies: number;
   /** Enable automatic paper cutter when supported by hardware */
   autoCut: boolean;
@@ -2812,6 +2837,8 @@ export interface CustomerStatementResponse {
     totalCredit: number | null;
     totalSales?: number | null;
     totalPaid?: number | null;
+    totalReturns?: number | null;
+    totalInvoicesRemaining?: number | null;
     currentBalance: number | null;
     debtAmount?: number | null;
     creditAmount?: number | null;
@@ -2825,6 +2852,7 @@ export interface CustomerStatementResponse {
     lastInvoiceDate?: string | null;
     lastInvoiceNumber?: string | null;
     lastPaymentDate?: string | null;
+    lastPaymentAmount?: number | null;
     lastTransactionDate?: string | null;
   };
   entries: CustomerStatementEntry[];

@@ -111,48 +111,10 @@ interface CustomerPortalProps {
   onLogout?: () => void;
 }
 
-const CUSTOMER_ORDER_STATUS_LABELS: Record<string, string> = {
-  pending: 'طلب جديد',
-  under_review: 'قيد المراجعة',
-  approved: 'معتمد',
-  invoiced: 'تم التحويل لفاتورة',
-  preparing: 'قيد التجهيز',
-  rep_assigned: 'تم تعيين مندوب',
-  out_for_delivery: 'خرج للتوصيل',
-  delivered: 'تم التسليم',
-  collected: 'تم التحصيل',
-  closed: 'مغلق',
-  needs_review: 'يحتاج مراجعة',
-  rejected: 'مرفوض',
-  cancelled: 'ملغى',
-};
-
-const CUSTOMER_ORDER_STATUS_LABELS_EN: Record<string, string> = {
-  pending: 'New Order',
-  under_review: 'Under Review',
-  approved: 'Approved',
-  invoiced: 'Converted to Invoice',
-  preparing: 'Preparing',
-  rep_assigned: 'Rep Assigned',
-  out_for_delivery: 'Out for Delivery',
-  delivered: 'Delivered',
-  collected: 'Collected',
-  closed: 'Closed',
-  needs_review: 'Needs Review',
-  rejected: 'Rejected',
-  cancelled: 'Cancelled',
-};
-
-const NINE_STAGE_TIMELINE: Array<{ key: string; label: string; labelEn: string }> = [
-  { key: 'pending', label: 'جديد', labelEn: 'New' },
-  { key: 'under_review', label: 'مراجعة', labelEn: 'Review' },
-  { key: 'approved', label: 'معتمد', labelEn: 'Approved' },
-  { key: 'invoiced', label: 'فوترة', labelEn: 'Invoiced' },
-  { key: 'preparing', label: 'تجهيز', labelEn: 'Preparing' },
-  { key: 'out_for_delivery', label: 'توصيل', labelEn: 'Delivery' },
-  { key: 'delivered', label: 'تسليم', labelEn: 'Delivered' },
-  { key: 'collected', label: 'تحصيل', labelEn: 'Collected' },
-  { key: 'closed', label: 'إغلاق', labelEn: 'Closed' },
+const THREE_STAGE_CUSTOMER_TIMELINE: Array<{ stepIndex: 0 | 1 | 2; label: string; labelEn: string }> = [
+  { stepIndex: 0, label: 'طلبك قيد المراجعة', labelEn: 'Under Review' },
+  { stepIndex: 1, label: 'تمت المراجعة', labelEn: 'Reviewed' },
+  { stepIndex: 2, label: 'تم اعتماد الفاتورة', labelEn: 'Invoice Approved' },
 ];
 
 const createClientIdempotencyKey = () =>
@@ -3370,26 +3332,31 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                                 </div>
                               )}
 
-                              {ord.status !== 'rejected' && ord.status !== 'cancelled' && (
-                                <div className="bg-white dark:bg-[#0E1C36] rounded-lg p-2 border border-slate-200 dark:border-[#21375C]">
-                                  <p className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE] mb-1.5">{t('مسار الطلب (9 مراحل):', 'Order Timeline (9 Stages):')}</p>
-                                  <div className="grid grid-cols-9 gap-1 text-center">
-                                    {NINE_STAGE_TIMELINE.map((st, idx) => {
-                                      const effectiveStatus = ord.status === 'rep_assigned' ? 'preparing' : ord.status;
-                                      const currentIdx = NINE_STAGE_TIMELINE.findIndex((s) => s.key === effectiveStatus);
-                                      const reached = currentIdx >= idx;
-                                      return (
-                                        <div key={st.key} className="flex flex-col items-center gap-0.5">
-                                          <div className={`w-full h-1.5 rounded ${reached ? 'bg-[#003589] dark:bg-[#1659C8]' : 'bg-slate-200 dark:bg-[#2A436E]'}`} />
-                                          <span className={`text-[9px] leading-tight truncate max-w-full ${reached ? 'font-black text-[#011E58] dark:text-[#85B8FF]' : 'text-slate-400 dark:text-[#849BBF]'}`}>
-                                            {t(st.label, st.labelEn)}
-                                          </span>
-                                        </div>
-                                      );
-                                    })}
+                              {ord.status !== 'rejected' && ord.status !== 'cancelled' && (() => {
+                                const simplifiedMeta = getCustomerSimplifiedOrderStatus(
+                                  ord.invoiceId ? 'invoiced' : ord.status
+                                );
+                                return (
+                                  <div className="bg-white dark:bg-[#0E1C36] rounded-lg p-2.5 border border-slate-200 dark:border-[#21375C]">
+                                    <p className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE] mb-2">
+                                      {t('حالة الطلب:', 'Order Status:')}
+                                    </p>
+                                    <div className="grid grid-cols-3 gap-2 text-center">
+                                      {THREE_STAGE_CUSTOMER_TIMELINE.map((st) => {
+                                        const reached = simplifiedMeta.stepIndex >= st.stepIndex;
+                                        return (
+                                          <div key={st.stepIndex} className="flex flex-col items-center gap-1">
+                                            <div className={`w-full h-2 rounded-full ${reached ? 'bg-[#003589] dark:bg-[#1659C8]' : 'bg-slate-200 dark:bg-[#2A436E]'}`} />
+                                            <span className={`text-[10.5px] leading-tight ${reached ? 'font-black text-[#011E58] dark:text-[#85B8FF]' : 'text-slate-400 dark:text-[#849BBF]'}`}>
+                                              {t(st.label, st.labelEn)}
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
                                   </div>
-                                </div>
-                              )}
+                                );
+                              })()}
 
                               <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-hidden">
                                 <table className="w-full text-start text-[11px]">
@@ -3425,21 +3392,36 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                                 </div>
                               )}
 
-                              {ord.statusHistory && ord.statusHistory.length > 0 && (
-                                <div className="border-t border-slate-200 dark:border-[#21375C] pt-1.5 space-y-1 text-[10px] text-slate-600 dark:text-[#A9BCD9]">
-                                  {ord.statusHistory.map((h) => (
-                                    <div key={h.id} className="flex items-center justify-between">
-                                      <span>
-                                        {t(CUSTOMER_ORDER_STATUS_LABELS[h.toStatus] || h.toStatus, CUSTOMER_ORDER_STATUS_LABELS_EN[h.toStatus] || h.toStatus)}
-                                        {h.reason ? ` — ${h.reason}` : ''}
-                                      </span>
-                                      <span className="font-mono text-slate-400 dark:text-[#849BBF]">
-                                        {formatLocaleDateTime(h.changedAt)}
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
+                              {ord.statusHistory && ord.statusHistory.length > 0 && (() => {
+                                const simplifiedEvents: Array<{ id: string; labelAr: string; labelEn: string; changedAt: string; reason?: string }> = [];
+                                for (const h of ord.statusHistory) {
+                                  const meta = getCustomerSimplifiedOrderStatus(h.toStatus);
+                                  const last = simplifiedEvents[simplifiedEvents.length - 1];
+                                  if (last && last.labelAr === meta.labelAr && !h.reason) continue;
+                                  simplifiedEvents.push({
+                                    id: h.id,
+                                    labelAr: meta.labelAr,
+                                    labelEn: meta.labelEn,
+                                    changedAt: h.changedAt,
+                                    reason: meta.code === 'rejected' || meta.code === 'cancelled' ? h.reason : undefined,
+                                  });
+                                }
+                                return (
+                                  <div className="border-t border-slate-200 dark:border-[#21375C] pt-1.5 space-y-1 text-[10px] text-slate-600 dark:text-[#A9BCD9]">
+                                    {simplifiedEvents.map((ev) => (
+                                      <div key={ev.id} className="flex items-center justify-between">
+                                        <span>
+                                          {t(ev.labelAr, ev.labelEn)}
+                                          {ev.reason ? ` — ${ev.reason}` : ''}
+                                        </span>
+                                        <span className="font-mono text-slate-400 dark:text-[#849BBF]">
+                                          {formatLocaleDateTime(ev.changedAt)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
                             </td>
                           </tr>
                         )}
@@ -3561,24 +3543,47 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       <tr>
                         <th className="px-2 py-1.5">{t('رقم الفاتورة', 'Invoice #')}</th>
                         <th className="px-2 py-1.5">{t('التاريخ', 'Date')}</th>
+                        <th className="px-2 py-1.5 text-center">{t('الحالة', 'Status')}</th>
                         {allowPriceView && (
                           <>
                             <th className="px-2 py-1.5 text-center">{t('الإجمالي', 'Total')}</th>
                             <th className="px-2 py-1.5 text-center">{t('المدفوع', 'Paid')}</th>
-                            <th className="px-2 py-1.5 text-center">{t('المتبقي', 'Remaining')}</th>
+                            <th className="px-2 py-1.5 text-center">{t('المتبقي من الفاتورة', 'Inv. Remaining')}</th>
                           </>
                         )}
                         <th className="px-2 py-1.5 text-center">{t('الإجراءات', 'Actions')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
-                      {myInvoices.map((inv) => (
+                      {myInvoices.map((inv) => {
+                        const invStatusLabel =
+                          inv.status === 'cancelled'
+                            ? t('ملغاة', 'Cancelled')
+                            : Number(inv.remainingAmount || 0) <= 0.005
+                            ? t('مدفوعة بالكامل', 'Paid')
+                            : Number(inv.paidAmount || 0) > 0
+                            ? t('مدفوعة جزئياً', 'Partial')
+                            : t('آجلة', 'Credit');
+                        const invStatusCls =
+                          inv.status === 'cancelled'
+                            ? 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                            : Number(inv.remainingAmount || 0) <= 0.005
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300'
+                            : Number(inv.paidAmount || 0) > 0
+                            ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300'
+                            : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300';
+                        return (
                         <tr key={inv.id} className="hover:bg-slate-50/70 dark:hover:bg-[#1A3461]">
                           <td className="px-2 py-1 font-mono font-black text-[#011E58] dark:text-[#85B8FF] whitespace-nowrap">
                             {inv.invoiceNumber}
                           </td>
                           <td className="px-2 py-1 font-mono text-[11px] text-slate-500 dark:text-[#97AECE] whitespace-nowrap">
                             {inv.date}
+                          </td>
+                          <td className="px-2 py-1 text-center whitespace-nowrap">
+                            <span className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-bold ${invStatusCls}`}>
+                              {invStatusLabel}
+                            </span>
                           </td>
                           {allowPriceView && (
                             <>
@@ -3615,7 +3620,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -3649,25 +3655,138 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 </div>
               </div>
 
-              {allowPriceView && data.customerStatement?.summary && (
-                <div className="grid grid-cols-3 gap-px bg-slate-200 dark:bg-[#21375C] border border-slate-200 dark:border-[#21375C] rounded-md overflow-hidden text-center">
-                  <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
-                    <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('إجمالي مدين', 'Total Debit')}</span>
-                    <strong className="font-mono text-xs text-red-700 dark:text-red-400 awlad-tabular">
-                      {formatLocaleNumber(data.customerStatement.summary.totalDebit || 0)}
-                    </strong>
+              {allowPriceView && data.customerStatement?.summary && (() => {
+                const st = data.customerStatement!.summary;
+                const totalInvoicesRem = Number(
+                  st.totalInvoicesRemaining ??
+                    myInvoices
+                      .filter((i) => i.status === 'confirmed')
+                      .reduce((acc, i) => acc + Math.max(0, Number(i.remainingAmount || 0)), 0)
+                );
+                const curDebt = Number(st.currentBalance || 0);
+                return (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-px bg-slate-200 dark:bg-[#21375C] border border-slate-200 dark:border-[#21375C] rounded-md overflow-hidden text-center">
+                      <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
+                        <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('الرصيد السابق', 'Previous Balance')}</span>
+                        <strong className="font-mono text-xs text-slate-800 dark:text-[#DCE6F5] awlad-tabular">
+                          {formatLocaleNumber(st.openingBalance || 0)} {data.settings.currency}
+                        </strong>
+                      </div>
+                      <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
+                        <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('إجمالي المبيعات والفواتير', 'Total Sales & Invoices')}</span>
+                        <strong className="font-mono text-xs text-red-700 dark:text-red-400 awlad-tabular">
+                          {formatLocaleNumber(st.totalSales ?? st.totalDebit ?? 0)} {data.settings.currency}
+                        </strong>
+                      </div>
+                      <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
+                        <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('إجمالي التحصيلات والمدفوعات', 'Total Payments')}</span>
+                        <strong className="font-mono text-xs text-emerald-700 dark:text-emerald-400 awlad-tabular">
+                          {formatLocaleNumber(st.totalPaid ?? st.totalCredit ?? 0)} {data.settings.currency}
+                        </strong>
+                      </div>
+                      <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
+                        <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('المرتجعات والتسويات', 'Returns & Adjustments')}</span>
+                        <strong className="font-mono text-xs text-amber-700 dark:text-amber-400 awlad-tabular">
+                          {formatLocaleNumber(st.totalReturns || 0)} {data.settings.currency}
+                        </strong>
+                      </div>
+                      <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
+                        <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('آخر دفعة وتاريخها', 'Last Payment & Date')}</span>
+                        <strong className="font-mono text-[11px] text-slate-900 dark:text-[#F3F7FC] awlad-tabular block">
+                          {st.lastPaymentDate
+                            ? `${st.lastPaymentAmount != null ? `${formatLocaleNumber(st.lastPaymentAmount)} ${data.settings.currency} · ` : ''}${st.lastPaymentDate}`
+                            : '—'}
+                        </strong>
+                      </div>
+                      <div className="bg-[#EEF3FA] dark:bg-[#172E56] px-2 py-1.5">
+                        <span className="text-[10px] font-bold text-[#011E58] dark:text-[#85B8FF] block">{t('إجمالي المديونية الحالية', 'Total Current Debt')}</span>
+                        <strong className={`font-mono text-xs awlad-tabular ${curDebt > 0 ? 'text-red-700 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                          {formatLocaleNumber(curDebt)} {data.settings.currency}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                      <div className="rounded-md border border-amber-200 dark:border-amber-800/50 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-1.5 flex items-center justify-between gap-2">
+                        <span className="font-bold text-amber-900 dark:text-amber-300">
+                          {t('المتبقي من الفواتير الفردية:', 'Remaining on Individual Invoices:')}
+                        </span>
+                        <strong className="font-mono font-black text-amber-950 dark:text-amber-200 awlad-tabular">
+                          {formatLocaleNumber(totalInvoicesRem)} {data.settings.currency}
+                        </strong>
+                      </div>
+                      <div className="rounded-md border border-blue-200 dark:border-[#2A436E] bg-blue-50/70 dark:bg-[#132544] px-2.5 py-1.5 flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#011E58] dark:text-[#85B8FF]">
+                          {t('إجمالي مديونية الحساب (شامل الرصيد السابق والدفعات):', 'Total Account Debt (incl. prior bal & payments):')}
+                        </span>
+                        <strong className="font-mono font-black text-[#011E58] dark:text-white awlad-tabular">
+                          {formatLocaleNumber(curDebt)} {data.settings.currency}
+                        </strong>
+                      </div>
+                    </div>
                   </div>
-                  <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
-                    <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('إجمالي دائن', 'Total Credit')}</span>
-                    <strong className="font-mono text-xs text-emerald-700 dark:text-emerald-400 awlad-tabular">
-                      {formatLocaleNumber(data.customerStatement.summary.totalCredit || 0)}
-                    </strong>
-                  </div>
-                  <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
-                    <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('الصافي الحالي', 'Current Balance')}</span>
-                    <strong className="font-mono text-xs text-[#011E58] dark:text-[#85B8FF] awlad-tabular">
-                      {formatLocaleNumber(data.customerStatement.summary.currentBalance || 0)}
-                    </strong>
+                );
+              })()}
+
+              {myInvoices.length > 0 && (
+                <div className="space-y-1 pt-1">
+                  <h5 className="font-black text-[11px] text-slate-800 dark:text-[#DCE6F5]">
+                    {t(`الفواتير السابقة والحالية (${myInvoices.length})`, `Past & Current Invoices (${myInvoices.length})`)}
+                  </h5>
+                  <div className="overflow-x-auto border border-slate-200 dark:border-[#21375C] rounded-md">
+                    <table className="w-full text-start text-[11px] border-collapse">
+                      <thead className="bg-slate-50 dark:bg-[#172E56] font-black text-slate-600 dark:text-[#DCE6F5] border-b border-slate-200 dark:border-[#2A436E]">
+                        <tr>
+                          <th className="px-2 py-1">{t('الفاتورة', 'Invoice')}</th>
+                          <th className="px-2 py-1">{t('التاريخ', 'Date')}</th>
+                          <th className="px-2 py-1 text-center">{t('الحالة', 'Status')}</th>
+                          {allowPriceView && (
+                            <>
+                              <th className="px-2 py-1 text-center">{t('القيمة', 'Total')}</th>
+                              <th className="px-2 py-1 text-center">{t('المدفوع', 'Paid')}</th>
+                              <th className="px-2 py-1 text-center">{t('متبقي الفاتورة', 'Inv. Due')}</th>
+                            </>
+                          )}
+                          <th className="px-2 py-1 text-center">{t('التفاصيل', 'Details')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
+                        {myInvoices.map((inv) => (
+                          <tr key={`st-inv-${inv.id}`} className="hover:bg-slate-50/70 dark:hover:bg-[#1A3461]">
+                            <td className="px-2 py-1 font-mono font-black text-[#011E58] dark:text-[#85B8FF] whitespace-nowrap">{inv.invoiceNumber}</td>
+                            <td className="px-2 py-1 font-mono text-slate-500 dark:text-[#97AECE] whitespace-nowrap">{inv.date}</td>
+                            <td className="px-2 py-1 text-center whitespace-nowrap">
+                              <span className="font-bold text-[10px]">
+                                {inv.status === 'cancelled'
+                                  ? t('ملغاة', 'Cancelled')
+                                  : Number(inv.remainingAmount || 0) <= 0.005
+                                  ? t('مدفوعة', 'Paid')
+                                  : Number(inv.paidAmount || 0) > 0
+                                  ? t('جزئي', 'Partial')
+                                  : t('آجلة', 'Credit')}
+                              </span>
+                            </td>
+                            {allowPriceView && (
+                              <>
+                                <td className="px-2 py-1 text-center font-mono font-bold awlad-tabular whitespace-nowrap">{formatLocaleNumber(inv.grandTotal)}</td>
+                                <td className="px-2 py-1 text-center font-mono text-emerald-700 dark:text-emerald-400 awlad-tabular whitespace-nowrap">{formatLocaleNumber(inv.paidAmount)}</td>
+                                <td className={`px-2 py-1 text-center font-mono font-bold awlad-tabular whitespace-nowrap ${inv.remainingAmount > 0 ? 'text-red-700 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>{formatLocaleNumber(inv.remainingAmount)}</td>
+                              </>
+                            )}
+                            <td className="px-2 py-1 text-center whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedInvoice(inv)}
+                                className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 dark:bg-[#132544] text-slate-800 dark:text-[#DCE6F5] font-bold cursor-pointer text-[10px]"
+                              >
+                                {t('الأصناف', 'Items')}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               )}

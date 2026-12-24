@@ -20,8 +20,13 @@ export interface InvoiceCopyPrintSettings {
   marginLeftMm: number;
   fontSizePx: number;
   headerFontSizePx: number;
+  metaFontSizePx: number;
+  totalsFontSizePx: number;
   rowHeightPx: number;
+  lineHeight: number;
+  columnGapPx: number;
   spacingPx: number;
+  tableToTotalsSpacingPx: number;
   columnWidthsPct: number[];
   textAlign: 'right' | 'center' | 'left';
   numberAlign: 'right' | 'center' | 'left';
@@ -29,36 +34,56 @@ export interface InvoiceCopyPrintSettings {
   logoSizePx: number;
 }
 
+export interface LastThreePriceEntry {
+  date: string;
+  unitPrice: number;
+  quantity: number;
+  unit: string;
+  invoiceNumber: string;
+}
+
 export const DEFAULT_CUSTOMER_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
-  marginTopMm: 6,
-  marginBottomMm: 8,
-  marginRightMm: 4,
-  marginLeftMm: 4,
-  fontSizePx: 11,
-  headerFontSizePx: 15,
-  rowHeightPx: 26,
+  marginTopMm: 4,
+  marginBottomMm: 6,
+  marginRightMm: 2,
+  marginLeftMm: 2,
+  fontSizePx: 10.5,
+  headerFontSizePx: 14,
+  metaFontSizePx: 9.5,
+  totalsFontSizePx: 10.5,
+  rowHeightPx: 24,
+  lineHeight: 1.4,
+  columnGapPx: 4,
   spacingPx: 8,
-  columnWidthsPct: [40, 18, 18, 24],
+  tableToTotalsSpacingPx: 8,
+  // 5 columns: م | المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
+  columnWidthsPct: [7, 37, 16, 16, 24],
   textAlign: 'right',
   numberAlign: 'center',
   wrapText: true,
-  logoSizePx: 42,
+  logoSizePx: 40,
 };
 
 export const DEFAULT_REP_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
-  marginTopMm: 6,
-  marginBottomMm: 8,
-  marginRightMm: 4,
-  marginLeftMm: 4,
-  fontSizePx: 10.5,
-  headerFontSizePx: 15,
-  rowHeightPx: 24,
+  marginTopMm: 4,
+  marginBottomMm: 6,
+  marginRightMm: 2,
+  marginLeftMm: 2,
+  fontSizePx: 9.5,
+  headerFontSizePx: 14,
+  metaFontSizePx: 9,
+  totalsFontSizePx: 10,
+  rowHeightPx: 22,
+  lineHeight: 1.38,
+  columnGapPx: 3,
   spacingPx: 6,
-  columnWidthsPct: [5, 34, 14, 10, 9, 8, 10, 10],
+  tableToTotalsSpacingPx: 8,
+  // 7 columns: م | الصنف | النوع/النكهة | الكمية | الوحدة | سعر الوحدة | الإجمالي
+  columnWidthsPct: [6, 28, 17, 10, 10, 14, 15],
   textAlign: 'right',
   numberAlign: 'center',
   wrapText: true,
-  logoSizePx: 42,
+  logoSizePx: 40,
 };
 
 const PRINT_SETTINGS_STORAGE_KEY_PREFIX = 'tejarty_dual_print_settings_v1_';
@@ -73,9 +98,25 @@ export function normalizeCopyPrintSettings(
     return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
   };
   const colCount = base.columnWidthsPct.length;
-  const rawCols = Array.isArray(raw?.columnWidthsPct) && raw!.columnWidthsPct.length === colCount
-    ? raw!.columnWidthsPct.map((w, i) => clamp(w, 4, 70, base.columnWidthsPct[i]))
-    : [...base.columnWidthsPct];
+  let candidateCols: number[] | null = null;
+  if (Array.isArray(raw?.columnWidthsPct)) {
+    if (raw!.columnWidthsPct.length === colCount) {
+      candidateCols = raw!.columnWidthsPct.map((w, i) => clamp(w, 3, 70, base.columnWidthsPct[i]));
+    } else if (role === 'customer' && raw!.columnWidthsPct.length === 4) {
+      // Safe auto-migration from legacy 4-col customer layout to 5-col (adding م)
+      const [g, q, u, v] = raw!.columnWidthsPct.map((w, i) => clamp(w, 4, 70, base.columnWidthsPct[i + 1]));
+      candidateCols = [7, g * 0.93, q * 0.93, u * 0.93, v * 0.93];
+    } else if (role === 'rep' && raw!.columnWidthsPct.length === 8) {
+      // Safe auto-migration from legacy 8-col rep layout to 7-col
+      const [idx, name, brand, code, qty, unit, price, total] = raw!.columnWidthsPct.map((w) =>
+        Number.isFinite(Number(w)) && Number(w) > 0 ? Number(w) : 10
+      );
+      candidateCols = [idx, name, brand + code * 0.5, qty, unit, price, total].map((w, i) =>
+        clamp(w, 3, 70, base.columnWidthsPct[i])
+      );
+    }
+  }
+  const rawCols = candidateCols || [...base.columnWidthsPct];
   const colSum = rawCols.reduce((a, b) => a + b, 0) || 100;
   const normalizedCols = rawCols.map((w) => Math.round((w / colSum) * 1000) / 10);
   const validAlign = (a: unknown, fb: 'right' | 'center' | 'left') =>
@@ -85,15 +126,20 @@ export function normalizeCopyPrintSettings(
     marginBottomMm: clamp(raw?.marginBottomMm, 0, 40, base.marginBottomMm),
     marginRightMm: clamp(raw?.marginRightMm, 0, 40, base.marginRightMm),
     marginLeftMm: clamp(raw?.marginLeftMm, 0, 40, base.marginLeftMm),
-    fontSizePx: clamp(raw?.fontSizePx, 7, 18, base.fontSizePx),
-    headerFontSizePx: clamp(raw?.headerFontSizePx, 10, 28, base.headerFontSizePx),
+    fontSizePx: clamp(raw?.fontSizePx, 6, 20, base.fontSizePx),
+    headerFontSizePx: clamp(raw?.headerFontSizePx, 9, 30, base.headerFontSizePx),
+    metaFontSizePx: clamp(raw?.metaFontSizePx, 6, 20, base.metaFontSizePx),
+    totalsFontSizePx: clamp(raw?.totalsFontSizePx, 7, 24, base.totalsFontSizePx),
     rowHeightPx: clamp(raw?.rowHeightPx, 14, 56, base.rowHeightPx),
-    spacingPx: clamp(raw?.spacingPx, 0, 28, base.spacingPx),
+    lineHeight: clamp(raw?.lineHeight, 1.0, 2.4, base.lineHeight),
+    columnGapPx: clamp(raw?.columnGapPx, 0, 20, base.columnGapPx),
+    spacingPx: clamp(raw?.spacingPx, 0, 32, base.spacingPx),
+    tableToTotalsSpacingPx: clamp(raw?.tableToTotalsSpacingPx, 0, 36, base.tableToTotalsSpacingPx),
     columnWidthsPct: normalizedCols,
     textAlign: validAlign(raw?.textAlign, base.textAlign),
     numberAlign: validAlign(raw?.numberAlign, base.numberAlign),
     wrapText: raw?.wrapText !== undefined ? Boolean(raw.wrapText) : base.wrapText,
-    logoSizePx: clamp(raw?.logoSizePx, 18, 96, base.logoSizePx),
+    logoSizePx: clamp(raw?.logoSizePx, 16, 110, base.logoSizePx),
   };
 }
 
@@ -132,6 +178,23 @@ export function resetCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPri
   return defaults;
 }
 
+/**
+ * Resolves independent copy layout settings exclusively from Settings & Backup:
+ * 1) Persisted central PostgreSQL settings (`settings.extraSettings.dualInvoicePrintSettings[role]`)
+ * 2) Local cache saved by Settings & Backup (`localStorage`)
+ * 3) Approved defaults
+ */
+export function resolveEffectiveCopyPrintSettings(
+  role: 'customer' | 'rep',
+  settings?: Partial<SystemSettings> | null
+): InvoiceCopyPrintSettings {
+  const central = settings?.extraSettings?.dualInvoicePrintSettings?.[role];
+  if (central && typeof central === 'object') {
+    return normalizeCopyPrintSettings(central, role);
+  }
+  return loadCopyPrintSettings(role);
+}
+
 export interface DualInvoiceBuildContext {
   products?: Product[];
   productGroups?: ProductGroup[];
@@ -156,6 +219,8 @@ export interface DualInvoiceBuildContext {
   /** Optional customer account balances for printing only (never mutates DB balances) */
   previousBalance?: number;
   currentBalance?: number;
+  /** Optional last 3 actual selling prices per product for this customer (Rep invoice ONLY — NEVER Customer copy) */
+  lastThreePricesByProduct?: Record<string, LastThreePriceEntry[]>;
   /** Optional issue timestamp & cashier/user name */
   issueTime?: string;
   issuedBy?: string;
@@ -224,6 +289,8 @@ export interface RepPreparationInvoice {
   issuedBy?: string;
   isReprint?: boolean;
   notes?: string;
+  /** Optional last 3 actual confirmed prices for this customer per product (Rep copy ONLY) */
+  lastThreePricesByProduct?: Record<string, LastThreePriceEntry[]>;
   currencyLabel: string;
 }
 
@@ -734,6 +801,7 @@ export function buildDualInvoiceDocuments(
       sections,
       itemsCount: (invoice.items || []).length,
       notes: invoice.notes || undefined,
+      lastThreePricesByProduct: context.lastThreePricesByProduct,
     },
     customerInvoice: {
       kind: 'customer_consolidated',
@@ -774,6 +842,7 @@ function buildStatusBannerHtml(status: Invoice['status'], lang: 'ar' | 'en'): st
 }
 
 interface ThermalLayoutCssOptions {
+  paperWidthMm?: number;
   printableWidthMm?: number;
   bottomFeedMm?: number;
   fontScale?: number;
@@ -787,10 +856,13 @@ function basePrintCss(
   opts: ThermalLayoutCssOptions = {}
 ): string {
   const isThermal = format === 'thermal80' || format === 'thermal58';
-  const paperMm = format === 'thermal58' ? 58 : 80;
+  const defaultPaperMm = format === 'thermal58' ? 58 : 80;
+  const paperMm = isThermal
+    ? Math.max(20, Math.min(420, Number(opts.paperWidthMm || defaultPaperMm)))
+    : 210;
   const defaultInnerMm = format === 'thermal58' ? 48 : 72; // XP-Q805K: 72mm / 576 dots @ 203 DPI
   const innerMm = isThermal
-    ? Math.max(42, Math.min(paperMm - 2, Number(opts.printableWidthMm || defaultInnerMm)))
+    ? Math.max(20, Math.min(paperMm, Number(opts.printableWidthMm || defaultInnerMm)))
     : 210;
   const sideMarginMm = isThermal ? Math.max(0, Math.round(((paperMm - innerMm) / 2) * 10) / 10) : 10;
   const hasCustomSettings = Boolean(opts.printSettings);
@@ -798,81 +870,86 @@ function basePrintCss(
     ? normalizeCopyPrintSettings(opts.printSettings, opts.copyRole || 'customer')
     : null;
   const mTop = ps ? ps.marginTopMm : isThermal ? 1.5 : 10;
-  const mBottom = ps ? ps.marginBottomMm : isThermal ? Math.max(5, Math.min(25, Number(opts.bottomFeedMm ?? 8))) : 10;
+  const mBottom = ps ? ps.marginBottomMm : isThermal ? Math.max(0, Math.min(50, Number(opts.bottomFeedMm ?? 8))) : 10;
   const mRight = ps ? ps.marginRightMm : isThermal ? sideMarginMm : 10;
   const mLeft = ps ? ps.marginLeftMm : isThermal ? sideMarginMm : 10;
-  const bottomFeedMm = isThermal ? Math.max(5, Math.min(25, Number(opts.bottomFeedMm ?? mBottom ?? 8))) : 0;
+  const bottomFeedMm = isThermal ? Math.max(0, Math.min(50, Number(opts.bottomFeedMm ?? mBottom ?? 8))) : 0;
   const fontScale = Number.isFinite(Number(opts.fontScale))
-    ? Math.max(0.85, Math.min(1.35, Number(opts.fontScale)))
+    ? Math.max(0.6, Math.min(2.0, Number(opts.fontScale)))
     : 1;
-  const pageSize =
-    format === 'thermal80' ? '80mm auto' : format === 'thermal58' ? '58mm auto' : 'A4';
+  const pageSize = isThermal ? `${paperMm}mm auto` : 'A4';
   const pageMargin = isThermal
     ? `${hasCustomSettings ? mTop : 0}mm ${hasCustomSettings ? mRight : sideMarginMm}mm ${hasCustomSettings ? mBottom : 0}mm ${hasCustomSettings ? mLeft : sideMarginMm}mm`
     : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
   const bodyWidth = isThermal ? `${innerMm}mm` : '100%';
-  const basePx = ps ? ps.fontSizePx : format === 'thermal58' ? 9.5 : format === 'thermal80' ? 11 : 11.5;
+  const basePx = ps ? ps.fontSizePx : format === 'thermal58' ? 8.5 : format === 'thermal80' ? 9.5 : 11;
   const fontSize = `${Math.round(basePx * fontScale * 10) / 10}px`;
-  const headerFontPx = ps ? ps.headerFontSizePx : isThermal ? 13 : 18;
-  const logoMaxH = ps ? ps.logoSizePx : isThermal ? 34 : 48;
+  const headerFontPx = ps ? Math.round(ps.headerFontSizePx * fontScale * 10) / 10 : isThermal ? 13 : 18;
+  const metaFontPx = ps ? Math.round(ps.metaFontSizePx * fontScale * 10) / 10 : Math.max(7.5, Math.round(basePx * 0.9 * fontScale * 10) / 10);
+  const totalsFontPx = ps ? Math.round(ps.totalsFontSizePx * fontScale * 10) / 10 : Math.max(8, Math.round(basePx * 0.98 * fontScale * 10) / 10);
+  const logoMaxH = ps ? ps.logoSizePx : isThermal ? 32 : 48;
   const rowPadV = ps ? Math.max(2, Math.round((ps.rowHeightPx - basePx) / 2)) : isThermal ? 3 : 5;
+  const cellPadH = ps ? ps.columnGapPx : isThermal ? 2 : 5;
   const sectionGap = ps ? ps.spacingPx : 8;
+  const tableToTotalsGap = ps ? ps.tableToTotalsSpacingPx : sectionGap;
+  const lineHeight = ps ? ps.lineHeight : 1.4;
   const textAlign = ps ? ps.textAlign : dir === 'ltr' ? 'left' : 'right';
   const numberAlign = ps ? ps.numberAlign : 'center';
-  const wrapRule = ps && !ps.wrapText ? 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' : 'white-space: normal; word-break: break-word; overflow-wrap: anywhere;';
+  const wrapRule = ps && !ps.wrapText
+    ? 'white-space: nowrap; overflow: hidden;'
+    : 'white-space: normal; word-break: break-word; overflow-wrap: anywhere;';
 
   return `
     @page { size: ${pageSize}; margin: ${pageMargin}; }
     * { box-sizing: border-box; font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; }
     html, body { margin: 0; padding: 0; height: auto !important; overflow: visible !important; background: #fff; color: #000; color-scheme: light; direction: ${dir}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    body { width: ${bodyWidth}; max-width: ${bodyWidth}; margin: 0 auto; padding: ${isThermal ? `${hasCustomSettings ? mTop : 1.5}mm ${hasCustomSettings ? mRight : 1}mm ${bottomFeedMm}mm ${hasCustomSettings ? mLeft : 1}mm` : `${hasCustomSettings ? `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm` : '6px'}`}; font-size: ${fontSize}; line-height: 1.42; }
-    .doc-header { display: flex; justify-content: space-between; align-items: center; gap: ${sectionGap}px; border-bottom: 2px solid #001868; padding-bottom: 6px; margin-bottom: ${sectionGap}px; ${isThermal ? 'flex-direction: column; text-align: center; border-bottom-color: #000;' : ''} }
-    .brand-block { display: flex; align-items: center; gap: ${sectionGap}px; ${isThermal ? 'flex-direction: column; justify-content: center; gap: 3px;' : ''} }
+    body { width: ${bodyWidth}; max-width: ${bodyWidth}; margin: 0 auto; padding: ${isThermal ? `${hasCustomSettings ? mTop : 1.5}mm ${hasCustomSettings ? mRight : 0.5}mm ${bottomFeedMm}mm ${hasCustomSettings ? mLeft : 0.5}mm` : `${hasCustomSettings ? `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm` : '6px'}`}; font-size: ${fontSize}; line-height: ${lineHeight}; }
+    .doc-header { display: flex; justify-content: space-between; align-items: center; gap: ${sectionGap}px; border-bottom: 2px solid #001868; padding-bottom: 5px; margin-bottom: ${sectionGap}px; ${isThermal ? 'flex-direction: column; text-align: center; border-bottom-color: #000;' : ''} }
+    .brand-block { display: flex; align-items: center; gap: ${sectionGap}px; ${isThermal ? 'flex-direction: column; justify-content: center; gap: 2px;' : ''} }
     .brand-logo { max-height: ${logoMaxH}px; max-width: ${Math.round(logoMaxH * 2.6)}px; object-fit: contain; }
     .brand-name { margin: 0; font-size: ${headerFontPx}px; font-weight: 900; color: #001868; }
-    .brand-sub { margin: 1px 0 0; font-size: ${Math.max(8, Math.round(basePx * 0.88))}px; color: #475569; }
-    .doc-badge { background: #EEF3FA; border: 1.5px solid #001868; border-radius: 6px; padding: ${isThermal ? '4px 8px' : '6px 12px'}; text-align: center; min-width: ${isThermal ? 'auto' : '170px'}; }
-    .doc-badge .doc-kind { display: block; font-weight: 900; color: #001868; font-size: ${Math.max(9, Math.round(headerFontPx * 0.72))}px; }
-    .doc-badge .doc-num { display: block; font-family: monospace; font-weight: 900; color: #C80000; font-size: ${Math.max(10, Math.round(headerFontPx * 0.82))}px; margin-top: 2px; }
-    .status-banner { text-align: center; font-weight: 900; padding: 6px 8px; border-radius: 6px; margin-bottom: ${sectionGap}px; font-size: ${isThermal ? '9.5px' : '11.5px'}; }
+    .brand-sub { margin: 1px 0 0; font-size: ${Math.max(7.5, Math.round(metaFontPx * 0.92 * 10) / 10)}px; color: #334155; }
+    .doc-badge { background: #EEF3FA; border: 1.5px solid #001868; border-radius: 5px; padding: ${isThermal ? '3px 7px' : '6px 12px'}; text-align: center; min-width: ${isThermal ? 'auto' : '170px'}; }
+    .doc-badge .doc-kind { display: block; font-weight: 900; color: #001868; font-size: ${Math.max(8.5, Math.round(headerFontPx * 0.72 * 10) / 10)}px; }
+    .doc-badge .doc-num { display: block; font-family: monospace; font-weight: 900; color: #C80000; font-size: ${Math.max(9.5, Math.round(headerFontPx * 0.82 * 10) / 10)}px; margin-top: 1px; direction: ltr; }
+    .status-banner { text-align: center; font-weight: 900; padding: 5px 8px; border-radius: 5px; margin-bottom: ${sectionGap}px; font-size: ${isThermal ? '9px' : '11.5px'}; }
     .status-banner.cancelled { background: #fef2f2; border: 2px solid #dc2626; color: #991b1b; }
     .status-banner.draft { background: #fffbeb; border: 1.5px dashed #d97706; color: #92400e; }
-    .meta-grid { display: grid; grid-template-columns: ${isThermal ? '1fr' : 'repeat(3, 1fr)'}; gap: ${isThermal ? '3px' : '6px 10px'}; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: ${isThermal ? '6px' : '8px 10px'}; margin-bottom: ${sectionGap}px; font-size: ${Math.max(8, Math.round(basePx * 0.92))}px; }
+    .meta-grid { display: grid; grid-template-columns: ${isThermal ? '1fr' : 'repeat(3, 1fr)'}; gap: ${isThermal ? '2px' : '5px 10px'}; background: #f8fafc; border: 1px solid #94a3b8; border-radius: 4px; padding: ${isThermal ? '5px' : '7px 10px'}; margin-bottom: ${sectionGap}px; font-size: ${metaFontPx}px; }
     .meta-item { display: flex; gap: 4px; flex-wrap: wrap; }
-    .meta-label { color: #64748b; font-weight: 700; }
-    .dept-section { margin-bottom: ${sectionGap}px; }
-    .dept-title { background: #EEF3FA; border: 1px solid #C6D5EE; border-${dir === 'ltr' ? 'left' : 'right'}: 4px solid #001868; padding: 4px 8px; font-weight: 900; color: #001868; font-size: ${Math.max(9.5, Math.round(basePx * 1.04))}px; display: flex; justify-content: space-between; page-break-after: avoid; break-after: avoid; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.7))}px; ${ps && !ps.wrapText ? 'table-layout: fixed;' : ''} }
+    .meta-label { color: #475569; font-weight: 700; }
+    .dept-section { margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.75))}px; }
+    .dept-title { background: #EEF3FA; border: 1px solid #94a3b8; border-${dir === 'ltr' ? 'left' : 'right'}: 3px solid #001868; padding: 3px 6px; font-weight: 900; color: #001868; font-size: ${Math.max(8, Math.round(basePx * 1.02 * fontScale * 10) / 10)}px; display: flex; justify-content: space-between; page-break-after: avoid; break-after: avoid; }
+    table.invoice-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.5))}px; border: 1.5px solid #001868; }
     thead { display: table-header-group; }
     tr { page-break-inside: avoid; break-inside: avoid; }
-    th { background: #001868; color: #fff; padding: ${rowPadV}px ${isThermal ? '3px' : '6px'}; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${Math.max(7.5, Math.round(basePx * 0.92))}px; font-weight: 800; ${wrapRule} }
-    td { padding: ${rowPadV}px ${isThermal ? '3px' : '6px'}; border: 1px solid #cbd5e1; text-align: ${textAlign}; vertical-align: middle; font-size: ${Math.max(7.5, Math.round(basePx * 0.95))}px; ${ps ? `height: ${ps.rowHeightPx}px;` : ''} ${wrapRule} }
-    tbody tr:nth-child(even) td { background: #f8fafc; }
-    .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: ${numberAlign}; white-space: nowrap; }
-    .prod-cell { display: flex; align-items: center; gap: 6px; }
-    .prod-thumb { width: 28px; height: 28px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 4px; background: #fff; flex-shrink: 0; }
-    .sub-detail { display: block; font-size: 9.2px; color: #475569; margin-top: 1px; }
-    .gift-badge { display: inline-block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 8.5px; font-weight: 800; padding: 0 4px; border-radius: 3px; margin-top: 2px; }
-    .ret-badge { display: inline-block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; font-size: 8.5px; font-weight: 800; padding: 0 4px; border-radius: 3px; margin-top: 2px; }
-    .summary-wrap { display: flex; justify-content: space-between; align-items: flex-start; gap: ${sectionGap}px; margin-top: ${sectionGap}px; page-break-inside: avoid; break-inside: avoid; ${isThermal ? 'flex-direction: column;' : ''} }
-    .notes-box { flex: 1; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; font-size: 10.5px; }
-    .totals-box { width: ${isThermal ? '100%' : '265px'}; background: #f8fafc; border: 1.5px solid #001868; border-radius: 6px; padding: 8px 10px; }
-    .total-row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed #cbd5e1; font-size: ${Math.max(8.5, Math.round(basePx * 0.96))}px; }
+    table.invoice-table th { background: #001868; color: #fff; padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${Math.max(6.5, Math.round(basePx * 0.88 * fontScale * 10) / 10)}px; font-weight: 800; line-height: 1.25; ${wrapRule} }
+    table.invoice-table td { padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #94a3b8; text-align: ${textAlign}; vertical-align: middle; font-size: ${fontSize}; line-height: ${lineHeight}; ${ps ? `min-height: ${ps.rowHeightPx}px;` : ''} ${wrapRule} }
+    table.invoice-table tbody tr:nth-child(even) td { background: #f8fafc; }
+    .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: ${numberAlign} !important; direction: ltr; unicode-bidi: isolate; }
+    .prod-cell { display: flex; align-items: center; gap: 5px; }
+    .prod-thumb { width: 24px; height: 24px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 3px; background: #fff; flex-shrink: 0; }
+    .sub-detail { display: block; font-size: ${Math.max(6.5, Math.round(basePx * 0.82 * fontScale * 10) / 10)}px; color: #475569; margin-top: 1px; }
+    .gift-badge { display: inline-block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 7.5px; font-weight: 800; padding: 0 3px; border-radius: 3px; margin-top: 1px; }
+    .ret-badge { display: inline-block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; font-size: 7.5px; font-weight: 800; padding: 0 3px; border-radius: 3px; margin-top: 1px; }
+    .summary-wrap { display: flex; justify-content: space-between; align-items: flex-start; gap: ${sectionGap}px; margin-top: ${tableToTotalsGap}px; page-break-inside: avoid; break-inside: avoid; ${isThermal ? 'flex-direction: column;' : ''} }
+    .notes-box { flex: 1; background: #f8fafc; border: 1px solid #94a3b8; border-radius: 4px; padding: 6px; font-size: ${metaFontPx}px; width: ${isThermal ? '100%' : 'auto'}; }
+    .totals-box { width: ${isThermal ? '100%' : '290px'}; background: #f8fafc; border: 1.5px solid #001868; border-radius: 4px; padding: ${isThermal ? '5px 7px' : '7px 10px'}; }
+    .total-row { display: flex; justify-content: space-between; gap: 6px; padding: 2.5px 0; border-bottom: 1px dashed #cbd5e1; font-size: ${totalsFontPx}px; }
     .total-row:last-child { border-bottom: 0; }
-    .total-row.grand { font-size: ${Math.max(10.5, Math.round(basePx * 1.18))}px; font-weight: 900; color: #001868; border-top: 1.5px solid #001868; border-bottom: 0; margin-top: 3px; padding-top: 5px; }
+    .total-row.grand { font-size: ${Math.round(totalsFontPx * 1.15 * 10) / 10}px; font-weight: 900; color: #001868; border-top: 1.5px solid #001868; border-bottom: 1px solid #94a3b8; margin-top: 2px; padding-top: 4px; padding-bottom: 4px; }
     .total-row.paid { color: #047857; font-weight: 800; }
     .total-row.rem { color: #b91c1c; font-weight: 800; }
-    .doc-footer { margin-top: ${Math.max(8, sectionGap + 4)}px; padding-top: 6px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; font-size: ${isThermal ? '8px' : '9.5px'}; color: #64748b; page-break-inside: avoid; break-inside: avoid; }
+    .total-row.balance { background: #EEF3FA; padding: 3px 4px; border-radius: 3px; font-weight: 900; color: #001868; border-bottom: 0; margin-top: 2px; }
+    .price-hist-box { margin-top: ${Math.max(4, Math.round(tableToTotalsGap * 0.8))}px; border: 1px solid #94a3b8; border-radius: 4px; padding: 5px; background: #f8fafc; page-break-inside: avoid; break-inside: avoid; }
+    .price-hist-title { font-weight: 900; color: #001868; font-size: ${Math.max(7.5, Math.round(metaFontPx * 1.02 * 10) / 10)}px; margin-bottom: 3px; }
+    .price-hist-table { width: 100%; border-collapse: collapse; font-size: ${Math.max(6.5, Math.round(metaFontPx * 0.9 * 10) / 10)}px; }
+    .price-hist-table th, .price-hist-table td { border: 1px solid #cbd5e1; padding: 2px 3px; text-align: ${textAlign}; }
+    .price-hist-table th { background: #e2e8f0; color: #0f172a; font-weight: 800; }
+    .doc-footer { margin-top: ${Math.max(6, sectionGap)}px; padding-top: 5px; border-top: 1px solid #94a3b8; display: flex; justify-content: space-between; gap: 6px; font-size: ${isThermal ? '7.5px' : '9.5px'}; color: #475569; page-break-inside: avoid; break-inside: avoid; }
     .sigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; text-align: center; margin-top: 22px; font-size: 10.5px; page-break-inside: avoid; break-inside: avoid; }
     .sig-line { border-top: 1px solid #64748b; margin-top: 24px; padding-top: 3px; color: #475569; }
-    .thermal-items-list { border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; margin-bottom: 6px; }
-    .thermal-item-block { padding: ${rowPadV}px 1px; border-bottom: 1px dashed #64748b; page-break-inside: avoid; break-inside: avoid; }
-    .thermal-item-block:last-child { border-bottom: 0; }
-    .thermal-item-name { font-weight: 900; font-size: ${Math.round(basePx * 0.98 * fontScale * 10) / 10}px; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; color: #000; }
-    .thermal-item-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; margin-top: 2px; font-size: ${Math.round(basePx * 0.9 * fontScale * 10) / 10}px; }
-    .thermal-item-qty { color: #1e293b; font-weight: 700; }
-    .thermal-item-total { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; font-weight: 900; color: #000; direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
     .reprint-tag { display: inline-block; border: 1px dashed #000; padding: 1px 6px; font-size: 9px; font-weight: 900; margin-bottom: 4px; }
     .cut-safe-space { height: ${bottomFeedMm}mm; width: 100%; }
     @media print {
@@ -890,22 +967,30 @@ function basePrintCss(
 export function buildRepPreparationHtml(
   doc: RepPreparationInvoice,
   settings?: Partial<SystemSettings> | null,
-  options: { format?: DualPrintFormat; lang?: 'ar' | 'en'; printableWidthMm?: number; bottomFeedMm?: number; fontScale?: number; printSettings?: Partial<InvoiceCopyPrintSettings> } = {}
+  options: { format?: DualPrintFormat; lang?: 'ar' | 'en'; paperWidthMm?: number; printableWidthMm?: number; bottomFeedMm?: number; fontScale?: number; printSettings?: Partial<InvoiceCopyPrintSettings> } = {}
 ): string {
   const lang: 'ar' | 'en' = options.lang === 'en' ? 'en' : 'ar';
   const dir: 'rtl' | 'ltr' = lang === 'en' ? 'ltr' : 'rtl';
-  const format: DualPrintFormat = options.format || 'a4';
+  const format: DualPrintFormat = options.format || 'thermal80';
   const isThermal = format !== 'a4';
   const repPs = options.printSettings ? normalizeCopyPrintSettings(options.printSettings, 'rep') : null;
   const repCols = repPs ? repPs.columnWidthsPct : DEFAULT_REP_PRINT_SETTINGS.columnWidthsPct;
   const companyName = resolveDisplayCompanyName(settings?.companyName, lang);
+  const companyPhones = [settings?.phone1, settings?.phone2].filter(Boolean).join(' / ');
+  const companyExtraLine = [
+    settings?.commercialRegistration ? `${lang === 'en' ? 'CR' : 'س.ت'}: ${settings.commercialRegistration}` : '',
+    settings?.taxNumber ? `${lang === 'en' ? 'Tax ID' : 'ب.ض'}: ${settings.taxNumber}` : '',
+    settings?.branchNumber ? `${lang === 'en' ? 'Branch' : 'فرع'}: ${settings.branchNumber}` : '',
+  ].filter(Boolean).join(' · ');
   const logoSrc = getLogoSrc(settings);
   const printedAt = new Date().toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG');
 
+  let globalRowIndex = 0;
   const sectionsHtml = doc.sections
     .map((sec) => {
       const rowsHtml = sec.items
-        .map((it, idx) => {
+        .map((it) => {
+          globalRowIndex += 1;
           const badges = [
             it.isFreeGift ? `<span class="gift-badge">${escapeHtml(it.notes || (lang === 'en' ? 'Gift' : 'هدية'))}</span>` : '',
             it.returnedQty > 0
@@ -913,105 +998,103 @@ export function buildRepPreparationHtml(
               : '',
           ].filter(Boolean).join(' ');
 
-          if (isThermal) {
-            const metaLine = [it.brand, it.classification, it.groupName, it.productCode].filter(Boolean).join(' · ');
-            return `
-              <tr>
-                <td>
-                  <strong>${escapeHtml(it.productName)}</strong>
-                  ${metaLine ? `<span class="sub-detail">${escapeHtml(metaLine)}</span>` : ''}
-                  ${badges}
-                </td>
-                <td class="num">${escapeHtml(it.quantity)} ${escapeHtml(it.unit)}</td>
-                <td class="num">${it.unitPrice.toFixed(2)}</td>
-                <td class="num"><strong>${it.total.toFixed(2)}</strong></td>
-              </tr>`;
-          }
-
-          const taxMeta = [
-            it.groupName ? `${lang === 'en' ? 'Group' : 'مجموعة'}: ${it.groupName}` : '',
-            it.classification ? `${lang === 'en' ? 'Class' : 'تصنيف'}: ${it.classification}` : '',
-            it.barcode ? `${lang === 'en' ? 'Barcode' : 'باركود'}: ${it.barcode}` : '',
-          ].filter(Boolean).join(' | ');
+          const typeFlavor = it.classification || it.brand || '—';
+          const a4Meta = !isThermal
+            ? [
+                it.brand && it.classification ? `${lang === 'en' ? 'Brand' : 'الشركة'}: ${it.brand}` : '',
+                it.productCode ? `${lang === 'en' ? 'Code' : 'كود'}: ${it.productCode}` : '',
+                it.barcode ? `${lang === 'en' ? 'Barcode' : 'باركود'}: ${it.barcode}` : '',
+              ].filter(Boolean).join(' | ')
+            : '';
 
           return `
             <tr>
-              <td class="num">${idx + 1}</td>
+              <td class="num">${globalRowIndex}</td>
               <td>
-                <div class="prod-cell">
-                  ${it.image ? `<img class="prod-thumb" src="${escapeHtml(it.image)}" alt="" onerror="this.style.display='none'" />` : ''}
-                  <div>
-                    <strong>${escapeHtml(it.productName)}</strong>
-                    ${taxMeta ? `<span class="sub-detail">${escapeHtml(taxMeta)}</span>` : ''}
-                    ${badges}
-                  </div>
-                </div>
+                ${!isThermal && it.image
+                  ? `<div class="prod-cell"><img class="prod-thumb" src="${escapeHtml(it.image)}" alt="" onerror="this.style.display='none'" /><div><strong>${escapeHtml(it.productName)}</strong>${a4Meta ? `<span class="sub-detail">${escapeHtml(a4Meta)}</span>` : ''}${badges}</div></div>`
+                  : `<strong>${escapeHtml(it.productName)}</strong>${a4Meta ? `<span class="sub-detail">${escapeHtml(a4Meta)}</span>` : ''}${badges}`}
               </td>
-              <td>${escapeHtml(it.brand || '—')}</td>
-              <td class="num">${escapeHtml(it.productCode || '—')}</td>
-              <td class="num">${escapeHtml(it.unit)}</td>
+              <td>${escapeHtml(typeFlavor)}</td>
               <td class="num"><strong>${escapeHtml(it.quantity)}</strong></td>
+              <td>${escapeHtml(it.unit)}</td>
               <td class="num">${it.unitPrice.toFixed(2)}</td>
               <td class="num"><strong>${it.total.toFixed(2)}</strong></td>
             </tr>`;
         })
         .join('');
 
-      if (isThermal) {
-        const thermalItemsHtml = sec.items
-          .map((it) => {
-            const badges = [
-              it.isFreeGift ? `<span class="gift-badge">${escapeHtml(it.notes || (lang === 'en' ? 'Gift' : 'هدية'))}</span>` : '',
-              it.returnedQty > 0
-                ? `<span class="ret-badge">${escapeHtml(lang === 'en' ? `Returned: ${it.returnedQty} ${it.unit}` : `مرتجع: ${it.returnedQty} ${it.unit}`)}</span>`
-                : '',
-            ].filter(Boolean).join(' ');
-            const metaLine = [it.brand, it.classification, it.groupName, it.productCode].filter(Boolean).join(' · ');
-            return `
-              <div class="thermal-item-block">
-                <div class="thermal-item-name">${escapeHtml(it.productName)} ${badges}</div>
-                ${metaLine ? `<span class="sub-detail">${escapeHtml(metaLine)}</span>` : ''}
-                <div class="thermal-item-meta">
-                  <span class="thermal-item-qty">${escapeHtml(it.quantity)} ${escapeHtml(it.unit)} × <span dir="ltr">${it.unitPrice.toFixed(2)}</span>${it.discount > 0 ? ` (${lang === 'en' ? 'disc' : 'خصم'}: ${it.discount.toFixed(2)})` : ''}</span>
-                  <span class="thermal-item-total">${it.total.toFixed(2)}</span>
-                </div>
-              </div>`;
-          })
-          .join('');
-        return `
-          <div class="dept-section">
-            <div class="dept-title">
-              <span>${lang === 'en' ? 'Department:' : 'القسم:'} ${escapeHtml(sec.departmentName)}</span>
-              <span class="num">${sec.departmentSubtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span>
-            </div>
-            <div class="thermal-items-list">${thermalItemsHtml}</div>
-          </div>`;
-      }
-
+      // Exact 7 columns: م | الصنف | النوع/النكهة | الكمية | الوحدة | سعر الوحدة | الإجمالي
       const tableHeader = `<tr>
-            <th class="num" style="width:${repCols[0]}%;">#</th>
-            <th style="width:${repCols[1]}%;">${lang === 'en' ? 'Product & Details' : 'الصنف والبيانات'}</th>
-            <th style="width:${repCols[2]}%;">${lang === 'en' ? 'Brand / Co.' : 'الشركة / العلامة'}</th>
-            <th class="num" style="width:${repCols[3]}%;">${lang === 'en' ? 'Code' : 'الكود'}</th>
-            <th class="num" style="width:${repCols[4]}%;">${lang === 'en' ? 'Unit' : 'الوحدة'}</th>
-            <th class="num" style="width:${repCols[5]}%;">${lang === 'en' ? 'Qty' : 'الكمية'}</th>
-            <th class="num" style="width:${repCols[6]}%;">${lang === 'en' ? 'Price' : 'السعر'}</th>
-            <th class="num" style="width:${repCols[7]}%;">${lang === 'en' ? 'Total' : 'الإجمالي'}</th>
+            <th class="num" style="width:${repCols[0]}%;">${lang === 'en' ? '#' : 'م'}</th>
+            <th style="width:${repCols[1]}%;">${lang === 'en' ? 'Item' : 'الصنف'}</th>
+            <th style="width:${repCols[2]}%;">${lang === 'en' ? 'Type / Flavor' : 'النوع/النكهة'}</th>
+            <th class="num" style="width:${repCols[3]}%;">${lang === 'en' ? 'Qty' : 'الكمية'}</th>
+            <th style="width:${repCols[4]}%;">${lang === 'en' ? 'Unit' : 'الوحدة'}</th>
+            <th class="num" style="width:${repCols[5]}%;">${lang === 'en' ? 'Unit Price' : 'سعر الوحدة'}</th>
+            <th class="num" style="width:${repCols[6]}%;">${lang === 'en' ? 'Total' : 'الإجمالي'}</th>
           </tr>`;
 
       return `
         <div class="dept-section">
           <div class="dept-title">
-            <span>${lang === 'en' ? 'Department:' : 'القسم الرئيسي:'} ${escapeHtml(sec.departmentName)}</span>
+            <span>${lang === 'en' ? 'Department:' : 'القسم:'} ${escapeHtml(sec.departmentName)}</span>
             <span class="num">${sec.departmentSubtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span>
           </div>
-          <table>
+          <table class="invoice-table">
             <thead>${tableHeader}</thead>
             <tbody>${rowsHtml}</tbody>
           </table>
         </div>`;
     })
     .join('');
+
+  // Optional "Last 3 actual prices for customer" — STRICTLY Rep copy ONLY
+  const lastPriceRows: Array<{ productName: string; entry: LastThreePriceEntry }> = [];
+  if (doc.lastThreePricesByProduct) {
+    const seenProd = new Set<string>();
+    for (const sec of doc.sections) {
+      for (const it of sec.items) {
+        if (seenProd.has(it.productId)) continue;
+        seenProd.add(it.productId);
+        const list = doc.lastThreePricesByProduct[it.productId];
+        if (!Array.isArray(list) || list.length === 0) continue;
+        for (const entry of list.slice(0, 3)) {
+          lastPriceRows.push({ productName: it.productName, entry });
+        }
+      }
+    }
+  }
+  const priceHistoryHtml =
+    lastPriceRows.length > 0
+      ? `<div class="price-hist-box">
+          <div class="price-hist-title">${escapeHtml(lang === 'en' ? 'Last 3 Actual Prices for Customer (Newest First)' : 'آخر 3 أسعار فعلية للعميل (الأحدث أولاً)')}</div>
+          <table class="price-hist-table">
+            <thead>
+              <tr>
+                <th>${lang === 'en' ? 'Item' : 'الصنف'}</th>
+                <th>${lang === 'en' ? 'Invoice #' : 'رقم الفاتورة'}</th>
+                <th>${lang === 'en' ? 'Date' : 'التاريخ'}</th>
+                <th class="num">${lang === 'en' ? 'Qty' : 'الكمية'}</th>
+                <th class="num">${lang === 'en' ? 'Price' : 'السعر'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${lastPriceRows
+                .map(
+                  ({ productName, entry }) => `<tr>
+                    <td>${escapeHtml(productName)}</td>
+                    <td class="num">${escapeHtml(entry.invoiceNumber || '—')}</td>
+                    <td class="num">${escapeHtml(entry.date || '—')}</td>
+                    <td class="num">${escapeHtml(entry.quantity)} ${escapeHtml(entry.unit || '')}</td>
+                    <td class="num"><strong>${Number(entry.unitPrice || 0).toFixed(2)}</strong></td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`
+      : '';
 
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
@@ -1028,11 +1111,14 @@ export function buildRepPreparationHtml(
       ${logoSrc ? `<img class="brand-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(COMPANY_NAME_EN)}" onerror="this.style.display='none'" />` : ''}
       <div>
         <h1 class="brand-name">${escapeHtml(companyName)}</h1>
-        <p class="brand-sub">${escapeHtml(lang === 'en' ? 'Internal Warehouse & Rep Preparation Copy' : 'نسخة داخلية للمخزن والمندوب لتجهيز وتسليم الطلب')}</p>
+        ${settings?.companySubtitle ? `<p class="brand-sub">${escapeHtml(settings.companySubtitle)}</p>` : ''}
+        ${companyPhones ? `<p class="brand-sub" dir="ltr">${escapeHtml(companyPhones)}</p>` : ''}
+        ${settings?.address ? `<p class="brand-sub">${escapeHtml(settings.address)}</p>` : ''}
+        ${companyExtraLine ? `<p class="brand-sub">${escapeHtml(companyExtraLine)}</p>` : ''}
       </div>
     </div>
     <div class="doc-badge">
-      <span class="doc-kind">${escapeHtml(lang === 'en' ? '1. Rep Preparation Invoice' : '1. فاتورة تحضير المندوب')}</span>
+      <span class="doc-kind">${escapeHtml(lang === 'en' ? '1. Rep Detailed Invoice' : '1. فاتورة المندوب التفصيلية')}</span>
       <span class="doc-num">${escapeHtml(doc.invoiceNumber)}</span>
     </div>
   </div>
@@ -1055,16 +1141,17 @@ export function buildRepPreparationHtml(
   <div class="summary-wrap">
     ${doc.notes ? `<div class="notes-box"><strong>${lang === 'en' ? 'Notes:' : 'ملاحظات التجهيز:'}</strong> ${escapeHtml(doc.notes)}</div>` : '<div></div>'}
     <div class="totals-box">
-      ${doc.previousBalance !== undefined ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${doc.previousBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
-      <div class="total-row"><span>${lang === 'en' ? 'Subtotal' : 'المجموع الفرعي'}</span><strong class="num">${doc.subtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
-      ${doc.discountTotal > 0 ? `<div class="total-row"><span>${lang === 'en' ? 'Discount' : 'الخصم'}</span><strong class="num">-${doc.discountTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
-      ${doc.taxTotal > 0 ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${doc.taxTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
-      <div class="total-row grand"><span>${lang === 'en' ? 'Net Total' : 'الصافي الإجمالي'}</span><span class="num">${doc.grandTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      <div class="total-row paid"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${doc.paidAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      <div class="total-row rem"><span>${lang === 'en' ? 'Remaining' : 'المتبقي'}</span><span class="num">${doc.remainingAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      ${doc.currentBalance !== undefined ? `<div class="total-row"><span>${lang === 'en' ? 'Current Balance' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${doc.currentBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
+      <div class="total-row"><span>${lang === 'en' ? 'Subtotal Before Discount' : 'الإجمالي قبل الخصم'}</span><strong class="num">${doc.subtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
+      <div class="total-row"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">${doc.discountTotal > 0 ? '-' : ''}${doc.discountTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
+      <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${doc.grandTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
+      ${doc.previousBalance !== undefined ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق للعميل'}</span><strong class="num">${doc.previousBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
+      <div class="total-row paid"><span>${lang === 'en' ? 'Paid Amount' : 'المبلغ المدفوع'}</span><span class="num">${doc.paidAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
+      <div class="total-row rem"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة الحالية'}</span><span class="num">${doc.remainingAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
+      ${doc.currentBalance !== undefined ? `<div class="total-row balance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${doc.currentBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
     </div>
   </div>
+
+  ${priceHistoryHtml}
 
   ${!isThermal ? `
     <div class="sigs">
@@ -1074,7 +1161,7 @@ export function buildRepPreparationHtml(
     </div>` : ''}
 
   <div class="doc-footer">
-    <span>${escapeHtml(lang === 'en' ? 'TEJARTY STORE — Internal Copy (1/2)' : 'تجارتي ستور — نسخة التحضير الداخلية (1/2)')}</span>
+    <span>${escapeHtml(settings?.invoiceNotes || (lang === 'en' ? 'TEJARTY STORE — Internal Copy (1/2)' : 'تجارتي ستور — نسخة المندوب التفصيلية (1/2)'))}</span>
     <span>${escapeHtml(printedAt)}</span>
   </div>
   ${isThermal ? '<div class="cut-safe-space"></div>' : ''}
@@ -1084,32 +1171,36 @@ export function buildRepPreparationHtml(
 
 /**
  * Generates an independent printable HTML document for the Customer Consolidated Invoice.
- * FINAL APPROVED RULE: Grouped strictly by المجموعة (Group/Category) with EXACT 4 columns:
- *   المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
- * Zero individual product names, zero flavors/types, zero unit prices, zero company-grouping mode,
- * and zero merging of incompatible units into a single misleading number.
+ * FINAL APPROVED RULE: Grouped strictly by المجموعة (Group/Category) with EXACT 5 columns:
+ *   م | المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
+ * Zero individual product names, zero flavors/types, zero brand names, zero unit prices,
+ * zero last-3-prices section, and zero merging of incompatible units into a single misleading number.
  */
 export function buildCustomerConsolidatedHtml(
   doc: CustomerConsolidatedInvoice,
   settings?: Partial<SystemSettings> | null,
-  options: { format?: DualPrintFormat; lang?: 'ar' | 'en'; printableWidthMm?: number; bottomFeedMm?: number; fontScale?: number; printSettings?: Partial<InvoiceCopyPrintSettings> } = {}
+  options: { format?: DualPrintFormat; lang?: 'ar' | 'en'; paperWidthMm?: number; printableWidthMm?: number; bottomFeedMm?: number; fontScale?: number; printSettings?: Partial<InvoiceCopyPrintSettings> } = {}
 ): string {
   const lang: 'ar' | 'en' = options.lang === 'en' ? 'en' : 'ar';
   const dir: 'rtl' | 'ltr' = lang === 'en' ? 'ltr' : 'rtl';
-  const format: DualPrintFormat = options.format || 'a4';
+  const format: DualPrintFormat = options.format || 'thermal80';
   const isThermal = format !== 'a4';
   const custPs = options.printSettings ? normalizeCopyPrintSettings(options.printSettings, 'customer') : null;
   const custCols = custPs
     ? custPs.columnWidthsPct
-    : isThermal
-    ? [36, 18, 18, 28]
-    : [42, 16, 18, 24];
+    : DEFAULT_CUSTOMER_PRINT_SETTINGS.columnWidthsPct;
   const companyName = resolveDisplayCompanyName(settings?.companyName, lang);
+  const companyPhones = [settings?.phone1, settings?.phone2].filter(Boolean).join(' / ');
+  const companyExtraLine = [
+    settings?.commercialRegistration ? `${lang === 'en' ? 'CR' : 'س.ت'}: ${settings.commercialRegistration}` : '',
+    settings?.taxNumber ? `${lang === 'en' ? 'Tax ID' : 'ب.ض'}: ${settings.taxNumber}` : '',
+    settings?.branchNumber ? `${lang === 'en' ? 'Branch' : 'فرع'}: ${settings.branchNumber}` : '',
+  ].filter(Boolean).join(' · ');
   const logoSrc = getLogoSrc(settings);
   const printedAt = new Date().toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG');
 
   const rowsHtml = doc.rows
-    .map((row) => {
+    .map((row, idx) => {
       const displayLabel = row.groupName || row.departmentName;
       const units = row.unitQuantities || [];
       const qtyCell =
@@ -1123,16 +1214,14 @@ export function buildCustomerConsolidatedHtml(
 
       return `
         <tr>
+          <td class="num">${idx + 1}</td>
           <td><strong>${escapeHtml(displayLabel)}</strong></td>
           <td class="num">${qtyCell}</td>
-          <td class="num">${unitCell}</td>
+          <td>${unitCell}</td>
           <td class="num"><strong>${row.netTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></td>
         </tr>`;
     })
     .join('');
-
-  const showSeparateTax = doc.taxTotal > 0;
-  const showSeparateDiscount = doc.discountTotal > 0;
 
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
@@ -1149,8 +1238,10 @@ export function buildCustomerConsolidatedHtml(
       ${logoSrc ? `<img class="brand-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(COMPANY_NAME_EN)}" onerror="this.style.display='none'" />` : ''}
       <div>
         <h1 class="brand-name">${escapeHtml(companyName)}</h1>
-        ${settings?.phone1 ? `<p class="brand-sub" dir="ltr">${escapeHtml([settings.phone1, settings.phone2].filter(Boolean).join(' / '))}</p>` : ''}
+        ${settings?.companySubtitle ? `<p class="brand-sub">${escapeHtml(settings.companySubtitle)}</p>` : ''}
+        ${companyPhones ? `<p class="brand-sub" dir="ltr">${escapeHtml(companyPhones)}</p>` : ''}
         ${settings?.address ? `<p class="brand-sub">${escapeHtml(settings.address)}</p>` : ''}
+        ${companyExtraLine ? `<p class="brand-sub">${escapeHtml(companyExtraLine)}</p>` : ''}
       </div>
     </div>
     <div class="doc-badge">
@@ -1169,13 +1260,14 @@ export function buildCustomerConsolidatedHtml(
     ${doc.issuedBy ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
   </div>
 
-  <table style="${isThermal ? 'table-layout:fixed;' : ''}">
+  <table class="invoice-table">
     <thead>
       <tr>
-        <th style="width:${custCols[0]}%;">${lang === 'en' ? 'Group' : 'المجموعة'}</th>
-        <th class="num" style="width:${custCols[1]}%;">${lang === 'en' ? 'Total Qty' : 'إجمالي الكمية'}</th>
-        <th class="num" style="width:${custCols[2]}%;">${lang === 'en' ? 'Unit' : 'الوحدة'}</th>
-        <th class="num" style="width:${custCols[3]}%;">${lang === 'en' ? 'Total Value' : 'إجمالي القيمة'}</th>
+        <th class="num" style="width:${custCols[0]}%;">${lang === 'en' ? '#' : 'م'}</th>
+        <th style="width:${custCols[1]}%;">${lang === 'en' ? 'Group' : 'المجموعة'}</th>
+        <th class="num" style="width:${custCols[2]}%;">${lang === 'en' ? 'Total Qty' : 'إجمالي الكمية'}</th>
+        <th style="width:${custCols[3]}%;">${lang === 'en' ? 'Unit' : 'الوحدة'}</th>
+        <th class="num" style="width:${custCols[4]}%;">${lang === 'en' ? 'Total Value' : 'إجمالي القيمة'}</th>
       </tr>
     </thead>
     <tbody>
@@ -1186,14 +1278,13 @@ export function buildCustomerConsolidatedHtml(
   <div class="summary-wrap">
     <div></div>
     <div class="totals-box">
-      ${doc.previousBalance !== undefined ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${doc.previousBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
-      <div class="total-row"><span>${lang === 'en' ? 'Invoice Total' : 'إجمالي الفاتورة'}</span><strong class="num">${doc.subtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
-      ${showSeparateDiscount ? `<div class="total-row"><span>${lang === 'en' ? 'Discount' : 'الخصم'}</span><strong class="num">-${doc.discountTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
-      ${showSeparateTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${doc.taxTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
-      <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice' : 'صافي الفاتورة'}</span><span class="num">${doc.grandTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
+      <div class="total-row"><span>${lang === 'en' ? 'Subtotal Before Discount' : 'الإجمالي قبل الخصم'}</span><strong class="num">${doc.subtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
+      <div class="total-row"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">${doc.discountTotal > 0 ? '-' : ''}${doc.discountTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>
+      <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${doc.grandTotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
+      ${doc.previousBalance !== undefined ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق للعميل'}</span><strong class="num">${doc.previousBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
       <div class="total-row paid"><span>${lang === 'en' ? 'Paid Amount' : 'المبلغ المدفوع'}</span><span class="num">${doc.paidAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      <div class="total-row rem"><span>${lang === 'en' ? 'Remaining Amount' : 'المبلغ المتبقي'}</span><span class="num">${doc.remainingAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
-      ${doc.currentBalance !== undefined ? `<div class="total-row"><span>${lang === 'en' ? 'Current Balance' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${doc.currentBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
+      <div class="total-row rem"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة الحالية'}</span><span class="num">${doc.remainingAmount.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span></div>
+      ${doc.currentBalance !== undefined ? `<div class="total-row balance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${doc.currentBalance.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</strong></div>` : ''}
     </div>
   </div>
 
