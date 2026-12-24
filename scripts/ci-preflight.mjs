@@ -114,6 +114,15 @@ if (pkg && existsNonEmpty('bun.lock').ok) {
     if (!rootWs) {
       fail('core', 'bun.lock missing root workspace entry', 'fix: run bun install --linker=hoisted and commit updated bun.lock');
     } else {
+      if (rootWs.name === pkg.name) {
+        pass('core', 'bun.lock root workspace name matches package.json', String(rootWs.name));
+      } else {
+        fail(
+          'core',
+          'bun.lock root workspace name out of sync with package.json',
+          `expected ${JSON.stringify(pkg.name)}, got ${JSON.stringify(rootWs.name)}; fix: align bun.lock workspaces[""].name with package.json name`
+        );
+      }
       const pkgOverrides = pkg.overrides || {};
       const lockOverrides = lock.overrides || {};
       if (stableEqual(pkgOverrides, lockOverrides)) {
