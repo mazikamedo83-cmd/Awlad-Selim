@@ -1732,7 +1732,12 @@ export function overlayPendingQueueOnState(
       if (req && req.status === 'executed') {
         req.status = 'received';
         req.receivedAt = op.createdAt;
-        if (req.transferMode === 'custody_dispatch' && req.targetWarehouseId) {
+        const isTwoStageReceipt =
+          !req.transferMode ||
+          req.transferMode === 'transfer' ||
+          req.transferMode === 'custody_dispatch' ||
+          req.transferMode === 'rep_to_rep';
+        if (isTwoStageReceipt && req.targetWarehouseId) {
           for (const it of req.items || []) {
             const prod = products.find((pr) => pr.id === it.productId);
             const qty = Number(it.executedQty ?? it.approvedQty ?? it.requestedQty ?? 0);

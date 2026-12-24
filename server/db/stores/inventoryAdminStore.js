@@ -2795,8 +2795,8 @@ async function applyRepItemTransferStatusPgTx(
            reviewed_by = $3,
            reviewed_at = $4::timestamptz,
            executed_at = CASE WHEN $1::text = 'executed' THEN $4::timestamptz ELSE executed_at END,
-           dispatched_by = CASE WHEN $1::text = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $3 ELSE dispatched_by END,
-           dispatched_at = CASE WHEN $1::text = 'executed' AND transfer_mode IN ('custody_dispatch', 'rep_to_rep') THEN $4::timestamptz ELSE dispatched_at END,
+           dispatched_by = CASE WHEN $1::text = 'executed' AND (transfer_mode IS NULL OR transfer_mode = '' OR transfer_mode IN ('transfer', 'custody_dispatch', 'rep_to_rep')) THEN $3 ELSE dispatched_by END,
+           dispatched_at = CASE WHEN $1::text = 'executed' AND (transfer_mode IS NULL OR transfer_mode = '' OR transfer_mode IN ('transfer', 'custody_dispatch', 'rep_to_rep')) THEN $4::timestamptz ELSE dispatched_at END,
            sent_by = CASE WHEN $1::text = 'executed' THEN $3 ELSE sent_by END,
            sent_at = CASE WHEN $1::text = 'executed' THEN $4::timestamptz ELSE sent_at END,
            duration_ms = CASE WHEN $1::text = 'executed' THEN $5::int ELSE duration_ms END
@@ -10215,7 +10215,11 @@ export async function getRepCustodyStatement(repIdParam, filters = {}, actor) {
     custodyTransferDocIds.add(rit.id);
     if (filters.dateFrom && rit.date < filters.dateFrom) continue;
     if (filters.dateTo && rit.date > filters.dateTo) continue;
-    const isTwoStageCustody = rit.transferMode === 'custody_dispatch' || rit.transferMode === 'rep_to_rep';
+    const isTwoStageCustody =
+      !rit.transferMode ||
+      rit.transferMode === 'transfer' ||
+      rit.transferMode === 'custody_dispatch' ||
+      rit.transferMode === 'rep_to_rep';
     if (rit.status === 'executed' && isTwoStageCustody) {
       for (const it of rit.items || []) {
         const prod = productMap.get(it.productId);

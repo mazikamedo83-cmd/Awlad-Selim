@@ -227,6 +227,12 @@ await test('JSON mode blocks skipping executed -> received on rep_item_transfers
   // Proper two-stage execution -> manual receive succeeds with exact math
   const executed = await updateRepItemTransferStatus(created.id, { status: 'executed', notes: 'تنفيذ الصرف' }, adminActor);
   assert.equal(executed.status, 'executed');
+  const afterExec = await readJsonDatabase();
+  const prodAfterExec = afterExec.products.find((p) => p.id === 'prod-1');
+  const trAfterExec = afterExec.repItemTransfers.find((r) => r.id === created.id);
+  assert.equal(prodAfterExec.stockPerWarehouse['wh-src'], 15, 'Source must deduct 5 on execute');
+  assert.equal(prodAfterExec.stockPerWarehouse['wh-van'], 0, 'Van must remain 0 before manual receipt');
+  assert.ok(trAfterExec.dispatchedBy && trAfterExec.dispatchedAt, 'JSON execute must set dispatchedBy/dispatchedAt');
 
   const received = await updateRepItemTransferStatus(
     created.id,
@@ -238,6 +244,12 @@ await test('JSON mode blocks skipping executed -> received on rep_item_transfers
     adminActor
   );
   assert.equal(received.status, 'received');
+  const afterRecv = await readJsonDatabase();
+  const prodAfterRecv = afterRecv.products.find((p) => p.id === 'prod-1');
+  assert.equal(prodAfterRecv.stockPerWarehouse['wh-src'], 15);
+  assert.equal(prodAfterRecv.stockPerWarehouse['wh-van'], 5, 'Van must receive 5 only after manual receipt');
+  const jsonMvs = afterRecv.stockMovements.filter((m) => m.referenceId === created.id);
+  assert.equal(jsonMvs.length, 2, 'Standard transfer must record strictly 2 stock movements (out + in)');
 });
 
 await test('PG mode: transferMode="transfer" blocks stage-skip, acting_role >32 chars is clamped, and deleteMarketingCollection avoids 25P02 fallback', async () => {
@@ -300,9 +312,15 @@ await test('PG mode: transferMode="transfer" blocks stage-skip, acting_role >32 
     (err) => err?.status === 409 && err?.code === 'TRANSFER_NOT_EXECUTED_YET'
   );
 
-  // Confirm execution succeeds with $1::text CASE WHEN cast
+  // Confirm execution succeeds with $1::text CASE WHEN cast and sets dispatched_by/dispatched_at without crediting van
   const execRes = await updateRepItemTransferStatus(created.id, { status: 'executed', notes: 'صرف PG' }, adminActor);
   assert.equal(execRes.status, 'executed');
+  const pgTrExec = (await p.query(`SELECT dispatched_by, dispatched_at FROM rep_item_transfers WHERE id = $1`, [created.id])).rows[0];
+  assert.ok(pgTrExec?.dispatched_by && pgTrExec?.dispatched_at, 'PG execute must populate dispatched_by/dispatched_at for transfer mode');
+  const pgProdExec = (await p.query(`SELECT stock_per_warehouse FROM products WHERE id = 'prod-pg-1'`)).rows[0];
+  const pgStockExec = typeof pgProdExec.stock_per_warehouse === 'string' ? JSON.parse(pgProdExec.stock_per_warehouse) : pgProdExec.stock_per_warehouse;
+  assert.equal(Number(pgStockExec['wh-src-pg']), 11, 'PG source must deduct 4 on execute');
+  assert.equal(Number(pgStockExec['wh-van-pg']), 0, 'PG van must remain 0 before manual receipt');
 
   const rcvRes = await updateRepItemTransferStatus(
     created.id,
@@ -314,6 +332,11 @@ await test('PG mode: transferMode="transfer" blocks stage-skip, acting_role >32 
     adminActor
   );
   assert.equal(rcvRes.status, 'received');
+  const pgProdRecv = (await p.query(`SELECT stock_per_warehouse FROM products WHERE id = 'prod-pg-1'`)).rows[0];
+  const pgStockRecv = typeof pgProdRecv.stock_per_warehouse === 'string' ? JSON.parse(pgProdRecv.stock_per_warehouse) : pgProdRecv.stock_per_warehouse;
+  assert.equal(Number(pgStockRecv['wh-van-pg']), 4, 'PG van must receive 4 only after manual receipt');
+  const pgMvCnt = Number((await p.query(`SELECT COUNT(*)::int AS cnt FROM stock_movements WHERE related_doc_id = $1`, [created.id])).rows[0].cnt);
+  assert.equal(pgMvCnt, 2, 'PG standard transfer must record strictly 2 stock movements (out + in)');
 
   // 3) deleteMarketingCollection deletes linked banners via buildPgInPredicate (zero ANY($1::text[]) .catch())
   await p.query(

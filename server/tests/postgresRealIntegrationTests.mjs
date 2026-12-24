@@ -1486,7 +1486,15 @@ try {
 
     const stockAfterStdExec = await readProdStock();
     assert.equal(Number(stockAfterStdExec[mainWhId]), mainBefore - 1, 'Standard transfer execution must deduct 1 from main warehouse');
-    assert.equal(Number(stockAfterStdExec[repVanWhId]), vanBefore + 1, 'Standard transfer execution must add 1 to rep van warehouse');
+    assert.equal(Number(stockAfterStdExec[repVanWhId]), vanBefore, 'Standard two-stage transfer execution must NOT credit rep van before manual receipt');
+    const stdExecMeta = (
+      await pool.query('SELECT dispatched_by, dispatched_at FROM rep_item_transfers WHERE id = $1', [trObj.id])
+    ).rows[0];
+    assert.ok(stdExecMeta?.dispatched_by && stdExecMeta?.dispatched_at, 'Standard transfer execution must populate dispatched_by and dispatched_at in PostgreSQL');
+    const stdExecMvCnt = Number(
+      (await pool.query(`SELECT COUNT(*)::int AS cnt FROM stock_movements WHERE related_doc_type = 'rep_item_transfer' AND related_doc_id = $1`, [trObj.id])).rows[0].cnt
+    );
+    assert.equal(stdExecMvCnt, 1, 'Standard two-stage transfer execution must create strictly 1 stock_movement (transfer_out) before receipt');
 
     const recvTr1 = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${trObj.id}/status`, {
       token: repToken,
@@ -1494,6 +1502,9 @@ try {
     });
     assert.equal(recvTr1.status, 200, JSON.stringify(recvTr1.json));
     assert.equal(recvTr1.json.status, 'received');
+
+    const stockAfterStdRecv = await readProdStock();
+    assert.equal(Number(stockAfterStdRecv[repVanWhId]), vanBefore + 1, 'Standard transfer manual receipt must add 1 to rep van warehouse');
 
     const recvTrDup = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${trObj.id}/status`, {
       token: repToken,
