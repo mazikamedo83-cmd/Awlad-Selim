@@ -29,7 +29,7 @@ jobs:
       postgres:
         image: postgres:${{ matrix.pg_version }}
         env:
-          POSTGRES_DB: tejarty_store_ci
+          POSTGRES_DB: tejarty_store_ci_${{ matrix.pg_version == '16-alpine' && '16' || '18' }}
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci_postgres_password
         ports:
@@ -91,9 +91,10 @@ jobs:
 
       - name: Verify full schema, transactions, dispatches & strict disconnect against real PostgreSQL ${{ matrix.pg_version }}
         env:
-          DATABASE_URL: postgres://postgres:ci_postgres_password@localhost:5432/tejarty_store_ci
+          DATABASE_URL: postgres://postgres:ci_postgres_password@localhost:5432/tejarty_store_ci_${{ matrix.pg_version == '16-alpine' && '16' || '18' }}
           TEJARTY_REQUIRE_POSTGRES: 'true'
           AWLAD_REQUIRE_POSTGRES: 'true'
+          EXPECTED_PG_MAJOR: ${{ matrix.pg_version == '16-alpine' && '16' || '18' }}
           JWT_SECRET: ci_test_jwt_secret_key_for_postgres_verification_2026
           BOOTSTRAP_ADMIN_SECRET: ci_bootstrap_secret_2026
         run: node server/tests/postgresRealIntegrationTests.mjs

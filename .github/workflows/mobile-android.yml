@@ -55,14 +55,14 @@ jobs:
       - name: Build web bundle & verify asset hygiene
         run: |
           bun run build
-          test -f dist/awlad-selim-logo.png
+          test -f dist/tejarty-store-logo.png
           test ! -e dist/product-images
           test ! -e dist/assets/aistudio
 
       - name: Sync Capacitor Android project & verify synced web assets
         run: |
           npx cap sync android
-          test -f android/app/src/main/assets/public/awlad-selim-logo.png
+          test -f android/app/src/main/assets/public/tejarty-store-logo.png
           test ! -e android/app/src/main/assets/public/product-images
           test ! -e android/app/src/main/assets/public/assets/aistudio
 

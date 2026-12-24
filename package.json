@@ -22,7 +22,9 @@
     "windows:customer-zip": "node scripts/package-windows-customer-zip.mjs",
     "cap:sync": "npm run build && npm run cap:android && npm run cap:ios",
     "cap:android": "npx cap sync android",
-    "cap:ios": "npx cap sync ios"
+    "cap:ios": "npx cap sync ios",
+    "test:pg:real": "AWLAD_REQUIRE_POSTGRES=true node server/tests/postgresRealIntegrationTests.mjs",
+    "test:pg:matrix": "bash scripts/run-pg-matrix-local.sh"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",

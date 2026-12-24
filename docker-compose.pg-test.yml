@@ -1,0 +1,36 @@
+# Isolated ephemeral PostgreSQL 16 & 18 services for local integration testing only.
+# NEVER use against production databases. Data lives exclusively in tmpfs and is discarded on `down -v`.
+services:
+  postgres16:
+    image: postgres:16-alpine
+    container_name: tejarty_pg16_test
+    environment:
+      POSTGRES_DB: tejarty_store_test_16
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_TEST_PASSWORD:-ephemeral_local_test_only_pw}
+    ports:
+      - "127.0.0.1:54316:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tejarty_store_test_16"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  postgres18:
+    image: postgres:18-alpine
+    container_name: tejarty_pg18_test
+    environment:
+      POSTGRES_DB: tejarty_store_test_18
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_TEST_PASSWORD:-ephemeral_local_test_only_pw}
+    ports:
+      - "127.0.0.1:54318:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tejarty_store_test_18"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

@@ -3487,7 +3487,7 @@ export async function listCustodySettlements(actor, { representativeId, status }
   return rows;
 }
 
-export async function createCustodySettlement(input, actor) {
+export async function createCustodySettlement(input, actor, { idempotencyKey = null } = {}) {
   const allowed =
     actor?.role === 'representative' ||
     hasGranularPermission(actor, 'canDeliverCustody') ||
@@ -3508,10 +3508,16 @@ export async function createCustodySettlement(input, actor) {
   const relatedDocNumber = cleanStr(input.relatedDocNumber, 64);
   const counterpartyCashboxId = cleanStr(input.counterpartyCashboxId, 64) || null;
   const clientUuid = cleanStr(input.clientUuid, 128) || null;
+  const rawIdem = cleanStr(idempotencyKey || input.idempotencyKey || clientUuid, 128) || null;
+  const scopedIdem = buildScopedIdemKey('POST:/api/treasury/custody/settlements', actor, rawIdem);
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
   if (await isPgMode()) {
     return withTransaction(async (client) => {
+      if (scopedIdem) {
+        const dup = await findPgIdempotency(client, scopedIdem);
+        if (dup) return dup;
+      }
       const repProfile = await resolveRepProfilePg(client, actor);
       const representativeId = actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes')
         ? repProfile?.id
@@ -3524,24 +3530,30 @@ export async function createCustodySettlement(input, actor) {
       const stlNo = formatYearDocNo('STL', await nextPgSeq(client, 'seq_custody_settlement_no'));
       const ins = await client.query(
         `INSERT INTO rep_custody_settlements (
-          id, settlement_number, client_uuid, representative_id, representative_name,
+          id, settlement_number, client_uuid, idempotency_key, representative_id, representative_name,
           custody_cashbox_id, counterparty_cashbox_id, settlement_type, amount, settlement_date,
           related_doc_type, related_doc_id, related_doc_number, reason, notes,
           status, requested_by_user_id, requested_by_name, linked_rep_transfer_id, linked_rep_transfer_number
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'pending',$16,$17,$18,$19) RETURNING *`,
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending',$17,$18,$19,$20) RETURNING *`,
         [
-          id, stlNo, clientUuid, representativeId, repRes.rows[0]?.name || '',
+          id, stlNo, clientUuid, rawIdem, representativeId, repRes.rows[0]?.name || '',
           repCb.id, counterpartyCashboxId, settlementType, amount, settlementDate,
           relatedDocType, relatedDocId, relatedDocNumber, reason, notes,
           actor?.id || null, actorName, repTrLink.id, repTrLink.requestNumber,
         ]
       );
-      return mapPgCustodySettlement(ins.rows[0]);
+      const result = mapPgCustodySettlement(ins.rows[0]);
+      if (scopedIdem) await savePgIdempotency(client, scopedIdem, actor, 'POST:/api/treasury/custody/settlements', result);
+      return result;
     });
   }
 
   return withJsonTransaction((db) => {
     ensureJsonTreasuryState(db);
+    if (scopedIdem) {
+      const dup = findJsonIdempotency(scopedIdem);
+      if (dup) return dup;
+    }
     const repProfileId = resolveRepIdForActor(actor, db.representatives);
     const representativeId = actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes')
       ? repProfileId
@@ -3580,6 +3592,7 @@ export async function createCustodySettlement(input, actor) {
       updatedAt: ts,
     };
     db.repCustodySettlements.push(record);
+    if (scopedIdem) saveJsonIdempotency(scopedIdem, record);
     return record;
   });
 }
@@ -4490,6 +4503,8 @@ export async function syncTreasuryBatchOperations(operations = [], actor) {
         data = await recordCustodyDeposit({ ...op.payload, clientUuid }, actor, { idempotencyKey: clientUuid });
       } else if (op.type === 'custody_expense') {
         data = await createCustodyExpense({ ...op.payload, clientUuid }, actor, { idempotencyKey: clientUuid });
+      } else if (op.type === 'custody_settlement') {
+        data = await createCustodySettlement({ ...op.payload, clientUuid }, actor, { idempotencyKey: clientUuid });
       } else {
         throw new AppError(400, `نوع عملية مزامنة غير مدعوم: ${op.type}`, 'UNSUPPORTED_SYNC_OP');
       }

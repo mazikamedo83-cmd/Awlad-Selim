@@ -4278,7 +4278,7 @@ export async function getPublishedMarketingCatalogForActor(
     .filter((off) => {
       if (!off.isActive || !off.isPublished) return false;
       if (!isWindowActive(off, nowMs)) return false;
-      if (isCustomer && !doesOfferMatchCustomer(off, customerId, customer)) {
+      if ((isCustomer || !user) && !doesOfferMatchCustomer(off, customerId, customer)) {
         return false;
       }
       if (usageStats && isOfferUsageLimitReached(off, usageStats, customerId)) {
@@ -4347,8 +4347,11 @@ export async function getPublishedMarketingCatalogForActor(
         targetProductIds: directProdIds,
         targetCollectionIds: validColIds,
         targetBrandIds: validBrandIds,
-        targetCustomerIds: normalizeIdArray(off.targetCustomerIds),
-        targetCustomerGroups: normalizeIdArray(off.targetCustomerGroups),
+        targetCustomerIds: isCustomer || !user ? [] : normalizeIdArray(off.targetCustomerIds),
+        targetCustomerGroups: isCustomer || !user ? [] : normalizeIdArray(off.targetCustomerGroups),
+        isTargetedForCustomer:
+          normalizeIdArray(off.targetCustomerIds).length > 0 ||
+          normalizeIdArray(off.targetCustomerGroups).length > 0,
         resolvedProductIds: Array.from(combinedProdIds),
         startsAt: off.startsAt,
         endsAt: off.endsAt,
