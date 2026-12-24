@@ -6,10 +6,10 @@ import {
   buildCustomerConsolidatedHtml,
   buildDualInvoiceDocuments,
   buildRepPreparationHtml,
+  DEFAULT_CUSTOMER_PRINT_SETTINGS,
+  DEFAULT_REP_PRINT_SETTINGS,
 } from '../../src/utils/dualInvoicePrint.ts';
 import {
-  DEFAULT_THERMAL_CUSTOMER_LAYOUT,
-  DEFAULT_THERMAL_REP_LAYOUT,
   normalizeThermalPrinterSettings,
 } from '../../src/utils/thermalPrinterConfig.ts';
 import { setActiveLanguageRuntime, translateSystemEntityName } from '../../src/i18n/translator.ts';
@@ -50,7 +50,7 @@ await test('2. allowCustomerPriceView defaults to TRUE (not Boolean(undefined)) 
   assert.ok(mkt.includes('db.settings?.mobileConfig || {}'), 'JSON mode must fallback to db.settings.mobileConfig');
 });
 
-await test('3. Dual Invoice grouped_detailed mode shows Flamingo 10 + Chipsy 10 = Group Qty 20 while preserving department privacy mode', () => {
+await test('3. Dual Invoice strictly enforces 4-column customer privacy (Group | Qty 20 | Unit | Total 300.00) while rep copy keeps full detail', () => {
   const groups: ProductGroup[] = [
     { id: 'grp-snacks', name: 'شيبسي وسناكس', sortOrder: 1, status: 'active' } as ProductGroup,
   ];
@@ -89,55 +89,52 @@ await test('3. Dual Invoice grouped_detailed mode shows Flamingo 10 + Chipsy 10 
     currencyLabel: 'ج.م',
   });
 
-  // Strict department privacy mode must NOT leak individual product names
+  // Strict 4-column customer consolidated invoice must NEVER leak individual item names or unit prices
   const deptOnlyHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, null, { format: 'thermal80', lang: 'ar' });
-  assert.equal(deptOnlyHtml.includes('شيبسي فلامنجو حار'), false, 'Department-only mode must preserve privacy');
+  assert.equal(deptOnlyHtml.includes('شيبسي فلامنجو حار'), false, 'Customer invoice must preserve strict group-only privacy');
+  assert.equal(deptOnlyHtml.includes('شيبسي طماطم عائلي'), false, 'Customer invoice must preserve strict group-only privacy');
   assert.ok(deptOnlyHtml.includes('شيبسي وسناكس'));
+  assert.ok(deptOnlyHtml.includes('المجموعة'));
+  assert.ok(deptOnlyHtml.includes('إجمالي الكمية'));
+  assert.ok(deptOnlyHtml.includes('الوحدة'));
+  assert.ok(deptOnlyHtml.includes('إجمالي القيمة'));
+  assert.equal(bundle.customerInvoice.rows[0]?.totalQtyDisplay, 20);
+  assert.ok(deptOnlyHtml.includes('300.00'));
 
-  // Optional grouped_detailed mode shows BOTH items, group qty = 20, subtotal = 300.00
-  const detailedHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, null, {
-    format: 'thermal80',
-    lang: 'ar',
-    groupedSections: bundle.repInvoice.sections,
-  });
-  assert.ok(detailedHtml.includes('شيبسي فلامنجو حار'));
-  assert.ok(detailedHtml.includes('شيبسي طماطم عائلي'));
-  assert.ok(detailedHtml.includes('إجمالي كمية المجموعة: 20'));
-  assert.ok(detailedHtml.includes('300.00'));
+  // Rep preparation copy keeps full item-level breakdown
+  const repHtml = buildRepPreparationHtml(bundle.repInvoice, null, { format: 'thermal80', lang: 'ar' });
+  assert.ok(repHtml.includes('شيبسي فلامنجو حار'));
+  assert.ok(repHtml.includes('شيبسي طماطم عائلي'));
+  assert.ok(repHtml.includes('300.00'));
 });
 
-await test('4. Independent Rep vs Customer thermal layout settings visibly apply to generated HTML', () => {
+await test('4. Independent Rep vs Customer thermal printSettings visibly apply to generated HTML', () => {
   const cfg = normalizeThermalPrinterSettings({
     paperWidthMm: 80,
     printableWidthMm: 72,
-    repLayout: {
-      ...DEFAULT_THERMAL_REP_LAYOUT,
-      marginTopMm: 4.5,
-      marginRightMm: 3,
-      marginBottomMm: 14,
-      marginLeftMm: 2.5,
-      fontSizePx: 12.5,
-      tableHeaderSizePx: 10,
-      rowHeightPx: 7,
-      rowGapPx: 5,
-      columnGapPx: 6,
-      headerToTableGapPx: 14,
-      tableToTotalsGapPx: 16,
-      sectionGapPx: 12,
-      textAlign: 'center',
-      wrapLongNames: true,
-      colWidths: { itemPct: 48, qtyPct: 16, pricePct: 16, totalPct: 20 },
-    },
-    customerLayout: {
-      ...DEFAULT_THERMAL_CUSTOMER_LAYOUT,
-      marginTopMm: 1,
-      marginRightMm: 1,
-      marginBottomMm: 7,
-      marginLeftMm: 1,
-      fontSizePx: 9.5,
-      textAlign: 'right',
-    },
   });
+
+  const repSettings = {
+    ...DEFAULT_REP_PRINT_SETTINGS,
+    marginTopMm: 4.5,
+    marginRightMm: 3,
+    marginBottomMm: 14,
+    marginLeftMm: 2.5,
+    fontSizePx: 12.5,
+    spacingPx: 14,
+    tableToTotalsSpacingPx: 16,
+    textAlign: 'center' as const,
+  };
+
+  const customerSettings = {
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    marginTopMm: 1,
+    marginRightMm: 1,
+    marginBottomMm: 7,
+    marginLeftMm: 1,
+    fontSizePx: 9.5,
+    textAlign: 'right' as const,
+  };
 
   const inv: Invoice = {
     id: 'inv-thm-1',
@@ -165,13 +162,13 @@ await test('4. Independent Rep vs Customer thermal layout settings visibly apply
     format: 'thermal80',
     lang: 'ar',
     printableWidthMm: cfg.printableWidthMm,
-    layout: cfg.repLayout,
+    printSettings: repSettings,
   });
   const custHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, null, {
     format: 'thermal80',
     lang: 'ar',
     printableWidthMm: cfg.printableWidthMm,
-    layout: cfg.customerLayout,
+    printSettings: customerSettings,
   });
 
   assert.ok(repHtml.includes('padding: 4.5mm 3mm 14mm 2.5mm'), 'Rep layout margins must apply');
@@ -185,7 +182,7 @@ await test('4. Independent Rep vs Customer thermal layout settings visibly apply
   assert.ok(custHtml.includes('text-align: right'), 'Customer layout alignment must remain independent');
 });
 
-await test('5. Auto personal cashbox in JSON mode is idempotent, linked to user, and preserved on deactivation', async () => {
+await test('5. Auto personal cashbox in JSON mode is idempotent, linked to employee/user, and preserved on deactivation', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty-master-audit-'));
   const prevTejartyDir = process.env.TEJARTY_DATA_DIR;
   const prevAwladDir = process.env.AWLAD_DATA_DIR;
@@ -195,14 +192,14 @@ await test('5. Auto personal cashbox in JSON mode is idempotent, linked to user,
   delete process.env.DATABASE_URL;
   try {
     const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
-    const { createAdminUser, updateAdminUser } = await import('../db/stores/inventoryAdminStore.js');
+    const { createAdminUser, addEmployee, updateEmployee } = await import('../db/stores/inventoryAdminStore.js');
 
     const db0 = readJsonDatabase();
     assert.equal(db0.cashboxes.find((c: { id: string }) => c.id === 'cb-main')?.name, 'الدرج');
     writeJsonDatabase(db0);
 
-    const adminActor = { id: 'usr-admin', fullName: 'المدير العام', username: 'admin', role: 'admin', permissions: { canManageUsers: true } };
-    const createdEmp = await createAdminUser(
+    const adminActor: any = { id: 'usr-admin', fullName: 'المدير العام', username: 'admin', role: 'admin', permissions: { canManageUsers: true } };
+    const createdUser = await createAdminUser(
       {
         username: 'emp_test_1',
         fullName: 'أحمد الموظف',
@@ -212,32 +209,43 @@ await test('5. Auto personal cashbox in JSON mode is idempotent, linked to user,
       },
       adminActor
     );
-    assert.ok(createdEmp.personalCashboxId, 'Active employee user must receive a personal cashbox automatically');
+    const createdEmp = await addEmployee(
+      {
+        name: 'أحمد الموظف',
+        jobTitle: 'مبيعات',
+        phone: '01012345678',
+        userId: createdUser.id,
+        status: 'active',
+      },
+      adminActor
+    );
 
     const db1 = readJsonDatabase();
     const empCashboxes1 = db1.cashboxes.filter(
-      (c: { responsibleUserId?: string; subtype?: string }) =>
-        c.responsibleUserId === createdEmp.id && c.subtype === 'personal_cashbox'
+      (c: { employeeId?: string; subtype?: string }) =>
+        c.employeeId === createdEmp.id && c.subtype === 'employee_cashbox'
     );
-    assert.equal(empCashboxes1.length, 1, 'Exactly one personal cashbox must exist');
+    assert.equal(empCashboxes1.length, 1, 'Exactly one personal employee_cashbox must exist');
+    assert.equal(empCashboxes1[0].isPrimary, false, 'Personal employee_cashbox must never be primary');
+    assert.equal(empCashboxes1[0].responsibleUserId, createdUser.id, 'Personal employee_cashbox must link to userId');
 
-    // Update / deactivate -> cashbox must NOT be deleted
-    await updateAdminUser(createdEmp.id, { isActive: false }, adminActor);
+    // Deactivate -> cashbox must NOT be deleted
+    await updateEmployee(createdEmp.id, { status: 'inactive' }, adminActor);
     const db2 = readJsonDatabase();
     const empCashboxes2 = db2.cashboxes.filter(
-      (c: { responsibleUserId?: string; subtype?: string }) =>
-        c.responsibleUserId === createdEmp.id && c.subtype === 'personal_cashbox'
+      (c: { employeeId?: string; subtype?: string }) =>
+        c.employeeId === createdEmp.id && c.subtype === 'employee_cashbox'
     );
-    assert.equal(empCashboxes2.length, 1, 'Deactivating user must preserve personal cashbox');
+    assert.equal(empCashboxes2.length, 1, 'Deactivating employee must preserve personal cashbox');
 
     // Reactivate -> must NOT duplicate
-    await updateAdminUser(createdEmp.id, { isActive: true }, adminActor);
+    await updateEmployee(createdEmp.id, { status: 'active' }, adminActor);
     const db3 = readJsonDatabase();
     const empCashboxes3 = db3.cashboxes.filter(
-      (c: { responsibleUserId?: string; subtype?: string }) =>
-        c.responsibleUserId === createdEmp.id && c.subtype === 'personal_cashbox'
+      (c: { employeeId?: string; subtype?: string }) =>
+        c.employeeId === createdEmp.id && c.subtype === 'employee_cashbox'
     );
-    assert.equal(empCashboxes3.length, 1, 'Reactivating user must never duplicate personal cashbox');
+    assert.equal(empCashboxes3.length, 1, 'Reactivating employee must never duplicate personal cashbox');
   } finally {
     if (prevTejartyDir === undefined) delete process.env.TEJARTY_DATA_DIR;
     else process.env.TEJARTY_DATA_DIR = prevTejartyDir;

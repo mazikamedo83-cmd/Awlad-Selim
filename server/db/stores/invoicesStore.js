@@ -5415,7 +5415,15 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
 
   let cashboxId = actor?.role === 'representative' ? undefined : paymentData.cashboxId;
   if (!cashboxId) {
-    const defCb = await client.query(`SELECT id FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' AND COALESCE(subtype, '') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox') ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC LIMIT 1`);
+    const defCb = await client.query(
+      `SELECT id FROM cashboxes
+       WHERE COALESCE(is_archived, FALSE) = FALSE
+         AND COALESCE(status, 'active') = 'active'
+         AND id <> 'cb-in-transit'
+         AND COALESCE(subtype, 'main_cashbox') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox')
+       ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC, id ASC
+       LIMIT 1`
+    );
     cashboxId = defCb.rows[0]?.id;
   }
   if (!cashboxId) throw new AppError(400, 'لا توجد خزينة متاحة لتسجيل الدفعة', 'CASHBOX_REQUIRED');
@@ -5632,13 +5640,20 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
     throw new AppError(400, `قيمة الدفعة (${amount}) تتجاوز المتبقي (${inv.remainingAmount}) ولا يوجد عميل مسجل لإضافة الزيادة لرصيده الدائن`, 'EXCEEDS_REMAINING');
   }
 
+  const eligibleCbs = (db.cashboxes || []).filter(
+    (c) =>
+      !c.isArchived &&
+      (c.status || 'active') === 'active' &&
+      c.id !== 'cb-in-transit' &&
+      !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '').toLowerCase())
+  );
   const cb =
     actor?.role !== 'representative' && paymentData.cashboxId
       ? db.cashboxes.find((c) => c.id === paymentData.cashboxId)
-      : (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isPrimary) ||
-        (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isDefault) ||
-        (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active') ||
-        db.cashboxes[0];
+      : eligibleCbs.find((c) => c.isPrimary) ||
+        eligibleCbs.find((c) => c.isDefault) ||
+        eligibleCbs[0] ||
+        null;
   if (!cb) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
 
   const invoiceApplied = isSales ? round2(Math.min(amount, remNow)) : amount;
@@ -5988,7 +6003,15 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
           resolvedCbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [reqCbId])).rows[0];
           if (!resolvedCbRow) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
         } else {
-          const defCb = (await client.query(`SELECT id FROM cashboxes WHERE COALESCE(is_archived, FALSE) = FALSE AND COALESCE(status, 'active') = 'active' AND COALESCE(subtype, '') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox') ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC LIMIT 1`)).rows[0];
+          const defCb = (await client.query(
+            `SELECT id FROM cashboxes
+             WHERE COALESCE(is_archived, FALSE) = FALSE
+               AND COALESCE(status, 'active') = 'active'
+               AND id <> 'cb-in-transit'
+               AND COALESCE(subtype, 'main_cashbox') NOT IN ('in_transit', 'rep_cashbox', 'employee_cashbox')
+             ORDER BY COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC, id ASC
+             LIMIT 1`
+          )).rows[0];
           if (!defCb) throw new AppError(400, 'لا توجد خزينة متاحة للتسوية النقدية', 'CASHBOX_REQUIRED');
           resolvedCbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [defCb.id])).rows[0];
         }
@@ -6366,12 +6389,19 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
     let cb = null;
     if (refundType === 'cash') {
       const reqCbId = returnData.cashboxId ? String(returnData.cashboxId).trim() : null;
+      const eligibleCbs = (db.cashboxes || []).filter(
+        (c) =>
+          !c.isArchived &&
+          (c.status || 'active') === 'active' &&
+          c.id !== 'cb-in-transit' &&
+          !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '').toLowerCase())
+      );
       cb = reqCbId
         ? db.cashboxes.find((c) => c.id === reqCbId)
-        : (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isPrimary) ||
-          (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isDefault) ||
-          (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active') ||
-          db.cashboxes[0];
+        : eligibleCbs.find((c) => c.isPrimary) ||
+          eligibleCbs.find((c) => c.isDefault) ||
+          eligibleCbs[0] ||
+          null;
       if (!cb) {
         throw new AppError(reqCbId ? 404 : 400, reqCbId ? 'الخزينة المحددة غير موجودة' : 'لا توجد خزينة متاحة للتسوية النقدية', reqCbId ? 'CASHBOX_NOT_FOUND' : 'CASHBOX_REQUIRED');
       }

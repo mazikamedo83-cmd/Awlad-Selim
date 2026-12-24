@@ -181,10 +181,9 @@ test('2. Customer invoice HTML has exact 5 columns and zero leakage across A4, 8
 
   for (const fmt of ['a4', 'thermal80', 'thermal58'] as const) {
     const custHtml = buildCustomerConsolidatedHtml(b.customerInvoice, settings, { format: fmt, lang: 'ar' });
-    // Exact 5 table headers: م | المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
+    // Exact 4 table headers: المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
     const thMatches = custHtml.match(/<th\b[^>]*>.*?<\/th>/g) || [];
-    assert.equal(thMatches.length, 5, `${fmt}: Customer invoice must have EXACTLY 5 columns`);
-    assert.ok(custHtml.includes('>م<') || custHtml.includes('م</th>'));
+    assert.equal(thMatches.length, 4, `${fmt}: Customer invoice must have EXACTLY 4 columns`);
     assert.ok(custHtml.includes('المجموعة'));
     assert.ok(custHtml.includes('إجمالي الكمية'));
     assert.ok(custHtml.includes('الوحدة'));

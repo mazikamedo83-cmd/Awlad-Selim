@@ -2418,10 +2418,18 @@ export function overlayPendingQueueOnState(
                 : 'unpaid';
             const cust = customers.find((c) => c.id === ord.customerId);
             if (cust) cust.currentBalance = Number(cust.currentBalance || 0) - collected;
+            const activeOperationalCbs = cashboxes.filter(
+              (c) =>
+                !c.isArchived &&
+                (c.status || 'active') === 'active' &&
+                c.id !== 'cb-in-transit' &&
+                !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '').toLowerCase())
+            );
             const cb =
               (p.cashboxId ? cashboxes.find((c) => c.id === p.cashboxId) : undefined) ||
-              cashboxes.find((c) => c.isDefault) ||
-              cashboxes[0];
+              activeOperationalCbs.find((c) => c.isPrimary) ||
+              activeOperationalCbs.find((c) => c.isDefault) ||
+              activeOperationalCbs[0];
             if (cb) cb.currentBalance = Number(cb.currentBalance || 0) + collected;
           }
           ord.updatedAt = op.createdAt;

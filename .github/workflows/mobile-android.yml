@@ -24,10 +24,10 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Setup Bun
+      - name: Setup Bun 1.4.5
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: '1.4.4'
+          bun-version: '1.4.5'
 
       - name: Setup Java 21 (Required by Capacitor 8 & AGP 8.13)
         uses: actions/setup-java@v5
@@ -46,8 +46,10 @@ jobs:
           test -f bun.lock
           bun install --frozen-lockfile --linker=hoisted
 
-      - name: Run TypeScript lint check
-        run: bun run lint
+      - name: Run CI preflight & TypeScript lint check
+        run: |
+          node scripts/ci-preflight.mjs --target=android
+          bun run lint
 
       - name: Run Android & shared backend/PostgreSQL verification tests
         run: node scripts/run-all-server-tests.mjs --platform=android
@@ -60,6 +62,8 @@ jobs:
           test ! -e dist/assets/aistudio
 
       - name: Sync Capacitor Android project & verify synced web assets
+        env:
+          CAPACITOR_PLATFORM: android
         run: |
           npx cap sync android
           test -f android/app/src/main/assets/public/tejarty-store-logo.png
@@ -73,7 +77,7 @@ jobs:
         working-directory: android
         env:
           AWLAD_APP_LINK_HOST: ''
-        run: ./gradlew assembleDebug --no-daemon
+        run: bash ../scripts/gradle-with-retry.sh assembleDebug
 
       - name: Verify Debug APK & Merged Manifest Safety
         run: |

@@ -753,8 +753,20 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
             status: c.status === 'suspended' ? 'suspended' : 'active',
             openingBalance: c.opening_balance !== undefined ? Number(c.opening_balance || 0) : undefined,
             currentBalance: c.current_balance !== undefined ? Number(c.current_balance || 0) : undefined,
-            isPrimary: Boolean(c.is_primary !== undefined ? c.is_primary : c.is_default),
-            isDefault: Boolean(c.is_primary !== undefined ? c.is_primary : c.is_default),
+            isPrimary: Boolean(
+              c.id !== 'cb-in-transit' &&
+                !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '').toLowerCase()) &&
+                !c.is_archived &&
+                (c.status || 'active') === 'active' &&
+                (c.is_primary !== undefined ? c.is_primary : c.is_default)
+            ),
+            isDefault: Boolean(
+              c.id !== 'cb-in-transit' &&
+                !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '').toLowerCase()) &&
+                !c.is_archived &&
+                (c.status || 'active') === 'active' &&
+                (c.is_primary !== undefined ? c.is_primary : c.is_default)
+            ),
             isArchived: Boolean(c.is_archived),
           },
           actor

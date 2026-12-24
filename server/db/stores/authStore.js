@@ -561,7 +561,7 @@ export async function bootstrapAdmin(
           if (Number(cbCheck.rows[0]?.cnt || 0) === 0) {
             await client.query(
               `INSERT INTO cashboxes (id, name, type, account_code, subtype, opening_balance, current_balance, is_primary, is_default, is_system, status)
-               VALUES ('cb-main', 'الخزنة الرئيسية', 'cashbox', 'CASH-0001', 'main_cashbox', 0, 0, TRUE, TRUE, FALSE, 'active')
+               VALUES ('cb-main', 'الدرج', 'cashbox', 'CASH-0001', 'main_cashbox', 0, 0, TRUE, TRUE, FALSE, 'active')
                ON CONFLICT (id) DO NOTHING`
             );
           }

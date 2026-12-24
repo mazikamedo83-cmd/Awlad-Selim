@@ -469,8 +469,56 @@ async function runLegacyInTransitUnlockTest() {
       role: 'admin',
       permissions: { canCreateCashbox: true, canCreateTreasuryTransfer: true, canConfirmTreasuryReceipt: true, canViewAllCashboxes: true },
     };
+    // Verify legacy cb-in-transit cannot be made primary even after unlock (suspended or active)
+    await assert.rejects(
+      () => setPrimaryTreasuryAccount('cb-in-transit', actor),
+      /INVALID_PRIMARY_CASHBOX|PRIMARY_MUST_BE_ACTIVE|أموال بالطريق|تفعيل الخزنة/
+    );
+    await assert.rejects(
+      () => updateTreasuryAccount('cb-in-transit', { status: 'active', isPrimary: true }, actor),
+      /INVALID_PRIMARY_CASHBOX|أموال بالطريق/
+    );
+
     const renamed = await updateTreasuryAccount('cb-in-transit', { name: 'خزنة تسوية قديمة' }, actor);
     assert.equal(renamed.name, 'خزنة تسوية قديمة');
+  });
+
+  await runTest('pg-mem: Active legacy cb-in-transit flagged primary is demoted in favor of real operational cashbox', async () => {
+    const pool = createPgMemPool();
+    setInjectedPool(pool);
+    resetPgModeCache();
+    await initializeSchema();
+    // Simulate a legacy DB where cb-in-transit was mistakenly active and primary alongside a real cashbox
+    await pool.query(
+      `INSERT INTO cashboxes (id, name, type, account_code, subtype, opening_balance, current_balance, is_default, is_primary, is_system, status, is_archived)
+       VALUES
+         ('cb-in-transit', 'أموال بالطريق', 'cashbox', 'INTRANSIT-0001', 'in_transit', 500, 500, TRUE, TRUE, FALSE, 'active', FALSE),
+         ('cb-real-1', 'خزنة المحل', 'cashbox', 'CB-0001', 'main_cashbox', 2000, 2000, FALSE, FALSE, FALSE, 'active', FALSE)`
+    );
+    await pool.query(`DELETE FROM schema_migrations WHERE version = '09n_v35_flexible_primary_cashboxes'`);
+    await initializeSchema();
+
+    const rows = (await pool.query(`SELECT id, is_primary, is_default, subtype, is_system, current_balance FROM cashboxes ORDER BY id ASC`)).rows;
+    const transitRow = rows.find((r) => r.id === 'cb-in-transit');
+    const realRow = rows.find((r) => r.id === 'cb-real-1');
+    assert.ok(transitRow && realRow);
+    assert.equal(transitRow.is_primary, false, 'Legacy cb-in-transit MUST NOT stay primary');
+    assert.equal(transitRow.is_default, false, 'Legacy cb-in-transit MUST NOT stay default');
+    assert.equal(transitRow.subtype, 'sub_cashbox');
+    assert.equal(Number(transitRow.current_balance), 500, 'Legacy balance preserved intact');
+    assert.equal(realRow.is_primary, true, 'Real operational cashbox MUST be promoted to primary');
+    assert.equal(realRow.is_default, true, 'Real operational cashbox MUST be synced with is_default');
+
+    const actor = {
+      id: 'usr-admin-leg2',
+      fullName: 'مدير النظام',
+      role: 'admin',
+      permissions: { canCreateCashbox: true, canCreateTreasuryTransfer: true, canConfirmTreasuryReceipt: true, canViewAllCashboxes: true },
+    };
+    await assert.rejects(
+      () => setPrimaryTreasuryAccount('cb-in-transit', actor),
+      /INVALID_PRIMARY_CASHBOX|أموال بالطريق/
+    );
   });
 }
 

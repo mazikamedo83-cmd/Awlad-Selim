@@ -133,10 +133,11 @@ async function runModeSuite(modeLabel, pgPool = null) {
       },
     });
     assert.equal(custReg.status, 201);
-    await req(baseUrl, 'POST', `/api/customers/${custReg.json.customerProfile.id}/account-status`, {
+    const actRes = await req(baseUrl, 'POST', `/api/customers/${custReg.json.customerProfile.id}/account-status`, {
       token: adminToken,
-      body: { accountStatus: 'active' },
+      body: { accountStatus: 'active', minOrderAmount: 500 },
     });
+    assert.equal(actRes.status, 200, `Expected customer activation 200, got ${actRes.status}: ${JSON.stringify(actRes.json)}`);
     const custToken = (
       await req(baseUrl, 'POST', '/api/auth/login', {
         body: { username: `img_cust_${modeLabel}`, password: 'StrongPassword!2026' },

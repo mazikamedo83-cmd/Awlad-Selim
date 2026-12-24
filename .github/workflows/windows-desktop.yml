@@ -24,10 +24,10 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Setup Bun
+      - name: Setup Bun 1.4.5
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: '1.4.4'
+          bun-version: '1.4.5'
 
       - name: Verify bun.lock exists
         shell: pwsh
@@ -53,9 +53,11 @@ jobs:
             }
           }
 
-      - name: Run TypeScript check and ALL verification tests
+      - name: Run CI preflight, TypeScript check and ALL verification tests
         shell: pwsh
         run: |
+          node scripts/ci-preflight.mjs --target=windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun run lint
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/run-all-server-tests.mjs
@@ -105,9 +107,9 @@ jobs:
           node scripts/package-windows-customer-zip.mjs --verify-only --dist-dir=dist-electron
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $customerZip = Get-ChildItem -Path "dist-electron" -Filter "AWLAD-SELIM-Windows-Customer-*.zip" -File | Select-Object -First 1
+          $customerZip = Get-ChildItem -Path "dist-electron" -Filter "TEJARTY-STORE-Windows-Customer-*.zip" -File | Select-Object -First 1
           if (-not $customerZip -or $customerZip.Length -le 0) {
-            Write-Error "Missing or empty AWLAD-SELIM-Windows-Customer-*.zip inside dist-electron"
+            Write-Error "Missing or empty TEJARTY-STORE-Windows-Customer-*.zip inside dist-electron"
             exit 1
           }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
