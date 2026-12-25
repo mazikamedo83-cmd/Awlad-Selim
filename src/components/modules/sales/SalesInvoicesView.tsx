@@ -942,8 +942,17 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
           title={t('سجل فواتير المبيعات', 'Sales Invoices Log')}
           subtitle={t('الفواتير المعتمدة والمسودات والمراجعة الإدارية', 'Confirmed invoices, drafts, and administrative review')}
           data={filteredInvoices}
+          serverEntity="sales_invoices"
+          serverFilters={{
+            customerId: selectedCustomerFilter !== 'all' ? selectedCustomerFilter : undefined,
+          }}
+          serverSortMap={{
+            date: 'date',
+            invoiceNumber: 'invoiceNumber',
+            grandTotal: 'grandTotal',
+          }}
           rowKey={(inv) => inv.id}
-          onRowClick={(inv) => setActiveInvoice(inv)}
+          onRowClick={(inv) => setActiveInvoice(invoices.find((x) => x.id === inv.id) || inv)}
           compact
           searchValue={searchTerm}
           onSearchChange={setSearchTerm}

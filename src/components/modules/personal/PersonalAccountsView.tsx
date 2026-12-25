@@ -517,9 +517,11 @@ export const PersonalAccountsView: React.FC = () => {
         subtitle={t('انقر على أي حساب لتصفية كشف حركاته بالأسفل', 'Click any account to filter its transaction ledger below')}
         data={ownerAccounts}
         rowKey={(acc) => acc.id}
+        serverEntity="personal_accounts"
+        serverSortMap={{ ownerName: 'ownerName', currentBalance: 'currentBalance' }}
         searchable={false}
         compact
-        defaultPageSize={10}
+        defaultPageSize={30}
         onRowClick={(acc) => setSelectedAccountId(selectedAccountId === acc.id ? 'all' : acc.id)}
         rowClassName={(acc) => (selectedAccountId === acc.id ? 'bg-blue-50/70' : '')}
         emptyTitle={t('لا توجد حسابات شخصية مضافة لأصحاب النشاط بعد', 'No personal owner accounts added yet')}
@@ -616,6 +618,15 @@ export const PersonalAccountsView: React.FC = () => {
         title={t('سجل الحركات الشخصية للملاك', 'Owner Personal Transactions Ledger')}
         data={filteredTransactions}
         rowKey={(tx) => tx.id}
+        serverEntity="personal_transactions"
+        serverFilters={{
+          accountId: selectedAccountId !== 'all' ? selectedAccountId : undefined,
+          type: txTypeFilter !== 'all' ? txTypeFilter : undefined,
+        }}
+        serverDateFrom={dateFrom || undefined}
+        serverDateTo={dateTo || undefined}
+        serverSortMap={{ date: 'date', amount: 'amount', txNumber: 'createdAt' }}
+        defaultPageSize={30}
         compact
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}

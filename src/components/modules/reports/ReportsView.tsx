@@ -268,7 +268,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   const [sourceDoc, setSourceDoc] = useState<ReportSourceDocumentResponse | null>(null);
   const [printModalData, setPrintModalData] = useState<PrintData | null>(null);
   const [exportScope, setExportScope] = useState<'filtered' | 'all'>('filtered');
-  const REPORT_BATCH_SIZE = 50;
+  const REPORT_BATCH_SIZE = 30;
   const [page, setPage] = useState(1);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
@@ -1973,6 +1973,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               hasMore={hasMoreReportRows}
               isLoadingMore={isLoadingMore}
               error={loadMoreError}
+              loadedCount={reportData?.sections?.reduce((acc, s) => acc + (s.rows?.length || 0), 0) || 0}
+              totalCount={reportData?.pagination?.totalRows || 0}
+              showEndMessage={Boolean(reportData?.pagination?.totalRows)}
               onRetry={() => {
                 setLoadMoreError(null);
                 loadReport(undefined, undefined, (reportData?.pagination?.page || page) + 1);

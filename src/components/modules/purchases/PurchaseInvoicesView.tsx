@@ -1324,11 +1324,20 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
         title={t('سجل فواتير المشتريات', 'Purchase Invoices Log')}
         subtitle={t('فواتير الشراء المعتمدة والمسودات وفواتير المناديب الواردة', 'Approved purchase invoices, drafts, and incoming representative invoices')}
         data={filteredPurchases}
+        serverEntity="purchase_invoices"
+        serverFilters={{
+          supplierId: supplierFilter !== 'all' ? supplierFilter : undefined,
+        }}
+        serverSortMap={{
+          date: 'date',
+          invoiceNumber: 'invoiceNumber',
+          grandTotal: 'grandTotal',
+        }}
         rowKey={(inv) => inv.id}
         onRowClick={(inv) => {
           setIsRejectBoxOpen(false);
           setRejectReasonText('');
-          setActiveInvoice(inv);
+          setActiveInvoice(invoices.find((x) => x.id === inv.id) || inv);
         }}
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}

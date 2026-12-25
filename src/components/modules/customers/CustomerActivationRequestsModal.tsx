@@ -17,6 +17,7 @@ import { Customer, CustomerAccountStatus } from '../../../types';
 import { getActivationRequestsApi, updateCustomerAccountStatusApi } from '../../../services/api';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
+import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
 
 interface CustomerActivationRequestsModalProps {
   isOpen: boolean;
@@ -366,7 +367,7 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
         )}
 
         {/* List */}
-        <div className="max-h-[60vh] overflow-y-auto border border-slate-200 rounded-md divide-y divide-slate-100">
+        <div className="max-h-[60vh] overflow-y-auto border border-slate-200 rounded-md">
           {isLoading ? (
             <div className="p-6 text-center text-slate-500 font-bold">{t('جاري التحميل...', 'Loading...')}</div>
           ) : requests.length === 0 ? (
@@ -375,7 +376,14 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
               <p className="font-bold text-slate-700">{t('لا توجد طلبات في هذا التصنيف', 'No requests in this filter')}</p>
             </div>
           ) : (
-            requests.map((cust) => {
+            <InfiniteScrollSection
+              items={requests}
+              getKey={(cust) => String(cust.id)}
+              resetKey={`${filterStatus}::${search.trim()}`}
+            >
+              {(visibleRequests) => (
+                <div className="divide-y divide-slate-100">
+                  {visibleRequests.map((cust) => {
               const st = STATUS_BADGE_MAP[String(cust.accountStatus || 'active')] || STATUS_BADGE_MAP.active;
               const isPending = cust.accountStatus === 'pending_activation' || cust.accountStatus === 'pending_review';
               const isActive = cust.accountStatus === 'active';
@@ -505,7 +513,10 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
                   </div>
                 </div>
               );
-            })
+                  })}
+                </div>
+              )}
+            </InfiniteScrollSection>
           )}
         </div>
       </div>

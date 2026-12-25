@@ -228,7 +228,7 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
             searchPlaceholder={t('بحث بالمستند أو نوع الحركة أو المخزن أو الطرف...', 'Search by doc, movement type, warehouse, or party...')}
             exportFilename={`TEJARTY_STORE_Lifecycle_${lifecycle.product.code}`}
             pdfTitle={t(`السجل التاريخي للصنف: ${lifecycle.product.name}`, `Item History: ${lifecycle.product.name}`)}
-            defaultPageSize={50}
+            defaultPageSize={30}
             onRowClick={(ev) => {
               if (ev.docId && ev.docType !== 'product' && ev.docType !== 'audit') {
                 onInspectDocument(ev.docType, ev.docId);
@@ -573,7 +573,7 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
             searchPlaceholder={t('بحث باسم الصنف أو الكود...', 'Search by item name or code...')}
             exportFilename="TEJARTY_STORE_ItemsPnL"
             pdfTitle={t('تحليل أرباح وخسائر جميع الأصناف', 'All Items Profit & Loss Analysis')}
-            defaultPageSize={50}
+            defaultPageSize={30}
             onRowClick={(item) => {
               onSelectProduct(item.productId);
               setInnerTab('timeline');

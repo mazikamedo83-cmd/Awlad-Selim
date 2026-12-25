@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
 import {
   RefreshCw,
   Printer,
@@ -489,7 +490,12 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                 </div>
               )}
 
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <InfiniteScrollSection
+                items={statement.goodsCustody.ledger}
+                getKey={(l, idx) => `${l.docNumber}-${idx}`}
+                className="overflow-x-auto max-h-[60vh] overflow-y-auto border border-slate-200 rounded-lg"
+              >
+                {(visibleLedger) => (
                 <table className="w-full text-right border-collapse">
                   <thead className="bg-slate-50 text-[11px] text-slate-600">
                     <tr>
@@ -511,7 +517,7 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                         </td>
                       </tr>
                     ) : (
-                      statement.goodsCustody.ledger.map((l, idx) => (
+                      visibleLedger.map((l, idx) => (
                         <tr key={`${l.docNumber}-${idx}`} className="hover:bg-slate-50">
                           <td className="p-2 font-mono">{l.date}</td>
                           <td className="p-2 font-mono font-bold">{l.docNumber}</td>
@@ -539,7 +545,8 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                     )}
                   </tbody>
                 </table>
-              </div>
+                )}
+              </InfiniteScrollSection>
             </div>
           </div>
 
@@ -586,7 +593,12 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                 </div>
               </div>
 
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <InfiniteScrollSection
+                items={statement.financialCustody.entries}
+                getKey={(e) => String(e.id)}
+                className="overflow-x-auto max-h-[60vh] overflow-y-auto border border-slate-200 rounded-lg"
+              >
+                {(visibleEntries) => (
                 <table className="w-full text-right border-collapse">
                   <thead className="bg-slate-50 text-[11px] text-slate-600">
                     <tr>
@@ -608,7 +620,7 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                         </td>
                       </tr>
                     ) : (
-                      statement.financialCustody.entries.map((e) => (
+                      visibleEntries.map((e) => (
                         <tr key={e.id} className="hover:bg-slate-50">
                           <td className="p-2 font-mono">{e.entryDate}</td>
                           <td className="p-2 font-mono font-bold">{e.entryNumber}</td>
@@ -640,7 +652,8 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                     )}
                   </tbody>
                 </table>
-              </div>
+                )}
+              </InfiniteScrollSection>
             </div>
           </div>
         </div>

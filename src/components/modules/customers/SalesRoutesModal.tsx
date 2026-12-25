@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
 import {
   X,
   MapPin,
@@ -852,7 +853,12 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                   {t('لا توجد خطوط سير بعد. ابدأ بإضافة خط سير جديد أعلاه.', 'No sales routes yet. Create one above.')}
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                <InfiniteScrollSection
+                  items={routes}
+                  getKey={(r) => String(r.id)}
+                  className="overflow-x-auto max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700"
+                >
+                  {(visibleRoutes) => (
                   <table className="w-full text-xs text-right">
                     <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold">
                       <tr>
@@ -866,7 +872,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                      {routes.map((route) => {
+                      {visibleRoutes.map((route) => {
                         const custCount = route.customerCount ?? customers.filter((c) => c.salesRouteId === route.id).length;
                         const nbs = route.neighborhoods || [];
                         return (
@@ -971,7 +977,8 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                       })}
                     </tbody>
                   </table>
-                </div>
+                  )}
+                </InfiniteScrollSection>
               )}
             </div>
           )}
@@ -1001,7 +1008,12 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                   {t('ممتاز! جميع مناطق العملاء المسجلين مرتبطة بخطوط سير نشطة.', 'All customer areas are bound to active routes.')}
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                <InfiniteScrollSection
+                  items={unmappedAreas}
+                  getKey={(a, idx) => `${a.cityId || a.cityName}-${a.neighborhoodId || a.neighborhoodName}-${idx}`}
+                  className="overflow-x-auto max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700"
+                >
+                  {(visibleUnmapped) => (
                   <table className="w-full text-xs text-right">
                     <thead className="bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 font-bold">
                       <tr>
@@ -1013,7 +1025,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                      {unmappedAreas.map((area, idx) => (
+                      {visibleUnmapped.map((area, idx) => (
                         <tr key={`${area.cityId || area.cityName}-${area.neighborhoodId || area.neighborhoodName}-${idx}`}>
                           <td className="p-2.5">{area.governorateName || '-'}</td>
                           <td className="p-2.5">{area.cityName || '-'}</td>
@@ -1038,7 +1050,8 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                  )}
+                </InfiniteScrollSection>
               )}
             </div>
           )}
@@ -1230,7 +1243,13 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                   {historyCustomerId ? t('لا توجد تغييرات مسجلة لهذا العميل', 'No route changes recorded') : t('اختر عميلًا أولًا', 'Select a customer first')}
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                <InfiniteScrollSection
+                  items={historyRows}
+                  getKey={(h) => String(h.id)}
+                  resetKey={historyCustomerId}
+                  className="overflow-x-auto max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700"
+                >
+                  {(visibleHistory) => (
                   <table className="w-full text-xs text-right">
                     <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold">
                       <tr>
@@ -1242,7 +1261,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                      {historyRows.map((h) => (
+                      {visibleHistory.map((h) => (
                         <tr key={h.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                           <td className="p-2.5 font-mono text-[11px]">{String(h.changedAt || '').replace('T', ' ').slice(0, 16)}</td>
                           <td className="p-2.5">{h.fromRouteName || t('بدون خط', 'None')}</td>
@@ -1253,7 +1272,8 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                  )}
+                </InfiniteScrollSection>
               )}
             </div>
           )}

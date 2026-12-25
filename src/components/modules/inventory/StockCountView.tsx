@@ -521,13 +521,19 @@ export const StockCountView: React.FC = () => {
         subtitle={`${t('إجمالي الجلسات:', 'Total sessions:')} ${fmt(filteredCounts.length)}`}
         data={filteredCounts}
         rowKey={(c) => c.id}
+        serverEntity="stock_counts"
+        serverFilters={{
+          warehouseId: warehouseFilter !== 'all' ? warehouseFilter : undefined,
+          status: statusFilter !== 'all' ? statusFilter : undefined,
+        }}
+        serverSortMap={{ countNumber: 'countNumber', date: 'date' }}
         compact
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder={t('بحث برقم الجرد أو المستودع أو اسم الجارد...', 'Search by count #, warehouse, or counter name...')}
         exportFilename="TEJARTY_STORE_StockCounts"
         pdfTitle={t('سجل جلسات جرد المخزن', 'Stock Count Sessions Log')}
-        defaultPageSize={25}
+        defaultPageSize={30}
         emptyTitle={t('لا توجد جلسات جرد مخزن مسجلة حتى الآن', 'No stock count sessions recorded yet')}
         toolbarFilters={
           <div className="awlad-filter-row w-full">
@@ -1031,7 +1037,7 @@ export const StockCountView: React.FC = () => {
               data={reviewCount.items}
               rowKey={(it) => it.id}
               rowClassName={(it) => (it.varianceQty !== 0 ? 'bg-amber-50/30' : '')}
-              defaultPageSize={100}
+              defaultPageSize={30}
               columns={[
                 {
                   key: 'productName',

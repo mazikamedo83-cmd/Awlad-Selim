@@ -774,12 +774,21 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
             if (activeStatusFilter === 'inactive' && u.isActive) return false;
             return true;
           })}
+          serverEntity="users"
+          serverFilters={{
+            role: roleFilter !== 'all' ? roleFilter : undefined,
+          }}
+          serverSortMap={{
+            fullName: 'fullName',
+            username: 'username',
+            createdAt: 'createdAt',
+          }}
           rowKey={(u) => u.id}
           onRowClick={(u) => handleOpenEdit(u)}
           searchPlaceholder={t('بحث بالاسم أو اسم الدخول أو الدور أو الهاتف...', 'Search by name, username, role, or phone...')}
           exportFilename="TEJARTY_STORE_Users"
           pdfTitle={t('دليل المستخدمين والصلاحيات', 'Users & Permissions Directory')}
-          defaultPageSize={25}
+          defaultPageSize={30}
           emptyTitle={t('لا توجد حسابات مستخدمين', 'No user accounts found')}
           toolbarFilters={
             <div className="awlad-filter-row w-full">
@@ -1440,12 +1449,19 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
           title={t('سجل تدقيق العمليات', 'Audit Log')}
           subtitle={`${t('إجمالي الأحداث المسجلة:', 'Total Recorded Events:')} ${auditLogs.length}`}
           data={auditLogs}
+          serverEntity="audit_logs"
+          serverSortMap={{
+            timestamp: 'timestamp',
+            userName: 'userName',
+            module: 'module',
+            action: 'action',
+          }}
           rowKey={(log) => log.id}
           onRowClick={(log) => setPreviewAuditLog(log)}
           searchPlaceholder={t('بحث بالمستخدم أو الوحدة أو الإجراء أو التفاصيل...', 'Search by user, module, action, or details...')}
           exportFilename="TEJARTY_STORE_AuditLogs"
           pdfTitle={t('سجل تدقيق العمليات', 'Audit Log')}
-          defaultPageSize={25}
+          defaultPageSize={30}
           emptyTitle={t('لا توجد سجلات بعد', 'No logs recorded yet')}
           columns={[
             {

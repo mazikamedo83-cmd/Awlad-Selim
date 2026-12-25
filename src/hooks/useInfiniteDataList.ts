@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+/** Global standard batch size for automatic infinite scroll across TEJARTY STORE. */
+export const DEFAULT_INFINITE_BATCH_SIZE = 30;
+
 /**
  * Pure helper: merges incoming items into existing items while removing duplicates
  * by a stable string key and preserving insertion order.
@@ -89,8 +92,8 @@ export interface UseInfiniteSliceResult<T> {
 export function useInfiniteSlice<T>({
   items,
   getKey,
-  initialBatchSize = 40,
-  batchSize = 40,
+  initialBatchSize = DEFAULT_INFINITE_BATCH_SIZE,
+  batchSize = DEFAULT_INFINITE_BATCH_SIZE,
   resetKey,
   rootRef,
   rootMargin = '320px 0px',
@@ -238,22 +241,26 @@ export interface UseInfiniteServerListResult<T> {
   isInitialLoading: boolean;
   isLoadingMore: boolean;
   error: string | null;
+  loadMore: () => void;
   retry: () => void;
   reload: () => void;
+  reset: () => void;
   sentinelRef: React.RefObject<HTMLDivElement | null>;
 }
 
 /**
  * Automatic server-side infinite scroll hook with:
+ * - Default batch size of 30 records (cursor-based or page-based)
  * - Single in-flight request lock (no duplicate fetches)
  * - Request sequence token + AbortController (prevents stale filter race conditions)
  * - Deduplication across pages via stable key
+ * - Preserves already-loaded items while appending next batch
  * - Inline retry only on real error
  */
 export function useInfiniteServerList<T>({
   fetchPage,
   getKey,
-  pageSize = 50,
+  pageSize = DEFAULT_INFINITE_BATCH_SIZE,
   filterKey,
   rootRef,
   rootMargin = '360px 0px',
@@ -379,6 +386,26 @@ export function useInfiniteServerList<T>({
     return () => observer.disconnect();
   }, [enabled, hasMore, error, isInitialLoading, isLoadingMore, runFetch, rootRef, rootMargin]);
 
+  // Fallback scroll listener for WebViews / nested scroll containers
+  useEffect(() => {
+    if (!enabled || !hasMore || error || isInitialLoading || isLoadingMore) return;
+    const target = rootRef?.current;
+    if (!target) return;
+    const onScroll = () => {
+      if (inFlightRef.current) return;
+      const remaining = target.scrollHeight - target.scrollTop - target.clientHeight;
+      if (remaining < 360) {
+        runFetch('append');
+      }
+    };
+    target.addEventListener('scroll', onScroll, { passive: true });
+    return () => target.removeEventListener('scroll', onScroll);
+  }, [enabled, hasMore, error, isInitialLoading, isLoadingMore, runFetch, rootRef]);
+
+  const loadMore = useCallback(() => {
+    runFetch('append');
+  }, [runFetch]);
+
   const retry = useCallback(() => {
     runFetch(items.length === 0 ? 'reset' : 'append');
   }, [items.length, runFetch]);
@@ -387,6 +414,19 @@ export function useInfiniteServerList<T>({
     runFetch('reset');
   }, [runFetch]);
 
+  const reset = useCallback(() => {
+    abortRef.current?.abort();
+    pageRef.current = 1;
+    cursorRef.current = null;
+    inFlightRef.current = false;
+    setItems([]);
+    setTotalCount(undefined);
+    setHasMore(false);
+    setError(null);
+    setIsInitialLoading(false);
+    setIsLoadingMore(false);
+  }, []);
+
   return {
     items,
     totalCount,
@@ -394,8 +434,10 @@ export function useInfiniteServerList<T>({
     isInitialLoading,
     isLoadingMore,
     error,
+    loadMore,
     retry,
     reload,
+    reset,
     sentinelRef,
   };
 }

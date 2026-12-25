@@ -2780,6 +2780,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
         title={t('دليل العملاء والمحلات', 'Customers & Shops Directory')}
         subtitle={t('اضغط على أي صف لعرض الملف الشامل وكشف الحساب أو استخدم أدوات الاتصال والخريطة والتحصيل السريع', 'Click any row for full profile & statement or use quick call, map, and collection actions')}
         data={filteredCustomers}
+        serverEntity="customers"
+        serverFilters={{
+          status: statusFilter !== 'all' ? statusFilter : undefined,
+        }}
+        serverSortMap={{
+          name: 'name',
+          code: 'code',
+          currentBalance: 'currentBalance',
+        }}
         rowKey={(c) => c.id}
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}

@@ -1447,6 +1447,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
           subtitle={t('أرصدة النقدية بالخزائن والحسابات البنكية المسجلة', 'Cash balances in registered cashboxes and bank accounts')}
           data={cashboxes}
           rowKey={(cb) => cb.id}
+          serverEntity="cashboxes"
+          serverSortMap={{ name: 'name', currentBalance: 'currentBalance' }}
+          defaultPageSize={30}
           onRowClick={(cb) => setPreviewFinanceItem({ kind: 'cashbox', item: cb })}
           compact
           searchPlaceholder={t('بحث باسم الخزينة أو رقم الحساب...', 'Search by cashbox name or account #...')}
@@ -1538,6 +1541,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
           title={t('حركة الخزائن والبنوك', 'Cashbox & Bank Transactions')}
           data={filteredTransactions}
           rowKey={(tx) => tx.id}
+          serverEntity="financial_transactions"
+          serverSortMap={{ date: 'date', amount: 'amount', transactionNumber: 'createdAt' }}
+          defaultPageSize={30}
           onRowClick={(tx) => setPreviewFinanceItem({ kind: 'transaction', item: tx })}
           compact
           searchValue={searchTerm}
@@ -1647,6 +1653,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
           title={t('سندات المصروفات والإيرادات', 'Expenses & Income Vouchers')}
           data={filteredExpenses}
           rowKey={(rec) => rec.id}
+          serverEntity="expense_incomes"
+          serverFilters={{ type: expenseTypeFilter !== 'all' ? expenseTypeFilter : undefined }}
+          serverSortMap={{ date: 'date', amount: 'amount', recordNumber: 'createdAt' }}
+          defaultPageSize={30}
           onRowClick={(rec) => setPreviewFinanceItem({ kind: 'expense', item: rec })}
           compact
           searchValue={searchTerm}

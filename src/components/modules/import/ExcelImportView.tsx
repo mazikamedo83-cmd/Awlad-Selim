@@ -62,7 +62,7 @@ interface ExcelImportViewProps {
   initialEntity?: ExcelImportEntityType;
 }
 
-const PREVIEW_BATCH_SIZE = 50;
+const PREVIEW_BATCH_SIZE = 30;
 
 export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
   onNavigate,

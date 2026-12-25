@@ -8,13 +8,17 @@ interface InfiniteScrollSentinelProps {
   isLoadingMore?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  loadedCount?: number;
+  totalCount?: number;
+  showEndMessage?: boolean;
   className?: string;
 }
 
 /**
  * Quiet bottom sentinel for automatic infinite scroll lists.
  * Contains NO manual pagination controls and NO manual "Load More" buttons.
- * Renders a subtle spinner only while fetching the next batch, and an inline retry only on error.
+ * Renders a subtle spinner while fetching the next batch, an end-of-records notice
+ * once all records are loaded, and an inline retry only on error.
  */
 export const InfiniteScrollSentinel: React.FC<InfiniteScrollSentinelProps> = ({
   sentinelRef,
@@ -22,9 +26,19 @@ export const InfiniteScrollSentinel: React.FC<InfiniteScrollSentinelProps> = ({
   isLoadingMore = false,
   error = null,
   onRetry,
+  loadedCount,
+  totalCount,
+  showEndMessage = false,
   className = '',
 }) => {
   const { t } = usePreferences();
+  const isEndReached =
+    !hasMore &&
+    !isLoadingMore &&
+    !error &&
+    showEndMessage &&
+    typeof loadedCount === 'number' &&
+    loadedCount > 0;
 
   return (
     <div
@@ -32,7 +46,7 @@ export const InfiniteScrollSentinel: React.FC<InfiniteScrollSentinelProps> = ({
       data-testid="infinite-scroll-sentinel"
       aria-live="polite"
       className={`w-full flex items-center justify-center ${
-        isLoadingMore || error ? 'py-2.5' : hasMore ? 'h-2' : 'h-px'
+        isLoadingMore || error || isEndReached ? 'py-2.5' : hasMore ? 'h-2' : 'h-px'
       } ${className}`}
     >
       {error ? (
@@ -53,6 +67,15 @@ export const InfiniteScrollSentinel: React.FC<InfiniteScrollSentinelProps> = ({
         <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500 dark:text-[#95ACCE]">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--tejarty-royal-700)] dark:text-[#60A5FA]" />
           <span>{t('جاري تحميل المزيد...', 'Loading more...')}</span>
+        </div>
+      ) : isEndReached ? (
+        <div
+          data-testid="infinite-scroll-end"
+          className="text-[10.5px] font-bold text-slate-400 dark:text-[#7D95B8]"
+        >
+          {typeof totalCount === 'number' && totalCount > 0
+            ? t(`تم عرض جميع السجلات (${totalCount})`, `All records loaded (${totalCount})`)
+            : t('تم عرض جميع السجلات', 'All records loaded')}
         </div>
       ) : null}
     </div>

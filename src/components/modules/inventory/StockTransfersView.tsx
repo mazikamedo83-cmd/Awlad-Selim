@@ -1685,12 +1685,15 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
           subtitle={`${t('إجمالي الأوامر:', 'Total Orders:')} ${fmt(filteredRepOrders.length)}`}
           data={filteredRepOrders}
           rowKey={(r) => r.id}
+          serverEntity="rep_item_transfers"
+          serverFilters={{ status: repOrderStatusFilter !== 'all' ? repOrderStatusFilter : undefined }}
+          serverSortMap={{ requestNumber: 'requestNumber', createdAt: 'createdAt' }}
           searchValue={repOrderSearch}
           onSearchChange={setRepOrderSearch}
           searchPlaceholder={t('بحث برقم أمر التحويل أو اسم المندوب أو المخزن...', 'Search by order #, rep, or warehouse...')}
           exportFilename="TEJARTY_STORE_RepTransferOrders"
           pdfTitle={t('أوامر التحويل للمندوبين', 'Rep Transfer Orders')}
-          defaultPageSize={25}
+          defaultPageSize={30}
           emptyTitle={t('لا توجد أوامر تحويل للمندوبين مسجلة بعد', 'No rep transfer orders recorded yet')}
           toolbarFilters={
             <select
@@ -2059,12 +2062,15 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
           subtitle={`${t('إجمالي الأوامر:', 'Total Orders:')} ${fmt(filteredRequests.length)}`}
           data={filteredRequests}
           rowKey={(tr) => tr.id}
+          serverEntity="stock_transfers"
+          serverFilters={{ status: statusFilter !== 'all' ? statusFilter : undefined }}
+          serverSortMap={{ transferNumber: 'transferNumber', date: 'date' }}
           searchValue={searchTerm}
           onSearchChange={setSearchTerm}
           searchPlaceholder={t('بحث برقم التحويل أو اسم المستودع أو المنشئ...', 'Search by transfer #, warehouse, or creator...')}
           exportFilename="TEJARTY_STORE_StockTransfers"
           pdfTitle={t('أوامر تحويل الأصناف بين المستودعات', 'Warehouse Stock Transfer Orders')}
-          defaultPageSize={25}
+          defaultPageSize={30}
           emptyTitle={t('لا توجد أوامر تحويل بين المستودعات مسجلة بعد', 'No warehouse stock transfer orders recorded yet')}
           toolbarFilters={
             <select
@@ -2492,7 +2498,7 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
               maxHeightClassName="max-h-64"
               data={activeTransfer.items}
               rowKey={(it) => it.id}
-              defaultPageSize={100}
+              defaultPageSize={30}
               columns={[
                 {
                   key: 'index',
@@ -2655,7 +2661,7 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
               searchable={false}
               data={previewInvoice.items}
               rowKey={(_, idx) => `${previewInvoice.id}-it-${idx}`}
-              defaultPageSize={100}
+              defaultPageSize={30}
               columns={[
                 {
                   key: 'productName',

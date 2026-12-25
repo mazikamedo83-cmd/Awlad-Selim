@@ -1599,6 +1599,10 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           subtitle={t('التحويلات المتبادلة بين المناديب والخزائن (توريد تحصيلات أو صرف عهدة)', 'Two-way transfers between reps and cashboxes (collections deposit or custody issue)')}
           data={filteredTransfers}
           rowKey={(tr) => tr.id}
+          serverEntity="rep_transfers"
+          serverFilters={{ status: statusFilter !== 'all' ? statusFilter : undefined }}
+          serverSortMap={{ date: 'date', amount: 'amount', transferNumber: 'createdAt' }}
+          defaultPageSize={30}
           onRowClick={(tr) => setActiveTransferForAudit(tr)}
           searchValue={searchTerm}
           onSearchChange={setSearchTerm}
@@ -1995,6 +1999,9 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
             subtitle={t('طلبات سحب البضاعة من المخزن الرئيسي إلى سيارات المناديب وتأكيد الاستلام', 'Requests to dispatch stock from main warehouse to rep vans and confirm receipt')}
             data={filteredItemTransfers}
             rowKey={(req) => req.id}
+            serverEntity="rep_item_transfers"
+            serverSortMap={{ requestNumber: 'requestNumber', date: 'date' }}
+            defaultPageSize={30}
             onRowClick={(req) => setActiveItemReqDetail(req)}
             searchPlaceholder={t('بحث برقم الطلب أو اسم المندوب أو رقم الفاتورة...', 'Search by request #, rep name, or invoice #...')}
             searchFilter={(r, q) =>
@@ -2181,6 +2188,9 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           subtitle={t('قائمة مندوبي التوزيع الميدانيين وأرصدة العهد النقدية الحالية', 'List of field distribution reps and current cash custody balances')}
           data={representatives}
           rowKey={(rep) => rep.id}
+          serverEntity="representatives"
+          serverSortMap={{ name: 'name', phone: 'createdAt', currentBalance: 'createdAt' }}
+          defaultPageSize={30}
           onRowClick={(rep) => {
             setCustodyRepId(rep.id);
             setActiveTab('rep-custody-statement');

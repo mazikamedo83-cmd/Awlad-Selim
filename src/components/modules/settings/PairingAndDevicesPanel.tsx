@@ -849,6 +849,12 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
         <UnifiedDataTable<PairedDevice>
           compact
           data={devices}
+          serverEntity="paired_devices"
+          serverSortMap={{
+            deviceName: 'deviceName',
+            pairedAt: 'pairedAt',
+            lastSeenAt: 'lastSeenAt',
+          }}
           rowKey={(dev) => dev.deviceId}
           searchPlaceholder={t('بحث باسم الجهاز أو المستخدم أو العنوان...', 'Search by device name, user, or address...')}
           exportFilename="TEJARTY_STORE_Paired_Devices"

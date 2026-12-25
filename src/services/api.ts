@@ -1064,6 +1064,7 @@ export async function apiRequest<T = any>(
     skipAuth?: boolean;
     timeoutMs?: number;
     keepalive?: boolean;
+    signal?: AbortSignal;
   } = {}
 ): Promise<T> {
   const method = options.method || 'GET';
@@ -1105,18 +1106,21 @@ export async function apiRequest<T = any>(
 
   const executeFetch = async (token?: string) => {
     try {
-      return await fetchWithTimeout(
-        url,
-        {
-          method,
-          credentials: 'include',
-          headers: buildHeaders(token),
-          body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-          ...(options.keepalive ? { keepalive: true } : {}),
-        },
-        options.timeoutMs || 20000
-      );
+      const fetchOpts: RequestInit = {
+        method,
+        credentials: 'include',
+        headers: buildHeaders(token),
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        ...(options.keepalive ? { keepalive: true } : {}),
+      };
+      if (options.signal) {
+        return await fetch(url, { ...fetchOpts, signal: options.signal });
+      }
+      return await fetchWithTimeout(url, fetchOpts, options.timeoutMs || 20000);
     } catch (err: any) {
+      if (options.signal?.aborted && err?.name === 'AbortError') {
+        throw err;
+      }
       notifyServerReachable(false);
       if (err?.name === 'AbortError') {
         const timeoutMsg = tr('انتهت مهلة الاتصال بالسيرفر، يرجى المحاولة مرة أخرى', 'Server connection timed out, please try again');
@@ -2630,4 +2634,51 @@ export async function recordInvoicePrintApi(
   return apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}/print`, {
     method: 'POST',
   });
+}
+
+export interface InfiniteRecordsResponse<T = any> {
+  ok: boolean;
+  entity: string;
+  items: T[];
+  data: T[];
+  total: number;
+  totalCount: number;
+  limit: number;
+  pageSize: number;
+  page: number;
+  totalPages: number;
+  hasMore: boolean;
+  hasNextPage: boolean;
+  nextCursor: string | null;
+}
+
+export async function fetchInfiniteRecordsApi<T = any>(
+  entity: string,
+  params: {
+    limit?: number;
+    page?: number;
+    cursor?: string | null;
+    search?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    sortBy?: string;
+    sortDir?: 'asc' | 'desc';
+    [filterKey: string]: string | number | null | undefined;
+  } = {},
+  signal?: AbortSignal
+): Promise<InfiniteRecordsResponse<T>> {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === '') continue;
+    q.set(k, String(v));
+  }
+  if (!q.has('limit')) q.set('limit', '30');
+  const qs = q.toString();
+  return apiRequest<InfiniteRecordsResponse<T>>(
+    `/api/records/${encodeURIComponent(entity)}${qs ? `?${qs}` : ''}`,
+    {
+      method: 'GET',
+      signal,
+    }
+  );
 }

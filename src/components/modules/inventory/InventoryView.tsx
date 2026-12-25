@@ -1345,6 +1345,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           subtitle={t('المخازن والفروع المسجلة وإجمالي الوحدات والقيمة الشرائية', 'Registered warehouses and branches with total units and cost value')}
           data={warehouses}
           rowKey={(wh) => wh.id}
+          serverEntity="warehouses"
+          serverSortMap={{ code: 'code', name: 'name' }}
+          defaultPageSize={30}
           compact
           searchPlaceholder={t('بحث باسم المستودع أو الكود أو الموقع...', 'Search by warehouse name, code, or location...')}
           searchFilter={(wh, q) =>
@@ -1708,6 +1711,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           title={t('حركات المخازن', 'Stock Movements')}
           subtitle={t('أرصدة الدخول والخروج والتحويل والتسويات', 'Stock in/out, transfers, and adjustment balances')}
           data={filteredMovements}
+          serverEntity="stock_movements"
+          serverFilters={{
+            movementType: movementTypeFilter !== 'all' ? movementTypeFilter : undefined,
+          }}
+          serverSortMap={{
+            date: 'date',
+            createdAt: 'createdAt',
+          }}
           rowKey={(m, idx) => `${m.id || m.referenceNumber}-${idx}`}
           compact
           searchValue={movementSearch}
@@ -2784,6 +2795,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
           title={t('الوحدات المسجلة', 'Registered Units')}
           data={productUnits || []}
           rowKey={(u) => u.id}
+          serverEntity="product_units"
+          serverSortMap={{ name: 'name' }}
+          defaultPageSize={30}
           compact
           searchPlaceholder={t('بحث باسم الوحدة أو جزء منه...', 'Search by unit name or partial name...')}
           searchFilter={(u, q) =>
@@ -3073,6 +3087,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
         title={t('قائمة الأصناف وأرصدة المخازن', 'Products List & Warehouse Stock')}
         subtitle={`${t('إجمالي الأصناف المعروضة:', 'Displayed Products:')} ${fmt(filteredProducts.length)} ${t('صنف', 'items')}`}
         data={filteredProducts}
+        serverEntity="products"
+        serverFilters={{
+          groupId: groupFilter !== 'all' ? groupFilter : undefined,
+          categoryId: categoryFilter !== 'all' ? categoryFilter : undefined,
+        }}
+        serverSortMap={{
+          name: 'name',
+          code: 'code',
+          sellingPrice: 'sellingPrice',
+        }}
         rowKey={(prod) => prod.id}
         onRowClick={(prod) => setPreviewProduct(prod)}
         compact

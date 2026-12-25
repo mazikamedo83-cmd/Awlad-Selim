@@ -879,7 +879,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [rptPaymentStatus, setRptPaymentStatus] = useState<'all' | 'paid' | 'partial' | 'credit'>('all');
   const [rptInvoiceStatus, setRptInvoiceStatus] = useState<'all' | 'confirmed' | 'draft' | 'cancelled'>('all');
   const [rptSubView, setRptSubView] = useState<'summary' | 'invoices' | 'items' | 'collections'>('summary');
-  const REP_REPORT_BATCH_SIZE = 40;
+  const REP_REPORT_BATCH_SIZE = 30;
   const [rptPage, setRptPage] = useState<number>(1);
   const [isLoadingMoreRepReport, setIsLoadingMoreRepReport] = useState(false);
   const [repReportLoadMoreError, setRepReportLoadMoreError] = useState<string | null>(null);
@@ -13401,6 +13401,9 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 hasMore={hasMoreRepReport}
                 isLoadingMore={isLoadingMoreRepReport}
                 error={repReportLoadMoreError}
+                loadedCount={repReportData.invoices?.length || repReportData.itemRows?.length || repReportData.collections?.length || 0}
+                totalCount={repReportData.pagination?.totalRows || 0}
+                showEndMessage={Boolean(repReportData.pagination?.totalRows)}
                 onRetry={() => {
                   setRepReportLoadMoreError(null);
                   loadRepSummaryReport((repReportData.pagination?.page || rptPage) + 1);

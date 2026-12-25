@@ -24,6 +24,7 @@ import importRoutes from './routes/import.js';
 import salesRoutesRouter from './routes/routes.js';
 import treasuryRoutes from './routes/treasury.js';
 import notificationsRoutes from './routes/notifications.js';
+import recordsRoutes from './routes/records.js';
 import { pairingApiRouter, pairingPublicPagesRouter } from './routes/pairing.js';
 import { getTunnelRuntimeStatus, getLanDiscoveryRuntimeStatus } from './db/stores/connectionPairingStore.js';
 import { getSystemSettingsSafe } from './db/stores/catalogStore.js';
@@ -533,6 +534,7 @@ export function createApiApp() {
   app.use('/api/import', importRoutes);
   app.use('/api/sales-routes', salesRoutesRouter);
   app.use('/api/treasury', treasuryRoutes);
+  app.use('/api/records', recordsRoutes);
 
   // Legacy full-database endpoints strictly locked to Admin only (401 unauth, 403 non-admin)
   app.get(

@@ -11,7 +11,8 @@ import {
 import { exportToExcel } from './ExcelExporter';
 import { exportTableToPdf, PdfExportOptions } from './PdfExporter';
 import { usePreferences } from '../../context/PreferencesContext';
-import { useInfiniteSlice } from '../../hooks/useInfiniteDataList';
+import { DEFAULT_INFINITE_BATCH_SIZE, useInfiniteSlice } from '../../hooks/useInfiniteDataList';
+import { useServerRecordsInfiniteScroll } from '../../hooks/useServerRecordsInfiniteScroll';
 import { InfiniteScrollSentinel } from './InfiniteScrollSentinel';
 
 export interface UnifiedColumn<T> {
@@ -59,6 +60,24 @@ export interface UnifiedDataTableProps<T> {
   compact?: boolean;
   maxHeightClassName?: string;
   paginated?: boolean;
+  /** Optional server-side infinite scroll overrides (when records load via cursor API). */
+  serverTotalCount?: number;
+  serverHasMore?: boolean;
+  serverIsLoadingMore?: boolean;
+  serverError?: string | null;
+  onServerRetry?: () => void;
+  serverSentinelRef?: React.RefObject<HTMLDivElement | null>;
+  serverSortKey?: string;
+  serverSortDir?: 'asc' | 'desc';
+  onServerSortChange?: (key: string, dir: 'asc' | 'desc') => void;
+  /** Built-in offline-safe progressive cursor loading from GET /api/records/:entity. */
+  serverEntity?: string;
+  serverEnabled?: boolean;
+  serverFilters?: Record<string, string | number | boolean | null | undefined>;
+  serverDateFrom?: string;
+  serverDateTo?: string;
+  serverSortMap?: Record<string, string>;
+  serverLocalOnlyFilter?: (row: T) => boolean;
 }
 
 export function UnifiedDataTable<T>({
@@ -83,7 +102,7 @@ export function UnifiedDataTable<T>({
   onRowClick,
   rowClassName,
   pageSizeOptions: _legacyPageSizeOptions,
-  defaultPageSize = 40,
+  defaultPageSize = DEFAULT_INFINITE_BATCH_SIZE,
   exportFilename,
   pdfTitle,
   pdfExtra,
@@ -92,6 +111,22 @@ export function UnifiedDataTable<T>({
   compact = false,
   maxHeightClassName = 'max-h-[68vh]',
   paginated = true,
+  serverTotalCount,
+  serverHasMore,
+  serverIsLoadingMore,
+  serverError,
+  onServerRetry,
+  serverSentinelRef,
+  serverSortKey,
+  serverSortDir,
+  onServerSortChange,
+  serverEntity,
+  serverEnabled = true,
+  serverFilters,
+  serverDateFrom,
+  serverDateTo,
+  serverSortMap,
+  serverLocalOnlyFilter,
 }: UnifiedDataTableProps<T>) {
   void _legacyPageSizeOptions;
   const { t, language } = usePreferences();
@@ -131,7 +166,38 @@ export function UnifiedDataTable<T>({
     else setInternalSearch(val);
   };
 
+  const effectiveServerEntity = Boolean(serverEntity && serverEnabled);
+  const mappedServerSortBy =
+    effectiveServerEntity && sortKey && serverSortMap?.[sortKey]
+      ? serverSortMap[sortKey]
+      : serverSortKey;
+  const activeServerSortDir = serverSortDir ?? sortDir;
+
+  const builtInServerScroll = useServerRecordsInfiniteScroll<T>({
+    entity: serverEntity,
+    enabled: effectiveServerEntity,
+    localItems: data,
+    getKey: rowKey,
+    search: effectiveSearch,
+    dateFrom: serverDateFrom,
+    dateTo: serverDateTo,
+    sortBy: mappedServerSortBy,
+    sortDir: activeServerSortDir,
+    filters: serverFilters,
+    pageSize: Math.max(10, defaultPageSize || DEFAULT_INFINITE_BATCH_SIZE),
+    rootRef: scrollContainerRef,
+    localOnlyFilter: serverLocalOnlyFilter,
+  });
+
+  const usingBuiltInServer =
+    effectiveServerEntity &&
+    (builtInServerScroll.sourceMode === 'server' || builtInServerScroll.sourceMode === 'hybrid');
+
+  const isExternalServerDriven = typeof serverHasMore === 'boolean' || serverSentinelRef !== undefined;
+  const isServerDriven = usingBuiltInServer || isExternalServerDriven;
+
   const filteredData = useMemo(() => {
+    if (usingBuiltInServer) return builtInServerScroll.items;
     const q = effectiveSearch.trim().toLowerCase();
     if (!q) return data;
     if (searchFilter) return data.filter((row) => searchFilter(row, q));
@@ -151,9 +217,12 @@ export function UnifiedDataTable<T>({
         return false;
       }
     });
-  }, [data, effectiveSearch, searchFilter, columns]);
+  }, [usingBuiltInServer, builtInServerScroll.items, data, effectiveSearch, searchFilter, columns]);
 
   const sortedData = useMemo(() => {
+    if (usingBuiltInServer && (!sortKey || Boolean(serverSortMap?.[sortKey]))) {
+      return filteredData;
+    }
     if (!sortKey) return filteredData;
     const col = columns.find((c) => c.key === sortKey);
     if (!col) return filteredData;
@@ -170,24 +239,48 @@ export function UnifiedDataTable<T>({
       return sortDir === 'asc' ? sa.localeCompare(sb, language) : sb.localeCompare(sa, language);
     });
     return copy;
-  }, [filteredData, sortKey, sortDir, columns, language]);
+  }, [usingBuiltInServer, serverSortMap, filteredData, sortKey, sortDir, columns, language]);
 
-  const {
-    visibleItems: visibleRows,
-    totalCount: totalRows,
-    loadedCount,
-    hasMore,
-    isLoadingMore,
-    sentinelRef,
-  } = useInfiniteSlice<T>({
+  const slice = useInfiniteSlice<T>({
     items: sortedData,
     getKey: rowKey,
-    initialBatchSize: Math.max(25, defaultPageSize || 40),
-    batchSize: 40,
+    initialBatchSize: Math.max(10, defaultPageSize || DEFAULT_INFINITE_BATCH_SIZE),
+    batchSize: DEFAULT_INFINITE_BATCH_SIZE,
     resetKey: `${effectiveSearch}::${sortKey}::${sortDir}`,
     rootRef: scrollContainerRef,
-    enabled: paginated,
+    enabled: paginated && !isServerDriven,
   });
+
+  const visibleRows = isServerDriven ? sortedData : slice.visibleItems;
+  const totalRows = usingBuiltInServer
+    ? typeof builtInServerScroll.totalCount === 'number'
+      ? builtInServerScroll.totalCount
+      : sortedData.length
+    : isExternalServerDriven && typeof serverTotalCount === 'number'
+    ? serverTotalCount
+    : slice.totalCount;
+  const loadedCount = isServerDriven ? sortedData.length : slice.loadedCount;
+  const hasMore = usingBuiltInServer
+    ? builtInServerScroll.hasMore
+    : isExternalServerDriven
+    ? Boolean(serverHasMore)
+    : slice.hasMore;
+  const isLoadingMore = usingBuiltInServer
+    ? builtInServerScroll.isLoadingMore || builtInServerScroll.isInitialLoading
+    : isExternalServerDriven
+    ? Boolean(serverIsLoadingMore)
+    : slice.isLoadingMore;
+  const activeError = usingBuiltInServer
+    ? builtInServerScroll.error
+    : isExternalServerDriven
+    ? serverError || null
+    : null;
+  const activeRetry = usingBuiltInServer ? builtInServerScroll.retry : onServerRetry;
+  const activeSentinelRef = usingBuiltInServer
+    ? builtInServerScroll.sentinelRef
+    : isExternalServerDriven && serverSentinelRef
+    ? serverSentinelRef
+    : slice.sentinelRef;
 
   const selectablePageKeys = useMemo(() => {
     if (!selectable) return [];
@@ -219,14 +312,19 @@ export function UnifiedDataTable<T>({
     }
   };
 
+  const effectiveSortKey = serverSortKey !== undefined ? serverSortKey : sortKey;
+  const effectiveSortDir = serverSortDir !== undefined ? serverSortDir : sortDir;
+
   const toggleSort = (col: UnifiedColumn<T>) => {
     if (col.sortable === false) return;
-    if (sortKey === col.key) {
-      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortKey(col.key);
-      setSortDir('asc');
+    const nextDir: 'asc' | 'desc' =
+      effectiveSortKey === col.key ? (effectiveSortDir === 'asc' ? 'desc' : 'asc') : 'asc';
+    if (onServerSortChange) {
+      onServerSortChange(col.key, nextDir);
+      return;
     }
+    setSortKey(col.key);
+    setSortDir(nextDir);
   };
 
   const exportableColumns = useMemo(
@@ -461,9 +559,14 @@ export function UnifiedDataTable<T>({
         </table>
         {paginated && (
           <InfiniteScrollSentinel
-            sentinelRef={sentinelRef}
+            sentinelRef={activeSentinelRef}
             hasMore={hasMore}
             isLoadingMore={isLoadingMore}
+            error={activeError}
+            onRetry={activeRetry}
+            loadedCount={loadedCount}
+            totalCount={totalRows}
+            showEndMessage={totalRows > DEFAULT_INFINITE_BATCH_SIZE || isServerDriven}
           />
         )}
       </div>
@@ -478,7 +581,7 @@ export function UnifiedDataTable<T>({
 
       {totalRows > 0 && (
         <div className="px-2.5 sm:px-3 py-1.5 border-t border-slate-200 dark:border-[#21375C] bg-slate-50 dark:bg-[#132544] flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-600 dark:text-[#A9BCD9]">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span>
               {t('إجمالي السجلات:', 'Total Records:')}{' '}
               <strong className="font-mono tabular-nums text-slate-900 dark:text-[#F3F7FC]">{totalRows}</strong>
@@ -486,6 +589,16 @@ export function UnifiedDataTable<T>({
             {paginated && loadedCount < totalRows && (
               <span className="text-slate-500 dark:text-[#95ACCE] font-mono tabular-nums">
                 ({t('معروض:', 'Loaded:')} {loadedCount})
+              </span>
+            )}
+            {effectiveServerEntity && builtInServerScroll.sourceMode === 'offline_local' && (
+              <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-[10px] font-bold">
+                {t('وضع غير متصل — عرض البيانات المحلية', 'Offline — showing local data')}
+              </span>
+            )}
+            {effectiveServerEntity && builtInServerScroll.preservedPendingCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-[#16366B] text-[#011E58] dark:text-[#85B8FF] border border-blue-200 dark:border-[#2A4E85] text-[10px] font-bold tabular-nums">
+                {t('تعديلات محلية غير متزامنة محفوظة:', 'Unsynced local edits preserved:')} {builtInServerScroll.preservedPendingCount}
               </span>
             )}
             {selectable && selectedKeys.length > 0 && (

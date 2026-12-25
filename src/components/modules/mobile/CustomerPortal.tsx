@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
+import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
 import {
   Building2,
   Package,
@@ -2739,9 +2740,17 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   {t('لا توجد أصناف مطابقة في هذا القسم.', 'No matching products in this category.')}
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
-                  {filteredProducts.map((p) => renderStoreProductCard(p))}
-                </div>
+                <InfiniteScrollSection
+                  items={filteredProducts}
+                  getKey={(p) => String(p.id)}
+                  resetKey={`${selectedCategoryId || ''}::${selectedBrandId || ''}::${selectedMarketingCollectionId || ''}::${searchQuery}`}
+                >
+                  {(visibleProducts) => (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                      {visibleProducts.map((p) => renderStoreProductCard(p))}
+                    </div>
+                  )}
+                </InfiniteScrollSection>
               )}
             </div>
           )}
@@ -3687,7 +3696,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               {t('لا توجد طلبات مسجلة حتى الآن.', 'No orders recorded yet.')}
             </div>
           ) : (
-            <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-x-auto">
+            <InfiniteScrollSection
+              items={myOrders}
+              getKey={(ord) => String(ord.id)}
+              className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-x-auto max-h-[70vh] overflow-y-auto"
+            >
+              {(visibleOrders) => (
               <table className="w-full text-start text-xs border-collapse">
                 <thead className="bg-slate-50 dark:bg-[#172E56] text-[11px] font-black text-slate-600 dark:text-[#DCE6F5] border-b border-slate-200 dark:border-[#2A436E]">
                   <tr>
@@ -3701,7 +3715,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
-                  {myOrders.map((ord) => {
+                  {visibleOrders.map((ord) => {
                     const isExpanded = expandedHistoryId === ord.id;
                     const orderTotal = Number(ord.invoiceTotal ?? ord.totalAmount ?? 0);
                     return (
@@ -3889,7 +3903,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   })}
                 </tbody>
               </table>
-            </div>
+              )}
+            </InfiniteScrollSection>
           )}
         </div>
       )}
@@ -4017,7 +4032,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   {t('لا توجد فواتير مبيعات معتمدة حتى الآن.', 'No approved sales invoices yet.')}
                 </div>
               ) : (
-                <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-x-auto">
+                <InfiniteScrollSection
+                  items={myInvoices}
+                  getKey={(inv) => String(inv.id)}
+                  className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-x-auto max-h-[70vh] overflow-y-auto"
+                >
+                  {(visibleInvoices) => (
                   <table className="w-full text-start text-xs border-collapse">
                     <thead className="bg-slate-50 dark:bg-[#172E56] text-[11px] font-black text-slate-600 dark:text-[#DCE6F5] border-b border-slate-200 dark:border-[#2A436E]">
                       <tr>
@@ -4035,7 +4055,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
-                      {myInvoices.map((inv) => {
+                      {visibleInvoices.map((inv) => {
                         const invStatusLabel =
                           inv.status === 'cancelled'
                             ? t('ملغاة', 'Cancelled')
@@ -4104,7 +4124,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       })}
                     </tbody>
                   </table>
-                </div>
+                  )}
+                </InfiniteScrollSection>
               )}
             </div>
           )}
@@ -4214,7 +4235,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   <h5 className="font-black text-[11px] text-slate-800 dark:text-[#DCE6F5]">
                     {t(`الفواتير السابقة والحالية (${myInvoices.length})`, `Past & Current Invoices (${myInvoices.length})`)}
                   </h5>
-                  <div className="overflow-x-auto border border-slate-200 dark:border-[#21375C] rounded-md">
+                  <InfiniteScrollSection
+                    items={myInvoices}
+                    getKey={(inv) => `st-inv-${inv.id}`}
+                    className="overflow-x-auto max-h-[50vh] overflow-y-auto border border-slate-200 dark:border-[#21375C] rounded-md"
+                  >
+                    {(visibleStInvoices) => (
                     <table className="w-full text-start text-[11px] border-collapse">
                       <thead className="bg-slate-50 dark:bg-[#172E56] font-black text-slate-600 dark:text-[#DCE6F5] border-b border-slate-200 dark:border-[#2A436E]">
                         <tr>
@@ -4232,7 +4258,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
-                        {myInvoices.map((inv) => (
+                        {visibleStInvoices.map((inv) => (
                           <tr key={`st-inv-${inv.id}`} className="hover:bg-slate-50/70 dark:hover:bg-[#1A3461]">
                             <td className="px-2 py-1 font-mono font-black text-[#011E58] dark:text-[#85B8FF] whitespace-nowrap">{inv.invoiceNumber}</td>
                             <td className="px-2 py-1 font-mono text-slate-500 dark:text-[#97AECE] whitespace-nowrap">{inv.date}</td>
@@ -4267,14 +4293,20 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                    )}
+                  </InfiniteScrollSection>
                 </div>
               )}
 
               {(data.customerStatement?.entries || []).length === 0 ? (
                 <p className="text-center text-slate-400 dark:text-[#849BBF] py-4">{t('لا توجد حركات مسجلة في كشف الحساب.', 'No transactions recorded in account statement.')}</p>
               ) : (
-                <div className="overflow-x-auto border border-slate-200 dark:border-[#21375C] rounded-md">
+                <InfiniteScrollSection
+                  items={data.customerStatement!.entries}
+                  getKey={(entry) => String(entry.id)}
+                  className="overflow-x-auto max-h-[60vh] overflow-y-auto border border-slate-200 dark:border-[#21375C] rounded-md"
+                >
+                  {(visibleStatementEntries) => (
                   <table className="w-full text-start text-xs border-collapse">
                     <thead className="bg-slate-50 dark:bg-[#172E56] text-[11px] font-black text-slate-600 dark:text-[#DCE6F5] border-b border-slate-200 dark:border-[#2A436E]">
                       <tr>
@@ -4290,7 +4322,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-[#1B2F52]">
-                      {data.customerStatement!.entries.map((entry) => (
+                      {visibleStatementEntries.map((entry) => (
                         <tr key={entry.id} className="hover:bg-slate-50/70 dark:hover:bg-[#1A3461]">
                           <td className="px-2 py-1 whitespace-nowrap">
                             <span className="font-bold text-slate-900 dark:text-[#F3F7FC] block">{t(entry.label)}</span>
@@ -4316,7 +4348,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                  )}
+                </InfiniteScrollSection>
               )}
             </div>
           )}

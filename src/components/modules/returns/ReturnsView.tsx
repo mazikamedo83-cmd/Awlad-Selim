@@ -688,8 +688,17 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
         compact
         title={t(`سجل مرتجعات المبيعات والمشتريات (${filteredReturns.length})`, `Sales & Purchase Returns Log (${filteredReturns.length})`)}
         data={filteredReturns}
+        serverEntity="invoice_returns"
+        serverFilters={{
+          type: returnTypeFilter !== 'all' ? returnTypeFilter : undefined,
+        }}
+        serverSortMap={{
+          date: 'date',
+          returnNumber: 'returnNumber',
+          grandTotal: 'grandTotal',
+        }}
         rowKey={(ret) => ret.id}
-        onRowClick={(ret) => setPreviewReturn(ret)}
+        onRowClick={(ret) => setPreviewReturn(invoiceReturns.find((x) => x.id === ret.id) || ret)}
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder={t('بحث برقم المرتجع، الفاتورة الأصلية، أو الطرف...', 'Search by return #, original invoice, or party...')}
