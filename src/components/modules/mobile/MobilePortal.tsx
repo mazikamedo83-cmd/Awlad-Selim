@@ -461,29 +461,12 @@ export const MobilePortal: React.FC = () => {
                 <Store className="w-5 h-5 text-[#0B224C]" />
               </button>
 
-              {/* Center Brand Logo & Wordmark */}
+              {/* Center Brand Logo & Wordmark (no duplicate cart icon in header) */}
               <button
                 type="button"
                 onClick={() => setCustomerTab('home')}
-                className="flex items-center justify-center gap-2 min-w-0 cursor-pointer group"
+                className="flex items-center justify-center min-w-0 cursor-pointer group"
               >
-                <svg
-                  viewBox="0 0 36 32"
-                  className="w-8 h-7 shrink-0 text-[#E8B838] drop-shadow-xs"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M2 3h5l3.6 15.2a2 2 0 0 0 1.95 1.55h14.7a2 2 0 0 0 1.95-1.56L32 7.5H9.2"
-                    stroke="currentColor"
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M13 11.5h15.5M12 15.5h15" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-                  <circle cx="14.5" cy="25.5" r="2.3" fill="currentColor" />
-                  <circle cx="26.5" cy="25.5" r="2.3" fill="currentColor" />
-                </svg>
                 <div className="text-center min-w-0">
                   <h1 className="text-base sm:text-xl font-black tracking-tight text-[#F2C94C] leading-none truncate">
                     {t(COMPANY_SHORT_AR, COMPANY_SHORT_EN)}
@@ -537,12 +520,14 @@ export const MobilePortal: React.FC = () => {
                 {bottomNavItems.map((item) => {
                   const Icon = item.icon;
                   const isOffersTab = item.key === 'offers';
+                  const isCartTab = item.key === 'cart';
                   return (
                     <button
                       key={item.key}
                       type="button"
                       onClick={item.onSelect}
                       aria-current={item.active ? 'page' : undefined}
+                      data-cart-nav-target={isCartTab ? 'true' : undefined}
                       className={`relative h-9 px-3.5 rounded-full text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                         item.active
                           ? isOffersTab
@@ -551,10 +536,18 @@ export const MobilePortal: React.FC = () => {
                           : 'text-white/90 hover:bg-white/15'
                       }`}
                     >
-                      <Icon className="w-4 h-4 shrink-0" />
+                      <span
+                        data-cart-icon-wrap={isCartTab ? 'true' : undefined}
+                        className="inline-flex items-center justify-center"
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                      </span>
                       <span>{item.label}</span>
                       {item.badge > 0 && (
-                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-black flex items-center justify-center awlad-tabular">
+                        <span
+                          data-cart-badge={isCartTab ? 'true' : undefined}
+                          className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-black flex items-center justify-center awlad-tabular"
+                        >
                           {formatLocaleNumber(item.badge)}
                         </span>
                       )}
@@ -780,12 +773,14 @@ export const MobilePortal: React.FC = () => {
             {bottomNavItems.map((item) => {
               const Icon = item.icon;
               const isOffersTab = item.key === 'offers';
+              const isCartTab = item.key === 'cart';
               return (
                 <button
                   key={item.key}
                   type="button"
                   onClick={item.onSelect}
                   aria-current={item.active ? 'page' : undefined}
+                  data-cart-nav-target={isCartTab ? 'true' : undefined}
                   className={`relative min-h-[50px] py-1 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                     item.active
                       ? isOffersTab
@@ -801,10 +796,16 @@ export const MobilePortal: React.FC = () => {
                       </div>
                     </div>
                   ) : (
-                    <div className="relative">
+                    <div
+                      data-cart-icon-wrap={isCartTab ? 'true' : undefined}
+                      className="relative inline-flex items-center justify-center"
+                    >
                       <Icon className={`w-5 h-5 shrink-0 ${item.active && item.key === 'home' ? 'fill-[#E8B838]/25' : ''}`} />
                       {item.badge > 0 && (
-                        <span className="absolute -top-1.5 -start-2.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#DC2626] border border-[#0B224C] text-white text-[9.5px] font-black flex items-center justify-center tabular-nums shadow-xs">
+                        <span
+                          data-cart-badge={isCartTab ? 'true' : undefined}
+                          className="absolute -top-1.5 -start-2.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#DC2626] border border-[#0B224C] text-white text-[9.5px] font-black flex items-center justify-center tabular-nums shadow-xs"
+                        >
                           {formatLocaleNumber(item.badge)}
                         </span>
                       )}

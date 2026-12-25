@@ -16,13 +16,22 @@ import {
   Square,
   Minus as DividerIcon,
   Image as ImageIcon,
+  Database,
+  ChevronRight,
+  ChevronLeft,
 } from 'lucide-react';
 import { usePreferences } from '../../../context/PreferencesContext';
 import {
   DEFAULT_CUSTOMER_PRINT_SETTINGS,
   DEFAULT_REP_PRINT_SETTINGS,
+  INVOICE_DESIGNER_DATA_SOURCES,
+  INVOICE_DESIGNER_FONT_FAMILIES,
+  INVOICE_DESIGNER_PLACEMENTS,
+  type DualPrintFormat,
   type InvoiceCopyPrintSettings,
+  type InvoiceDesignerDataSource,
   type InvoiceDesignerElement,
+  type InvoiceDesignerPlacement,
 } from '../../../utils/dualInvoicePrint';
 
 export interface DualInvoiceLayoutSettingsPanelProps {
@@ -31,6 +40,8 @@ export interface DualInvoiceLayoutSettingsPanelProps {
   resetSignal?: number;
   activeRole?: 'rep' | 'customer';
   onActiveRoleChange?: (role: 'rep' | 'customer') => void;
+  activeFormat?: DualPrintFormat;
+  onActiveFormatChange?: (format: DualPrintFormat) => void;
   onDraftChange: (payload: {
     rep: InvoiceCopyPrintSettings | null;
     customer: InvoiceCopyPrintSettings | null;
@@ -44,6 +55,7 @@ interface CopyDraftStrings {
   marginBottomMm: string;
   marginRightMm: string;
   marginLeftMm: string;
+  fontFamily: string;
   headerFontSizePx: string;
   metaFontSizePx: string;
   fontSizePx: string;
@@ -55,17 +67,25 @@ interface CopyDraftStrings {
   tableToTotalsSpacingPx: string;
   logoSizePx: string;
   columnWidthsPct: string[];
+  columnOrder: number[];
+  hiddenColumns: number[];
   textAlign: 'right' | 'center' | 'left';
   numberAlign: 'right' | 'center' | 'left';
   wrapText: boolean;
+  showTotalPieces: boolean;
+  showLastThreePrices: boolean;
   customElements: InvoiceDesignerElement[];
+  paperLayouts?: InvoiceCopyPrintSettings['paperLayouts'];
 }
+
+const defaultOrder = (len: number) => Array.from({ length: len }, (_, i) => i);
 
 const toCopyDraft = (cfg: InvoiceCopyPrintSettings): CopyDraftStrings => ({
   marginTopMm: String(cfg.marginTopMm),
   marginBottomMm: String(cfg.marginBottomMm),
   marginRightMm: String(cfg.marginRightMm),
   marginLeftMm: String(cfg.marginLeftMm),
+  fontFamily: cfg.fontFamily || INVOICE_DESIGNER_FONT_FAMILIES[0].value,
   headerFontSizePx: String(cfg.headerFontSizePx),
   metaFontSizePx: String(cfg.metaFontSizePx),
   fontSizePx: String(cfg.fontSizePx),
@@ -77,10 +97,18 @@ const toCopyDraft = (cfg: InvoiceCopyPrintSettings): CopyDraftStrings => ({
   tableToTotalsSpacingPx: String(cfg.tableToTotalsSpacingPx),
   logoSizePx: String(cfg.logoSizePx),
   columnWidthsPct: cfg.columnWidthsPct.map((w) => String(Math.round(w * 10) / 10)),
+  columnOrder:
+    Array.isArray(cfg.columnOrder) && cfg.columnOrder.length === cfg.columnWidthsPct.length
+      ? [...cfg.columnOrder]
+      : defaultOrder(cfg.columnWidthsPct.length),
+  hiddenColumns: Array.isArray(cfg.hiddenColumns) ? [...cfg.hiddenColumns] : [],
   textAlign: cfg.textAlign,
   numberAlign: cfg.numberAlign,
   wrapText: cfg.wrapText,
+  showTotalPieces: cfg.showTotalPieces !== false,
+  showLastThreePrices: cfg.showLastThreePrices === true,
   customElements: Array.isArray(cfg.customElements) ? cfg.customElements.map((el) => ({ ...el })) : [],
+  paperLayouts: cfg.paperLayouts ? { ...cfg.paperLayouts } : undefined,
 });
 
 const parseStrict = (raw: string): number | null => {
@@ -101,15 +129,19 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
   resetSignal = 0,
   activeRole: controlledRole,
   onActiveRoleChange,
+  activeFormat: controlledFormat,
+  onActiveFormatChange,
   onDraftChange,
 }) => {
-  const { t } = usePreferences();
+  const { t, language } = usePreferences();
+  const isEn = language === 'en';
   const [internalRole, setInternalRole] = useState<'rep' | 'customer'>('rep');
   const activeRole = controlledRole ?? internalRole;
   const setActiveRole = (role: 'rep' | 'customer') => {
     setInternalRole(role);
     onActiveRoleChange?.(role);
   };
+  const [designScope, setDesignScope] = useState<'base' | DualPrintFormat>('base');
 
   const [repDraft, setRepDraft] = useState<CopyDraftStrings>(() => toCopyDraft(repValue));
   const [customerDraft, setCustomerDraft] = useState<CopyDraftStrings>(() => toCopyDraft(customerValue));
@@ -176,6 +208,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           marginBottomMm: marginBottomMm!,
           marginRightMm: marginRightMm!,
           marginLeftMm: marginLeftMm!,
+          fontFamily: d.fontFamily,
           headerFontSizePx: headerFontSizePx!,
           metaFontSizePx: metaFontSizePx!,
           fontSizePx: fontSizePx!,
@@ -187,10 +220,15 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           tableToTotalsSpacingPx: tableToTotalsSpacingPx!,
           logoSizePx: logoSizePx!,
           columnWidthsPct: normalizedCols,
+          columnOrder: d.columnOrder,
+          hiddenColumns: d.hiddenColumns,
           textAlign: d.textAlign,
           numberAlign: d.numberAlign,
           wrapText: d.wrapText,
+          showTotalPieces: d.showTotalPieces,
+          showLastThreePrices: role === 'rep' ? d.showLastThreePrices : false,
           customElements: d.customElements,
+          paperLayouts: d.paperLayouts,
         },
         errs: {},
       };
@@ -265,18 +303,65 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
     }
   };
 
+  const handleSavePaperOverride = () => {
+    if (designScope === 'base') return;
+    const roleParsed = validateCopy(activeDraft, activeRole).parsed;
+    if (!roleParsed) return;
+    const copyWithoutPaper: Omit<InvoiceCopyPrintSettings, 'paperLayouts'> = { ...roleParsed };
+    delete (copyWithoutPaper as Partial<InvoiceCopyPrintSettings>).paperLayouts;
+    updateActive({
+      paperLayouts: {
+        ...(activeDraft.paperLayouts || {}),
+        [designScope]: copyWithoutPaper,
+      },
+    });
+  };
+
+  const handleClearPaperOverride = (fmt: DualPrintFormat) => {
+    const nextMap = { ...(activeDraft.paperLayouts || {}) };
+    delete nextMap[fmt];
+    updateActive({ paperLayouts: Object.keys(nextMap).length > 0 ? nextMap : undefined });
+  };
+
+  const handleSelectDesignScope = (scope: 'base' | DualPrintFormat) => {
+    setDesignScope(scope);
+    if (scope !== 'base') {
+      onActiveFormatChange?.(scope);
+      const override = activeDraft.paperLayouts?.[scope];
+      if (override) {
+        updateActive(toCopyDraft({
+          ...(validateCopy(activeDraft, activeRole).parsed ||
+            (activeRole === 'rep' ? DEFAULT_REP_PRINT_SETTINGS : DEFAULT_CUSTOMER_PRINT_SETTINGS)),
+          ...override,
+          paperLayouts: activeDraft.paperLayouts,
+        }));
+      }
+    }
+  };
+
   const addDesignerElement = (type: InvoiceDesignerElement['type']) => {
     const newEl: InvoiceDesignerElement = {
       id: `el_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       type,
+      label: type === 'field' ? t('إجمالي عدد القطع', 'Total Pieces') : undefined,
       text: type === 'text' ? t('نص مخصص للفاتورة', 'Custom invoice text') : type === 'box' ? t('ملاحظة هامة للعميل', 'Important customer note') : '',
       imageUrl: '',
+      dataSource: type === 'field' ? 'totalPieces' : 'none',
+      placement: type === 'field' ? 'totals' : 'after_table',
       align: 'center',
+      fontFamily: INVOICE_DESIGNER_FONT_FAMILIES[0].value,
       fontSizePx: 10,
-      bold: type === 'box',
+      bold: type === 'box' || type === 'field',
       color: '#0B224C',
+      bgColor: type === 'box' ? '#f8fafc' : undefined,
+      borderWidthPx: type === 'box' ? 1 : 0,
+      paddingPx: type === 'box' ? 5 : 2,
+      marginTopPx: 6,
+      marginBottomPx: 0,
+      offsetXPx: 0,
+      offsetYPx: 0,
       widthPct: type === 'image' ? 40 : 100,
-      heightPx: type === 'divider' ? 1 : 48,
+      heightPx: type === 'divider' ? 1 : type === 'image' ? 48 : 24,
       visible: true,
     };
     updateActive({ customElements: [...activeDraft.customElements, newEl] });
@@ -314,6 +399,27 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
     const nextCols = [...activeDraft.columnWidthsPct];
     nextCols[idx] = rawVal;
     updateActive({ columnWidthsPct: nextCols });
+  };
+
+  const moveColumnOrder = (orderPos: number, delta: -1 | 1) => {
+    const nextPos = orderPos + delta;
+    if (nextPos < 0 || nextPos >= activeDraft.columnOrder.length) return;
+    const nextOrder = [...activeDraft.columnOrder];
+    const tmp = nextOrder[orderPos];
+    nextOrder[orderPos] = nextOrder[nextPos];
+    nextOrder[nextPos] = tmp;
+    updateActive({ columnOrder: nextOrder });
+  };
+
+  const toggleColumnVisibility = (colIdx: number) => {
+    const isHidden = activeDraft.hiddenColumns.includes(colIdx);
+    if (isHidden) {
+      updateActive({ hiddenColumns: activeDraft.hiddenColumns.filter((i) => i !== colIdx) });
+    } else {
+      // Keep at least 1 column visible
+      if (activeDraft.hiddenColumns.length >= activeDraft.columnOrder.length - 1) return;
+      updateActive({ hiddenColumns: [...activeDraft.hiddenColumns, colIdx] });
+    }
   };
 
   const columnLabels =
@@ -426,6 +532,61 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
         </div>
       </div>
 
+      {/* Per-Paper-Size Design Scope Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#132544] px-2.5 py-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-black text-[11px] text-slate-700 dark:text-[#CBD9EE]">
+            {t('تخصيص حسب مقاس الورق:', 'Design Scope by Paper Size:')}
+          </span>
+          {(
+            [
+              ['base', t('أساسي (مشترك)', 'Base (All)')],
+              ['thermal80', '80mm'],
+              ['thermal58', '58mm'],
+              ['a4', 'A4'],
+            ] as const
+          ).map(([scope, label]) => {
+            const hasOverride = scope !== 'base' && Boolean(activeDraft.paperLayouts?.[scope]);
+            const isActive = designScope === scope || (scope === controlledFormat && designScope === scope);
+            return (
+              <button
+                key={scope}
+                type="button"
+                onClick={() => handleSelectDesignScope(scope)}
+                className={`px-2 py-1 rounded text-[11px] font-bold border cursor-pointer transition-colors ${
+                  isActive
+                    ? 'bg-[#001868] text-white border-[#001868]'
+                    : 'bg-slate-50 dark:bg-[#081326] text-slate-700 dark:text-[#CBD9EE] border-slate-300 dark:border-[#2A436E] hover:bg-slate-100'
+                }`}
+              >
+                {label}
+                {hasOverride ? ' ★' : ''}
+              </button>
+            );
+          })}
+        </div>
+        {designScope !== 'base' && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleSavePaperOverride}
+              className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[10.5px] font-bold cursor-pointer"
+            >
+              {t(`تثبيت التصميم لمقاس ${designScope.toUpperCase()}`, `Apply to ${designScope.toUpperCase()}`)}
+            </button>
+            {activeDraft.paperLayouts?.[designScope] && (
+              <button
+                type="button"
+                onClick={() => handleClearPaperOverride(designScope)}
+                className="px-2 py-1 rounded border border-rose-300 text-rose-700 hover:bg-rose-50 text-[10.5px] font-bold cursor-pointer"
+              >
+                {t('إلغاء التخصيص', 'Clear Override')}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Margins (4) */}
       <div>
         <div className="text-[11px] font-black text-slate-700 dark:text-[#CBD9EE] mb-1">
@@ -518,8 +679,20 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
         </div>
       </div>
 
-      {/* Alignment & Wrap */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+      {/* Alignment, Font Family, Wrap & Display Options */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 items-end">
+        <label className="flex flex-col gap-0.5 font-bold text-slate-700 dark:text-[#CBD9EE]">
+          <span>{t('نوع الخط', 'Font Family')}</span>
+          <select
+            value={activeDraft.fontFamily}
+            onChange={(e) => updateActive({ fontFamily: e.target.value })}
+            className="h-8 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#081326] px-2 font-bold"
+          >
+            {INVOICE_DESIGNER_FONT_FAMILIES.map((f) => (
+              <option key={f.value} value={f.value}>{isEn ? f.labelEn : f.labelAr}</option>
+            ))}
+          </select>
+        </label>
         <label className="flex flex-col gap-0.5 font-bold text-slate-700 dark:text-[#CBD9EE]">
           <span>{t('محاذاة النص', 'Text Align')}</span>
           <select
@@ -555,13 +728,37 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
         </label>
       </div>
 
-      {/* Column Widths */}
-      <div className="space-y-1">
+      {/* Mandatory Total Pieces & Optional Last 3 Prices */}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex items-center gap-2 h-8 px-2.5 rounded-md border border-blue-200 dark:border-[#2A436E] bg-blue-50/70 dark:bg-[#132544] font-bold text-[#011E58] dark:text-[#85B8FF] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={activeDraft.showTotalPieces}
+            onChange={(e) => updateActive({ showTotalPieces: e.target.checked })}
+            className="rounded border-slate-300"
+          />
+          <span>{t('إظهار إجمالي عدد القطع في الفاتورة والطباعة', 'Show Total Pieces Count in Invoice & Print')}</span>
+        </label>
+        {activeRole === 'rep' && (
+          <label className="inline-flex items-center gap-2 h-8 px-2.5 rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#132544] font-bold text-slate-700 dark:text-[#CBD9EE] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={activeDraft.showLastThreePrices}
+              onChange={(e) => updateActive({ showLastThreePrices: e.target.checked })}
+              className="rounded border-slate-300"
+            />
+            <span>{t('إظهار آخر 3 أسعار شراء فعلية (اختياري لنسخة المندوب)', 'Show Last 3 Actual Prices (Optional, Rep Copy)')}</span>
+          </label>
+        )}
+      </div>
+
+      {/* Repeating Table Column Order, Visibility & Widths */}
+      <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-slate-700 dark:text-[#CBD9EE]">
           <span>
             {activeRole === 'customer'
-              ? t('عرض كل عمود لفاتورة العميل المجمعة (%) — 4 أعمدة', 'Customer Invoice Column Widths (%) — 4 Columns')
-              : t('عرض كل عمود لفاتورة المندوب التفصيلية (%) — 7 أعمدة', 'Rep Invoice Column Widths (%) — 7 Columns')}
+              ? t('أعمدة فاتورة العميل (الترتيب / الإظهار / العرض %)', 'Customer Table Columns (Order / Visibility / Width %)')
+              : t('أعمدة فاتورة المندوب (الترتيب / الإظهار / العرض %)', 'Rep Table Columns (Order / Visibility / Width %)')}
           </span>
           <span
             className={`text-[10.5px] font-mono ${
@@ -573,43 +770,79 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           </span>
         </div>
         <div className={`grid grid-cols-2 ${activeRole === 'customer' ? 'sm:grid-cols-4' : 'sm:grid-cols-4 lg:grid-cols-7'} gap-2`}>
-          {columnLabels.map((label, idx) => {
-            const err = errors[`${activeRole}.col.${idx}`];
+          {activeDraft.columnOrder.map((colIdx, orderPos) => {
+            const label = columnLabels[colIdx] || `#${colIdx + 1}`;
+            const isHidden = activeDraft.hiddenColumns.includes(colIdx);
+            const err = errors[`${activeRole}.col.${colIdx}`];
             return (
-              <label
-                key={idx}
-                className={`flex flex-col gap-0.5 rounded-md border px-2 py-1 bg-white dark:bg-[#132544] ${
+              <div
+                key={colIdx}
+                className={`flex flex-col gap-1 rounded-md border px-2 py-1.5 bg-white dark:bg-[#132544] ${
                   err ? 'border-rose-500' : 'border-slate-200 dark:border-[#21375C]'
-                }`}
+                } ${isHidden ? 'opacity-55' : ''}`}
               >
-                <span className="truncate font-bold text-[10.5px]">{label}</span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate font-bold text-[10.5px]" title={label}>{label}</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleColumnVisibility(colIdx)}
+                    title={isHidden ? t('إظهار العمود', 'Show column') : t('إخفاء العمود', 'Hide column')}
+                    className="p-0.5 rounded hover:bg-slate-100 cursor-pointer shrink-0"
+                  >
+                    {isHidden ? <EyeOff className="w-3 h-3 text-slate-400" /> : <Eye className="w-3 h-3 text-emerald-700" />}
+                  </button>
+                </div>
                 <input
                   type="text"
                   inputMode="decimal"
                   dir="ltr"
-                  value={activeDraft.columnWidthsPct[idx] ?? ''}
-                  onChange={(e) => updateColumnWidth(idx, e.target.value)}
+                  aria-label={label}
+                  value={activeDraft.columnWidthsPct[colIdx] ?? ''}
+                  onChange={(e) => updateColumnWidth(colIdx, e.target.value)}
                   className="w-full rounded border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#081326] px-1.5 py-0.5 text-center font-mono text-xs"
                 />
+                <div className="flex items-center justify-between gap-1">
+                  <button
+                    type="button"
+                    disabled={orderPos === 0}
+                    onClick={() => moveColumnOrder(orderPos, -1)}
+                    title={t('تحريك لليمين', 'Move right')}
+                    className="flex-1 h-5 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronRight className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={orderPos === activeDraft.columnOrder.length - 1}
+                    onClick={() => moveColumnOrder(orderPos, 1)}
+                    title={t('تحريك لليسار', 'Move left')}
+                    className="flex-1 h-5 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3 h-3" />
+                  </button>
+                </div>
                 {err && <span className="text-[9.5px] text-rose-600">{err}</span>}
-              </label>
+              </div>
             );
           })}
         </div>
       </div>
 
-      {/* Real Drag & Drop Custom Elements Designer */}
+      {/* Real Drag & Drop Custom Elements & Dynamic Data Binding Designer */}
       <div className="pt-3 border-t border-slate-200 dark:border-[#21375C] space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h5 className="text-xs font-black text-[#0B224C] dark:text-[#E8B838]">
-              {t('مصمم عناصر الفاتورة الإضافية (سحب وإفلات)', 'Invoice Custom Elements Designer (Drag & Drop)')}
+              {t('مصمم عناصر الفاتورة وربط الحقول (سحب وإفلات)', 'Invoice Elements & Data Binding Designer (Drag & Drop)')}
             </h5>
             <p className="text-[10.5px] text-slate-500 dark:text-[#97AECE]">
-              {t('أضف نصوصاً أو مربعات ملاحظات أو فواصل أو صوراً، ورتّبها بالسحب والإفلات لتظهر في المعاينة والطباعة الفعلية.', 'Add text, note boxes, dividers, or images and drag to reorder identically in preview and print.')}
+              {t('أضف حقولاً مرتبطة مباشرة ببيانات الفاتورة والعميل والقطع، أو نصوصاً ومربعات وفواصل وصوراً، وتحكم في الموضع والحجم واللون والخط.', 'Add live data-bound fields, text, boxes, dividers, or images with full placement, size, color, font, and drag-and-drop ordering.')}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => addDesignerElement('field')} className="h-8 px-2.5 rounded-lg bg-[#001868] text-white font-bold inline-flex items-center gap-1 cursor-pointer">
+              <Database className="w-3.5 h-3.5" /> <span>{t('حقل بيانات', 'Data Field')}</span>
+            </button>
             <button type="button" onClick={() => addDesignerElement('text')} className="h-8 px-2.5 rounded-lg bg-[#0B224C] text-[#E8B838] font-bold inline-flex items-center gap-1 cursor-pointer">
               <Type className="w-3.5 h-3.5" /> <span>{t('نص', 'Text')}</span>
             </button>
@@ -649,7 +882,9 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                   <div className="flex items-center gap-1.5 font-black text-[#0B224C] dark:text-white">
                     <GripVertical className="w-4 h-4 text-slate-400 cursor-grab" />
                     <span>
-                      {el.type === 'text'
+                      {el.type === 'field'
+                        ? t('حقل مرتبط ببيانات النظام', 'Data-Bound Field')
+                        : el.type === 'text'
                         ? t('نص مخصص', 'Text')
                         : el.type === 'box'
                         ? t('مربع ملاحظة', 'Note Box')
@@ -686,20 +921,60 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                  {(el.type === 'text' || el.type === 'box') && (
-                    <label className="sm:col-span-6 flex flex-col gap-0.5 font-bold text-[10.5px]">
-                      <span>{t('النص', 'Text')}</span>
+                <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end">
+                  <label className="col-span-2 sm:col-span-3 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                    <span>{t('موضع الظهور في الفاتورة', 'Placement Slot')}</span>
+                    <select
+                      value={el.placement || 'after_table'}
+                      onChange={(e) => updateDesignerElement(el.id, { placement: e.target.value as InvoiceDesignerPlacement })}
+                      className="h-8 rounded border border-slate-300 px-1.5 bg-white dark:bg-[#081326]"
+                    >
+                      {INVOICE_DESIGNER_PLACEMENTS.map((p) => (
+                        <option key={p.value} value={p.value}>{isEn ? p.labelEn : p.labelAr}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {(el.type === 'field' || el.type === 'text' || el.type === 'box') && (
+                    <label className="col-span-2 sm:col-span-4 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                      <span>{t('مصدر البيانات (ربط تلقائي)', 'Data Source Binding')}</span>
+                      <select
+                        value={el.dataSource || 'none'}
+                        onChange={(e) => {
+                          const nextSource = e.target.value as InvoiceDesignerDataSource;
+                          const meta = INVOICE_DESIGNER_DATA_SOURCES.find((d) => d.value === nextSource);
+                          updateDesignerElement(el.id, {
+                            dataSource: nextSource,
+                            label: el.label || (nextSource !== 'none' ? (isEn ? meta?.labelEn : meta?.labelAr) : undefined),
+                          });
+                        }}
+                        className="h-8 rounded border border-slate-300 px-1.5 bg-white dark:bg-[#081326]"
+                      >
+                        {INVOICE_DESIGNER_DATA_SOURCES.map((d) => (
+                          <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {(el.type === 'text' || el.type === 'box' || el.type === 'field') && (
+                    <label className="col-span-2 sm:col-span-5 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                      <span>{el.type === 'field' || (el.dataSource && el.dataSource !== 'none') ? t('عنوان الحقل (اختياري)', 'Field Label (optional)') : t('النص', 'Text')}</span>
                       <input
                         type="text"
-                        value={el.text || ''}
-                        onChange={(e) => updateDesignerElement(el.id, { text: e.target.value })}
+                        value={el.type === 'field' || (el.dataSource && el.dataSource !== 'none') ? (el.label ?? el.text ?? '') : (el.text || '')}
+                        onChange={(e) =>
+                          el.type === 'field' || (el.dataSource && el.dataSource !== 'none')
+                            ? updateDesignerElement(el.id, { label: e.target.value, text: e.target.value })
+                            : updateDesignerElement(el.id, { text: e.target.value })
+                        }
                         className="h-8 rounded border border-slate-300 px-2 text-xs bg-white dark:bg-[#081326]"
                       />
                     </label>
                   )}
+
                   {el.type === 'image' && (
-                    <label className="sm:col-span-6 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                    <label className="col-span-2 sm:col-span-9 flex flex-col gap-0.5 font-bold text-[10.5px]">
                       <span>{t('رابط الصورة أو رفع ملف', 'Image URL or Upload')}</span>
                       <div className="flex gap-1">
                         <input
@@ -733,6 +1008,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                       </div>
                     </label>
                   )}
+
                   <label className="sm:col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
                     <span>{t('العرض %', 'Width %')}</span>
                     <input
@@ -745,10 +1021,21 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                     />
                   </label>
                   <label className="sm:col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                    <span>{el.type === 'divider' ? t('السمك px', 'Thickness') : t('الارتفاع px', 'Height px')}</span>
+                    <input
+                      type="number"
+                      min={el.type === 'divider' ? 1 : 0}
+                      max={el.type === 'divider' ? 8 : 200}
+                      value={el.heightPx ?? (el.type === 'divider' ? 1 : el.type === 'image' ? 48 : 24)}
+                      onChange={(e) => updateDesignerElement(el.id, { heightPx: Number(e.target.value) || (el.type === 'divider' ? 1 : 24) })}
+                      className="h-8 rounded border border-slate-300 px-1.5 font-mono text-center bg-white dark:bg-[#081326]"
+                    />
+                  </label>
+                  <label className="sm:col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
                     <span>{t('المحاذاة', 'Align')}</span>
                     <select
                       value={el.align || 'center'}
-                      onChange={(e) => updateDesignerElement(el.id, { align: e.target.value as any })}
+                      onChange={(e) => updateDesignerElement(el.id, { align: e.target.value as 'right' | 'center' | 'left' })}
                       className="h-8 rounded border border-slate-300 px-1.5 bg-white dark:bg-[#081326]"
                     >
                       <option value="right">{t('يمين', 'Right')}</option>
@@ -757,7 +1044,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                     </select>
                   </label>
                   <label className="sm:col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
-                    <span>{t('اللون', 'Color')}</span>
+                    <span>{t('لون النص/الإطار', 'Color')}</span>
                     <input
                       type="color"
                       value={el.color || '#0B224C'}
@@ -765,8 +1052,42 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                       className="h-8 w-full rounded border border-slate-300 cursor-pointer"
                     />
                   </label>
-                  {(el.type === 'text' || el.type === 'box') && (
+                  <label className="sm:col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                    <span>{t('إزاحة X px', 'Offset X')}</span>
+                    <input
+                      type="number"
+                      min="-120"
+                      max="120"
+                      value={el.offsetXPx ?? 0}
+                      onChange={(e) => updateDesignerElement(el.id, { offsetXPx: Number(e.target.value) || 0 })}
+                      className="h-8 rounded border border-slate-300 px-1.5 font-mono text-center bg-white dark:bg-[#081326]"
+                    />
+                  </label>
+                  <label className="sm:col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                    <span>{t('إزاحة Y px', 'Offset Y')}</span>
+                    <input
+                      type="number"
+                      min="-80"
+                      max="80"
+                      value={el.offsetYPx ?? 0}
+                      onChange={(e) => updateDesignerElement(el.id, { offsetYPx: Number(e.target.value) || 0 })}
+                      className="h-8 rounded border border-slate-300 px-1.5 font-mono text-center bg-white dark:bg-[#081326]"
+                    />
+                  </label>
+                  {(el.type === 'text' || el.type === 'box' || el.type === 'field') && (
                     <>
+                      <label className="col-span-2 sm:col-span-3 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                        <span>{t('الخط', 'Font')}</span>
+                        <select
+                          value={el.fontFamily || INVOICE_DESIGNER_FONT_FAMILIES[0].value}
+                          onChange={(e) => updateDesignerElement(el.id, { fontFamily: e.target.value })}
+                          className="h-8 rounded border border-slate-300 px-1.5 bg-white dark:bg-[#081326]"
+                        >
+                          {INVOICE_DESIGNER_FONT_FAMILIES.map((f) => (
+                            <option key={f.value} value={f.value}>{isEn ? f.labelEn : f.labelAr}</option>
+                          ))}
+                        </select>
+                      </label>
                       <label className="sm:col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
                         <span>{t('حجم الخط', 'Font px')}</span>
                         <input
@@ -778,6 +1099,37 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                           className="h-8 rounded border border-slate-300 px-1.5 font-mono text-center bg-white dark:bg-[#081326]"
                         />
                       </label>
+                      <label className="sm:col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                        <span>{t('الخلفية', 'Bg Color')}</span>
+                        <input
+                          type="color"
+                          value={el.bgColor || '#ffffff'}
+                          onChange={(e) => updateDesignerElement(el.id, { bgColor: e.target.value })}
+                          className="h-8 w-full rounded border border-slate-300 cursor-pointer"
+                        />
+                      </label>
+                      <label className="sm:col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                        <span>{t('سمك الإطار', 'Border px')}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="6"
+                          value={el.borderWidthPx ?? (el.type === 'box' ? 1 : 0)}
+                          onChange={(e) => updateDesignerElement(el.id, { borderWidthPx: Number(e.target.value) || 0 })}
+                          className="h-8 rounded border border-slate-300 px-1.5 font-mono text-center bg-white dark:bg-[#081326]"
+                        />
+                      </label>
+                      <label className="sm:col-span-1 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                        <span>{t('هامش علوي', 'MT')}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="40"
+                          value={el.marginTopPx ?? 6}
+                          onChange={(e) => updateDesignerElement(el.id, { marginTopPx: Number(e.target.value) || 0 })}
+                          className="h-8 rounded border border-slate-300 px-1 font-mono text-center bg-white dark:bg-[#081326]"
+                        />
+                      </label>
                       <label className="sm:col-span-2 inline-flex items-center gap-1.5 h-8 font-bold cursor-pointer">
                         <input
                           type="checkbox"
@@ -787,19 +1139,6 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                         <span>{t('عريض Bold', 'Bold')}</span>
                       </label>
                     </>
-                  )}
-                  {(el.type === 'image' || el.type === 'divider') && (
-                    <label className="sm:col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
-                      <span>{el.type === 'divider' ? t('السمك px', 'Thickness') : t('الارتفاع px', 'Height px')}</span>
-                      <input
-                        type="number"
-                        min={el.type === 'divider' ? 1 : 20}
-                        max={el.type === 'divider' ? 8 : 200}
-                        value={el.heightPx ?? (el.type === 'divider' ? 1 : 48)}
-                        onChange={(e) => updateDesignerElement(el.id, { heightPx: Number(e.target.value) || (el.type === 'divider' ? 1 : 48) })}
-                        className="h-8 rounded border border-slate-300 px-1.5 font-mono text-center bg-white dark:bg-[#081326]"
-                      />
-                    </label>
                   )}
                 </div>
               </div>

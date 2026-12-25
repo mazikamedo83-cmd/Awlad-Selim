@@ -16,6 +16,7 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
 import { isProductAvailableForStorefront, ResolvedProductPromo } from '../../../utils/storefront';
 import { resolveMarketingAssetUrl, resolveProductMediaUrl } from '../../../services/mediaCache';
+import { resolveProductOriginFromElement } from '../../../utils/flyingCartAnimation';
 
 interface MarketingOfferDetailModalProps {
   offer: MarketingOffer;
@@ -27,7 +28,7 @@ interface MarketingOfferDetailModalProps {
   cachedMarketingMedia?: Record<string, string>;
   cachedProductMedia?: Record<string, string>;
   resolvePromo: (product: Product, unitName?: string) => ResolvedProductPromo;
-  onAddToCart: (product: Product, unitName?: string, qty?: number, rect?: DOMRect | null) => void;
+  onAddToCart: (product: Product, unitName?: string, qty?: number, rect?: DOMRect | null, imageUrl?: string) => void;
   onRequestAvailability?: (product: Product) => void;
   onOpenCollection?: (collectionId: string) => void;
   onClose: () => void;
@@ -289,6 +290,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                   return (
                     <div
                       key={prod.id}
+                      data-offer-product-row="true"
                       className={`rounded-lg border border-slate-200 dark:border-[#21375C] p-2 flex items-center justify-between gap-2 bg-white dark:bg-[#0E1C36] ${
                         !available ? 'opacity-90' : ''
                       }`}
@@ -299,6 +301,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                             <img
                               src={prodImg}
                               alt={prod.name}
+                              data-product-image="true"
                               referrerPolicy="no-referrer"
                               className={`w-full h-full object-contain ${!available ? 'grayscale opacity-75' : ''}`}
                             />
@@ -375,11 +378,11 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                           disabled={!available || isAdminPreview}
                           onClick={(e) => {
                             if (isAdminPreview) return;
-                            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                            const origin = resolveProductOriginFromElement(e.currentTarget, prodImg);
                             const qtyToAdd = Math.max(1, Number(offer.minQuantity || 1));
-                            onAddToCart(prod, unitName, qtyToAdd, rect);
+                            onAddToCart(prod, unitName, qtyToAdd, origin.rect, origin.imageUrl);
                           }}
-                          className="h-9 px-2.5 rounded-md bg-[#003589] hover:bg-[#011E58] disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                          className="h-9 px-2.5 rounded-md bg-[#003589] hover:bg-[#011E58] active:scale-[0.96] disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-black flex items-center gap-1 shrink-0 cursor-pointer transition-all"
                         >
                           <ShoppingCart className="w-3.5 h-3.5" />
                           <span>

@@ -43,6 +43,12 @@ import {
 import { CustomerPaymentPlanScreen } from './CustomerPaymentPlanScreen';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
+import {
+  computeCartTotalPieces,
+  launchFlyingProductToCart,
+  resolveProductOriginFromElement,
+  triggerCartIconBounce,
+} from '../../../utils/flyingCartAnimation';
 import { getCustomerSimplifiedOrderStatus } from '../../../utils/orderCustomerStatus';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
@@ -217,7 +223,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [cartPreview, setCartPreview] = useState<CartPricingPreviewResult | null>(null);
   const [minOrderPolicy, setMinOrderPolicy] = useState<MinOrderPolicy | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
-  const [flyDot, setFlyDot] = useState<{ x: number; y: number; key: number } | null>(null);
+  const addGuardRef = useRef<Map<string, number>>(new Map());
+  const feedbackTimerRef = useRef<number | null>(null);
 
   // Persistent cart sync state & refs (strictly isolated per customerId)
   const [cartSyncState, setCartSyncState] = useState<'idle' | 'hydrating' | 'saving' | 'synced' | 'pending_clear' | 'error'>('idle');
@@ -719,9 +726,19 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
   }, [customer, currentUser?.phone]);
 
+  const totalCartPieces = useMemo(() => computeCartTotalPieces(cartItems), [cartItems]);
+
   useEffect(() => {
-    onCartCountChange?.(cartItems.length);
-  }, [cartItems.length, onCartCountChange]);
+    onCartCountChange?.(totalCartPieces);
+  }, [totalCartPieces, onCartCountChange]);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   // Fetch authoritative minimum order policy from server with offline cache fallback
   useEffect(() => {
@@ -991,35 +1008,47 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
   };
 
-  const triggerFlyDot = (originRect?: DOMRect | null) => {
-    if (!originRect) return;
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
-    setFlyDot({
-      x: originRect.left + originRect.width / 2,
-      y: originRect.top + originRect.height / 2,
-      key: Date.now(),
-    });
-    window.setTimeout(() => setFlyDot(null), 500);
+  const showTimedFeedback = (
+    type: 'success' | 'warning' | 'error',
+    text: string,
+    durationMs = 2200
+  ) => {
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    setFeedback({ type, text });
+    feedbackTimerRef.current = window.setTimeout(() => {
+      feedbackTimerRef.current = null;
+      setFeedback(null);
+    }, durationMs);
   };
 
   const handleAddToCart = (
     prod: Product,
     forcedUnitName?: string,
     addQty = 1,
-    originRect?: DOMRect | null
-  ) => {
+    originRect?: DOMRect | null,
+    imageUrl?: string
+  ): boolean => {
     if (!isProductAvailable(prod)) {
-      setFeedback({
-        type: 'error',
-        text: t(`الصنف (${prod.name}) غير متوفر حالياً بالمخزون.`, `Product (${prod.name}) is currently unavailable.`),
-      });
-      return;
+      showTimedFeedback(
+        'error',
+        t(`الصنف (${prod.name}) غير متوفر حالياً بالمخزون.`, `Product (${prod.name}) is currently unavailable.`),
+        3200
+      );
+      return false;
     }
     const unitName = forcedUnitName || selectedUnitsByProd[prod.id] || prod.baseUnit;
+    const guardKey = `${prod.id}::${unitName}`;
+    const nowMs = Date.now();
+    const lastClickMs = addGuardRef.current.get(guardKey) || 0;
+    if (nowMs - lastClickMs < 180) {
+      // Prevent accidental double-tap duplicate additions
+      return false;
+    }
+    addGuardRef.current.set(guardKey, nowMs);
+
     const safeQty = Math.max(0.001, Number(addQty) || 1);
     const unitMeta = getProductUnits(prod).find((u) => u.name === unitName) || {
       name: prod.baseUnit,
@@ -1031,14 +1060,15 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       .filter((it) => it.product.id === prod.id)
       .reduce((sum, it) => sum + it.quantity * (it.unitFactor || 1), 0);
     if (maxAvailBase > 0 && round3(existingBase + safeQty * unitMeta.factor) > maxAvailBase) {
-      setFeedback({
-        type: 'error',
-        text: t(
+      showTimedFeedback(
+        'error',
+        t(
           `الكمية المتاحة من (${prod.name}) هي ${maxAvailBase} ${prod.baseUnit} فقط.`,
           `Only ${maxAvailBase} ${prod.baseUnit} available for (${prod.name}).`
         ),
-      });
-      return;
+        3400
+      );
+      return false;
     }
     const effectivePrice = getEffectiveCustomerPrice(prod, unitMeta.name, unitMeta.factor);
 
@@ -1072,15 +1102,26 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         },
       ];
     });
-    triggerFlyDot(originRect);
-    setFeedback({
-      type: 'success',
-      text: t(
-        `تمت إضافة (${prod.name} — ${safeQty} ${unitMeta.name}) إلى السلة`,
-        `Added (${prod.name} — ${safeQty} ${unitMeta.name}) to cart`
-      ),
+
+    const resolvedImg =
+      imageUrl !== undefined
+        ? imageUrl
+        : !failedImageIds[prod.id]
+        ? resolveProductMediaUrl(prod, cachedProductMedia)
+        : '';
+
+    launchFlyingProductToCart({
+      originRect,
+      imageUrl: resolvedImg,
+      isRtl: dir === 'rtl',
     });
-    window.setTimeout(() => setFeedback(null), 2000);
+
+    showTimedFeedback(
+      'success',
+      t('تمت إضافة المنتج إلى السلة بنجاح', 'Product added to cart successfully'),
+      2100
+    );
+    return true;
   };
 
   const handleUpdateCartByKey = (productId: string, unitName: string, delta: number) => {
@@ -1131,6 +1172,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     const target = cartItems[idx];
     if (!target) return;
     setCartQuantity(idx, round3(target.quantity + delta));
+    if (delta > 0) {
+      triggerCartIconBounce();
+    }
   };
 
   const updateCartUnit = (idx: number, unitName: string) => {
@@ -1880,6 +1924,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     return (
       <div
         key={`${prod.id}-${activeUnit}`}
+        data-product-card="true"
         className={`relative bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/80 dark:border-[#21375C] p-2.5 flex flex-col justify-between gap-2 shadow-2xs hover:shadow-md hover:border-[#0B3C91]/40 transition-all ${
           !available ? 'opacity-90' : ''
         }`}
@@ -1916,6 +1961,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               <img
                 src={imgSrc}
                 alt={prod.name}
+                data-product-image="true"
                 className={`w-full h-full object-contain ${!available ? 'grayscale opacity-75' : ''}`}
                 loading="lazy"
                 onError={() => setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))}
@@ -2037,10 +2083,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             <button
               type="button"
               onClick={(e) => {
-                const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                handleAddToCart(prod, activeUnit, 1, rect);
+                const fallbackImg = !failedImageIds[prod.id]
+                  ? resolveProductMediaUrl(prod, cachedProductMedia)
+                  : '';
+                const origin = resolveProductOriginFromElement(e.currentTarget, fallbackImg);
+                handleAddToCart(prod, activeUnit, 1, origin.rect, origin.imageUrl);
               }}
-              className="w-full h-9 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+              className="w-full h-9 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] active:scale-[0.96] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-2xs"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
               <span>{t('أضف للسلة', 'Add to cart')}</span>
@@ -2055,15 +2104,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   return (
     <div dir={dir} className="space-y-3">
-      {/* Reduced-motion-safe fly-to-cart visual dot */}
-      {flyDot && (
-        <div
-          key={flyDot.key}
-          className="awlad-fly-dot"
-          style={{ left: `${flyDot.x}px`, top: `${flyDot.y}px` }}
-          aria-hidden="true"
-        />
-      )}
 
       {/* Long Search Bar + Barcode Scan (when header search is not unified in parent shell) */}
       {showStoreSearchBar && (
@@ -2102,20 +2142,26 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
       {feedback && (
         <div
-          className={`p-2.5 rounded-2xl border text-xs font-bold flex items-center gap-2 ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : feedback.type === 'warning'
-              ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
-              : 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-700 dark:text-red-300'
-          }`}
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+          className="fixed bottom-[76px] md:bottom-6 inset-x-0 z-[110] flex justify-center px-3 pointer-events-none"
         >
-          {feedback.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 shrink-0" />
-          )}
-          <span>{feedback.text}</span>
+          <div
+            className={`max-w-sm w-full sm:w-auto px-3.5 py-2.5 rounded-2xl border text-xs font-black flex items-center gap-2 shadow-lg pointer-events-auto backdrop-blur-xs transition-all ${
+              feedback.type === 'success'
+                ? 'bg-[#0B224C]/95 border-[#E8B838]/70 text-white'
+                : feedback.type === 'warning'
+                ? 'bg-amber-50 dark:bg-amber-950/95 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-100'
+                : 'bg-red-600/95 border-red-400 text-white'
+            }`}
+          >
+            {feedback.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-[#E8B838] shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span className="leading-snug">{feedback.text}</span>
+          </div>
         </div>
       )}
 
@@ -2219,7 +2265,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           onSelectUnit={(pid, unit) =>
             setSelectedUnitsByProd((prev) => ({ ...prev, [pid]: unit }))
           }
-          onAddToCart={(prod, unit, qty, rect) => handleAddToCart(prod, unit, qty, rect)}
+          onAddToCart={(prod, unit, qty, rect, imageUrl) => handleAddToCart(prod, unit, qty, rect, imageUrl)}
           onUpdateCartItemQty={handleUpdateCartByKey}
           onToggleFavorite={(pid) => data.toggleCustomerFavorite(pid)}
           onRequestAvailability={openAvailabilityModal}
@@ -3032,12 +3078,18 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
               {/* Left Column: Cart Product Cards + Free Gifts + Applied Offers */}
               <div className="lg:col-span-7 space-y-2.5">
-                <div className="flex items-center justify-between px-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                   <div className="flex items-center gap-2">
                     <span className="w-1.5 h-5 rounded-full bg-[#FACC15]" aria-hidden="true" />
                     <h3 className="text-sm font-black text-[#0B2A6B] dark:text-[#F3F7FC]">
                       {t('الأصناف في السلة', 'Cart Items')} ({formatLocaleNumber(cartItems.length)})
                     </h3>
+                    <span
+                      data-testid="cart-total-pieces"
+                      className="px-2 py-0.5 rounded-full bg-[#0B224C] text-[#F2C94C] text-[10.5px] font-black awlad-tabular"
+                    >
+                      {t('إجمالي القطع:', 'Total Pieces:')} {formatLocaleNumber(totalCartPieces)}
+                    </span>
                   </div>
                   {isPreviewLoading && (
                     <span className="text-[11px] font-bold text-[#0B3C91] dark:text-[#85B8FF] inline-flex items-center gap-1">
@@ -3280,6 +3332,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     </div>
 
                     <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-[#1B2F52]">
+                      <div className="flex items-center justify-between text-slate-700 dark:text-[#DCE6F5]">
+                        <span>{t('إجمالي عدد القطع:', 'Total Pieces:')}</span>
+                        <span className="font-black text-[#0B224C] dark:text-[#F2C94C]">
+                          {formatLocaleNumber(totalCartPieces)}
+                        </span>
+                      </div>
+
                       <div className="flex items-center justify-between text-slate-600 dark:text-[#A9BCD9]">
                         <span>{t('الإجمالي قبل الخصم:', 'Subtotal before offers:')}</span>
                         <span className="font-bold">
@@ -3679,10 +3738,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           <button
                             type="button"
                             onClick={(e) => {
-                              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                              handleAddToCart(matchedProd, matchedProd.baseUnit, Math.max(1, req.requestedQty || 1), rect);
+                              const fallbackImg = !failedImageIds[matchedProd.id]
+                                ? resolveProductMediaUrl(matchedProd, cachedProductMedia)
+                                : '';
+                              const origin = resolveProductOriginFromElement(e.currentTarget, fallbackImg);
+                              handleAddToCart(matchedProd, matchedProd.baseUnit, Math.max(1, req.requestedQty || 1), origin.rect, origin.imageUrl);
                             }}
-                            className="h-7 px-2.5 rounded bg-[#003589] hover:bg-[#011E58] text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                            className="h-7 px-2.5 rounded bg-[#003589] hover:bg-[#011E58] active:scale-[0.96] text-white text-[11px] font-black flex items-center gap-1 cursor-pointer transition-all"
                           >
                             <ShoppingCart className="w-3 h-3" />
                             <span>{t('اطلبه الآن للسلة', 'Add to Cart Now')}</span>
@@ -4486,7 +4548,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           cachedMarketingMedia={cachedMarketingMedia}
           cachedProductMedia={cachedProductMedia}
           resolvePromo={data.resolveActiveOfferForProduct}
-          onAddToCart={(prod, unit, qty, rect) => handleAddToCart(prod, unit, qty, rect)}
+          onAddToCart={(prod, unit, qty, rect, imageUrl) => handleAddToCart(prod, unit, qty, rect, imageUrl)}
           onRequestAvailability={openAvailabilityModal}
           onOpenCollection={(colId) => {
             setSelectedMarketingCollectionId(colId);
@@ -4611,7 +4673,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           : '';
         return (
           <div className="fixed inset-0 z-[95] bg-slate-950/60 backdrop-blur-[1px] flex items-center justify-center p-3">
-            <div className="w-full max-w-sm bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+            <div
+              data-product-modal="true"
+              className="w-full max-w-sm bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+            >
               <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-200 dark:border-[#21375C]">
                 <span className="text-xs font-black text-[#011E58] dark:text-[#F3F7FC] truncate">
                   {t('تفاصيل الصنف', 'Product Details')}
@@ -4631,6 +4696,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     <img
                       src={imgSrc}
                       alt={detailProduct.name}
+                      data-product-image="true"
                       className="w-full h-full object-contain"
                       referrerPolicy="no-referrer"
                     />
@@ -4704,11 +4770,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 {available ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      handleAddToCart(detailProduct, activeUnit, 1);
-                      setDetailProduct(null);
+                    onClick={(e) => {
+                      const origin = resolveProductOriginFromElement(e.currentTarget, imgSrc);
+                      const added = handleAddToCart(detailProduct, activeUnit, 1, origin.rect, origin.imageUrl);
+                      if (added) {
+                        setDetailProduct(null);
+                      }
                     }}
-                    className="flex-1 h-10 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 h-10 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] active:scale-[0.97] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all"
                   >
                     <ShoppingCart className="w-4 h-4" />
                     <span>{t('أضف للسلة', 'Add to Cart')}</span>

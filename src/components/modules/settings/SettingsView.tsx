@@ -1749,6 +1749,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               resetSignal={layoutResetSignal}
               activeRole={previewRole}
               onActiveRoleChange={setPreviewRole}
+              activeFormat={previewFormat}
+              onActiveFormatChange={setPreviewFormat}
               onDraftChange={handleLayoutDraftChange}
             />
 

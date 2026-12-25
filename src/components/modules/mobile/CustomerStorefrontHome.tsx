@@ -55,6 +55,7 @@ import {
 import { ResilientImage } from '../../common/ResilientImage';
 import { MarketingOfferDetailModal } from './MarketingOfferDetailModal';
 import { FontSizeControls } from '../../common/FontSizeControls';
+import { resolveProductOriginFromElement } from '../../../utils/flyingCartAnimation';
 import {
   OFFICIAL_LOGO_PATH,
   COMPANY_NAME_AR,
@@ -92,7 +93,7 @@ interface CustomerStorefrontHomeProps {
   onSearchChange?: (query: string) => void;
   onOpenBarcodeScanner?: () => void;
   onSelectUnit: (productId: string, unitName: string) => void;
-  onAddToCart: (product: Product, unitName?: string, qty?: number, originRect?: DOMRect | null) => void;
+  onAddToCart: (product: Product, unitName?: string, qty?: number, originRect?: DOMRect | null, imageUrl?: string) => void;
   onUpdateCartItemQty: (productId: string, unitName: string, delta: number) => void;
   onToggleFavorite: (productId: string) => void;
   onRequestAvailability?: (product: Product) => void;
@@ -674,6 +675,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     return (
       <div
         key={`${prod.id}-${activeUnit}-${options?.topTagText || 'std'}`}
+        data-product-card="true"
         className={`relative bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200/80 dark:border-[#21375C] p-2.5 flex flex-col justify-between gap-2 shadow-2xs hover:shadow-md hover:border-[#0B3C91]/40 transition-all ${
           !available ? 'opacity-90' : ''
         }`}
@@ -714,6 +716,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
               <img
                 src={imgSrc}
                 alt={prod.name}
+                data-product-image="true"
                 className={`w-full h-full object-contain ${!available ? 'grayscale opacity-75' : ''}`}
                 loading="lazy"
                 onError={() => setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))}
@@ -849,10 +852,13 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
             <button
               type="button"
               onClick={(e) => {
-                const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                onAddToCart(prod, activeUnit, 1, rect);
+                const fallbackImg = !failedImageIds[prod.id]
+                  ? resolveProductMediaUrl(prod, cachedProductMedia)
+                  : '';
+                const origin = resolveProductOriginFromElement(e.currentTarget, fallbackImg);
+                onAddToCart(prod, activeUnit, 1, origin.rect, origin.imageUrl);
               }}
-              className="w-full h-9 rounded-full bg-[#E8B838] hover:bg-[#D9A426] text-[#0B224C] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+              className="w-full h-9 rounded-full bg-[#E8B838] hover:bg-[#D9A426] active:scale-[0.96] text-[#0B224C] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-2xs"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
               <span>{t('أضف للسلة', 'Add to cart')}</span>
@@ -1677,7 +1683,10 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
       {/* Quick Product Detail Sheet */}
       {quickProduct && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-3">
-          <div className="bg-white dark:bg-[#0E1C36] w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-[#21375C] p-3.5 space-y-2.5 shadow-xl pb-safe">
+          <div
+            data-product-modal="true"
+            className="bg-white dark:bg-[#0E1C36] w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-[#21375C] p-3.5 space-y-2.5 shadow-xl pb-safe"
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-sm font-black text-[#0B2A6B] dark:text-[#F3F7FC]">{quickProduct.name}</h3>
@@ -1711,6 +1720,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                       <img
                         src={imgSrc}
                         alt={quickProduct.name}
+                        data-product-image="true"
                         className={`w-full h-full object-contain ${!quickAvail ? 'grayscale opacity-75' : ''}`}
                         onError={() => setFailedImageIds((prev) => ({ ...prev, [quickProduct.id]: true }))}
                       />
@@ -1807,11 +1817,14 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                       <button
                         type="button"
                         onClick={(e) => {
-                          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                          onAddToCart(quickProduct, unitName, quickQty, rect);
+                          const fallbackImg = !failedImageIds[quickProduct.id]
+                            ? resolveProductMediaUrl(quickProduct, cachedProductMedia)
+                            : '';
+                          const origin = resolveProductOriginFromElement(e.currentTarget, fallbackImg);
+                          onAddToCart(quickProduct, unitName, quickQty, origin.rect, origin.imageUrl);
                           setQuickProduct(null);
                         }}
-                        className="w-full h-10 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="w-full h-10 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] active:scale-[0.97] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all"
                       >
                         <Check className="w-4 h-4" />
                         <span>{t('إضافة الكمية للسلة', 'Add quantity to cart')}</span>

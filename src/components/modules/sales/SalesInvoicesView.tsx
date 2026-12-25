@@ -29,6 +29,7 @@ import { EditableItemGrid } from '../../common/EditableItemGrid';
 import { CustomerLastPricesBar } from '../../common/CustomerLastPricesBar';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { computeLineTotal } from '../../../utils/quantity';
+import { computeInvoiceTotalPieces, formatTotalPiecesValue } from '../../../utils/dualInvoicePrint';
 import { computeProductPurchaseCostVisibility } from '../../../utils/productCode';
 import { formatCustomerPriceHistoryForDisplay } from '../../../utils/customerPriceHistory';
 import { handleDocumentKeyDown, handleFormEnterAdvance } from '../../../utils/keyboardForm';
@@ -1580,6 +1581,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
           footer={
             <div className="awlad-action-bar-between text-xs">
               <div className="flex flex-wrap items-center gap-3 text-slate-600 dark:text-[#CBD9EE]">
+                <span data-testid="detail-total-pieces">{t('إجمالي القطع:', 'Total Pieces:')} <strong className="text-sm font-black text-[#011E58] dark:text-[#85B8FF] tabular-nums">{formatTotalPiecesValue(computeInvoiceTotalPieces(activeInvoice.items))} {t('قطعة', 'pcs')}</strong></span>
                 <span>{t('الإجمالي:', 'Total:')} <strong className="text-sm font-black text-slate-900 dark:text-[#F3F7FC]">{fmt(activeInvoice.grandTotal)} {currencyLabel}</strong></span>
                 <span>{t('المدفوع:', 'Paid:')} <strong className="text-sm font-bold text-emerald-700 dark:text-emerald-300">{fmt(activeInvoice.paidAmount)}</strong></span>
                 <span>{t('المتبقي:', 'Remaining:')} <strong className="text-sm font-bold text-red-600 dark:text-rose-300">{fmt(activeInvoice.remainingAmount)}</strong></span>

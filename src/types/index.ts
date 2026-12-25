@@ -1215,11 +1215,60 @@ export interface ExtraSettingsConfig {
   };
 }
 
+export interface DualInvoiceDesignerElementConfig {
+  id: string;
+  type: 'text' | 'image' | 'divider' | 'box' | 'field';
+  label?: string;
+  text?: string;
+  imageUrl?: string;
+  dataSource?:
+    | 'none'
+    | 'customerName'
+    | 'customerPhone'
+    | 'customerAddress'
+    | 'repName'
+    | 'invoiceNumber'
+    | 'invoiceDate'
+    | 'invoiceTime'
+    | 'saleChannelLabel'
+    | 'paymentTypeLabel'
+    | 'itemsCount'
+    | 'totalPieces'
+    | 'subtotal'
+    | 'discountTotal'
+    | 'grandTotal'
+    | 'paidAmount'
+    | 'remainingAmount'
+    | 'previousBalance'
+    | 'currentBalance'
+    | 'companyName'
+    | 'companyPhones'
+    | 'companyAddress'
+    | 'notes';
+  placement?: 'header' | 'meta' | 'after_table' | 'totals' | 'footer';
+  align?: 'right' | 'center' | 'left';
+  fontFamily?: string;
+  fontSizePx?: number;
+  bold?: boolean;
+  color?: string;
+  bgColor?: string;
+  borderWidthPx?: number;
+  paddingPx?: number;
+  marginTopPx?: number;
+  marginBottomPx?: number;
+  offsetXPx?: number;
+  offsetYPx?: number;
+  widthPct?: number;
+  heightPx?: number;
+  visible?: boolean;
+}
+
 export interface DualInvoiceCopyLayoutConfig {
   marginTopMm: number;
   marginBottomMm: number;
   marginRightMm: number;
   marginLeftMm: number;
+  fontFamily?: string;
   fontSizePx: number;
   headerFontSizePx: number;
   metaFontSizePx?: number;
@@ -1230,24 +1279,17 @@ export interface DualInvoiceCopyLayoutConfig {
   spacingPx: number;
   tableToTotalsSpacingPx?: number;
   columnWidthsPct: number[];
+  columnOrder?: number[];
+  hiddenColumns?: number[];
   textAlign: 'right' | 'center' | 'left';
   numberAlign: 'right' | 'center' | 'left';
   wrapText: boolean;
   logoSizePx: number;
-  customElements?: Array<{
-    id: string;
-    type: 'text' | 'image' | 'divider' | 'box';
-    text?: string;
-    imageUrl?: string;
-    align?: 'right' | 'center' | 'left';
-    fontSizePx?: number;
-    bold?: boolean;
-    color?: string;
-    widthPct?: number;
-    heightPx?: number;
-    visible?: boolean;
-  }>;
+  showTotalPieces?: boolean;
+  showLastThreePrices?: boolean;
+  customElements?: DualInvoiceDesignerElementConfig[];
   sectionOrder?: string[];
+  paperLayouts?: Partial<Record<'a4' | 'thermal80' | 'thermal58', Partial<Omit<DualInvoiceCopyLayoutConfig, 'paperLayouts'>>>>;
 }
 
 export type ThermalTransportMode = 'auto' | 'driver' | 'escpos_raster';

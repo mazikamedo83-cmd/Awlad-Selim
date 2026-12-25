@@ -5572,6 +5572,23 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
         : `تسجيل دفعة (${invoiceApplied}) على فاتورة ${updatedInv.invoiceNumber}`,
       module: 'المالية',
       recordId: invoiceId,
+      oldValues: {
+        paidAmount: round2(Number(inv.paid_amount || 0)),
+        remainingAmount: round2(Number(inv.remaining_amount || 0)),
+        paymentType: inv.payment_type || null,
+      },
+      newValues: {
+        paymentId: payId,
+        transactionNumber: txNo,
+        amount,
+        invoiceApplied,
+        overpaymentSurplus,
+        paidAmount: newPaid,
+        remainingAmount: newRem,
+        paymentType: newPayType,
+        cashboxId: cbRes.rows[0].id,
+        cashboxName: cbRes.rows[0].name,
+      },
       client,
     });
   }
