@@ -79,7 +79,14 @@
   },
   "overrides": {
     "app-builder-lib": {
-      "minimatch": "^11.0.22"
+      "minimatch": "^11.0.22",
+      "semver": "^7.8.6"
+    },
+    "@capacitor/cli": {
+      "semver": "^7.8.6"
+    },
+    "@electron/get": {
+      "semver": "^7.8.6"
     },
     "@electron/universal": {
       "minimatch": "^11.0.22"

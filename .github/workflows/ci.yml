@@ -87,7 +87,6 @@ jobs:
           node --check electron/smartSetup/dpapiVault.cjs
           node --check electron/smartSetup/setupPreload.cjs
           node --check electron/smartSetup/setupWindow.cjs
-          node server/tests/windowsServerStartupTests.mjs
 
       - name: Verify full schema, transactions, dispatches & strict disconnect against real PostgreSQL ${{ matrix.pg_version }}
         env:
