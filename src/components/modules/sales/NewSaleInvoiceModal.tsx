@@ -27,6 +27,7 @@ import { QuantityInput } from '../../common/QuantityInput';
 import { CustomerLastPricesBar } from '../../common/CustomerLastPricesBar';
 import { QuickAddProductModal } from '../../common/QuickAddProductModal';
 import { computeLineTotal, roundCurrency } from '../../../utils/quantity';
+import { computeInvoiceTotalPieces, formatTotalPiecesValue } from '../../../utils/dualInvoicePrint';
 import {
   computeCanAddProductPermission,
   computeProductPurchaseCostVisibility,
@@ -760,6 +761,11 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     [grossSubtotal, totalDiscount]
   );
 
+  const totalPiecesCount = useMemo(
+    () => computeInvoiceTotalPieces(items),
+    [items]
+  );
+
   // الحد الأدنى الإلزامي لقيمة فاتورة العميل (صافي الفاتورة = إجمالي الأصناف − الخصم اليدوي، بدون الرصيد السابق)
   const activeCustomerMinOrder = useMemo(() => {
     const pol =
@@ -1205,8 +1211,13 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
             onNewDocument={!sourceOrder ? resetFormForNewInvoice : undefined}
             onClose={onClose}
             extraSummary={
-              <div className="text-xs font-black text-[#011E58] dark:text-[#85B8FF] tabular-nums">
-                {t('صافي الفاتورة:', 'Net Total:')} {formatLocaleNumber(grandTotal)} {currencyLabel}
+              <div className="flex flex-wrap items-center gap-3 text-xs font-black tabular-nums">
+                <span className="text-slate-700 dark:text-[#CBD9EE]" data-testid="composer-total-pieces">
+                  {t('إجمالي عدد القطع:', 'Total Pieces:')} {formatTotalPiecesValue(totalPiecesCount)} {t('قطعة', 'pcs')}
+                </span>
+                <span className="text-[#011E58] dark:text-[#85B8FF]">
+                  {t('صافي الفاتورة:', 'Net Total:')} {formatLocaleNumber(grandTotal)} {currencyLabel}
+                </span>
               </div>
             }
           />
@@ -2048,6 +2059,10 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
 
           <div className="bg-blue-50/50 p-2.5 rounded-lg border border-blue-200 flex flex-col justify-between space-y-1.5">
             <div className="space-y-1 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-600 font-semibold">{t('إجمالي عدد القطع:', 'Total Pieces:')}</span>
+                <span className="font-mono font-bold text-[#011E58]">{formatTotalPiecesValue(totalPiecesCount)} {t('قطعة', 'pcs')}</span>
+              </div>
               <div className="flex justify-between">
                 <span className="text-slate-600 font-semibold">{t('الإجمالي قبل الخصم:', 'Subtotal:')}</span>
                 <span className="font-mono font-bold text-slate-800">{formatLocaleNumber(grossSubtotal)} {currencyLabel}</span>

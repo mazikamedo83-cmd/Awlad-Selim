@@ -6128,11 +6128,20 @@ export async function createSupplier(payload, actor) {
 
 export async function updateSupplier(id, updates, actor) {
   const now = nowIso();
+  let oldSupplierSnapshot = null;
+  let newSupplierSnapshot = null;
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM suppliers WHERE id = $1 FOR UPDATE', [id]);
       const cur = existing.rows[0];
       if (!cur) throw new AppError(404, 'المورد غير موجود', 'SUPPLIER_NOT_FOUND');
+      oldSupplierSnapshot = {
+        name: cur.name,
+        companyName: cur.company_name,
+        phone: cur.phone,
+        address: cur.address,
+        status: cur.status,
+      };
       if (updates.phone !== undefined) {
         await assertNoSameRoleDuplicatesPgTx(client, {
           entityType: 'supplier',
@@ -6186,6 +6195,13 @@ export async function updateSupplier(id, updates, actor) {
         explicitIdentityId: updates.identityId || cur.identity_id || null,
         now,
       });
+      newSupplierSnapshot = {
+        name: updates.name ?? cur.name,
+        companyName: updates.companyName ?? cur.company_name,
+        phone: nextPhone,
+        address: updates.address ?? cur.address,
+        status: updates.status ?? cur.status,
+      };
     });
   } else {
     await withJsonTransaction((db) => {
@@ -6200,10 +6216,24 @@ export async function updateSupplier(id, updates, actor) {
       let targetSupp = null;
       db.suppliers = db.suppliers.map((s) => {
         if (s.id !== id) return s;
+        oldSupplierSnapshot = {
+          name: s.name,
+          companyName: s.companyName,
+          phone: s.phone,
+          address: s.address,
+          status: s.status,
+        };
         targetSupp = { ...s, ...updates, id };
         return targetSupp;
       });
       if (targetSupp) {
+        newSupplierSnapshot = {
+          name: targetSupp.name,
+          companyName: targetSupp.companyName,
+          phone: targetSupp.phone,
+          address: targetSupp.address,
+          status: targetSupp.status,
+        };
         targetSupp.identityId = attachRecordToIdentityJsonTx(db, {
           entityType: 'supplier',
           entityId: id,
@@ -6218,7 +6248,15 @@ export async function updateSupplier(id, updates, actor) {
       }
     });
   }
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث مورد`, module: 'الموردون', recordId: id });
+  await recordAuditLog({
+    userId: actor.id,
+    userName: actor.fullName,
+    action: `تحديث مورد`,
+    module: 'الموردون',
+    recordId: id,
+    oldValues: oldSupplierSnapshot,
+    newValues: newSupplierSnapshot || updates,
+  });
   return { ok: true };
 }
 
@@ -8793,11 +8831,29 @@ export function sanitizeConnectionConfig(raw, prev = {}) {
 
 export async function updateSystemSettings(updates, actor) {
   const now = nowIso();
+  const buildSettingsAuditSnapshot = (src) => {
+    if (!src) return null;
+    const extra = src.extraSettings || src.extra_settings || {};
+    return {
+      companyName: src.companyName ?? src.company_name ?? null,
+      phone1: src.phone1 ?? null,
+      phone2: src.phone2 ?? null,
+      address: src.address ?? null,
+      defaultPrintMode: src.defaultPrintMode ?? src.default_print_mode ?? null,
+      allowNegativeStock: Boolean(src.allowNegativeStock ?? src.allow_negative_stock),
+      currency: src.currency ?? null,
+      dualInvoicePrintSettingsUpdated: Boolean(extra.dualInvoicePrintSettings),
+      thermalPrinterUpdated: Boolean(extra.thermalPrinter),
+      updatedKeys: Object.keys(updates || {}),
+    };
+  };
+  let oldSettingsSnapshot = null;
   if (await isPgMode()) {
     const updated = await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM system_settings LIMIT 1');
       if (existing.rows[0]) {
         const cur = existing.rows[0];
+        oldSettingsSnapshot = buildSettingsAuditSnapshot(cur);
         const prevExtra = cur.extra_settings || {};
         const mergedExtra = {
           ...prevExtra,
@@ -8971,11 +9027,20 @@ export async function updateSystemSettings(updates, actor) {
         };
       }
     });
-    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'تحديث إعدادات المؤسسة والاتصال', module: 'الإعدادات' });
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: 'تحديث إعدادات المؤسسة والاتصال والطباعة',
+      module: 'الإعدادات',
+      recordId: 'default',
+      oldValues: oldSettingsSnapshot,
+      newValues: buildSettingsAuditSnapshot(updated),
+    });
     return updated;
   }
 
   const updated = await withJsonTransaction((db) => {
+    oldSettingsSnapshot = buildSettingsAuditSnapshot(db.settings);
     const prevExtra = db.settings.extraSettings || {};
     const mergedExtra = {
       ...prevExtra,
@@ -9067,7 +9132,15 @@ export async function updateSystemSettings(updates, actor) {
     };
     return { ...db.settings, mobileConfig: mergedExtra.mobileConfig };
   });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'تحديث إعدادات المؤسسة والاتصال', module: 'الإعدادات' });
+  await recordAuditLog({
+    userId: actor.id,
+    userName: actor.fullName,
+    action: 'تحديث إعدادات المؤسسة والاتصال والطباعة',
+    module: 'الإعدادات',
+    recordId: 'default',
+    oldValues: oldSettingsSnapshot,
+    newValues: buildSettingsAuditSnapshot(updated),
+  });
   return updated;
 }
 

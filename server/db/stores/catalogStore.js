@@ -618,10 +618,20 @@ export async function updateCustomer(customerId, updates, actor) {
   }
 
   if (await isPgMode()) {
+    let oldCustomerSnapshot = null;
     const updated = await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM customers WHERE id = $1 FOR UPDATE', [customerId]);
       if (!existing.rows[0]) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
       const cur = mapPgCustomerRow(existing.rows[0]);
+      oldCustomerSnapshot = {
+        name: cur.name,
+        phone: cur.phone,
+        address: cur.address,
+        creditLimit: cur.creditLimit,
+        status: cur.status,
+        assignedRepId: cur.assignedRepId,
+        priceTier: cur.priceTier,
+      };
 
       const nextUserId = isRepActor
         ? (cur.userId || null)
@@ -780,6 +790,16 @@ export async function updateCustomer(customerId, updates, actor) {
       action: `تحديث بيانات العميل (${updated.name})`,
       module: 'العملاء',
       recordId: updated.id,
+      oldValues: oldCustomerSnapshot,
+      newValues: {
+        name: updated.name,
+        phone: updated.phone,
+        address: updated.address,
+        creditLimit: updated.creditLimit,
+        status: updated.status,
+        assignedRepId: updated.assignedRepId,
+        priceTier: updated.priceTier,
+      },
     });
     return updated;
   }
@@ -3814,11 +3834,25 @@ export async function updateProduct(productId, updates, actor) {
   const now = nowIso();
   if (await isPgMode()) {
     let notifResult = null;
+    let oldProductSnapshot = null;
     const updated = await withTransaction(async (client) => {
       const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [productId]);
       if (!pRes.rows[0]) throw new AppError(404, 'الصنف غير موجود', 'PRODUCT_NOT_FOUND');
       const uRes = await client.query('SELECT * FROM product_units WHERE product_id = $1', [productId]);
       const cur = mapPgProductRow(pRes.rows[0], uRes.rows);
+      oldProductSnapshot = {
+        name: cur.name,
+        code: cur.code,
+        barcode: cur.barcode,
+        purchasePrice: cur.purchasePrice,
+        sellingPrice: cur.sellingPrice,
+        wholesalePrice: cur.wholesalePrice,
+        retailPrice: cur.retailPrice,
+        minStockLevel: cur.minStockLevel,
+        status: cur.status,
+        categoryId: cur.categoryId,
+        groupId: cur.groupId,
+      };
 
       const nextName = String(updates.name ?? cur.name).trim();
       if (!nextName) throw new AppError(400, 'اسم الصنف مطلوب', 'INVALID_PRODUCT_NAME');
@@ -3966,7 +4000,27 @@ export async function updateProduct(productId, updates, actor) {
       return mapPgProductRow(nextP.rows[0], nextU.rows);
     });
     emitBackInStockEvents(notifResult, actor);
-    await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث بيانات صنف (${updated.name})`, module: 'المخزون', recordId: productId });
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `تحديث بيانات صنف (${updated.name})`,
+      module: 'المخزون',
+      recordId: productId,
+      oldValues: oldProductSnapshot,
+      newValues: {
+        name: updated.name,
+        code: updated.code,
+        barcode: updated.barcode,
+        purchasePrice: updated.purchasePrice,
+        sellingPrice: updated.sellingPrice,
+        wholesalePrice: updated.wholesalePrice,
+        retailPrice: updated.retailPrice,
+        minStockLevel: updated.minStockLevel,
+        status: updated.status,
+        categoryId: updated.categoryId,
+        groupId: updated.groupId,
+      },
+    });
     return updated;
   }
 
