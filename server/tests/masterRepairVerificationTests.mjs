@@ -755,27 +755,33 @@ async function runMasterRepairSuite(label) {
       assert.equal(belowRetPur.status, 400);
       assert.equal(belowRetPur.json.code, 'BELOW_RETURNED_QUANTITY');
 
-      // Offline Sync Push for edit_purchase_invoice: switch item from 3 cartons (30 base) to 25 base units @ 46 (rescale returned 1 carton -> 10 base units!)
-      const syncEdit = await req(baseUrl, 'POST', '/api/sync/push', {
-        token: adminToken,
-        body: {
-          deviceId: 'DEV-PUR-EDIT',
-          operations: [
-            {
-              operationId: `OP-PUR-EDIT-${Date.now()}`,
-              operationType: 'edit_purchase_invoice',
-              entityType: 'purchase_invoice',
-              entityId: pInv.id,
-              payload: {
-                invoiceId: pInv.id,
-                baseVersion: 2,
-                reason: 'مزامنة تعديل المشتريات بالعبوة',
-                discountTotal: 0,
-                items: [{ productId: prodId, productName: 'شاي أحمد ناعم 250 جم', unit: 'عبوة', unitFactor: 1, quantity: 25, unitPrice: 46 }],
-              },
-            },
-          ],
+      // edit_purchase_invoice must be blocked on technical /api/sync/push and executed via manual /api/sync/send
+      const editPurOps = [
+        {
+          operationId: `OP-PUR-EDIT-${Date.now()}`,
+          operationType: 'edit_purchase_invoice',
+          entityType: 'purchase_invoice',
+          entityId: pInv.id,
+          payload: {
+            invoiceId: pInv.id,
+            baseVersion: 2,
+            reason: 'مزامنة تعديل المشتريات بالعبوة',
+            discountTotal: 0,
+            items: [{ productId: prodId, productName: 'شاي أحمد ناعم 250 جم', unit: 'عبوة', unitFactor: 1, quantity: 25, unitPrice: 46 }],
+          },
         },
+      ];
+      const blockedPurEdit = await req(baseUrl, 'POST', '/api/sync/push', {
+        token: adminToken,
+        body: { deviceId: 'DEV-PUR-EDIT', operations: editPurOps },
+      });
+      assert.equal(blockedPurEdit.status, 200);
+      assert.equal(blockedPurEdit.json.results[0].status, 'failed');
+      assert.equal(blockedPurEdit.json.results[0].code, 'AUTO_TECHNICAL_SYNC_BLOCKED');
+
+      const syncEdit = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: adminToken,
+        body: { deviceId: 'DEV-PUR-EDIT', operations: editPurOps },
       });
       assert.equal(syncEdit.status, 200);
       assert.equal(syncEdit.json.results[0].status, 'synced');

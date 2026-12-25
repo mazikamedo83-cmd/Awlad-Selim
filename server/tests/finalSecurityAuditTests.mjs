@@ -1359,15 +1359,22 @@ async function runFullModeAudit(modeName) {
       assert.equal(Number(payOwnRes.json.invoice.paidAmount), 50);
       assert.equal(Number(payOwnRes.json.invoice.remainingAmount), 150);
 
-      const payOwnSync = await req(baseUrl, 'POST', '/api/sync/push', {
+      const payOwnOp = {
+        operationId: `SYNC-PAY-OWN-${modeName}`,
+        operationType: 'add_invoice_payment',
+        payload: { invoiceId: repPurInvId, amount: 25, paymentMethod: 'cash', date: '2026-11-20' },
+      };
+      const payOwnAutoBlocked = await req(baseUrl, 'POST', '/api/sync/push', {
         token: repPurToken,
-        body: {
-          operations: [{
-            operationId: `SYNC-PAY-OWN-${modeName}`,
-            operationType: 'add_invoice_payment',
-            payload: { invoiceId: repPurInvId, amount: 25, paymentMethod: 'cash', date: '2026-11-20' },
-          }],
-        },
+        body: { operations: [payOwnOp] },
+      });
+      assert.equal(payOwnAutoBlocked.status, 200);
+      assert.equal(payOwnAutoBlocked.json.results[0].status, 'failed');
+      assert.equal(payOwnAutoBlocked.json.results[0].code, 'AUTO_TECHNICAL_SYNC_BLOCKED');
+
+      const payOwnSync = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: repPurToken,
+        body: { operations: [payOwnOp] },
       });
       assert.equal(payOwnSync.status, 200);
       assert.equal(payOwnSync.json.results[0].status, 'synced');
@@ -2028,25 +2035,32 @@ async function runFullModeAudit(modeName) {
       assert.equal(spoofConvertQuote.json.invoice.representativeId, repAId, 'Quote conversion must force actor repId');
       assert.notEqual(spoofConvertQuote.json.invoice.cashboxId, cashbox2Id, 'Quote conversion for rep must ignore spoofed cashboxId');
 
-      const syncSpoofPush = await req(baseUrl, 'POST', '/api/sync/push', {
-        token: repAToken,
-        body: {
-          operations: [{
-            operationId: `SYNC-SPOOF-REP-${modeName}`,
-            operationType: 'create_sales_invoice',
-            payload: {
-              customerId: scopedCustId,
-              warehouseId: mainWhId,
-              cashboxId: cashbox2Id,
-              date: '2026-11-20',
-              representativeId: repBId,
-              representativeName: 'تزوير عبر المزامنة',
-              paidAmount: 0,
-              paymentType: 'credit',
-              items: [{ productId, quantity: 1, unit: 'زجاجة', unitPrice: 62 }],
-            },
-          }],
+      const syncSpoofOp = {
+        operationId: `SYNC-SPOOF-REP-${modeName}`,
+        operationType: 'create_sales_invoice',
+        payload: {
+          customerId: scopedCustId,
+          warehouseId: mainWhId,
+          cashboxId: cashbox2Id,
+          date: '2026-11-20',
+          representativeId: repBId,
+          representativeName: 'تزوير عبر المزامنة',
+          paidAmount: 0,
+          paymentType: 'credit',
+          items: [{ productId, quantity: 1, unit: 'زجاجة', unitPrice: 62 }],
         },
+      };
+      const syncSpoofAutoBlocked = await req(baseUrl, 'POST', '/api/sync/push', {
+        token: repAToken,
+        body: { operations: [syncSpoofOp] },
+      });
+      assert.equal(syncSpoofAutoBlocked.status, 200);
+      assert.equal(syncSpoofAutoBlocked.json.results[0].status, 'failed');
+      assert.equal(syncSpoofAutoBlocked.json.results[0].code, 'AUTO_TECHNICAL_SYNC_BLOCKED');
+
+      const syncSpoofPush = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: repAToken,
+        body: { operations: [syncSpoofOp] },
       });
       assert.equal(syncSpoofPush.status, 200);
       assert.equal(syncSpoofPush.json.results[0].status, 'synced');
@@ -2417,8 +2431,13 @@ async function runFullModeAudit(modeName) {
           items: [{ productId, quantity: 1, unit: 'زجاجة', unitFactor: 1, unitPrice: 60 }],
         },
       };
-      const syncSrr1 = await req(baseUrl, 'POST', '/api/sync/push', { token: rep18Token, body: { operations: [srrSyncOp] } });
-      const syncSrr2 = await req(baseUrl, 'POST', '/api/sync/push', { token: rep18Token, body: { operations: [srrSyncOp] } });
+      const syncSrrBlocked = await req(baseUrl, 'POST', '/api/sync/push', { token: rep18Token, body: { operations: [srrSyncOp] } });
+      assert.equal(syncSrrBlocked.status, 200);
+      assert.equal(syncSrrBlocked.json.results[0].status, 'failed');
+      assert.equal(syncSrrBlocked.json.results[0].code, 'AUTO_TECHNICAL_SYNC_BLOCKED');
+
+      const syncSrr1 = await req(baseUrl, 'POST', '/api/sync/send', { token: rep18Token, body: { operations: [srrSyncOp] } });
+      const syncSrr2 = await req(baseUrl, 'POST', '/api/sync/send', { token: rep18Token, body: { operations: [srrSyncOp] } });
       assert.equal(syncSrr1.status, 200);
       assert.equal(syncSrr2.status, 200);
       assert.equal(syncSrr1.json.results[0].status, 'synced');

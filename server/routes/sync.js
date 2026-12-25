@@ -1503,6 +1503,114 @@ function checkAutoPushGuard(op, authContext, boundBatchOpIds) {
   return null;
 }
 
+function checkSyncPushRbacPrecheck(op, authContext) {
+  const user = authContext?.user;
+  if (!user) {
+    return { code: 'UNAUTHORIZED', message: 'المصادقة مطلوبة' };
+  }
+  const opType = String(op?.operationType || '');
+  const payload = op?.payload && typeof op.payload === 'object' ? op.payload : {};
+
+  // Admin-only cashbox, treasury, expense, and supplier-payment operations:
+  // representatives and customers must ALWAYS receive FORBIDDEN_REP_CASHBOX_OP
+  // regardless of sync channel policy.
+  if (
+    opType === 'execute_cash_operation' ||
+    opType === 'record_supplier_payment' ||
+    opType === 'settle_supplier_advance' ||
+    opType === 'create_cashbox' ||
+    opType === 'update_cashbox' ||
+    opType === 'treasury_transfer' ||
+    opType === 'create_treasury_transfer'
+  ) {
+    if (user.role === 'representative' || user.role === 'customer') {
+      return {
+        code: 'FORBIDDEN_REP_CASHBOX_OP',
+        message: 'العمليات الإدارية للخزائن والمصروفات والموردين غير متاحة للمندوبين',
+      };
+    }
+    if (user.role !== 'admin') {
+      if (opType === 'execute_cash_operation') {
+        if (payload?.type === 'cashbox_transfer') {
+          if (!user.permissions?.canManageCashboxes) {
+            return {
+              code: 'FORBIDDEN_PERMISSION',
+              message: 'ليس لديك الصلاحية المطلوبة (canManageCashboxes)',
+            };
+          }
+        } else if (!hasGranularPerm(user, 'canAddCashOperation')) {
+          return {
+            code: 'FORBIDDEN',
+            message: 'ليس لديك صلاحية تنفيذ العمليات النقدية',
+          };
+        }
+      } else if (
+        opType === 'create_cashbox' ||
+        opType === 'update_cashbox' ||
+        opType === 'treasury_transfer' ||
+        opType === 'create_treasury_transfer'
+      ) {
+        if (!user.permissions?.canManageCashboxes) {
+          return {
+            code: 'FORBIDDEN_PERMISSION',
+            message: 'ليس لديك الصلاحية المطلوبة (canManageCashboxes)',
+          };
+        }
+      } else if (
+        !user.permissions?.canManagePurchases &&
+        !user.permissions?.canManageAccounts &&
+        !user.permissions?.canManageCashboxes
+      ) {
+        return {
+          code: 'FORBIDDEN_PERMISSION',
+          message: 'ليس لديك صلاحية تسجيل سداد للموردين',
+        };
+      }
+    }
+  }
+
+  // Representative return restrictions
+  if (opType === 'create_invoice_return' && user.role === 'representative') {
+    if (String(payload?.cashboxId || '').trim()) {
+      return {
+        code: 'FORBIDDEN_REP_CASHBOX_SELECTION',
+        message: 'لا يمكن للمندوب تحديد خزينة إدارية في المرتجعات',
+      };
+    }
+    if (payload?.type === 'purchase_return') {
+      return {
+        code: 'FORBIDDEN_REP_DIRECT_PURCHASE_RETURN',
+        message: 'لا يمكن للمندوب تنفيذ مرتجع مشتريات مباشرة',
+      };
+    }
+    const isCashRefund =
+      String(payload?.refundType || '').toLowerCase() === 'cash' ||
+      Number(payload?.cashRefundAmount || 0) > 0;
+    if (isCashRefund) {
+      return {
+        code: 'FORBIDDEN_REP_CASH_RETURN',
+        message: 'لا يمكن للمندوب تنفيذ مرتجع نقدي مباشرة',
+      };
+    }
+  }
+  if (opType === 'create_purchase_return' && user.role === 'representative') {
+    return {
+      code: 'FORBIDDEN_REP_DIRECT_PURCHASE_RETURN',
+      message: 'لا يمكن للمندوب تنفيذ مرتجع مشتريات مباشرة',
+    };
+  }
+
+  // Customers cannot invoke any financial, treasury, custody, or stock-mutation sync ops
+  if (user.role === 'customer' && AUTO_DELTA_BLOCKED_FINANCIAL_AND_STOCK_OPS.has(opType)) {
+    return {
+      code: 'FORBIDDEN_STAFF_ONLY',
+      message: 'هذه العملية مخصصة لموظفي وإدارة الشركة فقط',
+    };
+  }
+
+  return null;
+}
+
 router.post(
   '/push',
   asyncHandler(async (req, res) => {
@@ -1536,6 +1644,21 @@ router.post(
       }
 
       const op = resolveChainedLocalIdsInOp(rawOp, localIdMap);
+
+      // Always verify role/permission boundaries BEFORE sync-channel classification
+      // so unauthorized callers receive their true RBAC error code rather than AUTO_TECHNICAL_SYNC_BLOCKED.
+      const rbacFailure = checkSyncPushRbacPrecheck(op, req.auth);
+      if (rbacFailure) {
+        results.push({
+          operationId: String(op.operationId),
+          status: 'failed',
+          code: rbacFailure.code,
+          error: rbacFailure.message,
+          blockedByRbac: true,
+          syncChannel: serverChannel,
+        });
+        continue;
+      }
 
       const guardFailure = checkAutoPushGuard(op, req.auth, boundBatchOpIds);
       if (guardFailure) {

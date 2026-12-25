@@ -579,21 +579,36 @@ async function runAuditLifecycleSuite(label) {
       });
       assert.equal(expRes.status, 201);
 
-      const syncCashRes = await req(baseUrl, 'POST', '/api/sync/push', {
+      const cashOpPayload = {
+        operationId: `op-cash-${Date.now()}`,
+        operationType: 'execute_cash_operation',
+        entityType: 'cashbox',
+        payload: { type: 'cash_deposit', cashboxId: cashboxMainId, amount: 100, category: 'إيداع أوفلاين' },
+      };
+      // Technical /api/sync/push must block financial cash ops with AUTO_TECHNICAL_SYNC_BLOCKED
+      const blockedAutoCashRes = await req(baseUrl, 'POST', '/api/sync/push', {
         token: acctToken,
-        body: {
-          operations: [
-            {
-              operationId: `op-cash-${Date.now()}`,
-              operationType: 'execute_cash_operation',
-              entityType: 'cashbox',
-              payload: { type: 'cash_deposit', cashboxId: cashboxMainId, amount: 100, category: 'إيداع أوفلاين' },
-            },
-          ],
-        },
+        body: { operations: [cashOpPayload] },
+      });
+      assert.equal(blockedAutoCashRes.status, 200);
+      assert.equal(blockedAutoCashRes.json.results[0].status, 'failed');
+      assert.equal(blockedAutoCashRes.json.results[0].code, 'AUTO_TECHNICAL_SYNC_BLOCKED');
+
+      // Authorized accountant executes cash_deposit via manual /api/sync/send (+ replay dedup)
+      const syncCashRes = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: acctToken,
+        body: { operations: [cashOpPayload] },
       });
       assert.equal(syncCashRes.status, 200);
       assert.equal(syncCashRes.json.results[0].status, 'synced');
+
+      const syncCashReplay = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: acctToken,
+        body: { operations: [cashOpPayload] },
+      });
+      assert.equal(syncCashReplay.status, 200);
+      assert.equal(syncCashReplay.json.results[0].status, 'synced');
+      assert.equal(syncCashReplay.json.results[0].deduplicated, true);
 
       // Accountant WITHOUT canManageCashboxes is STILL blocked (403) from cashbox_transfer
       const transferForbidden = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
@@ -602,18 +617,23 @@ async function runAuditLifecycleSuite(label) {
       });
       assert.equal(transferForbidden.status, 403);
 
-      const syncTransferForbidden = await req(baseUrl, 'POST', '/api/sync/push', {
+      const transferOp = {
+        operationId: `op-tr-block-${Date.now()}`,
+        operationType: 'execute_cash_operation',
+        entityType: 'cashbox',
+        payload: { type: 'cashbox_transfer', fromId: cashboxMainId, toId: cashboxSecId, amount: 100 },
+      };
+      const syncTransferForbiddenPush = await req(baseUrl, 'POST', '/api/sync/push', {
         token: acctToken,
-        body: {
-          operations: [
-            {
-              operationId: `op-tr-block-${Date.now()}`,
-              operationType: 'execute_cash_operation',
-              entityType: 'cashbox',
-              payload: { type: 'cashbox_transfer', fromId: cashboxMainId, toId: cashboxSecId, amount: 100 },
-            },
-          ],
-        },
+        body: { operations: [transferOp] },
+      });
+      assert.equal(syncTransferForbiddenPush.status, 200);
+      assert.equal(syncTransferForbiddenPush.json.results[0].status, 'failed');
+      assert.equal(syncTransferForbiddenPush.json.results[0].code, 'FORBIDDEN_PERMISSION');
+
+      const syncTransferForbidden = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: acctToken,
+        body: { operations: [transferOp] },
       });
       assert.equal(syncTransferForbidden.status, 200);
       assert.equal(syncTransferForbidden.json.results[0].status, 'failed');

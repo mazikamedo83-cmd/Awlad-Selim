@@ -639,51 +639,42 @@ try {
     const wh2Id = wh2Res.json.warehouse.id;
     const stockBefore = (await req('GET', '/api/admin/bootstrap', { token: adminToken })).json.data.products.find((p: any) => p.id === prodId).stockPerWarehouse[mainWhId];
 
-    const push1 = await req('POST', '/api/sync/push', {
-      token: adminToken,
-      body: {
-        operations: [
-          {
-            operationId: trfOpId,
-            operationType: 'transfer_stock',
-            entityType: 'warehouse',
-            entityId: prodId,
-            payload: { productId: prodId, fromWarehouseId: mainWhId, toWarehouseId: wh2Id, quantity: 2, notes: 'تحويل' },
-          },
-          {
-            operationId: dmgOpId,
-            operationType: 'record_damaged_stock',
-            entityType: 'warehouse',
-            entityId: prodId,
-            payload: { productId: prodId, warehouseId: mainWhId, quantity: 1, reason: 'تلف' },
-          },
-        ],
+    const stockOps = [
+      {
+        operationId: trfOpId,
+        operationType: 'transfer_stock',
+        entityType: 'warehouse',
+        entityId: prodId,
+        payload: { productId: prodId, fromWarehouseId: mainWhId, toWarehouseId: wh2Id, quantity: 2, notes: 'تحويل' },
       },
+      {
+        operationId: dmgOpId,
+        operationType: 'record_damaged_stock',
+        entityType: 'warehouse',
+        entityId: prodId,
+        payload: { productId: prodId, warehouseId: mainWhId, quantity: 1, reason: 'تلف' },
+      },
+    ];
+    // Technical /api/sync/push must block stock mutations
+    const blockedPush = await req('POST', '/api/sync/push', {
+      token: adminToken,
+      body: { operations: stockOps },
+    });
+    assert.equal(blockedPush.status, 200);
+    assert.ok(blockedPush.json.results.every((r: any) => r.status === 'failed' && r.code === 'AUTO_TECHNICAL_SYNC_BLOCKED'));
+
+    // Manual /api/sync/send executes cleanly
+    const push1 = await req('POST', '/api/sync/send', {
+      token: adminToken,
+      body: { operations: stockOps },
     });
     assert.equal(push1.status, 200);
     assert.ok(push1.json.results.every((r: any) => r.status === 'synced'));
 
-    // Retry identical operationIds after reconnect
-    const pushRetry = await req('POST', '/api/sync/push', {
+    // Retry identical operationIds on manual /api/sync/send after reconnect
+    const pushRetry = await req('POST', '/api/sync/send', {
       token: adminToken,
-      body: {
-        operations: [
-          {
-            operationId: trfOpId,
-            operationType: 'transfer_stock',
-            entityType: 'warehouse',
-            entityId: prodId,
-            payload: { productId: prodId, fromWarehouseId: mainWhId, toWarehouseId: wh2Id, quantity: 2, notes: 'تحويل' },
-          },
-          {
-            operationId: dmgOpId,
-            operationType: 'record_damaged_stock',
-            entityType: 'warehouse',
-            entityId: prodId,
-            payload: { productId: prodId, warehouseId: mainWhId, quantity: 1, reason: 'تلف' },
-          },
-        ],
-      },
+      body: { operations: stockOps },
     });
     assert.equal(pushRetry.status, 200);
     assert.ok(pushRetry.json.results.every((r: any) => r.status === 'synced' && r.deduplicated === true));

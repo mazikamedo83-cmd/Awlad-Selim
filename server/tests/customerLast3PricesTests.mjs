@@ -588,15 +588,25 @@ async function runModeSuite(modeName, usePgMem = false) {
         },
       };
 
-      const push1 = await req(baseUrl, 'POST', '/api/sync/push', {
+      // Technical /api/sync/push must block sales invoice creation
+      const blockedPush = await req(baseUrl, 'POST', '/api/sync/push', {
+        token: salesToken,
+        body: { deviceId: 'dev-offline-1', operations: [offlineOp] },
+      });
+      assert.equal(blockedPush.status, 200);
+      assert.equal(blockedPush.json.results[0].status, 'failed');
+      assert.equal(blockedPush.json.results[0].code, 'AUTO_TECHNICAL_SYNC_BLOCKED');
+
+      // Manual /api/sync/send executes cleanly
+      const push1 = await req(baseUrl, 'POST', '/api/sync/send', {
         token: salesToken,
         body: { deviceId: 'dev-offline-1', operations: [offlineOp] },
       });
       assert.equal(push1.status, 200);
       assert.equal(push1.json.results[0].status, 'synced');
 
-      // Replay identical offline operation -> must deduplicate cleanly!
-      const push2 = await req(baseUrl, 'POST', '/api/sync/push', {
+      // Replay identical manual send operation -> must deduplicate cleanly!
+      const push2 = await req(baseUrl, 'POST', '/api/sync/send', {
         token: salesToken,
         body: { deviceId: 'dev-offline-1', operations: [offlineOp] },
       });

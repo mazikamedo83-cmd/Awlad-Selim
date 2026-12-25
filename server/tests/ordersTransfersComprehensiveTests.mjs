@@ -841,12 +841,25 @@ async function runSuite(label, isPg) {
         },
       ];
 
-      const push1 = await req(baseUrl, 'POST', '/api/sync/push', { token: adminToken, body: { operations: ops } });
+      // Technical /api/sync/push must block stock mutations (transfer_stock & stock_transfer_create)
+      const blockedAuto = await req(baseUrl, 'POST', '/api/sync/push', { token: adminToken, body: { operations: ops } });
+      assert.equal(blockedAuto.status, 200);
+      assert.equal(
+        blockedAuto.json.results.find((r) => r.operationId === 'SYNC-DIRECT-STK-1')?.code,
+        'AUTO_TECHNICAL_SYNC_BLOCKED'
+      );
+      assert.equal(
+        blockedAuto.json.results.find((r) => r.operationId === 'SYNC-STR-CRE-1')?.code,
+        'AUTO_TECHNICAL_SYNC_BLOCKED'
+      );
+
+      // Manual /api/sync/send executes all 3 cleanly
+      const push1 = await req(baseUrl, 'POST', '/api/sync/send', { token: adminToken, body: { operations: ops } });
       assert.equal(push1.status, 200);
       assert.equal(push1.json.results.filter((r) => r.status === 'synced').length, 3);
 
-      // Replay identical batch -> all deduplicated, zero double cash/stock mutation
-      const push2 = await req(baseUrl, 'POST', '/api/sync/push', { token: adminToken, body: { operations: ops } });
+      // Replay identical batch via manual /api/sync/send -> all deduplicated, zero double cash/stock mutation
+      const push2 = await req(baseUrl, 'POST', '/api/sync/send', { token: adminToken, body: { operations: ops } });
       assert.equal(push2.status, 200);
       assert.equal(push2.json.results.every((r) => r.status === 'synced' && r.deduplicated === true), true);
 
@@ -1121,40 +1134,50 @@ async function runSuite(label, isPg) {
       // 13f. Chained offline sync push: create -> submit -> approve -> execute in one batch using localId
       const bootBeforeChain = await getBootstrap(baseUrl, adminToken);
       const wh2BeforeChain = Number(bootBeforeChain.products.find((p) => p.id === prodId).stockPerWarehouse[wh2Id] || 0);
-      const chainRes = await req(baseUrl, 'POST', '/api/sync/push', {
-        token: adminToken,
-        body: {
-          operations: [
-            {
-              operationId: 'CHAIN-STR-1',
-              operationType: 'stock_transfer_create',
-              entityType: 'stock_transfer_request',
-              localId: 'LOC-CHAIN-STR-1',
-              payload: { sourceWarehouseId: wh1Id, targetWarehouseId: wh2Id, items: [{ productId: prodId, requestedQty: 2 }] },
-            },
-            {
-              operationId: 'CHAIN-STR-2',
-              operationType: 'stock_transfer_submit',
-              entityType: 'stock_transfer_request',
-              payload: { transferId: 'LOC-CHAIN-STR-1' },
-            },
-            {
-              operationId: 'CHAIN-STR-3',
-              operationType: 'stock_transfer_approve',
-              entityType: 'stock_transfer_request',
-              payload: { transferId: 'LOC-CHAIN-STR-1' },
-            },
-            {
-              operationId: 'CHAIN-STR-4',
-              operationType: 'stock_transfer_execute',
-              entityType: 'stock_transfer_request',
-              payload: { transferId: 'LOC-CHAIN-STR-1' },
-            },
-          ],
+      const chainOps = [
+        {
+          operationId: 'CHAIN-STR-1',
+          operationType: 'stock_transfer_create',
+          entityType: 'stock_transfer_request',
+          localId: 'LOC-CHAIN-STR-1',
+          payload: { sourceWarehouseId: wh1Id, targetWarehouseId: wh2Id, items: [{ productId: prodId, requestedQty: 2 }] },
         },
+        {
+          operationId: 'CHAIN-STR-2',
+          operationType: 'stock_transfer_submit',
+          entityType: 'stock_transfer_request',
+          payload: { transferId: 'LOC-CHAIN-STR-1' },
+        },
+        {
+          operationId: 'CHAIN-STR-3',
+          operationType: 'stock_transfer_approve',
+          entityType: 'stock_transfer_request',
+          payload: { transferId: 'LOC-CHAIN-STR-1' },
+        },
+        {
+          operationId: 'CHAIN-STR-4',
+          operationType: 'stock_transfer_execute',
+          entityType: 'stock_transfer_request',
+          payload: { transferId: 'LOC-CHAIN-STR-1' },
+        },
+      ];
+      const chainBlocked = await req(baseUrl, 'POST', '/api/sync/push', {
+        token: adminToken,
+        body: { operations: chainOps },
+      });
+      assert.equal(chainBlocked.status, 200);
+      assert.equal(
+        chainBlocked.json.results.every((r) => r.status === 'failed' && r.code === 'AUTO_TECHNICAL_SYNC_BLOCKED'),
+        true,
+        'All 4 chained stock transfer ops must be blocked on technical /api/sync/push'
+      );
+
+      const chainRes = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: adminToken,
+        body: { operations: chainOps },
       });
       assert.equal(chainRes.status, 200);
-      assert.equal(chainRes.json.results.every((r) => r.status === 'synced'), true, 'All 4 chained offline transfer ops should sync');
+      assert.equal(chainRes.json.results.every((r) => r.status === 'synced'), true, 'All 4 chained manual transfer ops should sync');
       const bootAfterChain = await getBootstrap(baseUrl, adminToken);
       const wh2AfterChain = Number(bootAfterChain.products.find((p) => p.id === prodId).stockPerWarehouse[wh2Id] || 0);
       assert.equal(wh2AfterChain, wh2BeforeChain + 2);
