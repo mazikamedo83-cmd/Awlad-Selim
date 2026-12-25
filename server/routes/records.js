@@ -82,6 +82,9 @@ const NUMERIC_ROW_KEYS = new Set([
   'executedQty', 'receivedQty', 'systemQty', 'actualQty', 'varianceQty',
   'liveQtyAtApproval', 'unitFactor', 'availableQtySnapshot', 'netSettlementAmount',
   'attachedCashAmount', 'varianceAmount', 'expectedBalance', 'countedBalance',
+  'grandTotal', 'unitPrice', 'total', 'actualReceivedQty', 'rejectedQty',
+  'remainingCustodyQty', 'totalRecords', 'migratedRecords', 'failedRecords',
+  'usedCount',
 ]);
 
 function mapSimpleRow(r) {
@@ -108,6 +111,61 @@ function mapExpenseIncomeRow(r) {
     mapped.recordNumber = mapped.voucherNumber;
   }
   return mapped;
+}
+
+function enrichInstallmentItem(item, refDate = new Date().toISOString().slice(0, 10)) {
+  const amount = Number(Number(item?.amount || 0).toFixed(2));
+  const paidAmount = Number(Math.max(0, Number(item?.paidAmount || 0)).toFixed(2));
+  const remainingAmount = Number(Math.max(0, amount - paidAmount).toFixed(2));
+  let status = 'pending';
+  if (paidAmount >= amount - 0.005 && amount > 0) {
+    status = 'paid';
+  } else if (paidAmount > 0.005) {
+    status = 'partial';
+  } else if (item?.dueDate && String(item.dueDate).slice(0, 10) < refDate) {
+    status = 'overdue';
+  }
+  return {
+    ...item,
+    amount,
+    paidAmount,
+    remainingAmount,
+    status,
+    payments: Array.isArray(item?.payments) ? item.payments : [],
+  };
+}
+
+function mapInstallmentScheduleRow(r, isPg = true) {
+  if (!r || typeof r !== 'object') return r;
+  const rawItems = isPg ? (r.installments_data || r.items || []) : (r.items || r.installmentsData || []);
+  const items = (Array.isArray(rawItems) ? rawItems : []).map((it) => enrichInstallmentItem(it));
+  const totalAmount = Number(Number(isPg ? (r.total_amount ?? r.totalAmount ?? 0) : (r.totalAmount ?? 0)).toFixed(2));
+  const paidAmount = Number(items.reduce((acc, it) => acc + Number(it.paidAmount || 0), 0).toFixed(2));
+  const remainingAmount = Number(Math.max(0, totalAmount - paidAmount).toFixed(2));
+  const allPaid = items.length > 0 && remainingAmount <= 0.005;
+  const rawStart = isPg ? (r.start_date ?? r.startDate) : r.startDate;
+  return {
+    id: r.id,
+    scheduleNumber: isPg ? (r.schedule_number ?? r.scheduleNumber ?? '') : (r.scheduleNumber || ''),
+    customerId: isPg ? (r.customer_id ?? r.customerId ?? '') : (r.customerId || ''),
+    customerName: isPg ? (r.customer_name ?? r.customerName ?? '') : (r.customerName || ''),
+    invoiceId: (isPg ? (r.invoice_id ?? r.invoiceId) : r.invoiceId) || undefined,
+    invoiceNumber: (isPg ? (r.invoice_number ?? r.invoiceNumber) : r.invoiceNumber) || '',
+    totalAmount,
+    paidAmount,
+    remainingAmount,
+    numberOfInstallments: Number((isPg ? (r.number_of_installments ?? r.numberOfInstallments) : r.numberOfInstallments) || items.length || 1),
+    intervalType: (isPg ? (r.interval_type ?? r.intervalType) : r.intervalType) || 'weekly',
+    intervalDays: Number((isPg ? (r.interval_days ?? r.intervalDays) : r.intervalDays) || 7),
+    startDate: rawStart ? String(rawStart instanceof Date ? rawStart.toISOString() : rawStart).slice(0, 10) : (items[0]?.dueDate || ''),
+    status: allPaid ? 'completed' : (r.status || 'active'),
+    items,
+    auditLog: Array.isArray(isPg ? (r.audit_log ?? r.auditLog) : r.auditLog) ? (isPg ? (r.audit_log ?? r.auditLog) : r.auditLog) : [],
+    notes: r.notes || '',
+    createdBy: (isPg ? (r.created_by ?? r.createdBy) : r.createdBy) || '',
+    createdAt: isPg ? isoTimestamp(r.created_at) : (r.createdAt || ''),
+    updatedAt: isPg ? isoTimestamp(r.updated_at || r.created_at) : (r.updatedAt || r.createdAt || ''),
+  };
 }
 
 async function hydrateChildItemsBatch(pool, items, table, fkCol, orderCol = 'id') {
@@ -374,6 +432,7 @@ const ENTITY_REGISTRY = Object.freeze({
     searchCols: ['name', 'code', 'phone', 'secondary_phone', 'shop_name', 'address', 'area', 'city'],
     filterCols: {
       status: 'status',
+      accountStatus: 'account_status',
       assignedRepId: 'assigned_rep_id',
       customerGroup: 'customer_group',
     },
@@ -854,7 +913,7 @@ const ENTITY_REGISTRY = Object.freeze({
     searchCols: ['schedule_number', 'customer_name', 'invoice_number', 'notes'],
     filterCols: { status: 'status', customerId: 'customer_id' },
     jsonKey: 'installments',
-    mapRow: mapSimpleRow,
+    mapRow: (r) => mapInstallmentScheduleRow(r, true),
     authorize: ({ user }) => {
       if (user.role === 'customer' || user.role === 'admin') return true;
       return hasAnyPerm(user, ['canManageAccounts', 'canManageCashboxes', 'canViewReports', 'canViewDebts']);
@@ -1319,6 +1378,358 @@ const ENTITY_REGISTRY = Object.freeze({
     mapRow: mapSimpleRow,
     authorize: ({ user }) => user.role === 'admin' || hasAnyPerm(user, ['canManageSettings']),
   },
+
+  quotes: {
+    table: 'invoices',
+    baseWhere: `type = 'quote'`,
+    dateCol: 'date',
+    idCol: 'id',
+    defaultSort: 'date',
+    sortCols: {
+      date: { sql: 'date', numeric: false },
+      createdAt: { sql: 'created_at', numeric: false },
+      grandTotal: { sql: 'grand_total', numeric: true },
+      invoiceNumber: { sql: 'invoice_number', numeric: false },
+    },
+    searchCols: ['invoice_number', 'customer_name', 'representative_name', 'notes'],
+    filterCols: {
+      status: 'status',
+      customerId: 'customer_id',
+      representativeId: 'representative_id',
+      warehouseId: 'warehouse_id',
+    },
+    jsonKey: 'invoices',
+    jsonFilter: (r) => r.type === 'quote',
+    mapRow: mapPgInvoiceHeaderOnly,
+    authorize: ({ user }) => {
+      if (user.role === 'customer') return false;
+      if (user.role === 'representative') return true;
+      return hasAnyPerm(user, ['canViewInvoices', 'canView', 'canManageSales', 'canViewReports']);
+    },
+    scopeSql: async ({ user, rep, addParam }) => {
+      if (user.role === 'representative') {
+        if (!rep?.id) return `created_by_user_id = ${addParam(user.id)}`;
+        const p1 = addParam(rep.id);
+        const p2 = addParam(user.id);
+        return `(representative_id = ${p1} OR created_by_user_id = ${p2})`;
+      }
+      return '';
+    },
+    redactFor: (user) => user.role === 'representative',
+  },
+
+  sales_return_requests: {
+    table: 'sales_return_requests',
+    dateCol: 'date',
+    idCol: 'id',
+    defaultSort: 'createdAt',
+    sortCols: {
+      createdAt: { sql: 'created_at', numeric: false },
+      date: { sql: 'date', numeric: false },
+      grandTotal: { sql: 'grand_total', numeric: true },
+      requestNumber: { sql: 'request_number', numeric: false },
+    },
+    searchCols: ['request_number', 'original_invoice_number', 'customer_name', 'representative_name', 'reason', 'notes'],
+    filterCols: {
+      status: 'status',
+      customerId: 'customer_id',
+      representativeId: 'representative_id',
+      warehouseId: 'warehouse_id',
+    },
+    jsonKey: 'salesReturnRequests',
+    mapRow: mapSimpleRow,
+    authorize: ({ user }) => {
+      if (user.role === 'customer') return false;
+      if (user.role === 'representative') return true;
+      return hasAnyPerm(user, ['canView', 'canManageSales', 'canApprove', 'canViewReports']);
+    },
+    scopeSql: async ({ user, rep, addParam }) => {
+      if (user.role === 'representative') {
+        if (!rep?.id) return `requested_by_user_id = ${addParam(user.id)}`;
+        const p1 = addParam(rep.id);
+        const p2 = addParam(user.id);
+        return `(representative_id = ${p1} OR requested_by_user_id = ${p2})`;
+      }
+      return '';
+    },
+  },
+
+  purchase_return_requests: {
+    table: 'purchase_return_requests',
+    dateCol: 'date',
+    idCol: 'id',
+    defaultSort: 'createdAt',
+    sortCols: {
+      createdAt: { sql: 'created_at', numeric: false },
+      date: { sql: 'date', numeric: false },
+      grandTotal: { sql: 'grand_total', numeric: true },
+      requestNumber: { sql: 'request_number', numeric: false },
+    },
+    searchCols: ['request_number', 'original_invoice_number', 'supplier_name', 'representative_name', 'reason', 'notes'],
+    filterCols: {
+      status: 'status',
+      supplierId: 'supplier_id',
+      representativeId: 'representative_id',
+      warehouseId: 'warehouse_id',
+    },
+    jsonKey: 'purchaseReturnRequests',
+    mapRow: mapSimpleRow,
+    authorize: ({ user }) => {
+      if (user.role === 'customer') return false;
+      if (user.role === 'representative') return true;
+      return hasAnyPerm(user, ['canView', 'canManagePurchases', 'canApprove', 'canViewReports']);
+    },
+    scopeSql: async ({ user, rep, addParam }) => {
+      if (user.role === 'representative') {
+        if (!rep?.id) return `requested_by_user_id = ${addParam(user.id)}`;
+        const p1 = addParam(rep.id);
+        const p2 = addParam(user.id);
+        return `(representative_id = ${p1} OR requested_by_user_id = ${p2})`;
+      }
+      return '';
+    },
+  },
+
+  rep_custody_return_requests: {
+    table: 'rep_custody_return_requests',
+    dateCol: 'date',
+    idCol: 'id',
+    defaultSort: 'createdAt',
+    sortCols: {
+      createdAt: { sql: 'created_at', numeric: false },
+      date: { sql: 'date', numeric: false },
+      requestNumber: { sql: 'request_number', numeric: false },
+    },
+    searchCols: ['request_number', 'representative_name', 'van_warehouse_name', 'target_warehouse_name', 'notes'],
+    filterCols: {
+      status: 'status',
+      representativeId: 'representative_id',
+      vanWarehouseId: 'van_warehouse_id',
+      targetWarehouseId: 'target_warehouse_id',
+    },
+    jsonKey: 'repCustodyReturnRequests',
+    mapRow: mapSimpleRow,
+    authorize: ({ user }) => {
+      if (user.role === 'customer') return false;
+      if (user.role === 'representative') return true;
+      return hasAnyPerm(user, ['canManageWarehouses', 'canManageTransfers', 'canManageReps', 'canApproveRepCustody']);
+    },
+    scopeSql: async ({ user, rep, addParam }) => {
+      if (user.role === 'representative') {
+        if (!rep?.id) return `requested_by_user_id = ${addParam(user.id)}`;
+        const p1 = addParam(rep.id);
+        const p2 = addParam(user.id);
+        return `(representative_id = ${p1} OR requested_by_user_id = ${p2})`;
+      }
+      return '';
+    },
+  },
+
+  identities: {
+    table: 'identities',
+    dateCol: 'created_at',
+    idCol: 'id',
+    defaultSort: 'createdAt',
+    sortCols: {
+      createdAt: { sql: 'created_at', numeric: false },
+      fullName: { sql: 'full_name', numeric: false },
+    },
+    searchCols: ['full_name', 'primary_phone', 'normalized_phone', 'national_id', 'commercial_reg', 'notes'],
+    filterCols: { status: 'status', identityType: 'identity_type' },
+    jsonKey: 'identities',
+    mapRow: mapSimpleRow,
+    authorize: ({ user }) => user.role === 'admin' || hasAnyPerm(user, ['canManageUsers']),
+  },
+
+  pairing_tokens: {
+    table: 'pairing_tokens',
+    dateCol: 'created_at',
+    idCol: 'id',
+    defaultSort: 'createdAt',
+    sortCols: {
+      createdAt: { sql: 'created_at', numeric: false },
+      expiresAt: { sql: 'expires_at', numeric: false },
+    },
+    searchCols: ['token_preview', 'created_by_name', 'target_user_name', 'target_role', 'notes'],
+    filterCols: { targetRole: 'target_role', targetDeviceType: 'target_device_type' },
+    jsonKey: 'pairingTokens',
+    mapRow: (r) => {
+      const mapped = mapSimpleRow(r);
+      if (mapped) delete mapped.tokenHash;
+      return mapped;
+    },
+    authorize: ({ user }) => user.role === 'admin' || hasAnyPerm(user, ['canManageSettings']),
+  },
+
+  migration_logs: {
+    table: 'migration_logs',
+    dateCol: 'timestamp',
+    idCol: 'id',
+    defaultSort: 'timestamp',
+    sortCols: {
+      timestamp: { sql: 'timestamp', numeric: false },
+      version: { sql: 'version', numeric: false },
+    },
+    searchCols: ['version', 'action', 'source', 'destination', 'executed_by', 'notes'],
+    filterCols: { status: 'status' },
+    jsonKey: 'migrationLogs',
+    mapRow: mapSimpleRow,
+    authorize: ({ user }) => user.role === 'admin' || hasAnyPerm(user, ['canManageSettings']),
+  },
+
+  invoice_items: {
+    table: 'invoice_items',
+    dateCol: null,
+    idCol: 'id',
+    defaultSort: 'id',
+    sortCols: {
+      id: { sql: 'id', numeric: false },
+      productName: { sql: 'product_name', numeric: false },
+      quantity: { sql: 'quantity', numeric: true },
+      unitPrice: { sql: 'unit_price', numeric: true },
+      total: { sql: 'total', numeric: true },
+    },
+    searchCols: ['product_name', 'barcode', 'group_name', 'category_name', 'unit'],
+    filterCols: {
+      invoiceId: 'invoice_id',
+      productId: 'product_id',
+      categoryId: 'category_id',
+      groupId: 'group_id',
+    },
+    jsonKey: '__invoice_items__',
+    mapRow: mapSimpleRow,
+    authorize: ({ user }) => {
+      if (user.role === 'admin' || user.role === 'representative' || user.role === 'customer') return true;
+      return hasAnyPerm(user, ['canViewInvoices', 'canView', 'canManageSales', 'canManagePurchases', 'canCreatePurchase', 'canViewReports', 'canManageTransfers']);
+    },
+    scopeSql: async ({ user, customer, rep, addParam }) => {
+      if (user.role === 'customer') {
+        if (!customer?.id) return '1 = 0';
+        const cid = addParam(customer.id);
+        return `invoice_id IN (SELECT inv.id FROM invoices inv WHERE inv.type = 'sales' AND inv.status = 'confirmed' AND inv.customer_id = ${cid})`;
+      }
+      if (user.role === 'representative') {
+        const canPurchase = user.permissions?.canCreatePurchase === true || user.permissions?.canManagePurchases === true;
+        const typeFilter = canPurchase ? `inv.type IN ('sales', 'purchase', 'quote')` : `inv.type IN ('sales', 'quote')`;
+        if (!rep?.id) {
+          const uid = addParam(user.id);
+          return `invoice_id IN (SELECT inv.id FROM invoices inv WHERE ${typeFilter} AND inv.created_by_user_id = ${uid})`;
+        }
+        const p1 = addParam(rep.id);
+        const p2 = addParam(user.id);
+        return `invoice_id IN (SELECT inv.id FROM invoices inv WHERE ${typeFilter} AND (inv.representative_id = ${p1} OR inv.created_by_user_id = ${p2}))`;
+      }
+      if (user.role !== 'admin') {
+        const canSales = hasAnyPerm(user, ['canViewInvoices', 'canView', 'canManageSales', 'canViewReports', 'canManageTransfers']);
+        const canPurchase = hasAnyPerm(user, ['canManagePurchases', 'canCreatePurchase', 'canView', 'canViewReports']);
+        if (!canSales && canPurchase) {
+          return `invoice_id IN (SELECT inv.id FROM invoices inv WHERE inv.type = 'purchase')`;
+        }
+        if (canSales && !canPurchase) {
+          return `invoice_id IN (SELECT inv.id FROM invoices inv WHERE inv.type IN ('sales', 'quote'))`;
+        }
+      }
+      return '';
+    },
+    redactFor: (user) => user.role === 'representative' || user.role === 'customer',
+  },
+
+  stock_count_items: {
+    table: 'stock_count_items',
+    dateCol: null,
+    idCol: 'id',
+    defaultSort: 'id',
+    sortCols: {
+      id: { sql: 'id', numeric: false },
+      productName: { sql: 'product_name', numeric: false },
+      systemQty: { sql: 'system_qty', numeric: true },
+      actualQty: { sql: 'actual_qty', numeric: true },
+      varianceQty: { sql: 'variance_qty', numeric: true },
+    },
+    searchCols: ['product_name', 'product_code', 'product_barcode', 'unit', 'reason'],
+    filterCols: {
+      countId: 'count_id',
+      varianceType: 'variance_type',
+      productId: 'product_id',
+    },
+    jsonKey: '__stock_count_items__',
+    mapRow: mapSimpleRow,
+    authorize: ({ user }) =>
+      user.role !== 'customer' &&
+      hasAnyPerm(user, ['canManageInventory', 'canCreateStockCount', 'canApproveStockCount', 'canManageWarehouses']),
+  },
+
+  rep_custody_ledger: {
+    table: 'rep_custody_ledger',
+    dateCol: 'entry_date',
+    idCol: 'id',
+    defaultSort: 'createdAt',
+    sortCols: {
+      createdAt: { sql: 'created_at', numeric: false },
+      entryDate: { sql: 'entry_date', numeric: false },
+      entryNumber: { sql: 'entry_number', numeric: false },
+      amount: { sql: 'amount', numeric: true },
+    },
+    searchCols: [
+      'entry_number',
+      'representative_name',
+      'related_invoice_number',
+      'related_customer_name',
+      'related_transfer_number',
+      'notes',
+    ],
+    filterCols: {
+      representativeId: 'representative_id',
+      custodyCashboxId: 'custody_cashbox_id',
+      entryType: 'entry_type',
+      direction: 'direction',
+      status: 'status',
+      relatedTransferId: 'related_transfer_id',
+    },
+    jsonKey: 'repCustodyLedger',
+    mapRow: mapSimpleRow,
+    authorize: ({ user }) => {
+      if (user.role === 'customer') return false;
+      if (user.role === 'representative' || user.role === 'admin') return true;
+      return hasAnyPerm(user, [
+        'canManageCashboxes',
+        'canManageAccounts',
+        'canManageReps',
+        'canViewTreasuryReports',
+        'canViewReports',
+        'canViewRepCustody',
+      ]);
+    },
+    scopeSql: async ({ user, rep, addParam }) => {
+      if (user.role === 'representative') {
+        if (!rep?.id) return '1 = 0';
+        return `representative_id = ${addParam(rep.id)}`;
+      }
+      return '';
+    },
+  },
+
+  sync_operation_logs: {
+    table: 'sync_operation_logs',
+    dateCol: 'created_at',
+    idCol: 'id',
+    defaultSort: 'createdAt',
+    sortCols: {
+      createdAt: { sql: 'created_at', numeric: false },
+      operationId: { sql: 'operation_id', numeric: false },
+      status: { sql: 'status', numeric: false },
+    },
+    searchCols: ['operation_id', 'operation_type', 'entity_type', 'entity_id', 'status', 'device_id', 'user_id'],
+    filterCols: {
+      status: 'status',
+      operationType: 'operation_type',
+      entityType: 'entity_type',
+      userId: 'user_id',
+    },
+    jsonKey: 'syncOperationLogs',
+    mapRow: mapSimpleRow,
+    authorize: ({ user }) => user.role === 'admin',
+  },
 });
 
 // ---------------------------------------------------------------------------
@@ -1369,6 +1780,77 @@ router.get(
     const shouldRedact = typeof def.redactFor === 'function' ? def.redactFor(user) : false;
 
     const usingPg = await isPgMode();
+
+    // Explicit ownership checks when querying child details by parent document ID
+    if (entity === 'rep_custody_ledger' && user.role === 'representative') {
+      const requestedRepId = typeof req.query?.representativeId === 'string' ? req.query.representativeId.trim() : '';
+      if (requestedRepId && requestedRepId !== 'all' && (!rep?.id || requestedRepId !== rep.id)) {
+        return res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN_CROSS_REP',
+          error: 'غير مصرح لك بعرض دفتر عهدة مندوب آخر',
+        });
+      }
+    }
+
+    if (entity === 'invoice_items' && typeof req.query?.invoiceId === 'string' && req.query.invoiceId.trim() && req.query.invoiceId.trim() !== 'all') {
+      const targetInvoiceId = req.query.invoiceId.trim().slice(0, 128);
+      if (user.role !== 'admin') {
+        let invRow = null;
+        if (usingPg) {
+          const checkRes = await getPool().query(
+            `SELECT id, type, status, customer_id, representative_id, created_by_user_id FROM invoices WHERE id = $1 LIMIT 1`,
+            [targetInvoiceId]
+          );
+          invRow = checkRes.rows[0]
+            ? {
+                id: checkRes.rows[0].id,
+                type: checkRes.rows[0].type,
+                status: checkRes.rows[0].status,
+                customerId: checkRes.rows[0].customer_id,
+                representativeId: checkRes.rows[0].representative_id,
+                createdByUserId: checkRes.rows[0].created_by_user_id,
+              }
+            : null;
+        } else {
+          const dbCheck = readJsonDatabase();
+          invRow = (dbCheck?.invoices || []).find((i) => i.id === targetInvoiceId) || null;
+        }
+        if (invRow) {
+          if (user.role === 'customer') {
+            if (!customer?.id || invRow.type !== 'sales' || invRow.status !== 'confirmed' || invRow.customerId !== customer.id) {
+              return res.status(403).json({
+                ok: false,
+                code: 'FORBIDDEN_INVOICE_DETAILS',
+                error: 'غير مصرح لك بعرض بنود هذه الفاتورة',
+              });
+            }
+          } else if (user.role === 'representative') {
+            const canPurchase = user.permissions?.canCreatePurchase === true || user.permissions?.canManagePurchases === true;
+            const allowedType = invRow.type === 'sales' || invRow.type === 'quote' || (canPurchase && invRow.type === 'purchase');
+            const isOwn = (rep?.id && invRow.representativeId === rep.id) || invRow.createdByUserId === user.id;
+            if (!allowedType || !isOwn) {
+              return res.status(403).json({
+                ok: false,
+                code: 'FORBIDDEN_INVOICE_DETAILS',
+                error: 'غير مصرح لك بعرض بنود هذه الفاتورة',
+              });
+            }
+          } else {
+            const canSales = hasAnyPerm(user, ['canViewInvoices', 'canView', 'canManageSales', 'canViewReports', 'canManageTransfers']);
+            const canPurchase = hasAnyPerm(user, ['canManagePurchases', 'canCreatePurchase', 'canView', 'canViewReports']);
+            if ((invRow.type === 'purchase' && !canPurchase) || (invRow.type !== 'purchase' && !canSales)) {
+              return res.status(403).json({
+                ok: false,
+                code: 'FORBIDDEN_INVOICE_DETAILS',
+                error: 'ليس لديك صلاحية عرض بنود هذا النوع من الفواتير',
+              });
+            }
+          }
+        }
+      }
+    }
+
     if (usingPg) {
       const pool = getPool();
       const params = [];
@@ -1463,6 +1945,12 @@ router.get(
         items = await hydrateChildItemsBatch(pool, items, 'stock_transfer_request_items', 'transfer_id');
       } else if (entity === 'rep_item_transfers') {
         items = await hydrateChildItemsBatch(pool, items, 'rep_item_transfer_items', 'transfer_id');
+      } else if (entity === 'sales_return_requests') {
+        items = await hydrateChildItemsBatch(pool, items, 'sales_return_request_items', 'request_id');
+      } else if (entity === 'purchase_return_requests') {
+        items = await hydrateChildItemsBatch(pool, items, 'purchase_return_request_items', 'request_id');
+      } else if (entity === 'rep_custody_return_requests') {
+        items = await hydrateChildItemsBatch(pool, items, 'rep_custody_return_request_items', 'request_id');
       }
 
       const lastRaw = pageRows[pageRows.length - 1];
@@ -1489,37 +1977,133 @@ router.get(
 
     // Non-strict local JSON fallback (dev/tests without PostgreSQL)
     const db = readJsonDatabase();
-    let list =
-      def.jsonKey === '__audit_logs__'
-        ? readJsonAuditLogs()
-        : Array.isArray(db?.[def.jsonKey])
-        ? [...db[def.jsonKey]]
-        : [];
+    let list;
+    if (def.jsonKey === '__audit_logs__') {
+      list = readJsonAuditLogs();
+    } else if (def.jsonKey === '__invoice_items__') {
+      const allInvoices = Array.isArray(db?.invoices) ? db.invoices : [];
+      const allowedInvoices = allInvoices.filter((inv) => {
+        if (!inv) return false;
+        if (user.role === 'admin') return true;
+        if (user.role === 'customer') {
+          return Boolean(customer?.id) && inv.type === 'sales' && inv.status === 'confirmed' && inv.customerId === customer.id;
+        }
+        if (user.role === 'representative') {
+          const canPurchase = user.permissions?.canCreatePurchase === true || user.permissions?.canManagePurchases === true;
+          const allowedType = inv.type === 'sales' || inv.type === 'quote' || (canPurchase && inv.type === 'purchase');
+          const isOwn = (rep?.id && inv.representativeId === rep.id) || inv.createdByUserId === user.id;
+          return allowedType && isOwn;
+        }
+        const canSales = hasAnyPerm(user, ['canViewInvoices', 'canView', 'canManageSales', 'canViewReports', 'canManageTransfers']);
+        const canPurchase = hasAnyPerm(user, ['canManagePurchases', 'canCreatePurchase', 'canView', 'canViewReports']);
+        return inv.type === 'purchase' ? canPurchase : canSales;
+      });
+      list = [];
+      for (const inv of allowedInvoices) {
+        for (const it of Array.isArray(inv.items) ? inv.items : []) {
+          list.push({
+            ...it,
+            invoiceId: it.invoiceId || inv.id,
+          });
+        }
+      }
+    } else if (def.jsonKey === '__stock_count_items__') {
+      const allCounts = Array.isArray(db?.stockCounts) ? db.stockCounts : [];
+      list = [];
+      for (const sc of allCounts) {
+        for (const it of Array.isArray(sc?.items) ? sc.items : []) {
+          list.push({
+            ...it,
+            countId: it.countId || sc.id,
+          });
+        }
+      }
+    } else {
+      list = Array.isArray(db?.[def.jsonKey]) ? [...db[def.jsonKey]] : [];
+    }
 
     if (typeof def.jsonFilter === 'function') {
       list = list.filter(def.jsonFilter);
     }
 
-    // Basic RBAC scoping for JSON fallback
+    // Strict RBAC scoping for JSON fallback (mirrors PostgreSQL scopeSql)
     if (user.role === 'customer') {
-      if (entity === 'sales_invoices') list = list.filter((r) => r.customerId === customer?.id && r.status === 'confirmed');
-      else if (entity === 'customer_orders' || entity === 'installments' || entity === 'availability_requests') list = list.filter((r) => r.customerId === customer?.id);
-      else if (entity === 'invoice_returns') list = list.filter((r) => r.type === 'sales_return' && r.partyId === customer?.id);
-      else if (entity === 'products') list = list.filter((r) => r.status !== 'inactive');
-      else if (entity === 'marketing_offers') list = list.filter((r) => r.status === 'published');
+      if (entity === 'sales_invoices') {
+        list = customer?.id
+          ? list.filter((r) => r.customerId === customer.id && r.status === 'confirmed')
+          : [];
+      } else if (entity === 'customer_orders' || entity === 'installments' || entity === 'availability_requests') {
+        list = customer?.id ? list.filter((r) => r.customerId === customer.id) : [];
+      } else if (entity === 'invoice_returns') {
+        list = customer?.id ? list.filter((r) => r.type === 'sales_return' && r.partyId === customer.id) : [];
+      } else if (entity === 'products') {
+        list = list.filter((r) => r.status !== 'inactive');
+      } else if (entity === 'marketing_offers') {
+        list = list.filter((r) => r.status === 'published');
+      } else if (entity === 'notifications') {
+        list = list.filter(
+          (r) =>
+            r.recipientUserId === user.id ||
+            (customer?.id && r.recipientCustomerId === customer.id)
+        );
+      }
     } else if (user.role === 'representative') {
-      if (entity === 'sales_invoices' || entity === 'purchase_invoices') {
-        list = list.filter((r) => r.representativeId === rep?.id || r.createdByUserId === user.id);
+      if (entity === 'sales_invoices' || entity === 'purchase_invoices' || entity === 'quotes') {
+        list = list.filter((r) => (rep?.id && r.representativeId === rep.id) || r.createdByUserId === user.id);
       } else if (entity === 'customer_orders') {
-        list = list.filter((r) => r.representativeId === rep?.id || r.deliveryRepId === rep?.id || r.userId === user.id);
+        list = list.filter(
+          (r) =>
+            (rep?.id && (r.representativeId === rep.id || r.deliveryRepId === rep.id)) ||
+            r.userId === user.id
+        );
+      } else if (entity === 'invoice_returns') {
+        list = list.filter((r) => r.createdByUserId === user.id);
+      } else if (entity === 'sales_return_requests' || entity === 'purchase_return_requests' || entity === 'rep_custody_return_requests') {
+        list = list.filter((r) => (rep?.id && r.representativeId === rep.id) || r.requestedByUserId === user.id);
       } else if (entity === 'customers') {
-        list = list.filter((r) => r.assignedRepId === rep?.id);
+        list = rep?.id ? list.filter((r) => r.assignedRepId === rep.id) : [];
       } else if (entity === 'representatives') {
-        list = list.filter((r) => r.id === rep?.id);
+        list = rep?.id ? list.filter((r) => r.id === rep.id) : [];
       } else if (entity === 'warehouses') {
-        list = list.filter((r) => r.id === rep?.warehouseId);
-      } else if (entity === 'rep_transfers' || entity === 'rep_item_transfers' || entity === 'rep_custody_operations' || entity === 'rep_custody_expenses' || entity === 'rep_custody_settlements' || entity === 'rep_settlement_batches') {
-        list = list.filter((r) => r.representativeId === rep?.id || r.senderId === rep?.id || r.receiverId === rep?.id);
+        list = rep?.warehouseId ? list.filter((r) => r.id === rep.warehouseId) : [];
+      } else if (entity === 'stock_movements') {
+        list = rep?.warehouseId
+          ? list.filter((r) => r.warehouseId === rep.warehouseId || r.targetWarehouseId === rep.warehouseId)
+          : [];
+      } else if (entity === 'stock_transfers') {
+        list = list.filter(
+          (r) =>
+            (rep?.warehouseId && (r.sourceWarehouseId === rep.warehouseId || r.targetWarehouseId === rep.warehouseId)) ||
+            r.createdByUserId === user.id
+        );
+      } else if (entity === 'sales_routes') {
+        list = rep?.id ? list.filter((r) => r.representativeId === rep.id) : [];
+      } else if (
+        entity === 'rep_transfers' ||
+        entity === 'rep_item_transfers' ||
+        entity === 'rep_custody_operations' ||
+        entity === 'rep_custody_expenses' ||
+        entity === 'rep_custody_settlements' ||
+        entity === 'rep_settlement_batches' ||
+        entity === 'rep_custody_ledger'
+      ) {
+        list = rep?.id
+          ? list.filter((r) => r.representativeId === rep.id || r.senderId === rep.id || r.receiverId === rep.id)
+          : [];
+      } else if (entity === 'notifications') {
+        list = list.filter((r) => r.recipientUserId === user.id);
+      } else if (entity === 'sync_conflicts') {
+        list = list.filter((r) => r.userId === user.id);
+      } else if (entity === 'sync_dispatch_batches') {
+        list = list.filter((r) => r.senderUserId === user.id || r.recipientUserId === user.id);
+      }
+    } else if (user.role !== 'admin') {
+      if (entity === 'notifications') {
+        list = list.filter((r) => r.recipientUserId === user.id);
+      } else if (entity === 'sync_conflicts') {
+        list = list.filter((r) => r.userId === user.id);
+      } else if (entity === 'sync_dispatch_batches') {
+        list = list.filter((r) => r.senderUserId === user.id || r.recipientUserId === user.id);
       }
     }
 
@@ -1549,10 +2133,16 @@ router.get(
     }
 
     const mappedItems = list.map((item) => {
+      if (entity === 'installments') {
+        return mapInstallmentScheduleRow(item, false);
+      }
       const copy = { ...item };
       if (entity === 'users') {
         delete copy.passwordHash;
         delete copy.passwordAlgo;
+      }
+      if (entity === 'pairing_tokens') {
+        delete copy.tokenHash;
       }
       return shouldRedact ? redactCostFieldsDeep(copy) : copy;
     });

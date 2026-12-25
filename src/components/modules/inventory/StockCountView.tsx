@@ -1032,10 +1032,13 @@ export const StockCountView: React.FC = () => {
 
             <UnifiedDataTable
               compact
-              searchable={false}
+              searchable
               maxHeightClassName="max-h-72"
               data={reviewCount.items}
               rowKey={(it) => it.id}
+              serverEntity="stock_count_items"
+              serverEnabled={Boolean(reviewCount.id)}
+              serverFilters={{ countId: reviewCount.id }}
               rowClassName={(it) => (it.varianceQty !== 0 ? 'bg-amber-50/30' : '')}
               defaultPageSize={30}
               columns={[

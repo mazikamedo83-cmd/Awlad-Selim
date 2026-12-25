@@ -3,7 +3,8 @@ import { Bell, CheckCheck, X, ArrowLeft, ArrowRight } from 'lucide-react';
 import { MobileNotificationItem } from '../../../types';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
-import { DEFAULT_INFINITE_BATCH_SIZE, useInfiniteSlice } from '../../../hooks/useInfiniteDataList';
+import { DEFAULT_INFINITE_BATCH_SIZE } from '../../../hooks/useInfiniteDataList';
+import { useServerRecordsInfiniteScroll } from '../../../hooks/useServerRecordsInfiniteScroll';
 import { InfiniteScrollSentinel } from '../../common/InfiniteScrollSentinel';
 
 interface MobileNotificationsSheetProps {
@@ -26,21 +27,24 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
   const { t, dir, isRtl } = usePreferences();
   const scrollListRef = useRef<HTMLDivElement | null>(null);
   const {
-    visibleItems: visibleNotifications,
-    totalCount: totalNotifications,
-    loadedCount: loadedNotifications,
+    items: visibleNotifications,
+    totalCount: serverTotalNotifications,
     hasMore: hasMoreNotifications,
+    isInitialLoading: isInitialLoadingNotifications,
     isLoadingMore: isLoadingMoreNotifications,
+    error: notificationsError,
+    retry: retryNotifications,
     sentinelRef: notificationsSentinelRef,
-  } = useInfiniteSlice({
-    items: notifications,
-    getKey: (item) => String(item.id),
-    initialBatchSize: DEFAULT_INFINITE_BATCH_SIZE,
-    batchSize: DEFAULT_INFINITE_BATCH_SIZE,
-    resetKey: isOpen ? 'open' : 'closed',
-    rootRef: scrollListRef,
+  } = useServerRecordsInfiniteScroll<MobileNotificationItem>({
+    entity: 'notifications',
     enabled: isOpen,
+    localItems: notifications,
+    getKey: (item) => String(item.id),
+    pageSize: DEFAULT_INFINITE_BATCH_SIZE,
+    rootRef: scrollListRef,
   });
+  const totalNotifications = serverTotalNotifications ?? visibleNotifications.length;
+  const loadedNotifications = visibleNotifications.length;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -203,7 +207,9 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
               <InfiniteScrollSentinel
                 sentinelRef={notificationsSentinelRef}
                 hasMore={hasMoreNotifications}
-                isLoadingMore={isLoadingMoreNotifications}
+                isLoadingMore={isLoadingMoreNotifications || isInitialLoadingNotifications}
+                error={notificationsError}
+                onRetry={retryNotifications}
                 loadedCount={loadedNotifications}
                 totalCount={totalNotifications}
                 showEndMessage={totalNotifications > DEFAULT_INFINITE_BATCH_SIZE}

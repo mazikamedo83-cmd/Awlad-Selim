@@ -1286,6 +1286,10 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
           title={t('سجل عروض الأسعار', 'Price Quotes Log')}
           subtitle={t('عروض الأسعار لا تخصم من المخزون ولا تُقيد مالياً حتى يتم تحويلها لفاتورة بيع معتمدة', 'Price quotes do not affect inventory or finances until converted to a confirmed sales invoice')}
           data={filteredQuotes}
+          serverEntity="quotes"
+          serverFilters={selectedCustomerFilter ? { customerId: selectedCustomerFilter } : undefined}
+          serverDateFrom={dateFrom || undefined}
+          serverDateTo={dateTo || undefined}
           rowKey={(q) => q.id}
           onRowClick={(q) => setActiveInvoice(q)}
           compact
@@ -1633,10 +1637,13 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
             <UnifiedDataTable<InvoiceItem>
               title={t('أصناف الفاتورة', 'Invoice Items')}
               data={activeInvoice.items}
-              rowKey={(it, i) => `${it.productId || it.productName}-${i}`}
-              searchable={false}
+              rowKey={(it, i) => `${(it as { id?: string }).id || it.productId || it.productName}-${i}`}
+              searchable
+              serverEntity="invoice_items"
+              serverEnabled={Boolean(activeInvoice.id)}
+              serverFilters={{ invoiceId: activeInvoice.id }}
               compact
-              defaultPageSize={25}
+              defaultPageSize={30}
               columns={[
                 {
                   key: 'productName',

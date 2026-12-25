@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { usePreferences } from '../../../context/PreferencesContext';
+import { useAuth } from '../../../context/AuthContext';
 import { formatLocaleDateTime } from '../../../i18n/translator';
 import {
   clearDiagnostics,
@@ -28,8 +29,25 @@ import { saveAndShareDocument } from '../../../services/native';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 
+interface ServerSyncOperationLogRow {
+  id: string;
+  operationId: string;
+  userId?: string;
+  deviceId?: string;
+  operationType: string;
+  entityType: string;
+  entityId?: string;
+  status: string;
+  createdAt?: string;
+}
+
 export const DiagnosticLogsPanel: React.FC = () => {
   const { dir, t } = usePreferences();
+  const { currentUser } = useAuth();
+  const isAdmin = currentUser?.role === 'admin';
+  const [logSource, setLogSource] = useState<'device' | 'server'>('device');
+  const [serverStatusFilter, setServerStatusFilter] = useState<string>('all');
+  const [serverSearch, setServerSearch] = useState<string>('');
   const [entries, setEntries] = useState<DiagnosticLogEntry[]>(() => getDiagnostics());
   const [categoryFilter, setCategoryFilter] = useState<'all' | DiagnosticCategory>('all');
   const [severityFilter, setSeverityFilter] = useState<'all' | DiagnosticSeverity>('all');
@@ -227,7 +245,35 @@ export const DiagnosticLogsPanel: React.FC = () => {
           </div>
         )}
 
+        {isAdmin && (
+          <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-[#132544] p-1 rounded-lg w-fit">
+            <button
+              type="button"
+              onClick={() => setLogSource('device')}
+              className={`px-3 py-1 rounded-md text-xs font-bold cursor-pointer ${
+                logSource === 'device'
+                  ? 'bg-[#011E58] text-white'
+                  : 'text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-200 dark:hover:bg-[#1B335C]'
+              }`}
+            >
+              {t('سجل الجهاز (Offline)', 'Device Logs (Offline)')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLogSource('server')}
+              className={`px-3 py-1 rounded-md text-xs font-bold cursor-pointer ${
+                logSource === 'server'
+                  ? 'bg-[#011E58] text-white'
+                  : 'text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-200 dark:hover:bg-[#1B335C]'
+              }`}
+            >
+              {t('سجل عمليات الخادم (Sync Logs)', 'Server Sync Logs')}
+            </button>
+          </div>
+        )}
+
         {/* Filter Bar */}
+        {logSource === 'device' && (
         <div className="awlad-filter-row" data-testid="diag-filter-row">
           <div className="relative flex-1 min-w-[175px] shrink-0">
             <input
@@ -263,9 +309,80 @@ export const DiagnosticLogsPanel: React.FC = () => {
             <option value="info">{t('معلومة (Info)', 'Info')}</option>
           </select>
         </div>
+        )}
       </div>
 
-      {/* Entries Unified Table */}
+      {/* Server Sync Operation Logs (Admin Only, Cursor-Paginated) */}
+      {isAdmin && logSource === 'server' ? (
+        <UnifiedDataTable<ServerSyncOperationLogRow>
+          data={[]}
+          rowKey={(r) => String(r.id || r.operationId)}
+          serverEntity="sync_operation_logs"
+          serverEnabled={isAdmin && logSource === 'server'}
+          serverFilters={serverStatusFilter !== 'all' ? { status: serverStatusFilter } : undefined}
+          searchable
+          searchValue={serverSearch}
+          onSearchChange={setServerSearch}
+          searchPlaceholder={t('بحث بمعرف العملية أو النوع أو الكيان...', 'Search operation ID, type, or entity...')}
+          toolbarFilters={
+            <select
+              value={serverStatusFilter}
+              onChange={(e) => setServerStatusFilter(e.target.value)}
+              className="h-8 shrink-0 rounded-md border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-slate-700 focus:bg-white focus:border-blue-600 outline-hidden"
+            >
+              <option value="all">{t('جميع الحالات', 'All Statuses')}</option>
+              <option value="applied">{t('مطبقة (applied)', 'Applied')}</option>
+              <option value="duplicate">{t('مكررة (duplicate)', 'Duplicate')}</option>
+              <option value="conflict">{t('تعارض (conflict)', 'Conflict')}</option>
+              <option value="failed">{t('فشلت (failed)', 'Failed')}</option>
+            </select>
+          }
+          compact
+          defaultPageSize={30}
+          exportFilename={t('سجل-عمليات-المزامنة', 'server-sync-logs')}
+          pdfTitle={t('سجل عمليات المزامنة على الخادم', 'Server Sync Operation Logs')}
+          emptyTitle={t('لا توجد عمليات مزامنة مسجلة على الخادم', 'No server sync operations recorded')}
+          columns={[
+            {
+              key: 'operationId',
+              header: t('معرف العملية', 'Operation ID'),
+              render: (r) => <span className="font-mono text-[11px] font-bold" dir="ltr">{r.operationId}</span>,
+            },
+            {
+              key: 'operationType',
+              header: t('نوع العملية', 'Operation Type'),
+              render: (r) => <span className="font-mono text-[11px]">{r.operationType}</span>,
+            },
+            {
+              key: 'entityType',
+              header: t('الكيان', 'Entity'),
+              render: (r) => <span className="font-bold text-slate-700">{r.entityType}</span>,
+            },
+            {
+              key: 'entityId',
+              header: t('معرف السجل', 'Entity ID'),
+              render: (r) => <span className="font-mono text-[11px]" dir="ltr">{r.entityId || '—'}</span>,
+            },
+            {
+              key: 'status',
+              header: t('الحالة', 'Status'),
+              align: 'center',
+              render: (r) => <span className="font-mono font-bold text-[11px]">{r.status}</span>,
+            },
+            {
+              key: 'createdAt',
+              header: t('الوقت', 'Created At'),
+              align: 'center',
+              render: (r) => (
+                <span className="font-mono tabular-nums text-[11px] text-slate-600" dir="ltr">
+                  {r.createdAt ? formatEntryTime(r.createdAt) : '—'}
+                </span>
+              ),
+            },
+          ]}
+        />
+      ) : (
+      /* Entries Unified Table */
       <UnifiedDataTable<DiagnosticLogEntry>
         data={filteredEntries}
         rowKey={(e) => e.id}
@@ -363,6 +480,7 @@ export const DiagnosticLogsPanel: React.FC = () => {
           },
         ]}
       />
+      )}
 
       <ConfirmDialog
         isOpen={showClearConfirm}

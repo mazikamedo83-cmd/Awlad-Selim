@@ -1,5 +1,10 @@
 import { Router } from 'express';
 import {
+  DEFAULT_PAGE_SIZE,
+  parsePaginationQuery,
+  paginateArrayDeterministically,
+} from '../utils/pagination.js';
+import {
   createWarehouse,
   updateWarehouse,
   deleteWarehouse,
@@ -252,6 +257,114 @@ router.get(
 );
 
 router.get(
+  '/rep-item-transfers/:id/ledger/page',
+  asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    if (
+      u.role !== 'representative' &&
+      u.role !== 'admin' &&
+      !u.permissions?.canManageReps &&
+      !u.permissions?.canManageTransfers &&
+      !u.permissions?.canManageInventory &&
+      !u.permissions?.canManageSales &&
+      !u.permissions?.canManageAccounts &&
+      !u.permissions?.canViewReports
+    ) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'ليس لديك صلاحية عرض دفتر أمر التحويل' });
+    }
+    const q = req.query || {};
+    const section = String(q.section || 'timeline').trim();
+    const allowedSections = new Set([
+      'items',
+      'invoices',
+      'payments',
+      'expenses',
+      'returns',
+      'custody',
+      'transactions',
+      'timeline',
+    ]);
+    if (!allowedSections.has(section)) {
+      return res.status(400).json({ ok: false, code: 'INVALID_SECTION', error: 'قسم الدفتر غير صالح' });
+    }
+
+    const parsed = parsePaginationQuery(q, { defaultLimit: DEFAULT_PAGE_SIZE });
+    const ledger = await getTransferOrderLedger(req.params.id, u);
+
+    let rows = [];
+    if (section === 'items') {
+      rows = Array.isArray(ledger.transfer?.items) ? ledger.transfer.items : [];
+    } else if (section === 'invoices') {
+      rows = Array.isArray(ledger.invoices) ? ledger.invoices : [];
+    } else if (section === 'payments') {
+      rows = [
+        ...(ledger.invoicePayments || []).map((p) => ({ ...p, _kind: 'pay' })),
+        ...(ledger.orderAdvancePayments || []).map((p) => ({ ...p, _kind: 'adv' })),
+        ...(ledger.repTransfers || []).map((p) => ({ ...p, _kind: 'rt' })),
+        ...(ledger.treasuryTransfers || []).map((p) => ({ ...p, _kind: 'tt' })),
+        ...(ledger.custodyLedger || []).map((p) => ({ ...p, _kind: 'cl' })),
+      ];
+    } else if (section === 'expenses') {
+      rows = [
+        ...(ledger.expenses || []).map((e) => ({ ...e, _kind: 'ex' })),
+        ...(ledger.custodyExpenses || []).map((e) => ({ ...e, _kind: 'ce' })),
+      ];
+    } else if (section === 'returns') {
+      rows = [
+        ...(ledger.returns || []).map((r) => ({ ...r, _kind: 'ret' })),
+        ...(ledger.salesReturnRequests || []).map((r) => ({ ...r, _kind: 'srr' })),
+        ...(ledger.purchaseReturnRequests || []).map((r) => ({ ...r, _kind: 'prr' })),
+        ...(ledger.custodyReturnRequests || []).map((r) => ({ ...r, _kind: 'crr' })),
+      ];
+    } else if (section === 'custody') {
+      rows = [
+        ...(ledger.custodyOperations || []).map((c) => ({ ...c, _kind: 'cop' })),
+        ...(ledger.custodySettlements || []).map((c) => ({ ...c, _kind: 'cst' })),
+      ];
+    } else if (section === 'transactions') {
+      rows = Array.isArray(ledger.financialTransactions) ? ledger.financialTransactions : [];
+    } else {
+      rows = Array.isArray(ledger.timeline) ? ledger.timeline : [];
+    }
+
+    if (parsed.dateFrom) {
+      rows = rows.filter((r) => String(r?.date || r?.entryDate || r?.expenseDate || r?.createdAt || '').slice(0, 10) >= parsed.dateFrom);
+    }
+    if (parsed.dateTo) {
+      rows = rows.filter((r) => String(r?.date || r?.entryDate || r?.expenseDate || r?.createdAt || '').slice(0, 10) <= parsed.dateTo);
+    }
+    if (parsed.search) {
+      const needle = parsed.search.toLowerCase();
+      rows = rows.filter((r) => {
+        try {
+          return JSON.stringify(r).toLowerCase().includes(needle);
+        } catch {
+          return false;
+        }
+      });
+    }
+
+    const pageResult = paginateArrayDeterministically({
+      entity: `transfer_ledger_${section}`,
+      rows,
+      limit: parsed.limit,
+      page: parsed.page,
+      cursor: parsed.cursor,
+      sortDir: parsed.sortDir,
+      getSortValue: (r) =>
+        r?.createdAt || r?.date || r?.entryDate || r?.expenseDate || r?.productName || r?.id || '',
+      getId: (r) => String(r?.id ?? r?.productId ?? r?.docId ?? r?.entryNumber ?? ''),
+    });
+
+    res.json({
+      ...pageResult,
+      section,
+      summary: ledger.summary || {},
+    });
+  })
+);
+
+router.get(
   '/rep-settlements/pending-summary',
   asyncHandler(async (req, res) => {
     const u = req.auth.user;
@@ -349,6 +462,74 @@ router.get(
       u
     );
     res.json({ ok: true, statement });
+  })
+);
+
+router.get(
+  '/rep-account-statement/page',
+  asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    if (
+      u.role !== 'representative' &&
+      u.role !== 'admin' &&
+      !u.permissions?.canManageReps &&
+      !u.permissions?.canManageTransfers &&
+      !u.permissions?.canManageInventory &&
+      !u.permissions?.canManageAccounts &&
+      !u.permissions?.canViewReports
+    ) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'ليس لديك صلاحية عرض كشف حساب المندوب الموحد' });
+    }
+    const q = req.query || {};
+    const section = String(q.section || 'goods_ledger').trim();
+    if (section !== 'goods_ledger' && section !== 'financial_entries') {
+      return res.status(400).json({ ok: false, code: 'INVALID_SECTION', error: 'قسم كشف الحساب غير صالح' });
+    }
+
+    const repIdParam =
+      typeof q.repId === 'string' && q.repId.trim()
+        ? q.repId.trim()
+        : typeof q.representativeId === 'string' && q.representativeId.trim()
+        ? q.representativeId.trim()
+        : undefined;
+
+    const parsed = parsePaginationQuery(q, { defaultLimit: DEFAULT_PAGE_SIZE });
+    const statement = await getUnifiedRepAccountStatement(
+      repIdParam,
+      {
+        dateFrom: parsed.dateFrom || (typeof q.dateFrom === 'string' ? q.dateFrom : undefined),
+        dateTo: parsed.dateTo || (typeof q.dateTo === 'string' ? q.dateTo : undefined),
+        search: parsed.search || (typeof q.search === 'string' ? q.search : undefined),
+        transferNumber: typeof q.transferNumber === 'string' ? q.transferNumber : undefined,
+      },
+      u
+    );
+
+    const rows =
+      section === 'goods_ledger'
+        ? (Array.isArray(statement.goodsCustody?.ledger) ? statement.goodsCustody.ledger : [])
+        : (Array.isArray(statement.financialCustody?.entries) ? statement.financialCustody.entries : []);
+
+    const pageResult = paginateArrayDeterministically({
+      entity: `rep_statement_${section}`,
+      rows,
+      limit: parsed.limit,
+      page: parsed.page,
+      cursor: parsed.cursor,
+      sortDir: parsed.sortDir,
+      getSortValue: (r) => r?.createdAt || r?.entryDate || r?.date || r?.docDate || r?.id || '',
+      getId: (r) => String(r?.id ?? r?.entryNumber ?? r?.docNumber ?? ''),
+    });
+
+    res.json({
+      ...pageResult,
+      section,
+      summary:
+        section === 'goods_ledger'
+          ? (statement.goodsCustody?.totals || {})
+          : (statement.financialCustody?.summary || {}),
+      reconciliation: statement.reconciliation || null,
+    });
   })
 );
 

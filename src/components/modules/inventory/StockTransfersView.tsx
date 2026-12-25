@@ -1888,6 +1888,8 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
           title={t('طلبات إرجاع البضاعة من المندوبين', 'Rep Custody Return Requests')}
           subtitle={`${t('إجمالي الطلبات:', 'Total Requests:')} ${fmt(filteredReturnRequests.length)}`}
           data={filteredReturnRequests}
+          serverEntity="rep_custody_return_requests"
+          serverFilters={returnStatusFilter !== 'all' ? { status: returnStatusFilter } : undefined}
           rowKey={(r) => r.id}
           searchValue={returnSearch}
           onSearchChange={setReturnSearch}
@@ -2658,9 +2660,12 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
             </div>
             <UnifiedDataTable
               compact
-              searchable={false}
+              searchable
               data={previewInvoice.items}
-              rowKey={(_, idx) => `${previewInvoice.id}-it-${idx}`}
+              rowKey={(it, idx) => `${(it as { id?: string }).id || previewInvoice.id}-it-${idx}`}
+              serverEntity="invoice_items"
+              serverEnabled={Boolean(previewInvoice.id)}
+              serverFilters={{ invoiceId: previewInvoice.id }}
               defaultPageSize={30}
               columns={[
                 {

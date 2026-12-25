@@ -681,6 +681,7 @@ export const PairingAndDevicesPanel: React.FC<PairingAndDevicesPanelProps> = ({
               compact
               title={t(`سجل روابط الربط المصدرة (${tokens.length})`, `Issued Pairing Links Log (${tokens.length})`)}
               data={tokens}
+              serverEntity="pairing_tokens"
               rowKey={(tok) => tok.id}
               defaultPageSize={12}
               searchPlaceholder={t('بحث بالرمز أو المستخدم أو الوضع...', 'Search by token, user, or mode...')}

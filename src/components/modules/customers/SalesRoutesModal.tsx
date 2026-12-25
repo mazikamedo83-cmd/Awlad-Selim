@@ -856,6 +856,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                 <InfiniteScrollSection
                   items={routes}
                   getKey={(r) => String(r.id)}
+                  serverEntity="sales_routes"
                   className="overflow-x-auto max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700"
                 >
                   {(visibleRoutes) => (

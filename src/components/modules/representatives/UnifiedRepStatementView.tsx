@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
+import { useCursorEndpointPagination } from '../../../hooks/useCursorEndpointPagination';
 import {
   RefreshCw,
   Printer,
@@ -201,6 +201,38 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
   useEffect(() => {
     loadStatement();
   }, [loadStatement]);
+
+  const goodsLedgerPage = useCursorEndpointPagination<UnifiedStatementResponse['goodsCustody']['ledger'][number]>({
+    endpoint: '/api/inventory/rep-account-statement/page',
+    queryParams: {
+      section: 'goods_ledger',
+      representativeId: !isRepMode && selectedRepId ? selectedRepId : undefined,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+      search: search.trim() || undefined,
+      transferNumber: transferNumber.trim() || undefined,
+    },
+    enabled: Boolean(statement && (isRepMode || selectedRepId)),
+    pageSize: 30,
+    fallbackItems: statement?.goodsCustody?.ledger || [],
+    getRowKey: (l, idx) => `${l.docNumber}-${idx}`,
+  });
+
+  const financialEntriesPage = useCursorEndpointPagination<UnifiedStatementResponse['financialCustody']['entries'][number]>({
+    endpoint: '/api/inventory/rep-account-statement/page',
+    queryParams: {
+      section: 'financial_entries',
+      representativeId: !isRepMode && selectedRepId ? selectedRepId : undefined,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+      search: search.trim() || undefined,
+      transferNumber: transferNumber.trim() || undefined,
+    },
+    enabled: Boolean(statement && (isRepMode || selectedRepId)),
+    pageSize: 30,
+    fallbackItems: statement?.financialCustody?.entries || [],
+    getRowKey: (e) => String(e.id),
+  });
 
   const fmtMoney = (v?: number) => `${formatLocaleNumber(Number(v || 0))} ${t(currency)}`;
   const fmtQty = (v?: number) => formatLocaleNumber(Number(v || 0));
@@ -490,12 +522,7 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                 </div>
               )}
 
-              <InfiniteScrollSection
-                items={statement.goodsCustody.ledger}
-                getKey={(l, idx) => `${l.docNumber}-${idx}`}
-                className="overflow-x-auto max-h-[60vh] overflow-y-auto border border-slate-200 rounded-lg"
-              >
-                {(visibleLedger) => (
+              <div className="overflow-x-auto max-h-[60vh] overflow-y-auto border border-slate-200 rounded-lg">
                 <table className="w-full text-right border-collapse">
                   <thead className="bg-slate-50 text-[11px] text-slate-600">
                     <tr>
@@ -510,14 +537,14 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 tabular-nums">
-                    {statement.goodsCustody.ledger.length === 0 ? (
+                    {goodsLedgerPage.items.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="p-4 text-center text-slate-400">
                           {t('لا توجد حركات عهدة بضاعة مطابقة للفلاتر', 'No goods custody movements match the filters')}
                         </td>
                       </tr>
                     ) : (
-                      visibleLedger.map((l, idx) => (
+                      goodsLedgerPage.items.map((l, idx) => (
                         <tr key={`${l.docNumber}-${idx}`} className="hover:bg-slate-50">
                           <td className="p-2 font-mono">{l.date}</td>
                           <td className="p-2 font-mono font-bold">{l.docNumber}</td>
@@ -545,8 +572,18 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                     )}
                   </tbody>
                 </table>
+                <div ref={goodsLedgerPage.sentinelRef} className="h-2" />
+                {goodsLedgerPage.isLoadingMore && (
+                  <div className="p-2 text-center text-[11px] text-slate-500">{t('جاري تحميل المزيد...', 'Loading more...')}</div>
                 )}
-              </InfiniteScrollSection>
+                {goodsLedgerPage.hasMore && !goodsLedgerPage.isLoadingMore && (
+                  <div className="p-2 text-center">
+                    <button type="button" onClick={goodsLedgerPage.loadMore} className="px-3 py-1 text-xs font-bold rounded border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer">
+                      {t('تحميل 30 حركة إضافية', 'Load 30 more')}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -593,12 +630,7 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                 </div>
               </div>
 
-              <InfiniteScrollSection
-                items={statement.financialCustody.entries}
-                getKey={(e) => String(e.id)}
-                className="overflow-x-auto max-h-[60vh] overflow-y-auto border border-slate-200 rounded-lg"
-              >
-                {(visibleEntries) => (
+              <div className="overflow-x-auto max-h-[60vh] overflow-y-auto border border-slate-200 rounded-lg">
                 <table className="w-full text-right border-collapse">
                   <thead className="bg-slate-50 text-[11px] text-slate-600">
                     <tr>
@@ -613,14 +645,14 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 tabular-nums">
-                    {statement.financialCustody.entries.length === 0 ? (
+                    {financialEntriesPage.items.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="p-4 text-center text-slate-400">
                           {t('لا توجد حركات عهدة مالية مطابقة للفلاتر', 'No financial custody movements match the filters')}
                         </td>
                       </tr>
                     ) : (
-                      visibleEntries.map((e) => (
+                      financialEntriesPage.items.map((e) => (
                         <tr key={e.id} className="hover:bg-slate-50">
                           <td className="p-2 font-mono">{e.entryDate}</td>
                           <td className="p-2 font-mono font-bold">{e.entryNumber}</td>
@@ -652,8 +684,18 @@ export const UnifiedRepStatementView: React.FC<UnifiedRepStatementViewProps> = (
                     )}
                   </tbody>
                 </table>
+                <div ref={financialEntriesPage.sentinelRef} className="h-2" />
+                {financialEntriesPage.isLoadingMore && (
+                  <div className="p-2 text-center text-[11px] text-slate-500">{t('جاري تحميل المزيد...', 'Loading more...')}</div>
                 )}
-              </InfiniteScrollSection>
+                {financialEntriesPage.hasMore && !financialEntriesPage.isLoadingMore && (
+                  <div className="p-2 text-center">
+                    <button type="button" onClick={financialEntriesPage.loadMore} className="px-3 py-1 text-xs font-bold rounded border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer">
+                      {t('تحميل 30 حركة إضافية', 'Load 30 more')}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

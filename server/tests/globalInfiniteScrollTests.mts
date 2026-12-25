@@ -596,7 +596,10 @@ try {
     'src/components/modules/cheques/ScheduledCollectionPanel.tsx',
   ]) {
     const src = read(wrappedFile);
-    assert.ok(src.includes('InfiniteScrollSection'), `${wrappedFile} must use InfiniteScrollSection`);
+    assert.ok(
+      src.includes('InfiniteScrollSection') || src.includes('useCursorEndpointPagination'),
+      `${wrappedFile} must use InfiniteScrollSection or useCursorEndpointPagination`
+    );
   }
 
   console.log('  [PASS] 7. Static audit verified (batchSize=30, zero manual pagination controls, all modules wrapped)');

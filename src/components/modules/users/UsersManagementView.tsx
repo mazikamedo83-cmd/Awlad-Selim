@@ -1371,6 +1371,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
           <UnifiedDataTable
             title={`${t('دليل الهويات الموحدة', 'Unified Identities Directory')} (${identities.length})`}
             data={filteredIdentities}
+            serverEntity="identities"
             rowKey={(idn) => idn.id}
             onRowClick={(idn) => setPreviewIdentity(idn)}
             searchValue={identitySearch}

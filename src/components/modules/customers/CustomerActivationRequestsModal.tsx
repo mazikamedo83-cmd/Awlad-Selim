@@ -380,6 +380,13 @@ export const CustomerActivationRequestsModal: React.FC<CustomerActivationRequest
               items={requests}
               getKey={(cust) => String(cust.id)}
               resetKey={`${filterStatus}::${search.trim()}`}
+              serverEntity="customers"
+              serverSearch={search}
+              serverFilters={
+                filterStatus && filterStatus !== 'all'
+                  ? { accountStatus: filterStatus }
+                  : undefined
+              }
             >
               {(visibleRequests) => (
                 <div className="divide-y divide-slate-100">

@@ -24,6 +24,85 @@ import { exportTableToPdf } from '../../common/PdfExporter';
 import { Modal } from '../../common/Modal';
 import { SearchableFilterSelect, type SearchableFilterOption } from '../../common/SearchableFilterSelect';
 import { UnifiedDataTable, type UnifiedColumn } from '../../common/UnifiedDataTable';
+import { useCursorEndpointPagination } from '../../../hooks/useCursorEndpointPagination';
+
+const ITEM_MOVEMENT_SERVER_SECTION_MAP: Partial<Record<string, string>> = {
+  purchases: 'purchases',
+  sales: 'sales',
+  sales_returns: 'salesReturns',
+  purchase_returns: 'purchaseReturns',
+  transfers: 'transfers',
+};
+
+interface ItemMovementSectionTableProps {
+  sectionKey: string;
+  rows: ItemMovementRow[];
+  columns: UnifiedColumn<ItemMovementRow>[];
+  exportFilename: string;
+  pdfTitle: string;
+  onRowClick: (row: ItemMovementRow) => void;
+  queryParams: Record<string, string | undefined>;
+}
+
+const ItemMovementSectionTable: React.FC<ItemMovementSectionTableProps> = ({
+  sectionKey,
+  rows,
+  columns,
+  exportFilename,
+  pdfTitle,
+  onRowClick,
+  queryParams,
+}) => {
+  const { t } = usePreferences();
+  const mappedSection = ITEM_MOVEMENT_SERVER_SECTION_MAP[sectionKey];
+  const pager = useCursorEndpointPagination<ItemMovementRow>({
+    endpoint: mappedSection ? '/api/reports/item-movement/page' : null,
+    queryParams: mappedSection ? { ...queryParams, section: mappedSection } : undefined,
+    enabled: Boolean(mappedSection),
+    pageSize: 30,
+    fallbackItems: rows,
+    getRowKey: (r) => String(r.id),
+  });
+
+  const displayRows = mappedSection ? pager.items : rows;
+
+  return (
+    <div>
+      <UnifiedDataTable<ItemMovementRow>
+        compact
+        searchable={false}
+        data={displayRows}
+        rowKey={(r) => r.id}
+        onRowClick={onRowClick}
+        defaultPageSize={30}
+        exportFilename={exportFilename}
+        pdfTitle={pdfTitle}
+        columns={columns}
+      />
+      {mappedSection && (
+        <>
+          <div ref={pager.sentinelRef} className="h-2" />
+          {pager.isLoadingMore && (
+            <div className="text-center text-[11px] text-slate-500 py-1.5">
+              {t('جاري تحميل 30 حركة إضافية...', 'Loading 30 more movements...')}
+            </div>
+          )}
+          {pager.hasMore && !pager.isLoadingMore && (
+            <div className="text-center py-1.5">
+              <button
+                type="button"
+                onClick={pager.loadMore}
+                className="px-3 py-1 text-xs font-bold rounded border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer"
+              >
+                {t('تحميل 30 حركة إضافية', 'Load 30 more')}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+};
 
 export interface ItemMovementReportProps {
   initialProductId?: string | null;
@@ -1042,16 +1121,21 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
                       </div>
                     </div>
 
-                    <UnifiedDataTable<ItemMovementRow>
-                      compact
-                      searchable={false}
-                      data={rows}
-                      rowKey={(r) => r.id}
-                      onRowClick={(r) => setSelectedRow(r)}
-                      defaultPageSize={25}
+                    <ItemMovementSectionTable
+                      sectionKey={sec.key}
+                      rows={rows}
+                      columns={secColumns}
                       exportFilename={`Item_Movement_${sec.key}`}
                       pdfTitle={t(sec.title, sec.titleEn)}
-                      columns={secColumns}
+                      onRowClick={(r) => setSelectedRow(r)}
+                      queryParams={{
+                        productId: productId !== 'all' ? productId : undefined,
+                        warehouseId: warehouseId !== 'all' ? warehouseId : undefined,
+                        representativeId: representativeId !== 'all' ? representativeId : undefined,
+                        dateFrom: dateFrom || undefined,
+                        dateTo: dateTo || undefined,
+                        search: search.trim() || undefined,
+                      }}
                     />
                   </div>
                 );

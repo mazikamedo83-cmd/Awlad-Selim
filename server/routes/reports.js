@@ -12,6 +12,11 @@ import {
 } from '../middleware/auth.js';
 import { getCustomerById, getRepresentativeByUserId } from '../db/stores/catalogStore.js';
 import { getRepRouteScope, canRepAccessCustomerByRoute } from '../db/stores/routesStore.js';
+import {
+  DEFAULT_PAGE_SIZE,
+  parsePaginationQuery,
+  paginateArrayDeterministically,
+} from '../utils/pagination.js';
 
 const router = Router();
 
@@ -203,6 +208,261 @@ router.get(
       u
     );
     res.json({ ok: true, analytics });
+  })
+);
+
+function redactReportCostFields(row) {
+  if (!row || typeof row !== 'object') return row;
+  const copy = { ...row };
+  delete copy.purchasePrice;
+  delete copy.costPrice;
+  delete copy.unitCost;
+  delete copy.cogs;
+  delete copy.profit;
+  delete copy.margin;
+  delete copy.grossProfit;
+  delete copy.netProfit;
+  delete copy.totalCost;
+  delete copy.freeGiftCost;
+  delete copy.actualProfit;
+  delete copy.totalLoss;
+  delete copy.currentStockValue;
+  return copy;
+}
+
+router.get(
+  '/item-movement/page',
+  asyncHandler(async (req, res) => {
+    if (!checkReportsAccess(req, res)) return;
+    if (!checkRepSupplierFilterAccess(req, res)) return;
+    if (!(await checkRepCustomerRouteReportAccess(req, res))) return;
+
+    const u = req.auth.user;
+    const isAdminOrCost =
+      u.role === 'admin' ||
+      u.permissions?.canViewFinancialReports === true ||
+      u.permissions?.canViewCosts === true ||
+      u.permissions?.canViewReports === true;
+    const hideCosts = u.role === 'representative' || !isAdminOrCost;
+
+    const q = req.query || {};
+    const section = String(q.section || 'timeline').trim();
+    const allowedSections = new Set([
+      'timeline',
+      'lossTransactions',
+      'portfolio',
+      'purchases',
+      'sales',
+      'salesReturns',
+      'purchaseReturns',
+      'transfers',
+    ]);
+    if (!allowedSections.has(section)) {
+      return res.status(400).json({
+        ok: false,
+        code: 'INVALID_SECTION',
+        error: 'قسم التقرير المطلوب غير صالح',
+      });
+    }
+
+    const parsed = parsePaginationQuery(q, { defaultLimit: DEFAULT_PAGE_SIZE });
+    const report = await getComprehensiveReport(
+      {
+        reportType: typeof q.reportType === 'string' ? q.reportType : 'all',
+        movementType: typeof q.movementType === 'string' ? q.movementType : undefined,
+        saleChannel: typeof q.saleChannel === 'string' ? q.saleChannel : undefined,
+        dateFrom: parsed.dateFrom || (typeof q.dateFrom === 'string' ? q.dateFrom : undefined),
+        dateTo: parsed.dateTo || (typeof q.dateTo === 'string' ? q.dateTo : undefined),
+        branchId: typeof q.branchId === 'string' ? q.branchId : undefined,
+        warehouseId: typeof q.warehouseId === 'string' ? q.warehouseId : undefined,
+        cashboxId: typeof q.cashboxId === 'string' ? q.cashboxId : undefined,
+        productId: typeof q.productId === 'string' ? q.productId : undefined,
+        productSearch: typeof q.productSearch === 'string' ? q.productSearch : undefined,
+        barcode: typeof q.barcode === 'string' ? q.barcode : undefined,
+        customerId: typeof q.customerId === 'string' ? q.customerId : undefined,
+        supplierId: typeof q.supplierId === 'string' ? q.supplierId : undefined,
+        representativeId: typeof q.representativeId === 'string' ? q.representativeId : undefined,
+        invoiceNumber: typeof q.invoiceNumber === 'string' ? q.invoiceNumber : undefined,
+      },
+      u
+    );
+
+    let rawRows = [];
+    let getSortValue = (r) => r?.actualDateTime || r?.date || r?.createdAt || r?.productName || '';
+    let getId = (r) => String(r?.id ?? r?.productId ?? r?.code ?? '');
+    let totals = report.summary || {};
+
+    if (section === 'timeline') {
+      rawRows = Array.isArray(report.itemLifecycle?.timeline) ? report.itemLifecycle.timeline : [];
+      totals = {
+        ...(report.itemLifecycle?.summary || {}),
+        totalEvents: rawRows.length,
+      };
+      getSortValue = (r) => r?.actualDateTime || r?.date || r?.id || '';
+    } else if (section === 'lossTransactions') {
+      const selectedItem =
+        report.itemPnl?.selectedItem ||
+        (typeof q.productId === 'string' && q.productId
+          ? (report.itemPnl?.items || []).find((it) => it.productId === q.productId)
+          : null);
+      rawRows = selectedItem
+        ? Array.isArray(selectedItem.lossTransactions) ? selectedItem.lossTransactions : []
+        : (report.itemPnl?.items || []).flatMap((it) =>
+            (it.lossTransactions || []).map((lt) => ({ ...lt, productId: it.productId, productName: it.productName }))
+          );
+      totals = {
+        totalLoss: selectedItem
+          ? Number(selectedItem.totalLoss || 0)
+          : Number(report.itemPnl?.portfolioTotals?.totalLoss || 0),
+        count: rawRows.length,
+      };
+      getSortValue = (r) => r?.actualDateTime || r?.date || r?.id || '';
+    } else if (section === 'portfolio') {
+      rawRows = Array.isArray(report.itemPnl?.items) ? report.itemPnl.items : [];
+      totals = report.itemPnl?.portfolioTotals || {};
+      getSortValue = (r) =>
+        parsed.sortBy === 'netProfit'
+          ? Number(r?.netProfit || 0)
+          : parsed.sortBy === 'netSalesValue'
+          ? Number(r?.netSalesValue || 0)
+          : String(r?.productName || r?.code || '');
+      getId = (r) => String(r?.productId ?? r?.id ?? r?.code ?? '');
+    } else {
+      const sectionKeyMap = {
+        purchases: 'purchases',
+        sales: 'sales',
+        salesReturns: 'sales_returns',
+        purchaseReturns: 'purchase_returns',
+        transfers: 'transfers',
+      };
+      const targetKey = sectionKeyMap[section];
+      const matched = (report.sections || []).find((s) => s.key === targetKey);
+      rawRows = Array.isArray(matched?.rows) ? matched.rows : [];
+      totals = report.summary || {};
+      getSortValue = (r) => r?.date || r?.createdAt || r?.docNumber || r?.id || '';
+    }
+
+    if (parsed.search) {
+      const needle = parsed.search.toLowerCase();
+      rawRows = rawRows.filter((r) => {
+        try {
+          return JSON.stringify(r).toLowerCase().includes(needle);
+        } catch {
+          return false;
+        }
+      });
+    }
+
+    const finalRows = hideCosts ? rawRows.map(redactReportCostFields) : rawRows;
+    const pageResult = paginateArrayDeterministically({
+      entity: `item_movement_${section}`,
+      rows: finalRows,
+      limit: parsed.limit,
+      page: parsed.page,
+      cursor: parsed.cursor,
+      sortDir: parsed.sortDir,
+      getSortValue,
+      getId,
+    });
+
+    res.json({
+      ...pageResult,
+      section,
+      totals: hideCosts ? redactReportCostFields(totals) : totals,
+      summary: hideCosts ? redactReportCostFields(report.summary || {}) : (report.summary || {}),
+    });
+  })
+);
+
+router.get(
+  '/store-analytics/offers',
+  asyncHandler(async (req, res) => {
+    const u = req.auth.user;
+    const allowed =
+      u.role === 'admin' ||
+      u.permissions?.canViewReports === true ||
+      u.permissions?.canManageMarketing === true;
+    if (!allowed) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN',
+        error: 'ليس لديك صلاحية عرض تحليلات المتجر والعروض',
+      });
+    }
+    const q = req.query || {};
+    const parsed = parsePaginationQuery(q, { defaultLimit: DEFAULT_PAGE_SIZE });
+    const validityStatus = typeof q.validityStatus === 'string' && q.validityStatus !== 'all'
+      ? q.validityStatus.trim()
+      : '';
+
+    const analytics = await getStoreAnalytics(
+      {
+        dateFrom: parsed.dateFrom || (typeof q.dateFrom === 'string' ? q.dateFrom : undefined),
+        dateTo: parsed.dateTo || (typeof q.dateTo === 'string' ? q.dateTo : undefined),
+        allTime: q.allTime === 'true' || q.period === 'all_time',
+        period: typeof q.period === 'string' ? q.period : undefined,
+        saleChannel: typeof q.saleChannel === 'string' ? q.saleChannel : 'all',
+        collectionId: typeof q.collectionId === 'string' ? q.collectionId : undefined,
+        brandId: typeof q.brandId === 'string' ? q.brandId : undefined,
+        limit: 1000,
+      },
+      u
+    );
+
+    let offers = Array.isArray(analytics.offerPerformance) ? analytics.offerPerformance : [];
+    if (validityStatus) {
+      offers = offers.filter((o) => o.validityStatus === validityStatus || o.status === validityStatus);
+    }
+    if (parsed.search) {
+      const needle = parsed.search.toLowerCase();
+      offers = offers.filter((o) =>
+        `${o.title || ''} ${o.internalName || ''} ${o.badgeText || ''} ${o.offerType || ''} ${o.validityStatus || ''}`
+          .toLowerCase()
+          .includes(needle)
+      );
+    }
+
+    const canViewProfit = Boolean(analytics.canViewFinancialProfit);
+    const totalRevenue = offers.reduce((s, o) => s + Number(o.revenueDriven || 0), 0);
+    const totalDiscounts = offers.reduce((s, o) => s + Number(o.discountGiven || 0), 0);
+    const totalUses = offers.reduce((s, o) => s + Number(o.usageCount || 0), 0);
+    const summary = {
+      totalOffers: offers.length,
+      activeOffers: offers.filter((o) => o.validityStatus === 'active').length,
+      totalUses,
+      totalRevenue: Number(totalRevenue.toFixed(2)),
+      totalDiscounts: Number(totalDiscounts.toFixed(2)),
+      ...(canViewProfit
+        ? {
+            totalActualProfit: Number(
+              offers.reduce((s, o) => s + Number(o.actualProfit || 0), 0).toFixed(2)
+            ),
+          }
+        : {}),
+    };
+
+    const pageResult = paginateArrayDeterministically({
+      entity: 'store_analytics_offers',
+      rows: offers,
+      limit: parsed.limit,
+      page: parsed.page,
+      cursor: parsed.cursor,
+      sortDir: parsed.sortDir,
+      getSortValue: (o) =>
+        parsed.sortBy === 'usageCount'
+          ? Number(o.usageCount || 0)
+          : parsed.sortBy === 'discountGiven'
+          ? Number(o.discountGiven || 0)
+          : Number(o.revenueDriven || 0),
+      getId: (o) => String(o?.offerId ?? o?.id ?? ''),
+    });
+
+    res.json({
+      ...pageResult,
+      summary,
+      canViewFinancialProfit: canViewProfit,
+      kpis: analytics.kpis || analytics.summary || null,
+    });
   })
 );
 

@@ -1683,7 +1683,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                 <p className="font-bold">{t('لا توجد طلبات إرجاع بضاعة مطابقة للفلاتر الحالية.', 'No custody return requests match the current filters.')}</p>
               </div>
             ) : (
-              <InfiniteScrollSection items={custodyReturnRequests} getKey={(req) => String(req.id)} resetKey="custody_returns">
+              <InfiniteScrollSection items={custodyReturnRequests} getKey={(req) => String(req.id)} resetKey="custody_returns" serverEntity="rep_custody_return_requests">
                 {(visibleReturns) => (
                   <table className="w-full text-xs text-start border-collapse">
                     <thead className="bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-[11px] border-b border-slate-200 dark:border-[#21375C]">
