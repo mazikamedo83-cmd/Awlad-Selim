@@ -40,6 +40,13 @@ import { getLegacyOwnershipDiagnostics } from '../db/stores/invoicesStore.js';
 import { listAuditLogs } from '../db/stores/authStore.js';
 import { getSystemSettingsSafe, getSupplierProductPriceHistory } from '../db/stores/catalogStore.js';
 import {
+  setCustomerScheduledCollectionEnabled,
+  listPaymentPlans,
+  createPaymentPlan,
+  updatePaymentPlanItem,
+  recordScheduledPayment,
+} from '../db/stores/paymentPlansStore.js';
+import {
   listAdminNotifications,
   markAdminNotificationRead,
   markAllAdminNotificationsRead,
@@ -602,6 +609,56 @@ router.post('/installments', forbidRepAndCustomerTreasury, requirePermission('ca
 router.post('/installments/:id/pay', forbidRepAndCustomerTreasury, requirePermission('canManageAccounts'), asyncHandler(async (req, res) => {
   await payInstallment({ ...(req.body || {}), scheduleId: req.params.id }, req.auth.user);
   res.json({ ok: true });
+}));
+
+// Scheduled Collection System (تحصيل مجدول / جدول السداد)
+router.get('/payment-plans', asyncHandler(async (req, res) => {
+  const actor = req.auth.user?.role === 'customer'
+    ? { ...req.auth.user, customerId: req.auth.customerProfile?.id }
+    : req.auth.user;
+  const plans = await listPaymentPlans(
+    { customerId: req.query?.customerId, status: req.query?.status },
+    actor
+  );
+  res.json({ ok: true, plans });
+}));
+router.put('/payment-plans/customers/:customerId/toggle', blockRepAndCustomer, asyncHandler(async (req, res) => {
+  const result = await setCustomerScheduledCollectionEnabled(
+    { customerId: req.params.customerId, enabled: req.body?.enabled },
+    req.auth.user
+  );
+  res.json({ ok: true, ...result });
+}));
+router.post('/payment-plans', blockRepAndCustomer, asyncHandler(async (req, res) => {
+  const schedule = await createPaymentPlan(req.body || {}, req.auth.user);
+  res.status(201).json({ ok: true, schedule });
+}));
+router.put('/payment-plans/:id/items/:itemId', blockRepAndCustomer, asyncHandler(async (req, res) => {
+  const schedule = await updatePaymentPlanItem(
+    {
+      scheduleId: req.params.id,
+      itemId: req.params.itemId,
+      amount: req.body?.amount,
+      dueDate: req.body?.dueDate,
+      reason: req.body?.reason,
+    },
+    req.auth.user
+  );
+  res.json({ ok: true, schedule });
+}));
+router.post('/payment-plans/:id/pay', asyncHandler(async (req, res) => {
+  const result = await recordScheduledPayment(
+    {
+      scheduleId: req.params.id,
+      itemId: req.body?.itemId || req.body?.installmentItemId,
+      amount: req.body?.amount,
+      cashboxId: req.body?.cashboxId,
+      notes: req.body?.notes,
+      paymentMethod: req.body?.paymentMethod,
+    },
+    req.auth.user
+  );
+  res.status(201).json({ ok: true, ...result });
 }));
 
 // Representatives

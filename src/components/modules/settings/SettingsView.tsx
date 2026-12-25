@@ -735,13 +735,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       ] as any,
       previousBalance: 1250,
       currentBalance: 1600,
-      lastThreePricesByProduct: {
-        'pv-1': [
-          { date: '2026-04-10', unitPrice: 120, quantity: 2, unit: t('كرتونة', 'Carton'), invoiceNumber: 'INV-1042' },
-          { date: '2026-03-28', unitPrice: 118, quantity: 4, unit: t('كرتونة', 'Carton'), invoiceNumber: 'INV-0998' },
-          { date: '2026-03-12', unitPrice: 115, quantity: 3, unit: t('كرتونة', 'Carton'), invoiceNumber: 'INV-0941' },
-        ],
-      },
     });
   }, [language, formData.currency, t]);
 

@@ -2912,3 +2912,14 @@ CREATE TABLE IF NOT EXISTS rep_settlement_batches (
 CREATE INDEX IF NOT EXISTS idx_rep_settlement_batches_rep ON rep_settlement_batches(representative_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_rep_settlement_batches_transfer ON rep_settlement_batches(transfer_order_id);
 CREATE INDEX IF NOT EXISTS idx_rep_settlement_batches_status ON rep_settlement_batches(lifecycle_status, created_at DESC);
+
+-- Scheduled Collection System (تحصيل مجدول / جدول السداد) — idempotent upgrades preserving all existing rows
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS scheduled_collection_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE installments ADD COLUMN IF NOT EXISTS interval_type VARCHAR(24) NOT NULL DEFAULT 'weekly';
+ALTER TABLE installments ADD COLUMN IF NOT EXISTS interval_days INT NOT NULL DEFAULT 7;
+ALTER TABLE installments ADD COLUMN IF NOT EXISTS start_date DATE;
+ALTER TABLE installments ADD COLUMN IF NOT EXISTS audit_log JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE installments ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE INDEX IF NOT EXISTS idx_installments_customer_id ON installments(customer_id);
+CREATE INDEX IF NOT EXISTS idx_installments_status ON installments(status);
+

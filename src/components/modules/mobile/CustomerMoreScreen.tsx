@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Bell,
+  Calendar,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -48,7 +49,7 @@ interface CustomerMoreScreenProps {
   backInStockCount?: number;
   invoicesCount: number;
   favoritesCount: number;
-  onOpenSection: (section: 'orders' | 'availability' | 'invoices' | 'statement' | 'favorites') => void;
+  onOpenSection: (section: 'orders' | 'availability' | 'invoices' | 'statement' | 'payment_plan' | 'favorites') => void;
   onOpenNotifications: () => void;
   onOpenServerModal: () => void;
   onLogout: () => void;
@@ -354,8 +355,20 @@ export const CustomerMoreScreen: React.FC<CustomerMoreScreenProps> = ({
           className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
         >
           <span className="flex items-center gap-2 font-black text-slate-800 dark:text-[#F3F7FC]">
-            <Wallet className="w-4 h-4 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF]" />
+            <Wallet className="w-4 h-4 text-[#0B224C] dark:text-[#E8B838]" />
             <span>{t('كشف الحساب التفصيلي', 'Account Statement')}</span>
+          </span>
+          <NavChevron className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenSection('payment_plan')}
+          className="w-full min-h-[36px] px-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-[#1A3461] cursor-pointer"
+        >
+          <span className="flex items-center gap-2 font-black text-slate-800 dark:text-[#F3F7FC]">
+            <Calendar className="w-4 h-4 text-[#D9A426]" />
+            <span>{t('جدول السداد', 'Payment Schedule')}</span>
           </span>
           <NavChevron className="w-3.5 h-3.5 text-slate-400 dark:text-[#849BBF]" />
         </button>

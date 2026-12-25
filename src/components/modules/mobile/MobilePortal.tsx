@@ -447,7 +447,7 @@ export const MobilePortal: React.FC = () => {
           </div>
         </header>
       ) : (
-        <header className="shrink-0 z-30 bg-gradient-to-b from-[#082F7A] via-[#0B3C91] to-[#1453B8] text-white rounded-b-[26px] md:rounded-b-2xl shadow-[0_6px_22px_rgba(8,47,122,0.28)] pt-safe">
+        <header className="shrink-0 z-30 bg-gradient-to-b from-[#071836] via-[#0B224C] to-[#102A5C] text-white rounded-b-[26px] md:rounded-b-2xl shadow-[0_6px_22px_rgba(7,24,54,0.34)] border-b border-[#E8B838]/30 pt-safe">
           <div className="max-w-7xl mx-auto px-3 sm:px-5 pt-2 pb-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               {/* Start Slot: Circular Store / Account Badge */}
@@ -456,9 +456,9 @@ export const MobilePortal: React.FC = () => {
                 onClick={() => setCustomerTab('account')}
                 aria-label={t('حسابي وبيانات المحل', 'My Account')}
                 title={currentUser?.fullName || t('حسابي', 'My Account')}
-                className="relative w-10 h-10 rounded-full bg-gradient-to-b from-[#38BDF8] to-[#0284C7] border-2 border-white/80 shadow-sm flex items-center justify-center cursor-pointer shrink-0 hover:brightness-105 transition"
+                className="relative w-10 h-10 rounded-full bg-gradient-to-b from-[#F2C94C] to-[#D9A426] border-2 border-white/85 shadow-sm flex items-center justify-center cursor-pointer shrink-0 hover:brightness-105 transition"
               >
-                <Store className="w-5 h-5 text-white drop-shadow-xs" />
+                <Store className="w-5 h-5 text-[#0B224C]" />
               </button>
 
               {/* Center Brand Logo & Wordmark */}
@@ -469,7 +469,7 @@ export const MobilePortal: React.FC = () => {
               >
                 <svg
                   viewBox="0 0 36 32"
-                  className="w-8 h-7 shrink-0 text-[#FACC15] drop-shadow-xs"
+                  className="w-8 h-7 shrink-0 text-[#E8B838] drop-shadow-xs"
                   fill="none"
                   aria-hidden="true"
                 >
@@ -485,13 +485,13 @@ export const MobilePortal: React.FC = () => {
                   <circle cx="26.5" cy="25.5" r="2.3" fill="currentColor" />
                 </svg>
                 <div className="text-center min-w-0">
-                  <h1 className="text-base sm:text-xl font-black tracking-tight text-white leading-none truncate">
+                  <h1 className="text-base sm:text-xl font-black tracking-tight text-[#F2C94C] leading-none truncate">
                     {t(COMPANY_SHORT_AR, COMPANY_SHORT_EN)}
                   </h1>
-                  <p className="text-[10px] sm:text-[11px] font-bold text-[#FDE047] truncate mt-0.5">
+                  <p className="text-[10px] sm:text-[11px] font-bold text-white/90 truncate mt-0.5">
                     {t(COMPANY_SLOGAN_AR, COMPANY_SLOGAN_EN)}
                   </p>
-                  <span className="block mx-auto mt-0.5 h-[2px] w-20 rounded-full bg-[#FACC15]/90" aria-hidden="true" />
+                  <span className="block mx-auto mt-0.5 h-[2px] w-20 rounded-full bg-[#E8B838]" aria-hidden="true" />
                 </div>
               </button>
 
@@ -501,7 +501,7 @@ export const MobilePortal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void data.refreshScreenData()}
-                  className="hidden sm:flex w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white items-center justify-center cursor-pointer transition-colors"
+                  className="hidden sm:flex w-9 h-9 rounded-full bg-white/12 hover:bg-white/22 text-white items-center justify-center cursor-pointer transition-colors"
                   title={t('تحديث المتجر', 'Refresh Store')}
                   aria-label={t('تحديث المتجر', 'Refresh Store')}
                 >
@@ -513,13 +513,13 @@ export const MobilePortal: React.FC = () => {
                     setIsNotificationsOpen(true);
                     data.markNotificationsRead();
                   }}
-                  className="relative w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+                  className="relative w-10 h-10 rounded-full bg-white/12 hover:bg-white/22 text-[#F2C94C] flex items-center justify-center cursor-pointer transition-colors"
                   title={t('الإشعارات', 'Notifications')}
                   aria-label={t('الإشعارات', 'Notifications')}
                 >
-                  <Bell className="w-5 h-5 fill-white/90" />
+                  <Bell className="w-5 h-5" />
                   {data.unreadNotificationCount > 0 && (
-                    <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF1D1D] border-2 border-[#082F7A] text-white text-[10px] font-black flex items-center justify-center awlad-tabular">
+                    <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] border-2 border-[#0B224C] text-white text-[10px] font-black flex items-center justify-center awlad-tabular">
                       {formatLocaleNumber(data.unreadNotificationCount)}
                     </span>
                   )}
@@ -532,7 +532,7 @@ export const MobilePortal: React.FC = () => {
               {/* Desktop Horizontal 5-Tab Bar */}
               <nav
                 aria-label={t('قائمة المتجر الرئيسية', 'Storefront Navigation')}
-                className="hidden md:flex items-center gap-1 bg-white/10 rounded-full p-1 shrink-0"
+                className="hidden md:flex items-center gap-1 bg-white/10 border border-white/10 rounded-full p-1 shrink-0"
               >
                 {bottomNavItems.map((item) => {
                   const Icon = item.icon;
@@ -546,15 +546,15 @@ export const MobilePortal: React.FC = () => {
                       className={`relative h-9 px-3.5 rounded-full text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                         item.active
                           ? isOffersTab
-                            ? 'bg-[#EF1D1D] text-white shadow-sm'
-                            : 'bg-[#FACC15] text-[#082F7A] shadow-sm'
+                            ? 'bg-[#DC2626] text-white shadow-sm'
+                            : 'bg-[#E8B838] text-[#0B224C] shadow-sm'
                           : 'text-white/90 hover:bg-white/15'
                       }`}
                     >
                       <Icon className="w-4 h-4 shrink-0" />
                       <span>{item.label}</span>
                       {item.badge > 0 && (
-                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF1D1D] text-white text-[10px] font-black flex items-center justify-center awlad-tabular">
+                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-black flex items-center justify-center awlad-tabular">
                           {formatLocaleNumber(item.badge)}
                         </span>
                       )}
@@ -563,9 +563,9 @@ export const MobilePortal: React.FC = () => {
                 })}
               </nav>
 
-              {/* Pill Search Bar Built Inside Royal Blue Curve */}
-              <div className="flex-1 flex items-center gap-1.5 bg-white dark:bg-[#10203D] rounded-full p-1 ps-2.5 pe-1.5 shadow-md border border-white/60 dark:border-[#2A436E]">
-                <Search className="w-4 h-4 text-[#0B3C91]/60 dark:text-[#85B8FF] shrink-0" />
+              {/* Pill Search Bar Built Inside Navy Curve */}
+              <div className="flex-1 flex items-center gap-1.5 bg-white dark:bg-[#10203D] rounded-full p-1 ps-2.5 pe-1.5 shadow-md border border-[#E8B838]/30 dark:border-[#2A436E]">
+                <Search className="w-4 h-4 text-[#0B224C]/70 dark:text-[#F2C94C] shrink-0" />
                 <input
                   type="text"
                   value={customerSearchQuery}
@@ -586,7 +586,7 @@ export const MobilePortal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setBarcodeScanSignal((n) => n + 1)}
-                  className="h-8 min-w-[36px] px-2.5 rounded-full bg-[#EEF3FA] hover:bg-[#DCE7FA] dark:bg-[#172E56] text-[#0B3C91] dark:text-[#85B8FF] border border-[#DCE6F5] dark:border-[#2A436E] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                  className="h-8 min-w-[36px] px-2.5 rounded-full bg-[#0B224C]/8 hover:bg-[#0B224C]/15 dark:bg-[#172E56] text-[#0B224C] dark:text-[#F2C94C] border border-[#0B224C]/15 dark:border-[#2A436E] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                   title={t('بحث بالباركود', 'Search by barcode')}
                   aria-label={t('بحث بالباركود', 'Search by barcode')}
                 >
@@ -774,7 +774,7 @@ export const MobilePortal: React.FC = () => {
       ) : (
         <nav
           aria-label={t('شريط التنقل السفلي للمتجر', 'Storefront Bottom Navigation')}
-          className="md:hidden shrink-0 z-30 bg-[#0B3C91] text-white border-t border-white/15 pb-safe shadow-[0_-4px_20px_rgba(8,47,122,0.38)]"
+          className="md:hidden shrink-0 z-30 bg-[#0B224C] text-white border-t border-[#E8B838]/30 pb-safe shadow-[0_-4px_20px_rgba(7,24,54,0.42)]"
         >
           <div className="max-w-lg mx-auto grid grid-cols-5 items-end gap-0.5 px-1.5 pt-1 pb-1">
             {bottomNavItems.map((item) => {
@@ -789,22 +789,22 @@ export const MobilePortal: React.FC = () => {
                   className={`relative min-h-[50px] py-1 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                     item.active
                       ? isOffersTab
-                        ? 'text-white font-black'
-                        : 'text-[#FACC15] font-black'
-                      : 'text-white/90 hover:text-white font-bold'
+                        ? 'text-[#F2C94C] font-black'
+                        : 'text-[#E8B838] font-black'
+                      : 'text-white/85 hover:text-white font-bold'
                   }`}
                 >
                   {isOffersTab ? (
                     <div className="relative -mt-1 flex flex-col items-center">
-                      <div className="w-8 h-8 rounded-full bg-[#EF1D1D] border-2 border-white/80 shadow-md flex items-center justify-center">
+                      <div className="w-8 h-8 rounded-full bg-[#DC2626] border-2 border-[#E8B838]/85 shadow-md flex items-center justify-center">
                         <Icon className="w-4 h-4 text-white fill-white/25" />
                       </div>
                     </div>
                   ) : (
                     <div className="relative">
-                      <Icon className={`w-5 h-5 shrink-0 ${item.active && item.key === 'home' ? 'fill-[#FACC15]/25' : ''}`} />
+                      <Icon className={`w-5 h-5 shrink-0 ${item.active && item.key === 'home' ? 'fill-[#E8B838]/25' : ''}`} />
                       {item.badge > 0 && (
-                        <span className="absolute -top-1.5 -start-2.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF1D1D] border border-[#0B3C91] text-white text-[9.5px] font-black flex items-center justify-center tabular-nums shadow-xs">
+                        <span className="absolute -top-1.5 -start-2.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#DC2626] border border-[#0B224C] text-white text-[9.5px] font-black flex items-center justify-center tabular-nums shadow-xs">
                           {formatLocaleNumber(item.badge)}
                         </span>
                       )}
@@ -814,7 +814,7 @@ export const MobilePortal: React.FC = () => {
                   {item.active && (
                     <span
                       className={`h-[3px] w-10 rounded-full mt-0.5 ${
-                        isOffersTab ? 'bg-[#EF1D1D]' : 'bg-[#FACC15]'
+                        isOffersTab ? 'bg-[#DC2626]' : 'bg-[#E8B838]'
                       }`}
                     />
                   )}

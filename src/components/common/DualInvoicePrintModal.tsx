@@ -22,9 +22,7 @@ import {
   buildRepPreparationHtml,
   resolveEffectiveCopyPrintSettings,
   type DualPrintFormat,
-  type LastThreePriceEntry,
 } from '../../utils/dualInvoicePrint';
-import { deriveCustomerPriceHistoryFromLocalData } from '../../utils/customerPriceHistory';
 import {
   executeOneClickDualPrint,
   getDualPrintHistory,
@@ -176,32 +174,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     return { previousBalance, currentBalance };
   }, [invoice, customerRecord]);
 
-  const lastThreePricesByProduct = useMemo<Record<string, LastThreePriceEntry[]>>(() => {
-    if (!invoice?.customerId) return {};
-    const histMap = deriveCustomerPriceHistoryFromLocalData({
-      customerId: invoice.customerId,
-      invoices: (invoices || []).filter((i) => i.id !== invoice.id),
-      invoiceReturns,
-      customer: customerRecord,
-    });
-    const out: Record<string, LastThreePriceEntry[]> = {};
-    for (const [pid, entries] of Object.entries(histMap)) {
-      if (!Array.isArray(entries) || entries.length === 0) continue;
-      // entries are stored [oldest..newest] — reverse for newest → oldest on Rep copy
-      out[pid] = [...entries]
-        .reverse()
-        .slice(0, 3)
-        .map((e) => ({
-          date: String(e.date || '').split('T')[0],
-          unitPrice: Number(e.price || 0),
-          quantity: Number(e.quantity || 0),
-          unit: String(e.unit || ''),
-          invoiceNumber: String(e.invoiceNumber || ''),
-        }));
-    }
-    return out;
-  }, [invoice?.id, invoice?.customerId, invoices, invoiceReturns, customerRecord]);
-
   const bundle = useMemo(() => {
     if (!invoice) return null;
     return buildDualInvoiceDocuments(invoice, {
@@ -215,7 +187,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       customerAddress: customerRecord?.address,
       previousBalance: realBalances.previousBalance,
       currentBalance: realBalances.currentBalance,
-      lastThreePricesByProduct,
       lang,
       currencyLabel: t(settings.currency),
       groupBy: 'group',
@@ -232,7 +203,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     customerRecord?.address,
     realBalances.previousBalance,
     realBalances.currentBalance,
-    lastThreePricesByProduct,
     lang,
     settings.currency,
     t,

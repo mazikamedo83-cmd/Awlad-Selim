@@ -379,6 +379,7 @@ export interface Customer {
   currentBalance: number;
   creditLimit?: number;
   allowCredit?: boolean;
+  scheduledCollectionEnabled?: boolean;
   customerGroup?: string;
   defaultSaleChannel?: SaleChannel;
   status: 'active' | 'blocked';
@@ -890,16 +891,54 @@ export interface Cheque {
   createdAt: string;
 }
 
+export interface InstallmentPaymentRecord {
+  transactionId: string;
+  transactionNumber: string;
+  amount: number;
+  date: string;
+  createdAt?: string;
+  paymentMethod?: string;
+  cashboxId?: string;
+  cashboxName?: string;
+  recordedByUserId?: string;
+  recordedByName?: string;
+  recordedByRole?: string;
+  notes?: string;
+}
+
 export interface InstallmentItem {
   id: string;
   installmentNumber: number;
   dueDate: string;
   amount: number;
   paidAmount: number;
-  status: 'pending' | 'paid' | 'overdue';
+  remainingAmount?: number;
+  status: 'pending' | 'partial' | 'paid' | 'overdue';
   paidDate?: string;
+  payments?: InstallmentPaymentRecord[];
   notes?: string;
 }
+
+export interface InstallmentAuditEntry {
+  id: string;
+  action: string;
+  at: string;
+  byUserId?: string;
+  byName?: string;
+  itemId?: string;
+  installmentNumber?: number;
+  oldAmount?: number;
+  newAmount?: number;
+  oldDueDate?: string;
+  newDueDate?: string;
+  amount?: number;
+  transactionNumber?: string;
+  cashboxName?: string;
+  reason?: string;
+  details?: string;
+}
+
+export type PaymentPlanIntervalType = 'daily' | 'every_2_days' | 'every_4_days' | 'weekly' | 'custom_days';
 
 export interface InstallmentSchedule {
   id: string;
@@ -911,9 +950,17 @@ export interface InstallmentSchedule {
   totalAmount: number;
   paidAmount: number;
   remainingAmount: number;
+  numberOfInstallments?: number;
+  intervalType?: PaymentPlanIntervalType;
+  intervalDays?: number;
+  startDate?: string;
+  status?: 'active' | 'completed';
   items: InstallmentItem[];
+  auditLog?: InstallmentAuditEntry[];
   notes?: string;
+  createdBy?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Representative {
