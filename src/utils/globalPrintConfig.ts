@@ -161,14 +161,32 @@ function normalizeFormat(raw?: unknown): DualPrintFormat {
   return 'thermal80';
 }
 
+export type GlobalPrintRole = 'customer' | 'rep' | 'admin';
+
 function resolveLayoutForRole(
   settings: Partial<SystemSettings> | null | undefined,
-  role: 'customer' | 'rep',
+  role: GlobalPrintRole,
   hasExplicitSettingsOverride: boolean
 ): InvoiceCopyPrintSettings {
   const central = settings?.extraSettings?.dualInvoicePrintSettings?.[role];
   if (central && typeof central === 'object') {
-    return normalizeCopyPrintSettings(central, role);
+    return normalizeCopyPrintSettings(central, role === 'rep' ? 'rep' : 'customer');
+  }
+  if (role === 'admin') {
+    // Inherit global layout metrics (margins, fonts, spacing) when admin layout is not separately set,
+    // while strictly stripping customer/rep customElements so they never leak into admin reports.
+    const fallbackGlobal = settings?.extraSettings?.dualInvoicePrintSettings?.customer;
+    if (fallbackGlobal && typeof fallbackGlobal === 'object') {
+      return {
+        ...normalizeCopyPrintSettings(fallbackGlobal, 'customer'),
+        customElements: [],
+      };
+    }
+    return {
+      ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+      columnWidthsPct: [...DEFAULT_CUSTOMER_PRINT_SETTINGS.columnWidthsPct],
+      customElements: [],
+    };
   }
   // If caller explicitly passed a settings object without role layout, check the other role
   // only when neither exists fall back to local cache (when not isolated) then defaults.
@@ -179,6 +197,7 @@ function resolveLayoutForRole(
   return {
     ...base,
     columnWidthsPct: [...base.columnWidthsPct],
+    customElements: [],
   };
 }
 
@@ -192,7 +211,7 @@ function resolveLayoutForRole(
  */
 export function resolveGlobalPrintConfig(
   settingsOverride?: Partial<SystemSettings> | null,
-  role: 'customer' | 'rep' = 'customer',
+  role: GlobalPrintRole = 'customer',
   options?: { formatOverride?: DualPrintFormat; dirOverride?: 'rtl' | 'ltr' }
 ): GlobalPrintConfig {
   const hasExplicitOverride = settingsOverride !== undefined && settingsOverride !== null;

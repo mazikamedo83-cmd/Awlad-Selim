@@ -177,8 +177,8 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ variant = 'l
             type="button"
             disabled={isRetryingOutbox}
             onClick={() => void handleRetryOutbox()}
-            title={t('إعادة محاولة مزامنة العمليات المحلية المعلقة', 'Retry queued local outbox sync')}
-            aria-label={t('إعادة محاولة المزامنة', 'Retry sync')}
+            title={t('إعادة محاولة العمليات التقنية المسموح بها فقط — تبقى العمليات المالية والمخزنية للإرسال اليدوي', 'Retry allowed technical sync operations only — financial and stock ops stay for manual Send')}
+            aria-label={t('إعادة محاولة المزامنة التقنية', 'Retry technical sync')}
             className={`min-h-[32px] px-2 flex items-center gap-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
               isDark
                 ? 'bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 border border-amber-300/40'

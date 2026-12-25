@@ -2712,6 +2712,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           runPrint: () => {
             if (!canPrintDoc) return;
             exportHtmlToPdf({
+              printRole: 'rep',
               title: t('طلب مرتجع مبيعات نقدي (قيد المراجعة)', 'Cash Sales Return Request (Pending Review)'),
               docTypeCategory: 'return',
               isDraft: true,
@@ -2792,6 +2793,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         runPrint: () => {
           if (!canPrintDoc) return;
           exportHtmlToPdf({
+            printRole: 'rep',
             title: t('إشعار مرتجع مبيعات', 'Sales Return Voucher'),
             docTypeCategory: 'return',
             isDraft: Boolean(res.queuedOffline),
@@ -2951,6 +2953,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           runPrint: () => {
             if (!canPrintDoc) return;
             exportHtmlToPdf({
+              printRole: 'rep',
               title: t('طلب مرتجع مشتريات (قيد المراجعة)', 'Purchase Return Request (Pending Review)'),
               docTypeCategory: 'return',
               isDraft: true,
@@ -3040,6 +3043,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         runPrint: () => {
           if (!canPrintDoc) return;
           exportHtmlToPdf({
+            printRole: 'rep',
             title: t('إشعار مرتجع مشتريات', 'Purchase Return Voucher'),
             docTypeCategory: 'return',
             isDraft: Boolean(res.queuedOffline),
@@ -3152,6 +3156,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             runPrint: () => {
               if (!canPrintDoc) return;
               exportHtmlToPdf({
+                printRole: 'rep',
                 title: t('سند قبض / إيصال تحصيل من عميل', 'Customer Collection Receipt Voucher'),
                 docTypeCategory: 'statement',
                 isDraft: Boolean(res.queuedOffline),
@@ -3226,6 +3231,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             runPrint: () => {
               if (!canPrintDoc) return;
               exportHtmlToPdf({
+                printRole: 'rep',
                 title: t('سند إيداع نقدي بالخزينة', 'Cashbox Deposit Voucher'),
                 docTypeCategory: 'statement',
                 isDraft: Boolean(res.queuedOffline),
@@ -3325,6 +3331,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           runPrint: () => {
             if (!canPrintDoc) return;
             exportHtmlToPdf({
+              printRole: 'rep',
               title: t('سند صرف / سحب نقدي', 'Cash Disbursement / Withdrawal Voucher'),
               docTypeCategory: 'statement',
               isDraft: Boolean(res.queuedOffline),
@@ -3437,6 +3444,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           runPrint: () => {
             if (!canPrintDoc) return;
             exportHtmlToPdf({
+              printRole: 'rep',
               title: t('سند سداد لمورد', 'Supplier Payment Receipt'),
               docTypeCategory: 'purchase',
               isDraft: Boolean(res.queuedOffline),
@@ -4026,6 +4034,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       return;
     }
     exportHtmlToPdf({
+      printRole: 'rep',
       title: chq.type === 'incoming' ? t('حافظة شيك وارد', 'Incoming Cheque Receipt') : t('حافظة شيك صادر', 'Outgoing Cheque Receipt'),
       docTypeCategory: 'statement',
       isDraft: chq.status !== 'collected',
@@ -4195,6 +4204,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       return;
     }
     exportHtmlToPdf({
+      printRole: 'rep',
       title: t('طلب شراء / بضاعة من المندوب', 'Representative Purchase Order'),
       docTypeCategory: 'sales',
       isDraft: ord.status !== 'invoiced' && ord.status !== 'delivered' && ord.status !== 'collected' && ord.status !== 'closed',
@@ -4380,6 +4390,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           runPrint: () => {
             if (!canPrintDoc) return;
             exportHtmlToPdf({
+              printRole: 'rep',
               title: t('إيصال تسليم طلب وتحصيل', 'Order Delivery & Collection Receipt'),
               docTypeCategory: 'sales',
               isDraft: Boolean(res.queuedOffline),
@@ -4677,6 +4688,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         runPrint: () => {
           if (!canPrintDoc) return;
           exportHtmlToPdf({
+            printRole: 'rep',
             title: t('إيصال تسليم عهدة من السيارة', 'Van Custody Delivery Receipt'),
             docTypeCategory: 'custody',
             isDraft: Boolean(res.queuedOffline),
@@ -4778,6 +4790,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         runPrint: () => {
           if (!canPrintDoc) return;
           exportHtmlToPdf({
+            printRole: 'rep',
             title: t('إذن إرجاع بضاعة من عهدة المندوب للمخزن', 'Van Custody Return to Warehouse Voucher'),
             docTypeCategory: 'custody',
             isDraft: Boolean(res.queuedOffline),
@@ -5001,6 +5014,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         runPrint: () => {
           if (!canPrintDoc) return;
           exportHtmlToPdf({
+            printRole: 'rep',
             title: t('طلب تحويل بضاعة لسيارة المندوب', 'Rep Van Stock Transfer Request'),
             docTypeCategory: 'custody',
             isDraft: true,
@@ -5050,6 +5064,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       return;
     }
     exportHtmlToPdf({
+      printRole: 'rep',
       title: tr.direction === 'rep_to_owner' ? t('إشعار توريد نقدية إلى الخزينة', 'Cash Remittance Notice to Branch') : t('إيصال تحويل نقدي / عهدة', 'Cash Custody Transfer Receipt'),
       docTypeCategory: 'custody',
       isDraft: tr.status !== 'received',
@@ -5221,6 +5236,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     }
 
     exportHtmlToPdf({
+      printRole: 'rep',
       title: `${t('تقارير المندوب التفصيلية', 'Detailed Representative Reports')} — ${subTitle}`,
       docTypeCategory: 'statement',
       companyName: data.settings.companyName,
@@ -5254,6 +5270,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       : rep;
 
     exportHtmlToPdf({
+      printRole: 'rep',
+      docTypeCategory: inv.type === 'quote' ? 'quote' : inv.type === 'purchase' ? 'purchase' : 'sales',
       title:
         inv.type === 'quote'
           ? t('عرض سعر', 'Price Quote')
@@ -10694,6 +10712,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       onClick={() => {
                         if (!canPrintDoc) return;
                         exportHtmlToPdf({
+                          printRole: 'rep',
                           title: t('طلب مرتجع مبيعات نقدي', 'Cash Sales Return Request'),
                           docTypeCategory: 'return',
                           isDraft: req.status !== 'approved',
@@ -10768,6 +10787,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     onClick={() => {
                       if (!canPrintDoc) return;
                       exportHtmlToPdf({
+                        printRole: 'rep',
+                        docTypeCategory: 'return',
                         title: t('إشعار مرتجع مبيعات', 'Sales Return Voucher'),
                         companyName: data.settings.companyName,
                         companySubtitle: data.settings.companySubtitle,
@@ -10908,6 +10929,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     onClick={() => {
                       if (!canPrintDoc) return;
                       exportHtmlToPdf({
+                        printRole: 'rep',
                         title: t('طلب مرتجع مشتريات', 'Purchase Return Request'),
                         docTypeCategory: 'return',
                         isDraft: req.status !== 'approved',
@@ -10990,6 +11012,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     onClick={() => {
                       if (!canPrintDoc) return;
                       exportHtmlToPdf({
+                        printRole: 'rep',
+                        docTypeCategory: 'return',
                         title: t('إشعار مرتجع مشتريات', 'Purchase Return Voucher'),
                         companyName: data.settings.companyName,
                         companySubtitle: data.settings.companySubtitle,
@@ -11059,6 +11083,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                         onClick={() => {
                           if (!canPrintDoc) return;
                           exportHtmlToPdf({
+                            printRole: 'rep',
                             title: t('كشف عهدة السيارة التراكمي', 'Cumulative Van Custody Statement'),
                             docTypeCategory: 'custody',
                             companyName: data.settings.companyName,
@@ -11745,6 +11770,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                           type="button"
                           onClick={() =>
                             exportHtmlToPdf({
+                              printRole: 'rep',
                               title: t('أمر / طلب تحويل بضاعة للمندوب', 'Representative Stock Transfer Order'),
                               docTypeCategory: 'custody',
                               isDraft: tr.status !== 'executed' && tr.status !== 'received',
@@ -13566,6 +13592,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           const defaultBranch = activeBranches.find((b) => b.isDefault) || activeBranches[0];
           const currency = t(data.settings.currency || 'ج.م');
           exportHtmlToPdf({
+            printRole: 'customer',
+            docTypeCategory: 'statement',
             title: t('كشف حساب تفصيلي للعميل', 'Detailed Customer Account Statement'),
             subtitle: data.settings.companySubtitle,
             companyName: data.settings.companyName,
@@ -15223,6 +15251,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       onClick={() => {
                         if (!canPrintDoc) return;
                         exportHtmlToPdf({
+                          printRole: 'rep',
                           title: `${t('كشف حساب المورد', 'Supplier Account Statement')} — ${sup.name}`,
                           docTypeCategory: 'statement',
                           companyName: data.settings.companyName,
@@ -15414,6 +15443,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                       onClick={() => {
                         if (!canPrintDoc) return;
                         exportHtmlToPdf({
+                          printRole: 'rep',
                           title: `${t('كشف حساب المندوب', 'Representative Account Statement')} — ${stmt.representative?.name || selectedRepAccount.name}`,
                           docTypeCategory: 'statement',
                           companyName: data.settings.companyName,

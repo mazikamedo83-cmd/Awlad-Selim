@@ -809,10 +809,6 @@ export function resolveAuthenticatedApiUrl(rawPath: string): string {
   return fullUrl;
 }
 
-export function buildRealtimeStreamUrl(): string {
-  return resolveAuthenticatedApiUrl('/api/realtime/stream');
-}
-
 export async function setConfiguredApiBaseUrlAsync(url: string): Promise<void> {
   const clean = normalizeServerUrl(url);
   if (!clean) {
@@ -1067,6 +1063,7 @@ export async function apiRequest<T = any>(
     idempotencyKey?: string;
     skipAuth?: boolean;
     timeoutMs?: number;
+    keepalive?: boolean;
   } = {}
 ): Promise<T> {
   const method = options.method || 'GET';
@@ -1115,6 +1112,7 @@ export async function apiRequest<T = any>(
           credentials: 'include',
           headers: buildHeaders(token),
           body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+          ...(options.keepalive ? { keepalive: true } : {}),
         },
         options.timeoutMs || 20000
       );
@@ -1444,6 +1442,72 @@ export async function toggleCustomerFavoriteApi(productId: string): Promise<{
   return apiRequest('/api/storefront/favorites/toggle', {
     method: 'POST',
     body: { productId },
+  });
+}
+
+export interface ServerCustomerCartItem {
+  productId: string;
+  unitName: string;
+  unitFactor: number;
+  quantity: number;
+  unitPrice: number | null;
+  productName?: string;
+  productCode?: string;
+}
+
+export interface ServerCustomerCart {
+  customerId: string;
+  items: ServerCustomerCartItem[];
+  notes: string;
+  revision: number;
+  lastMutationId?: string;
+  isDeleted: boolean;
+  deletedAt: string | null;
+  updatedAt: string | null;
+}
+
+export async function fetchCustomerCartApi(): Promise<{
+  ok: boolean;
+  cart: ServerCustomerCart;
+}> {
+  return apiRequest('/api/storefront/cart', { method: 'GET' });
+}
+
+export async function saveCustomerCartApi(
+  payload: {
+    items: ServerCustomerCartItem[];
+    notes?: string;
+    baseRevision: number;
+    mutationId?: string;
+  },
+  options?: { keepalive?: boolean }
+): Promise<{
+  ok: boolean;
+  cart: ServerCustomerCart;
+  deduplicated?: boolean;
+}> {
+  return apiRequest('/api/storefront/cart', {
+    method: 'PUT',
+    body: payload,
+    idempotencyKey: payload.mutationId,
+    keepalive: options?.keepalive,
+  });
+}
+
+export async function clearCustomerCartApi(
+  payload?: { mutationId?: string },
+  options?: { keepalive?: boolean }
+): Promise<{
+  ok: boolean;
+  cart: ServerCustomerCart;
+  alreadyEmpty?: boolean;
+  deduplicated?: boolean;
+}> {
+  return apiRequest('/api/storefront/cart', {
+    method: 'DELETE',
+    body: payload?.mutationId ? { mutationId: payload.mutationId } : undefined,
+    idempotencyKey: payload?.mutationId,
+    keepalive: options?.keepalive,
   });
 }
 

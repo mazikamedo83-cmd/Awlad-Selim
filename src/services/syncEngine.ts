@@ -22,7 +22,7 @@ import { localDb } from './localDb';
 import { getOrCreatePersistentDeviceId } from './native';
 import { logDiagnostic } from './diagnostics';
 import { getActiveLanguage, tr } from '../i18n/translator';
-import { isManualDispatchOperation } from './autoSyncPolicy';
+import { isAutoDeltaPushBlocked, isManualDispatchOperation } from './autoSyncPolicy';
 
 export type SyncCycleMode = 'full' | 'send_only' | 'receive_only';
 
@@ -422,8 +422,12 @@ async function executeSyncCycle(params: {
           }
         >();
 
+        const storedCycleIdMapObj = (await localDb.getMeta<Record<string, string>>(`local_id_map:${userId}`)) || {};
+        const cycleIdMap = new Map<string, string>(Object.entries(storedCycleIdMapObj));
+
         for (let offset = 0; offset < orderedOps.length; offset += chunkSize) {
           const chunk = orderedOps.slice(offset, offset + chunkSize);
+          const resolvedChunk = chunk.map((op) => applyLocalIdMapToOp(op, cycleIdMap));
           const pctStart = 20 + Math.round((offset / orderedOps.length) * 60);
           report(
             pctStart,
@@ -441,17 +445,35 @@ async function executeSyncCycle(params: {
               operationId: string;
               status: 'synced' | 'failed' | 'needs_review';
               error?: string;
+              result?: any;
               conflict?: SyncConflictRecord;
               conflictId?: string;
             }>;
           }>(pushEndpoint, {
             method: 'POST',
-            body: { operations: chunk },
+            body: { operations: resolvedChunk },
           });
 
+          const chunkById = new Map(chunk.map((op) => [op.operationId, op]));
           for (const r of Array.isArray(pushRes?.results) ? pushRes.results : []) {
             resultMap.set(r.operationId, r);
+            if (r.status === 'synced') {
+              const createdId = extractCreatedServerId(r.result);
+              const origOp = chunkById.get(r.operationId);
+              if (createdId && origOp) {
+                if (origOp.localId && origOp.localId.startsWith('LOC-')) {
+                  cycleIdMap.set(origOp.localId, createdId);
+                }
+                if (origOp.entityId && origOp.entityId.startsWith('LOC-')) {
+                  cycleIdMap.set(origOp.entityId, createdId);
+                }
+              }
+            }
           }
+        }
+        if (cycleIdMap.size > 0) {
+          const compactMap = Object.fromEntries(Array.from(cycleIdMap.entries()).slice(-500));
+          await localDb.setMeta(`local_id_map:${userId}`, compactMap).catch(() => {});
         }
 
         report(85, tr('جاري تأكيد الاستلام وتحديث السجل المحلي...', 'Confirming receipt and updating local log...'), orderedOps.length, orderedOps.length);
@@ -1116,8 +1138,12 @@ export async function executeManualSendSync(params: {
     const allResults: ServerSendSyncResponse['results'] = [];
     let latestRes: ServerSendSyncResponse | null = null;
 
+    const storedIdMapObj = (await localDb.getMeta<Record<string, string>>(`local_id_map:${userId}`)) || {};
+    const localIdMap = new Map<string, string>(Object.entries(storedIdMapObj));
+
     for (let offset = 0; offset < targetOps.length; offset += chunkSize) {
       const chunk = targetOps.slice(offset, offset + chunkSize);
+      const resolvedChunk = chunk.map((op) => applyLocalIdMapToOp(op, localIdMap));
       const pct = 25 + Math.round((offset / targetOps.length) * 55);
       onProgress?.({
         percent: pct,
@@ -1128,11 +1154,30 @@ export async function executeManualSendSync(params: {
         completed: offset,
         total: targetOps.length,
       });
-      const res = await sendManualSyncApi(chunk);
+      const res = await sendManualSyncApi(resolvedChunk);
       latestRes = res;
       if (Array.isArray(res.results)) {
-        allResults.push(...res.results);
+        const chunkById = new Map(chunk.map((op) => [op.operationId, op]));
+        for (const r of res.results) {
+          allResults.push(r);
+          if (r.status === 'synced') {
+            const createdId = extractCreatedServerId((r as any).result);
+            const origOp = chunkById.get(r.operationId);
+            if (createdId && origOp) {
+              if (origOp.localId && origOp.localId.startsWith('LOC-')) {
+                localIdMap.set(origOp.localId, createdId);
+              }
+              if (origOp.entityId && origOp.entityId.startsWith('LOC-')) {
+                localIdMap.set(origOp.entityId, createdId);
+              }
+            }
+          }
+        }
       }
+    }
+    if (localIdMap.size > 0) {
+      const compactMap = Object.fromEntries(Array.from(localIdMap.entries()).slice(-500));
+      await localDb.setMeta(`local_id_map:${userId}`, compactMap).catch(() => {});
     }
 
     const resultMap = new Map(allResults.map((r) => [r.operationId, r]));
@@ -1855,6 +1900,7 @@ export interface TechnicalOutboxSyncOutcome {
   syncedCount: number;
   failedCount: number;
   conflictCount: number;
+  blockedSkippedCount?: number;
   pendingRemainingCount: number;
   pullData?: any;
   error?: string;
@@ -1905,11 +1951,27 @@ function extractOpLocalReferences(op: SyncQueueItem): string[] {
 
 function applyLocalIdMapToOp(op: SyncQueueItem, localIdMap: Map<string, string>): SyncQueueItem {
   if (localIdMap.size === 0) return op;
-  const mapVal = (v: any) => (typeof v === 'string' && localIdMap.has(v) ? localIdMap.get(v)! : v);
+  const mapVal = (v: any, maxHops = 10) => {
+    if (typeof v !== 'string' || !localIdMap.has(v)) return v;
+    let current = v;
+    const visited = new Set<string>();
+    let hops = 0;
+    while (hops < maxHops && localIdMap.has(current) && !visited.has(current)) {
+      visited.add(current);
+      const next = localIdMap.get(current);
+      if (!next || next === current) break;
+      current = next;
+      hops += 1;
+    }
+    return current;
+  };
   const nextPayload: Record<string, any> = { ...(op.payload || {}) };
   for (const field of CHAINED_REF_FIELDS) {
     if (nextPayload[field] !== undefined) {
-      nextPayload[field] = mapVal(nextPayload[field]);
+      nextPayload[field] =
+        field === 'quoteId' && op.operationType === 'convert_quote_to_invoice'
+          ? mapVal(nextPayload[field], 1)
+          : mapVal(nextPayload[field]);
     }
   }
   if (Array.isArray(nextPayload.items)) {
@@ -1931,16 +1993,19 @@ function extractCreatedServerId(result: any): string | null {
   const candidate =
     result.id ||
     result.product?.id ||
+    result.productGroup?.id ||
     result.customer?.id ||
     result.supplier?.id ||
     result.group?.id ||
     result.category?.id ||
+    result.productUnit?.id ||
     result.unit?.id ||
     result.warehouse?.id ||
     result.cashbox?.id ||
     result.invoice?.id ||
     result.quote?.id ||
     result.order?.id ||
+    result.returnDoc?.id ||
     result.transfer?.id ||
     result.request?.id ||
     result.operation?.id;
@@ -1955,6 +2020,8 @@ async function executeTechnicalOutboxSync(params: {
   forceFullPull?: boolean;
   marketingVersion?: number;
   hasBaselineSnapshot?: boolean;
+  skipFinancialAndManualOps?: boolean;
+  syncChannel?: 'technical_delta' | 'retry_technical';
   onProgress?: (progress: SyncProgressUpdate) => void;
 }): Promise<TechnicalOutboxSyncOutcome> {
   const {
@@ -1965,6 +2032,8 @@ async function executeTechnicalOutboxSync(params: {
     forceFullPull = false,
     marketingVersion,
     hasBaselineSnapshot = true,
+    skipFinancialAndManualOps = false,
+    syncChannel = 'technical_delta',
     onProgress,
   } = params;
 
@@ -1976,6 +2045,7 @@ async function executeTechnicalOutboxSync(params: {
       syncedCount: 0,
       failedCount: 0,
       conflictCount: 0,
+      blockedSkippedCount: 0,
       pendingRemainingCount: 0,
     };
   }
@@ -1996,10 +2066,17 @@ async function executeTechnicalOutboxSync(params: {
 
   const nowMs = Date.now();
   const initialQueue = await localDb.listSyncQueue(userId);
+  let blockedSkippedCount = 0;
   const technicalDueOps = initialQueue
     .filter((item) => {
       // Strictly never touch held manual commercial Send/Receive batches or dispatch handoff ops
       if (isManualDispatchOperation(item, userRole)) {
+        if (item.status !== 'synced') blockedSkippedCount += 1;
+        return false;
+      }
+      // On automatic 10s delta ticks and technical Retry, never push financial/invoice/collection/treasury/custody/stock-transfer ops
+      if (skipFinancialAndManualOps && isAutoDeltaPushBlocked(item, userRole)) {
+        if (item.status !== 'synced') blockedSkippedCount += 1;
         return false;
       }
       if (item.status === 'synced' || item.status === 'needs_review') {
@@ -2069,7 +2146,7 @@ async function executeTechnicalOutboxSync(params: {
         }>;
       }>('/api/sync/push', {
         method: 'POST',
-        body: { operations: [resolvedOp] },
+        body: { operations: [resolvedOp], syncChannel },
         idempotencyKey: resolvedOp.operationId,
       });
 
@@ -2111,14 +2188,19 @@ async function executeTechnicalOutboxSync(params: {
         });
       } else if (
         r &&
-        (r.code === 'MANUAL_DISPATCH_REQUIRED' || r.code === 'MANUAL_DISPATCH_BATCH_BOUND')
+        (r.code === 'AUTO_TECHNICAL_SYNC_BLOCKED' ||
+          r.code === 'MANUAL_DISPATCH_REQUIRED' ||
+          r.code === 'MANUAL_DISPATCH_BATCH_BOUND')
       ) {
-        // Server defensive guard: keep locally and mark held for explicit manual Send/Receive (do not spin auto-retry)
+        // Server defensive guard: keep locally without deleting or marking synced (do not spin auto-retry)
         if (op.localId && op.localId.startsWith('LOC-')) {
           blockedLocalIds.add(op.localId);
         }
+        blockedSkippedCount += 1;
+        const preservedStatus =
+          op.status === 'failed' ? 'failed' : op.status === 'local' ? 'local' : 'pending';
         queueMutations.set(op.operationId, {
-          status: 'pending',
+          status: preservedStatus,
           holdForDispatchBatch: true,
           dispatchStage: op.dispatchStage || 'محفوظة محليًا',
           lastError: r.error || tr('تتطلب هذه العملية إرسالاً يدوياً من شاشة الإرسال والاستلام', 'Requires manual Send & Receive'),
@@ -2251,6 +2333,7 @@ async function executeTechnicalOutboxSync(params: {
     syncedCount,
     failedCount,
     conflictCount,
+    blockedSkippedCount,
     pendingRemainingCount,
     pullData,
     error: lastErrorMsg,
@@ -2265,6 +2348,8 @@ export function runTechnicalOutboxSync(params: {
   forceFullPull?: boolean;
   marketingVersion?: number;
   hasBaselineSnapshot?: boolean;
+  skipFinancialAndManualOps?: boolean;
+  syncChannel?: 'technical_delta' | 'retry_technical';
   onProgress?: (progress: SyncProgressUpdate) => void;
 }): Promise<TechnicalOutboxSyncOutcome> {
   const existing = technicalSyncLocks.get(params.userId);

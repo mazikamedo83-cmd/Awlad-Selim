@@ -44,7 +44,6 @@ import {
   rejectRepCustodyReturnRequestApi,
   fetchSendReceiveActivityLogApi,
   fetchSyncSourceDocumentApi,
-  buildRealtimeStreamUrl,
   confirmReceiveFromRepsApi,
   fetchReceiveFromRepsPreviewApi,
   fetchImportBatchesApi,
@@ -74,10 +73,17 @@ import {
 import {
   AUTO_SYNC_FOREGROUND_MIN_GAP_MS,
   AUTO_SYNC_INTERVAL_MS,
-  AUTO_SYNC_SSE_DEBOUNCE_MS,
   AutoSyncDisplayState,
+  CASHBOX_DIRECT_EDIT_OPS,
+  REPRESENTATIVE_DIRECT_EDIT_OPS,
+  SyncChannel,
+  WAREHOUSE_DIRECT_EDIT_OPS,
+  collectPendingProtectedEntityIds,
+  isAutoDeltaPushBlocked,
   isIncomingRecordStale,
   isManualDispatchOperation,
+  mergeRecordsPreservingLocal,
+  mergeSettingsPreservingLocal,
   resolveAutoSyncDisplayState,
 } from '../services/autoSyncPolicy';
 import { generateClientUniqueProductCode } from '../utils/productCode';
@@ -335,6 +341,7 @@ export interface DataContextType extends DatabaseState {
     syncedCount: number;
     failedCount: number;
     conflictCount: number;
+    blockedSkippedCount?: number;
     error?: string;
   }>;
   hasServerUpdatesAvailable: boolean;
@@ -2022,12 +2029,13 @@ export function overlayPendingQueueOnState(
           isDefault: Boolean(p.isDefault),
           isRepWarehouse: Boolean(p.isRepWarehouse),
           status: p.status === 'suspended' ? 'suspended' : 'active',
+          updatedAt: op.updatedAt || op.createdAt,
         });
       }
     } else if (op.operationType === 'update_warehouse') {
       const wid = p.warehouseId || op.entityId;
       const wh = warehouses.find((w) => w.id === wid);
-      if (wh) Object.assign(wh, { ...p, id: wid });
+      if (wh) Object.assign(wh, { ...p, id: wid, updatedAt: op.updatedAt || op.createdAt });
     } else if (op.operationType === 'update_supplier') {
       const sid = p.supplierId || op.entityId;
       const supp = suppliers.find((s) => s.id === sid);
@@ -2242,12 +2250,13 @@ export function overlayPendingQueueOnState(
           currentBalance: Number(p.openingBalance || 0),
           accountNumber: p.accountNumber || '',
           isDefault: Boolean(p.isDefault),
+          updatedAt: op.updatedAt || op.createdAt,
         });
       }
     } else if (op.operationType === 'update_cashbox') {
       const cbId = p.cashboxId || op.entityId;
       const cb = cashboxes.find((c) => c.id === cbId);
-      if (cb) Object.assign(cb, { ...p, id: cbId });
+      if (cb) Object.assign(cb, { ...p, id: cbId, updatedAt: op.updatedAt || op.createdAt });
     } else if (op.operationType === 'transfer_stock') {
       const qty = Number(p.quantity || 0) * Number(p.unitFactor || 1);
       const prod = products.find((pr) => pr.id === p.productId);
@@ -2591,7 +2600,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [lastSuccessfulSyncAt, setLastSuccessfulSyncAt] = useState<string | null>(null);
   const lastAutoSyncSuccessMsRef = useRef<number>(0);
   const autoSyncAuthStoppedRef = useRef<boolean>(false);
-  const autoSyncSseTimerRef = useRef<number | null>(null);
   const [publishedStorefront, setPublishedStorefront] = useState<StorefrontConfig>(DEFAULT_STOREFRONT_CONFIG);
   const [storefrontDraft, setStorefrontDraft] = useState<StorefrontConfig | null>(null);
   const [storefrontPublishedAdmin, setStorefrontPublishedAdmin] = useState<StorefrontConfig | null>(null);
@@ -2788,6 +2796,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const empty = getEmptyClientDatabaseState();
       const existingBase = baselineDbStateRef.current;
       const isDelta = Boolean(pullData.delta === true && existingBase);
+      const currentQueue = await localDb.listSyncQueue(activeUser.id);
+      const pendingCashboxIds = collectPendingProtectedEntityIds(currentQueue, CASHBOX_DIRECT_EDIT_OPS);
+      const pendingWarehouseIds = collectPendingProtectedEntityIds(currentQueue, WAREHOUSE_DIRECT_EDIT_OPS);
+      const pendingRepIds = collectPendingProtectedEntityIds(currentQueue, REPRESENTATIVE_DIRECT_EDIT_OPS);
       let nextStateBase: DatabaseState;
       let nextStmt: CustomerStatementResponse | null = null;
 
@@ -2820,10 +2832,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           syncConflicts: isDelta
             ? mergeRecordsById(existingBase!.syncConflicts, pullData.syncConflicts)
             : pullData.syncConflicts || [],
-          settings: {
-            ...(isDelta ? existingBase!.settings : empty.settings),
-            ...(pullData.settings || {}),
-          },
+          settings: mergeSettingsPreservingLocal(
+            isDelta ? existingBase!.settings : empty.settings,
+            pullData.settings,
+            currentQueue,
+            empty.settings
+          ),
         };
         nextStmt = pullData.statement
           ? {
@@ -2882,6 +2896,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           nextStateBase = {
             ...existingBase,
             ...pullData,
+            cashboxes: mergeRecordsPreservingLocal(existingBase.cashboxes, pullData.cashboxes, {
+              protectedIds: pendingCashboxIds,
+              preserveMissing: true,
+            }),
+            warehouses: mergeRecordsPreservingLocal(existingBase.warehouses, pullData.warehouses, {
+              protectedIds: pendingWarehouseIds,
+              preserveMissing: true,
+            }),
+            representatives: mergeRecordsPreservingLocal(existingBase.representatives, pullData.representatives, {
+              protectedIds: pendingRepIds,
+              preserveMissing: true,
+            }),
+            settings: mergeSettingsPreservingLocal(
+              existingBase.settings,
+              pullData.settings,
+              currentQueue,
+              empty.settings
+            ),
             products: mergeRecordsById(existingBase.products, pullData.products),
             customers: mergeRecordsById(existingBase.customers, pullData.customers),
             suppliers: mergeRecordsById(existingBase.suppliers, pullData.suppliers),
@@ -2912,6 +2944,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           nextStateBase = {
             ...empty,
             ...pullData,
+            cashboxes: mergeRecordsPreservingLocal(existingBase?.cashboxes, pullData.cashboxes, {
+              protectedIds: pendingCashboxIds,
+              preserveMissing: false,
+            }),
+            warehouses: mergeRecordsPreservingLocal(existingBase?.warehouses, pullData.warehouses, {
+              protectedIds: pendingWarehouseIds,
+              preserveMissing: false,
+            }),
+            representatives: mergeRecordsPreservingLocal(existingBase?.representatives, pullData.representatives, {
+              protectedIds: pendingRepIds,
+              preserveMissing: false,
+            }),
+            settings: mergeSettingsPreservingLocal(
+              existingBase?.settings,
+              pullData.settings,
+              currentQueue,
+              empty.settings
+            ),
             productGroups: pullData.productGroups || [],
             productUnits: pullData.productUnits || [],
             repCustodyOperations: pullData.repCustodyOperations || [],
@@ -2927,7 +2977,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      const currentQueue = await localDb.listSyncQueue(activeUser.id);
       baselineDbStateRef.current = nextStateBase;
       const effectiveState = overlayPendingQueueOnState(nextStateBase, currentQueue);
 
@@ -4303,7 +4352,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [currentUser?.id]);
 
   const triggerTechnicalOutboxSync = useCallback(
-    async (options?: { forceRetryFailed?: boolean; pullDelta?: boolean; forceFullPull?: boolean; silent?: boolean }) => {
+    async (options?: {
+      forceRetryFailed?: boolean;
+      pullDelta?: boolean;
+      forceFullPull?: boolean;
+      silent?: boolean;
+      skipFinancialAndManualOps?: boolean;
+      syncChannel?: SyncChannel;
+    }) => {
       if (!isAuthenticated || !currentUser?.id || !isInitialLoaded) {
         return { ok: false, syncedCount: 0, failedCount: 0, conflictCount: 0 };
       }
@@ -4343,6 +4399,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const hasTechDue = preQueue.some(
             (q) =>
               !isManualDispatchOperation(q, currentUser.role) &&
+              !(options?.skipFinancialAndManualOps && isAutoDeltaPushBlocked(q, currentUser.role)) &&
               q.status !== 'synced' &&
               q.status !== 'needs_review' &&
               (options?.forceRetryFailed || q.status !== 'failed' || !q.nextRetryAt || Date.now() >= q.nextRetryAt)
@@ -4365,6 +4422,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             forceFullPull: shouldForceFull,
             marketingVersion: Number(snapshotMetaRef.current.publishedMarketing?.version || 0) || undefined,
             hasBaselineSnapshot: hasBaseline,
+            skipFinancialAndManualOps: Boolean(options?.skipFinancialAndManualOps),
+            syncChannel: options?.syncChannel || 'technical_delta',
           });
 
           if (outcome.authRevoked) {
@@ -4419,6 +4478,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             syncedCount: outcome.syncedCount,
             failedCount: outcome.failedCount,
             conflictCount: outcome.conflictCount,
+            blockedSkippedCount: outcome.blockedSkippedCount || 0,
             error: outcome.error,
           };
         } catch (err: any) {
@@ -4466,12 +4526,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const retryFailedOutboxOps = useCallback(async () => {
-    return triggerTechnicalOutboxSync({ forceRetryFailed: true, pullDelta: true });
+    return triggerTechnicalOutboxSync({
+      forceRetryFailed: true,
+      pullDelta: true,
+      skipFinancialAndManualOps: true,
+      syncChannel: 'retry_technical',
+    });
   }, [triggerTechnicalOutboxSync]);
 
-  // Automatic 30-second Delta Sync scheduler (Windows & Android, offline-first).
-  // Strictly pushes only general non-dispatch operations and pulls incremental changes (?since=).
-  // NEVER touches manual Send/Receive dispatch batches, orders/transfer handoffs, or custody approvals.
+  // Automatic 10-second Delta Sync scheduler (Windows & Android, offline-first).
+  // Strictly polls incremental changes (?since=) and pushes only safe non-financial/non-dispatch operations.
+  // NEVER touches manual Send/Receive dispatch batches, invoices, collections, treasury/cashboxes, or custody approvals.
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.id || !isInitialLoaded) return;
     let disposed = false;
@@ -4491,6 +4556,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         pullDelta: true,
         forceFullPull: forceFull,
         silent: true,
+        skipFinancialAndManualOps: true,
+        syncChannel: 'technical_delta',
       });
     };
 
@@ -4578,91 +4645,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [isAuthenticated, currentUser?.role]);
 
-  // Real-time SSE listener across devices (strict manual Send/Receive policy).
-  // Triggers debounced general delta sync & live activation refreshes ONLY — NEVER dispatches/confirms manual handoffs or custody receipts.
-  useEffect(() => {
-    if (
-      !isAuthenticated ||
-      !currentUser?.id ||
-      !isServerReachable ||
-      typeof EventSource === 'undefined'
-    ) {
-      return;
-    }
-    const streamUrl = buildRealtimeStreamUrl();
-    if (!streamUrl) return;
-
-    let es: EventSource | null = null;
-    let disposed = false;
-
-    const handleDataChangedNotice = (evt?: MessageEvent) => {
-      if (disposed) return;
-      try {
-        const payload = evt?.data ? JSON.parse(evt.data) : null;
-        if (payload?.entity === 'notifications') {
-          void refreshMobileNotifications();
-          return;
-        }
-        if (payload?.entity === 'account_status') {
-          void refreshAuthContext();
-          void refreshMobileNotifications();
-          void refreshCustomerStatement();
-          // Live activation: immediately pull full storefront, groups, categories, products, images & prices
-          void triggerTechnicalOutboxSync({
-            forceRetryFailed: false,
-            pullDelta: true,
-            forceFullPull: true,
-            silent: true,
-          });
-          return;
-        }
-      } catch {
-        // ignore malformed payload
-      }
-      setHasServerUpdatesAvailable(true);
-      // Debounced read-only delta pull so cross-device updates arrive quickly without overlapping
-      if (autoSyncSseTimerRef.current) {
-        window.clearTimeout(autoSyncSseTimerRef.current);
-      }
-      autoSyncSseTimerRef.current = window.setTimeout(() => {
-        autoSyncSseTimerRef.current = null;
-        if (!disposed && !autoSyncAuthStoppedRef.current) {
-          void triggerTechnicalOutboxSync({
-            forceRetryFailed: false,
-            pullDelta: true,
-            silent: true,
-          });
-        }
-      }, AUTO_SYNC_SSE_DEBOUNCE_MS);
-    };
-
-    try {
-      es = new EventSource(streamUrl, { withCredentials: true });
-      es.addEventListener('data_changed', handleDataChangedNotice);
-      es.onerror = () => {
-        // Native EventSource auto-reconnects quietly without transferring business data.
-      };
-    } catch {
-      // Ignore EventSource construction failures in unsupported environments
-    }
-
-    return () => {
-      disposed = true;
-      if (autoSyncSseTimerRef.current) {
-        window.clearTimeout(autoSyncSseTimerRef.current);
-        autoSyncSseTimerRef.current = null;
-      }
-      if (es) {
-        try {
-          es.removeEventListener('data_changed', handleDataChangedNotice);
-          es.close();
-        } catch {
-          // ignore cleanup errors
-        }
-      }
-    };
-  }, [isAuthenticated, currentUser?.id, isServerReachable, refreshMobileNotifications, refreshAuthContext, triggerTechnicalOutboxSync]);
-
+  // SSE has been completely removed to avoid persistent open streams and duplicate traffic.
   const getCustomerStatement = useCallback(
     async (customerId: string): Promise<CustomerStatementResponse | null> => {
       if (!customerId) return null;
@@ -5185,6 +5168,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return true;
     }
     if (operationType === 'send_purchase_invoice' && (userRole === 'representative' || payload?.dispatchStatus === 'sent')) {
+      return true;
+    }
+    if (isAutoDeltaPushBlocked({ operationType, payload }, userRole)) {
       return true;
     }
     return userRole === 'representative' && REP_BATCH_HOLD_OPS.has(operationType);

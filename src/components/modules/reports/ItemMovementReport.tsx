@@ -367,6 +367,8 @@ export const ItemMovementReport: React.FC<ItemMovementReportProps> = ({ initialP
       headers,
       rows,
       {
+        printRole: 'admin',
+        docTypeCategory: 'all',
         companyName: settings.companyName,
         companySubtitle: settings.companySubtitle,
         dateRangeText: `${dateFrom || t('البداية', 'Start')} ${t('إلى', 'to')} ${dateTo || t('اليوم', 'Today')}`,

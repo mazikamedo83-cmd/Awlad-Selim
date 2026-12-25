@@ -151,6 +151,7 @@ export function createEmptyDatabaseState() {
     repCustodyExpenses: [],
     repCustodySettlements: [],
     treasuryReconciliations: [],
+    customerCarts: [],
     settings: {
       companyName: 'تجارتي ستور',
       companySubtitle: 'شركة تجارتي ستور لتجارة الجملة والتوزيع',
@@ -288,6 +289,7 @@ export function normalizeDbState(raw) {
     'repCustodyExpenses',
     'repCustodySettlements',
     'treasuryReconciliations',
+    'customerCarts',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(db[key])) db[key] = [];

@@ -2923,3 +2923,16 @@ ALTER TABLE installments ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NUL
 CREATE INDEX IF NOT EXISTS idx_installments_customer_id ON installments(customer_id);
 CREATE INDEX IF NOT EXISTS idx_installments_status ON installments(status);
 
+-- Persistent Customer Shopping Carts with Server-Side Revisioning & Tombstones (non-destructive)
+CREATE TABLE IF NOT EXISTS customer_carts (
+  customer_id VARCHAR(64) PRIMARY KEY,
+  items_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  notes TEXT NOT NULL DEFAULT '',
+  revision BIGINT NOT NULL DEFAULT 0,
+  last_mutation_id VARCHAR(128) NOT NULL DEFAULT '',
+  is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  deleted_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_customer_carts_updated_at ON customer_carts(updated_at DESC);
+

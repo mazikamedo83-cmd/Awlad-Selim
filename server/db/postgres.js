@@ -4651,6 +4651,38 @@ export async function initializeSchema(customPool = null, options = {}) {
       }
     });
 
+    await runTrackedMigrationStep('09o_v36_customer_carts_versioning', 'v36', async () => {
+      const ddlStatements = [
+        `CREATE TABLE IF NOT EXISTS customer_carts (
+          customer_id VARCHAR(64) PRIMARY KEY,
+          items_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          notes TEXT NOT NULL DEFAULT '',
+          revision BIGINT NOT NULL DEFAULT 0,
+          last_mutation_id VARCHAR(128) NOT NULL DEFAULT '',
+          is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+          deleted_at TIMESTAMPTZ,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`,
+        `ALTER TABLE customer_carts ADD COLUMN IF NOT EXISTS items_json JSONB NOT NULL DEFAULT '[]'::jsonb`,
+        `ALTER TABLE customer_carts ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT ''`,
+        `ALTER TABLE customer_carts ADD COLUMN IF NOT EXISTS revision BIGINT NOT NULL DEFAULT 0`,
+        `ALTER TABLE customer_carts ADD COLUMN IF NOT EXISTS last_mutation_id VARCHAR(128) NOT NULL DEFAULT ''`,
+        `ALTER TABLE customer_carts ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE`,
+        `ALTER TABLE customer_carts ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`,
+        `ALTER TABLE customer_carts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
+        `CREATE INDEX IF NOT EXISTS idx_customer_carts_updated_at ON customer_carts(updated_at DESC)`,
+      ];
+      for (const stmt of ddlStatements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            throw attachPgErrorDiagnostics(err, stmt, '09o_v36_customer_carts_versioning');
+          }
+        }
+      }
+    });
+
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
       const tableSet = await listSchemaTables(currentPool, activeSchema);
       const missingTables = CORE_REQUIRED_TABLES.filter((t) => !tableSet.has(t));

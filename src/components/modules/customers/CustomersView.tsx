@@ -1150,6 +1150,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
         r.runningBalance,
       ]),
       {
+        printRole: 'customer',
+        docTypeCategory: 'statement',
         companyName: settings.companyName,
         docNumber: selectedCustomer.code,
         dateRangeText: new Date().toISOString().split('T')[0],

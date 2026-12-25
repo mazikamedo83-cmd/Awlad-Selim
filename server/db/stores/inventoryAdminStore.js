@@ -588,6 +588,8 @@ export async function getStaffBootstrapData(actor) {
           invoiceNotes: sRow.invoice_notes || '',
           allowNegativeStock: Boolean(sRow.allow_negative_stock),
           extraSettings: enrichedExtra,
+          ...(sRow.version !== undefined && sRow.version !== null ? { version: Number(sRow.version) } : {}),
+          ...(sRow.updated_at || sRow.created_at ? { updatedAt: isoTimestamp(sRow.updated_at || sRow.created_at) } : {}),
         }
       : {
           ...createEmptyDatabaseState().settings,
@@ -630,6 +632,8 @@ export async function getStaffBootstrapData(actor) {
         phone: w.phone || undefined,
         isDefault: Boolean(w.is_default),
         status: w.status || 'active',
+        ...(w.version !== undefined && w.version !== null ? { version: Number(w.version) } : {}),
+        ...(w.updated_at || w.created_at ? { updatedAt: isoTimestamp(w.updated_at || w.created_at) } : {}),
       })),
       productGroups,
       categories: cats,
@@ -693,6 +697,8 @@ export async function getStaffBootstrapData(actor) {
             isPrimary: Boolean(c.is_primary ?? c.is_default),
             isArchived: Boolean(c.is_archived),
             archivedAt: c.archived_at || undefined,
+            ...(c.version !== undefined && c.version !== null ? { version: Number(c.version) } : {}),
+            ...(c.updated_at || c.created_at ? { updatedAt: isoTimestamp(c.updated_at || c.created_at) } : {}),
           },
           actor
         )
@@ -775,6 +781,8 @@ export async function getStaffBootstrapData(actor) {
               commissionRate: Number(r.commission_rate || 0),
               notes: r.notes || '',
               status: r.status || 'active',
+              ...(r.version !== undefined && r.version !== null ? { version: Number(r.version) } : {}),
+              ...(r.updated_at || r.created_at ? { updatedAt: isoTimestamp(r.updated_at || r.created_at) } : {}),
             }
           : {
               id: r.id,
@@ -786,6 +794,8 @@ export async function getStaffBootstrapData(actor) {
               warehouseId: r.warehouse_id || undefined,
               currentBalance: Number(r.current_balance || 0),
               status: r.status || 'active',
+              ...(r.version !== undefined && r.version !== null ? { version: Number(r.version) } : {}),
+              ...(r.updated_at || r.created_at ? { updatedAt: isoTimestamp(r.updated_at || r.created_at) } : {}),
             }
       ),
       repTransferTargets: (repTargetsRes?.rows || []).map((r) => ({
@@ -1273,7 +1283,7 @@ export async function updateWarehouse(warehouseId, updates, actor) {
     const idx = db.warehouses.findIndex((w) => w.id === warehouseId);
     if (idx === -1) throw new AppError(404, 'المستودع غير موجود', 'WAREHOUSE_NOT_FOUND');
     if (updates.isDefault) db.warehouses.forEach((w) => { w.isDefault = false; });
-    db.warehouses[idx] = { ...db.warehouses[idx], ...updates, id: warehouseId };
+    db.warehouses[idx] = { ...db.warehouses[idx], ...updates, id: warehouseId, updatedAt: nowIso() };
     return db.warehouses[idx];
   });
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث مستودع (${wh.name})`, module: 'المخزون والمستودعات', recordId: warehouseId });
@@ -7078,6 +7088,7 @@ export async function updateCashbox(id, updates, actor) {
         isDefault: resolvedDefault,
         isPrimary: resolvedDefault,
         isArchived: Boolean(existing.is_archived),
+        updatedAt: now,
       };
     });
   } else {
@@ -7856,7 +7867,7 @@ export async function updateRepresentative(id, updates, actor = null) {
       let targetRep = null;
       db.representatives = db.representatives.map((r) => {
         if (r.id !== id) return r;
-        targetRep = { ...r, ...updates, id };
+        targetRep = { ...r, ...updates, id, updatedAt: now };
         return targetRep;
       });
       if (targetRep) {
@@ -9048,6 +9059,7 @@ export async function updateSystemSettings(updates, actor) {
     db.settings = {
       ...db.settings,
       ...updates,
+      updatedAt: now,
       customerServicePhone: mergedExtra.customerServicePhone ?? db.settings.customerServicePhone ?? '',
       customerServiceWhatsapp: mergedExtra.customerServiceWhatsapp ?? db.settings.customerServiceWhatsapp ?? '',
       customerServiceMessage: mergedExtra.customerServiceMessage ?? db.settings.customerServiceMessage ?? '',

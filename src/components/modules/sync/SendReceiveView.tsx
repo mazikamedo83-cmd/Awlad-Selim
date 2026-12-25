@@ -521,18 +521,25 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
     setBanner(null);
     try {
       const res = await retryFailedOutboxOps();
+      const heldNote =
+        res.blockedSkippedCount && res.blockedSkippedCount > 0
+          ? t(
+              ` · تم إبقاء ${formatLocaleNumber(res.blockedSkippedCount)} عملية مالية/مخزنية/يدوية محليًا للإرسال اليدوي`,
+              ` · Kept ${formatLocaleNumber(res.blockedSkippedCount)} financial/stock/manual op(s) locally for manual Send`
+            )
+          : '';
       setBanner({
         type: res.ok ? 'success' : res.failedCount > 0 || res.conflictCount > 0 ? 'warning' : 'info',
         text: res.ok
-          ? t(
-              `تمت مزامنة ${formatLocaleNumber(res.syncedCount)} عملية محلية بنجاح.`,
-              `Synced ${formatLocaleNumber(res.syncedCount)} local operation(s) successfully.`
-            )
-          : res.error ||
+          ? `${t(
+              `تمت مزامنة ${formatLocaleNumber(res.syncedCount)} عملية تقنية بنجاح.`,
+              `Synced ${formatLocaleNumber(res.syncedCount)} technical operation(s) successfully.`
+            )}${heldNote}`
+          : `${res.error ||
             t(
               `تمت معالجة ${formatLocaleNumber(res.syncedCount)} عملية · متبقٍ ${formatLocaleNumber(res.failedCount + res.conflictCount)} للمراجعة.`,
               `Processed ${formatLocaleNumber(res.syncedCount)} · ${formatLocaleNumber(res.failedCount + res.conflictCount)} remaining for review.`
-            ),
+            )}${heldNote}`,
       });
     } finally {
       setIsRetryingTechnicalOutbox(false);

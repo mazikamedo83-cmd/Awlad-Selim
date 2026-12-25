@@ -1332,6 +1332,144 @@ const MANUAL_DISPATCH_HANDOFF_OPS = new Set([
   'record_custody_return',
 ]);
 
+// Financial, invoice, collection, treasury, custody, and stock-mutation operations.
+// Server-side authoritative block list for POST /api/sync/push (Technical Delta Sync & Retry Technical Sync).
+// Client booleans, headers, or spoofed mode/syncChannel values can NEVER bypass this list.
+const AUTO_DELTA_BLOCKED_FINANCIAL_AND_STOCK_OPS = new Set([
+  // Invoices & returns
+  'create_sales_invoice',
+  'create_purchase_invoice',
+  'send_purchase_invoice',
+  'edit_sales_invoice',
+  'edit_purchase_invoice',
+  'delete_purchase_draft',
+  'create_invoice_return',
+  'create_purchase_return',
+  'create_purchase_return_request',
+  'create_sales_return_request',
+  'convert_quote_to_invoice',
+  'confirm_draft_invoice',
+  'cancel_invoice',
+  'create_sales_quote',
+  // Collections & payments
+  'add_invoice_payment',
+  'record_customer_payment',
+  'record_order_advance',
+  'record_supplier_payment',
+  'settle_supplier_advance',
+  // Treasury & cashboxes
+  'execute_cash_operation',
+  'create_cashbox',
+  'update_cashbox',
+  'treasury_transfer',
+  'create_treasury_transfer',
+  // Custody & settlements
+  'rep_custody_expense',
+  'custody_expense',
+  'rep_custody_settlement',
+  'custody_settlement',
+  'custody_damaged',
+  'custody_shortage',
+  'custody_adjustment',
+  // Stock mutations & approvals
+  'adjust_stock',
+  'record_damaged_stock',
+  'transfer_stock',
+  'stock_transfer_create',
+  'stock_transfer_submit',
+  'stock_transfer_approve',
+  'stock_transfer_execute',
+  // Bulk imports
+  'bulk_excel_import',
+]);
+
+function resolveTechnicalSyncChannel(req) {
+  // POST /api/sync/push is strictly limited to technical channels regardless of client claims.
+  // Any client claim like mode:'manual', isManual:true, bypassGuard:true, or syncChannel:'manual_send' is ignored.
+  const raw = String(req?.body?.syncChannel || '').trim();
+  return raw === 'retry_technical' ? 'retry_technical' : 'technical_delta';
+}
+
+function assertNotTechnicalChannelClaim(req, routeLabel) {
+  const rawChannel = String(req?.body?.syncChannel || '').trim();
+  if (rawChannel === 'technical_delta' || rawChannel === 'retry_technical') {
+    throw new AppError(
+      403,
+      `لا يجوز تمرير مسار مزامنة تقني (${rawChannel}) إلى نقطة النهاية اليدوية (${routeLabel})`,
+      'CHANNEL_MISMATCH'
+    );
+  }
+}
+
+// Financial, invoice, collection, treasury, custody, and stock-mutation operations.
+// Server-side authoritative block list for POST /api/sync/push (Technical Delta Sync & Retry Technical Sync).
+// Client booleans, headers, or spoofed mode/syncChannel values can NEVER bypass this list.
+const AUTO_DELTA_BLOCKED_FINANCIAL_AND_STOCK_OPS = new Set([
+  // Invoices & returns
+  'create_sales_invoice',
+  'create_purchase_invoice',
+  'send_purchase_invoice',
+  'edit_sales_invoice',
+  'edit_purchase_invoice',
+  'delete_purchase_draft',
+  'create_invoice_return',
+  'create_purchase_return',
+  'create_purchase_return_request',
+  'create_sales_return_request',
+  'convert_quote_to_invoice',
+  'confirm_draft_invoice',
+  'cancel_invoice',
+  'create_sales_quote',
+  // Collections & payments
+  'add_invoice_payment',
+  'record_customer_payment',
+  'record_order_advance',
+  'record_supplier_payment',
+  'settle_supplier_advance',
+  // Treasury & cashboxes
+  'execute_cash_operation',
+  'create_cashbox',
+  'update_cashbox',
+  'treasury_transfer',
+  'create_treasury_transfer',
+  // Custody & settlements
+  'rep_custody_expense',
+  'custody_expense',
+  'rep_custody_settlement',
+  'custody_settlement',
+  'custody_damaged',
+  'custody_shortage',
+  'custody_adjustment',
+  // Stock mutations & approvals
+  'adjust_stock',
+  'record_damaged_stock',
+  'transfer_stock',
+  'stock_transfer_create',
+  'stock_transfer_submit',
+  'stock_transfer_approve',
+  'stock_transfer_execute',
+  // Bulk imports
+  'bulk_excel_import',
+]);
+
+function resolveTechnicalSyncChannel(req) {
+  // POST /api/sync/push is strictly limited to technical channels regardless of client claims.
+  // Any client claim like mode:'manual', isManual:true, bypassGuard:true, or syncChannel:'manual_send' is ignored.
+  const raw = String(req?.body?.syncChannel || '').trim();
+  return raw === 'retry_technical' ? 'retry_technical' : 'technical_delta';
+}
+
+function assertNotTechnicalChannelClaim(req, routeLabel) {
+  const rawChannel = String(req?.body?.syncChannel || '').trim();
+  if (rawChannel === 'technical_delta' || rawChannel === 'retry_technical') {
+    throw new AppError(
+      403,
+      `لا يجوز تمرير مسار مزامنة تقني (${rawChannel}) إلى نقطة النهاية اليدوية (${routeLabel})`,
+      'CHANNEL_MISMATCH'
+    );
+  }
+}
+
 async function loadBoundDispatchOperationIds() {
   const bound = new Set();
   try {
@@ -1421,6 +1559,16 @@ function checkAutoPushGuard(op, authContext, boundBatchOpIds) {
     };
   }
 
+  // 4. Authoritative server-side block for financial, invoice, collection, treasury, custody,
+  //    and stock-mutation operations on POST /api/sync/push (Technical Delta Sync & Retry Technical Sync).
+  //    Cannot be bypassed by client booleans (isManual/manual/allowFinancial/bypassGuard), mode, or headers.
+  if (AUTO_DELTA_BLOCKED_FINANCIAL_AND_STOCK_OPS.has(opType)) {
+    return {
+      code: 'AUTO_TECHNICAL_SYNC_BLOCKED',
+      message: 'العمليات المالية والمخزنية والاعتمادات محظورة عبر المزامنة التقنية وإعادة المحاولة — يجب إرسالها يدوياً من شاشة الإرسال والاستلام',
+    };
+  }
+
   return null;
 }
 
@@ -1430,6 +1578,7 @@ router.post(
     if (req.body?.operations !== undefined && !Array.isArray(req.body.operations)) {
       throw new AppError(400, 'تنسيق عمليات المزامنة غير صالح', 'INVALID_SYNC_OPERATIONS');
     }
+    const serverChannel = resolveTechnicalSyncChannel(req);
     const operations = Array.isArray(req.body?.operations) ? req.body.operations.slice(0, 200) : [];
     const user = req.auth.user;
     const results = [];
@@ -1464,6 +1613,8 @@ router.post(
           status: 'failed',
           code: guardFailure.code,
           error: guardFailure.message,
+          blockedByServerPolicy: true,
+          syncChannel: serverChannel,
         });
         continue;
       }
@@ -1548,7 +1699,7 @@ router.post(
       }
     }
 
-    res.json({ ok: true, results });
+    res.json({ ok: true, syncChannel: serverChannel, results });
   })
 );
 
@@ -1929,6 +2080,8 @@ router.post(
     if (user.role === 'customer') {
       throw new AppError(403, 'شاشة الإرسال والاستلام مخصصة للمناديب والإدارة والموظفين فقط', 'FORBIDDEN_STAFF_ONLY');
     }
+    assertNotTechnicalChannelClaim(req, 'POST /api/sync/send');
+    assertNotTechnicalChannelClaim(req, 'POST /api/sync/send');
 
     const sentAt = nowIso();
     const results = [];
@@ -2858,6 +3011,7 @@ router.post(
     if (user.role === 'customer') {
       throw new AppError(403, 'شاشة الإرسال والاستلام مخصصة للمناديب والإدارة والموظفين فقط', 'FORBIDDEN_STAFF_ONLY');
     }
+    assertNotTechnicalChannelClaim(req, 'POST /api/sync/receive-confirm');
     const result = await executeUnifiedManualReceive(req, { branchRepsOnly: false });
     res.json(result);
   })
@@ -2870,6 +3024,7 @@ router.post(
     if (!canUserReceiveFromReps(user)) {
       throw new AppError(403, 'استلام عمليات المندوبين مخصص لمسؤولي الفرع المخولين على Windows فقط', 'FORBIDDEN_BRANCH_RECEIVE_ONLY');
     }
+    assertNotTechnicalChannelClaim(req, 'POST /api/sync/receive-from-reps/confirm');
     const result = await executeUnifiedManualReceive(req, { branchRepsOnly: true });
     res.json(result);
   })

@@ -265,7 +265,10 @@ export function UnifiedDataTable<T>({
       rows.map((r) =>
         r.map((cell) => (typeof cell === 'boolean' ? (cell ? t('نعم', 'Yes') : t('لا', 'No')) : cell))
       ),
-      pdfExtra
+      {
+        ...pdfExtra,
+        printRole: pdfExtra?.printRole ?? 'admin',
+      }
     );
   };
 

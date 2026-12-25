@@ -62,6 +62,8 @@ export const MobileAddProductModal: React.FC<MobileAddProductModalProps> = ({
   const handlePrintSummary = (summary: SavedMobileProductSummary) => {
     if (!canPrintDoc) return;
     exportHtmlToPdf({
+      printRole: 'admin',
+      docTypeCategory: 'all',
       title: t('بطاقة صنف', 'Product Card'),
       companyName: settings.companyName || 'TEJARTY STORE',
       docNumber: summary.code || summary.id,

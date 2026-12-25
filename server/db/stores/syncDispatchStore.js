@@ -332,15 +332,25 @@ export function resolveChainedLocalIdsInOp(op, localIdMap) {
     return op;
   }
   const p = { ...op.payload };
-  const mapVal = (val) => {
-    const key = String(val || '').trim();
-    return key && localIdMap.has(key) ? localIdMap.get(key) : val;
+  const mapVal = (val, maxHops = 10) => {
+    let current = String(val || '').trim();
+    if (!current || !localIdMap.has(current)) return val;
+    const visited = new Set();
+    let hops = 0;
+    while (hops < maxHops && localIdMap.has(current) && !visited.has(current)) {
+      visited.add(current);
+      const next = String(localIdMap.get(current) || '').trim();
+      if (!next || next === current) break;
+      current = next;
+      hops += 1;
+    }
+    return current;
   };
   if (p.customerId) p.customerId = mapVal(p.customerId);
   if (p.partyId) p.partyId = mapVal(p.partyId);
   if (p.supplierId) p.supplierId = mapVal(p.supplierId);
   if (p.invoiceId) p.invoiceId = mapVal(p.invoiceId);
-  if (p.quoteId) p.quoteId = mapVal(p.quoteId);
+  if (p.quoteId) p.quoteId = op.operationType === 'convert_quote_to_invoice' ? mapVal(p.quoteId, 1) : mapVal(p.quoteId);
   if (p.originalInvoiceId) p.originalInvoiceId = mapVal(p.originalInvoiceId);
   if (p.orderId) p.orderId = mapVal(p.orderId);
   if (p.linkedCustomerOrderId) p.linkedCustomerOrderId = mapVal(p.linkedCustomerOrderId);
